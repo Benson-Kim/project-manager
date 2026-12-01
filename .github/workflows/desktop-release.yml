@@ -113,9 +113,11 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
           PM_PUBLISHER: ${{ vars.PM_PUBLISHER }}
           PM_ALLOW_UNSIGNED_RELEASE: ${{ vars.PM_ALLOW_UNSIGNED_RELEASE }}
+          PM_ALLOW_SELF_ISSUED_RELEASE: ${{ vars.PM_ALLOW_SELF_ISSUED_RELEASE }}
         run: |
           allow=""
           if [ "$PM_ALLOW_UNSIGNED_RELEASE" = "true" ]; then allow="--allow-unsigned"; fi
+          if [ "$PM_ALLOW_SELF_ISSUED_RELEASE" = "true" ]; then allow="$allow --allow-self-issued"; fi
           node scripts/desktop/verify-signature.mjs $allow "dist-installer/Modulus-Setup-${VERSION}.exe"
           node scripts/desktop/verify-signature.mjs $allow "dist-installer/full/Modulus-Setup-Full-${VERSION}.exe"
 

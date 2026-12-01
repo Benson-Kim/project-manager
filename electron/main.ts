@@ -52,7 +52,7 @@ import { registerLicenceIpc } from "./licence/ipc";
 import type { LicenceStatus } from "./licence/policy";
 import { startLicence, type LicenceSetup } from "./licence/start";
 import { createLogger, describeError } from "./log";
-import { APP_ID, APP_NAME, carryOverProfile, programDataDir } from "./app-folders";
+import { APP_BETA, APP_ID, APP_NAME, carryOverProfile, programDataDir } from "./app-folders";
 import { machineConfigPath, readMachineConfig, type MachineConfig } from "./machine-config";
 import { NextServer } from "./next-server";
 import { paths } from "./paths";
@@ -579,9 +579,11 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
           {
             instanceName: cfg.sql.instanceName,
             port: cfg.sql.port,
-            dataRoot: path.dirname(machineConfigPath()),
+            dataRoot: path.dirname(machineConfigPath(app.isPackaged)),
           },
           log,
+          APP_BETA,
+          app.isPackaged,
         );
         if (code !== 0) throw new Error(`Service repair failed (code ${code}).`);
         await waitForSql(cfg.sql, 90_000);
@@ -606,7 +608,7 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
               `Database service: MSSQL$${cfg.sql.instanceName}`,
               `Application log: ${log.file}`,
               `Repair log: ${path.join(
-                path.dirname(machineConfigPath()),
+                path.dirname(machineConfigPath(app.isPackaged)),
                 "logs",
                 "provision.log",
               )}`,
@@ -640,7 +642,9 @@ function ensureRuntimeDatabase(): Promise<boolean> {
 
 async function ensureDatabaseEngine(): Promise<MachineConfig> {
   try {
-    const cfg = readMachineConfig();
+    const cfg = readMachineConfig(machineConfigPath(app.isPackaged), {
+      packaged: app.isPackaged,
+    });
     setSplashStatus(messages.auth.connecting);
     if (!(await configureDatabaseRecovery(cfg).ensureReady())) {
       throw new Error("The database connection could not be restored automatically.");
@@ -659,11 +663,19 @@ async function ensureDatabaseEngine(): Promise<MachineConfig> {
     });
     if (response !== 0) throw new Error("Database setup was not completed.");
     setSplashStatus("Repairing the database engine (this can take several minutes)…");
-    const code = await runElevatedRepair(paths.provisionScript, paths.sqlInstaller, log);
+    const code = await runElevatedRepair(
+      paths.provisionScript,
+      paths.sqlInstaller,
+      log,
+      APP_BETA,
+      app.isPackaged,
+    );
     if (code !== 0) {
       throw new Error(`Database repair failed (code ${code}). Details: ${provisionLog()}`);
     }
-    const cfg = readMachineConfig();
+    const cfg = readMachineConfig(machineConfigPath(app.isPackaged), {
+      packaged: app.isPackaged,
+    });
     if (!(await configureDatabaseRecovery(cfg).ensureReady())) {
       throw new Error("The database connection could not be restored after setup.");
     }
@@ -684,9 +696,17 @@ function provisionLog(): string {
 
 /** Elevated provisioning (idempotent), then machine.json again; throws when it fails. */
 async function setUpAttachmentsFolder(): Promise<MachineConfig> {
-  const code = await runElevatedRepair(paths.provisionScript, paths.sqlInstaller, log);
+  const code = await runElevatedRepair(
+    paths.provisionScript,
+    paths.sqlInstaller,
+    log,
+    APP_BETA,
+    app.isPackaged,
+  );
   if (code !== 0) throw new Error(`Setup failed (code ${code}). Details: ${provisionLog()}`);
-  const cfg = readMachineConfig();
+  const cfg = readMachineConfig(machineConfigPath(app.isPackaged), {
+    packaged: app.isPackaged,
+  });
   if (!cfg.uploadsDir) {
     throw new Error(`Setup finished without an attachments folder. Details: ${provisionLog()}`);
   }

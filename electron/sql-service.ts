@@ -3,21 +3,33 @@ import { existsSync } from "fs";
 import net from "net";
 import path from "path";
 import { promisify } from "util";
-import { APP_BETA } from "./app-folders";
+import { APP_BETA, windowsProgramData, windowsSystemRoot } from "./app-folders";
 import { describeError } from "./describe-error";
+import {
+  PROVISION_FILE,
+  PUBLISHER_FILE,
+  SETUP_FILE_UNVERIFIED,
+  SQL_MEDIA_FILE,
+  buildElevatedBootstrap,
+  encodeCommand,
+  hashFile,
+  isAppDataRoot,
+} from "./elevated-setup";
 import type { Logger } from "./log";
+import { SETUP_HASHES } from "./setup-hashes";
 
 const execFileAsync = promisify(execFile);
 
+function defaultIsPackaged(): boolean {
+  return (
+    Boolean(process.versions.electron) &&
+    !(process as NodeJS.Process & { defaultApp?: boolean }).defaultApp
+  );
+}
+
 /** 64-bit Windows PowerShell, regardless of how we were started. */
 function powershellPath(): string {
-  return path.join(
-    process.env.SystemRoot ?? "C:\\Windows",
-    "System32",
-    "WindowsPowerShell",
-    "v1.0",
-    "powershell.exe",
-  );
+  return path.join(windowsSystemRoot(), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 }
 
 export type ServiceState =
@@ -38,6 +50,10 @@ function serviceName(instanceName: string): string {
 export async function getServiceState(instanceName: string): Promise<ServiceState> {
   const name = serviceName(instanceName);
   const command =
+    "$sys = [Environment]::GetFolderPath('System'); " +
+    "$win = [Environment]::GetFolderPath('Windows'); " +
+    "$env:PSModulePath = Join-Path $sys 'WindowsPowerShell\\v1.0\\Modules'; " +
+    '$env:PATH = "$sys;$win"; ' +
     `try { (Get-Service -Name '${name}' -ErrorAction Stop).Status } ` +
     "catch { if ($_.FullyQualifiedErrorId -like 'NoServiceFoundForGivenName*') { 'Missing' } else { exit 1 } }";
   try {
@@ -71,8 +87,9 @@ export async function runElevatedRepair(
   sqlInstaller: string,
   log: Logger,
   beta = APP_BETA,
+  packaged = defaultIsPackaged(),
 ): Promise<number> {
-  return runProvisioning(scriptPath, sqlInstaller, log, beta);
+  return runProvisioning(scriptPath, sqlInstaller, log, beta, [], packaged);
 }
 
 /** Repairs the existing service only; never resets SQL logins or machine.json. */
@@ -82,21 +99,52 @@ export async function runElevatedServiceRepair(
   target: { instanceName: string; port: number; dataRoot: string },
   log: Logger,
   beta = APP_BETA,
+  packaged = defaultIsPackaged(),
 ): Promise<number> {
   serviceName(target.instanceName);
+  if (packaged && !/^PROJECTMGR$/i.test(target.instanceName)) {
+    throw new Error("Invalid SQL Server instance name.");
+  }
   if (!Number.isInteger(target.port) || target.port < 1 || target.port > 65535) {
     throw new Error("Invalid SQL Server port.");
   }
   if (!target.dataRoot || /["\r\n]/.test(target.dataRoot)) {
     throw new Error("Invalid database configuration folder.");
   }
+  const programData = windowsProgramData();
+  const own = isAppDataRoot(target.dataRoot, programData, beta);
+  if (!own) {
+    log.warn("[repair] the configuration folder is not the app's own; the setup uses its default");
+  }
   return runProvisioning(
     scriptPath,
     sqlInstaller,
     log,
     beta,
-    ` -ServiceOnly -InstanceName ${target.instanceName} -Port ${target.port} -DataRoot "${target.dataRoot}"`,
+    [
+      "-ServiceOnly",
+      "-InstanceName",
+      target.instanceName,
+      "-Port",
+      String(target.port),
+      ...(own ? ["-DataRoot", target.dataRoot] : []),
+    ],
+    packaged,
   );
+}
+
+async function checksum(
+  name: string,
+  source: string,
+  packaged: boolean,
+): Promise<string | undefined> {
+  if (SETUP_HASHES) return SETUP_HASHES[name];
+  if (packaged) {
+    throw new Error(
+      "The setup checksums for this packaged build are missing. Reinstall Modulus, then try again.",
+    );
+  }
+  return existsSync(source) ? hashFile(source) : undefined;
 }
 
 async function runProvisioning(
@@ -104,20 +152,55 @@ async function runProvisioning(
   sqlInstaller: string,
   log: Logger,
   beta: boolean,
-  extraArguments = "",
+  extraArguments: readonly string[] = [],
+  packaged = defaultIsPackaged(),
 ): Promise<number> {
-  const esc = (s: string) => s.replace(/'/g, "''");
-  const installer = existsSync(sqlInstaller) ? ` -SqlInstaller "${sqlInstaller}"` : "";
-  const inner = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${scriptPath}"${installer}${beta ? " -Beta" : ""}${extraArguments}`;
-  const command =
+  const scriptHash = await checksum(PROVISION_FILE, scriptPath, packaged);
+  if (!scriptHash) {
+    throw new Error(
+      "The setup file that came with this version of Modulus cannot be checked. Reinstall Modulus, then try again.",
+    );
+  }
+  const certificatePath = path.join(path.dirname(scriptPath), PUBLISHER_FILE);
+  const certificateHash = await checksum(PUBLISHER_FILE, certificatePath, packaged);
+  const installerHash = existsSync(sqlInstaller)
+    ? await checksum(SQL_MEDIA_FILE, sqlInstaller, packaged)
+    : undefined;
+  const command = encodeCommand(
+    buildElevatedBootstrap({
+      powershell: powershellPath(),
+      script: { name: PROVISION_FILE, source: scriptPath, sha256: scriptHash },
+      certificate: certificateHash
+        ? { name: PUBLISHER_FILE, source: certificatePath, sha256: certificateHash }
+        : undefined,
+      installer: installerHash
+        ? { name: SQL_MEDIA_FILE, source: sqlInstaller, sha256: installerHash }
+        : undefined,
+      args: [...(beta ? ["-Beta"] : []), ...extraArguments],
+    }),
+  );
+  const inner = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${command}`;
+  const outer =
     "$ErrorActionPreference = 'Stop'; " +
-    `$p = Start-Process -FilePath '${esc(powershellPath())}' -ArgumentList '${esc(inner)}' ` +
-    `-Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode`;
+    "$sys = [Environment]::GetFolderPath('System'); " +
+    "$win = [Environment]::GetFolderPath('Windows'); " +
+    "$env:PSModulePath = Join-Path $sys 'WindowsPowerShell\\v1.0\\Modules'; " +
+    '$env:PATH = "$sys;$win"; ' +
+    "$p = Start-Process -FilePath (Join-Path $sys 'WindowsPowerShell\\v1.0\\powershell.exe') " +
+    `-ArgumentList '${inner}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode`;
   log.info("[repair] requesting elevation for provisioning");
-  const code = await elevated(command);
+  const code = await elevated(outer);
   if (code === ENGINE_SETUP_FILES_MISSING) {
     throw new Error(
       "This PC needs the full Modulus installer to set up its database engine. Run it once, then open Modulus again.",
+    );
+  }
+  if (code === SETUP_FILE_UNVERIFIED) {
+    log.error(
+      "[repair] a setup file did not match the one this build shipped with; nothing was run",
+    );
+    throw new Error(
+      "The setup files on this PC are not the ones that came with this version of Modulus, so they were not run. Reinstall Modulus, then try again.",
     );
   }
   return code;
@@ -164,7 +247,7 @@ export function isListening(host: string, port: number, timeoutMs = 5_000): Prom
  */
 export async function startService(instanceName: string, log: Logger): Promise<boolean> {
   const name = serviceName(instanceName);
-  const executable = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "sc.exe");
+  const executable = path.join(windowsSystemRoot(), "System32", "sc.exe");
   try {
     await execFileAsync(executable, ["start", name], { windowsHide: true, timeout: 30_000 });
     return true;

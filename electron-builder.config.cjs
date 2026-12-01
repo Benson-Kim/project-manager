@@ -134,6 +134,8 @@ module.exports = {
     // A fixed, user-writable location: a folder like Program Files would need
     // administrator rights for every update.
     allowToChangeInstallationDirectory: false,
+    allowElevation: false,
+    packElevateHelper: false,
     installerIcon: r("build-resources", "icon.ico"),
     uninstallerIcon: r("build-resources", "icon.ico"),
     // Logo on the wizard: header (every page, including "Installing") and the
