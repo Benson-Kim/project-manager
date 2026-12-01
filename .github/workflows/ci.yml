@@ -87,17 +87,30 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - name: Check service recovery on Windows PowerShell
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline
+
+      - name: Check service recovery & provisioning hardening on Windows PowerShell
         id: recovery
         shell: powershell
         run: |
           try {
             & .\electron\tests\service-recovery.ps1
+            & .\electron\tests\provision-hardening.ps1
           } catch {
             $summary = $_.Exception.Message -replace '[\r\n]+', ' '
             "summary=$summary" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             throw
           }
+
+      - name: Run Windows elevated-setup Vitest suite
+        run: npx vitest run electron/tests/security-elevated-setup.test.ts
 
       - name: "Windows recovery diagnostics: ${{ steps.recovery.outputs.summary }}"
         if: failure() && steps.recovery.outcome == 'failure'

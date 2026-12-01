@@ -118,6 +118,18 @@ describe("mirrorUploads (ADR-0026 §9)", () => {
     unreadable(path.join(src, path.dirname(rel)), code);
     await expect(mirrorUploads(src, dest)).rejects.toMatchObject({ code });
   });
+
+  it("refuses symlink/junction source or target dirs and skips symlinked shards", async () => {
+    const linked = path.join(root, "linked-src");
+    fs.symlinkSync(src, linked, "junction");
+    await expect(mirrorUploads(linked, dest)).rejects.toThrow(/symbolic link/);
+    await expect(mirrorUploads(src, linked)).rejects.toThrow(/symbolic link/);
+
+    const targetOutside = path.join(root, "outside");
+    store(targetOutside, "secret");
+    fs.symlinkSync(targetOutside, path.join(src, "ab"), "junction");
+    expect(await mirrorUploads(src, dest)).toEqual({ copied: 0, damaged: [] });
+  });
 });
 
 describe("restore: files back after the database (ADR-0026 §9)", () => {

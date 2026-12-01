@@ -1,0 +1,227 @@
+#Requires -Version 5.1
+# Security regression checks for provision.ps1 and remove-all-users-install.ps1.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 3
+
+function Assert-True([bool] $Condition, [string] $Message) {
+  if (-not $Condition) { throw $Message }
+}
+
+$provisionPath = (Resolve-Path (Join-Path $PSScriptRoot '..\setup\provision.ps1')).Path
+$removePath = (Resolve-Path (Join-Path $PSScriptRoot '..\setup\remove-all-users-install.ps1')).Path
+
+# 1. AST parse checks -------------------------------------------------------
+foreach ($path in @($provisionPath, $removePath)) {
+  $tokens = $null; $errors = $null
+  $null = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref] $tokens, [ref] $errors)
+  Assert-True ($errors.Count -eq 0) ("Parse errors in ${path}: " + (($errors | ForEach-Object Message) -join '; '))
+}
+
+$provisionText = Get-Content -LiteralPath $provisionPath -Raw -Encoding UTF8
+$removeText = Get-Content -LiteralPath $removePath -Raw -Encoding UTF8
+
+Assert-True ($provisionText.Contains("GetFolderPath('System')")) 'provision.ps1 must resolve System32 via Environment.GetFolderPath'
+Assert-True ($provisionText.Contains("GetFolderPath('CommonApplicationData')")) 'provision.ps1 must resolve ProgramData via Environment.GetFolderPath'
+Assert-True ($provisionText.Contains("WindowsPowerShell\v1.0\Modules")) 'provision.ps1 must lock PSModulePath'
+Assert-True ($provisionText.Contains('$ExpectedSqlSha256')) 'provision.ps1 must support ExpectedSqlSha256'
+Assert-True ($provisionText.Contains('$ExpectedCertSha256')) 'provision.ps1 must support ExpectedCertSha256'
+Assert-True ($provisionText.Contains('$RequireElevated')) 'provision.ps1 must support RequireElevated'
+Assert-True (-not $provisionText.Contains('PMSqlSetup')) 'provision.ps1 must never use fixed C:\Windows\Temp\PMSqlSetup'
+Assert-True (-not $provisionText.Contains('/SECURITYMODE=SQL')) 'provision.ps1 must not pass /SECURITYMODE=SQL on SETUP.EXE CLI'
+Assert-True (-not $provisionText.Contains('/SAPWD')) 'provision.ps1 must not pass /SAPWD on SETUP.EXE CLI'
+Assert-True (-not $provisionText.Contains('$installingUser')) 'provision.ps1 must not add $installingUser to SQL sysadmin'
+Assert-True ($provisionText.Contains("Ole Automation Procedures', 0")) 'provision.ps1 must disable Ole Automation Procedures'
+Assert-True ($provisionText.Contains("clr enabled', 0")) 'provision.ps1 must disable clr enabled'
+Assert-True ($provisionText.Contains("show advanced options', 0")) 'provision.ps1 must reset show advanced options to 0'
+Assert-True ($provisionText.Contains('Modulus-SQL-BlockInbound-$InstanceName-$Port')) 'provision.ps1 must scope firewall rule by instance and port'
+
+Assert-True ($removeText.Contains("GetFolderPath('System')")) 'remove-all-users-install.ps1 must resolve System32 via Environment.GetFolderPath'
+Assert-True ($removeText.Contains("GetFolderPath('ProgramFiles')")) 'remove-all-users-install.ps1 must validate against ProgramFiles'
+Assert-True ($removeText.Contains('$RequireElevated')) 'remove-all-users-install.ps1 must support RequireElevated'
+Assert-True (-not $removeText.Contains('GetTempPath()')) 'remove-all-users-install.ps1 must never copy uninstaller to user %TEMP%'
+Assert-True (-not $removeText.Contains('pm-old-uninstaller')) 'remove-all-users-install.ps1 must not use predictable temp exe name'
+
+# 2. Load helper definitions from provision.ps1 -----------------------------
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($provisionPath, [ref] $tokens, [ref] $errors)
+
+class ProvisionError : System.Exception {
+  [int] $Code
+  ProvisionError([int] $code, [string] $message) : base($message) { $this.Code = $code }
+}
+
+foreach ($fnName in @(
+  'Use-DataRoot',
+  'Write-Log',
+  'Assert-AllowedDataRoot',
+  'Assert-NoReparsePoint',
+  'Test-TrustedAdminOwner',
+  'New-AdminOnlyTempDir',
+  'Get-Sha256Hex',
+  'Set-AccessControl',
+  'Import-PublisherCertificate'
+)) {
+  $def = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $fnName }, $true)
+  Assert-True ($null -ne $def) "Missing function $fnName in provision.ps1"
+  Invoke-Expression $def.Extent.Text
+}
+
+$script:SysDir = [Environment]::GetFolderPath('System')
+$script:WinDir = [Environment]::GetFolderPath('Windows')
+$script:RealProgramData = [Environment]::GetFolderPath('CommonApplicationData')
+$script:LogReady = $false
+$script:LogBuffer = New-Object System.Collections.Generic.List[string]
+$script:Beta = $false
+$script:ExpectedCertSha256 = ''
+
+$currentSid = ([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('pm-hardening-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($tempRoot)
+
+$createdCerts = New-Object System.Collections.Generic.List[string]
+try {
+  # 3. Assert-AllowedDataRoot ----------------------------------------------
+  $script:Beta = $false
+  Assert-AllowedDataRoot (Join-Path $RealProgramData 'Modulus')
+  Assert-AllowedDataRoot (Join-Path $RealProgramData 'Project Manager')
+  foreach ($bad in @(
+    (Join-Path $RealProgramData 'Modulus Beta'),
+    (Join-Path $RealProgramData 'Modulus\..\evil'),
+    'C:\Temp\Modulus'
+  )) {
+    $threw = $false
+    try { Assert-AllowedDataRoot $bad } catch [ProvisionError] { $threw = $_.Exception.Code -eq 50 }
+    Assert-True $threw "Assert-AllowedDataRoot should reject '$bad' in non-Beta mode"
+  }
+  $script:Beta = $true
+  Assert-AllowedDataRoot (Join-Path $RealProgramData 'Modulus Beta')
+  $threw = $false
+  try { Assert-AllowedDataRoot (Join-Path $RealProgramData 'Modulus') } catch [ProvisionError] { $threw = $_.Exception.Code -eq 50 }
+  Assert-True $threw 'Assert-AllowedDataRoot should reject non-Beta root in Beta mode'
+  $script:Beta = $false
+
+  # 4. Assert-NoReparsePoint against an NTFS junction ----------------------
+  $targetDir = Join-Path $tempRoot 'junction-target'
+  $junctionDir = Join-Path $tempRoot 'junction-link'
+  [void][IO.Directory]::CreateDirectory($targetDir)
+  $cmdExe = Join-Path $SysDir 'cmd.exe'
+  & $cmdExe /c mklink /J "`"$junctionDir`"" "`"$targetDir`"" | Out-Null
+  Assert-True ($LASTEXITCODE -eq 0) 'mklink /J failed in test setup'
+
+  $caughtJunction = $false
+  try { Assert-NoReparsePoint $junctionDir $tempRoot } catch [ProvisionError] { $caughtJunction = $_.Exception.Code -eq 50 }
+  Assert-True $caughtJunction 'Assert-NoReparsePoint must reject an NTFS junction'
+
+  $caughtChild = $false
+  try { Assert-NoReparsePoint (Join-Path $junctionDir 'machine.json') $tempRoot } catch [ProvisionError] { $caughtChild = $_.Exception.Code -eq 50 }
+  Assert-True $caughtChild 'Assert-NoReparsePoint must reject paths traversing an NTFS junction'
+
+  # 5. New-AdminOnlyTempDir protected ACL ----------------------------------
+  $adminTemp = New-AdminOnlyTempDir 'MTest' $tempRoot @('S-1-5-18', 'S-1-5-32-544', $currentSid) ''
+  $adminAcl = Get-Acl -LiteralPath $adminTemp
+  Assert-True $adminAcl.AreAccessRulesProtected 'New-AdminOnlyTempDir must protect DACL'
+  $sids = @($adminAcl.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value })
+  Assert-True ('S-1-5-32-545' -notin $sids) 'New-AdminOnlyTempDir must exclude BUILTIN\Users'
+  Assert-True ('S-1-1-0' -notin $sids) 'New-AdminOnlyTempDir must exclude Everyone'
+
+  # 6. Set-AccessControl F-01 split folder vs child rights -----------------
+  $dataRoot = Join-Path $tempRoot 'DataRoot'
+  Use-DataRoot $dataRoot
+  Set-AccessControl '' $tempRoot @('S-1-5-18', 'S-1-5-32-544', $currentSid)
+
+  foreach ($dir in @($script:BackupDir, $script:UploadsDir)) {
+    $acl = Get-Acl -LiteralPath $dir
+    Assert-True $acl.AreAccessRulesProtected "ACL must be protected on $dir"
+    $userRules = @($acl.Access | Where-Object {
+      $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545'
+    })
+    Assert-True ($userRules.Count -eq 2) "Expected 2 split BUILTIN\Users ACEs on $dir, got $($userRules.Count)"
+
+    $dirOnly = $userRules | Where-Object { $_.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::None } | Select-Object -First 1
+    $childOnly = $userRules | Where-Object { $_.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::InheritOnly } | Select-Object -First 1
+    Assert-True ($null -ne $dirOnly) "Missing directory-only Users ACE on $dir"
+    Assert-True ($null -ne $childOnly) "Missing inherit-only child Users ACE on $dir"
+
+    $forbidden = @(
+      [Security.AccessControl.FileSystemRights]::Delete,
+      [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles,
+      [Security.AccessControl.FileSystemRights]::WriteAttributes,
+      [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes,
+      [Security.AccessControl.FileSystemRights]::ChangePermissions,
+      [Security.AccessControl.FileSystemRights]::TakeOwnership
+    )
+    foreach ($right in $forbidden) {
+      Assert-True (($dirOnly.FileSystemRights -band $right) -eq 0) "Directory ACE on $dir must NOT grant $right"
+    }
+    Assert-True (($dirOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData) -ne 0) "Directory ACE on $dir must allow WriteData"
+    Assert-True (($dirOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::AppendData) -ne 0) "Directory ACE on $dir must allow AppendData"
+    Assert-True (($childOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq [Security.AccessControl.FileSystemRights]::Modify) "Child ACE on $dir must grant Modify"
+  }
+
+  # 7. Import-PublisherCertificate rejections ------------------------------
+  $cerDir = Join-Path $tempRoot 'cert-check'
+  [void][IO.Directory]::CreateDirectory($cerDir)
+  $script:ScriptRoot = $cerDir
+  $cerFile = Join-Path $cerDir 'publisher.cer'
+
+  $script:ExpectedCertSha256 = ''
+  Import-PublisherCertificate # Must skip cleanly when no ExpectedCertSha256 is given.
+
+  # Fake CA cert (BasicConstraints CA=true) and wrong EKU cert (ServerAuth)
+  $caCert = New-SelfSignedCertificate -Subject 'CN=Modulus Test CA' -KeyUsage CertSign, CRLSign -TextExtension @('2.5.29.19={text}CA=true') -CertStoreLocation Cert:\CurrentUser\My
+  $createdCerts.Add($caCert.Thumbprint)
+  Export-Certificate -Cert $caCert -FilePath $cerFile | Out-Null
+  $caHash = Get-Sha256Hex $cerFile
+
+  $script:ExpectedCertSha256 = '0' * 64
+  $threwMismatch = $false
+  try { Import-PublisherCertificate } catch [ProvisionError] { $threwMismatch = $_.Exception.Code -eq 20 }
+  Assert-True $threwMismatch 'Import-PublisherCertificate must reject hash mismatch when script dir is checked'
+  # Note: if current user is not Admin, Test-TrustedAdminOwner returns false first (still ProvisionError 20).
+  # Also verify directly when Test-TrustedAdminOwner is stubbed to true for non-elevated test runs:
+  function Test-TrustedAdminOwner([string] $Path) { return $true }
+
+  $script:ExpectedCertSha256 = '0' * 64
+  $threwHash = $false
+  try { Import-PublisherCertificate } catch [ProvisionError] { $threwHash = ($_.Exception.Message -match 'SHA-256 mismatch') }
+  Assert-True $threwHash 'Import-PublisherCertificate must reject publisher.cer SHA-256 mismatch'
+
+  $script:ExpectedCertSha256 = $caHash
+  $threwCa = $false
+  try { Import-PublisherCertificate } catch [ProvisionError] { $threwCa = ($_.Exception.Message -match 'CA=true') }
+  Assert-True $threwCa 'Import-PublisherCertificate must reject CA certificates'
+
+  $srvCert = New-SelfSignedCertificate -DnsName 'localhost' -CertStoreLocation Cert:\CurrentUser\My
+  $createdCerts.Add($srvCert.Thumbprint)
+  Export-Certificate -Cert $srvCert -FilePath $cerFile | Out-Null
+  $script:ExpectedCertSha256 = Get-Sha256Hex $cerFile
+  $threwEku = $false
+  try { Import-PublisherCertificate } catch [ProvisionError] { $threwEku = ($_.Exception.Message -match '1\.3\.6\.1\.5\.5\.7\.3\.3') }
+  Assert-True $threwEku 'Import-PublisherCertificate must reject non-Code-Signing EKUs'
+
+  # 8. remove-all-users-install.ps1 rejects untrusted InstallDir -----------
+  $psExe = Join-Path $SysDir 'WindowsPowerShell\v1.0\powershell.exe'
+  foreach ($badInstall in @(
+    'C:\Users\someone\AppData\Local\Programs\Project Manager',
+    'C:\Program Files\Project Manager\..\evil',
+    'D:\Other\Project Manager'
+  )) {
+    & $psExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $removePath -InstallDir $badInstall | Out-Null
+    Assert-True ($LASTEXITCODE -eq 1) "remove-all-users-install.ps1 must reject '$badInstall' with exit 1 (got $LASTEXITCODE)"
+  }
+} finally {
+  foreach ($tp in $createdCerts) {
+    Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $tp | Remove-Item -ErrorAction SilentlyContinue
+  }
+  $junctionDir = Join-Path $tempRoot 'junction-link'
+  if (Test-Path -LiteralPath $junctionDir) {
+    $cmdExe = Join-Path $SysDir 'cmd.exe'
+    & $cmdExe /c rmdir "`"$junctionDir`"" | Out-Null
+  }
+  if (Test-Path -LiteralPath $tempRoot) {
+    Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
+$global:LASTEXITCODE = 0
+Write-Host 'Provisioning hardening checks passed: env locking, reparse-point refusal, split ACLs, cert pinning, and uninstaller path validation.'

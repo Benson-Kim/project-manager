@@ -220,6 +220,12 @@ describe("electron-builder.config.cjs against electron-builder's own schema", ()
     expect(load({}).publish[0].publisherName).toBeUndefined();
   });
 
+  it("disables NSIS elevation and elevate.exe helper packaging", () => {
+    const cfg = load({});
+    expect(cfg.nsis.allowElevation).toBe(false);
+    expect(cfg.nsis.packElevateHelper).toBe(false);
+  });
+
   it("fuses: app code only from the verified asar, no inspector or NODE_OPTIONS, Node mode kept for the server", () => {
     expect(load({}).electronFuses).toEqual({
       runAsNode: true,
