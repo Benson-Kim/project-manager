@@ -18,7 +18,13 @@
     5. Backups folder writable by the SQL Server service; Uploads folder
        (attachments) writable by every local user without folder-object delete/reparse rights
     6. %ProgramData%\Modulus\machine.json (atomic write; a trusted folder from
-       before the rename, %ProgramData%\Project Manager, is moved there first)
+       before the rename, %ProgramData%\Project Manager, is moved there first).
+       It is readable only by SYSTEM, Administrators and the local group
+       'Modulus Users' ('Modulus Beta Users' for the beta); -ApproveUserSid adds
+       one Windows user to that group. The restrictive ACL is applied before any
+       secret byte is written. A machine.json that was readable by every local
+       user is treated as exposed: its SQL passwords and sign-in secret are
+       replaced.
 
   Secrets are never written to the log.
 
@@ -38,7 +44,8 @@ param(
   [ValidatePattern('^$|^[0-9a-fA-F]{64}$')] [string] $ExpectedCertSha256 = '',
   [switch] $RequireElevated,
   [switch] $ServiceOnly,
-  [switch] $Beta
+  [switch] $Beta,
+  [ValidatePattern('^$|^S-1-5-21(-\d+){4}$')] [string] $ApproveUserSid = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +68,8 @@ if ($Beta) {
   $AppLogin = 'pm_beta'
 }
 $WebLogin = if ($Beta) { 'pm_beta_web' } else { 'pm_web' }
+$AccessGroup = if ($Beta) { 'Modulus Beta Users' } else { 'Modulus Users' }
+$script:BroadSids = @('S-1-1-0', 'S-1-5-32-545', 'S-1-5-32-546', 'S-1-5-11', 'S-1-5-4', 'S-1-2-0')
 if (-not $DataRoot) {
   $DataRoot = Join-Path $RealProgramData $(if ($Beta) { 'Modulus Beta' } else { 'Modulus' })
 }
@@ -671,6 +680,65 @@ function Move-LegacyDataRoot {
   return "$DefaultDataRoot exists without machine.json; using $LegacyDataRoot as it is."
 }
 
+function Assert-ApprovableSid([string] $Sid) {
+  if (-not $Sid) { return }
+  $rid = 0
+  $isIndividual = ($Sid -match '^S-1-5-21(-\d+){4}$') -and [uint64]::TryParse(($Sid -split '-')[-1], [ref] $rid) -and ($rid -ge 1000)
+  if (($Sid -in $script:BroadSids) -or -not $isIndividual) {
+    throw [ProvisionError]::new(50, 'The Windows user to approve is not an individual local or domain account.')
+  }
+}
+
+function Initialize-AccessGroup {
+  Assert-ApprovableSid $ApproveUserSid
+  $path = "WinNT://./$AccessGroup,group"
+  if (-not [System.DirectoryServices.DirectoryEntry]::Exists($path)) {
+    $created = ([ADSI]'WinNT://.').Create('group', $AccessGroup)
+    $created.Put('Description', 'Windows users allowed to run Modulus on this PC')
+    $created.SetInfo()
+    Write-Log "Created local group '$AccessGroup'."
+  }
+  $group = [ADSI]$path
+  $groupSid = New-Object Security.Principal.SecurityIdentifier(([byte[]] $group.Properties['objectSid'].Value), 0)
+  if ($ApproveUserSid) {
+    $member = "WinNT://$ApproveUserSid"
+    if (-not $group.IsMember($member)) {
+      $group.Add($member)
+      Write-Log "Approved Windows user $ApproveUserSid for '$AccessGroup'."
+    }
+  }
+  return $groupSid
+}
+
+function New-ConfigFileSecurity([Security.Principal.SecurityIdentifier] $GroupSid) {
+  $acl = New-Object System.Security.AccessControl.FileSecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'))
+  foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+      (New-Object Security.Principal.SecurityIdentifier $sid), 'FullControl', 'Allow')))
+  }
+  $readers = @($GroupSid)
+  if ($ApproveUserSid) { $readers += New-Object Security.Principal.SecurityIdentifier $ApproveUserSid }
+  foreach ($reader in $readers) {
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($reader, 'ReadAndExecute', 'Allow')))
+  }
+  return , $acl
+}
+
+function Test-ConfigOpenToEveryone([string] $Path) {
+  try {
+    foreach ($rule in (Get-Acl -LiteralPath $Path).Access) {
+      if ($rule.AccessControlType -ne 'Allow') { continue }
+      $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+      if ($sid -in $script:BroadSids) { return $true }
+    }
+    return $false
+  } catch {
+    return $true
+  }
+}
+
 function Read-ExistingConfig {
   if (-not $script:TrustExistingConfig) {
     Write-Log 'WARNING: pre-existing machine.json was not administrator-owned; ignoring its secrets and regenerating.'
@@ -678,6 +746,10 @@ function Read-ExistingConfig {
   }
   if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { return $null }
   Assert-NoReparsePoint $ConfigPath $RealProgramData
+  if (Test-ConfigOpenToEveryone $ConfigPath) {
+    Write-Log 'WARNING: pre-existing machine.json was readable by every local user; treating its secrets as exposed and replacing them.'
+    return $null
+  }
   try { return (Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json) }
   catch { Write-Log "WARNING: existing machine.json is unreadable; it will be rewritten."; return $null }
 }
@@ -722,6 +794,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
   if ($ExpectedCertSha256) { $forwardArgs += @('-ExpectedCertSha256', (& $q $ExpectedCertSha256)) }
   if ($ServiceOnly) { $forwardArgs += '-ServiceOnly' }
   if ($Beta) { $forwardArgs += '-Beta' }
+  if ($ApproveUserSid) { $forwardArgs += @('-ApproveUserSid', (& $q $ApproveUserSid)) }
 
   $elevatedCmd = @(
     "`$ErrorActionPreference = 'Stop'",
@@ -749,6 +822,11 @@ try {
   $principal = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
   if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw [ProvisionError]::new(10, 'Provisioning must run as administrator.')
+  }
+
+  if ($ApproveUserSid) {
+    if ($ServiceOnly) { throw [ProvisionError]::new(50, 'A Windows user cannot be approved during a connection repair.') }
+    Assert-ApprovableSid $ApproveUserSid
   }
 
   Write-Log "=== Provisioning start (instance $InstanceName, port $Port) ==="
@@ -898,6 +976,7 @@ SELECT 1;
   }
   Write-Log "Logins '$AppLogin' (db owner, no dbcreator/sysadmin) and '$WebLogin' (app_executor) configured; 'sa' disabled."
 
+  $groupSid = Initialize-AccessGroup
   $config = [ordered]@{
     schemaVersion    = 1
     sql              = [ordered]@{
@@ -920,30 +999,23 @@ SELECT 1;
     backupDir        = $BackupDir
     # Added by F1 (ADR-0026); schemaVersion stays 1 so 1.0.x apps on this PC still read the file.
     uploadsDir       = $UploadsDir
+    accessGroup      = $AccessGroup
     provisionedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
   }
   $jsonBytes = (New-Object Text.UTF8Encoding $false).GetBytes(($config | ConvertTo-Json -Depth 5))
+  $fileAcl = New-ConfigFileSecurity $groupSid
   $tmp = Join-Path $DataRoot ("machine." + [guid]::NewGuid().ToString('N') + '.tmp')
-  $fs = [IO.File]::Open($tmp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+  $fs = $null
   try {
+    $fs = New-Object IO.FileStream($tmp, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]'Write, ReadPermissions, ChangePermissions, TakeOwnership', [IO.FileShare]::None, 4096, [IO.FileOptions]::None)
+    $fs.SetAccessControl($fileAcl)
     $fs.Write($jsonBytes, 0, $jsonBytes.Length)
-  } finally {
     $fs.Dispose()
-  }
-  try {
-    $fileAcl = New-Object System.Security.AccessControl.FileSecurity
-    $fileAcl.SetAccessRuleProtection($true, $false)
-    $fileAcl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'))
-    foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
-      $fileAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        (New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', 'Allow')))
-    }
-    $fileAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-      (New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-545'), 'ReadAndExecute', 'Allow')))
-    [IO.File]::SetAccessControl($tmp, $fileAcl)
+    $fs = $null
     Assert-NoReparsePoint $ConfigPath $RealProgramData
     Move-Item -LiteralPath $tmp -Destination $ConfigPath -Force
   } catch {
+    if ($fs) { $fs.Dispose() }
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     throw
   }

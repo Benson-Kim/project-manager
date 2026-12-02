@@ -130,6 +130,17 @@ export const messages = {
       "Try signing in again. If this continues, copy the support details and contact support.",
     copyDetails: "Copy support details",
     close: "Close",
+    accessNeeded: "This Windows user is not yet allowed to open Modulus data on this PC.",
+    accessPermission:
+      "Windows will ask an administrator to approve it once. Your saved work will be kept.",
+    accessApprove: "Approve this user",
+    accessApproving: "Approving this Windows user…",
+    accessSignOut: "Sign out of Windows and back in, then open Modulus again.",
+    secureNeeded: "Modulus can now keep its database passwords private from other Windows users.",
+    secureDetail:
+      "One administrator approval, then Modulus restarts. Not an administrator? Click Later.",
+    secureNow: "Protect now",
+    securing: "Protecting the database passwords…",
     restored: "Your data is available again",
     continue: "You can continue working or sign in again.",
   },

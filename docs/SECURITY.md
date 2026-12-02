@@ -136,7 +136,8 @@ foundation module.
 ## Secrets management
 
 - Production secrets live in the host's `.env` (server edition) or
-  `%ProgramData%\Project Manager\machine.json` (desktop; see DESKTOP.md
+  `%ProgramData%\Project Manager\machine.json` (desktop; readable only by SYSTEM,
+  Administrators and a dedicated local group, ADR-0080; see DESKTOP.md
   "Security notes" for its trust boundary). CI uses throwaway values on
   ephemeral containers and, where a real one is needed, GitHub Actions secrets
   (`MSSQL_SA_PASSWORD` for the backup rehearsal). The repo contains

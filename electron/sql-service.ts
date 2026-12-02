@@ -17,6 +17,7 @@ import {
 } from "./elevated-setup";
 import type { Logger } from "./log";
 import { SETUP_HASHES } from "./setup-hashes";
+import { isApprovableUserSid } from "./user-sid";
 
 const execFileAsync = promisify(execFile);
 
@@ -88,8 +89,13 @@ export async function runElevatedRepair(
   log: Logger,
   beta = APP_BETA,
   packaged = defaultIsPackaged(),
+  approveUserSid?: string,
 ): Promise<number> {
-  return runProvisioning(scriptPath, sqlInstaller, log, beta, [], packaged);
+  if (approveUserSid && !isApprovableUserSid(approveUserSid)) {
+    throw new Error("The Windows user to approve is not a valid account.");
+  }
+  const approval = approveUserSid ? ["-ApproveUserSid", approveUserSid] : [];
+  return runProvisioning(scriptPath, sqlInstaller, log, beta, approval, packaged);
 }
 
 /** Repairs the existing service only; never resets SQL logins or machine.json. */

@@ -259,6 +259,36 @@ describe("what a packaged build runs elevated", () => {
     expect(elevatedCommand(1)).toContain("-SqlInstaller");
   });
 
+  it("hands a Windows user to approve to the elevated setup as one quoted argument", async () => {
+    const sid = "S-1-5-21-1111111111-2222222222-3333333333-1002";
+    await runElevatedRepair("C:\\p\\provision.ps1", "C:\\none\\sql.exe", log, true, true, sid);
+    const command = elevatedCommand();
+    expect(command).toContain(`$arguments += @('-Beta', '-ApproveUserSid', '${sid}')`);
+    expect(command.indexOf("'-RequireElevated'")).toBeLessThan(
+      command.indexOf("'-ApproveUserSid'"),
+    );
+  });
+
+  it("never lets an account that is not a single local user reach the elevated command", async () => {
+    for (const sid of [
+      "S-1-1-0",
+      "S-1-5-32-545",
+      "S-1-5-21-1-2-3",
+      "S-1-5-21-1-2-3-501",
+      "S-1-5-21-1-2-3-1002'; Start-Process calc; '",
+    ]) {
+      await expect(
+        runElevatedRepair("C:\\p\\provision.ps1", "C:\\none\\sql.exe", log, false, true, sid),
+      ).rejects.toThrow("not a valid account");
+    }
+    expect(run.exec).not.toHaveBeenCalled();
+  });
+
+  it("leaves the approval argument out when no user is named", async () => {
+    await runElevatedRepair("C:\\p\\provision.ps1", "C:\\none\\sql.exe", log, false, true);
+    expect(elevatedCommand()).not.toContain("-ApproveUserSid");
+  });
+
   it("explains a setup file that did not match and logs it", async () => {
     run.exitCode = SETUP_FILE_UNVERIFIED;
     await expect(

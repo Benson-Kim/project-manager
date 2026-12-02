@@ -56,7 +56,13 @@ import type { LicenceStatus } from "./licence/policy";
 import { startLicence, type LicenceSetup } from "./licence/start";
 import { createLogger, describeError } from "./log";
 import { APP_BETA, APP_ID, APP_NAME, carryOverProfile, programDataDir } from "./app-folders";
-import { machineConfigPath, readMachineConfig, type MachineConfig } from "./machine-config";
+import {
+  ConfigAccessDeniedError,
+  machineConfigPath,
+  readMachineConfig,
+  type MachineConfig,
+} from "./machine-config";
+import { currentUserSid } from "./user-sid";
 import { NextServer } from "./next-server";
 import { DESKTOP_TOKEN_HEADER } from "./next-bootstrap";
 import { verifyResourceIntegrity } from "./integrity";
@@ -680,6 +686,7 @@ async function ensureDatabaseEngine(): Promise<MachineConfig> {
     return cfg;
   } catch (err) {
     log.error("[startup] database engine not ready", err);
+    if (err instanceof ConfigAccessDeniedError) return approveThisWindowsUser();
     const { response } = await dialog.showMessageBox({
       type: "warning",
       title: messages.desktopDatabase.title,
@@ -691,13 +698,7 @@ async function ensureDatabaseEngine(): Promise<MachineConfig> {
     });
     if (response !== 0) throw new Error("Database setup was not completed.");
     setSplashStatus("Repairing the database engine (this can take several minutes)…");
-    const code = await runElevatedRepair(
-      paths.provisionScript,
-      paths.sqlInstaller,
-      log,
-      APP_BETA,
-      app.isPackaged,
-    );
+    const code = await repairWithApproval();
     if (code !== 0) {
       throw new Error(`Database repair failed (code ${code}). Details: ${provisionLog()}`);
     }
@@ -715,6 +716,89 @@ function provisionLog(): string {
   return path.join(programDataDir(), "logs", "provision.log");
 }
 
+/**
+ * Every repair rewrites machine.json for the people allowed to read it, so the one who clicked
+ * Repair is approved in the same run; without that the repair would lock them out of their own file.
+ */
+async function repairWithApproval(): Promise<number> {
+  const sid = await currentUserSid();
+  if (!sid) log.warn("[repair] this Windows user could not be identified: nobody is approved");
+  return runElevatedRepair(
+    paths.provisionScript,
+    paths.sqlInstaller,
+    log,
+    APP_BETA,
+    app.isPackaged,
+    sid,
+  );
+}
+
+/** machine.json is there but this user may not read it: one approval, then at most one re-read. */
+async function approveThisWindowsUser(): Promise<MachineConfig> {
+  const copy = messages.desktopDatabase;
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    title: copy.title,
+    message: copy.accessNeeded,
+    detail: copy.accessPermission,
+    buttons: [copy.accessApprove, "Quit"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response !== 0) throw new Error("This Windows user was not approved.");
+  setSplashStatus(copy.accessApproving);
+  const code = await repairWithApproval();
+  if (code !== 0) throw new Error(`Approval failed (code ${code}). Details: ${provisionLog()}`);
+  try {
+    const cfg = readMachineConfig(machineConfigPath(app.isPackaged), {
+      packaged: app.isPackaged,
+    });
+    if (!(await configureDatabaseRecovery(cfg).ensureReady())) {
+      throw new Error("The database connection could not be restored after approval.");
+    }
+    return cfg;
+  } catch (err) {
+    if (err instanceof ConfigAccessDeniedError) {
+      await message("warning", copy.title, copy.accessSignOut);
+    }
+    throw err;
+  }
+}
+
+/**
+ * A machine.json without the access group was readable by every local user. One offer per day
+ * until a Repair has restricted it (the repair also replaces the passwords); never blocks start-up.
+ */
+async function offerConfigSecuring(cfg: MachineConfig): Promise<MachineConfig> {
+  if (!app.isPackaged || cfg.accessGroup) return cfg;
+  const today = new Date().toISOString().slice(0, 10);
+  if (settings.get().configSecureOfferedOn === today) return cfg;
+  settings.set({ configSecureOfferedOn: today });
+  const copy = messages.desktopDatabase;
+  const { response } = await dialog.showMessageBox({
+    type: "info",
+    title: copy.title,
+    message: copy.secureNeeded,
+    detail: copy.secureDetail,
+    buttons: [copy.secureNow, copy.later],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return cfg;
+  setSplashStatus(copy.securing);
+  try {
+    if ((await repairWithApproval()) === 0) {
+      app.relaunch();
+      app.exit(0);
+    }
+    log.warn("[config] restricting machine.json did not complete");
+  } catch (err) {
+    log.warn(`[config] restricting machine.json did not complete: ${describeError(err)}`);
+  }
+  return cfg;
+}
+
 // ---------------------------------------------------------------------------
 // Attachments folder (ADR-0026 §9). A PC provisioned before F1 has no
 // uploadsDir, and only an administrator can create it. The client's staff are
@@ -724,13 +808,7 @@ function provisionLog(): string {
 
 /** Elevated provisioning (idempotent), then machine.json again; throws when it fails. */
 async function setUpAttachmentsFolder(): Promise<MachineConfig> {
-  const code = await runElevatedRepair(
-    paths.provisionScript,
-    paths.sqlInstaller,
-    log,
-    APP_BETA,
-    app.isPackaged,
-  );
+  const code = await repairWithApproval();
   if (code !== 0) throw new Error(`Setup failed (code ${code}). Details: ${provisionLog()}`);
   const cfg = readMachineConfig(machineConfigPath(app.isPackaged), {
     packaged: app.isPackaged,
@@ -798,13 +876,7 @@ async function offerSqlWebSetup(cfg: MachineConfig): Promise<MachineConfig> {
   if (response !== 0) return cfg;
   setSplashStatus("Updating database logins…");
   try {
-    const code = await runElevatedRepair(
-      paths.provisionScript,
-      paths.sqlInstaller,
-      log,
-      APP_BETA,
-      app.isPackaged,
-    );
+    const code = await repairWithApproval();
     if (code !== 0) return cfg;
     return readMachineConfig(machineConfigPath(app.isPackaged), { packaged: app.isPackaged });
   } catch (err) {
@@ -1152,7 +1224,9 @@ async function bootstrap(): Promise<void> {
   splash = createSplash();
 
   try {
-    config = await offerSqlWebSetup(await offerAttachmentsSetup(await ensureDatabaseEngine()));
+    config = await offerSqlWebSetup(
+      await offerAttachmentsSetup(await offerConfigSecuring(await ensureDatabaseEngine())),
+    );
     const cfg = config;
 
     setSplashStatus("Checking the database…");
