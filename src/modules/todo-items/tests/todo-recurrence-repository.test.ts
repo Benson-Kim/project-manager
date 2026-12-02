@@ -128,6 +128,23 @@ describe("listTodoCalendar", () => {
     ]);
   });
 
+  it("reads the alert day the viewer has waiting on a to-do, and none when the row has no alert", async () => {
+    execProcSets.mockResolvedValue([
+      [
+        { ...listed, ...noRule, AlertDay: new Date("2026-11-04T00:00:00Z") },
+        { ...listed, TodoItemId: 5, ...noRule, AlertDay: null },
+        { ...listed, TodoItemId: 6, ...noRule },
+      ],
+      [],
+    ]);
+    const r = await listTodoCalendar({ projectId: null, from: "2026-10-26", to: "2026-12-06" }, 7);
+    expect(r.todos.map((t) => [t.todoItemId, t.alertDay])).toEqual([
+      [4, "2026-11-04"],
+      [5, null],
+      [6, null],
+    ]);
+  });
+
   it("reads an empty window", async () => {
     execProcSets.mockResolvedValue([]);
     expect(

@@ -589,10 +589,13 @@ export const messages = {
       next: "Next month",
       today: "This month",
       more: (count: number) => `+${count} more`,
+      moreWithAlerts: (count: number, alerts: number) =>
+        `+${count} more, ${alerts === 1 ? "1 with an alert" : `${alerts} with alerts`}`,
       dayTitle: (day: string) => `To-dos on ${day}`,
       addOn: (day: string) => `Add a to-do on ${day}`,
       planOn: (day: string) => `Open ${day} in the planner`,
       alertOn: (title: string, day: string) => `Set an alert for ${title} on ${day}`,
+      alertSet: (title: string, day: string) => `Alert set for ${title} on ${day}`,
       empty: "Nothing on the calendar this month.",
       cut: "Some to-dos repeat too often to show every time this month.",
       skipped: "Skipped",

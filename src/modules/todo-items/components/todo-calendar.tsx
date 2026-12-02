@@ -9,7 +9,7 @@ import { Toolbar } from "@/components/ui/toolbar";
 import { canInProject } from "@/lib/auth/rbac";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
-import type { CalendarEntry, MonthGrid } from "../calendar";
+import { entryHasAlert, hiddenAlertCount, type CalendarEntry, type MonthGrid } from "../calendar";
 import { nonWorkingDaysByDay } from "../non-working-days";
 import { plannerStartFor } from "../planner";
 import type { NonWorkingDay } from "../schemas/non-working-day";
@@ -90,8 +90,10 @@ function AddOnDay({ day, onAdd }: { day: string; onAdd: (day: string) => void })
   );
 }
 
-const iconButton =
-  "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-surface-raised hover:text-ink md:min-h-6 md:min-w-6";
+const iconButtonShape =
+  "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded hover:bg-surface-raised md:min-h-6 md:min-w-6";
+const iconButton = `${iconButtonShape} text-ink-muted hover:text-ink`;
+const iconButtonAlertSet = `${iconButtonShape} text-danger`;
 
 function PlanOnDay({ day, onPlan }: { day: string; onPlan: (day: string) => void }) {
   return (
@@ -119,6 +121,25 @@ function PlanOnDay({ day, onPlan }: { day: string; onPlan: (day: string) => void
   );
 }
 
+function BellIcon({ filled = false }: { filled?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="size-3.5"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.5"
+      aria-hidden="true"
+    >
+      <path
+        d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3l1-1ZM6.5 14a1.5 1.5 0 0 0 3 0"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function AlertOnEntry({
   entry,
   onAlert,
@@ -126,7 +147,9 @@ function AlertOnEntry({
   entry: CalendarEntry;
   onAlert: (entry: CalendarEntry) => void;
 }) {
-  const label = C.alertOn(entry.todo.title ?? messages.app.untitled, formatDate(entry.day));
+  const alertSet = entryHasAlert(entry);
+  const title = entry.todo.title ?? messages.app.untitled;
+  const label = (alertSet ? C.alertSet : C.alertOn)(title, formatDate(entry.day));
   return (
     <button
       type="button"
@@ -134,23 +157,11 @@ function AlertOnEntry({
       title={label}
       data-testid="calendar-alert"
       data-key={entry.key}
+      data-alert-set={alertSet || undefined}
       onClick={() => onAlert(entry)}
-      className={iconButton}
+      className={alertSet ? iconButtonAlertSet : iconButton}
     >
-      <svg
-        viewBox="0 0 16 16"
-        className="size-3.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        aria-hidden="true"
-      >
-        <path
-          d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3l1-1ZM6.5 14a1.5 1.5 0 0 0 3 0"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <BellIcon filled={alertSet} />
     </button>
   );
 }
@@ -210,6 +221,8 @@ function DayEntries({
   const all = byDay.get(day) ?? [];
   if (all.length === 0) return null;
   const shown = all.slice(0, limit);
+  const hiddenCount = all.length - shown.length;
+  const hiddenAlerts = hiddenAlertCount(all, limit);
   return (
     <ul className="mt-1 flex flex-col gap-0.5">
       {shown.map((entry) => (
@@ -235,10 +248,24 @@ function DayEntries({
           <button
             type="button"
             data-testid="calendar-more"
+            data-hidden-alerts={hiddenAlerts > 0 ? hiddenAlerts : undefined}
+            title={hiddenAlerts > 0 ? C.moreWithAlerts(hiddenCount, hiddenAlerts) : undefined}
             onClick={() => onMore(day)}
             className="min-h-11 w-full rounded px-1 text-left text-xs font-medium text-accent hover:bg-surface-raised md:min-h-6"
           >
-            {C.more(all.length - shown.length)}
+            {hiddenAlerts > 0 ? (
+              <>
+                <span aria-hidden="true" className="inline-flex items-center gap-1">
+                  {C.more(hiddenCount)}
+                  <span className="text-danger">
+                    <BellIcon filled />
+                  </span>
+                </span>
+                <span className="sr-only">{C.moreWithAlerts(hiddenCount, hiddenAlerts)}</span>
+              </>
+            ) : (
+              C.more(hiddenCount)
+            )}
           </button>
         </li>
       ) : null}
