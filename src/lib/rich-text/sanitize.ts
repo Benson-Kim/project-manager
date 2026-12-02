@@ -9,7 +9,7 @@ import {
   nearestColor,
   numberingCss,
 } from "./formats";
-import { isAllowedImageSrc } from "./images";
+import { imagePixels, isAllowedImageSrc } from "./images";
 import { isAllowedLinkHref, isAllowedLocalPath, LOCAL_PATH_LINK_ATTRIBUTES } from "./links";
 import { installRichTextSanitizer } from "./schema";
 
@@ -39,7 +39,8 @@ export function legacyFontSizeToPt(size: string | undefined): string | null {
 
 // Font names: letters, digits, spaces, hyphens, quotes and commas; no ( ) ; : \ or url().
 const FONT_FAMILY = /^[\w\s"',-]{1,200}$/;
-const FONT_SIZE = /^\d{1,3}(?:\.\d{1,4})?(?:pt|px)$/;
+// 1 to 200: the toolbar stops at 72pt, and a larger run only fills the screen with one glyph.
+const FONT_SIZE = /^(?:(?:[1-9]\d?|1\d\d)(?:\.\d{1,4})?|200)(?:pt|px)$/;
 const TEXT_DECORATION = /^(?:none|underline|line-through)(?:\s+(?:underline|line-through))?$/;
 const CELL_SPAN = /^(?:[1-9]|[1-4]\d|50)$/;
 const HEADINGS = ["h2", "h3", "h4", "h5", "h6"] as const;
@@ -124,6 +125,23 @@ function legacyFont(_tagName: string, attribs: sanitizeHtml.Attributes): sanitiz
   return { tagName: "span", attribs: kept };
 }
 
+/**
+ * A picture keeps the size the editor gave it (ADR-0078), as width and height attributes in whole
+ * pixels. A size that is not that — a percentage, a unit, a CSS declaration — is dropped, and a
+ * height without a width goes with it, so the stored size is always one the browser can scale from
+ * the page's own width. Style never reaches a picture: the allow-list below carries no img style.
+ */
+function picture(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
+  const kept = { ...attribs };
+  const width = imagePixels(attribs.width);
+  const height = width === null ? null : imagePixels(attribs.height);
+  if (width === null) delete kept.width;
+  else kept.width = width;
+  if (height === null) delete kept.height;
+  else kept.height = height;
+  return { tagName: "img", attribs: kept };
+}
+
 /** Only http/https/mailto links survive, always with rel; anything else keeps its text. */
 function link(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
   const href = attribs.href?.trim() ?? "";
@@ -136,7 +154,11 @@ function link(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.
   return { tagName: "span", attribs: {} };
 }
 
+const CONTROL_CHARACTERS = new RegExp("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]", "g");
+
 const OPTIONS: sanitizeHtml.IOptions = {
+  // Text only: a control character inside an attribute is refused by that attribute's own rule.
+  textFilter: (text) => text.replace(CONTROL_CHARACTERS, ""),
   allowedTags: [
     "p",
     "br",
@@ -164,7 +186,7 @@ const OPTIONS: sanitizeHtml.IOptions = {
   // The transforms below check every value; these lists only name what may stay.
   allowedAttributes: {
     a: ["href", "rel", "data-local-path", ...Object.keys(LOCAL_PATH_LINK_ATTRIBUTES)],
-    img: ["src", "alt"],
+    img: ["src", "alt", "width", "height"],
     td: ["colspan", "rowspan", "data-shade"],
     th: ["colspan", "rowspan", "data-shade"],
     span: ["style", "data-color"],
@@ -217,6 +239,7 @@ const OPTIONS: sanitizeHtml.IOptions = {
     td: cell,
     th: cell,
     span,
+    img: picture,
     mark: highlight,
     ol: orderedList,
     hr: rule,
@@ -225,9 +248,21 @@ const OPTIONS: sanitizeHtml.IOptions = {
   },
 };
 
-/** Sanitises rich-text HTML to the ADR-0025 allow-list. Idempotent. */
+const MAX_PASSES = 4;
+
+/**
+ * Sanitises rich-text HTML to the ADR-0025 allow-list. The result is a fixed point: markup the
+ * parser repairs (a div holding a table) is run again until a pass changes nothing, so rendering
+ * and saving never keep adding to it.
+ */
 export function sanitizeRichText(html: string): string {
-  return sanitizeHtml(html, OPTIONS).trim();
+  let current = html;
+  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+    const next = sanitizeHtml(current, OPTIONS).trim();
+    if (next === current) break;
+    current = next;
+  }
+  return current;
 }
 
 /**

@@ -68,3 +68,18 @@ export function resolveTimeZone(sources: TimeZoneSources = {}): string {
   sources.onInvalidOverride?.(override);
   return fallback;
 }
+
+/**
+ * The cookie the app shell writes with the viewer's IANA zone, so a server render knows which
+ * calendar day the viewer is on (ADR-0077). Absent on the very first request of a new browser.
+ */
+export const VIEWER_TIME_ZONE_COOKIE = "viewer-tz";
+
+/**
+ * The calendar day `now` falls on for someone in `timeZone`, "YYYY-MM-DD". UTC's day when the
+ * zone is missing or not one the runtime knows — the honest fallback, never a guess.
+ */
+export function dayInZone(timeZone: string | null | undefined, now: Date = new Date()): string {
+  if (!timeZone) return now.toISOString().slice(0, 10);
+  return (wallClockInZone(timeZone, now) ?? now).toISOString().slice(0, 10);
+}

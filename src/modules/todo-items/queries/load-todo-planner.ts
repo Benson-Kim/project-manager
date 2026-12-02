@@ -19,7 +19,10 @@ export interface TodoPlannerData {
   search: string;
 }
 
-/** The three days `?days=` asks for, and the newest to-dos not yet on the calendar. */
+/**
+ * The three days `?days=` asks for, and the newest to-dos not yet on the calendar. `today` is the
+ * viewer's day, injected by the caller from `viewerToday()` (ADR-0077).
+ */
 export async function loadTodoPlanner(
   scope: {
     days: string | undefined;
@@ -28,7 +31,7 @@ export async function loadTodoPlanner(
     search?: string;
   },
   actorUserId: number,
-  today: string = new Date().toISOString().slice(0, 10),
+  today: string,
 ): Promise<TodoPlannerData> {
   const window = plannerWindow(scope.days, today);
   const [scheduled, page, calendar] = await Promise.all([
@@ -41,6 +44,7 @@ export async function loadTodoPlanner(
       {
         withoutProject: scope.withoutProject,
         unscheduled: true,
+        today,
       },
     ),
     listTodoCalendar({ projectId: scope.projectId, from: window.from, to: window.to }, actorUserId),

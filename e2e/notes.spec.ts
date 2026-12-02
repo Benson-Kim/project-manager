@@ -546,3 +546,62 @@ test("a Viewer can neither paste nor upload a note picture", async ({ page, brow
 
   await deleteNotebook(page);
 });
+
+/** A picture big enough to resize: the 1x1 PNG above is smaller than its own drag handles. */
+async function pastePicture(target: Locator, size: { width: number; height: number }) {
+  await target.evaluate(async (el, box) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = box.width;
+    canvas.height = box.height;
+    const context = canvas.getContext("2d");
+    if (context) {
+      context.fillStyle = "#36c";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) return;
+    const dt = new DataTransfer();
+    dt.items.add(new File([blob], "screenshot.png", { type: "image/png" }));
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+    );
+  }, size);
+}
+
+test("a pasted picture can be resized with the keyboard and keeps its size on reload", async ({
+  page,
+}) => {
+  await newNotebook(page);
+  const ed = editor(page);
+  await ed.click();
+  await pastePicture(ed, { width: 240, height: 120 });
+
+  const img = ed.locator('img[src^="/api/files/"][src$="owner=note"]').first();
+  await expect(img).toBeVisible({ timeout: 15_000 });
+  await expect
+    .poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0))
+    .toBe(true);
+  // The drag handles the client needs a mouse for; the keystroke below is the same resize.
+  await expect(ed.locator('[data-resize-handle="bottom-right"]')).toHaveCount(1);
+
+  const widthOf = (picture: Locator) => picture.evaluate((i: HTMLImageElement) => i.style.width);
+  const started = await img.evaluate((i: HTMLImageElement) => i.offsetWidth);
+  await img.click();
+  await page.keyboard.press("Control+Shift+ArrowRight");
+  await expect.poll(() => widthOf(img)).toMatch(/^\d+px$/);
+  const resized = await widthOf(img);
+  expect(Number.parseInt(resized, 10)).toBeGreaterThan(started);
+
+  await savePage(page, "With a resized screenshot");
+  await expect(
+    page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
+  ).toBeVisible({ timeout: 15_000 });
+
+  // Only the saved width attribute can put the size back after a reload: a style never survives
+  // the sanitiser, so this is the size making the round trip through the server.
+  await page.reload();
+  await expect(editor(page)).toBeVisible({ timeout: 15_000 });
+  const reloaded = editor(page).locator('img[src^="/api/files/"][src$="owner=note"]').first();
+  await expect(reloaded).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => widthOf(reloaded)).toBe(resized);
+});

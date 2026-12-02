@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/config";
 import { messages } from "@/lib/messages";
+import { ClearPendingLink } from "./clear-pending-link";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: `${messages.auth.loginTitle} — ${messages.app.name}` };
@@ -31,6 +32,7 @@ export default async function LoginPage({
           {messages.auth.sessionExpired}
         </p>
       ) : null}
+      <ClearPendingLink />
       <LoginForm />
     </main>
   );

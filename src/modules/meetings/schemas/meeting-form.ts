@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCalendarDay } from "@/lib/day-input";
 import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { toDateInput } from "@/lib/format";
 import { messages } from "@/lib/messages";
@@ -52,7 +53,7 @@ const dateInput = z
   .string()
   .trim()
   .optional()
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), messages.errors.VALIDATION)
+  .refine((v) => !v || isCalendarDay(v), messages.errors.VALIDATION)
   .transform((v) => (v ? new Date(v) : null));
 
 /** "HH:mm" from <input type="time">; empty is no time. */

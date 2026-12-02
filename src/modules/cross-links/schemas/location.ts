@@ -52,7 +52,7 @@ export const CROSS_LINK_MAX_PER_LOCATION = 25;
 export const CROSS_LINK_MAX_PER_PROJECT = 500;
 export const PAGE_NOTE_MAX_PER_LOCATION = 20;
 export const PAGE_NOTE_MAX_PER_PROJECT = 500;
-export const CROSS_LINK_LIST_LIMIT = 200;
+export const CROSS_LINK_LIST_LIMIT = 1000;
 
 export const MAX_LINK_TITLE_LEN = 120;
 export const MAX_LINK_NOTE_LEN = 500;

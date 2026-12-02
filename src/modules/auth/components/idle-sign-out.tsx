@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { NEVER_IDLE_TIMEOUT } from "@/lib/auth/idle-timeout";
+import { clearPendingCrossLink } from "@/modules/cross-links/components/pending-link-storage";
 import { idleSignOutAction } from "../actions";
 
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
@@ -50,6 +51,7 @@ export function IdleSignOut({ idleTimeoutMinutes }: { idleTimeoutMinutes: number
     const signOut = () => {
       if (signingOut) return;
       signingOut = true;
+      clearPendingCrossLink();
       idleSignOutAction().catch(() => {
         signingOut = false;
       });

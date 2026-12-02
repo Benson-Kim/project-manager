@@ -5,11 +5,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { Menu, MenuButton, MenuLink } from "@/components/ui/menu";
 import { messages } from "@/lib/messages";
-import { logoutAction } from "@/modules/auth/actions";
 import { SEARCH_MAX_LENGTH } from "@/modules/search/schemas/search";
 import { useTheme } from "../theme/theme-provider";
 import { initialsFrom } from "./initials";
 import { bellLook } from "./bell-look";
+import { SignOutForm } from "./sign-out-form";
 import { BellIcon, MoonIcon, NewWindowIcon, SunIcon } from "./shell-icons";
 
 export interface ShellAlert {
@@ -436,9 +436,9 @@ export function AvatarMenu({ username }: { username: string }) {
     >
       <MenuLink href="/change-password">{messages.auth.changePassword}</MenuLink>
       <MenuLink href="/settings">{messages.nav.settings}</MenuLink>
-      <form action={logoutAction}>
+      <SignOutForm>
         <MenuButton type="submit">{messages.auth.signOut}</MenuButton>
-      </form>
+      </SignOutForm>
     </Menu>
   );
 }
