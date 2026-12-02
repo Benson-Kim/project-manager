@@ -10,12 +10,17 @@ import { canInProject } from "@/lib/auth/rbac";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import type { CalendarEntry, MonthGrid } from "../calendar";
+import { nonWorkingDaysByDay } from "../non-working-days";
 import { plannerStartFor } from "../planner";
+import type { NonWorkingDay } from "../schemas/non-working-day";
 import { isClosedStatus } from "../schemas/todo-item";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
+import { NonWorkingDayMark } from "./non-working-day-mark";
+import { NonWorkingDaysDialog } from "./non-working-days-dialog";
 import { TodoOccurrenceDialog } from "./todo-occurrence-dialog";
 
 const C = messages.todoItems.calendar;
+const N = messages.todoItems.nonWorkingDays;
 const WEEKDAYS = messages.todoItems.repeat.weekdays;
 const SHOWN_PER_DAY = 3;
 
@@ -211,6 +216,14 @@ function DayEntries({
         <li key={entry.key} className="flex items-center gap-0.5">
           <div className="min-w-0 flex-1">
             <EntryButton entry={entry} onOpen={onOpen} showNote={showNote} />
+            {entry.pushedFrom ? (
+              <p
+                className="px-1 text-[0.65rem] leading-tight text-ink-muted"
+                data-testid="calendar-moved"
+              >
+                {N.movedFrom(formatDate(entry.pushedFrom))}
+              </p>
+            ) : null}
           </div>
           {canInProject(entry.todo.actorAccess, "todo-alerts:create") ? (
             <AlertOnEntry entry={entry} onAlert={onAlert} />
@@ -243,6 +256,8 @@ export function TodoCalendar({
   today,
   entries,
   cut,
+  nonWorkingDays,
+  canSetHoliday = false,
   projectFilterOptions,
   canAdd = false,
   switchable = true,
@@ -255,6 +270,10 @@ export function TodoCalendar({
   entries: readonly CalendarEntry[];
   /** How many series were cut short in this window. */
   cut: number;
+  /** Vacation days, days off and statutory holidays in the window: markers, not entries. */
+  nonWorkingDays: readonly NonWorkingDay[];
+  /** Administrators set the statutory holidays everyone sees; everyone marks their own days. */
+  canSetHoliday?: boolean;
   /** /todo's project filter; omitted on a project page. */
   projectFilterOptions?: readonly { id: number; name: string }[];
   /** Offers "New to-do" and a "+" on each day, which starts the to-do on that day. */
@@ -266,7 +285,9 @@ export function TodoCalendar({
   const addOn = (day: string | null) => update({ id: "new", day });
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [occurrence, setOccurrence] = useState<CalendarEntry | null>(null);
+  const [markingDays, setMarkingDays] = useState(false);
   const byDay = groupByDay(entries);
+  const notWorked = nonWorkingDaysByDay(nonWorkingDays, grid.window);
   const inMonth = (day: string) => day.startsWith(month);
   const openSeries = (entry: CalendarEntry) => {
     setOccurrence(null);
@@ -285,7 +306,9 @@ export function TodoCalendar({
   const canAddOn = (day: string) => canAdd && day >= today;
   const weeks = Array.from({ length: 6 }, (_, w) => grid.days.slice(w * 7, w * 7 + 7));
   const agenda = grid.days.flatMap((day, i) =>
-    inMonth(day) && byDay.has(day) ? [{ day, weekday: WEEKDAYS[i % 7] }] : [],
+    inMonth(day) && (byDay.has(day) || notWorked.has(day))
+      ? [{ day, weekday: WEEKDAYS[i % 7] }]
+      : [],
   );
 
   return (
@@ -329,6 +352,16 @@ export function TodoCalendar({
         </button>
         <CalendarModeSwitch mode="month" day={plannerStartFor(month, today)} />
         <div className="ml-auto flex items-center gap-2">
+          {canAdd ? (
+            <button
+              type="button"
+              data-testid="calendar-days-off"
+              onClick={() => setMarkingDays(true)}
+              className={navButton}
+            >
+              {messages.todoItems.nonWorkingDays.open}
+            </button>
+          ) : null}
           {canAdd ? (
             <button
               type="button"
@@ -387,6 +420,9 @@ export function TodoCalendar({
                       {canAddOn(day) ? <AddOnDay day={day} onAdd={addOn} /> : null}
                     </div>
                   </div>
+                  {(notWorked.get(day) ?? []).map((marked) => (
+                    <NonWorkingDayMark key={marked.nonWorkingDayId} day={marked} />
+                  ))}
                   <DayEntries
                     day={day}
                     byDay={byDay}
@@ -416,6 +452,9 @@ export function TodoCalendar({
                 {canAddOn(day) ? <AddOnDay day={day} onAdd={addOn} /> : null}
               </div>
             </div>
+            {(notWorked.get(day) ?? []).map((marked) => (
+              <NonWorkingDayMark key={marked.nonWorkingDayId} day={marked} />
+            ))}
             <DayEntries
               day={day}
               byDay={byDay}
@@ -449,6 +488,13 @@ export function TodoCalendar({
         entry={occurrence}
         onClose={() => setOccurrence(null)}
         onSeries={openSeries}
+      />
+      <NonWorkingDaysDialog
+        open={markingDays}
+        onOpenChange={setMarkingDays}
+        month={month}
+        canSetHoliday={canSetHoliday}
+        days={nonWorkingDays}
       />
     </div>
   );

@@ -10,6 +10,7 @@ import { ProjectMath } from "@/modules/financials/components/project-math/projec
 import { listFinancials } from "@/modules/financials/repository/financials";
 import { getProjectMathState } from "@/modules/financials/repository/project-math-state";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
+import { listNonWorkingDays } from "@/modules/todo-items/repository/non-working-days";
 import { parseProjectId } from "../../project-id";
 
 export const metadata: Metadata = {
@@ -17,6 +18,15 @@ export const metadata: Metadata = {
 };
 
 const idSchema = z.coerce.number().int().positive();
+
+const DAY_MS = 86_400_000;
+
+/** A year behind and two ahead, which is what the duration sums reach across. */
+function workingDayWindow() {
+  const now = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return { from: iso(now - 365 * DAY_MS), to: iso(now + 730 * DAY_MS) };
+}
 
 /** The project's currency: the open financial's (?f=<id>), else the first financial that has one. */
 export default async function ProjectMathPage({
@@ -32,10 +42,11 @@ export default async function ProjectMathPage({
   const raw = (await searchParams).f;
   const picked = idSchema.safeParse(Array.isArray(raw) ? raw[0] : raw);
 
-  const [rows, saved, allows] = await Promise.all([
+  const [rows, saved, allows, notWorked] = await Promise.all([
     orNotFound(listFinancials(listParamsSchema.parse({}), session.userId, projectId, 100)),
     getProjectMathState(projectId, session.userId),
     getProjectPermissions(projectId, session.userId),
+    listNonWorkingDays(workingDayWindow(), session.userId),
   ]);
   const currencies = rows.map((row) => ({
     id: row.FinancialId,
@@ -51,6 +62,7 @@ export default async function ProjectMathPage({
     <ProjectMath
       projectId={projectId}
       currency={currency}
+      nonWorkingDays={notWorked.map((day) => day.day)}
       saved={saved}
       canSave={allows("financials:update")}
     />
