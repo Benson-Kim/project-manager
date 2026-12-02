@@ -70,26 +70,33 @@ const VOID_TAGS = new Set([
 ]);
 
 /**
- * Whether the HTML opens more than `limit` elements inside each other. One linear pass over the
- * tags; it may overcount markup that leaves tags unclosed, which the editor never writes.
+ * Whether the HTML opens more than `limit` elements inside each other, counted the way an HTML
+ * parser nests them: only a void tag ends where it starts (a slash on any other tag changes
+ * nothing), a closing tag closes the nearest open element of its name and is ignored when none is
+ * open, and a comment ends at the first "-->" after its "<!-" (so "<!-->" is already complete). One
+ * pass over the tags; it may overcount markup that leaves tags unclosed, which the editor never
+ * writes, and never undercounts.
  */
 export function nestingExceeds(html: string, limit: number): boolean {
-  let depth = 0;
+  const stack: string[] = [];
   let open = html.indexOf("<");
   while (open !== -1) {
-    const comment = html.startsWith("<!--", open);
-    const end = comment ? html.indexOf("-->", open + 4) : html.indexOf(">", open + 1);
-    if (end === -1) return false;
-    if (comment) {
-      open = html.indexOf("<", end + 3);
+    if (html.startsWith("<!--", open)) {
+      const close = html.indexOf("-->", open + 2);
+      open = html.indexOf("<", close === -1 ? open + 4 : close + 3);
       continue;
     }
-    if (html.charCodeAt(open + 1) === 47) {
-      depth = Math.max(0, depth - 1);
-    } else {
-      const name = /^[a-z][a-z0-9-]*/i.exec(html.slice(open + 1, Math.min(end, open + 16)))?.[0];
-      const selfClosing = html.charCodeAt(end - 1) === 47;
-      if (name && !selfClosing && !VOID_TAGS.has(name.toLowerCase()) && ++depth > limit) {
+    const end = html.indexOf(">", open + 1);
+    if (end === -1) return false;
+    const closing = html.charCodeAt(open + 1) === 47;
+    const name = /^[a-z][a-z0-9-]*/i
+      .exec(html.slice(open + (closing ? 2 : 1), Math.min(end, open + 18)))?.[0]
+      ?.toLowerCase();
+    if (name && !VOID_TAGS.has(name)) {
+      if (closing) {
+        const index = stack.lastIndexOf(name);
+        if (index !== -1) stack.length = index;
+      } else if (stack.push(name) > limit) {
         return true;
       }
     }

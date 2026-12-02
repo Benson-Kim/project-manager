@@ -619,6 +619,68 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* A picture being resized sits in the editor's own wrapper; it never grows past the text column. */
+.rich-text [data-resize-container],
+.rich-text [data-resize-wrapper] {
+  max-width: 100%;
+}
+
+/*
+ * The resize sets the width; the height follows it, so a picture asked to be wider than the
+ * editor is scaled down whole instead of stretched. The !important is there because the editor
+ * writes the height it is dragging to as an inline style.
+ */
+.rich-text [data-resize-wrapper] > img {
+  height: auto !important;
+}
+
+/*
+ * The corner handles appear once the picture is selected. Until then they take no clicks: on a
+ * small picture a handle covers the whole of it, and the click has to reach the picture first.
+ */
+.rich-text [data-resize-handle] {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid var(--surface);
+  border-radius: var(--radius-sm);
+  background: var(--focus);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rich-text [data-resize-handle="top-left"] {
+  cursor: nwse-resize;
+  margin: -0.375rem 0 0 -0.375rem;
+}
+
+.rich-text [data-resize-handle="top-right"] {
+  cursor: nesw-resize;
+  margin: -0.375rem -0.375rem 0 0;
+}
+
+.rich-text [data-resize-handle="bottom-left"] {
+  cursor: nesw-resize;
+  margin: 0 0 -0.375rem -0.375rem;
+}
+
+.rich-text [data-resize-handle="bottom-right"] {
+  cursor: nwse-resize;
+  margin: 0 -0.375rem -0.375rem 0;
+}
+
+.rich-text [data-resize-container].ProseMirror-selectednode [data-resize-handle],
+.rich-text [data-resize-container]:has(img.ProseMirror-selectednode) [data-resize-handle] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* The selection ring belongs on the picture, not on the row the wrapper is laid out in. */
+.rich-text [data-resize-container].ProseMirror-selectednode > [data-resize-wrapper] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
 .rich-text-uploading {
   display: inline-flex;
   align-items: center;

@@ -46,22 +46,79 @@ export const BLOCKED_LOCAL_EXTENSIONS: readonly string[] = [
   "jar",
   "msc",
   "sh",
+  "url",
+  "scf",
+  "chm",
+  "dll",
+  "ocx",
+  "sys",
+  "iso",
+  "vhd",
+  "vhdx",
+  "library-ms",
+  "search-ms",
+  "settingcontent-ms",
+  "appref-ms",
+  "application",
+  "gadget",
+  "inf",
+  "ins",
+  "isp",
+  "jnlp",
+  "mht",
+  "mhtml",
+  "msh",
+  "msh1",
+  "msh2",
+  "mshxml",
+  "msix",
+  "msixbundle",
+  "appx",
+  "appxbundle",
+  "diagcab",
+  "py",
+  "pyw",
+  "psm1",
+  "ps1xml",
+  "psc1",
+  "sct",
+  "shs",
+  "vb",
+  "ws",
+  "wsc",
+  "xbap",
+  "xll",
+  "docm",
+  "dotm",
+  "xlsm",
+  "xltm",
+  "xlam",
+  "pptm",
+  "potm",
+  "ppam",
+  "ppsm",
+  "sldm",
 ];
 
 export type LocalPathProblem = "invalid" | "executable";
 
 const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
-const UNSAFE_IN_PATH = /[<>"|?*:]/;
+const UNSAFE_IN_PATH = /[<>"|?*:{}]/;
 const MAX_LOCAL_PATH = 260;
+// Invisible and direction-changing characters let the path shown differ from the path opened.
+const INVISIBLE_IN_PATH = new RegExp(
+  "[\\u00A0\\u00AD\\u061C\\u180E\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF]",
+);
 
 /** Why a local path is refused, or null when it may be kept and opened. */
 export function localPathProblem(input: string): LocalPathProblem | null {
   const path = input.trim();
   if (!DRIVE_PATH.test(path) || path.length > MAX_LOCAL_PATH) return "invalid";
   if (new RegExp(IGNORED_IN_SCHEME.source).test(path.replace(/ /g, ""))) return "invalid";
-  if (UNSAFE_IN_PATH.test(path.slice(2))) return "invalid";
+  if (UNSAFE_IN_PATH.test(path.slice(2)) || INVISIBLE_IN_PATH.test(path)) return "invalid";
   const segments = path.slice(3).split(/[\\/]/);
-  if (segments.some((segment) => segment === "." || segment === "..")) return "invalid";
+  // Windows reads a segment of only dots and spaces as "." or "..", which node does not.
+  if (segments.some((segment) => /^[. ]+$/.test(segment))) return "invalid";
   // Windows drops trailing dots and spaces, so "run.exe. " still runs run.exe.
   const last = (segments.filter((segment) => segment !== "").at(-1) ?? "").replace(/[. ]+$/, "");
   const extension = last.includes(".") ? last.slice(last.lastIndexOf(".") + 1).toLowerCase() : "";
@@ -70,6 +127,24 @@ export function localPathProblem(input: string): LocalPathProblem | null {
 
 export function isAllowedLocalPath(input: string): boolean {
   return localPathProblem(input) === null;
+}
+
+/**
+ * Where a pasted text holds a folder path to turn into a link (ADR-0075). A Windows path may
+ * contain spaces, so there is no way to tell where one ends inside a sentence: a line counts only
+ * when the whole of it is a path. That is the gesture the client makes — copy a folder path from
+ * Explorer, paste it into a note — and a path mentioned mid-sentence stays plain text.
+ */
+export function localPathPasteRanges(text: string): { index: number; text: string }[] {
+  const ranges: { index: number; text: string }[] = [];
+  let at = 0;
+  for (const line of text.split("\n")) {
+    const path = line.trim();
+    if (path !== "" && isAllowedLocalPath(path))
+      ranges.push({ index: at + line.indexOf(path), text: path });
+    at += line.length + 1;
+  }
+  return ranges;
 }
 
 export type LinkTarget = { kind: "url"; href: string } | { kind: "localPath"; path: string };

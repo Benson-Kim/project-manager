@@ -95,7 +95,8 @@ export async function proxy(request: NextRequest) {
 }
 
 /**
- * Two path families are left out (ADR-0026 §3, ADR-0031):
+ * Two path families are left out (ADR-0026 §3, ADR-0031). Prefetches are not one of them: a
+ * header a client can set must never decide whether the gate runs.
  *  - /api/files: the proxy buffers every request body up to 10 MB, and
  *    attachment uploads stream up to 25 MB. Those handlers check the session,
  *    same-origin and access themselves and set their own headers.
@@ -110,10 +111,6 @@ export const config = {
     {
       source:
         "/((?!_next/static|_next/image|favicon.ico|icons/|sw.js|robots.txt|api/files(?:/|$)|api/internal(?:/|$)).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
     },
   ],
 };

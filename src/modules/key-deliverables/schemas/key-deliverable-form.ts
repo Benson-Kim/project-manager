@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCalendarDay } from "@/lib/day-input";
 import type { FormValues } from "@/components/ui/data-view/datasheet";
 import { datesInOrder, datesWere, storedDates } from "@/lib/date-range";
 import { toDateInput } from "@/lib/format";
@@ -30,7 +31,7 @@ const dateInput = z
   .string()
   .trim()
   .optional()
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), messages.keyDeliverables.invalidDate)
+  .refine((v) => !v || isCalendarDay(v), messages.keyDeliverables.invalidDate)
   .transform((v) => (v ? new Date(v) : null));
 
 /** A required date: same coercion, but empty is an error. */
@@ -38,7 +39,7 @@ const requiredDateInput = z
   .string({ error: messages.keyDeliverables.startDateRequired })
   .trim()
   .min(1, messages.keyDeliverables.startDateRequired)
-  .refine((v) => !Number.isNaN(Date.parse(v)), messages.keyDeliverables.invalidDate)
+  .refine((v) => isCalendarDay(v), messages.keyDeliverables.invalidDate)
   .transform((v) => new Date(v));
 
 /** Single "assigneeIds[]" entry — numeric string or empty, validated inside the schema. */

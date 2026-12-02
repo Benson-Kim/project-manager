@@ -6,6 +6,7 @@ import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
 import { getUserPreference } from "@/lib/repositories/user-preference";
+import { viewerToday } from "@/lib/viewer-day";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { buildNewEntityHref, guardProjectScope } from "@/lib/project-page-helpers";
 import { orNotFound, orNull } from "@/lib/row-access";
@@ -58,6 +59,8 @@ export async function ProjectTodosScreen({
     priority: flat.priority ?? null,
     projectOrActivity: flat.projectOrActivity ?? null,
   };
+  // One "today" for every panel on this page: the viewer's day, not the server's (ADR-0077).
+  const today = await viewerToday();
 
   const [
     rows,
@@ -76,7 +79,7 @@ export async function ProjectTodosScreen({
       ? []
       : orNotFound(
           listForView(effectiveParams, (p, size) =>
-            listTodoItems(p, session.userId, projectId, size, filters),
+            listTodoItems(p, session.userId, projectId, size, { ...filters, today }),
           ),
         ),
     getListPreference(session.userId, "todo-items").catch(() => null),
@@ -88,11 +91,11 @@ export async function ProjectTodosScreen({
     loadLookupLists(TODO_ITEM_LISTS, session),
     getUserPreference(session.userId).catch(() => null),
     isCalendar && !isPlanner
-      ? orNotFound(loadTodoCalendar({ month: flat.month, projectId }, session.userId))
+      ? orNotFound(loadTodoCalendar({ month: flat.month, projectId }, session.userId, today))
       : null,
     isPlanner
       ? orNotFound(
-          loadTodoPlanner({ days: flat.days, projectId, search: flat.find }, session.userId),
+          loadTodoPlanner({ days: flat.days, projectId, search: flat.find }, session.userId, today),
         )
       : null,
     isCalendar ? [] : orNotFound(todoColumns.listLabels(projectId, session.userId)),
@@ -150,7 +153,12 @@ export async function ProjectTodosScreen({
               switchable={!calendarOnly}
             />
           ) : calendar ? (
-            <TodoCalendar {...calendar} canAdd={canCreate} switchable={!calendarOnly} />
+            <TodoCalendar
+              {...calendar}
+              canSetHoliday={session.role === "Admin"}
+              canAdd={canCreate}
+              switchable={!calendarOnly}
+            />
           ) : (
             <TodoView
               projectId={projectId}

@@ -181,12 +181,47 @@ describe("sanitizeRichText — pasted images", () => {
     expect(sanitizeRichText(html)).toBe(html);
   });
 
-  it("drops disallowed attributes from allowed images", () => {
+  it("drops disallowed attributes from allowed images but keeps the size", () => {
     expect(
       sanitizeRichText(
         '<img src="/api/files/5?owner=note" alt="shot" onerror="alert(1)" style="width:999px" srcset="https://evil.example/x.png" width="100" height="100" class="x" />',
       ),
-    ).toBe('<img src="/api/files/5?owner=note" alt="shot" />');
+    ).toBe('<img src="/api/files/5?owner=note" alt="shot" width="100" height="100" />');
+  });
+
+  it.each([
+    [
+      '<img src="/api/files/5?owner=note" alt="" width="640" height="480" />',
+      '<img src="/api/files/5?owner=note" alt="" width="640" height="480" />',
+    ],
+    [
+      '<img src="/api/files/5?owner=note" width=" 640 " height="0480" />',
+      '<img src="/api/files/5?owner=note" width="640" height="480" />',
+    ],
+    [
+      '<img src="/api/files/5?owner=note" width="640" />',
+      '<img src="/api/files/5?owner=note" width="640" />',
+    ],
+  ])("keeps a whole-pixel size on %s", (html, expected) => {
+    expect(sanitizeRichText(html)).toBe(expected);
+    expect(sanitizeRichText(sanitizeRichText(html))).toBe(expected);
+  });
+
+  it.each([
+    '<img src="/api/files/5?owner=note" width="100%" height="50%" />',
+    '<img src="/api/files/5?owner=note" width="640px" height="480px" />',
+    '<img src="/api/files/5?owner=note" width="-640" height="-480" />',
+    '<img src="/api/files/5?owner=note" width="0" height="0" />',
+    '<img src="/api/files/5?owner=note" width="640.5" height="480.5" />',
+    '<img src="/api/files/5?owner=note" width="40000" height="30000" />',
+    '<img src="/api/files/5?owner=note" width="auto" height="auto" />',
+    '<img src="/api/files/5?owner=note" style="width:640px;height:480px" />',
+    '<img src="/api/files/5?owner=note" height="480" />',
+    '<img src="/api/files/5?owner=note" width="expression(alert(1))" height="480" />',
+  ])("drops a size that is not whole pixels on %s", (html) => {
+    const clean = sanitizeRichText(html);
+    expect(clean).toBe('<img src="/api/files/5?owner=note" />');
+    expect(clean).not.toMatch(/style|%|px|expression/i);
   });
 
   it.each([

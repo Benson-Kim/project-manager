@@ -7,6 +7,7 @@ import { requirementPdf } from "@/modules/requirements/export";
 import { listRequirementsForExport } from "@/modules/requirements/repository/requirements";
 import { registerType } from "@/modules/requirements/components/register-model";
 import { parseProjectId } from "../../project-id";
+import { viewerToday } from "@/lib/viewer-day";
 
 /**
  * GET /projects/<id>/requirements/pdf — the register as a PDF download (client
@@ -46,7 +47,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const bytes = requirementPdf(
       rows,
       project.ProjectName ?? messages.app.untitled,
-      new Date().toISOString().slice(0, 10),
+      await viewerToday(),
     );
     return new Response(bytes as BodyInit, {
       headers: {
