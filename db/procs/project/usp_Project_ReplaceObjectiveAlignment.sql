@@ -9,7 +9,7 @@
 -- Entity app.ProjectObjectiveAlignment. Module: database-schema-and-procs (#3).
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Project_ReplaceObjectiveAlignment
+CREATE OR ALTER PROCEDURE internal.usp_Project_ReplaceObjectiveAlignment
     @ProjectId   INT,
     @Labels      NVARCHAR(MAX),
     @ActorUserId INT

@@ -8,7 +8,7 @@
 --   loses one is renumbered 1..n.
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Requirement_ReplaceAllocations
+CREATE OR ALTER PROCEDURE internal.usp_Requirement_ReplaceAllocations
     @RequirementId INT,
     @Ids           NVARCHAR(MAX),
     @ActorUserId   INT

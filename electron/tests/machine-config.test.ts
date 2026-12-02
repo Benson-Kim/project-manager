@@ -54,6 +54,22 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
     expect(readMachineConfig(file()).uploadsDir).toBe("U");
   });
 
+  it("accepts optional sqlWeb (schemaVersion stays 1) and validates it when present", () => {
+    const sqlWeb = { ...v1.sql, user: "pm_web", password: "w".repeat(32) };
+    write({ ...v1, sqlWeb });
+    const cfg = readMachineConfig(file());
+    expect(cfg.sqlWeb).toEqual(sqlWeb);
+
+    write({
+      ...v1,
+      sqlWeb: { ...sqlWeb, host: "10.0.0.5" },
+      backupDir: "C:\\ProgramData\\Modulus\\Backups",
+    });
+    expect(() =>
+      readMachineConfig(file(), { packaged: true, programData: "C:\\ProgramData", beta: false }),
+    ).toThrow(/sqlWeb host is untrusted/);
+  });
+
   it.each([
     ["no uploadsDir", v1],
     ["an empty uploadsDir", { ...v1, uploadsDir: "" }],
@@ -120,6 +136,22 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
       expect(readMachineConfig(file(), { ...pkgOpts, beta: true }).backupDir).toContain(
         "Modulus Beta",
       );
+    });
+
+    it("accepts optional sqlWeb (schemaVersion stays 1) and validates it when present", () => {
+      const sqlWeb = { ...v1.sql, user: "pm_web", password: "w".repeat(32) };
+      write({ ...v1, sqlWeb });
+      const cfg = readMachineConfig(file());
+      expect(cfg.sqlWeb).toEqual(sqlWeb);
+
+      write({
+        ...v1,
+        sqlWeb: { ...sqlWeb, host: "10.0.0.5" },
+        backupDir: "C:\\ProgramData\\Modulus\\Backups",
+      });
+      expect(() =>
+        readMachineConfig(file(), { packaged: true, programData: "C:\\ProgramData", beta: false }),
+      ).toThrow(/sqlWeb host is untrusted/);
     });
 
     it.each([

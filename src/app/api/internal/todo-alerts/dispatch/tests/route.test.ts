@@ -142,6 +142,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
       1,
       10,
       new Date("2026-11-18T00:00:00Z"),
+      1,
     );
     expect(deactivateAlertSubscription).not.toHaveBeenCalled();
   });
@@ -154,7 +155,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     const res = await POST(makeRequest(VALID_TOKEN));
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual({ attempted: 1, sent: 0, failed: 0, retired: 1, skipped: 0 });
-    expect(deactivateAlertSubscription).toHaveBeenCalledWith(2);
+    expect(deactivateAlertSubscription).toHaveBeenCalledWith(2, 1);
     expect(recordAlertSubscriptionDelivery).not.toHaveBeenCalled();
   });
 
@@ -206,7 +207,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     expect(body).toEqual({ attempted: 10, sent: 8, failed: 1, retired: 1, skipped: 0 });
     // deactivate called only for the 410
     expect(deactivateAlertSubscription).toHaveBeenCalledOnce();
-    expect(deactivateAlertSubscription).toHaveBeenCalledWith(9);
+    expect(deactivateAlertSubscription).toHaveBeenCalledWith(9, 1);
     // stamp called for the 8 successes
     expect(recordAlertSubscriptionDelivery).toHaveBeenCalledTimes(8);
   });

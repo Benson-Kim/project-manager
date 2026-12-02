@@ -144,10 +144,10 @@ BEGIN
              FROM app.KeyDeliverable WHERE KeyDeliverableId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
-    EXEC dbo.usp_KeyDeliverable_RollUp
+    EXEC internal.usp_KeyDeliverable_RollUp
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @Id;
 
-    EXEC dbo.usp_KeyDeliverable_CascadeDependencies
+    EXEC internal.usp_KeyDeliverable_CascadeDependencies
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId;
 
     COMMIT;

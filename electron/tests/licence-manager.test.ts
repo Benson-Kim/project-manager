@@ -345,7 +345,10 @@ describe("licence manager service calls", () => {
     expect(await manager.setConsent(choice)).toEqual({ ok: true, status: "active" });
     const owner = { licenceId: "L".repeat(22), machineHash: machine };
     expect(svc.calls.slice(-2)).toEqual([
-      { path: "/v1/feedback", body: { body: "Works well", appVersion: "1.0.30", ...owner } },
+      {
+        path: "/v1/feedback",
+        body: { body: "Works well", appVersion: "1.0.30", proof: expect.any(String), ...owner },
+      },
       {
         path: "/v1/consent",
         body: {
@@ -353,6 +356,7 @@ describe("licence manager service calls", () => {
           granted: true,
           quote: "Works well",
           displayName: null,
+          proof: expect.any(String),
           ...owner,
         },
       },
@@ -462,5 +466,51 @@ describe("licence manager service calls", () => {
     });
     await manager.start();
     expect(store.peek().licence).toEqual(licenceDoc);
+  });
+
+  it("initializes a monotonic startup anchor so freezing wall clock cannot freeze offline time", async () => {
+    let wall = START + 13 * DAY;
+    let mono = 1000;
+    const store = memoryStore({ licence: licenceDoc });
+    const manager = new LicenceManager({
+      enforce: true,
+      keys,
+      machineHash: machine,
+      store,
+      mirror: null,
+      service: null,
+      wall: () => wall,
+      monotonic: () => mono,
+    });
+    await manager.start();
+    wall = START; // user turns OS clock back 13 days while offline
+    mono += DAY + 1;
+    expect(manager.now()).toBeGreaterThanOrEqual(START + 14 * DAY);
+    expect(manager.status()).toBe("expired");
+  });
+
+  it("enforces checkIn.usedMs and in-memory seenUsedMs floors against local rollback and flushes on restore", async () => {
+    const serverUsedMs = 112 * 60 * 60 * 1000;
+    const mirror = memoryMirror();
+    const svc = {
+      post: async (_path: string, body: Record<string, unknown>) =>
+        signDoc({ ...body, usedMs: serverUsedMs, serverTime: START + DAY, licence: licenceDoc }),
+    };
+    const store = memoryStore();
+    const manager = new LicenceManager({
+      enforce: true,
+      keys,
+      machineHash: machine,
+      store,
+      mirror,
+      service: svc,
+      wall: () => START + DAY,
+    });
+    await manager.adopt(licenceDoc);
+    expect(manager.status()).toBe("expired");
+    // Simulate DB restore wiping mirror before flushAfterRestore runs
+    await mirror.write({ licence: null, checkIn: null, mark: null, usage: null });
+    await manager.flushAfterRestore();
+    expect((await mirror.read())?.licence).toEqual(licenceDoc);
   });
 });

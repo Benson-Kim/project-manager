@@ -5,7 +5,7 @@
 -- and with the horizon they read under the financial's lock.
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_FinancialLine_SetAmounts
+CREATE OR ALTER PROCEDURE internal.usp_FinancialLine_SetAmounts
     @FinancialLineId INT,
     @AmountsJson     NVARCHAR(MAX),
     @FirstFiscalYear SMALLINT,

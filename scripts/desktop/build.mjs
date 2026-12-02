@@ -159,6 +159,7 @@ if (!packageOnly) {
   await esbuild({
     entryPoints: {
       main: join(root, "electron", "main.ts"),
+      "next-bootstrap": join(root, "electron", "next-bootstrap.ts"),
       "grammar-worker": join(root, "electron", "grammar-worker.ts"),
       preload: join(root, "electron", "preload.ts"),
       "licence-preload": join(root, "electron", "licence", "licence-preload.ts"),
@@ -201,6 +202,10 @@ if (!packageOnly) {
       null,
       2,
     ),
+  );
+  writeFileSync(
+    join(appDir, "integrity-manifest.json"),
+    JSON.stringify({ version: 1, mode: "staged", files: {} }, null, 2),
   );
   console.log(`  version ${version}, commit ${commit || "?"}${dirty ? " (uncommitted changes!)" : ""}`);
   console.log(`  licensing ${licensing.enforce ? "enforced" : "off"}, ${Object.keys(licensing.publicKeys).length} public key(s)`);

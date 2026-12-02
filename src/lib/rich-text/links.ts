@@ -51,7 +51,7 @@ export const BLOCKED_LOCAL_EXTENSIONS: readonly string[] = [
 export type LocalPathProblem = "invalid" | "executable";
 
 const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
-const UNSAFE_IN_PATH = /[<>"|?*:]/;
+const UNSAFE_IN_PATH = /[<>{}"|?*:]/;
 const MAX_LOCAL_PATH = 260;
 
 /** Why a local path is refused, or null when it may be kept and opened. */

@@ -14,10 +14,12 @@ import {
   type ContextMenuParams,
   type WebContents,
 } from "electron";
+import crypto from "crypto";
 import fs from "fs";
 import { createRequire } from "module";
 import path from "path";
 import { ensureAdminAccount, type Argon2Like } from "./admin-account";
+import { verifyAdminCredentials, type Argon2VerifyLike } from "./admin-verify";
 import {
   backupDatabase,
   latestBackup,
@@ -55,6 +57,8 @@ import { createLogger, describeError } from "./log";
 import { APP_BETA, APP_ID, APP_NAME, carryOverProfile, programDataDir } from "./app-folders";
 import { machineConfigPath, readMachineConfig, type MachineConfig } from "./machine-config";
 import { NextServer } from "./next-server";
+import { DESKTOP_TOKEN_HEADER } from "./next-bootstrap";
+import { verifyResourceIntegrity } from "./integrity";
 import { paths } from "./paths";
 import { allowPermission } from "./permissions";
 import { createPrintPreview, tempPdfFiles } from "./print-preview";
@@ -151,6 +155,7 @@ let licenceSetup: LicenceSetup | null = null;
 let licencePrompt: "starting" | "due" | "live" = "starting";
 let splash: BrowserWindow | null = null;
 let quitting = false;
+const desktopToken = crypto.randomBytes(32).toString("hex");
 /** Backups and restores, one at a time; `backups.current()` is non-null while one runs or waits. */
 const backups = createExclusive();
 
@@ -159,6 +164,8 @@ process.on("unhandledRejection", (err) => log.error("unhandledRejection", err));
 
 // ---------------------------------------------------------------------------
 function loadArgon2(): Argon2Like {
+  // Verify standalone resources before executing native/JS modules from disk.
+  verifyResourceIntegrity();
   // argon2 is a native module already shipped (and loadable) inside the Next
   // standalone bundle — reuse it instead of packing a second copy.
   const req = createRequire(path.join(paths.standaloneDir, "server.js"));
@@ -183,6 +190,9 @@ function createSplash(): BrowserWindow {
     icon: paths.icon,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.webContents.on("will-redirect", (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.loadFile(paths.splash).catch(() => undefined);
   return win;
 }
@@ -223,6 +233,18 @@ function guardContents(contents: WebContents, origin: string): void {
     }
   };
   const openExternally = (target: string) => {
+    try {
+      const parsed = new URL(target);
+      if (
+        parsed.protocol !== "http:" &&
+        parsed.protocol !== "https:" &&
+        parsed.protocol !== "mailto:"
+      ) {
+        return;
+      }
+    } catch {
+      return;
+    }
     if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
       shell.openExternal(target).catch(() => undefined);
   };
@@ -457,6 +479,7 @@ function openLicenceWindow(view?: "feedback"): void {
     },
   });
   win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.webContents.on("will-redirect", (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.once("ready-to-show", () => win.show());
   win.on("closed", () => {
@@ -747,6 +770,42 @@ async function offerAttachmentsSetup(cfg: MachineConfig): Promise<MachineConfig>
   }
 }
 
+/** Non-blocking one-time offer per Windows user when machine.json predates sqlWeb. */
+async function offerSqlWebSetup(cfg: MachineConfig): Promise<MachineConfig> {
+  if (cfg.sqlWeb) return cfg;
+  log.warn("[sql-web] machine.json has no sqlWeb login; NextServer falls back to sql until Repair is run");
+  if (settings.get().sqlWebSetupOffered) return cfg;
+  settings.set({ sqlWebSetupOffered: true });
+  const { response } = await dialog.showMessageBox({
+    type: "info",
+    title: "Database hardening update available",
+    message: "Separating the web server database account requires a one-time Repair.",
+    detail:
+      "Standard users can click Later and keep working. An administrator can run Repair now " +
+      "to add the least-privilege web login (pm_web).",
+    buttons: ["Repair now", "Later"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return cfg;
+  setSplashStatus("Updating database logins…");
+  try {
+    const code = await runElevatedRepair(
+      paths.provisionScript,
+      paths.sqlInstaller,
+      log,
+      APP_BETA,
+      app.isPackaged,
+    );
+    if (code !== 0) return cfg;
+    return readMachineConfig(machineConfigPath(app.isPackaged), { packaged: app.isPackaged });
+  } catch (err) {
+    log.warn(`[sql-web] repair did not complete: ${describeError(err)}`);
+    return cfg;
+  }
+}
+
 /** Tray: set the folder up later (e.g. when IT is at the PC), then restart to use it. */
 async function setUpAttachmentsAction(): Promise<void> {
   try {
@@ -777,7 +836,8 @@ const backupStatusFile = path.join(app.getPath("userData"), BACKUP_STATUS_FILE_N
 
 /** Every kind of backup goes through here, so the backup status sees each run. */
 async function backupAndRecord(kind: BackupKind, cfg: MachineConfig): Promise<BackupResult> {
-  const copyDir = settings.get().backupCopyDir;
+  const { backupCopyEnabled, backupCopyDir } = settings.get();
+  const copyDir = backupCopyEnabled ? backupCopyDir : undefined;
   try {
     const result = await backupDatabase(kind, {
       target: cfg.sql,
@@ -875,13 +935,83 @@ async function chooseBackupCopyFolder(): Promise<void> {
     properties: ["openDirectory", "createDirectory"],
   });
   if (r.canceled || !r.filePaths[0]) return;
-  settings.set({ backupCopyDir: r.filePaths[0] });
-  log.info(`[backup] copy folder set to ${r.filePaths[0]}`);
+  settings.set({ backupCopyDir: r.filePaths[0], backupCopyEnabled: true });
+  log.info(`[backup] copy folder enabled and set to ${r.filePaths[0]}`);
   await backupNowAction();
+}
+
+function promptAdminCredentials(): Promise<{ identity: string; password: string } | null> {
+  return new Promise((resolve) => {
+    const win = new BrowserWindow({
+      width: 400,
+      height: 290,
+      parent: mainWindow ?? undefined,
+      modal: Boolean(mainWindow),
+      title: "Administrator verification",
+      icon: paths.icon,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      autoHideMenuBar: true,
+      show: false,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    win.webContents.on("will-navigate", (e) => e.preventDefault());
+    win.webContents.on("will-redirect", (e) => e.preventDefault());
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+
+    let settled = false;
+    const finish = (value: { identity: string; password: string } | null) => {
+      if (settled) return;
+      settled = true;
+      if (!win.isDestroyed()) win.close();
+      resolve(value);
+    };
+
+    win.on("page-title-updated", async (e, title) => {
+      e.preventDefault();
+      if (title === "CANCEL") {
+        finish(null);
+        return;
+      }
+      if (title === "SUBMIT") {
+        try {
+          const [identity, password] = (await win.webContents.executeJavaScript(
+            "[document.getElementById('u').value, document.getElementById('p').value]",
+          )) as [string, string];
+          finish({ identity: String(identity ?? ""), password: String(password ?? "") });
+        } catch {
+          finish(null);
+        }
+      }
+    });
+    win.on("closed", () => finish(null));
+    win.once("ready-to-show", () => win.show());
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font-family:system-ui,sans-serif;margin:18px;background:#0f172a;color:#e2e8f0}h3{margin:0 0 8px;font-size:15px}p{margin:0 0 12px;font-size:12px;color:#94a3b8}label{display:block;font-size:12px;margin-bottom:4px}input{width:100%;box-sizing:border-box;padding:6px 8px;margin-bottom:10px;border:1px solid #334155;border-radius:4px;background:#1e293b;color:#f8fafc}.row{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}button{padding:6px 14px;border-radius:4px;border:0;cursor:pointer}.ok{background:#2563eb;color:#fff}.cancel{background:#334155;color:#e2e8f0}</style></head><body><h3>Modulus Administrator Required</h3><p>Restoring replaces all data. Enter an active Administrator account to continue.</p><form id="f"><label>Username or email</label><input id="u" autocomplete="username" autofocus required><label>Password</label><input id="p" type="password" autocomplete="current-password" required><div class="row"><button type="button" class="cancel" id="c">Cancel</button><button type="submit" class="ok">Continue</button></div></form><script>document.getElementById('c').onclick=()=>{document.title='CANCEL'};document.getElementById('f').onsubmit=(e)=>{e.preventDefault();document.title='SUBMIT'};</script></body></html>`;
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  });
 }
 
 async function restoreAction(): Promise<void> {
   if (!config || !server) return;
+  const creds = await promptAdminCredentials();
+  if (!creds) return;
+  const authorized = await verifyAdminCredentials(
+    config.sql,
+    loadArgon2() as Argon2Like & Argon2VerifyLike,
+    creds.identity,
+    creds.password,
+  );
+  if (!authorized) {
+    log.warn("[restore] administrator credential verification failed");
+    await message(
+      "error",
+      "Administrator verification failed",
+      "Only an active Modulus administrator can restore a backup.",
+    );
+    return;
+  }
   const pick = await dialog.showOpenDialog({
     title: "Restore Modulus data from a backup",
     defaultPath: settings.get().backupCopyDir,
@@ -910,7 +1040,14 @@ async function restoreAction(): Promise<void> {
     try {
       await restoreDatabase(file, { target: cfg.sql, backupDir: cfg.backupDir, log });
       // An older backup may predate the current schema: upgrade it.
-      await applyDatabaseSchema({ target: cfg.sql, dbDir: paths.dbDir, log });
+      await applyDatabaseSchema({
+        target: cfg.sql,
+        dbDir: paths.dbDir,
+        log,
+        verifyIntegrity: () => {
+          verifyResourceIntegrity();
+        },
+      });
       filesNote = await restoreAttachmentFiles(cfg, file);
       const pwd = await ensureAdminAccount(cfg.sql, loadArgon2(), log);
       if (pwd)
@@ -918,6 +1055,7 @@ async function restoreAction(): Promise<void> {
           pwd,
           "The restored data had no active administrator, so one was created.",
         );
+      await licenceSetup?.manager?.flushAfterRestore();
     } finally {
       const url = await srv.start();
       mainWindow?.loadURL(url).catch(() => undefined);
@@ -975,6 +1113,27 @@ async function bootstrap(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) =>
     callback(server !== null && allowPermission(permission, details.requestingUrl, server.url)),
   );
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("will-attach-webview", (e) => e.preventDefault());
+  });
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ["http://127.0.0.1/*"] },
+    (details, callback) => {
+      const requestHeaders = { ...details.requestHeaders };
+      for (const key of Object.keys(requestHeaders)) {
+        if (key.toLowerCase() === DESKTOP_TOKEN_HEADER) delete requestHeaders[key];
+      }
+      try {
+        if (server && new URL(details.url).origin === new URL(server.url).origin) {
+          requestHeaders["X-Modulus-Desktop-Token"] = desktopToken;
+        }
+      } catch {
+        /* invalid URL: send without desktop token */
+      }
+      callback({ requestHeaders });
+    },
+  );
   session.defaultSession.setSpellCheckerEnabled(settings.get().checkSpelling);
   const spelling = spellingLanguage(
     writtenEnglish(app.getPreferredSystemLanguages()),
@@ -985,14 +1144,18 @@ async function bootstrap(): Promise<void> {
   splash = createSplash();
 
   try {
-    config = await offerAttachmentsSetup(await ensureDatabaseEngine());
+    config = await offerSqlWebSetup(await offerAttachmentsSetup(await ensureDatabaseEngine()));
     const cfg = config;
 
     setSplashStatus("Checking the database…");
+    verifyResourceIntegrity();
     await applyDatabaseSchema({
       target: cfg.sql,
       dbDir: paths.dbDir,
       log,
+      verifyIntegrity: () => {
+        verifyResourceIntegrity();
+      },
       backupBeforeMigrations: async () => {
         setSplashStatus("Backing up your data before upgrading…");
         await backupAndRecord("pre-upgrade", cfg);
@@ -1023,11 +1186,15 @@ async function bootstrap(): Promise<void> {
     }
     server = new NextServer({
       standaloneDir: paths.standaloneDir,
-      db: cfg.sql,
+      db: cfg.sqlWeb ?? cfg.sql,
       authSecret: cfg.authSecret,
       uploadsDir: cfg.uploadsDir,
       backupStatusFile,
       licence: licence.server,
+      desktopToken,
+      verifyIntegrity: () => {
+        verifyResourceIntegrity();
+      },
       log,
       onRestarted: (url) => mainWindow?.loadURL(url).catch(() => undefined),
       onSlowStart: () =>
@@ -1163,6 +1330,7 @@ if (!app.requestSingleInstanceLock()) {
     handle: (channel, handler) => ipcMain.handle(channel, handler),
     serverUrl: () => server?.url,
     ensureReady: ensureRuntimeDatabase,
+    log,
   });
   registerLocalPathIpc({
     handle: (channel, handler) => ipcMain.handle(channel, handler),

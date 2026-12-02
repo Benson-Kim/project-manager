@@ -68,46 +68,42 @@ const deactivateByUser = (userId, actor) =>
   const mine = await subscribe(`${stamp}/a`, OWNER);
   ok(mine.UserId === OWNER, "a subscription is stored under the registering user");
 
-  // ---- Deactivate: only the owner, or the dispatch service -----------------------------------
+  // ---- Deactivate: only the owner or an active Admin (@ActorUserId > 0) -----------------------
+  await expectCode(50003, "ActorUserId 0 bypass is refused", () =>
+    deactivate(mine.AlertSubscriptionId, DISPATCH));
   await expectCode(50003, "another user cannot retire my subscription", () =>
     deactivate(mine.AlertSubscriptionId, OTHER));
-  await expectCode(50003, "nor can an Admin, who has no business in one endpoint", () =>
-    deactivate(mine.AlertSubscriptionId, ADMIN));
   await deactivate(mine.AlertSubscriptionId, OWNER);
   // Re-registering the endpoint proves the row really was retired: the proc only reuses a
   // live row, so a new id means the old one is gone.
   const again = await subscribe(`${stamp}/a`, OWNER);
   ok(again.AlertSubscriptionId !== mine.AlertSubscriptionId, "the owner's retire took effect");
 
-  // The dispatch service retires an endpoint Web Push rejected, whoever owns it.
-  await deactivate(again.AlertSubscriptionId, DISPATCH);
+  // An Admin or owner retires an expired endpoint; ActorUserId 0 is refused.
+  await deactivate(again.AlertSubscriptionId, ADMIN);
   const third = await subscribe(`${stamp}/a`, OWNER);
-  ok(third.AlertSubscriptionId !== again.AlertSubscriptionId, "the dispatch service may retire any");
+  ok(third.AlertSubscriptionId !== again.AlertSubscriptionId, "an active Admin may retire an endpoint");
 
-  // An unknown or already-retired id is a silent no-op, not an error (the dispatch loop).
-  await deactivate(third.AlertSubscriptionId, DISPATCH);
-  await deactivate(third.AlertSubscriptionId, DISPATCH);
+  // Retiring an already-retired id by owner/admin is a silent no-op.
+  await deactivate(third.AlertSubscriptionId, OWNER);
+  await deactivate(third.AlertSubscriptionId, OWNER);
   ok(true, "retiring an already-retired subscription is a no-op");
 
-  // ---- DeactivateByUser: the user themselves, an Admin, or the internal caller ---------------
+  // ---- DeactivateByUser: only the user themselves or an Admin -------------------------------
   const forLogout = await subscribe(`${stamp}/b`, OWNER);
   ok(forLogout.UserId === OWNER, "a second endpoint registers for the same user");
+  await expectCode(50003, "ActorUserId 0 bypass is refused on DeactivateByUser", () =>
+    deactivateByUser(OWNER, DISPATCH));
   await expectCode(50003, "another user cannot retire a user's endpoints", () =>
     deactivateByUser(OWNER, OTHER));
   await deactivateByUser(OWNER, OWNER);
   const afterSelf = await subscribe(`${stamp}/b`, OWNER);
   ok(afterSelf.AlertSubscriptionId !== forLogout.AlertSubscriptionId, "logout retires my own");
 
-  // An Admin forces a logout; the internal caller does it with no actor at all.
+  // An Admin forces a logout.
   await deactivateByUser(OWNER, ADMIN);
   const afterAdmin = await subscribe(`${stamp}/b`, OWNER);
   ok(afterAdmin.AlertSubscriptionId !== afterSelf.AlertSubscriptionId, "an Admin forces a logout");
-  await deactivateByUser(OWNER, DISPATCH);
-  const afterDispatch = await subscribe(`${stamp}/b`, OWNER);
-  ok(
-    afterDispatch.AlertSubscriptionId !== afterAdmin.AlertSubscriptionId,
-    "the internal caller retires a user's endpoints",
-  );
   await expectCode(50004, "an unknown user id is refused", () => deactivateByUser(2147483647, ADMIN));
 
   // ---- one endpoint belongs to one user at a time ---------------------------------------------
@@ -179,11 +175,13 @@ const deactivateByUser = (userId, actor) =>
   const first = await due();
   ok(first.length === 2, "two alerts due for one subscription are both listed");
   const day = first[0].AlertDate;
-  const record = (alertId) =>
+  const record = (alertId, actor = OWNER) =>
     exec("usp_AlertSubscription_RecordDelivery", {
       AlertSubscriptionId: sub.AlertSubscriptionId, TodoAlertId: alertId, AlertDate: day,
-      ActorUserId: DISPATCH,
+      ActorUserId: actor,
     });
+  await expectCode(50003, "ActorUserId 0 bypass is refused on RecordDelivery", () =>
+    record(alertA, DISPATCH));
   await record(alertA);
   const afterA = await due();
   ok(
@@ -197,7 +195,7 @@ const deactivateByUser = (userId, actor) =>
   );
   await record(alertB);
   ok((await due()).length === 0, "nothing is listed once every due alert was pushed that day");
-  await deactivateByUser(OWNER, DISPATCH);
+  await deactivateByUser(OWNER, OWNER);
 
   console.log(`${passes} passed, ${failures} failed`);
   await pool.close();

@@ -60,6 +60,7 @@ if ($Beta) {
   $Database = 'ModulusBeta'
   $AppLogin = 'pm_beta'
 }
+$WebLogin = if ($Beta) { 'pm_beta_web' } else { 'pm_web' }
 if (-not $DataRoot) {
   $DataRoot = Join-Path $RealProgramData $(if ($Beta) { 'Modulus Beta' } else { 'Modulus' })
 }
@@ -816,6 +817,12 @@ try {
   } else {
     $appPassword = New-Secret 32
   }
+  $webPassword = $null
+  if ($existing -and $existing.PSObject.Properties['sqlWeb'] -and $existing.sqlWeb -and $existing.sqlWeb.password -match '^[A-Za-z0-9]{24,}$') {
+    $webPassword = $existing.sqlWeb.password
+  } else {
+    $webPassword = New-Secret 32
+  }
   $authSecret = $null
   if ($existing -and $existing.PSObject.Properties['authSecret'] -and "$($existing.authSecret)".Length -ge 32) {
     $authSecret = $existing.authSecret
@@ -835,10 +842,23 @@ IF SUSER_ID(N'$AppLogin') IS NULL
 ELSE
     ALTER LOGIN [$AppLogin] WITH PASSWORD = N'$appPassword', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
 ALTER LOGIN [$AppLogin] ENABLE;
--- Least privilege (ADR-0031 review): the app creates and owns its database (dbcreator), and is
--- db_owner there; it is not sysadmin. A PC provisioned before this change is demoted by Repair.
+IF DB_ID(N'$Database') IS NULL
+    CREATE DATABASE [$Database];
+IF EXISTS (SELECT 1 FROM sys.databases WHERE name = N'$Database' AND is_read_committed_snapshot_on = 0)
+    ALTER DATABASE [$Database] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
+-- Least privilege (ADR-0032): desktop helper owns ONLY its database (no server-wide sysadmin/dbcreator);
+-- the web server login runs in app_executor with EXECUTE on schema dbo only.
 IF IS_SRVROLEMEMBER(N'sysadmin', N'$AppLogin') = 1 ALTER SERVER ROLE [sysadmin] DROP MEMBER [$AppLogin];
-IF IS_SRVROLEMEMBER(N'dbcreator', N'$AppLogin') = 0 ALTER SERVER ROLE [dbcreator] ADD MEMBER [$AppLogin];
+IF IS_SRVROLEMEMBER(N'dbcreator', N'$AppLogin') = 1 ALTER SERVER ROLE [dbcreator] DROP MEMBER [$AppLogin];
+IF SUSER_SID(N'$AppLogin') <> (SELECT owner_sid FROM sys.databases WHERE name = N'$Database')
+    ALTER AUTHORIZATION ON DATABASE::[$Database] TO [$AppLogin];
+IF SUSER_ID(N'$WebLogin') IS NULL
+    CREATE LOGIN [$WebLogin] WITH PASSWORD = N'$webPassword', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF, DEFAULT_DATABASE = [$Database];
+ELSE
+    ALTER LOGIN [$WebLogin] WITH PASSWORD = N'$webPassword', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF, DEFAULT_DATABASE = [$Database];
+ALTER LOGIN [$WebLogin] ENABLE;
+IF IS_SRVROLEMEMBER(N'sysadmin', N'$WebLogin') = 1 ALTER SERVER ROLE [sysadmin] DROP MEMBER [$WebLogin];
+IF IS_SRVROLEMEMBER(N'dbcreator', N'$WebLogin') = 1 ALTER SERVER ROLE [dbcreator] DROP MEMBER [$WebLogin];
 IF DB_ID(N'$Database') IS NOT NULL
     EXEC(N'USE [$Database];
 DECLARE @principal SYSNAME = (SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N''$AppLogin''));
@@ -847,6 +867,20 @@ IF @principal <> N''dbo'' AND ISNULL(IS_ROLEMEMBER(N''db_owner'', @principal), 0
 BEGIN
     DECLARE @grant NVARCHAR(400) = N''ALTER ROLE [db_owner] ADD MEMBER '' + QUOTENAME(@principal) + N'';'';
     EXEC(@grant);
+END;
+IF DATABASE_PRINCIPAL_ID(N''app_executor'') IS NULL CREATE ROLE [app_executor];
+GRANT EXECUTE ON SCHEMA::[dbo] TO [app_executor];
+DECLARE @webPrincipal SYSNAME = (SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N''$WebLogin''));
+IF @webPrincipal IS NULL BEGIN CREATE USER [$WebLogin] FOR LOGIN [$WebLogin]; SET @webPrincipal = N''$WebLogin''; END;
+IF ISNULL(IS_ROLEMEMBER(N''app_executor'', @webPrincipal), 0) = 0
+BEGIN
+    DECLARE @addWeb NVARCHAR(400) = N''ALTER ROLE [app_executor] ADD MEMBER '' + QUOTENAME(@webPrincipal) + N'';'';
+    EXEC(@addWeb);
+END;
+IF ISNULL(IS_ROLEMEMBER(N''db_owner'', @webPrincipal), 0) = 1
+BEGIN
+    DECLARE @dropOwner NVARCHAR(400) = N''ALTER ROLE [db_owner] DROP MEMBER '' + QUOTENAME(@webPrincipal) + N'';'';
+    EXEC(@dropOwner);
 END;');
 EXEC sp_configure N'show advanced options', 1; RECONFIGURE;
 EXEC sp_configure N'xp_cmdshell', 0; RECONFIGURE;
@@ -862,7 +896,7 @@ SELECT 1;
   } catch {
     throw [ProvisionError]::new(50, "Configuring SQL logins failed: $($_.Exception.Message)")
   }
-  Write-Log "Login '$AppLogin' configured (dbcreator + db_owner, not sysadmin); 'sa' disabled."
+  Write-Log "Logins '$AppLogin' (db owner, no dbcreator/sysadmin) and '$WebLogin' (app_executor) configured; 'sa' disabled."
 
   $config = [ordered]@{
     schemaVersion    = 1
@@ -873,6 +907,14 @@ SELECT 1;
       database     = $Database
       user         = $AppLogin
       password     = $appPassword
+    }
+    sqlWeb           = [ordered]@{
+      instanceName = $InstanceName
+      host         = '127.0.0.1'
+      port         = $Port
+      database     = $Database
+      user         = $WebLogin
+      password     = $webPassword
     }
     authSecret       = $authSecret
     backupDir        = $BackupDir
@@ -907,10 +949,14 @@ SELECT 1;
   }
   Write-Log "Wrote $ConfigPath"
 
-  # Prove the app's own credentials work before declaring success.
-  $appCs = "Server=tcp:127.0.0.1,$Port;Database=master;User ID=$AppLogin;Password=$appPassword;Connect Timeout=30"
+  # Prove both the app helper login and least-privilege web login work before declaring success.
+  $appCs = "Server=tcp:127.0.0.1,$Port;Database=$Database;User ID=$AppLogin;Password=$appPassword;Connect Timeout=30"
   try { Invoke-Sql $appCs 'SELECT 1' | Out-Null } catch {
     throw [ProvisionError]::new(50, "The app login could not connect: $($_.Exception.Message)")
+  }
+  $webCs = "Server=tcp:127.0.0.1,$Port;Database=$Database;User ID=$WebLogin;Password=$webPassword;Connect Timeout=30"
+  try { Invoke-Sql $webCs 'SELECT 1' | Out-Null } catch {
+    throw [ProvisionError]::new(50, "The web login could not connect: $($_.Exception.Message)")
   }
   Write-Log '=== Provisioning complete ==='
 } catch [ProvisionError] {

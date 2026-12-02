@@ -170,7 +170,7 @@ BEGIN
     END
 
     IF @ObjectiveAlignmentSet = 1
-        EXEC dbo.usp_Project_ReplaceObjectiveAlignment
+        EXEC internal.usp_Project_ReplaceObjectiveAlignment
              @ProjectId = @ProjectId, @Labels = @ObjectiveAlignment, @ActorUserId = @ActorUserId;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)

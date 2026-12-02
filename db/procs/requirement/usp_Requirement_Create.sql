@@ -101,11 +101,11 @@ BEGIN
     DECLARE @Id INT = SCOPE_IDENTITY();
 
     IF @ValidatesIds IS NOT NULL
-        EXEC dbo.usp_Requirement_ReplaceTraces
+        EXEC internal.usp_Requirement_ReplaceTraces
              @RequirementId = @Id, @Ids = @ValidatesIds, @ActorUserId = @ActorUserId;
 
     IF @KeyDeliverableIds IS NOT NULL
-        EXEC dbo.usp_Requirement_ReplaceAllocations
+        EXEC internal.usp_Requirement_ReplaceAllocations
              @RequirementId = @Id, @Ids = @KeyDeliverableIds, @ActorUserId = @ActorUserId;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)

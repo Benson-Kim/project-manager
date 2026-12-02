@@ -226,13 +226,15 @@ describe("electron-builder.config.cjs against electron-builder's own schema", ()
     expect(cfg.nsis.packElevateHelper).toBe(false);
   });
 
-  it("fuses: app code only from the verified asar, no inspector or NODE_OPTIONS, Node mode kept for the server", () => {
+  it("fuses: app code only from the verified asar, no inspector, NODE_OPTIONS, or runAsNode, cookie encryption on", () => {
     expect(load({}).electronFuses).toEqual({
-      runAsNode: true,
+      runAsNode: false,
       onlyLoadAppFromAsar: true,
       enableEmbeddedAsarIntegrityValidation: true,
+      enableCookieEncryption: true,
       enableNodeCliInspectArguments: false,
       enableNodeOptionsEnvironmentVariable: false,
+      grantFileProtocolExtraPrivileges: false,
     });
     const electronDir = path.join(path.dirname(CONFIG), "electron");
     const sources = fs
