@@ -209,6 +209,8 @@ export interface DurationInput {
   start: string;
   end: string;
   holidays?: NumericInput;
+  /** Days already marked as not worked. Weekdays among them count as holidays here. */
+  holidayDates?: readonly string[];
 }
 
 export interface DurationResult {
@@ -226,15 +228,20 @@ export interface DurationResult {
   endMs: number | null;
 }
 
-export function duration({ start, end, holidays = 0 }: DurationInput): DurationResult {
+export function duration({
+  start,
+  end,
+  holidays = 0,
+  holidayDates = [],
+}: DurationInput): DurationResult {
   const s = parseDate(start);
   const e = parseDate(end);
-  const holidayCount = Math.max(0, Math.round(toNumber(holidays) ?? 0));
+  const typed = Math.max(0, Math.round(toNumber(holidays) ?? 0));
 
   const empty: DurationResult = {
     calendarDays: null,
     weekdays: null,
-    holidayCount,
+    holidayCount: typed,
     workingDays: null,
     workWeeks: 0,
     workRemainder: 0,
@@ -246,12 +253,17 @@ export function duration({ start, end, holidays = 0 }: DurationInput): DurationR
 
   const [from, to] = s <= e ? [s, e] : [e, s];
   const calendarDays = Math.round((to - from) / DAY) + 1;
+  const marked = new Set(holidayDates);
 
   let weekdays = 0;
+  let markedWeekdays = 0;
   for (let cursor = from; cursor <= to; cursor += DAY) {
-    if (!isWeekend(cursor)) weekdays += 1;
+    if (isWeekend(cursor)) continue;
+    weekdays += 1;
+    if (marked.has(toIsoDate(cursor))) markedWeekdays += 1;
   }
 
+  const holidayCount = typed + markedWeekdays;
   const workingDays = Math.max(0, weekdays - holidayCount);
 
   return {
@@ -271,6 +283,8 @@ export interface AddWorkingDaysInput {
   start: string;
   days: NumericInput;
   holidays?: NumericInput;
+  /** Days already marked as not worked; the count steps over them without spending one. */
+  holidayDates?: readonly string[];
 }
 
 export interface AddWorkingDaysResult {
@@ -279,17 +293,19 @@ export interface AddWorkingDaysResult {
   weekday: string | null;
 }
 
-/** Step forward/back through weekdays only, skipping the holiday count first. */
+/** Step forward/back through weekdays only, over the days marked and the holiday count first. */
 export function addWorkingDays({
   start,
   days,
   holidays = 0,
+  holidayDates = [],
 }: AddWorkingDaysInput): AddWorkingDaysResult {
   const s = parseDate(start);
   const n = toNumber(days);
   if (s === null || n === null) return { dateMs: null, date: null, weekday: null };
 
   const holidayCount = Math.max(0, Math.round(toNumber(holidays) ?? 0));
+  const marked = new Set(holidayDates);
   const direction = n >= 0 ? 1 : -1;
   let remaining = Math.abs(Math.round(n));
   let holidaysLeft = holidayCount;
@@ -298,6 +314,7 @@ export function addWorkingDays({
   while (remaining > 0) {
     cursor += DAY * direction;
     if (isWeekend(cursor)) continue;
+    if (marked.has(toIsoDate(cursor))) continue;
     if (holidaysLeft > 0) {
       holidaysLeft -= 1;
       continue;

@@ -53,6 +53,48 @@ function row(over: Partial<TodoOccurrenceRow> & { occursAt: string }): TodoOccur
 
 const days = (r: ReturnType<typeof calendarEntries>) => r.entries.map((e) => e.day);
 
+describe("calendarEntries over days not worked", () => {
+  it("moves a to-do to the next day worked and says where it came from", () => {
+    const r = calendarEntries(
+      [todo({ startDate: "2026-11-03" })],
+      [],
+      WEEK,
+      TODAY,
+      new Set(["2026-11-03", "2026-11-04"]),
+    );
+    expect(r.entries.map((e) => [e.day, e.pushedFrom])).toEqual([["2026-11-05", "2026-11-03"]]);
+  });
+
+  it("leaves a to-do on a day that is worked", () => {
+    const r = calendarEntries(
+      [todo({ startDate: "2026-11-03" })],
+      [],
+      WEEK,
+      TODAY,
+      new Set(["2026-11-05"]),
+    );
+    expect(r.entries.map((e) => [e.day, e.pushedFrom])).toEqual([["2026-11-03", null]]);
+  });
+
+  it("moves each occurrence of a series and keeps the day order", () => {
+    const r = calendarEntries(
+      [todo({ rule: daily, startDate: "2026-11-02" })],
+      [],
+      WEEK,
+      TODAY,
+      new Set(["2026-11-03"]),
+    );
+    expect(days(r)).toEqual([
+      "2026-11-02",
+      "2026-11-04",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-07",
+    ]);
+  });
+});
+
 describe("calendarEntries", () => {
   it("puts a one-off to-do booked on the planner on its booked day and time", () => {
     const slot = { start: "2026-11-06T09:15", end: "2026-11-06T10:00" };
@@ -80,6 +122,7 @@ describe("calendarEntries", () => {
           key: "5",
           todo: shown,
           day: "2026-11-03",
+          pushedFrom: null,
           time: null,
           status: "Not Started",
           occurrence: null,
