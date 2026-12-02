@@ -16,7 +16,8 @@ export function isSameOrigin(headers: Headers): boolean {
   if (site !== null && site !== "same-origin") return false;
   const origin = headers.get("origin");
   if (origin === null) return site === "same-origin";
-  const host = headers.get("x-forwarded-host") ?? headers.get("host");
+  const trustProxy = Number.parseInt(process.env.TRUSTED_PROXY_COUNT ?? "0", 10) > 0;
+  const host = (trustProxy ? headers.get("x-forwarded-host") : null) ?? headers.get("host");
   try {
     return host !== null && new URL(origin).host === host;
   } catch {

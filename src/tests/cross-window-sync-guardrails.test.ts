@@ -12,6 +12,7 @@ const POSTERS = [
   "src/components/ui/form/use-sheet-form-actions.ts",
   "src/components/ui/data-view/datasheet.ts",
   "src/modules/todo-items/components/todo-item-sheet.tsx",
+  "src/modules/todo-items/components/non-working-days-dialog.tsx",
   "src/modules/todo-items/components/todo-occurrence-dialog.tsx",
   "src/modules/todo-items/components/todo-recurrence-section.tsx",
   "src/modules/todo-items/components/todo-view.tsx",
@@ -25,6 +26,13 @@ const POSTERS = [
 ];
 
 const LISTENERS = new Set(["src/components/shell/cross-window-sync.tsx"]);
+
+/**
+ * The shell's own refreshes, which correct this window's first render rather than report a save:
+ * the viewer's time zone reaching the server (ADR-0077). Nothing changed, so there is nothing to
+ * tell the other windows.
+ */
+const SHELL_REFRESHERS = new Set(["src/components/shell/viewer-time-zone.tsx"]);
 
 const sources = (dir: string): string[] =>
   readdirSync(join(process.cwd(), dir)).flatMap((name) => {
@@ -46,6 +54,7 @@ describe("cross-window sync", () => {
     const silent = [...sources("src/components"), ...sources("src/modules")].filter(
       (path) =>
         !LISTENERS.has(path) &&
+        !SHELL_REFRESHERS.has(path) &&
         /router\.refresh\(\);/.test(read(path)) &&
         !read(path).includes('import { notifySaved } from "@/lib/cross-window";'),
     );

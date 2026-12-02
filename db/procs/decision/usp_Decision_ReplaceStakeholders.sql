@@ -6,7 +6,7 @@
 --   project answer alike, so a list cannot probe for ids.
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Decision_ReplaceStakeholders
+CREATE OR ALTER PROCEDURE internal.usp_Decision_ReplaceStakeholders
     @DecisionId  INT,
     @Ids         NVARCHAR(MAX),
     @ActorUserId INT

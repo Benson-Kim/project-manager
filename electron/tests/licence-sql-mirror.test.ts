@@ -9,7 +9,14 @@ const pool = vi.hoisted(() => {
     },
     execute: vi.fn(async (proc: string) => {
       calls.proc = proc;
-      return { recordset: [{ State: JSON.stringify({ licence: { a: 1 }, mark: { at: 5 } }) }] };
+      return {
+        recordset: [
+          {
+            State: JSON.stringify({ licence: { a: 1 }, checkIn: { s: 2 } }),
+            UserState: JSON.stringify({ mark: { at: 5 }, usage: null, stateMac: "m" }),
+          },
+        ],
+      };
     }),
   };
   return {
@@ -35,24 +42,33 @@ describe("SqlLicenceMirror", () => {
     calls.closed = 0;
   });
 
-  it("reads one machine's state and fills missing parts with null", async () => {
-    const mirror = new SqlLicenceMirror(target, "m".repeat(64));
+  it("reads machine state plus per-user state and fills missing parts with null", async () => {
+    const mirror = new SqlLicenceMirror(target, "m".repeat(64), "user-key-1");
     await expect(mirror.read()).resolves.toEqual({
       licence: { a: 1 },
-      checkIn: null,
+      checkIn: { s: 2 },
       mark: { at: 5 },
       usage: null,
+      stateMac: "m",
     });
     expect(calls.proc).toBe("dbo.usp_Licence_Get");
-    expect(calls.inputs[0]).toEqual(["MachineHash", "m".repeat(64)]);
+    expect(calls.inputs).toEqual([
+      ["MachineHash", "m".repeat(64)],
+      ["UserKey", "user-key-1"],
+    ]);
     expect(calls.closed).toBe(1);
   });
 
-  it("saves the state as JSON for that machine and always closes the pool", async () => {
-    const mirror = new SqlLicenceMirror(target, "m".repeat(64));
-    await mirror.write({ licence: 1, checkIn: null, mark: 2 } as never);
-    expect(calls.proc).toBe("dbo.usp_Licence_Save");
-    expect(calls.inputs[1]).toEqual(["State", '{"licence":1,"checkIn":null,"mark":2}']);
+  it("saves machine and user JSON via internal.usp_Licence_Save and always closes the pool", async () => {
+    const mirror = new SqlLicenceMirror(target, "m".repeat(64), "user-key-1");
+    await mirror.write({ licence: 1, checkIn: null, mark: 2, usage: null, stateMac: "s" } as never);
+    expect(calls.proc).toBe("internal.usp_Licence_Save");
+    expect(calls.inputs).toEqual([
+      ["MachineHash", "m".repeat(64)],
+      ["State", '{"licence":1,"checkIn":null}'],
+      ["UserKey", "user-key-1"],
+      ["UserState", '{"mark":2,"usage":null,"stateMac":"s"}'],
+    ]);
     expect(calls.closed).toBe(1);
   });
 });

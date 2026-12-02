@@ -74,15 +74,18 @@ their machine store is exactly what makes careful people refuse to install. Find
    strings and fragments: the URL is readable in every installer.
 9. **Electron fuses are flipped before signing** (`electronFuses` in `electron-builder.config.cjs`):
    the app loads only from `app.asar`, whose hash is embedded in the signed executable and checked
-   at start; `--inspect` arguments and `NODE_OPTIONS` are ignored. `runAsNode` stays on, because
-   the Next server runs as a Node child of the same binary. Cookie encryption is unchanged.
+   at start; `--inspect` arguments, `NODE_OPTIONS`, `runAsNode`, and extra `file://` privileges
+   are disabled, and Chromium cookie encryption (`enableCookieEncryption`) is enabled. The Next
+   server runs inside Electron's `utilityProcess` rather than `ELECTRON_RUN_AS_NODE`. Additionally,
+   `electron-builder`'s `afterPack` seals a SHA-256 manifest of `resources/db/**`,
+   `resources/standalone/**`, and `resources/app-update.yml` (plus baked update feed & publisher
+   subjects) into `app.asar` before refreshing `INTEGRITY/ELECTRONASAR` and signing.
 
 ## Consequences
 
-- The fuses protect only `app.asar`: the main process, the grammar worker and the splash.
-  The Next server (`resources/standalone`) and the setup scripts sit outside it, so anyone who can
-  write to the per-user install folder can still change them. Their signed `.dll`/`.node` files
-  show tampering to Smart App Control and Defender, but the JavaScript is not verified at start.
+- `app.asar` integrity validation combined with the build-sealed resource manifest protects both
+  the Electron main process / workers and the external `resources/standalone` and `resources/db`
+  trees against tampering on disk before Electron executes them or runs migrations.
 
 - Writing a release is not enough to put code on a PC: the signing identity is needed as well.
   With Artifact Signing that is an Entra app registration's secret in one GitHub environment;

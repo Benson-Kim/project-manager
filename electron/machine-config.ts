@@ -1,7 +1,8 @@
 import fs from "fs";
 import path from "path";
-import { programDataDir } from "./app-folders";
+import { APP_BETA, programDataDir, windowsProgramData } from "./app-folders";
 import type { DbTarget } from "./db";
+import { isAppDataRoot } from "./elevated-setup";
 
 /**
  * Machine-wide configuration written by the elevated provisioning script
@@ -18,6 +19,12 @@ export interface MachineConfig {
    */
   schemaVersion: 1;
   sql: DbTarget & { instanceName: string };
+  /**
+   * Optional least-privilege web-server SQL target (pm_web / app_executor).
+   * Absent on PCs provisioned before Chain 2; standard users keep starting
+   * without blocking while admins are offered Repair.
+   */
+  sqlWeb?: DbTarget & { instanceName: string };
   authSecret: string;
   backupDir: string;
   /**
@@ -37,14 +44,53 @@ export class SetupRequiredError extends Error {
   }
 }
 
-export function machineConfigPath(): string {
-  // PM_MACHINE_CONFIG lets the integration test / a developer point the app at
-  // another SQL Server; the installer never sets it.
-  if (process.env.PM_MACHINE_CONFIG) return process.env.PM_MACHINE_CONFIG;
-  return path.join(programDataDir(), "machine.json");
+export interface ReadMachineConfigOptions {
+  packaged?: boolean;
+  programData?: string;
+  beta?: boolean;
 }
 
-export function readMachineConfig(file = machineConfigPath()): MachineConfig {
+const INSTANCE_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,15}$/;
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+function isAllowedAppSubdir(
+  candidate: string,
+  expectedLeaf: "backups" | "uploads",
+  programData: string,
+  beta: boolean,
+): boolean {
+  if (!candidate || candidate.startsWith("\\\\") || /(^|[\\/])\.\.([\\/]|$)/.test(candidate)) {
+    return false;
+  }
+  const normalized = path.win32.normalize(candidate).replace(/[\\/]+$/, "");
+  if (!/^[A-Za-z]:\\/.test(normalized)) return false;
+  if (path.win32.basename(normalized).toLowerCase() !== expectedLeaf) return false;
+  return isAppDataRoot(path.win32.dirname(normalized), programData, beta);
+}
+
+/**
+ * PM_MACHINE_CONFIG lets the integration test / a developer point a development run at another
+ * SQL Server. An installed app never reads it: a variable set in the user's own account must not
+ * choose the database the app trusts, nor the folder an administrator repair writes into.
+ */
+export function machineConfigPath(packaged: boolean, env: NodeJS.ProcessEnv = process.env): string {
+  if (!packaged && env.PM_MACHINE_CONFIG) return env.PM_MACHINE_CONFIG;
+  return path.join(programDataDir(windowsProgramData()), "machine.json");
+}
+
+export function readMachineConfig(
+  file: string,
+  options: ReadMachineConfigOptions = {},
+): MachineConfig {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(file);
+  } catch {
+    throw new SetupRequiredError(`Database configuration not found (${file}).`);
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new SetupRequiredError(`Database configuration is not a regular file (${file}).`);
+  }
   let raw: string;
   try {
     raw = fs.readFileSync(file, "utf-8");
@@ -57,21 +103,70 @@ export function readMachineConfig(file = machineConfigPath()): MachineConfig {
   } catch {
     throw new SetupRequiredError(`Database configuration is unreadable (${file}).`);
   }
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new SetupRequiredError(`Database configuration is incomplete (${file}).`);
+  }
   const c = parsed as Partial<MachineConfig>;
-  const s = c.sql;
+  const isValidSqlTarget = (t: unknown): t is DbTarget & { instanceName: string } => {
+    if (typeof t !== "object" || t === null) return false;
+    const x = t as Partial<DbTarget & { instanceName: string }>;
+    return (
+      typeof x.host === "string" &&
+      Boolean(x.host.trim()) &&
+      typeof x.port === "number" &&
+      Number.isInteger(x.port) &&
+      x.port >= 1 &&
+      x.port <= 65535 &&
+      typeof x.user === "string" &&
+      Boolean(x.user.trim()) &&
+      typeof x.password === "string" &&
+      Boolean(x.password) &&
+      typeof x.database === "string" &&
+      Boolean(x.database.trim()) &&
+      typeof x.instanceName === "string" &&
+      INSTANCE_NAME_RE.test(x.instanceName)
+    );
+  };
   if (
     c.schemaVersion !== 1 ||
-    !s ||
-    !s.host ||
-    !s.port ||
-    !s.user ||
-    !s.password ||
-    !s.database ||
-    !s.instanceName ||
+    !isValidSqlTarget(c.sql) ||
+    (c.sqlWeb !== undefined && !isValidSqlTarget(c.sqlWeb)) ||
+    typeof c.authSecret !== "string" ||
     !c.authSecret ||
-    !c.backupDir
+    typeof c.backupDir !== "string" ||
+    !c.backupDir.trim() ||
+    (c.uploadsDir !== undefined && typeof c.uploadsDir !== "string")
   ) {
     throw new SetupRequiredError(`Database configuration is incomplete (${file}).`);
   }
-  return { ...(c as MachineConfig), uploadsDir: c.uploadsDir || undefined };
+  const s = c.sql;
+  const sqlWeb = c.sqlWeb;
+  const uploadsDir = c.uploadsDir ? c.uploadsDir : undefined;
+  if (options.packaged) {
+    const programData = options.programData ?? windowsProgramData();
+    const beta = options.beta ?? APP_BETA;
+    if (!LOOPBACK_HOSTS.has(s.host.trim().toLowerCase())) {
+      throw new SetupRequiredError(`Database configuration host is untrusted (${file}).`);
+    }
+    if (!/^PROJECTMGR$/i.test(s.instanceName)) {
+      throw new SetupRequiredError(`Database configuration instance is untrusted (${file}).`);
+    }
+    if (sqlWeb) {
+      if (!LOOPBACK_HOSTS.has(sqlWeb.host.trim().toLowerCase())) {
+        throw new SetupRequiredError(`Database configuration sqlWeb host is untrusted (${file}).`);
+      }
+      if (!/^PROJECTMGR$/i.test(sqlWeb.instanceName)) {
+        throw new SetupRequiredError(
+          `Database configuration sqlWeb instance is untrusted (${file}).`,
+        );
+      }
+    }
+    if (!isAllowedAppSubdir(c.backupDir, "backups", programData, beta)) {
+      throw new SetupRequiredError(`Database configuration backupDir is untrusted (${file}).`);
+    }
+    if (uploadsDir && !isAllowedAppSubdir(uploadsDir, "uploads", programData, beta)) {
+      throw new SetupRequiredError(`Database configuration uploadsDir is untrusted (${file}).`);
+    }
+  }
+  return { ...(c as MachineConfig), sqlWeb, uploadsDir };
 }

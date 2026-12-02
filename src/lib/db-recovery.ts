@@ -25,6 +25,8 @@ export interface WebRecoveryTarget {
 export interface WebRecoveryDeps {
   /** Logs in with the app's own credentials; rejects until SQL Server accepts it. */
   probe(): Promise<void>;
+  /** Runs one small request; false when the engine took the login but served nothing. */
+  serves(): Promise<boolean>;
   now?(): number;
   wait?(ms: number): Promise<void>;
 }
@@ -51,6 +53,7 @@ export function createWebDatabaseRecovery(
         await wait(READY_POLL_MS);
       }
     },
+    serves: () => deps.serves(),
     repairService: async () => false,
     log,
   });
@@ -74,14 +77,16 @@ let recover: (() => Promise<boolean>) | null | undefined;
  * Starts this PC's SQL Server service when DB_SERVICE_INSTANCE names it and it has
  * stopped, then waits until the app can log in. False when that is off or fails.
  */
-export function recoverDatabase(probe: () => Promise<void>): Promise<boolean> {
+export function recoverDatabase(
+  probes: Pick<WebRecoveryDeps, "probe" | "serves">,
+): Promise<boolean> {
   if (recover === undefined) {
     const env = getEnv();
     recover =
       process.platform === "win32" && env.DB_SERVICE_INSTANCE && isThisPc(env.DB_SERVER)
         ? createWebDatabaseRecovery(
             { instance: env.DB_SERVICE_INSTANCE, host: env.DB_SERVER, port: env.DB_PORT },
-            { probe },
+            probes,
           )
         : null;
   }

@@ -71,7 +71,7 @@ BEGIN
             @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    EXEC dbo.usp_FinancialLine_SetAmounts
+    EXEC internal.usp_FinancialLine_SetAmounts
          @FinancialLineId = @Id, @AmountsJson = @AmountsJson,
          @FirstFiscalYear = @First, @HorizonYears = @Horizon;
 

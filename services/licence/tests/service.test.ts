@@ -5,6 +5,7 @@ import {
   DOCUMENT_ISSUER,
   ed25519Signer,
   fromBase64Url,
+  hmacSha256Base64Url,
   type SignedDocument,
 } from "../src/crypto";
 import { createHandler } from "../src/handler";
@@ -17,6 +18,7 @@ import {
   hashEmail,
   LicenceService,
   TRIAL_LENGTH,
+  TRIAL_USAGE_LIMIT,
 } from "../src/service";
 
 const DAY = 86_400_000;
@@ -90,7 +92,37 @@ async function setup(
     return call("/v1/trial/verify", { email: address, machineHash, code });
   }
 
-  return { clock, sent, store, logged, service, handle, call, admin, open, trial };
+  async function proofFor(doc: unknown, canonical: string): Promise<string> {
+    const payload = await open(doc);
+    return hmacSha256Base64Url(String(payload.pop ?? ""), canonical);
+  }
+
+  async function checkInCall(
+    doc: unknown,
+    body: { licenceId: string; machineHash: string; nonce: string; usedMs?: number },
+    headers: Record<string, string> = {},
+  ) {
+    const proof = await proofFor(
+      doc,
+      `checkin:${body.licenceId}:${body.machineHash}:${body.nonce}:${body.usedMs ?? 0}`,
+    );
+    return call("/v1/checkin", { ...body, proof }, headers);
+  }
+
+  return {
+    clock,
+    sent,
+    store,
+    logged,
+    service,
+    handle,
+    call,
+    admin,
+    open,
+    trial,
+    proofFor,
+    checkInCall,
+  };
 }
 
 describe("licence service", () => {
@@ -122,7 +154,8 @@ describe("licence service", () => {
 
   it("signs every document with a type, audience and issuer claim", async () => {
     const t = await setup();
-    const licence = await t.open((await t.trial()).body);
+    const trialRes = await t.trial();
+    const licence = await t.open(trialRes.body);
     expect(licence).toMatchObject({
       typ: "licence",
       aud: DOCUMENT_AUDIENCE,
@@ -130,8 +163,13 @@ describe("licence service", () => {
     });
     const nonce = "n".repeat(24);
     const checkIn = await t.open(
-      (await t.call("/v1/checkin", { licenceId: licence.licenceId, machineHash: machineA, nonce }))
-        .body,
+      (
+        await t.checkInCall(trialRes.body, {
+          licenceId: String(licence.licenceId),
+          machineHash: machineA,
+          nonce,
+        })
+      ).body,
     );
     expect(checkIn).toMatchObject({ typ: "checkin", aud: DOCUMENT_AUDIENCE, iss: DOCUMENT_ISSUER });
     expect(await t.open(checkIn.licence)).toMatchObject({ typ: "licence" });
@@ -139,13 +177,14 @@ describe("licence service", () => {
 
   it("keeps the highest hours used and signs the trial hours limit", async () => {
     const t = await setup();
-    const licence = await t.open((await t.trial()).body);
+    const trialRes = await t.trial();
+    const licence = await t.open(trialRes.body);
     expect(licence.usageLimitMs).toBe(112 * 60 * 60 * 1000);
     const report = async (usedMs?: number) =>
       t.open(
         (
-          await t.call("/v1/checkin", {
-            licenceId: licence.licenceId,
+          await t.checkInCall(trialRes.body, {
+            licenceId: String(licence.licenceId),
             machineHash: machineA,
             nonce: "n".repeat(24),
             ...(usedMs === undefined ? {} : { usedMs }),
@@ -160,6 +199,7 @@ describe("licence service", () => {
       machineHash: machineA,
       nonce: "n".repeat(24),
       usedMs: -1,
+      proof: "p".repeat(43),
     });
     expect(bad.status).toBe(400);
   });
@@ -181,9 +221,11 @@ describe("licence service", () => {
       licenceId: string;
       code: string;
     };
-    const redeemed = await t.open(
-      (await t.call("/v1/licence/redeem", { code: issued.code, machineHash: machineA })).body,
-    );
+    const redeemedRes = await t.call("/v1/licence/redeem", {
+      code: issued.code,
+      machineHash: machineA,
+    });
+    const redeemed = await t.open(redeemedRes.body);
     expect(redeemed).toMatchObject({ kind: "full", expiresAt: null, updatesUntil: null });
     expect(
       (await t.admin("/v1/admin/convert", { licenceId: issued.licenceId, kind: "free" })).status,
@@ -191,7 +233,7 @@ describe("licence service", () => {
     const nonce = "n".repeat(24);
     const reply = await t.open(
       (
-        await t.call("/v1/checkin", {
+        await t.checkInCall(redeemedRes.body, {
           licenceId: issued.licenceId,
           machineHash: machineA,
           nonce,
@@ -264,12 +306,13 @@ describe("licence service", () => {
 
   it("answers a check-in with the converted licence and the server time", async () => {
     const t = await setup();
-    const { licenceId } = await t.open((await t.trial()).body);
+    const trialRes = await t.trial();
+    const { licenceId } = (await t.open(trialRes.body)) as { licenceId: string };
     t.clock.at += 20 * DAY;
     expect((await t.admin("/v1/admin/convert", { licenceId, kind: "free" })).status).toBe(200);
     const nonce = "n".repeat(24);
     const reply = await t.open(
-      (await t.call("/v1/checkin", { licenceId, machineHash: machineA, nonce })).body,
+      (await t.checkInCall(trialRes.body, { licenceId, machineHash: machineA, nonce })).body,
     );
     expect(reply).toMatchObject({
       licenceId,
@@ -285,7 +328,7 @@ describe("licence service", () => {
   it("refuses check-ins, feedback and consent from another machine", async () => {
     const t = await setup();
     const { licenceId } = await t.open((await t.trial()).body);
-    const other = { licenceId, machineHash: machineB };
+    const other = { licenceId, machineHash: machineB, proof: "p".repeat(43) };
     expect((await t.call("/v1/checkin", { ...other, nonce: "n".repeat(24) })).status).toBe(404);
     expect(
       (await t.call("/v1/feedback", { ...other, body: "hi", appVersion: "1.0.0" })).status,
@@ -305,16 +348,33 @@ describe("licence service", () => {
 
   it("keeps the latest consent so a tester can withdraw it", async () => {
     const t = await setup();
-    const { licenceId } = (await t.open((await t.trial()).body)) as { licenceId: string };
+    const trialRes = await t.trial();
+    const { licenceId } = (await t.open(trialRes.body)) as { licenceId: string };
     const consent = {
       licenceId,
       machineHash: machineA,
       kind: "testimonial",
       quote: "Saves us hours",
     };
-    expect((await t.call("/v1/consent", { ...consent, granted: true })).status).toBe(200);
+    const proofTrue = await t.proofFor(
+      trialRes.body,
+      `consent:${licenceId}:${machineA}:testimonial:true:Saves us hours:`,
+    );
+    expect(
+      (await t.call("/v1/consent", { ...consent, granted: true, proof: proofTrue })).status,
+    ).toBe(200);
     t.clock.at += 1000;
-    expect((await t.call("/v1/consent", { ...consent, granted: false })).status).toBe(200);
+    const proofFalse = await t.proofFor(
+      trialRes.body,
+      `consent:${licenceId}:${machineA}:testimonial:false:Saves us hours:`,
+    );
+    expect(
+      (await t.call("/v1/consent", { ...consent, granted: false, proof: proofFalse })).status,
+    ).toBe(200);
+    const feedbackProof = await t.proofFor(
+      trialRes.body,
+      `feedback:${licenceId}:${machineA}:1.0.0:Nice`,
+    );
     expect(
       (
         await t.call("/v1/feedback", {
@@ -322,6 +382,7 @@ describe("licence service", () => {
           machineHash: machineA,
           body: "Nice",
           appVersion: "1.0.0",
+          proof: feedbackProof,
         })
       ).status,
     ).toBe(200);
@@ -447,6 +508,7 @@ describe("licence service HTTP surface", () => {
           licenceId: "../../etc",
           machineHash: machineA,
           nonce: "x".repeat(20),
+          proof: "p".repeat(43),
         })
       ).status,
     ).toBe(400);
@@ -634,14 +696,20 @@ describe("licence service limits and atomicity", () => {
 
   it("does not let strangers use up a licence allowance", async () => {
     const t = await setup();
-    const { licenceId } = await t.open((await t.trial()).body);
+    const trialRes = await t.trial();
+    const { licenceId } = (await t.open(trialRes.body)) as { licenceId: string };
     const nonce = "n".repeat(24);
     for (let i = 0; i < 130; i++) {
-      await t.call("/v1/checkin", { licenceId, machineHash: machineB, nonce });
+      await t.call("/v1/checkin", {
+        licenceId,
+        machineHash: machineB,
+        nonce,
+        proof: "p".repeat(43),
+      });
     }
-    expect((await t.call("/v1/checkin", { licenceId, machineHash: machineA, nonce })).status).toBe(
-      200,
-    );
+    expect(
+      (await t.checkInCall(trialRes.body, { licenceId, machineHash: machineA, nonce })).status,
+    ).toBe(200);
   });
 
   it("rejects unknown fields on public routes", async () => {
@@ -710,5 +778,124 @@ describe("licence admin access", () => {
     const t = await setup({ readToken: "short" });
     const reply = await t.call("/v1/admin/testers", {}, { authorization: "Bearer short" });
     expect(reply.status).toBe(401);
+  });
+});
+
+describe("Chain 2 licence service hardening", () => {
+  it("sets strict-transport-security on admin pages, scripts, and JSON replies", async () => {
+    const t = await setup();
+    for (const req of [
+      new Request("https://licence.test/admin"),
+      new Request("https://licence.test/admin.js"),
+      new Request("https://licence.test/health"),
+    ]) {
+      const res = await t.handle(req);
+      expect(res.headers.get("strict-transport-security")).toContain("max-age=63072000");
+    }
+  });
+
+  it("caps checkin usedMs at TRIAL_USAGE_LIMIT (112h) in both handler and service", async () => {
+    const t = await setup();
+    const trialRes = await t.trial();
+    const { licenceId } = (await t.open(trialRes.body)) as { licenceId: string };
+    const nonce = "n".repeat(24);
+    expect(
+      (
+        await t.call("/v1/checkin", {
+          licenceId,
+          machineHash: machineA,
+          nonce,
+          usedMs: TRIAL_USAGE_LIMIT + 1,
+          proof: "p".repeat(43),
+        })
+      ).status,
+    ).toBe(400);
+
+    const proof = await t.proofFor(
+      trialRes.body,
+      `checkin:${licenceId}:${machineA}:${nonce}:${TRIAL_USAGE_LIMIT}`,
+    );
+    const out = await t.service.checkIn(licenceId, machineA, nonce, TRIAL_USAGE_LIMIT * 2, proof);
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      const opened = await t.open(out.value);
+      expect(opened.usedMs).toBe(TRIAL_USAGE_LIMIT);
+    }
+  });
+
+  it("requires valid proof-of-possession HMAC on checkin, feedback, and consent", async () => {
+    const t = await setup();
+    const trialRes = await t.trial();
+    const { licenceId } = (await t.open(trialRes.body)) as { licenceId: string };
+    expect(
+      (
+        await t.call("/v1/checkin", {
+          licenceId,
+          machineHash: machineA,
+          nonce: "n".repeat(24),
+          proof: "f".repeat(43),
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await t.call("/v1/feedback", {
+          licenceId,
+          machineHash: machineA,
+          body: "hello",
+          appVersion: "1.0.0",
+          proof: "f".repeat(43),
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await t.call("/v1/consent", {
+          licenceId,
+          machineHash: machineA,
+          kind: "name",
+          granted: true,
+          quote: "",
+          displayName: "A",
+          proof: "f".repeat(43),
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("enforces per-IP rate limiting before boundLicence lookup", async () => {
+    const t = await setup();
+    let hits = 0;
+    const origGet = t.store.getLicence.bind(t.store);
+    t.store.getLicence = async (id: string) => {
+      hits += 1;
+      return origGet(id);
+    };
+    const ipHeader = { "cf-connecting-ip": "203.0.113.99" };
+    for (let i = 0; i < 300; i++) {
+      await t.call(
+        "/v1/checkin",
+        {
+          licenceId: "X".repeat(22),
+          machineHash: machineA,
+          nonce: "n".repeat(24),
+          proof: "p".repeat(43),
+        },
+        ipHeader,
+      );
+    }
+    const hitsBefore = hits;
+    const limited = await t.call(
+      "/v1/checkin",
+      {
+        licenceId: "X".repeat(22),
+        machineHash: machineA,
+        nonce: "n".repeat(24),
+        proof: "p".repeat(43),
+      },
+      ipHeader,
+    );
+    expect(limited.status).toBe(429);
+    expect(hits).toBe(hitsBefore);
   });
 });

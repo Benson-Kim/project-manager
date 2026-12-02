@@ -17,10 +17,12 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF @Action IS NULL OR LTRIM(RTRIM(@Action)) = N''
-        THROW 50004, N'VALIDATION:Action is required', 1;
-    IF @EntityName IS NULL OR LTRIM(RTRIM(@EntityName)) = N''
-        THROW 50004, N'VALIDATION:EntityName is required', 1;
+    IF @Action IS NULL OR @Action NOT IN (N'Login', N'LoginFailed', N'Logout', N'PasswordChanged', N'SessionRevoked')
+        THROW 50004, N'VALIDATION:Unsupported audit action', 1;
+    IF @EntityName IS NULL OR @EntityName <> N'auth.User'
+        THROW 50004, N'VALIDATION:Unsupported audit entity', 1;
+    IF @ActorUserId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM auth.[User] WHERE UserId = @ActorUserId)
+        THROW 50004, N'VALIDATION:ActorUserId does not exist', 1;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, @Action, @EntityName, @EntityId, @BeforeJson, @AfterJson, @IpAddress);

@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { registerDatabaseIpc } from "../database-ipc";
 import { DATABASE_READY_CHANNEL } from "../ipc-channels";
 
-function setup(url: string | undefined = "http://127.0.0.1:3001") {
+function setup(
+  url: string | undefined = "http://127.0.0.1:3001",
+  opts: { cooldownMs?: number; now?: () => number; warn?: (line: string) => void } = {},
+) {
   let invoke!: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<boolean>;
   const ensureReady = vi.fn().mockResolvedValue(true);
   registerDatabaseIpc({
@@ -13,6 +16,9 @@ function setup(url: string | undefined = "http://127.0.0.1:3001") {
     },
     serverUrl: () => url,
     ensureReady,
+    cooldownMs: opts.cooldownMs,
+    now: opts.now,
+    log: opts.warn ? { warn: opts.warn } : undefined,
   });
   return { invoke, ensureReady };
 }
@@ -79,5 +85,42 @@ describe("database readiness IPC", () => {
     const d = setup();
     d.ensureReady.mockResolvedValue(false);
     expect(await d.invoke(event("http://127.0.0.1:3001/login"))).toBe(false);
+  });
+
+  it("rate-limits repeated database:ensure-ready calls within cooldown and shares in-flight promises", async () => {
+    let clock = 10_000;
+    const warn = vi.fn();
+    let resolveReady!: (v: boolean) => void;
+    let invoke!: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<boolean>;
+    const ensureReady = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<boolean>((r) => (resolveReady = r)))
+      .mockResolvedValueOnce(true);
+
+    registerDatabaseIpc({
+      handle: (_ch, h) => {
+        invoke = h;
+      },
+      serverUrl: () => "http://127.0.0.1:3001",
+      ensureReady,
+      cooldownMs: 5_000,
+      now: () => clock,
+      log: { warn },
+    });
+
+    const p1 = invoke(event("http://127.0.0.1:3001/login"));
+    const p2 = invoke(event("http://127.0.0.1:3001/login"));
+    expect(ensureReady).toHaveBeenCalledTimes(1);
+    resolveReady(true);
+    expect(await Promise.all([p1, p2])).toEqual([true, true]);
+
+    clock += 1_000;
+    expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(false);
+    expect(ensureReady).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("cooldown"));
+
+    clock += 5_000;
+    expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(true);
+    expect(ensureReady).toHaveBeenCalledTimes(2);
   });
 });

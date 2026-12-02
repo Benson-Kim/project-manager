@@ -74,6 +74,13 @@ describe("audit procs check the actor's role themselves", () => {
     expect(lookup).toBeGreaterThan(check);
     expect(notFound).toBeGreaterThan(check);
   });
+
+  it("usp_Audit_Insert allowlists Action, EntityName, and ActorUserId", () => {
+    const source = auditProc("usp_Audit_Insert");
+    expect(source).toContain("@Action NOT IN (N'Login', N'LoginFailed', N'Logout', N'PasswordChanged', N'SessionRevoked')");
+    expect(source).toContain("@EntityName <> N'auth.User'");
+    expect(source).toContain("FROM auth.[User] WHERE UserId = @ActorUserId");
+  });
 });
 
 describe("audit rows are append-only", () => {

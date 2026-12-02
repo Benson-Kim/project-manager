@@ -51,7 +51,7 @@ BEGIN
                SELECT @KeyDeliverableId) AS l)
         + N']';
 
-    EXEC dbo.usp_Requirement_ReplaceAllocations
+    EXEC internal.usp_Requirement_ReplaceAllocations
          @RequirementId = @RequirementId, @Ids = @Ids, @ActorUserId = @ActorUserId;
 
     UPDATE app.Requirement SET

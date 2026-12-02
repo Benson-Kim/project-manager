@@ -1,6 +1,5 @@
 -- usp_AlertSubscription_Deactivate — retire an expired/invalid push endpoint.
--- @ActorUserId = 0 is the trusted dispatch service; a real user id is used
--- when a user explicitly removes a subscription in a future UI.
+-- Requires the subscription owner or an active Admin (@ActorUserId > 0).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_AlertSubscription_Deactivate
@@ -11,16 +10,18 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    IF @ActorUserId IS NULL OR @ActorUserId <= 0
+        THROW 50003, N'FORBIDDEN_ROW:Active actor required', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
     DECLARE @OwnerUserId INT;
     SELECT @OwnerUserId = UserId FROM app.AlertSubscription
     WHERE AlertSubscriptionId = @AlertSubscriptionId AND IsDeleted = 0;
     IF @OwnerUserId IS NULL RETURN;
 
-    -- Object-level authorization (ADR-0021): @ActorUserId = 0 is the trusted dispatch
-    -- service, which retires an endpoint Web Push has rejected. A real user may retire
-    -- only their own endpoint, so the "future UI" this proc was written for cannot
-    -- silence another user's notifications by passing their subscription id.
-    IF @ActorUserId <> 0 AND @ActorUserId <> @OwnerUserId
+    IF @ActorUserId <> @OwnerUserId AND @ActorRole <> N'Admin'
         THROW 50003, N'FORBIDDEN_ROW:Not your subscription', 1;
 
     DECLARE @Before NVARCHAR(MAX) =

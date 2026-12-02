@@ -23,6 +23,8 @@ export interface ApplyOptions {
   log: Logger;
   /** Called once, before the first pending migration on an existing database. */
   backupBeforeMigrations?: () => Promise<void>;
+  /** Optional packaged resource-integrity gate checked before running scripts. */
+  verifyIntegrity?: () => void;
 }
 
 export interface ApplyResult {
@@ -37,6 +39,7 @@ const SOURCE_DB_NAME = "ProjectManager";
 const NOT_IN_TRANSACTION_ERRORS = new Set([226, 574, 2010]);
 
 export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResult> {
+  opts.verifyIntegrity?.();
   const { target, log } = opts;
   const result: ApplyResult = {
     createdDatabase: false,
@@ -86,7 +89,12 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
     // ---- stored procedures ----------------------------------------------
     const procFiles = await listProcFiles(path.join(opts.dbDir, "procs"));
     const procsKey = `procs@${await hashFiles(procFiles, opts.dbDir)}`;
-    if (procFiles.length > 0 && !applied.has(procsKey)) {
+    const liveModulesHash = await readLiveModulesHash(pool);
+    const liveModulesKey = `modules@${liveModulesHash}`;
+    if (procFiles.length > 0 && (!applied.has(procsKey) || !applied.has(liveModulesKey))) {
+      if (applied.has(procsKey) && !applied.has(liveModulesKey)) {
+        log.warn(`[db-apply] live sys.sql_modules hash mismatch (${liveModulesKey}) — re-applying procs`);
+      }
       log.info(`[db-apply] applying ${procFiles.length} stored procedure file(s) (${procsKey})`);
       const applyProcFile = async (file: string): Promise<unknown> => {
         const content = await readScript(file, target.database);
@@ -114,6 +122,8 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
         pending = failures.map((f) => f.file);
       }
       await recordId(pool, procsKey);
+      const updatedModulesKey = `modules@${await readLiveModulesHash(pool)}`;
+      await replaceModulesHash(pool, updatedModulesKey);
       result.procsApplied = true;
     }
 
@@ -289,4 +299,49 @@ async function hashFiles(files: string[], base: string): Promise<string> {
     h.update("\0");
   }
   return h.digest("hex").slice(0, 16);
+}
+
+export interface SqlModuleRow {
+  schema: string;
+  name: string;
+  definition: string;
+}
+
+/** Deterministic hash of live stored routines/functions from sys.sql_modules. */
+export function hashSqlModules(rows: readonly SqlModuleRow[]): string {
+  const sorted = [...rows].sort((a, b) => {
+    const s = a.schema.toLowerCase().localeCompare(b.schema.toLowerCase());
+    return s !== 0 ? s : a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+  });
+  const h = crypto.createHash("sha256");
+  for (const row of sorted) {
+    h.update(row.schema.toLowerCase());
+    h.update(".");
+    h.update(row.name.toLowerCase());
+    h.update("\0");
+    h.update(row.definition);
+    h.update("\0");
+  }
+  return h.digest("hex").slice(0, 16);
+}
+
+async function readLiveModulesHash(pool: sql.ConnectionPool): Promise<string> {
+  const r = await pool.request().query<SqlModuleRow>(
+    "SELECT SCHEMA_NAME(o.schema_id) AS [schema], o.name AS [name], ISNULL(m.definition, N'') AS [definition] " +
+      "FROM sys.sql_modules AS m " +
+      "INNER JOIN sys.objects AS o ON o.object_id = m.object_id " +
+      "WHERE o.type IN ('P', 'FN', 'IF', 'TF') AND SCHEMA_NAME(o.schema_id) IN (N'dbo', N'internal')",
+  );
+  return hashSqlModules(r.recordset);
+}
+
+async function replaceModulesHash(pool: sql.ConnectionPool, modulesKey: string): Promise<void> {
+  await pool
+    .request()
+    .input("id", sql.NVarChar, modulesKey)
+    .query(
+      "DELETE FROM app.SchemaMigrations WHERE MigrationId LIKE N'modules@%' AND MigrationId <> @id; " +
+        "IF NOT EXISTS (SELECT 1 FROM app.SchemaMigrations WHERE MigrationId = @id) " +
+        "INSERT INTO app.SchemaMigrations (MigrationId) VALUES (@id)",
+    );
 }

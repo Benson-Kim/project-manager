@@ -92,7 +92,7 @@ BEGIN
         THROW 50002, N'CONFLICT:The budget line was changed by someone else', 1;
     END;
 
-    EXEC dbo.usp_FinancialLine_SetAmounts
+    EXEC internal.usp_FinancialLine_SetAmounts
          @FinancialLineId = @FinancialLineId, @AmountsJson = @AmountsJson,
          @FirstFiscalYear = @First, @HorizonYears = @Horizon;
 

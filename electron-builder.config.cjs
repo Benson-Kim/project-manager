@@ -30,6 +30,7 @@ const fs = require("fs");
 const path = require("path");
 const { signingConfig, SIGN_EXTS } = require("./scripts/desktop/signing.cjs");
 const { updateFeed } = require("./scripts/desktop/update-feed.cjs");
+const { sealPackagedIntegrity } = require("./scripts/desktop/integrity-pack.cjs");
 
 const root = __dirname;
 const r = (...p) => path.join(root, ...p);
@@ -72,22 +73,26 @@ module.exports = {
   nodeGypRebuild: false,
   asar: true,
   electronLanguages: ["en-US"],
-  // Flipped in the Electron binary before it is signed (ADR-0034). runAsNode stays on:
-  // next-server.ts forks the Next server with this binary running as Node.
+  // Flipped in the Electron binary before it is signed (ADR-0034). runAsNode is
+  // disabled: next-server.ts spawns the Next server in Electron's utilityProcess.
   electronFuses: {
-    runAsNode: true,
+    runAsNode: false,
     onlyLoadAppFromAsar: true,
     enableEmbeddedAsarIntegrityValidation: true,
+    enableCookieEncryption: true,
     enableNodeCliInspectArguments: false,
     enableNodeOptionsEnvironmentVariable: false,
+    grantFileProtocolExtraPrivileges: false,
   },
   // Every file build.mjs stages; anything left out is missing from app.asar at runtime
   // (scripts/desktop/tests/packaged-files.test.mjs).
   files: [
     "main.js",
+    "next-bootstrap.js",
     "grammar-worker.js",
     "preload.js",
     "licence-preload.js",
+    "integrity-manifest.json",
     "harper_wasm_slim_bg.wasm",
     "splash.html",
     "splash-logo.png",
@@ -134,6 +139,8 @@ module.exports = {
     // A fixed, user-writable location: a folder like Program Files would need
     // administrator rights for every update.
     allowToChangeInstallationDirectory: false,
+    allowElevation: false,
+    packElevateHelper: false,
     installerIcon: r("build-resources", "icon.ico"),
     uninstallerIcon: r("build-resources", "icon.ico"),
     // Logo on the wizard: header (every page, including "Installing") and the
@@ -178,5 +185,15 @@ module.exports = {
       },
     });
     await signServerBinaries(context.packager, dest);
+    const executablePath = path.join(
+      context.appOutDir,
+      `${context.packager.appInfo.productFilename}.exe`,
+    );
+    await sealPackagedIntegrity({
+      resourcesDir: path.join(context.appOutDir, "resources"),
+      executablePath,
+      feed,
+      publisherNames: signing.publisherName ?? [],
+    });
   },
 };

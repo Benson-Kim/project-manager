@@ -65,4 +65,24 @@ describe("backupDatabase", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
     expect(await latestBackup(dir, target.database)).toBeNull();
   });
+
+  it("refuses a symbolic link or junction backupDir or copyDir", async () => {
+    const realTarget = path.join(dir, "real");
+    const linkDir = path.join(dir, "link");
+    fs.mkdirSync(realTarget, { recursive: true });
+    fs.symlinkSync(realTarget, linkDir, "junction");
+
+    await expect(
+      backupDatabase("daily", { target, backupDir: linkDir, log: log as never }),
+    ).rejects.toThrow(/symbolic link/);
+
+    await expect(
+      backupDatabase("daily", {
+        target,
+        backupDir: realTarget,
+        copyDir: linkDir,
+        log: log as never,
+      }),
+    ).resolves.toMatchObject({ copyError: expect.stringMatching(/symbolic link/) });
+  });
 });

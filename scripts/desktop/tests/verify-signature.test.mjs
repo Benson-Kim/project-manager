@@ -40,10 +40,14 @@ describe("signatureProblems (release gate)", () => {
     ]);
   });
 
-  it("bridging release: the self-issued chain is not trusted on the build machine, and that is all", () => {
+  it("bridging release: rejects self-issued untrusted chains by default and accepts only with allowSelfIssued", () => {
     const bridge = { Status: "UnknownError", Subject: OLD, Issuer: OLD, Timestamped: true };
-    expect(signatureProblems(bridge, OLD)).toEqual([]);
-    expect(signatureProblems({ ...bridge, Status: "HashMismatch" }, OLD)).toEqual([
+    expect(signatureProblems(bridge, OLD)).toEqual(["signature status UnknownError"]);
+    expect(
+      signatureProblems({ Status: "NotTrusted", Subject: OLD, Issuer: OLD, Timestamped: true }, OLD),
+    ).toEqual(["signature status NotTrusted"]);
+    expect(signatureProblems(bridge, OLD, { allowSelfIssued: true })).toEqual([]);
+    expect(signatureProblems({ ...bridge, Status: "HashMismatch" }, OLD, { allowSelfIssued: true })).toEqual([
       "signature status HashMismatch",
     ]);
   });

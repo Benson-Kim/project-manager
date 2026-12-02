@@ -5,23 +5,35 @@ export interface StoredLicence {
   checkIn: unknown;
   mark: unknown;
   usage?: unknown;
+  stateMac?: string | null;
 }
 
-export async function readStoredLicence(machineHash: string): Promise<StoredLicence | null> {
-  const [row] = await execProc<{ State: string | null }>("usp_Licence_Get", {
-    MachineHash: machineHash,
-  });
-  if (!row?.State) return null;
+function parseJson(raw: string | null | undefined): Partial<StoredLicence> | null {
+  if (!raw) return null;
   try {
-    const value = JSON.parse(row.State) as Partial<StoredLicence> | null;
-    if (typeof value !== "object" || value === null) return null;
-    return {
-      licence: value.licence ?? null,
-      checkIn: value.checkIn ?? null,
-      mark: value.mark ?? null,
-      usage: value.usage ?? null,
-    };
+    const value = JSON.parse(raw) as Partial<StoredLicence> | null;
+    return typeof value === "object" && value !== null ? value : null;
   } catch {
     return null;
   }
+}
+
+export async function readStoredLicence(
+  machineHash: string,
+  userKey?: string,
+): Promise<StoredLicence | null> {
+  const [row] = await execProc<{ State: string | null; UserState?: string | null }>(
+    "usp_Licence_Get",
+    userKey ? { MachineHash: machineHash, UserKey: userKey } : { MachineHash: machineHash },
+  );
+  const machine = parseJson(row?.State);
+  if (!machine) return null;
+  const user = parseJson(row?.UserState);
+  return {
+    licence: machine.licence ?? null,
+    checkIn: machine.checkIn ?? null,
+    mark: user?.mark ?? machine.mark ?? null,
+    usage: user?.usage ?? machine.usage ?? null,
+    stateMac: user?.stateMac ?? machine.stateMac ?? null,
+  };
 }

@@ -61,7 +61,7 @@ function requireAuthSecret(): void {
   const secret = process.env.AUTH_SECRET;
   // STANDARDS §4: >= 32 random bytes, provided via CI/CD variables / host env
   // only. Checked at first use so `next build` needs no secrets.
-  if (!secret || secret.length < 32) {
+  if (!secret || secret.length < 32 || secret.startsWith("generate-me")) {
     throw new Error("AUTH_SECRET must be set to at least 32 random characters");
   }
 }

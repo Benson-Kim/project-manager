@@ -137,6 +137,12 @@ and prints `N passed, M failed`.
   pattern change deletes only future rows (into the audit), an ending change keeps them; the rule
   reads back to the to-do's readers only; a series keeps its start date, and moving it deletes only
   future rows; the calendar refuses 63 days, shows moved occurrences, and hides another user's to-do.
+- `non-working-day-procs.cjs` — vacation days, days off and statutory holidays: the two scopes
+  cannot be mixed (a holiday needs a project, a personal day refuses one); a personal day is read
+  and removed only by its owner; a project holiday needs the project's Manager to add or remove and
+  is hidden from the "no project" filter; a day already marked is left as it is; and the input the
+  procs refuse — a date that is not a day, none, more than a window holds, an unknown mark, markup
+  in the note, and a window wider than the calendar reads.
 
 Run one locally against the test database: `DB_NAME=ProjectManager_t1028 node db/tests/financials-procs.cjs`.
 `.env` fills the other `DB_*` values but names the real database, so `support/test-env.cjs` refuses
