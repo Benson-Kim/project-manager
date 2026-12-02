@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ListPager } from "@/components/ui/data-view/list-pager";
 import { SearchInput } from "@/components/ui/data-view/search-input";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { formatDateTime } from "@/lib/format";
 import { DEFAULT_PAGE_SIZE, parseListParams, totalPages } from "@/lib/list-params";
@@ -11,6 +10,7 @@ import { messages } from "@/lib/messages";
 import { actorText, entityText, humanize } from "@/modules/audit/model";
 import { listAuditLog } from "@/modules/audit/repository/audit-log";
 import { AUDIT_SORT } from "@/modules/audit/schemas/audit-log";
+import { SettingsIcon, SettingsIconTile } from "../settings-primitives";
 
 const A = messages.settings.audit;
 
@@ -31,60 +31,79 @@ export default async function AuditLogPage({
   const { rows, totalCount } = await listAuditLog(params, session.userId);
 
   return (
-    <>
-      <PageHeader title={A.title} />
-      <div className="mb-4">
+    <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
+      <header className="mb-6 flex items-center gap-3">
+        <SettingsIconTile name="history" />
+        <h1 className="text-xl font-semibold tracking-tight text-ink">{A.title}</h1>
+      </header>
+      <div className="mb-5">
         <SearchInput testId="audit-search" placeholder={A.search} />
       </div>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-muted">{A.empty}</p>
+        <div className="rounded-2xl border border-dashed border-line bg-surface px-6 py-12 text-center">
+          <div className="flex justify-center">
+            <SettingsIconTile name="history" />
+          </div>
+          <p className="mt-3 text-sm text-ink-muted">{A.empty}</p>
+        </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table data-testid="audit-table" className="w-full text-left text-sm">
-            <thead className="text-ink-muted">
-              <tr>
-                <th scope="col" className="py-2 pr-4 font-medium">
-                  {A.when}
-                </th>
-                <th scope="col" className="py-2 pr-4 font-medium">
-                  {A.who}
-                </th>
-                <th scope="col" className="py-2 pr-4 font-medium">
-                  {A.action}
-                </th>
-                <th scope="col" className="py-2 pr-4 font-medium">
-                  {A.what}
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  <span className="sr-only">{messages.datasheet.actions}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const when = formatDateTime(row.OccurredAtUtc);
-                const action = humanize(row.Action);
-                const what = entityText(row);
-                return (
-                  <tr key={row.AuditLogId} className="border-t border-line">
-                    <td className="py-2 pr-4 whitespace-nowrap text-ink">{when}</td>
-                    <td className="py-2 pr-4 text-ink">{actorText(row)}</td>
-                    <td className="py-2 pr-4 text-ink">{action}</td>
-                    <td className="py-2 pr-4 text-ink">{what}</td>
-                    <td className="py-2">
-                      <Link
-                        href={`/settings/audit/${row.AuditLogId}`}
-                        aria-label={A.viewEntry(action, what, when)}
-                        className="inline-flex min-h-10 items-center font-medium text-accent"
-                      >
-                        {A.view}
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div data-testid="audit-table" role="table" aria-label={A.title}>
+          <div role="rowgroup" className="sr-only">
+            <div role="row">
+              {[A.when, A.who, A.action, A.what, messages.datasheet.actions].map((label) => (
+                <span key={label} role="columnheader">
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div role="rowgroup" className="grid gap-3.5">
+            {rows.map((row) => {
+              const when = formatDateTime(row.OccurredAtUtc);
+              const action = humanize(row.Action);
+              const what = entityText(row);
+              return (
+                <article
+                  key={row.AuditLogId}
+                  role="row"
+                  className="grid gap-4 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center"
+                >
+                  <div role="cell" className="flex min-w-0 items-center gap-3">
+                    <SettingsIconTile name="history" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-ink-muted">{A.when}</p>
+                      <p className="mt-1 whitespace-nowrap text-sm text-ink">{when}</p>
+                    </div>
+                  </div>
+                  <div role="cell" className="min-w-0">
+                    <p className="text-xs font-medium text-ink-muted">{A.who}</p>
+                    <p className="mt-1 truncate text-sm text-ink">{actorText(row)}</p>
+                  </div>
+                  <div role="cell" className="min-w-0">
+                    <p className="text-xs font-medium text-ink-muted">{A.action}</p>
+                    <p className="mt-1 text-sm font-medium text-ink">{action}</p>
+                  </div>
+                  <div role="cell" className="min-w-0">
+                    <p className="text-xs font-medium text-ink-muted">{A.what}</p>
+                    <p className="mt-1 truncate text-sm text-ink">{what}</p>
+                  </div>
+                  <div
+                    role="cell"
+                    className="justify-self-start sm:col-span-2 lg:col-span-1 lg:justify-self-end"
+                  >
+                    <Link
+                      href={`/settings/audit/${row.AuditLogId}`}
+                      aria-label={A.viewEntry(action, what, when)}
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm font-medium text-ink transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                    >
+                      {A.view}
+                      <SettingsIcon name="eye" className="size-4" />
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </div>
       )}
       <ListPager
@@ -92,6 +111,6 @@ export default async function AuditLogPage({
         page={params.page}
         pages={totalPages(totalCount, DEFAULT_PAGE_SIZE)}
       />
-    </>
+    </section>
   );
 }
