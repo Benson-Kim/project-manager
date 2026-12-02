@@ -20,6 +20,8 @@ export interface UserSettings {
    * One-time start-up offer per Windows user to Repair legacy machine.json without sqlWeb.
    */
   sqlWebSetupOffered: boolean;
+  /** The day (YYYY-MM-DD) the offer to restrict machine.json was last shown to this user. */
+  configSecureOfferedOn?: string;
   /** Where the last detached window was closed, so the next one opens there. */
   detachedWindow?: Placement;
   /** Spelling and grammar are checked as this user types, and offered on right-click. */

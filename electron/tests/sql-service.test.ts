@@ -121,6 +121,52 @@ describe("service-only repair", () => {
     expect(beta).toContain("'-Beta'");
   });
 
+  describe("approving a Windows user", () => {
+    const sid = "S-1-5-21-1004336348-1177238915-682003330-1002";
+
+    it("passes a valid account SID as a quoted switch value after -Beta", async () => {
+      await runElevatedRepair("provision.ps1", "sql.exe", log, true, false, sid);
+      expect(elevatedScript()).toContain(`'-Beta', '-ApproveUserSid', '${sid}'`);
+    });
+
+    it("passes it for a client build too", async () => {
+      await runElevatedRepair("provision.ps1", "sql.exe", log, false, false, sid);
+      const command = elevatedScript();
+      expect(command).toContain(`'-ApproveUserSid', '${sid}'`);
+      expect(command).not.toContain("-Beta");
+    });
+
+    it.each([[undefined], [""]])("adds no switch when the value is %j", async (value) => {
+      await runElevatedRepair("provision.ps1", "sql.exe", log, false, false, value);
+      expect(elevatedScript()).not.toContain("ApproveUserSid");
+    });
+
+    it.each([
+      ["Everyone", "S-1-1-0"],
+      ["Users", "S-1-5-32-545"],
+      ["Administrators", "S-1-5-32-544"],
+      ["a short account SID", "S-1-5-21-1-2-3"],
+      ["a built-in RID", "S-1-5-21-1004336348-1177238915-682003330-501"],
+      ["an injected value", `${sid}'; Remove-Item C:\\ -Recurse; '`],
+      ["a second switch", `${sid} -Beta`],
+    ])("rejects %s before anything runs", async (_label, bad) => {
+      await expect(
+        runElevatedRepair("provision.ps1", "sql.exe", log, false, false, bad),
+      ).rejects.toThrow("not a valid account");
+      expect(ps.exec).not.toHaveBeenCalled();
+    });
+
+    it("never gives the service-only repair a user to approve", async () => {
+      await runElevatedServiceRepair(
+        "provision.ps1",
+        "sql.exe",
+        { instanceName: "PROJECTMGR", port: 14330, dataRoot: "C:\\ProgramData\\Modulus" },
+        log,
+      );
+      expect(elevatedScript()).not.toContain("ApproveUserSid");
+    });
+  });
+
   it("keeps normal first-install provisioning separate", async () => {
     expect(await runElevatedRepair("C:\\provision.ps1", "C:\\sql.exe", log)).toBe(0);
     expect(elevatedScript()).not.toContain("-ServiceOnly");

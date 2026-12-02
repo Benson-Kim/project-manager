@@ -21,7 +21,7 @@ Installer (per user, no admin rights needed)
       ├─ service restarts itself after a failure; signed-in users may start it (not stop or configure)
       ├─ %ProgramData%\Project Manager\Backups  (writable by the SQL service)
       ├─ %ProgramData%\Project Manager\Uploads  (attachments; writable by every local user, ADR-0026)
-      └─ %ProgramData%\Project Manager\machine.json  (DB credentials, auth secret, uploadsDir; Admin/SYSTEM-owned, readable by all users)
+      └─ %ProgramData%\Project Manager\machine.json  (DB credentials, auth secret, uploadsDir; Admin/SYSTEM-owned, readable only by the Modulus Users group)
 
 App launch (normal user, no admin needed)
  ├─ reads machine.json, starts a stopped SQL service and waits for a working login
@@ -435,12 +435,36 @@ scripts/desktop/     build.mjs (refuses a standalone with build-machine files or
 
 - **Shared-PC OS trust boundary:** `%ProgramData%\Project Manager` and
   `machine.json` are Administrator/`SYSTEM`-owned with reparse-point checks, and
-  standard users only hold narrow access rights. However, `machine.json` remains
-  readable by local Windows accounts that run the desktop app against the local
-  SQL Server Express instance, so **the PC remains the confidentiality trust
-  boundary** (local administrators and same-PC attackers are outside the app's
-  boundary). An office that needs strict per-user isolation must run the server
-  edition ([ADR-0032](adr/ADR-0032-deployment-topology-and-backups.md#shared-pc-os-trust-boundary-desktop-hardening)).
+  standard users only hold narrow access rights. `machine.json` is readable only
+  by `SYSTEM`, Administrators and the local group `Modulus Users` (beta:
+  `Modulus Beta Users`; [ADR-0080](adr/ADR-0080-machine-config-access-group.md)).
+  The user who installs is approved; each other Windows user on the PC is
+  approved once through one administrator prompt, and a standard user who is
+  not approved gets that offer and the app then exits cleanly. A file found with
+  the old open access list is treated as compromised: the SQL passwords and the
+  auth secret are replaced and a warning is written to `provision.log`. Local
+  administrators and anyone approved remain inside the PC trust boundary, and
+  Entra ID accounts cannot be approved this way. An office that needs strict
+  per-user isolation must run the server edition ([ADR-0032](adr/ADR-0032-deployment-topology-and-backups.md#shared-pc-os-trust-boundary-desktop-hardening)).
+
+### Manual check: who can read `machine.json` (elevated PC)
+
+Run once per release that touches provisioning, on a PC with two Windows accounts, one of them an
+administrator. The unit tests and the CI access-list test cannot create a real local group or exercise
+`%ProgramData%`, so this check stays manual. Never start the app from a developer shell for it.
+
+1. **Fresh install.** `icacls "%ProgramData%\Modulus\machine.json"` lists `SYSTEM`, Administrators, the
+   `Modulus Users` group and the installing user, and no `Users`, `Everyone` or `Authenticated Users`. The
+   app starts without a sign-out.
+2. **Upgrade from the old open file.** Put a copy of the old access list back (`icacls` grant `Users`
+   read), run the repair. Afterwards `icacls` shows no `Users`, `provision.log` holds the warning about the
+   open file, and the SQL passwords and the auth secret differ from before. The app relaunches by itself.
+3. **A second Windows user.** Sign in as the other account, start the app: it offers to approve this
+   Windows user. Accept the administrator prompt; the app starts without signing out of Windows.
+4. **A standard user who is not approved.** Decline the prompt: the app exits cleanly, with no error
+   report, and the same offer comes back at most once a day.
+5. **Beta build.** The group is `Modulus Beta Users`, the folder `Modulus Beta`, and the client group is
+   untouched.
 - **Least privilege on the instance:** elevated provisioning pre-creates
   `ProjectManager`, scopes `pm_app` to `db_owner` of only its own database (no
   `dbcreator`, no `sysadmin`, `sa` disabled, `xp_cmdshell` off) for schema apply,

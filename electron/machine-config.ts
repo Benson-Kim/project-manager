@@ -35,6 +35,11 @@ export interface MachineConfig {
    * until IT sets it up (main.ts), never blocking start-up.
    */
   uploadsDir?: string;
+  /**
+   * The local group that may read this file (provision.ps1). Absent on a file written before the
+   * file was restricted: it was readable by every local user and must be secured by a Repair.
+   */
+  accessGroup?: string;
 }
 
 export class SetupRequiredError extends Error {
@@ -42,6 +47,24 @@ export class SetupRequiredError extends Error {
     super(message);
     this.name = "SetupRequiredError";
   }
+}
+
+/** The file exists but this Windows user is not allowed to read it: approval, not reinstall. */
+export class ConfigAccessDeniedError extends SetupRequiredError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigAccessDeniedError";
+  }
+}
+
+function readFailure(err: unknown, file: string): SetupRequiredError {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "EACCES" || code === "EPERM") {
+    return new ConfigAccessDeniedError(
+      `Database configuration is not readable by this Windows user (${file}).`,
+    );
+  }
+  return new SetupRequiredError(`Database configuration not found (${file}).`);
 }
 
 export interface ReadMachineConfigOptions {
@@ -85,8 +108,8 @@ export function readMachineConfig(
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(file);
-  } catch {
-    throw new SetupRequiredError(`Database configuration not found (${file}).`);
+  } catch (err) {
+    throw readFailure(err, file);
   }
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new SetupRequiredError(`Database configuration is not a regular file (${file}).`);
@@ -94,8 +117,8 @@ export function readMachineConfig(
   let raw: string;
   try {
     raw = fs.readFileSync(file, "utf-8");
-  } catch {
-    throw new SetupRequiredError(`Database configuration not found (${file}).`);
+  } catch (err) {
+    throw readFailure(err, file);
   }
   let parsed: unknown;
   try {
@@ -135,7 +158,8 @@ export function readMachineConfig(
     !c.authSecret ||
     typeof c.backupDir !== "string" ||
     !c.backupDir.trim() ||
-    (c.uploadsDir !== undefined && typeof c.uploadsDir !== "string")
+    (c.uploadsDir !== undefined && typeof c.uploadsDir !== "string") ||
+    (c.accessGroup !== undefined && typeof c.accessGroup !== "string")
   ) {
     throw new SetupRequiredError(`Database configuration is incomplete (${file}).`);
   }

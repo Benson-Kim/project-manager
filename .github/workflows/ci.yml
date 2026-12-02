@@ -103,6 +103,7 @@ jobs:
           try {
             & .\electron\tests\service-recovery.ps1
             & .\electron\tests\provision-hardening.ps1
+            & .\electron\tests\machine-config-acl.ps1
           } catch {
             $summary = $_.Exception.Message -replace '[\r\n]+', ' '
             "summary=$summary" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8

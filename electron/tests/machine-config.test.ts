@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readMachineConfig, SetupRequiredError } from "../machine-config";
+import { ConfigAccessDeniedError, readMachineConfig, SetupRequiredError } from "../machine-config";
 
 let dir: string;
 const file = () => path.join(dir, "machine.json");
@@ -187,4 +187,73 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
       expect(() => readMachineConfig(file(), pkgOpts)).toThrow(pattern);
     });
   });
+});
+
+describe("readMachineConfig access failures", () => {
+  function failWith(method: "lstatSync" | "readFileSync", code: string) {
+    const real = fs[method] as (...args: unknown[]) => unknown;
+    vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+      if (String(args[0]) === file()) {
+        throw Object.assign(new Error(code), { code });
+      }
+      return real(...args);
+    }) as never);
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["lstatSync", "EACCES"],
+    ["lstatSync", "EPERM"],
+    ["readFileSync", "EACCES"],
+    ["readFileSync", "EPERM"],
+  ] as const)("%s failing with %s is an access-denied error", (method, code) => {
+    write(v1);
+    failWith(method, code);
+    let caught: unknown;
+    try {
+      readMachineConfig(file());
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ConfigAccessDeniedError);
+    expect(caught).toBeInstanceOf(SetupRequiredError);
+    expect((caught as Error).name).toBe("ConfigAccessDeniedError");
+    expect((caught as Error).message).not.toContain(v1.sql.password);
+  });
+
+  it("keeps a missing file as the plain not-found error", () => {
+    const err = setupError();
+    expect(err).not.toBeInstanceOf(ConfigAccessDeniedError);
+    expect(err.message).toMatch(/not found/);
+  });
+
+  it("does not turn other read failures into an access-denied error", () => {
+    write(v1);
+    failWith("readFileSync", "EBUSY");
+    const err = setupError();
+    expect(err).not.toBeInstanceOf(ConfigAccessDeniedError);
+  });
+
+  it("accepts the optional access group marker and leaves schemaVersion at 1", () => {
+    write({ ...v1, accessGroup: "Modulus Users" });
+    const cfg = readMachineConfig(file());
+    expect(cfg.accessGroup).toBe("Modulus Users");
+    expect(cfg.schemaVersion).toBe(1);
+  });
+
+  it("reads a config without the marker (written before the group existed)", () => {
+    write(v1);
+    expect(readMachineConfig(file()).accessGroup).toBeUndefined();
+  });
+
+  it.each([[42], [null], [["Modulus Users"]]])(
+    "rejects an access group marker of the wrong type (%j)",
+    (accessGroup) => {
+      write({ ...v1, accessGroup });
+      expect(setupError().message).toMatch(/incomplete/);
+    },
+  );
 });
