@@ -1,9 +1,11 @@
 import {
+  hmacSha256Base64Url,
   randomDigits,
   randomToken,
   sameSecret,
   sha256Hex,
   signDocument,
+  toBase64Url,
   type SignedDocument,
   type Signer,
 } from "./crypto";
@@ -33,10 +35,16 @@ const LIMITS = {
   startPerClient: { max: 20, window: HOUR },
   adminFailure: { max: 10, window: HOUR },
   verify: { max: 10, window: HOUR },
+  verifyPerClient: { max: 30, window: HOUR },
   checkin: { max: 120, window: HOUR },
+  checkinPerClient: { max: 300, window: HOUR },
   redeem: { max: 10, window: HOUR },
+  redeemPerClient: { max: 20, window: HOUR },
   feedback: { max: 30, window: DAY },
+  feedbackPerClient: { max: 60, window: DAY },
 } as const;
+
+const encoder = new TextEncoder();
 
 export type ServiceError =
   | "invalid_code"
@@ -103,7 +111,11 @@ export class LicenceService {
     email: string,
     machineHash: string,
     code: string,
+    client: string | null = null,
   ): Promise<Outcome<SignedDocument>> {
+    if (client !== null && !(await this.allow(`verify:ip:${client}`, LIMITS.verifyPerClient))) {
+      return fail("rate_limited");
+    }
     const { store } = this.deps;
     const emailHash = await hashEmail(email);
     const key = codeKey(emailHash, machineHash);
@@ -149,14 +161,29 @@ export class LicenceService {
     machineHash: string,
     nonce: string,
     usedMs = 0,
+    proof = "",
+    client: string | null = null,
   ): Promise<Outcome<SignedDocument>> {
+    if (client !== null && !(await this.allow(`checkin:ip:${client}`, LIMITS.checkinPerClient))) {
+      return fail("rate_limited");
+    }
     const record = await this.boundLicence(licenceId, machineHash);
     if (!record) return fail("unknown_licence");
+    const boundedUsed = Math.min(Math.max(0, usedMs), TRIAL_USAGE_LIMIT);
+    if (
+      !(await this.verifyProof(
+        record,
+        `checkin:${licenceId}:${machineHash}:${nonce}:${boundedUsed}`,
+        proof,
+      ))
+    ) {
+      return fail("unknown_licence");
+    }
     if (!(await this.allow(`checkin:${licenceId}:${machineHash}`, LIMITS.checkin))) {
       return fail("rate_limited");
     }
     const licence = await this.signLicence(record);
-    const highest = await this.deps.store.raiseUsage(licenceId, usedMs);
+    const highest = await this.deps.store.raiseUsage(licenceId, boundedUsed);
     return ok(
       await signDocument(this.deps.signer, "checkin", {
         v: 1,
@@ -170,7 +197,14 @@ export class LicenceService {
     );
   }
 
-  async redeem(code: string, machineHash: string): Promise<Outcome<SignedDocument>> {
+  async redeem(
+    code: string,
+    machineHash: string,
+    client: string | null = null,
+  ): Promise<Outcome<SignedDocument>> {
+    if (client !== null && !(await this.allow(`redeem:ip:${client}`, LIMITS.redeemPerClient))) {
+      return fail("rate_limited");
+    }
     if (!(await this.allow(`redeem:${machineHash}`, LIMITS.redeem))) return fail("rate_limited");
     const bound = await this.deps.store.bindRedeemCode(await sha256Hex(code), machineHash);
     return bound ? ok(await this.signLicence(bound)) : fail("invalid_code");
@@ -181,8 +215,23 @@ export class LicenceService {
     machineHash: string,
     body: string,
     appVersion: string,
+    proof = "",
+    client: string | null = null,
   ): Promise<Outcome<null>> {
-    if (!(await this.boundLicence(licenceId, machineHash))) return fail("unknown_licence");
+    if (client !== null && !(await this.allow(`feedback:ip:${client}`, LIMITS.feedbackPerClient))) {
+      return fail("rate_limited");
+    }
+    const record = await this.boundLicence(licenceId, machineHash);
+    if (!record) return fail("unknown_licence");
+    if (
+      !(await this.verifyProof(
+        record,
+        `feedback:${licenceId}:${machineHash}:${appVersion}:${body}`,
+        proof,
+      ))
+    ) {
+      return fail("unknown_licence");
+    }
     if (!(await this.allow(`feedback:${licenceId}:${machineHash}`, LIMITS.feedback))) {
       return fail("rate_limited");
     }
@@ -194,8 +243,23 @@ export class LicenceService {
     licenceId: string,
     machineHash: string,
     consent: { kind: ConsentKind; granted: boolean; quote: string; displayName: string | null },
+    proof = "",
+    client: string | null = null,
   ): Promise<Outcome<null>> {
-    if (!(await this.boundLicence(licenceId, machineHash))) return fail("unknown_licence");
+    if (client !== null && !(await this.allow(`feedback:ip:${client}`, LIMITS.feedbackPerClient))) {
+      return fail("rate_limited");
+    }
+    const record = await this.boundLicence(licenceId, machineHash);
+    if (!record) return fail("unknown_licence");
+    if (
+      !(await this.verifyProof(
+        record,
+        `consent:${licenceId}:${machineHash}:${consent.kind}:${consent.granted}:${consent.quote}:${consent.displayName ?? ""}`,
+        proof,
+      ))
+    ) {
+      return fail("unknown_licence");
+    }
     if (!(await this.allow(`feedback:${licenceId}:${machineHash}`, LIMITS.feedback))) {
       return fail("rate_limited");
     }
@@ -253,18 +317,34 @@ export class LicenceService {
     return record && record.machineHash === machineHash ? record : null;
   }
 
-  private signLicence(record: LicenceRecord): Promise<SignedDocument> {
+  private async popKey(record: Pick<LicenceRecord, "licenceId" | "machineHash">): Promise<string> {
+    const raw = encoder.encode(`modulus-pop:${record.licenceId}:${record.machineHash ?? ""}`);
+    return toBase64Url(await this.deps.signer.sign(raw));
+  }
+
+  private async verifyProof(
+    record: LicenceRecord,
+    canonical: string,
+    proof: string,
+  ): Promise<boolean> {
+    if (!proof) return false;
+    const expected = await hmacSha256Base64Url(await this.popKey(record), canonical);
+    return sameSecret(proof, expected);
+  }
+
+  private async signLicence(record: LicenceRecord): Promise<SignedDocument> {
     return signDocument(this.deps.signer, "licence", {
       v: 1,
       licenceId: record.licenceId,
       kind: record.kind,
       machineHash: record.machineHash,
       emailHash: record.emailHash,
-      issuedAt: this.now(),
+      issuedAt: record.issuedAt,
       startsAt: record.startsAt,
       expiresAt: record.expiresAt,
       updatesUntil: record.updatesUntil,
       usageLimitMs: record.kind === "trial" ? TRIAL_USAGE_LIMIT : null,
+      pop: await this.popKey(record),
     });
   }
 

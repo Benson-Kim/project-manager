@@ -11,6 +11,10 @@ export type PreviewSource = {
 export type PreviewWindow = {
   loadFile(file: string): Promise<void>;
   once(event: "closed", listener: () => void): void;
+  webContents?: {
+    on(event: "will-navigate" | "will-redirect", listener: (event: { preventDefault(): void }) => void): void;
+    setWindowOpenHandler(handler: () => { action: "deny" }): void;
+  };
 };
 
 export type PrintPreviewDeps = {
@@ -50,6 +54,9 @@ export function createPrintPreview(deps: PrintPreviewDeps) {
           plugins: true,
         },
       });
+      win.webContents?.on("will-navigate", (event) => event.preventDefault());
+      win.webContents?.on("will-redirect", (event) => event.preventDefault());
+      win.webContents?.setWindowOpenHandler(() => ({ action: "deny" }));
       win.once("closed", () => void deps.removePdf(file).catch(() => undefined));
       await win.loadFile(file);
     } finally {

@@ -50,6 +50,8 @@ describe("local folder links (ADR-0075)", () => {
       String.raw`C:\a\b|c`,
       String.raw`C:\a\b?c`,
       String.raw`C:\a\b*c`,
+      String.raw`C:\Folder.{ED7BA470-8E54-465E-825C-99712043E01C}`,
+      String.raw`C:\{20D04FE0-3AEA-1069-A2D8-08002B30309D}`,
       "file:///C:/Users/x",
       "javascript:alert(1)",
       "C:",

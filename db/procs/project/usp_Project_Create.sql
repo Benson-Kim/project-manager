@@ -92,7 +92,7 @@ BEGIN
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     IF @ObjectiveAlignment IS NOT NULL
-        EXEC dbo.usp_Project_ReplaceObjectiveAlignment
+        EXEC internal.usp_Project_ReplaceObjectiveAlignment
              @ProjectId = @Id, @Labels = @ObjectiveAlignment, @ActorUserId = @ActorUserId;
 
     IF @ActorRole <> N'Admin'

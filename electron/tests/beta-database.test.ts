@@ -25,9 +25,11 @@ describe("beta database separation", () => {
     const script = read("electron/setup/provision.ps1");
     expect(script).toContain("$Database = 'ProjectManager'\n$AppLogin = 'pm_app'\nif ($Beta) {");
     expect(script).toContain("$Database = 'ModulusBeta'\n  $AppLogin = 'pm_beta'");
+    expect(script).toContain("$WebLogin = if ($Beta) { 'pm_beta_web' } else { 'pm_web' }");
     expect(script).toContain("if ($Beta) { $forwardArgs += '-Beta' }");
     const sql = script.slice(script.indexOf("$loginSql = @"));
     expect(sql).not.toContain("pm_app");
+    expect(sql).not.toContain("pm_web");
     expect(sql).not.toContain("'ProjectManager'");
   });
 

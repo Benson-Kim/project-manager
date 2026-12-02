@@ -19,6 +19,12 @@ export interface MachineConfig {
    */
   schemaVersion: 1;
   sql: DbTarget & { instanceName: string };
+  /**
+   * Optional least-privilege web-server SQL target (pm_web / app_executor).
+   * Absent on PCs provisioned before Chain 2; standard users keep starting
+   * without blocking while admins are offered Repair.
+   */
+  sqlWeb?: DbTarget & { instanceName: string };
   authSecret: string;
   backupDir: string;
   /**
@@ -101,25 +107,30 @@ export function readMachineConfig(
     throw new SetupRequiredError(`Database configuration is incomplete (${file}).`);
   }
   const c = parsed as Partial<MachineConfig>;
-  const s = c.sql as Partial<DbTarget & { instanceName: string }> | undefined;
+  const isValidSqlTarget = (t: unknown): t is DbTarget & { instanceName: string } => {
+    if (typeof t !== "object" || t === null) return false;
+    const x = t as Partial<DbTarget & { instanceName: string }>;
+    return (
+      typeof x.host === "string" &&
+      Boolean(x.host.trim()) &&
+      typeof x.port === "number" &&
+      Number.isInteger(x.port) &&
+      x.port >= 1 &&
+      x.port <= 65535 &&
+      typeof x.user === "string" &&
+      Boolean(x.user.trim()) &&
+      typeof x.password === "string" &&
+      Boolean(x.password) &&
+      typeof x.database === "string" &&
+      Boolean(x.database.trim()) &&
+      typeof x.instanceName === "string" &&
+      INSTANCE_NAME_RE.test(x.instanceName)
+    );
+  };
   if (
     c.schemaVersion !== 1 ||
-    typeof s !== "object" ||
-    s === null ||
-    typeof s.host !== "string" ||
-    !s.host.trim() ||
-    typeof s.port !== "number" ||
-    !Number.isInteger(s.port) ||
-    s.port < 1 ||
-    s.port > 65535 ||
-    typeof s.user !== "string" ||
-    !s.user.trim() ||
-    typeof s.password !== "string" ||
-    !s.password ||
-    typeof s.database !== "string" ||
-    !s.database.trim() ||
-    typeof s.instanceName !== "string" ||
-    !INSTANCE_NAME_RE.test(s.instanceName) ||
+    !isValidSqlTarget(c.sql) ||
+    (c.sqlWeb !== undefined && !isValidSqlTarget(c.sqlWeb)) ||
     typeof c.authSecret !== "string" ||
     !c.authSecret ||
     typeof c.backupDir !== "string" ||
@@ -128,6 +139,8 @@ export function readMachineConfig(
   ) {
     throw new SetupRequiredError(`Database configuration is incomplete (${file}).`);
   }
+  const s = c.sql;
+  const sqlWeb = c.sqlWeb;
   const uploadsDir = c.uploadsDir ? c.uploadsDir : undefined;
   if (options.packaged) {
     const programData = options.programData ?? windowsProgramData();
@@ -138,6 +151,16 @@ export function readMachineConfig(
     if (!/^PROJECTMGR$/i.test(s.instanceName)) {
       throw new SetupRequiredError(`Database configuration instance is untrusted (${file}).`);
     }
+    if (sqlWeb) {
+      if (!LOOPBACK_HOSTS.has(sqlWeb.host.trim().toLowerCase())) {
+        throw new SetupRequiredError(`Database configuration sqlWeb host is untrusted (${file}).`);
+      }
+      if (!/^PROJECTMGR$/i.test(sqlWeb.instanceName)) {
+        throw new SetupRequiredError(
+          `Database configuration sqlWeb instance is untrusted (${file}).`,
+        );
+      }
+    }
     if (!isAllowedAppSubdir(c.backupDir, "backups", programData, beta)) {
       throw new SetupRequiredError(`Database configuration backupDir is untrusted (${file}).`);
     }
@@ -145,5 +168,5 @@ export function readMachineConfig(
       throw new SetupRequiredError(`Database configuration uploadsDir is untrusted (${file}).`);
     }
   }
-  return { ...(c as MachineConfig), uploadsDir };
+  return { ...(c as MachineConfig), sqlWeb, uploadsDir };
 }

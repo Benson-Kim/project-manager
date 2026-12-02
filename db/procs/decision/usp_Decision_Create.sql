@@ -82,9 +82,9 @@ BEGIN
              FROM app.Decision WHERE DecisionId = @DecisionId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
-    EXEC dbo.usp_Decision_ReplaceImpactedAreas
+    EXEC internal.usp_Decision_ReplaceImpactedAreas
          @DecisionId = @DecisionId, @Labels = @ImpactedAreas, @ActorUserId = @ActorUserId;
-    EXEC dbo.usp_Decision_ReplaceStakeholders
+    EXEC internal.usp_Decision_ReplaceStakeholders
          @DecisionId = @DecisionId, @Ids = @StakeholderIds, @ActorUserId = @ActorUserId;
 
     COMMIT;

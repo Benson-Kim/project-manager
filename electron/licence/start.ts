@@ -9,7 +9,7 @@ import { readMachineHash } from "./machine-id";
 import { LicenceManager } from "./manager";
 import { licensingEnforced, type LicenceStatus } from "./policy";
 import { LicenceServiceClient, resolveServiceUrl, serviceBase } from "./service-client";
-import { SqlLicenceMirror } from "./sql-mirror";
+import { SqlLicenceMirror, defaultUserKey } from "./sql-mirror";
 import { startUsageMeter } from "./usage-meter";
 import { SealedStateFile } from "./state-file";
 
@@ -18,6 +18,7 @@ export interface ServerLicence {
   machineHash: string;
   publicKeys: string;
   markKey: string;
+  userKey?: string;
 }
 
 export interface LicenceSetup {
@@ -72,13 +73,14 @@ export async function startLicence(opts: {
       opts.log.warn("licence: this computer's id could not be read");
       return closed;
     }
+    const userKey = defaultUserKey();
     const base = serviceBase(resolveServiceUrl(LICENCE_SERVICE_URL, enforce));
     const manager = new LicenceManager({
       enforce,
       keys: LICENCE_PUBLIC_KEYS,
       machineHash,
       store: new SealedStateFile(path.join(opts.userData, "licence.bin"), safeStorage),
-      mirror: new SqlLicenceMirror(opts.target, machineHash),
+      mirror: new SqlLicenceMirror(opts.target, machineHash, userKey),
       service: base ? new LicenceServiceClient(base) : null,
       log: opts.log,
     });
@@ -96,7 +98,7 @@ export async function startLicence(opts: {
     }
     return {
       manager,
-      server: { enforce, machineHash, publicKeys, markKey: manager.markKey },
+      server: { enforce, machineHash, publicKeys, markKey: manager.markKey, userKey },
       stop: combine(
         manager.schedule(notify),
         startUsageMeter({

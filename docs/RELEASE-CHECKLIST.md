@@ -129,11 +129,11 @@ leave the setting out, so licensing stays off.
    Then, on the same VM:
    - The installed app starts its server (the sign-in page loads) and the grammar checker
      marks a misspelt word.
-   - A copy of the install folder whose `resources\app.asar` has one byte changed refuses to
-     start.
-   - `resources\standalone\server.js` runs as the app's Node child with the fuses set: with
-     `ELECTRON_RUN_AS_NODE=1`, `Modulus.exe resources\standalone\server.js` serves a page, and
-     `NODE_OPTIONS` set on that command changes nothing.
+   - A copy of the install folder whose `resources\app.asar` or `resources\standalone\server.js`
+     has one byte changed refuses to start.
+   - `ELECTRON_RUN_AS_NODE=1` and `NODE_OPTIONS` are ignored (`runAsNode: false`): running
+     `Modulus.exe resources\standalone\server.js` launches the packaged app instead of running an
+     arbitrary Node script, while the Next server starts inside Electron's `utilityProcess`.
    - With an enforcing build: start a trial with a test email, then set the PC's clock back two
      days and restart. The trial's days left do not grow, and editing still works or the app
      asks to reconnect; it never starts a new trial.

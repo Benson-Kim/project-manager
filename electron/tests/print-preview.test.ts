@@ -4,18 +4,48 @@ import { createPrintPreview, previewFileName, type PreviewSource } from "../prin
 
 function harness() {
   let onClosed: (() => void) | undefined;
+  let onWillNavigate: ((e: { preventDefault(): void }) => void) | undefined;
+  let onWillRedirect: ((e: { preventDefault(): void }) => void) | undefined;
+  let windowOpenHandler: (() => { action: "deny" }) | undefined;
   const win = {
     loadFile: vi.fn(async () => undefined),
     once: vi.fn((_event: "closed", listener: () => void) => {
       onClosed = listener;
     }),
+    webContents: {
+      on: vi.fn((event: "will-navigate" | "will-redirect", listener: (e: { preventDefault(): void }) => void) => {
+        if (event === "will-navigate") onWillNavigate = listener;
+        if (event === "will-redirect") onWillRedirect = listener;
+      }),
+      setWindowOpenHandler: vi.fn((handler: () => { action: "deny" }) => {
+        windowOpenHandler = handler;
+      }),
+    },
   };
   const deps = {
     writePdf: vi.fn(async (fileName: string) => `C:/tmp/print-preview-x/${fileName}`),
     removePdf: vi.fn(async () => undefined),
-    openWindow: vi.fn((_options: BrowserWindowConstructorOptions) => win),
+    openWindow: vi.fn((options: BrowserWindowConstructorOptions) => {
+      void options;
+      return win;
+    }),
   };
-  return { deps, win, close: () => onClosed?.() };
+  return {
+    deps,
+    win,
+    close: () => onClosed?.(),
+    triggerNavigate: () => {
+      const preventDefault = vi.fn();
+      onWillNavigate?.({ preventDefault });
+      return preventDefault;
+    },
+    triggerRedirect: () => {
+      const preventDefault = vi.fn();
+      onWillRedirect?.({ preventDefault });
+      return preventDefault;
+    },
+    openWindowResult: () => windowOpenHandler?.(),
+  };
 }
 
 function source(overrides: Partial<PreviewSource> = {}): PreviewSource {
@@ -107,5 +137,14 @@ describe("createPrintPreview", () => {
     await show(page, undefined);
 
     expect(deps.openWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks navigation, redirects, and new windows in the preview window", async () => {
+    const h = harness();
+    await createPrintPreview(h.deps)(source(), undefined);
+
+    expect(h.triggerNavigate()).toHaveBeenCalledOnce();
+    expect(h.triggerRedirect()).toHaveBeenCalledOnce();
+    expect(h.openWindowResult()).toEqual({ action: "deny" });
   });
 });

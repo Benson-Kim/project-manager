@@ -209,6 +209,12 @@ try {
     & $psExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $removePath -InstallDir $badInstall | Out-Null
     Assert-True ($LASTEXITCODE -eq 1) "remove-all-users-install.ps1 must reject '$badInstall' with exit 1 (got $LASTEXITCODE)"
   }
+  # 9. provision.ps1 splits pm_app (DB owner, no dbcreator) and pm_web (app_executor)
+  $provisionText = Get-Content -LiteralPath $provisionPath -Raw -Encoding UTF8
+  Assert-True ($provisionText.Contains('$WebLogin = if ($Beta) { ''pm_beta_web'' } else { ''pm_web'' }')) 'provision.ps1 must separate pm_web / pm_beta_web'
+  Assert-True ($provisionText.Contains('ALTER SERVER ROLE [dbcreator] DROP MEMBER [$AppLogin]')) 'provision.ps1 must drop server-wide dbcreator from AppLogin'
+  Assert-True ($provisionText.Contains('SET READ_COMMITTED_SNAPSHOT ON')) 'provision.ps1 must enable READ_COMMITTED_SNAPSHOT'
+  Assert-True ($provisionText.Contains('GRANT EXECUTE ON SCHEMA::[dbo] TO [app_executor]')) 'provision.ps1 must grant EXECUTE on dbo schema to app_executor'
 } finally {
   foreach ($tp in $createdCerts) {
     Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $tp | Remove-Item -ErrorAction SilentlyContinue

@@ -43,6 +43,7 @@ async function dispatchOne(
       delivery.AlertSubscriptionId,
       delivery.TodoAlertId,
       delivery.AlertDate,
+      delivery.UserId,
     ).catch((err) => {
       console.warn("[alerts] recordDelivery failed:", {
         alertSubscriptionId: delivery.AlertSubscriptionId,
@@ -52,7 +53,7 @@ async function dispatchOne(
     return { sent: 1, failed: 0, retired: 0 };
   } catch (error) {
     if (isExpiredPushSubscription(error)) {
-      await deactivateAlertSubscription(delivery.AlertSubscriptionId);
+      await deactivateAlertSubscription(delivery.AlertSubscriptionId, delivery.UserId);
       return { sent: 0, failed: 0, retired: 1 };
     }
     const statusCode =
