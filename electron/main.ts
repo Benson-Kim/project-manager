@@ -778,7 +778,9 @@ async function offerAttachmentsSetup(cfg: MachineConfig): Promise<MachineConfig>
 /** Non-blocking one-time offer per Windows user when machine.json predates sqlWeb. */
 async function offerSqlWebSetup(cfg: MachineConfig): Promise<MachineConfig> {
   if (cfg.sqlWeb) return cfg;
-  log.warn("[sql-web] machine.json has no sqlWeb login; NextServer falls back to sql until Repair is run");
+  log.warn(
+    "[sql-web] machine.json has no sqlWeb login; NextServer falls back to sql until Repair is run",
+  );
   if (settings.get().sqlWebSetupOffered) return cfg;
   settings.set({ sqlWebSetupOffered: true });
   const { response } = await dialog.showMessageBox({
@@ -1051,8 +1053,8 @@ async function restoreAction(): Promise<void> {
         dbDir: paths.dbDir,
         log,
         verifyIntegrity: () => {
-        verifyResourceIntegrity();
-      },
+          verifyResourceIntegrity();
+        },
       });
       filesNote = await restoreAttachmentFiles(cfg, file);
       const pwd = await ensureAdminAccount(cfg.sql, loadArgon2(), log);

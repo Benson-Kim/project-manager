@@ -93,7 +93,9 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
     const liveModulesKey = `modules@${liveModulesHash}`;
     if (procFiles.length > 0 && (!applied.has(procsKey) || !applied.has(liveModulesKey))) {
       if (applied.has(procsKey) && !applied.has(liveModulesKey)) {
-        log.warn(`[db-apply] live sys.sql_modules hash mismatch (${liveModulesKey}) — re-applying procs`);
+        log.warn(
+          `[db-apply] live sys.sql_modules hash mismatch (${liveModulesKey}) — re-applying procs`,
+        );
       }
       log.info(`[db-apply] applying ${procFiles.length} stored procedure file(s) (${procsKey})`);
       const applyProcFile = async (file: string): Promise<unknown> => {
@@ -326,12 +328,14 @@ export function hashSqlModules(rows: readonly SqlModuleRow[]): string {
 }
 
 async function readLiveModulesHash(pool: sql.ConnectionPool): Promise<string> {
-  const r = await pool.request().query<SqlModuleRow>(
-    "SELECT SCHEMA_NAME(o.schema_id) AS [schema], o.name AS [name], ISNULL(m.definition, N'') AS [definition] " +
-      "FROM sys.sql_modules AS m " +
-      "INNER JOIN sys.objects AS o ON o.object_id = m.object_id " +
-      "WHERE o.type IN ('P', 'FN', 'IF', 'TF') AND SCHEMA_NAME(o.schema_id) IN (N'dbo', N'internal')",
-  );
+  const r = await pool
+    .request()
+    .query<SqlModuleRow>(
+      "SELECT SCHEMA_NAME(o.schema_id) AS [schema], o.name AS [name], ISNULL(m.definition, N'') AS [definition] " +
+        "FROM sys.sql_modules AS m " +
+        "INNER JOIN sys.objects AS o ON o.object_id = m.object_id " +
+        "WHERE o.type IN ('P', 'FN', 'IF', 'TF') AND SCHEMA_NAME(o.schema_id) IN (N'dbo', N'internal')",
+    );
   return hashSqlModules(r.recordset);
 }
 

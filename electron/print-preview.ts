@@ -12,7 +12,10 @@ export type PreviewWindow = {
   loadFile(file: string): Promise<void>;
   once(event: "closed", listener: () => void): void;
   webContents?: {
-    on(event: "will-navigate" | "will-redirect", listener: (event: { preventDefault(): void }) => void): void;
+    on(
+      event: "will-navigate" | "will-redirect",
+      listener: (event: { preventDefault(): void }) => void,
+    ): void;
     setWindowOpenHandler(handler: () => { action: "deny" }): void;
   };
 };
