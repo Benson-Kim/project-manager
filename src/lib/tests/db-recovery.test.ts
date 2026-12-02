@@ -15,6 +15,7 @@ function setup(probe: () => Promise<void>) {
   let clock = 0;
   const recover = createWebDatabaseRecovery(target, {
     probe,
+    serves: async () => true,
     now: () => clock,
     wait: async (ms) => {
       clock += ms;

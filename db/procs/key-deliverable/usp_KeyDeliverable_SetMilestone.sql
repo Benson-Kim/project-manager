@@ -105,7 +105,7 @@ BEGIN
                     @NewEnd AS [Deadline]
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
-    EXEC dbo.usp_KeyDeliverable_RollUp
+    EXEC internal.usp_KeyDeliverable_RollUp
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @KeyDeliverableId;
 
     COMMIT;

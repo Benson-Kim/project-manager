@@ -8,7 +8,7 @@
 --   another project answer alike, so a list cannot probe for ids.
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Requirement_ReplaceTraces
+CREATE OR ALTER PROCEDURE internal.usp_Requirement_ReplaceTraces
     @RequirementId INT,
     @Ids           NVARCHAR(MAX),
     @ActorUserId   INT

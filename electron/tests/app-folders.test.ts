@@ -9,7 +9,11 @@ import {
   appIdentity,
   backupCopyDir,
   carryOverProfile,
+  parseRegQueryValue,
   programDataDir,
+  resolveWindowsPaths,
+  windowsProgramData,
+  windowsSystemRoot,
 } from "../app-folders";
 
 const { channelConfig } = createRequire(__filename)("../../scripts/desktop/channel.cjs") as {
@@ -94,6 +98,69 @@ describe("carryOverProfile", () => {
     expect(carryOverProfile(appData)).toBeNull();
     expect(fs.existsSync(path.join(appData, "Modulus"))).toBe(false);
   });
+
+  it("refuses a symbolic link / junction legacy root and skips symlinked children", () => {
+    appData = fs.mkdtempSync(path.join(os.tmpdir(), "app-folders-"));
+    const targetDir = path.join(appData, "elsewhere");
+    fs.mkdirSync(targetDir, { recursive: true });
+    fs.writeFileSync(path.join(targetDir, "secret.txt"), "keep-out");
+
+    const legacy = path.join(appData, "Project Manager");
+    fs.symlinkSync(targetDir, legacy, "junction");
+    expect(carryOverProfile(appData)).toMatch(/symbolic link/);
+    expect(fs.existsSync(path.join(appData, "Modulus"))).toBe(false);
+
+    fs.rmSync(legacy, { recursive: true, force: true });
+    make(path.join(legacy, "settings.json"), "{}");
+    fs.symlinkSync(targetDir, path.join(legacy, "linked-dir"), "junction");
+    expect(carryOverProfile(appData)).toBeNull();
+    expect(fs.existsSync(path.join(appData, "Modulus", "settings.json"))).toBe(true);
+    expect(fs.existsSync(path.join(appData, "Modulus", "linked-dir"))).toBe(false);
+  });
+});
+
+describe("verified Windows paths", () => {
+  it("parses reg.exe query output and resists spoofed env vars", () => {
+    expect(
+      parseRegQueryValue(
+        "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\r\n" +
+          "    ProgramData    REG_EXPAND_SZ    %SystemDrive%\\ProgramData\r\n",
+        "ProgramData",
+      ),
+    ).toBe("%SystemDrive%\\ProgramData");
+
+    const resolved = resolveWindowsPaths(
+      (key, value) => {
+        if (key.endsWith("CurrentVersion") && value === "SystemRoot") return "C:\\Windows";
+        if (key.endsWith("ProfileList") && value === "ProgramData") {
+          return "%SystemDrive%\\ProgramData";
+        }
+        return null;
+      },
+      { SystemRoot: "C:\\Users\\evil\\Windows", ProgramData: "C:\\Users\\evil\\ProgramData" },
+    );
+    expect(resolved).toEqual({
+      systemRoot: "C:\\Windows",
+      programData: "C:\\ProgramData",
+    });
+  });
+
+  it.runIf(process.platform === "win32")(
+    "reads real HKLM paths on Windows even when process.env is spoofed",
+    () => {
+      const origSys = process.env.SystemRoot;
+      const origPd = process.env.ProgramData;
+      try {
+        process.env.SystemRoot = "C:\\Users\\spoofed\\Win";
+        process.env.ProgramData = "C:\\Users\\spoofed\\PD";
+        expect(windowsSystemRoot().toLowerCase()).not.toContain("spoofed");
+        expect(windowsProgramData().toLowerCase()).not.toContain("spoofed");
+      } finally {
+        process.env.SystemRoot = origSys;
+        process.env.ProgramData = origPd;
+      }
+    },
+  );
 });
 
 describe("beta channel", () => {

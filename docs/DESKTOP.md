@@ -15,11 +15,13 @@ Installer (per user, no admin rights needed)
     runs resources\setup\provision.ps1  (admin prompt, once; idempotent; also the app's "Repair")
       ├─ installs SQL Server 2022 Express, instance PROJECTMGR   (first install only)
       ├─ TCP 127.0.0.1:14330 only + firewall block rule           (not reachable from the network)
-      ├─ login pm_app (random password): dbcreator + db_owner of its database, not sysadmin; sa disabled
+      ├─ pre-creates the database (`READ_COMMITTED_SNAPSHOT ON`); `sa` disabled
+      ├─ login pm_app (random password): db_owner of its database only (no dbcreator/sysadmin)
+      ├─ login pm_web (random password, optional `sqlWeb` in machine.json): app_executor (`EXECUTE` on `dbo` only)
       ├─ service restarts itself after a failure; signed-in users may start it (not stop or configure)
       ├─ %ProgramData%\Project Manager\Backups  (writable by the SQL service)
       ├─ %ProgramData%\Project Manager\Uploads  (attachments; writable by every local user, ADR-0026)
-      └─ %ProgramData%\Project Manager\machine.json  (DB credentials, auth secret, uploadsDir; all users)
+      └─ %ProgramData%\Project Manager\machine.json  (DB credentials, auth secret, uploadsDir; Admin/SYSTEM-owned, readable by all users)
 
 App launch (normal user, no admin needed)
  ├─ reads machine.json, starts a stopped SQL service and waits for a working login
@@ -29,12 +31,12 @@ App launch (normal user, no admin needed)
  │    migrations once each, in a transaction, with a backup first when upgrading
  │    stored procedures only when they changed, seeds once each
  ├─ ensures an active admin account exists           → shows a one-time password if it created one
- ├─ starts the Next.js standalone server on 127.0.0.1:<random port>   (UPLOADS_DIR = uploadsDir)
+ ├─ starts the Next.js utilityProcess on 127.0.0.1:<ephemeral port>  (pm_web, per-launch X-Modulus-Desktop-Token, UPLOADS_DIR = uploadsDir)
  │    waits up to 3 minutes: right after Windows starts, the first start is slow
  ├─ every 30 s checks the database engine still answers; if it stopped, starts it
  │    (allowed once provisioning granted it) or offers Repair connection inside the app
- └─ daily verified backup → copied to the user's backup folder (OneDrive by default),
-      new attachment files mirrored into <backup folder>\Uploads
+ └─ daily verified backup in %ProgramData%; copying to a user folder is opt-in (*Choose backup copy folder…*),
+      where new attachment files are mirrored into <backup folder>\Uploads
 ```
 
 ## Connection recovery ([ADR-0071](adr/ADR-0071-desktop-database-recovery.md))
@@ -289,9 +291,10 @@ Uses a throwaway database `PM_DesktopTest_<random>` and drops it afterwards.
    on a link does the same.
 
 Tray menu: *Install update X.Y.Z* (when one is ready), *Back up now*, *Open
-backups folder*, *Choose backup copy folder…*, *Restore from backup…*, *Open log
-files*, *Check for updates*, the version, *Quit*. It never resets passwords:
-anyone at the PC can open it (see Troubleshooting for a lost admin password).
+backups folder*, *Choose backup copy folder…*, *Restore from backup…* (requires
+active Modulus Admin credentials), *Open log files*, *Check for updates*, the
+version, *Quit*. It never resets passwords: anyone at the PC can open it (see
+Troubleshooting for a lost admin password).
 
 Window titles show the page only (*Projects*, not the browser tab's *Projects —
 Project Manager · Project Manager*), and the setup wizard names the app once,
@@ -304,7 +307,7 @@ in its title bar (its footer shows *Version X.Y.Z*).
 | App | `%LOCALAPPDATA%\Programs\Project Manager` (per user) |
 | Database | SQL Server instance `PROJECTMGR`, database `ProjectManager` |
 | Backups (on this PC, last 14) | `%ProgramData%\Project Manager\Backups` |
-| Backup copies (last 30) | per user; default `%OneDrive%\Project Manager Backups`, else `Documents\Project Manager Backups` |
+| Backup copies (last 30, opt-in) | disabled by default until *Choose backup copy folder…* is selected (suggested `%OneDrive%\Project Manager Backups` or `Documents\Project Manager Backups`) |
 | Attachments (ADR-0026) | `%ProgramData%\Project Manager\Uploads`, files named by their SHA-256 in `ab\cd\` shards; shared by every Windows user on the PC |
 | Attachment copies | `<backup copy folder>\Uploads` — new files are added after each backup, nothing is deleted there |
 | App logs | `%APPDATA%\Project Manager\logs\main.log` (rotates at 5 MB; `main.log.1`–`.3` are older) |
@@ -316,8 +319,9 @@ in its title bar (its footer shows *Version X.Y.Z*).
 - A backup is always taken before database upgrades and before a restore.
 - Point the copy folder at a different disk, network share or synced cloud
   folder — copies on the same disk do not survive a disk failure.
-- **Restore:** tray → *Restore from backup…* → pick any `.bak` (also from
-  another PC). Older backups are upgraded to the current schema automatically.
+- **Restore:** tray → *Restore from backup…* → verify an active Modulus Admin
+  account when prompted → pick any `.bak` (also from another PC). Older backups
+  are upgraded to the current schema automatically.
 - **Move to a new PC:** install there, then *Restore from backup…* with the
   latest copy.
 - **Attachments are not in the `.bak`.** Their bytes live in the Uploads
@@ -427,25 +431,37 @@ scripts/desktop/     build.mjs (refuses a standalone with build-machine files or
 .github/workflows/desktop-release.yml   called by ci.yml after a green push to develop
 ```
 
-## Security notes (whole-codebase review, 2026-10-16)
+## Security notes ([ADR-0032](adr/ADR-0032-deployment-topology-and-backups.md))
 
-- **One PC, one database, one circle of trust.** `machine.json` (the `pm_app` password, the auth
-  secret, the folders) is readable by every local Windows account, because the app runs as the
-  signed-in user and must open the database. Anyone with a local account on the PC can therefore
-  read and change everything in it. The desktop edition is meant for a PC whose Windows accounts
-  all belong to people who may see the project data; an office that needs separate people kept
-  apart runs the server edition (ADR-0032).
-- **Least privilege on the instance.** Provisioning makes `pm_app` `dbcreator` (it creates and
-  then owns the database) and `db_owner` of `ProjectManager`; it is not `sysadmin`, `sa` stays
-  disabled and `xp_cmdshell` off. A PC provisioned before 2026-10-16 keeps the old grant until
-  **Repair** runs once (the app offers it; it needs an administrator). The login block is
-  executed for real by `npm run electron:test-db` (throwaway login and databases).
-- **Updates are verified** ([ADR-0034](adr/ADR-0034-desktop-update-signing.md)): a
-  downloaded installer must carry a valid, timestamped Authenticode signature from one
-  of the publisher subjects the installed app names, on a chain Windows already trusts.
-  Writing a release is not enough to put code on a PC; the signing identity is. The
-  first installer a PC ever runs is checked by the person installing it: its publisher
-  in the UAC prompt and its `.sha256`.
-- **Backups leave the PC in clear.** The daily `.bak` copied to the backup folder (OneDrive by
-  default) is not encrypted by SQL Server; it relies on the account's OneDrive protection and
-  BitLocker on the disk. Point the copy at a folder you consider safe for project financials.
+- **Shared-PC OS trust boundary:** `%ProgramData%\Project Manager` and
+  `machine.json` are Administrator/`SYSTEM`-owned with reparse-point checks, and
+  standard users only hold narrow access rights. However, `machine.json` remains
+  readable by local Windows accounts that run the desktop app against the local
+  SQL Server Express instance, so **the PC remains the confidentiality trust
+  boundary** (local administrators and same-PC attackers are outside the app's
+  boundary). An office that needs strict per-user isolation must run the server
+  edition ([ADR-0032](adr/ADR-0032-deployment-topology-and-backups.md#shared-pc-os-trust-boundary-desktop-hardening)).
+- **Least privilege on the instance:** elevated provisioning pre-creates
+  `ProjectManager`, scopes `pm_app` to `db_owner` of only its own database (no
+  `dbcreator`, no `sysadmin`, `sa` disabled, `xp_cmdshell` off) for schema apply,
+  backup and restore, and provisions `pm_web` (stored in optional `sqlWeb` inside
+  `machine.json`, keeping `schemaVersion: 1`) in `app_executor` (`EXECUTE` on
+  `SCHEMA::dbo` only) for the Next.js web server. Internal helper procedures and
+  `usp_Licence_Save` live in `SCHEMA::internal`. A PC provisioned before the split
+  continues running non-blockingly while offering **Repair** once.
+- **Runtime & update integrity:** Electron fuses lock down the runtime
+  (`runAsNode: false`, `onlyLoadAppFromAsar: true`,
+  `enableEmbeddedAsarIntegrityValidation: true`, `enableCookieEncryption: true`,
+  `grantFileProtocolExtraPrivileges: false`, inspect/`NODE_OPTIONS` disabled). A
+  build-sealed SHA-256 manifest inside `app.asar` protects unpacked
+  `resources/db`, `resources/standalone` and `resources/app-update.yml`, while
+  the Next.js `utilityProcess` enforces a strict OS env allowlist, exact `Host`,
+  and a per-launch `X-Modulus-Desktop-Token`. Auto-updates read the feed URL and
+  publisher subjects baked inside `app.asar` and verify valid Authenticode + PE
+  version anti-downgrade (`> current`) both on download and again immediately
+  before `quitAndInstall()` ([ADR-0034](adr/ADR-0034-desktop-update-signing.md)).
+- **Opt-in backup copies & restore gate:** Tray *Restore from backup…* requires
+  active Modulus Admin credentials. Daily `.bak` snapshots stay in `%ProgramData%`
+  until the user opts in via *Choose backup copy folder…*; external `.bak` copies
+  are not encrypted by SQL Server Express and rely on OneDrive/share access
+  controls and BitLocker.

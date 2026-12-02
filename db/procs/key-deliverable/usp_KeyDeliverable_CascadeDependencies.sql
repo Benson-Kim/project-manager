@@ -30,7 +30,7 @@
 -- Entity app.KeyDeliverable. Module: key-deliverables (#9).
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_CascadeDependencies
+CREATE OR ALTER PROCEDURE internal.usp_KeyDeliverable_CascadeDependencies
     @ProjectId   INT,
     @ActorUserId INT
 AS
@@ -131,7 +131,7 @@ BEGIN
           AND kd.StartDate IS NOT NULL AND kd.[Deadline] IS NOT NULL;
 
         -- A moved child changes its parents' span, which may push the parents' own successors.
-        EXEC dbo.usp_KeyDeliverable_RollUp
+        EXEC internal.usp_KeyDeliverable_RollUp
              @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @Audit = 0;
 
         SET @Round = @Round + 1;

@@ -8,12 +8,18 @@ import type { Placement } from "./window-placement";
 export interface UserSettings {
   /** Where each backup is copied (should be off this disk: OneDrive, share, USB). */
   backupCopyDir: string;
+  /** Explicit user opt-in before copying backups/uploads into a sync folder (e.g. OneDrive). */
+  backupCopyEnabled: boolean;
   trayHintShown: boolean;
   /**
    * The start-up offer to set up attachments (ADR-0026 §9) was shown once to
    * this Windows user; afterwards it lives in the tray only.
    */
   attachmentsSetupOffered: boolean;
+  /**
+   * One-time start-up offer per Windows user to Repair legacy machine.json without sqlWeb.
+   */
+  sqlWebSetupOffered: boolean;
   /** Where the last detached window was closed, so the next one opens there. */
   detachedWindow?: Placement;
   /** Spelling and grammar are checked as this user types, and offered on right-click. */
@@ -37,8 +43,10 @@ export class SettingsStore {
     this.file = path.join(dir, "settings.json");
     this.data = {
       backupCopyDir: defaultCopyDir(),
+      backupCopyEnabled: false,
       trayHintShown: false,
       attachmentsSetupOffered: false,
+      sqlWebSetupOffered: false,
       checkSpelling: true,
     };
     try {

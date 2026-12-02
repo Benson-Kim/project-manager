@@ -124,7 +124,7 @@ BEGIN
            CAST(l.DependencyId AS NVARCHAR(64)), l.BeforeJson
     FROM @Links AS l;
 
-    EXEC dbo.usp_KeyDeliverable_RollUp
+    EXEC internal.usp_KeyDeliverable_RollUp
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @KeyDeliverableId;
 
     COMMIT;

@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readMachineConfig, SetupRequiredError } from "../machine-config";
 
 let dir: string;
@@ -54,6 +54,22 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
     expect(readMachineConfig(file()).uploadsDir).toBe("U");
   });
 
+  it("accepts optional sqlWeb (schemaVersion stays 1) and validates it when present", () => {
+    const sqlWeb = { ...v1.sql, user: "pm_web", password: "w".repeat(32) };
+    write({ ...v1, sqlWeb });
+    const cfg = readMachineConfig(file());
+    expect(cfg.sqlWeb).toEqual(sqlWeb);
+
+    write({
+      ...v1,
+      sqlWeb: { ...sqlWeb, host: "10.0.0.5" },
+      backupDir: "C:\\ProgramData\\Modulus\\Backups",
+    });
+    expect(() =>
+      readMachineConfig(file(), { packaged: true, programData: "C:\\ProgramData", beta: false }),
+    ).toThrow(/sqlWeb host is untrusted/);
+  });
+
   it.each([
     ["no uploadsDir", v1],
     ["an empty uploadsDir", { ...v1, uploadsDir: "" }],
@@ -76,8 +92,99 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
     ["missing", null, /not found/],
     ["unreadable", "{not json", /unreadable/],
     ["incomplete", { ...v1, sql: { ...v1.sql, password: "" }, uploadsDir: "U" }, /incomplete/],
+    ["invalid port 0", { ...v1, sql: { ...v1.sql, port: 0 } }, /incomplete/],
+    ["invalid port 70000", { ...v1, sql: { ...v1.sql, port: 70000 } }, /incomplete/],
+    ["float port", { ...v1, sql: { ...v1.sql, port: 14330.5 } }, /incomplete/],
+    ["bad instanceName", { ...v1, sql: { ...v1.sql, instanceName: "bad;name" } }, /incomplete/],
+    ["non-string uploadsDir", { ...v1, uploadsDir: 123 }, /incomplete/],
   ])("a %s config needs the full setup", (_l, content, reason) => {
     if (content !== null) write(content);
     expect(setupError().message).toMatch(reason);
+  });
+
+  it("refuses a symbolic link machine.json", () => {
+    write(v1);
+    const spy = vi.spyOn(fs, "lstatSync").mockReturnValueOnce({
+      isSymbolicLink: () => true,
+      isFile: () => false,
+    } as unknown as fs.Stats);
+    try {
+      expect(() => readMachineConfig(file())).toThrow(/not a regular file/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  describe("packaged trust boundaries", () => {
+    const pkgOpts = { packaged: true, programData: "C:\\ProgramData", beta: false };
+
+    it("accepts loopback hosts, PROJECTMGR, and ProgramData Backups/Uploads", () => {
+      for (const host of ["127.0.0.1", "localhost", "::1"]) {
+        write({
+          ...v1,
+          sql: { ...v1.sql, host },
+          backupDir: "C:\\ProgramData\\Modulus\\Backups",
+          uploadsDir: "C:\\ProgramData\\Modulus\\Uploads",
+        });
+        expect(readMachineConfig(file(), pkgOpts).sql.host).toBe(host);
+      }
+      write({
+        ...v1,
+        backupDir: "C:\\ProgramData\\Modulus Beta\\Backups",
+        uploadsDir: "C:\\ProgramData\\Modulus Beta\\Uploads",
+      });
+      expect(readMachineConfig(file(), { ...pkgOpts, beta: true }).backupDir).toContain(
+        "Modulus Beta",
+      );
+    });
+
+    it("accepts optional sqlWeb (schemaVersion stays 1) and validates it when present", () => {
+      const sqlWeb = { ...v1.sql, user: "pm_web", password: "w".repeat(32) };
+      write({ ...v1, sqlWeb });
+      const cfg = readMachineConfig(file());
+      expect(cfg.sqlWeb).toEqual(sqlWeb);
+
+      write({
+        ...v1,
+        sqlWeb: { ...sqlWeb, host: "10.0.0.5" },
+        backupDir: "C:\\ProgramData\\Modulus\\Backups",
+      });
+      expect(() =>
+        readMachineConfig(file(), { packaged: true, programData: "C:\\ProgramData", beta: false }),
+      ).toThrow(/sqlWeb host is untrusted/);
+    });
+
+    it.each([
+      ["non-loopback host", { ...v1, sql: { ...v1.sql, host: "10.0.0.5" } }, /host is untrusted/],
+      [
+        "non-PROJECTMGR instance",
+        { ...v1, sql: { ...v1.sql, instanceName: "SQLEXPRESS" } },
+        /instance is untrusted/,
+      ],
+      [
+        "arbitrary backupDir",
+        { ...v1, backupDir: "C:\\Users\\evil\\Backups" },
+        /backupDir is untrusted/,
+      ],
+      [
+        "traversal in backupDir",
+        { ...v1, backupDir: "C:\\ProgramData\\Modulus\\..\\evil\\Backups" },
+        /backupDir is untrusted/,
+      ],
+      ["UNC backupDir", { ...v1, backupDir: "\\\\evil\\share\\Backups" }, /backupDir is untrusted/],
+      [
+        "beta backupDir in client build",
+        { ...v1, backupDir: "C:\\ProgramData\\Modulus Beta\\Backups" },
+        /backupDir is untrusted/,
+      ],
+      [
+        "arbitrary uploadsDir",
+        { ...v1, backupDir: "C:\\ProgramData\\Modulus\\Backups", uploadsDir: "C:\\Temp\\Uploads" },
+        /uploadsDir is untrusted/,
+      ],
+    ])("rejects %s when packaged", (_label, content, pattern) => {
+      write(content);
+      expect(() => readMachineConfig(file(), pkgOpts)).toThrow(pattern);
+    });
   });
 });

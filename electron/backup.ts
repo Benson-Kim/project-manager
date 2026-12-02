@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { connect, quoteName, sql, type DbTarget } from "./db";
@@ -40,6 +41,56 @@ export interface BackupResult {
 
 const BAK = /\.bak$/i;
 
+async function assertNotSymlink(target: string): Promise<void> {
+  try {
+    const stat = await fs.lstat(target);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing symbolic link at ${target}`);
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+}
+
+async function copyFileExclusive(
+  source: string,
+  tempPath: string,
+  finalPath?: string,
+): Promise<void> {
+  await assertNotSymlink(source);
+  if (finalPath) await assertNotSymlink(finalPath);
+  const srcHandle = await fs.open(source, "r");
+  let dstHandle: fs.FileHandle | null = null;
+  try {
+    dstHandle = await fs.open(tempPath, "wx");
+    const buffer = Buffer.allocUnsafe(65536);
+    let offset = 0;
+    while (true) {
+      const { bytesRead } = await srcHandle.read(buffer, 0, buffer.length, offset);
+      if (bytesRead === 0) break;
+      await dstHandle.write(buffer, 0, bytesRead);
+      offset += bytesRead;
+    }
+  } catch (err) {
+    await dstHandle?.close().catch(() => undefined);
+    dstHandle = null;
+    await fs.unlink(tempPath).catch(() => undefined);
+    throw err;
+  } finally {
+    await dstHandle?.close().catch(() => undefined);
+    await srcHandle.close().catch(() => undefined);
+  }
+  if (finalPath) {
+    try {
+      await fs.rename(tempPath, finalPath);
+    } catch (err) {
+      await fs.unlink(tempPath).catch(() => undefined);
+      throw err;
+    }
+  }
+}
+
 export function backupFileName(database: string, kind: BackupKind, now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp =
@@ -50,8 +101,10 @@ export function backupFileName(database: string, kind: BackupKind, now = new Dat
 
 export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Promise<BackupResult> {
   const { target, log } = opts;
+  await assertNotSymlink(opts.backupDir);
   await fs.mkdir(opts.backupDir, { recursive: true });
   const file = path.join(opts.backupDir, backupFileName(target.database, kind));
+  await assertNotSymlink(file);
 
   const pool = await connect(target, "master", 1);
   try {
@@ -82,9 +135,11 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
 
   if (opts.copyDir) {
     try {
+      await assertNotSymlink(opts.copyDir);
       await fs.mkdir(opts.copyDir, { recursive: true });
       const copy = path.join(opts.copyDir, path.basename(file));
-      await fs.copyFile(file, copy);
+      const tempCopy = `${copy}.${randomBytes(8).toString("hex")}.tmp`;
+      await copyFileExclusive(file, tempCopy, copy);
       result.copy = copy;
       await prune(opts.copyDir, target.database, opts.keepCopies ?? 30, log);
       // The attachments sit next to the database copies: the records are useless without them.
@@ -135,7 +190,9 @@ async function listBackups(dir: string, database: string) {
     if (!BAK.test(n) || !n.toLowerCase().startsWith(prefix)) continue;
     const file = path.join(dir, n);
     try {
-      out.push({ file, time: (await fs.stat(file)).mtime });
+      const stat = await fs.lstat(file);
+      if (stat.isSymbolicLink() || !stat.isFile()) continue;
+      out.push({ file, time: stat.mtime });
     } catch {
       /* deleted meanwhile */
     }
@@ -165,13 +222,15 @@ export async function restoreDatabase(
   opts: { target: DbTarget; backupDir: string; log: Logger },
 ): Promise<void> {
   const { target, log } = opts;
+  await assertNotSymlink(bakFile);
+  await assertNotSymlink(opts.backupDir);
   // SQL Server reads the file as its service account: stage it in backupDir.
   let source = bakFile;
   if (
     path.resolve(path.dirname(bakFile)).toLowerCase() !== path.resolve(opts.backupDir).toLowerCase()
   ) {
-    source = path.join(opts.backupDir, `restore-source_${Date.now()}.bak.tmp`);
-    await fs.copyFile(bakFile, source);
+    source = path.join(opts.backupDir, `restore-source_${randomBytes(12).toString("hex")}.bak.tmp`);
+    await copyFileExclusive(bakFile, source);
   }
 
   const db = quoteName(target.database);

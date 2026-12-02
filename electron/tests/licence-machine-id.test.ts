@@ -18,7 +18,7 @@ describe("readMachineHash", () => {
     );
     await expect(readMachineHash()).resolves.toBe(hashMachineGuid(GUID));
     const [cmd, args, opts] = execFile.mock.calls[0];
-    expect(cmd).toBe("reg.exe");
+    expect(cmd.toLowerCase()).toMatch(/\\system32\\reg\.exe$/);
     expect(args[1]).toBe("HKLM\\SOFTWARE\\Microsoft\\Cryptography");
     expect(opts.shell).toBeUndefined();
   });

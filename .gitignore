@@ -40,6 +40,7 @@ COORDINATION.md
 *.p12
 build/desktop-app/
 build/desktop-test/
+build/nsis-setup-hashes.nsh
 dist-installer/
 installers/
 
@@ -52,3 +53,6 @@ installers/
 wrangler.toml
 .dev.vars
 .wrangler/
+
+# Local working notes and test harnesses
+.agent-scratch/

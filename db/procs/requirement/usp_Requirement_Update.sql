@@ -102,11 +102,11 @@ BEGIN
     END
 
     IF @ValidatesSet = 1
-        EXEC dbo.usp_Requirement_ReplaceTraces
+        EXEC internal.usp_Requirement_ReplaceTraces
              @RequirementId = @RequirementId, @Ids = @ValidatesIds, @ActorUserId = @ActorUserId;
 
     IF @DeliverablesSet = 1
-        EXEC dbo.usp_Requirement_ReplaceAllocations
+        EXEC internal.usp_Requirement_ReplaceAllocations
              @RequirementId = @RequirementId, @Ids = @KeyDeliverableIds, @ActorUserId = @ActorUserId;
 
     -- A type change is judged against the rules for every link the row keeps (ADR-0060). With no

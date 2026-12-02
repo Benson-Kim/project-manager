@@ -1,4 +1,4 @@
--- usp_CrossLink_ListForLocation — lists up to TOP (200) active 1-to-1 cross-links touching the
+-- usp_CrossLink_ListForLocation — lists up to TOP (1000) active 1-to-1 cross-links touching the
 -- requested location. Every returned row resolves BOTH live ends via ufn_CrossLink_ResolveEndpoint
 -- and omits any row where either end is soft-deleted or unreadable by @ActorUserId (ADR-0040).
 -- Personal: returns only links created by @ActorUserId (ADR-0074).
@@ -39,7 +39,30 @@ BEGIN
         N'board', N'note', N'todo', N'daily-activity'
     ) THEN 1 ELSE 0 END;
 
-    SELECT TOP (200)
+    -- Which project this location lives in now, rather than the one the URL carries: a board
+    -- opened from the global list names no project, while links made on it are stored under the
+    -- board's live project. A location the actor cannot read lists nothing, as for page notes.
+    DECLARE @LiveLocProjectId INT, @LocLevel NVARCHAR(20);
+    SELECT @LiveLocProjectId = r.LiveProjectId, @LocLevel = r.AccessLevel
+    FROM dbo.ufn_CrossLink_ResolveEndpoint(
+        @ModuleKey, @ProjectId, @EntityId, NULL, NULL, @ActorRole, @ActorUserId
+    ) AS r;
+    IF @LocLevel IS NULL
+    BEGIN
+        SELECT TOP (0)
+               cl.CrossLinkId, CAST(N'A' AS NVARCHAR(1)) AS Side,
+               cl.EndAModule, cl.EndAProjectId, cl.EndAEntityId, cl.EndASubEntityId,
+               cl.EndAAnchorKind, cl.EndAAnchorKey, cl.EndALabel,
+               cl.EndBModule, cl.EndBProjectId, cl.EndBEntityId, cl.EndBSubEntityId,
+               cl.EndBAnchorKind, cl.EndBAnchorKey, cl.EndBLabel,
+               cl.LinkTitle, cl.NoteText, cl.Color, cl.CreatedBy, cl.CreatedAtUtc, cl.UpdatedAtUtc,
+               CAST(cl.RowVer AS BIGINT) AS RowVer
+        FROM app.CrossLink cl;
+        RETURN;
+    END;
+    DECLARE @LocProjectId INT = @LiveLocProjectId;
+
+    SELECT TOP (1000)
            m.CrossLinkId,
            m.Side,
            m.EndAModule,
@@ -102,7 +125,7 @@ BEGIN
               (@EntityId IS NOT NULL AND cl.EndAEntityId = @EntityId)
               OR (@EntityId IS NULL AND (@IsWorkspaceScoped = 0 OR cl.EndAEntityId IS NULL))
           )
-          AND ISNULL(resA.LiveProjectId, -1) = ISNULL(@ProjectId, -1)
+          AND ISNULL(resA.LiveProjectId, -1) = ISNULL(@LocProjectId, -1)
           AND resA.AccessLevel IS NOT NULL
           AND resB.AccessLevel IS NOT NULL
 
@@ -146,7 +169,7 @@ BEGIN
               (@EntityId IS NOT NULL AND cl.EndBEntityId = @EntityId)
               OR (@EntityId IS NULL AND (@IsWorkspaceScoped = 0 OR cl.EndBEntityId IS NULL))
           )
-          AND ISNULL(resB.LiveProjectId, -1) = ISNULL(@ProjectId, -1)
+          AND ISNULL(resB.LiveProjectId, -1) = ISNULL(@LocProjectId, -1)
           AND resA.AccessLevel IS NOT NULL
           AND resB.AccessLevel IS NOT NULL
     ) m
