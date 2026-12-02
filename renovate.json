@@ -5,6 +5,10 @@
   "rangeStrategy": "bump",
   "packageRules": [
     {
+      "matchDatasources": ["docker"],
+      "pinDigests": true
+    },
+    {
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "automerge": true,

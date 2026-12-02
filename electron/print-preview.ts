@@ -25,9 +25,17 @@ export type PrintPreviewDeps = {
 
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|\u0000-\u001f]+/g;
 
+const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])([. ]|$)/i;
+
 export function previewFileName(title: string): string {
-  const name = title.replace(UNSAFE_FILE_CHARS, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-  return `${name || "Print"}.pdf`;
+  const name = title
+    .replace(UNSAFE_FILE_CHARS, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80)
+    .replace(/[. ]+$/, "");
+  const safe = DEVICE_NAME.test(name) ? `Print ${name}` : name;
+  return `${safe || "Print"}.pdf`;
 }
 
 /** Renders the page through its print stylesheet and opens the pages in a preview window to print from. */

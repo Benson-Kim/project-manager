@@ -1,6 +1,8 @@
 import type { IpcMainInvokeEvent } from "electron";
+import { createRefusalLog } from "../src/lib/refusal-log";
 import { DATABASE_READY_CHANNEL } from "./ipc-channels";
 import type { Logger } from "./log";
+import { mainFrameFromApp } from "./sender-gate";
 
 export const DATABASE_READY_COOLDOWN_MS = 5_000;
 
@@ -18,28 +20,21 @@ interface DatabaseIpcDeps {
 
 /** The renderer may request readiness; only the host chooses the target and commands. */
 export function registerDatabaseIpc(deps: DatabaseIpcDeps): void {
+  const refuse = createRefusalLog((line) => deps.log?.warn(line));
   const cooldownMs = deps.cooldownMs ?? DATABASE_READY_COOLDOWN_MS;
   const now = deps.now ?? Date.now;
   let inFlight: Promise<boolean> | null = null;
   let lastCompletedAt = -Infinity;
 
   deps.handle(DATABASE_READY_CHANNEL, async (event, ...args) => {
-    const frame = event.senderFrame;
-    const serverUrl = deps.serverUrl();
-    let allowed = false;
-    try {
-      if (serverUrl && frame && frame === event.sender.mainFrame) {
-        allowed = new URL(frame.url).origin === new URL(serverUrl).origin;
-      }
-    } catch {
-      allowed = false;
-    }
-    if (!allowed || args.length !== 0) {
+    const fromApp = mainFrameFromApp(event, deps.serverUrl());
+    if (!fromApp || args.length !== 0) {
+      refuse("database", fromApp ? "arguments" : "sender");
       throw new Error("Database recovery is only for the app's own pages.");
     }
     if (inFlight) return inFlight;
     if (now() - lastCompletedAt < cooldownMs) {
-      deps.log?.warn("[database] readiness request refused (cooldown)");
+      refuse("database", "cooldown");
       return false;
     }
     inFlight = Promise.resolve(deps.ensureReady()).finally(() => {

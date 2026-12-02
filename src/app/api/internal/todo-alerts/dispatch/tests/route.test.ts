@@ -26,6 +26,11 @@ vi.mock("@/lib/push/config", () => ({
       : null,
 }));
 
+const logRefusal = vi.fn();
+vi.mock("@/lib/refusal-log", () => ({
+  logRefusal: (...args: unknown[]) => logRefusal(...args),
+}));
+
 // ── Mock repository ───────────────────────────────────────────────────────────
 const listDuePushDeliveries = vi.fn();
 const deactivateAlertSubscription = vi.fn();
@@ -92,6 +97,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     expect(res.status).toBe(503);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.error).toMatch(/not configured/i);
+    expect(logRefusal).not.toHaveBeenCalled();
   });
 
   // ── Auth guard ───────────────────────────────────────────────────────────
@@ -116,6 +122,21 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     const almostRight = VALID_TOKEN.slice(0, -1) + "Z";
     const res = await POST(makeRequest(almostRight));
     expect(res.status).toBe(401);
+  });
+
+  it.each([
+    ["a missing header", new Request("http://localhost/x", { method: "POST" })],
+    ["a wrong token", makeRequest("b".repeat(32))],
+    ["a near miss", makeRequest(VALID_TOKEN.slice(0, -1) + "Z")],
+  ])("logs %s as a bad token and never the token itself", async (_label, req) => {
+    await POST(req);
+    expect(logRefusal).toHaveBeenCalledExactlyOnceWith("dispatch", "bad-token");
+  });
+
+  it("logs nothing for a request with the right token", async () => {
+    listDuePushDeliveries.mockResolvedValue(due([]));
+    await POST(makeRequest(VALID_TOKEN));
+    expect(logRefusal).not.toHaveBeenCalled();
   });
 
   // ── Empty queue ──────────────────────────────────────────────────────────

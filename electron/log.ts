@@ -48,6 +48,18 @@ function guardConsole(): void {
   process.stderr.on("error", () => undefined);
 }
 
+const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
+
+const ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+
+/** One call, one line: a message cannot start a line of its own, so it cannot pose as another entry. */
+export function singleLine(message: string): string {
+  return message.replace(
+    CONTROL,
+    (c) => ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 export function createLogger(dir: string, name = "main.log", maxBytes = MAX_BYTES): Logger {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, name);
@@ -55,7 +67,7 @@ export function createLogger(dir: string, name = "main.log", maxBytes = MAX_BYTE
   let size = sizeOf(file);
 
   const write = (level: string, message: string) => {
-    const line = `${new Date().toISOString()} ${level} ${message}\n`;
+    const line = `${new Date().toISOString()} ${level} ${singleLine(message)}\n`;
     const bytes = Buffer.byteLength(line);
     // Rotate while running too: the app runs for weeks in the tray.
     if (size > 0 && size + bytes > maxBytes) {

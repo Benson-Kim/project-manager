@@ -7,6 +7,7 @@ import {
 } from "@/modules/todo-items/repository/alert-subscriptions";
 import { wallClockInZone } from "@/lib/local-time";
 import { getPushConfig } from "@/lib/push/config";
+import { logRefusal } from "@/lib/refusal-log";
 import type { PushDeliveryRow } from "@/modules/todo-items/schemas/alert-subscription";
 import { isExpiredPushSubscription, sendTodoAlertPush } from "@/lib/push/sender";
 
@@ -78,6 +79,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!config)
     return NextResponse.json({ error: "Push dispatch is not configured" }, { status: 503 });
   if (!hasDispatchToken(request, config.dispatchToken)) {
+    logRefusal("dispatch", "bad-token");
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

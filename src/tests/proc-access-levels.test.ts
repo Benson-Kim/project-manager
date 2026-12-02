@@ -294,6 +294,8 @@ const CROSS_SCOPE: Record<
   usp_CrossLink_Create: [
     { entity: "CrossLink", level: "Contributor", permission: "cross-links:create" },
     { entity: "CrossLink", level: "Contributor", permission: "cross-links:create" },
+    { entity: "CrossLink", level: "Contributor", permission: "cross-links:create" },
+    { entity: "CrossLink", level: "Contributor", permission: "cross-links:create" },
   ],
   usp_CrossLink_Update: [
     { entity: "CrossLink", level: "Contributor", permission: "cross-links:update" },
@@ -562,6 +564,8 @@ const UNSCOPED: Record<string, string> = {
     "per-install licence state keyed by machine hash, read by the licence gate outside any user session",
   "login-attempt": "pre-authentication lockout counters keyed by IP; there is no actor yet",
   "lookup-list": "global dropdown lists; usp_LookupList_Set is Admin-only in-proc",
+  "non-working-day":
+    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc",
   "project-permission": "per-person overrides; it asserts the project itself",
   role: "the reference list of roles, holding no project's rows",
   user: "identity; Admin only at the action gate and in the procs (user-sql-guardrails), not per project",

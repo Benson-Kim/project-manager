@@ -126,29 +126,50 @@ BEGIN
         IF @LockRes < 0 THROW 50999, N'INTERNAL:Cross-link lock busy', 1;
     END;
 
+    -- An end may have moved to another project between the first check and the locks.
+    DECLARE @CheckedProjectA INT, @CheckedProjectB INT;
+    EXEC dbo.usp_CrossLink_AssertAccess
+         @ModuleKey = @EndAModule, @StoredProjectId = @EndAProjectId,
+         @EntityId = @EndAEntityId, @SubEntityId = @EndASubEntityId, @AnchorKey = @EndAAnchorKey,
+         @ActorUserId = @ActorUserId, @MinLevel = N'Contributor', @Permission = N'cross-links:create',
+         @RequireMatch = 1, @LiveProjectId = @CheckedProjectA OUTPUT;
+    EXEC dbo.usp_CrossLink_AssertAccess
+         @ModuleKey = @EndBModule, @StoredProjectId = @EndBProjectId,
+         @EntityId = @EndBEntityId, @SubEntityId = @EndBSubEntityId, @AnchorKey = @EndBAnchorKey,
+         @ActorUserId = @ActorUserId, @MinLevel = N'Contributor', @Permission = N'cross-links:create',
+         @RequireMatch = 1, @LiveProjectId = @CheckedProjectB OUTPUT;
+    IF ISNULL(@CheckedProjectA, -1) <> ISNULL(@LiveProjectA, -1)
+       OR ISNULL(@CheckedProjectB, -1) <> ISNULL(@LiveProjectB, -1)
+        THROW 50002, N'CONFLICT:A page changed while the link was being saved', 1;
+
     -- Caps are per creator and count live links only: a link whose end or project is gone is skipped.
+    -- Each end carries the project it lives in now: a stored project goes stale when a record moves.
     DECLARE @MyLive TABLE (
         EndAModule NVARCHAR(40), EndAProjectId INT, EndAEntityId INT, EndASubEntityId INT, EndAAnchorKey NVARCHAR(80),
         EndBModule NVARCHAR(40), EndBProjectId INT, EndBEntityId INT, EndBSubEntityId INT, EndBAnchorKey NVARCHAR(80)
     );
     INSERT INTO @MyLive
-    SELECT cl.EndAModule, cl.EndAProjectId, cl.EndAEntityId, cl.EndASubEntityId, cl.EndAAnchorKey,
-           cl.EndBModule, cl.EndBProjectId, cl.EndBEntityId, cl.EndBSubEntityId, cl.EndBAnchorKey
+    SELECT cl.EndAModule, liveA.LiveProjectId, cl.EndAEntityId, cl.EndASubEntityId, cl.EndAAnchorKey,
+           cl.EndBModule, liveB.LiveProjectId, cl.EndBEntityId, cl.EndBSubEntityId, cl.EndBAnchorKey
     FROM app.CrossLink cl
+    CROSS APPLY (
+        SELECT TOP (1) r.LiveProjectId
+        FROM dbo.ufn_CrossLink_ResolveEndpoint(
+            cl.EndAModule, cl.EndAProjectId, cl.EndAEntityId, cl.EndASubEntityId, cl.EndAAnchorKey, N'Admin', @ActorUserId
+        ) AS r WHERE r.AccessLevel IS NOT NULL
+    ) AS liveA
+    CROSS APPLY (
+        SELECT TOP (1) r.LiveProjectId
+        FROM dbo.ufn_CrossLink_ResolveEndpoint(
+            cl.EndBModule, cl.EndBProjectId, cl.EndBEntityId, cl.EndBSubEntityId, cl.EndBAnchorKey, N'Admin', @ActorUserId
+        ) AS r WHERE r.AccessLevel IS NOT NULL
+    ) AS liveB
     WHERE cl.IsDeleted = 0
       AND cl.CreatedBy = @ActorUserId
-      AND (ISNULL(cl.EndAProjectId, -1) IN (ISNULL(@LiveProjectA, -1), ISNULL(@LiveProjectB, -1))
-           OR ISNULL(cl.EndBProjectId, -1) IN (ISNULL(@LiveProjectA, -1), ISNULL(@LiveProjectB, -1)))
-      AND EXISTS (
-          SELECT 1 FROM dbo.ufn_CrossLink_ResolveEndpoint(
-              cl.EndAModule, cl.EndAProjectId, cl.EndAEntityId, cl.EndASubEntityId, cl.EndAAnchorKey, N'Admin', @ActorUserId
-          ) AS liveA WHERE liveA.AccessLevel IS NOT NULL
-      )
-      AND EXISTS (
-          SELECT 1 FROM dbo.ufn_CrossLink_ResolveEndpoint(
-              cl.EndBModule, cl.EndBProjectId, cl.EndBEntityId, cl.EndBSubEntityId, cl.EndBAnchorKey, N'Admin', @ActorUserId
-          ) AS liveB WHERE liveB.AccessLevel IS NOT NULL
-      );
+      AND (cl.EndAModule IN (N'board', N'note', N'todo', N'daily-activity')
+           OR cl.EndBModule IN (N'board', N'note', N'todo', N'daily-activity')
+           OR ISNULL(cl.EndAProjectId, -1) IN (ISNULL(@LiveProjectA, -1), ISNULL(@LiveProjectB, -1))
+           OR ISNULL(cl.EndBProjectId, -1) IN (ISNULL(@LiveProjectA, -1), ISNULL(@LiveProjectB, -1)));
 
     DECLARE @CountEndA INT = (
         SELECT COUNT(*)
