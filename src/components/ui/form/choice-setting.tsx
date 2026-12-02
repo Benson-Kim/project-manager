@@ -74,7 +74,7 @@ export function ChoiceSetting({
           ))}
         </Select>
       </Field>
-      <div>
+      <div className="flex justify-end">
         <Button type="submit" pending={pending} disabled={choice === value}>
           {messages.actions.save}
         </Button>
