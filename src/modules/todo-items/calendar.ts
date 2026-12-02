@@ -134,6 +134,20 @@ export function calendarEntries(
   return { entries, cut };
 }
 
+/**
+ * Whether the viewer has an alert waiting on this entry. A one-off carries its to-do's alert; a
+ * series has one alert, which belongs to the occurrence on the alert's day.
+ */
+export function entryHasAlert(entry: CalendarEntry): boolean {
+  const { alertDay } = entry.todo;
+  return alertDay !== null && (entry.occurrence === null || alertDay === entry.day);
+}
+
+/** How many of a day's entries sit past the first `limit`, hidden behind its "+N more" row, with an alert. */
+export function hiddenAlertCount(entries: readonly CalendarEntry[], limit: number): number {
+  return entries.slice(limit).filter(entryHasAlert).length;
+}
+
 function movedDue(o: Occurrence, day: string): string | null {
   if (o.dueDate === null) return null;
   return ymdOf(dayOf(o.dueDate) + dayOf(day) - dayOf(o.occursAt.slice(0, 10)));

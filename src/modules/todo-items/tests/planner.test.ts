@@ -266,6 +266,7 @@ describe("plannerRepeats", () => {
     rowVer: 9,
     actorAccess: "Manager",
     rule: daily,
+    alertDay: null,
   };
   const repeats = (todo: CalendarTodo, skipped: string[] = []) =>
     plannerRepeats(

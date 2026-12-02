@@ -240,6 +240,7 @@ export const calendarTodoRowSchema = z
     RowVer: rowVerSchema,
     ActorAccess: actorAccessSchema,
     RepeatUnit: z.enum(REPEAT_UNITS).nullable(),
+    AlertDay: z.date().nullable().optional(),
   })
   .loose()
   .transform((r) => ({
@@ -259,6 +260,7 @@ export const calendarTodoRowSchema = z
         : null,
     rowVer: r.RowVer,
     actorAccess: r.ActorAccess,
+    alertDay: dateOnly(r.AlertDay ?? null),
     rule: r.RepeatUnit === null ? null : ruleOf(ruleColumnsSchema.parse(r)),
   }));
 export type CalendarTodo = z.output<typeof calendarTodoRowSchema>;

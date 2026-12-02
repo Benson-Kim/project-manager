@@ -71,6 +71,24 @@ describe("recurring to-dos: TS limits match the database", () => {
     );
   });
 
+  it("the calendar marks an alert on the same terms the alert fires on", () => {
+    const terms = (name: string) =>
+      proc(name)
+        .replace(/\s+/g, " ")
+        .replace(/\b(?:al|a)\./g, "alert.");
+    const calendar = terms("usp_Todo_ListCalendar");
+    const due = terms("usp_Todo_GetDueAlerts");
+    for (const term of [
+      "alert.IsDeleted = 0",
+      "alert.IsDismissed = 0",
+      "t.[Status] NOT IN (N'Completed', N'Cancelled')",
+      "(alert.RecipientUserId = @ActorUserId OR (alert.RecipientUserId IS NULL AND (alert.CreatedBy = @ActorUserId OR t.CreatedBy = @ActorUserId)))",
+    ]) {
+      expect(calendar, term).toContain(term);
+      expect(due, term).toContain(term);
+    }
+  });
+
   it("editing a series' start date is refused in Set's own words, and drops future rows as Set does", () => {
     const set = proc("usp_TodoRecurrence_Set");
     const update = proc("usp_TodoItem_Update");
