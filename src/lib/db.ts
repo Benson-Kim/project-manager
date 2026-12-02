@@ -1,4 +1,9 @@
 import sql from "mssql";
+import {
+  isUnreachable as isSilence,
+  PROBE_TIMEOUT_MS,
+  servedOneRequest,
+} from "../../electron/db-probe";
 import { recoverDatabase } from "./db-recovery";
 import { getEnv } from "./env";
 import { AppError, appErrorFromProc, DatabaseUnavailableError } from "./errors";
@@ -61,10 +66,7 @@ export async function closePool(): Promise<void> {
 
 /** The server is down or not answering: no connection, or a request that never came back. */
 export function isUnreachable(err: unknown): boolean {
-  if (err instanceof sql.ConnectionError) return true;
-  const { name, code } = (err ?? {}) as { name?: unknown; code?: unknown };
-  if (name === "ConnectionError") return true;
-  return code === "ETIMEOUT" || code === "ESOCKET" || code === "ECONNCLOSED" || code === "ENOTOPEN";
+  return err instanceof sql.ConnectionError || isSilence(err);
 }
 
 /** A fresh login with the app's credentials, so a dead pooled connection can't pass for ready. */
@@ -72,6 +74,21 @@ async function probeLogin(): Promise<void> {
   const probe = await new sql.ConnectionPool(config()).connect();
   await probe.close();
 }
+
+/** Readiness the engine has to earn: one small request, not just a port and a login. */
+function probeRequest(): Promise<boolean> {
+  return servedOneRequest(
+    () =>
+      new sql.ConnectionPool({
+        ...config(),
+        connectionTimeout: PROBE_TIMEOUT_MS,
+        requestTimeout: PROBE_TIMEOUT_MS,
+      }).connect(),
+    isUnreachable,
+  );
+}
+
+const probes = { probe: probeLogin, serves: probeRequest };
 
 /**
  * The pool, or DatabaseUnavailableError when the server can't be reached. Nothing was
@@ -84,7 +101,7 @@ async function connectedPool(): Promise<sql.ConnectionPool> {
     console.error("[db] connect failed:", err);
     if (!isUnreachable(err)) throw err;
   }
-  if (await recoverDatabase(probeLogin)) {
+  if (await recoverDatabase(probes)) {
     try {
       return await getPool();
     } catch (err) {
@@ -124,7 +141,7 @@ async function bindAndExecute<T>(
     console.error(`[db] ${procName} failed:`, err);
     if (isUnreachable(err)) {
       // The request may have run, so it is never repeated; the next one finds SQL Server up.
-      void recoverDatabase(probeLogin);
+      void recoverDatabase(probes);
       throw new DatabaseUnavailableError();
     }
     throw new AppError("INTERNAL", "Database operation failed");

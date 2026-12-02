@@ -58,12 +58,18 @@ describe("page-note SQL guardrails (ADR-0074)", () => {
     expect(assertProc).toContain("dbo.usp_Permission_Require");
   });
 
-  it("caps ListForLocation at TOP (200) and lists only the actor's own notes", () => {
+  it("caps ListForLocation at TOP (1000) and lists only the actor's own notes", () => {
     const list = sql("usp_PageNote_ListForLocation");
-    expect(list).toContain("SELECT TOP (200)");
+    expect(list).toContain("SELECT TOP (1000)");
     expect(list).toContain("dbo.ufn_CrossLink_ResolveEndpoint");
     expect(list).toContain("pn.CreatedBy = @ActorUserId");
     expect(list).toContain("res.AccessLevel IS NOT NULL");
+  });
+
+  it("lists by the location's own live project, so a board reached without one still shows its notes", () => {
+    const list = sql("usp_PageNote_ListForLocation");
+    expect(list).toContain("ISNULL(res.LiveProjectId, -1) = ISNULL(@LiveLocProjectId, -1)");
+    expect(list).not.toContain("ISNULL(res.LiveProjectId, -1) = ISNULL(@ProjectId, -1)");
   });
 
   it("enforces sp_getapplock caps (20 / 500), RowVer, and AuditLog on writes", () => {

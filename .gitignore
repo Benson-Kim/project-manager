@@ -53,3 +53,6 @@ installers/
 wrangler.toml
 .dev.vars
 .wrangler/
+
+# Local working notes and test harnesses
+.agent-scratch/

@@ -1,6 +1,7 @@
 name: Security & Audit Workflow
 
 on:
+  pull_request:
   schedule:
     - cron: "0 0 * * 0" # Every Sunday at midnight
   workflow_dispatch:
@@ -47,3 +48,9 @@ jobs:
 
       - name: Audit Dependencies (dev tool chain, report only)
         run: npm audit --audit-level=high || echo "::warning::high advisories in dev dependencies; see the audit output above"
+
+      # electron and its update path ship in the installer whatever their dependency
+      # type, so a high advisory in them fails the run even though the dev audit above
+      # only reports.
+      - name: Audit Dependencies (packages that ship in the desktop installer)
+        run: npm audit --json | node scripts/audit-desktop-shipped.mjs

@@ -34,12 +34,13 @@ import {
   recordBackup,
   type BackupStatus,
 } from "./backup-status";
-import { waitForSql } from "./db";
+import { servesRequests, waitForSql } from "./db";
 import { applyDatabaseSchema } from "./db-apply";
 import { createDbWatchdog } from "./db-watchdog";
 import { createDatabaseRecovery, type DatabaseRecovery } from "./db-recovery";
 import { registerDatabaseIpc } from "./database-ipc";
 import { registerLocalPathIpc } from "./local-path";
+import { mainFrameFromApp } from "./sender-gate";
 import { contextMenuTemplate, type ContextMenuPageExtras } from "./context-menu";
 import { createExclusive } from "./exclusive";
 import { GrammarChecker } from "./grammar";
@@ -276,6 +277,9 @@ function guardContents(contents: WebContents, origin: string): void {
       e.preventDefault();
       openExternally(target);
     }
+  });
+  contents.on("will-redirect", (e, target) => {
+    if (!isOwn(target)) e.preventDefault();
   });
   contents.on("context-menu", (_e, params) => {
     void showContextMenu(contents, params).catch((err) =>
@@ -581,6 +585,7 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
       local ? getServiceState(cfg.sql.instanceName) : Promise.resolve("unknown"),
     startService: () => startService(cfg.sql.instanceName, log),
     waitForSql: () => waitForSql(cfg.sql, 90_000),
+    serves: () => servesRequests(cfg.sql),
     repairService: async () => {
       const copy = messages.desktopDatabase;
       if (!local) return false;
@@ -1012,6 +1017,7 @@ async function restoreAction(): Promise<void> {
     );
     return;
   }
+
   const pick = await dialog.showOpenDialog({
     title: "Restore Modulus data from a backup",
     defaultPath: settings.get().backupCopyDir,
@@ -1045,8 +1051,8 @@ async function restoreAction(): Promise<void> {
         dbDir: paths.dbDir,
         log,
         verifyIntegrity: () => {
-          verifyResourceIntegrity();
-        },
+        verifyResourceIntegrity();
+      },
       });
       filesNote = await restoreAttachmentFiles(cfg, file);
       const pwd = await ensureAdminAccount(cfg.sql, loadArgon2(), log);
@@ -1261,7 +1267,7 @@ async function bootstrap(): Promise<void> {
     setInterval(() => void checkBackups(), BACKUP_CHECK_MS);
 
     const watchdog = createDbWatchdog({
-      reachable: () => isListening(cfg.sql.host, cfg.sql.port),
+      reachable: () => servesRequests(cfg.sql),
       ensureReady: () => databaseRecovery?.ensureReady() ?? Promise.resolve(false),
       onRecovered: () =>
         showTrayNotice(messages.desktopDatabase.restored, messages.desktopDatabase.continue),
@@ -1272,12 +1278,20 @@ async function bootstrap(): Promise<void> {
       log,
     });
     // Not during a backup or restore: a restore takes the database offline on purpose.
+    let lastCheck = 0;
     const checkDatabase = () => {
-      if (!backups.current()) void watchdog.check();
+      if (backups.current()) return;
+      lastCheck = Date.now();
+      void watchdog.check();
+    };
+    // Each check now costs the engine a request, so returning to the window repeatedly
+    // must not become a load of its own.
+    const checkDatabaseOnFocus = () => {
+      if (Date.now() - lastCheck >= DB_CHECK_MS) checkDatabase();
     };
     setInterval(checkDatabase, DB_CHECK_MS);
     powerMonitor.on("resume", checkDatabase);
-    mainWindow.on("focus", checkDatabase);
+    mainWindow.on("focus", checkDatabaseOnFocus);
   } catch (err) {
     log.error("[startup] failed", err);
     splash?.close();
@@ -1321,8 +1335,7 @@ if (!app.requestSingleInstanceLock()) {
     log.info("=== quit ===");
   });
   ipcMain.handle(PRINT_PREVIEW_CHANNEL, (event) => {
-    const frameUrl = event.senderFrame?.url;
-    if (!server?.url || !frameUrl || new URL(frameUrl).origin !== new URL(server.url).origin)
+    if (!mainFrameFromApp(event, server?.url))
       throw new Error("Print preview is only for the app's own pages.");
     return showPrintPreview(event.sender, BrowserWindow.fromWebContents(event.sender) ?? undefined);
   });
@@ -1335,7 +1348,13 @@ if (!app.requestSingleInstanceLock()) {
   registerLocalPathIpc({
     handle: (channel, handler) => ipcMain.handle(channel, handler),
     serverUrl: () => server?.url,
-    isDirectory: (folder) => fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false,
+    log,
+    isDirectory: (folder) =>
+      fs.promises.stat(folder).then(
+        (info) => info.isDirectory(),
+        () => false,
+      ),
+    realPath: (folder) => fs.promises.realpath.native(folder),
     openPath: (folder) => shell.openPath(folder),
   });
   app.whenReady().then(bootstrap);

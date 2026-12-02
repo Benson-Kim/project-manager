@@ -306,6 +306,7 @@ jobs:
           node db/tests/audit-procs.cjs
           node db/tests/todo-recurrence-procs.cjs
           node db/tests/todo-schedule-procs.cjs
+          node db/tests/non-working-day-procs.cjs
           node db/tests/stakeholder-matrix-procs.cjs
           node db/tests/responsibility-matrix-procs.cjs
           node db/tests/global-search-procs.cjs

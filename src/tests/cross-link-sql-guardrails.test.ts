@@ -68,15 +68,24 @@ describe("cross-link SQL guardrails (ADR-0074)", () => {
     expect(fn).toContain("p.IsDeleted = 0");
   });
 
-  it("filters ListForLocation across both live ends with TOP (200) and zero existence leak", () => {
+  it("filters ListForLocation across both live ends with TOP (1000) and zero existence leak", () => {
     const list = sql("usp_CrossLink_ListForLocation");
     expect(list).toMatch(
       /EXEC\s+dbo\.usp_User_GetActorRole\s+@UserId\s*=\s*@ActorUserId\s*,\s*@Role\s*=\s*@ActorRole\s+OUTPUT/,
     );
-    expect(list).toContain("SELECT TOP (200)");
+    expect(list).toContain("SELECT TOP (1000)");
     expect(list).toContain("cl.CreatedBy = @ActorUserId");
     expect(list).toContain("resA.AccessLevel IS NOT NULL");
     expect(list).toContain("resB.AccessLevel IS NOT NULL");
+  });
+
+  it("compares both live ends against the location's own live project, not the URL's", () => {
+    const list = sql("usp_CrossLink_ListForLocation");
+    expect(list).toMatch(/DECLARE\s+@LocProjectId\s+INT\s*=\s*@LiveLocProjectId\s*;/i);
+    expect(list).toContain("ISNULL(resA.LiveProjectId, -1) = ISNULL(@LocProjectId, -1)");
+    expect(list).toContain("ISNULL(resB.LiveProjectId, -1) = ISNULL(@LocProjectId, -1)");
+    expect(list).not.toContain("ISNULL(resA.LiveProjectId, -1) = ISNULL(@ProjectId, -1)");
+    expect(list).not.toContain("ISNULL(resB.LiveProjectId, -1) = ISNULL(@ProjectId, -1)");
   });
 
   it("enforces ordered sp_getapplock caps (25 / 500), RowVer, and AuditLog on writes", () => {

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { IpcMainInvokeEvent } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import { OPEN_LOCAL_PATH_CHANNEL } from "../ipc-channels";
@@ -122,5 +123,64 @@ describe("folder link IPC", () => {
       setup(() => undefined).invoke(event("http://127.0.0.1:3001/"), FOLDER),
     ).rejects.toThrow();
     expect(s.openPath).not.toHaveBeenCalled();
+  });
+});
+
+describe("a folder that resolves to somewhere else", () => {
+  const refused: OpenLocalPathResult = { ok: false, reason: "refused" };
+
+  function resolving(resolved: string | (() => Promise<string>)) {
+    const d = deps();
+    const refuse = vi.fn<(reason: string) => void>();
+    const realPath = vi.fn(typeof resolved === "string" ? async () => resolved : resolved);
+    return { ...d, realPath, refuse };
+  }
+
+  it("opens the resolved local folder, not the path that was typed", async () => {
+    const d = resolving(String.raw`D:\Real\Share`);
+    await expect(openLocalFolder(FOLDER, d)).resolves.toEqual({ ok: true });
+    expect(d.openPath).toHaveBeenCalledWith("D:\\Real\\Share\\");
+  });
+
+  it("refuses a mapped drive or link that lands on a network share", async () => {
+    for (const unc of ["\\\\server\\share\\docs", "\\\\?\\UNC\\server\\share\\docs"]) {
+      const d = resolving(unc);
+      await expect(openLocalFolder(FOLDER, d)).resolves.toEqual(refused);
+      expect(d.openPath).not.toHaveBeenCalled();
+    }
+  });
+
+  it("accepts the extended prefix on a local drive", async () => {
+    const d = resolving("\\\\?\\C:\\Users\\maina\\Documents");
+    await expect(openLocalFolder(FOLDER, d)).resolves.toEqual({ ok: true });
+    expect(d.openPath).toHaveBeenCalledWith("C:\\Users\\maina\\Documents\\");
+  });
+
+  it("checks the resolved path again, so a link to a folder named like a program is refused", async () => {
+    const d = resolving(String.raw`C:\Tools\setup.exe`);
+    await expect(openLocalFolder(FOLDER, d)).resolves.toEqual(refused);
+    expect(d.openPath).not.toHaveBeenCalled();
+    expect(d.refuse).toHaveBeenCalledOnce();
+  });
+
+  it("refuses when the path cannot be resolved in time or at all", async () => {
+    for (const make of [
+      () => Promise.reject(new Error("EPERM")),
+      () => Promise.resolve(""),
+      () => new Promise<string>(() => {}),
+    ]) {
+      vi.useFakeTimers();
+      const d = resolving(make);
+      const result = openLocalFolder(FOLDER, d);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(result).resolves.toEqual(refused);
+      expect(d.openPath).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    }
+  });
+
+  it("is wired to the real file system in the app", () => {
+    const main = readFileSync("electron/main.ts", "utf8");
+    expect(main).toMatch(/realPath:\s*\(folder\)\s*=>\s*fs\.promises\.realpath\.native\(folder\)/);
   });
 });

@@ -34,6 +34,9 @@ The review found four gaps in how requests reach the app:
      `{ ok: false, error: { code: "RATE_LIMITED" } }` with a message from `messages.errors`.
    - `RATE_LIMIT_EXPORTS_PER_MINUTE` = 20: the CSV and PDF route handlers answer 429 with
      `Retry-After`.
+   - `RATE_LIMIT_READS_PER_MINUTE` = 600: the cross-link stickies read every page loads, counted apart
+     from actions so page loads never spend the budget that saves need; answers 429 with
+     `Retry-After`.
    - `0` turns a limit off (the unit suite runs with actions off, and tests the limiter itself).
    Uploads keep their own controls (size cap, quota, free-space floor; ADR-0026 §6).
 3. **Login limiting keys on the user first.** The per-user lockout (5 failures, exponential
