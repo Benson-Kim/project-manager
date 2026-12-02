@@ -13,10 +13,15 @@ function harness() {
       onClosed = listener;
     }),
     webContents: {
-      on: vi.fn((event: "will-navigate" | "will-redirect", listener: (e: { preventDefault(): void }) => void) => {
-        if (event === "will-navigate") onWillNavigate = listener;
-        if (event === "will-redirect") onWillRedirect = listener;
-      }),
+      on: vi.fn(
+        (
+          event: "will-navigate" | "will-redirect",
+          listener: (e: { preventDefault(): void }) => void,
+        ) => {
+          if (event === "will-navigate") onWillNavigate = listener;
+          if (event === "will-redirect") onWillRedirect = listener;
+        },
+      ),
       setWindowOpenHandler: vi.fn((handler: () => { action: "deny" }) => {
         windowOpenHandler = handler;
       }),

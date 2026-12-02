@@ -36,7 +36,9 @@ describe("user procs check the actor's role themselves", () => {
   it("usp_User_BumpSessionVersion requires active self or Admin", () => {
     const source = proc("usp_User_BumpSessionVersion");
     expect(source).toMatch(/@ActorUserId IS NULL OR @ActorUserId <= 0\s+THROW 50003/);
-    expect(source).toMatch(/usp_User_GetActorRole[\s\S]*?@UserId <> @ActorUserId AND @ActorRole <> N'Admin'\s+THROW 50003/);
+    expect(source).toMatch(
+      /usp_User_GetActorRole[\s\S]*?@UserId <> @ActorUserId AND @ActorRole <> N'Admin'\s+THROW 50003/,
+    );
   });
 
   it.each(["usp_User_Update", "usp_User_Deactivate"])(
