@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 /**
  * The ONE aria-live announcer : route changes, result counts, save
@@ -14,22 +22,40 @@ interface AnnouncerContextValue {
 const AnnouncerContext = createContext<AnnouncerContextValue | null>(null);
 
 export function LiveAnnouncer({ children }: { children: React.ReactNode }) {
-  const [message, setMessage] = useState("");
+  const regionRef = useRef<HTMLDivElement>(null);
+  const [message, setMessage] = useState({ text: "", said: 0 });
 
+  // The same words twice are only announced twice if the region is emptied in between, and the
+  // two states have to reach the page separately. Left to React they are one render whose result
+  // equals what is already committed, so nothing is written and the save is confirmed silently.
+  // The region therefore holds no React children and is written here instead; `said` makes a
+  // repeat of the same words a new state.
   const announce = useCallback((next: string) => {
-    // Clear first so repeating the same message is re-announced.
-    setMessage("");
-    requestAnimationFrame(() => setMessage(next));
+    setMessage((current) => ({ text: next, said: current.said + 1 }));
   }, []);
+
+  useEffect(() => {
+    const region = regionRef.current;
+    if (!region || !message.text) return;
+    region.textContent = "";
+    const frame = requestAnimationFrame(() => {
+      region.textContent = message.text;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [message]);
 
   const value = useMemo(() => ({ announce }), [announce]);
 
   return (
     <AnnouncerContext.Provider value={value}>
       {children}
-      <div aria-live="polite" role="status" className="sr-only" data-testid="live-announcer">
-        {message}
-      </div>
+      <div
+        ref={regionRef}
+        aria-live="polite"
+        role="status"
+        className="sr-only"
+        data-testid="live-announcer"
+      />
     </AnnouncerContext.Provider>
   );
 }
