@@ -152,6 +152,50 @@ test("projectless keywords render as non-navigable 'No project' cards and bad UR
   );
 });
 
+test("pressing All stakeholders with no term lists every stakeholder, pages them, and opens a row in its register", async ({
+  page,
+}) => {
+  const stamp = Date.now().toString(36);
+  const firstName = `Browse_${stamp}`;
+  const lastName = `Person_${stamp}`;
+
+  await page.goto("/projects/2/stakeholders?id=new");
+  const shForm = page.getByTestId("stakeholder-form");
+  await expect(shForm).toBeVisible();
+  await shForm.getByLabel(messages.stakeholders.firstName).fill(firstName);
+  await shForm.getByLabel(messages.stakeholders.lastName).fill(lastName);
+  await page.getByTestId("stakeholder-save").click();
+  await expect(shForm).toHaveCount(0);
+
+  await page.goto("/search");
+  await expect(page.getByTestId("search-page-input")).toHaveValue("");
+  await page.getByTestId("search-browse-stakeholder").click();
+  await expect(page).toHaveURL(/\/search\?browse=stakeholder$/);
+
+  const results = page.getByTestId("search-browse-results");
+  await expect(results).toBeVisible();
+  await expect(page.getByTestId("search-browse-count")).toContainText(/\d+ records?/);
+  const links = results.locator('[data-testid^="search-hit-link-stakeholder-"]');
+  await expect(links.first()).toBeVisible();
+  expect(await links.count()).toBeLessThanOrEqual(25);
+
+  const next = results.getByRole("button", { name: messages.list.nextPage });
+  if ((await next.count()) > 0) {
+    await next.click();
+    await expect(page).toHaveURL(/browse=stakeholder&page=2/);
+    await expect(links.first()).toBeVisible();
+  }
+
+  await page.goto(`/search?browse=stakeholder&page=9999`);
+  await expect(page).toHaveURL(/browse=stakeholder/);
+  await expect(page.getByTestId("search-browse-results")).toBeVisible();
+
+  await page.goto("/search?browse=stakeholder");
+  await results.locator('[data-testid^="search-hit-link-stakeholder-"]').first().click();
+  await page.waitForURL(/\/projects\/\d+\/stakeholders\?q=&id=\d+/);
+  await expect(page.getByTestId("stakeholder-form")).toBeVisible();
+});
+
 test("375px mobile header search overlay fits with zero overflow and passes axe in light and dark mode", async ({
   page,
 }) => {

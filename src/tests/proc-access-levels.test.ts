@@ -178,6 +178,8 @@ const EXEMPT: Record<string, string> = {
   usp_Project_Search: "filters to Admin-or-assigned projects instead of asserting one",
   usp_Search_Global:
     "filters every branch to active projects the actor can read via ufn_AccessLevel_Resolve (plus shared projectless keywords) and p.IsDeleted = 0; enforced by search-sql-guardrails.test.ts",
+  usp_Search_Browse:
+    "filters every branch to active projects the actor can read via ufn_AccessLevel_Resolve (plus shared projectless keywords) and p.IsDeleted = 0, the same predicates as usp_Search_Global; enforced by search-sql-guardrails.test.ts",
   usp_CrossLink_ListForLocation:
     "filters every row across both live endpoints via ufn_CrossLink_ResolveEndpoint (including p.IsDeleted = 0) and silently omits unreadable pairs; enforced by cross-link-sql-guardrails.test.ts",
   usp_Todo_GetDueAlerts:

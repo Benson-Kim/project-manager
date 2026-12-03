@@ -24,6 +24,16 @@ vi.mock("@/lib/auth/provider", () => ({
   },
 }));
 
+const redirect = vi.fn((href: string) => {
+  throw new Error(`NEXT_REDIRECT:${href}`);
+});
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/search",
+  useSearchParams: () => new URLSearchParams(),
+  redirect: (href: string) => redirect(href),
+}));
+
 const execProc = vi.fn();
 vi.mock("@/lib/db", () => ({
   execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
@@ -38,7 +48,7 @@ import { AppError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { resetRateLimits } from "@/lib/rate-limit";
 import SearchPage from "@/app/(app)/search/page";
-import { searchGlobalAction } from "../actions";
+import { searchBrowseAction, searchGlobalAction } from "../actions";
 import { SearchWorkspace } from "../components/search-workspace";
 
 describe("searchGlobalAction", () => {
@@ -318,5 +328,157 @@ describe("SearchWorkspace SSR rendering and XSS safety", () => {
       Kinds: "supplier",
       TopPerKind: 26,
     });
+  });
+});
+
+const browseRow = (id: number, total: number, projectId = 2) => ({
+  Kind: "stakeholder",
+  Id: id,
+  ProjectId: projectId,
+  ProjectName: "Inventory",
+  Title: `Person ${id}`,
+  Snippet: "Developer",
+  Total: total,
+});
+
+describe("searchBrowseAction", () => {
+  beforeEach(() => {
+    session = { userId: 7, username: "pm", role: "User" };
+    licenceInactive = false;
+    execProc.mockReset();
+    redirect.mockClear();
+    resetRateLimits();
+  });
+
+  it("lists one kind for the signed-in user with a total and links that open the record", async () => {
+    execProc.mockResolvedValue([browseRow(1, 30), browseRow(2, 30)]);
+    const result = await searchBrowseAction({ kind: "stakeholder", page: 2 });
+    expect(execProc).toHaveBeenCalledWith("usp_Search_Browse", {
+      ActorUserId: 7,
+      Kind: "stakeholder",
+      Page: 2,
+      PageSize: 25,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data).toMatchObject({ kind: "stakeholder", page: 2, pageSize: 25, total: 30 });
+      expect(result.data.hits.map((h) => h.href)).toEqual([
+        "/projects/2/stakeholders?q=&id=1",
+        "/projects/2/stakeholders?q=&id=2",
+      ]);
+    }
+  });
+
+  it("always browses as the signed-in user, so a second user only gets what the database lets them see", async () => {
+    execProc.mockImplementation((_proc: string, params: { ActorUserId: number }) =>
+      Promise.resolve(
+        params.ActorUserId === 7 ? [browseRow(1, 2), browseRow(2, 2)] : [browseRow(2, 1)],
+      ),
+    );
+    const first = await searchBrowseAction({ kind: "stakeholder" });
+    session = { userId: 8, username: "other", role: "User" };
+    const second = await searchBrowseAction({
+      kind: "stakeholder",
+      userId: 7,
+      ActorUserId: 7,
+    } as unknown as { kind: "stakeholder" });
+    expect(execProc).toHaveBeenLastCalledWith("usp_Search_Browse", {
+      ActorUserId: 8,
+      Kind: "stakeholder",
+      Page: 1,
+      PageSize: 25,
+    });
+    expect(first.ok && second.ok).toBe(true);
+    if (first.ok && second.ok) {
+      expect(first.data.total).toBe(2);
+      expect(second.data.total).toBe(1);
+      expect(second.data.hits.map((h) => h.id)).toEqual([2]);
+    }
+  });
+
+  it("still reads the total when the page is past the end", async () => {
+    execProc.mockResolvedValueOnce([]).mockResolvedValueOnce([browseRow(1, 30)]);
+    const result = await searchBrowseAction({ kind: "stakeholder", page: 9 });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data).toMatchObject({ page: 9, total: 30, hits: [] });
+  });
+
+  it("rejects an unknown kind, a bad page and signed-out callers before touching the database", async () => {
+    for (const bad of [
+      { kind: "project" },
+      { kind: "keyword", page: 0 },
+      { kind: "keyword", pageSize: 500 },
+    ]) {
+      const result = await searchBrowseAction(bad as unknown as { kind: "keyword" });
+      expect(result.ok).toBe(false);
+    }
+    session = null;
+    const signedOut = await searchBrowseAction({ kind: "keyword" });
+    expect(signedOut.ok).toBe(false);
+    expect(execProc).not.toHaveBeenCalled();
+  });
+
+  it("keeps working when the licence is inactive", async () => {
+    licenceInactive = true;
+    execProc.mockResolvedValue([]);
+    const result = await searchBrowseAction({ kind: "supplier" });
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe("SearchPage browse mode", () => {
+  beforeEach(() => {
+    session = { userId: 7, username: "pm", role: "User" };
+    execProc.mockReset();
+    redirect.mockClear();
+  });
+
+  it("shows the records of one kind with the count and the pager when no term is typed", async () => {
+    execProc.mockResolvedValue([browseRow(1, 30), browseRow(2, 30)]);
+    const html = renderToStaticMarkup(
+      await SearchPage({ searchParams: Promise.resolve({ browse: "stakeholder", page: "2" }) }),
+    );
+    expect(execProc).toHaveBeenCalledWith("usp_Search_Browse", {
+      ActorUserId: 7,
+      Kind: "stakeholder",
+      Page: 2,
+      PageSize: 25,
+    });
+    expect(html).toContain('data-testid="search-browse-results"');
+    expect(html).toContain('data-testid="search-browse-count"');
+    expect(html).toContain('data-testid="search-hit-link-stakeholder-1"');
+    expect(html).toContain("/projects/2/stakeholders?q=&amp;id=1");
+    expect(html).toContain('data-testid="search-browse-stakeholder"');
+  });
+
+  it("goes to the last page when the page asked for is past the end", async () => {
+    execProc.mockResolvedValueOnce([]).mockResolvedValueOnce([browseRow(1, 30)]);
+    await expect(
+      SearchPage({ searchParams: Promise.resolve({ browse: "stakeholder", page: "9" }) }),
+    ).rejects.toThrow("NEXT_REDIRECT:/search?browse=stakeholder&page=2");
+  });
+
+  it("says there is nothing to list when the user can open no record of that kind", async () => {
+    execProc.mockResolvedValue([]);
+    const html = renderToStaticMarkup(
+      await SearchPage({ searchParams: Promise.resolve({ browse: "supplier" }) }),
+    );
+    expect(html).toContain('data-testid="search-browse-empty"');
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("shows an error with a retry when the list cannot be loaded, and ignores an unknown kind", async () => {
+    execProc.mockRejectedValue(new Error("db down"));
+    const failed = renderToStaticMarkup(
+      await SearchPage({ searchParams: Promise.resolve({ browse: "keyword" }) }),
+    );
+    expect(failed).toContain(messages.search.browseErrorBody);
+
+    execProc.mockReset();
+    const ignored = renderToStaticMarkup(
+      await SearchPage({ searchParams: Promise.resolve({ browse: "project" }) }),
+    );
+    expect(ignored).not.toContain('data-testid="search-browse-results"');
+    expect(execProc).not.toHaveBeenCalled();
   });
 });

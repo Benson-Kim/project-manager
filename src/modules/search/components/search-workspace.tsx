@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { ProjectLink } from "@/components/ui/project-link";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { messages } from "@/lib/messages";
 import { searchGlobalAction } from "../actions";
@@ -12,15 +12,21 @@ import {
   SEARCH_KIND_REGISTRY,
   SEARCH_MAX_LENGTH,
   SEARCH_MIN_LENGTH,
+  buildSearchBrowseHref,
   buildSearchPageHref,
   type GlobalSearchResult,
+  type SearchBrowseResult,
   type SearchKind,
 } from "../schemas/search";
+import { SearchBrowseResults } from "./search-browse-results";
+import { SearchHitList } from "./search-hit-list";
 
 export interface SearchWorkspaceProps {
   initialQuery: string;
   initialKinds: SearchKind[] | undefined;
   initialResult: GlobalSearchResult | null;
+  initialBrowse?: SearchBrowseResult | null;
+  initialBrowseFailed?: SearchKind | null;
   initialPrompt: "empty" | "too_short" | null;
   initialError: string | null;
   initialActionError?: boolean;
@@ -30,25 +36,32 @@ export function SearchWorkspace({
   initialQuery,
   initialKinds,
   initialResult,
+  initialBrowse = null,
+  initialBrowseFailed = null,
   initialPrompt,
   initialError,
   initialActionError = false,
 }: SearchWorkspaceProps) {
+  const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [selectedKinds, setSelectedKinds] = useState<SearchKind[] | undefined>(initialKinds);
   const [result, setResult] = useState<GlobalSearchResult | null>(initialResult);
+  const [browse, setBrowse] = useState<SearchBrowseResult | null>(initialBrowse);
+  const [browseFailed, setBrowseFailed] = useState<SearchKind | null>(initialBrowseFailed);
   const [prompt, setPrompt] = useState<"empty" | "too_short" | null>(initialPrompt);
   const [error, setError] = useState<string | null>(initialError);
   const [actionFailed, setActionFailed] = useState(initialActionError);
   const [pending, setPending] = useState(false);
 
-  const initialKey = `${initialQuery}\0${(initialKinds ?? []).join(",")}\0${initialPrompt ?? ""}\0${initialError ?? ""}\0${initialActionError}`;
+  const initialKey = `${initialQuery}\0${(initialKinds ?? []).join(",")}\0${initialPrompt ?? ""}\0${initialError ?? ""}\0${initialActionError}\0${initialBrowse ? `${initialBrowse.kind}:${initialBrowse.page}:${initialBrowse.total}` : ""}\0${initialBrowseFailed ?? ""}`;
   const [prevInitialKey, setPrevInitialKey] = useState(initialKey);
   if (prevInitialKey !== initialKey) {
     setPrevInitialKey(initialKey);
     setQuery(initialQuery);
     setSelectedKinds(initialKinds);
     setResult(initialResult);
+    setBrowse(initialBrowse);
+    setBrowseFailed(initialBrowseFailed);
     setPrompt(initialPrompt);
     setError(initialError);
     setActionFailed(initialActionError);
@@ -75,6 +88,8 @@ export function SearchWorkspace({
   async function executeSearch(rawQuery: string, kinds: SearchKind[] | undefined) {
     const trimmed = rawQuery.trim();
     const reqId = ++requestSeqRef.current;
+    setBrowse(null);
+    setBrowseFailed(null);
 
     if (trimmed.length === 0) {
       setResult(null);
@@ -166,6 +181,7 @@ export function SearchWorkspace({
     void executeSearch(query, next);
   }
 
+  const browseKind = browse?.kind ?? browseFailed;
   const nonEmptyGroups = result ? result.groups.filter((g) => g.hits.length > 0) : [];
   const totalHits = nonEmptyGroups.reduce((sum, g) => sum + g.hits.length, 0);
 
@@ -255,9 +271,39 @@ export function SearchWorkspace({
             </span>
           ) : null}
         </div>
+
+        <div
+          role="group"
+          aria-label={messages.search.browseLabel}
+          data-testid="search-browse-buttons"
+          className="mt-2 flex flex-wrap items-center gap-2"
+        >
+          {SEARCH_KINDS.map((kind) => {
+            const active = browseKind === kind;
+            return (
+              <Link
+                key={kind}
+                href={buildSearchBrowseHref(kind)}
+                aria-current={active ? "page" : undefined}
+                data-testid={`search-browse-${kind}`}
+                className={`inline-flex min-h-9 items-center rounded-md border px-3 text-xs font-medium transition-colors ${
+                  active
+                    ? "border-accent bg-accent-soft text-accent-strong"
+                    : "border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink"
+                }`}
+              >
+                {messages.search.browseAll(SEARCH_KIND_REGISTRY[kind].label())}
+              </Link>
+            );
+          })}
+        </div>
       </section>
 
-      {error ? (
+      {browseFailed ? (
+        <ErrorState title={messages.search.browseErrorBody} onRetry={() => router.refresh()} />
+      ) : browse ? (
+        <SearchBrowseResults browse={browse} />
+      ) : error ? (
         <div
           role="alert"
           data-testid="search-validation-error"
@@ -308,60 +354,7 @@ export function SearchWorkspace({
                   ) : null}
                 </div>
 
-                <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {group.hits.map((hit) => (
-                    <li
-                      key={`${hit.kind}-${hit.id}`}
-                      data-testid={`search-hit-${hit.kind}-${hit.id}`}
-                      className="flex flex-col justify-between gap-2 rounded-lg border border-line bg-surface p-3.5 transition-colors hover:bg-hover/40"
-                    >
-                      {hit.href !== null && hit.projectId !== null ? (
-                        <>
-                          <Link
-                            href={hit.href}
-                            data-testid={`search-hit-link-${hit.kind}-${hit.id}`}
-                            className="group flex flex-col gap-1 focus-visible:rounded-sm"
-                          >
-                            <span className="text-sm font-semibold text-ink group-hover:text-accent">
-                              {hit.title}
-                            </span>
-                            {hit.snippet ? (
-                              <span className="line-clamp-2 text-xs text-ink-muted">
-                                {hit.snippet}
-                              </span>
-                            ) : null}
-                          </Link>
-                          <div className="flex items-center justify-between gap-2 border-t border-line/60 pt-2 text-xs text-ink-muted">
-                            <ProjectLink
-                              projectId={hit.projectId}
-                              className="truncate font-medium text-accent hover:underline"
-                            >
-                              {hit.projectName}
-                            </ProjectLink>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex flex-col gap-1">
-                            <span className="text-sm font-semibold text-ink">{hit.title}</span>
-                            {hit.snippet ? (
-                              <span className="line-clamp-2 text-xs text-ink-muted">
-                                {hit.snippet}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="flex items-center justify-between gap-2 border-t border-line/60 pt-2 text-xs text-ink-muted">
-                            <span className="inline-flex items-center rounded-full border border-line bg-surface-raised px-2 py-0.5 text-xs font-medium text-ink-muted">
-                              <ProjectLink projectId={null}>
-                                {messages.search.noProject}
-                              </ProjectLink>
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <SearchHitList hits={group.hits} />
               </section>
             );
           })}
