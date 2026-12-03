@@ -18,6 +18,7 @@
 --   transaction; NULL leaves that side empty. A refused id rolls the whole create back.
 -- Planning fields (ADR-0052) are optional, so a caller from before migration 051 still creates a
 --   row; usp_Requirement_AssertPlanning checks them under the project lock.
+-- @ExportUid is the key a transfer file gave the row; NULL takes a fresh one. It is written here only.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Requirement_Create
@@ -32,6 +33,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_Requirement_Create
     @AcceptanceCriteria  NVARCHAR(MAX)  = NULL,
     @EstimateDays        DECIMAL(6, 1)  = NULL,
     @OwnerStakeholderId  INT            = NULL,
+    @ExportUid           UNIQUEIDENTIFIER = NULL,
     @ActorUserId         INT
 AS
 BEGIN
@@ -93,10 +95,10 @@ BEGIN
 
     INSERT INTO app.Requirement (ProjectId, RequirementType, Number, ParentRequirementId,
                                  Requirement, IsMet, [MoSCoW], AcceptanceCriteria, EstimateDays,
-                                 OwnerStakeholderId, CreatedBy)
+                                 OwnerStakeholderId, ExportUid, CreatedBy)
     VALUES (@ProjectId, @RequirementType, @Number, @ParentRequirementId,
             LTRIM(RTRIM(@Requirement)), @IsMet, @MoSCoW, @AcceptanceCriteria, @EstimateDays,
-            @OwnerStakeholderId, @ActorUserId);
+            @OwnerStakeholderId, ISNULL(@ExportUid, NEWID()), @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -111,7 +113,8 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.Requirement', CAST(@Id AS NVARCHAR(64)),
             (SELECT RequirementId, ProjectId, RequirementType, Number, ParentRequirementId,
-                    Requirement, IsMet, [MoSCoW], AcceptanceCriteria, EstimateDays, OwnerStakeholderId
+                    Requirement, IsMet, [MoSCoW], AcceptanceCriteria, EstimateDays, OwnerStakeholderId,
+                    ExportUid
              FROM app.Requirement WHERE RequirementId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

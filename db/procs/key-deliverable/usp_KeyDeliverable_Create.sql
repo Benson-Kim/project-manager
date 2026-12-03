@@ -14,6 +14,7 @@
 --   @IsMilestone = 1 creates a date rather than a span (ADR-0046): both ends must already be the
 --   same day, so a caller from before migration 043 (which never sends it) is unaffected.
 --   @Budget (ADR-0052) is optional and >= 0; a new item has no sub-items, so its own budget stands.
+--   @ExportUid is the key a transfer file gave the row; NULL takes a fresh one. It is written here only.
 -- Entity app.KeyDeliverable (source: tblKeyRequirementsDeliverable). Module: key-deliverables (#9).
 USE ProjectManager;
 GO
@@ -32,6 +33,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Create
     @AfterKeyDeliverableId  INT           = NULL,
     @IsMilestone            BIT           = 0,
     @Budget                 DECIMAL(19, 2) = NULL,
+    @ExportUid              UNIQUEIDENTIFIER = NULL,
     @ActorUserId            INT
 AS
 BEGIN
@@ -106,11 +108,11 @@ BEGIN
     INSERT INTO app.KeyDeliverable
         ([ProjectId], ParentKeyDeliverableId, SortOrder, [KeyRequirement], [RequestedDate], StartDate,
          [Deadline], [ActualDate], [Priority], [Status], Color, [IsMilestone], Budget,
-         CreatedBy)
+         ExportUid, CreatedBy)
     VALUES
         (@ProjectId, @ParentKeyDeliverableId, @SortOrder, @KeyRequirement, @RequestedDate, @StartDate,
          @Deadline, @ActualDate, @Priority, @Status, @Color, @IsMilestone, @Budget,
-         @ActorUserId);
+         ISNULL(@ExportUid, NEWID()), @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -136,7 +138,7 @@ BEGIN
             (SELECT KeyDeliverableId, [ProjectId], ParentKeyDeliverableId, SortOrder, [KeyRequirement],
                     [RequestedDate], StartDate, [Deadline], [ActualDate], [Priority], [Status], Color,
                     [IsMilestone],
-                    Budget,
+                    Budget, ExportUid,
                     (SELECT CAST(a.StakeholderId AS NVARCHAR(20)) AS id
                      FROM app.KeyDeliverableAssignee AS a
                      WHERE a.KeyDeliverableId = @Id

@@ -375,6 +375,8 @@ const VERB_BY_PROC: Record<string, string> = {
   usp_MeetingMinutesSection_Save: "update",
   usp_MeetingActionItem_SetWbsLinks: "update",
   usp_KeyDeliverable_ListMeetingActions: "read",
+  usp_KeyDeliverable_ListForTransfer: "read",
+  usp_Requirement_ListForTransfer: "read",
   usp_RequirementLink_Create: "update",
   usp_RequirementLink_Delete: "update",
   usp_Requirement_DeleteImpact: "delete",

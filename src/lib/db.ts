@@ -181,9 +181,12 @@ export async function execProcSets(
   return (result.recordsets ?? []) as unknown[][];
 }
 
+/** The transaction handle `withTransaction` passes to its callback. */
+export type DbTransaction = sql.Transaction;
+
 /** Execute a stored procedure inside an existing transaction. */
 export async function execProcTx<T = unknown>(
-  tx: sql.Transaction,
+  tx: DbTransaction,
   procName: string,
   params: ProcParams = {},
 ): Promise<T[]> {
