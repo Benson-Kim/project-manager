@@ -1430,7 +1430,7 @@ if (!app.requestSingleInstanceLock()) {
         (info) => info.isDirectory(),
         () => false,
       ),
-    realPath: (folder) => fs.promises.realpath.native(folder),
+    realPath: async (folder) => fs.realpathSync.native(folder),
     openPath: (folder) => shell.openPath(folder),
   });
   app.whenReady().then(bootstrap);

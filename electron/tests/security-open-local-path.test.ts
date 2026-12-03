@@ -189,8 +189,8 @@ describe("what reaches the shell", () => {
       "c:/",
     ];
     for (const input of accepted) {
-      const isDirectory = vi.fn(() => true);
-      const openPath = vi.fn(async () => "");
+      const isDirectory = vi.fn<(folder: string) => boolean>(() => true);
+      const openPath = vi.fn<(folder: string) => Promise<string>>(async () => "");
       await expect(openLocalFolder(input, { isDirectory, openPath })).resolves.toEqual({
         ok: true,
       });
