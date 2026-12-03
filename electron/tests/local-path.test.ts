@@ -181,6 +181,8 @@ describe("a folder that resolves to somewhere else", () => {
 
   it("is wired to the real file system in the app", () => {
     const main = readFileSync("electron/main.ts", "utf8");
-    expect(main).toMatch(/realPath:\s*\(folder\)\s*=>\s*fs\.promises\.realpath\.native\(folder\)/);
+    expect(main).toMatch(
+      /realPath:\s*async\s*\(folder\)\s*=>\s*fs\.realpathSync\.native\(folder\)/,
+    );
   });
 });
