@@ -132,7 +132,7 @@ const deactivateByUser = (userId, actor) =>
     }
     return active;
   };
-  await deactivateByUser(OTHER, DISPATCH);
+  await deactivateByUser(OTHER, OTHER);
   const capIds = [];
   let last;
   for (let i = 0; i < 12; i++) {
@@ -148,7 +148,7 @@ const deactivateByUser = (userId, actor) =>
     (await countActive(capIds, OWNER)) === 10,
     "twelve registrations leave ten active endpoints, and refreshing one does not change the count",
   );
-  await deactivateByUser(OTHER, DISPATCH);
+  await deactivateByUser(OTHER, OTHER);
 
   // ---- push deliveries are recorded per alert, subscription and day ---------------------------
   const sub = await subscribe(`${stamp}/push`, OWNER);
