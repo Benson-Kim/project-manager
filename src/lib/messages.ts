@@ -3218,4 +3218,21 @@ export const messages = {
     deletedNoteToast: "Page note removed",
     saveFailedToast: "Could not save change. Try again.",
   },
+  transfer: {
+    refusals: {
+      tooLarge: (megabytes: number) =>
+        `This file is larger than ${megabytes} MB, so it cannot be imported.`,
+      notModulusFile: "This is not a Modulus file.",
+      newerEnvelope: (version: number) =>
+        `A newer Modulus made this file (version ${version}). Update Modulus, then import it again.`,
+      newerPayload: (version: number) =>
+        `A newer Modulus made this file (version ${version}). Update Modulus, then import it again.`,
+      payloadTooOld: (version: number) =>
+        `This file is too old to import (contents version ${version}).`,
+      checksumMismatch:
+        "This file was changed or damaged after it was exported, so it was not imported.",
+      wrongModule: "This file belongs to a different page, so it was not imported here.",
+      invalidPayload: "This file does not have the expected contents, so it was not imported.",
+    },
+  },
 } as const;
