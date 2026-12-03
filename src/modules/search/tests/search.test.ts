@@ -4,12 +4,17 @@ import {
   SEARCH_DEFAULT_TOP_PER_KIND,
   SEARCH_KINDS,
   SEARCH_KIND_REGISTRY,
+  SEARCH_BROWSE_MAX_PAGE,
+  buildSearchBrowseHref,
   buildSearchHref,
   buildSearchPageHref,
   globalSearchInput,
   groupSearchHits,
+  parseBrowseParams,
   parseKindsParam,
   parseSearchQueryParams,
+  searchBrowseInput,
+  searchBrowsePageCount,
   searchHitSchema,
   searchProcRowSchema,
 } from "../schemas/search";
@@ -170,5 +175,65 @@ describe("search schemas and registry", () => {
     expect(buildSearchPageHref("Gary", ["keyword", "stakeholder", "supplier"])).toBe(
       "/search?q=Gary",
     );
+  });
+});
+
+describe("search browse params", () => {
+  it("reads a known kind and a valid page from the URL", () => {
+    expect(parseBrowseParams({ browse: "stakeholder", page: "3" })).toEqual({
+      kind: "stakeholder",
+      page: 3,
+    });
+    expect(parseBrowseParams({ browse: ["supplier", "keyword"] })).toEqual({
+      kind: "supplier",
+      page: 1,
+    });
+  });
+
+  it("is not a browse for a missing or unknown kind", () => {
+    expect(parseBrowseParams({})).toBeNull();
+    expect(parseBrowseParams({ browse: "" })).toBeNull();
+    expect(parseBrowseParams({ browse: "project" })).toBeNull();
+    expect(parseBrowseParams({ browse: "Stakeholder" })).toBeNull();
+    expect(parseBrowseParams({ browse: "constructor" })).toBeNull();
+  });
+
+  it("falls back to page 1 for a page that is not a whole number in range", () => {
+    for (const page of ["0", "-2", "1.5", "abc", "", "1e3x", String(SEARCH_BROWSE_MAX_PAGE + 1)]) {
+      expect(parseBrowseParams({ browse: "keyword", page })).toEqual({ kind: "keyword", page: 1 });
+    }
+    expect(parseBrowseParams({ browse: "keyword", page: String(SEARCH_BROWSE_MAX_PAGE) })).toEqual({
+      kind: "keyword",
+      page: SEARCH_BROWSE_MAX_PAGE,
+    });
+  });
+
+  it("builds a browse link that round-trips through the parser", () => {
+    expect(buildSearchBrowseHref("stakeholder")).toBe("/search?browse=stakeholder");
+    expect(buildSearchBrowseHref("supplier", 1)).toBe("/search?browse=supplier");
+    expect(buildSearchBrowseHref("keyword", 4)).toBe("/search?browse=keyword&page=4");
+    for (const kind of SEARCH_KINDS) {
+      const url = new URL(buildSearchBrowseHref(kind, 2), "http://localhost");
+      expect(parseBrowseParams(Object.fromEntries(url.searchParams))).toEqual({ kind, page: 2 });
+    }
+  });
+
+  it("validates browse input and applies the default page and page size", () => {
+    expect(searchBrowseInput.parse({ kind: "supplier" })).toEqual({
+      kind: "supplier",
+      page: 1,
+      pageSize: 25,
+    });
+    expect(searchBrowseInput.safeParse({ kind: "project" }).success).toBe(false);
+    expect(searchBrowseInput.safeParse({ kind: "keyword", page: 0 }).success).toBe(false);
+    expect(searchBrowseInput.safeParse({ kind: "keyword", pageSize: 51 }).success).toBe(false);
+    expect(searchBrowseInput.safeParse({ kind: "keyword", pageSize: 0 }).success).toBe(false);
+  });
+
+  it("counts at least one page, even with no records", () => {
+    expect(searchBrowsePageCount(0, 25)).toBe(1);
+    expect(searchBrowsePageCount(25, 25)).toBe(1);
+    expect(searchBrowsePageCount(26, 25)).toBe(2);
+    expect(searchBrowsePageCount(100, 10)).toBe(10);
   });
 });

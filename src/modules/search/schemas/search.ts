@@ -91,6 +91,25 @@ export const globalSearchInput = z.object({
 export type GlobalSearchInput = z.input<typeof globalSearchInput>;
 export type GlobalSearchParsed = z.output<typeof globalSearchInput>;
 
+export const SEARCH_BROWSE_DEFAULT_PAGE_SIZE = 25;
+export const SEARCH_BROWSE_MAX_PAGE_SIZE = 50;
+export const SEARCH_BROWSE_MAX_PAGE = 100000;
+
+export const searchBrowseInput = z.object({
+  kind: z.enum(SEARCH_KINDS),
+  page: z.number().int().min(1).max(SEARCH_BROWSE_MAX_PAGE).default(1),
+  pageSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(SEARCH_BROWSE_MAX_PAGE_SIZE)
+    .default(SEARCH_BROWSE_DEFAULT_PAGE_SIZE),
+});
+
+export type SearchBrowseInput = z.input<typeof searchBrowseInput>;
+
+export const searchBrowseTotalSchema = z.object({ Total: z.number().int().min(0) });
+
 /** Raw row shape returned by dbo.usp_Search_Global. */
 export const searchProcRowSchema = z
   .object({
@@ -178,6 +197,18 @@ export interface SearchKindGroup {
 export interface GlobalSearchResult {
   query: string;
   groups: SearchKindGroup[];
+}
+
+export interface SearchBrowseResult {
+  kind: SearchKind;
+  page: number;
+  pageSize: number;
+  total: number;
+  hits: SearchHit[];
+}
+
+export function searchBrowsePageCount(total: number, pageSize: number): number {
+  return Math.max(1, Math.ceil(total / pageSize));
 }
 
 /**
@@ -284,6 +315,22 @@ export function parseSearchQueryParams(
   }
 
   return { status: "ready", q, kinds, validationError: null };
+}
+
+/** Strictly read ?browse= and ?page= from the /search URL; anything else is not a browse. */
+export function parseBrowseParams(
+  raw: Record<string, string | string[] | undefined>,
+): { kind: SearchKind; page: number } | null {
+  const rawKind = Array.isArray(raw.browse) ? raw.browse[0] : raw.browse;
+  if (typeof rawKind !== "string" || !kindSet.has(rawKind)) return null;
+  const rawPage = Array.isArray(raw.page) ? raw.page[0] : raw.page;
+  const page = Number(rawPage);
+  const valid = Number.isInteger(page) && page >= 1 && page <= SEARCH_BROWSE_MAX_PAGE;
+  return { kind: rawKind as SearchKind, page: valid ? page : 1 };
+}
+
+export function buildSearchBrowseHref(kind: SearchKind, page = 1): string {
+  return page > 1 ? `/search?browse=${kind}&page=${page}` : `/search?browse=${kind}`;
 }
 
 /** Build the /search query string for a given query and optional kind filter. */

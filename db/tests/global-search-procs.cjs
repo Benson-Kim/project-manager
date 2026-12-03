@@ -53,6 +53,27 @@ const searchGlobal = (actor, search, kinds = null, topPerKind = 25) =>
     TopPerKind: topPerKind,
   }).then((sets) => sets[0] || []);
 
+const browse = (actor, kind, page = 1, pageSize = 25) =>
+  exec("usp_Search_Browse", {
+    ActorUserId: actor,
+    Kind: kind,
+    Page: page,
+    PageSize: pageSize,
+  }).then((sets) => sets[0] || []);
+
+async function browseAll(actor, kind, pageSize = 50) {
+  const rows = [];
+  let total = 0;
+  for (let page = 1; page <= 4000; page++) {
+    const batch = await browse(actor, kind, page, pageSize);
+    if (batch.length === 0) break;
+    total = batch[0].Total;
+    rows.push(...batch);
+    if (rows.length >= total) break;
+  }
+  return { rows, total };
+}
+
 const createProject = (name, actor = PM) =>
   one("usp_Project_Create", {
     ProjectName: name,
@@ -420,6 +441,92 @@ const createSupplier = (projectId, name, extra = {}, actor = PM) =>
       "@Kinds case-insensitive allowlist restricts results to requested kind(s)",
     );
 
+    // 9b. Browse without a term: same access rules as search, stable paging, a total.
+    const ids = (list) => list.map((r) => r.Id);
+    const has = (list, id) => ids(list).includes(id);
+    const kinds = {
+      keyword: { own: kw1.KeywordId, other: kw2.KeywordId, gone: kwDel.KeywordId },
+      stakeholder: { own: sh1.StakeholderId, other: sh2.StakeholderId, gone: shDel.StakeholderId },
+      supplier: { own: sp1.SupplierId, other: sp2.SupplierId, gone: spDel.SupplierId },
+    };
+    for (const [kind, k] of Object.entries(kinds)) {
+      const outsider = await browseAll(tempUserId, kind);
+      const pm = await browseAll(PM, kind);
+      const viewer = await browseAll(VIEWER, kind);
+      const admin = await browseAll(ADMIN, kind);
+      ok(
+        has(outsider.rows, k.other) && !has(outsider.rows, k.own),
+        `browse ${kind}: outsider sees only the project they are assigned to`,
+      );
+      ok(
+        has(pm.rows, k.own) && !has(pm.rows, k.other),
+        `browse ${kind}: project manager does not see the other project`,
+      );
+      ok(
+        has(viewer.rows, k.own) && !has(viewer.rows, k.other),
+        `browse ${kind}: viewer reads the shared project only`,
+      );
+      ok(
+        has(admin.rows, k.own) && has(admin.rows, k.other),
+        `browse ${kind}: admin sees both projects`,
+      );
+      ok(
+        !has(admin.rows, k.gone) && !has(outsider.rows, k.gone) && !has(pm.rows, k.gone),
+        `browse ${kind}: soft-deleted project rows never listed, even for admin`,
+      );
+      ok(
+        outsider.total < admin.total && pm.total < admin.total,
+        `browse ${kind}: a user with fewer projects gets a smaller total than admin`,
+      );
+      ok(
+        [outsider, pm, viewer, admin].every((r) => r.total === r.rows.length),
+        `browse ${kind}: total equals the number of rows paged through`,
+      );
+      ok(
+        new Set(ids(admin.rows)).size === admin.rows.length,
+        `browse ${kind}: no row repeats across pages`,
+      );
+      const again = await browseAll(ADMIN, kind);
+      ok(
+        JSON.stringify(ids(again.rows)) === JSON.stringify(ids(admin.rows)),
+        `browse ${kind}: order is stable between runs`,
+      );
+      const small = [...(await browse(ADMIN, kind, 1, 2)), ...(await browse(ADMIN, kind, 2, 2))];
+      ok(
+        JSON.stringify(ids(small)) === JSON.stringify(ids(admin.rows.slice(0, 4))),
+        `browse ${kind}: small pages are consecutive slices of the same order`,
+      );
+      ok(
+        (await browse(ADMIN, kind, 9999, 50)).length === 0,
+        `browse ${kind}: a page past the end is empty`,
+      );
+      ok(
+        (await browse(ADMIN, kind, 1, 500)).length <= 50,
+        `browse ${kind}: page size is capped at 50`,
+      );
+      ok(
+        JSON.stringify(ids(await browse(ADMIN, kind, 0, 3))) ===
+          JSON.stringify(ids(await browse(ADMIN, kind, 1, 3))),
+        `browse ${kind}: page below 1 is treated as page 1`,
+      );
+    }
+    const sharedRow = (await browseAll(tempUserId, "keyword")).rows.find(
+      (r) => r.Id === kwShared.KeywordId,
+    );
+    ok(
+      sharedRow !== undefined && sharedRow.ProjectId === null && sharedRow.ProjectName === null,
+      "browse keyword: shared projectless keyword is listed for every user, without a project",
+    );
+    const upper = await browse(ADMIN, " STAKEHOLDER ", 1, 3);
+    ok(
+      upper.length > 0 && upper.every((r) => r.Kind === "stakeholder"),
+      "browse: kind is case-insensitive and trimmed",
+    );
+    await expectCode(50004, "browse rejects an unknown kind", () => browse(ADMIN, "project"));
+    await expectCode(50004, "browse rejects a NULL kind", () => browse(ADMIN, null));
+    await expectCode(50003, "browse rejects a NULL actor", () => browse(null, "keyword"));
+    await expectCode(50003, "browse rejects an unknown actor", () => browse(-9999, "keyword"));
+
     // 10. Deactivated actor is rejected immediately.
     const outLatest = await one("usp_User_GetById", { UserId: tempUserId, ActorUserId: ADMIN });
     await exec("usp_User_Deactivate", {
@@ -430,6 +537,9 @@ const createSupplier = (projectId, name, extra = {}, actor = PM) =>
     tempUserId = null;
     await expectCode(50003, "deactivated actor rejected", () =>
       searchGlobal(outLatest.UserId, stamp),
+    );
+    await expectCode(50003, "deactivated actor cannot browse", () =>
+      browse(outLatest.UserId, "stakeholder"),
     );
   } finally {
     // Cleanup throwaway records so ProjectManager_t1028 stays clean.

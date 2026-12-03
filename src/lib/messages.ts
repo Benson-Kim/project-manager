@@ -3146,6 +3146,13 @@ export const messages = {
     count: (n: number) => (n === 1 ? "1 result" : `${n} results`),
     hasMore: (limit: number) => `Showing top ${limit}. Refine your search to narrow results.`,
     errorBody: "Search could not be completed. Try again.",
+    browseLabel: "List every record of one kind",
+    browseAll: (kindPlural: string) => `All ${kindPlural.toLowerCase()}`,
+    browseHeading: (kindPlural: string) => `All ${kindPlural.toLowerCase()} in your projects`,
+    browseEmptyTitle: "Nothing to list",
+    browseEmptyBody: "There are no records of this kind in your projects yet.",
+    browseCount: (total: number) => (total === 1 ? "1 record" : `${total} records`),
+    browseErrorBody: "The list could not be loaded. Try again.",
   },
   crossLinks: {
     sectionTitle: "Cross-links and notes",
