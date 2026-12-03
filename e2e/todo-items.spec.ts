@@ -347,6 +347,11 @@ test("calendar — the bell on an entry opens the alert on that day and saves it
       page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
     ).toBeVisible({ timeout: 15_000 });
 
+    await page.goto(`/projects/2/calendar?month=${day.slice(0, 7)}`);
+    await (await calendarEntry(page, day, title)).first().waitFor();
+    await expect(bell).toHaveAttribute("data-alert-set", "true");
+    await expect(bell).toHaveAttribute("aria-label", C.alertSet(title, formatDate(day)));
+
     await page.goto(`/projects/2/todos?q=${encodeURIComponent(title)}`);
     await openListed(page, title);
     await expect(
@@ -357,54 +362,6 @@ test("calendar — the bell on an entry opens the alert on that day and saves it
   }
 });
 
-test("to-do sheet — a date before today is refused, today is saved", async ({ page }) => {
-  const title = `E2E past date ${Date.now()}`;
-  await page.goto("/projects/2/todos");
-  await closeAlarmToast(page);
-  await page.getByTestId("new-todo-item").click();
-  const form = page.getByTestId("todo-item-form");
-  await waitForRichTextEditors(form);
-  await form.getByLabel(messages.todoItems.todoItem).fill(title);
-  await form.getByLabel(messages.todoItems.dueDate).fill(localDay(-1));
-  await page.getByTestId("todo-item-save").click();
-  await expect(form.getByText(messages.todoItems.pastDate).first()).toBeVisible();
-  await expect(form).toBeVisible();
-
-  await form.getByLabel(messages.todoItems.dueDate).fill(localDay());
-  await page.getByTestId("todo-item-save").click();
-  await expect(form).toHaveCount(0, { timeout: 15_000 });
-  await deleteTodo(page, title);
-});
-
-test("axe scan on the project calendar has no serious or critical violations", async ({ page }) => {
-  await page.goto("/projects/2/calendar");
-  await expect(page.getByTestId("todo-calendar")).toBeVisible();
-  expect(await seriousViolations(page)).toEqual([]);
-});
-
-test("axe scan on the todos list has no serious or critical violations", async ({ page }) => {
-  await page.goto("/projects/2/todos");
-  await expect(page.getByRole("heading", { name: messages.todoItems.title })).toBeVisible();
-  const results = await new AxeBuilder({ page }).analyze();
-  const serious = results.violations.filter((v) =>
-    ["serious", "critical"].includes(v.impact ?? ""),
-  );
-  expect(serious).toEqual([]);
-    await page.goto(`/projects/2/calendar?month=${day.slice(0, 7)}`);
-    await (await calendarEntry(page, day, title)).first().waitFor();
-    await expect(bell).toHaveAttribute("data-alert-set", "true");
-    await expect(bell).toHaveAttribute("aria-label", C.alertSet(title, formatDate(day)));
-
-});
-
-test("axe scan on the todo item sheet has no serious or critical violations", async ({ page }) => {
-  await page.goto("/projects/2/todos?id=11");
-  await expect(page.getByTestId("todo-item-form")).toBeVisible();
-  const results = await new AxeBuilder({ page }).analyze();
-  const serious = results.violations.filter((v) =>
-    ["serious", "critical"].includes(v.impact ?? ""),
-  );
-  expect(serious).toEqual([]);
 test("calendar — an alert behind '+N more' shows on that row", async ({ page }) => {
   test.slow();
   const stamp = Date.now();
@@ -455,4 +412,47 @@ test("calendar — an alert behind '+N more' shows on that row", async ({ page }
   }
 });
 
+test("to-do sheet — a date before today is refused, today is saved", async ({ page }) => {
+  const title = `E2E past date ${Date.now()}`;
+  await page.goto("/projects/2/todos");
+  await closeAlarmToast(page);
+  await page.getByTestId("new-todo-item").click();
+  const form = page.getByTestId("todo-item-form");
+  await waitForRichTextEditors(form);
+  await form.getByLabel(messages.todoItems.todoItem).fill(title);
+  await form.getByLabel(messages.todoItems.dueDate).fill(localDay(-1));
+  await page.getByTestId("todo-item-save").click();
+  await expect(form.getByText(messages.todoItems.pastDate).first()).toBeVisible();
+  await expect(form).toBeVisible();
+
+  await form.getByLabel(messages.todoItems.dueDate).fill(localDay());
+  await page.getByTestId("todo-item-save").click();
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
+  await deleteTodo(page, title);
+});
+
+test("axe scan on the project calendar has no serious or critical violations", async ({ page }) => {
+  await page.goto("/projects/2/calendar");
+  await expect(page.getByTestId("todo-calendar")).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
+test("axe scan on the todos list has no serious or critical violations", async ({ page }) => {
+  await page.goto("/projects/2/todos");
+  await expect(page.getByRole("heading", { name: messages.todoItems.title })).toBeVisible();
+  const results = await new AxeBuilder({ page }).analyze();
+  const serious = results.violations.filter((v) =>
+    ["serious", "critical"].includes(v.impact ?? ""),
+  );
+  expect(serious).toEqual([]);
+});
+
+test("axe scan on the todo item sheet has no serious or critical violations", async ({ page }) => {
+  await page.goto("/projects/2/todos?id=11");
+  await expect(page.getByTestId("todo-item-form")).toBeVisible();
+  const results = await new AxeBuilder({ page }).analyze();
+  const serious = results.violations.filter((v) =>
+    ["serious", "critical"].includes(v.impact ?? ""),
+  );
+  expect(serious).toEqual([]);
 });
