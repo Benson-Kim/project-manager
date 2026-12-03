@@ -55,6 +55,36 @@ import { Button } from "../button";
 import { PrintButton, usePrintWhenReady } from "../print-button";
 import { usePrintFit } from "../use-print-fit";
 
+/** A row's optimistic-concurrency version, when the module carries one. */
+function rowVersion(row: unknown): number | null {
+  const value = (row as { RowVer?: unknown } | null)?.RowVer;
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The saved rows a freshly served page has not caught up with. A refresh fired by one save can
+ * answer after the next save has already been written, so dropping every saved row on any new
+ * page would put the value from before that save back on the screen. A row is kept until the
+ * server sends it at the version its save returned, or later.
+ */
+function rowsStillAhead<Row>(
+  saved: Map<string | number, Row>,
+  rows: Row[],
+  getRowId: (row: Row) => string | number,
+): Map<string | number, Row> {
+  if (!saved.size) return saved;
+  const ahead = new Map<string | number, Row>();
+  for (const row of rows) {
+    const id = getRowId(row);
+    const mine = saved.get(id);
+    if (!mine) continue;
+    const served = rowVersion(row);
+    const written = rowVersion(mine);
+    if (served !== null && written !== null && served < written) ahead.set(id, mine);
+  }
+  return ahead;
+}
+
 /**
  * The ONE list component (ADR-0006): grid/list toggle (persisted per user per
  * module + URL-synced), server-side paging, selection + bulk bar, roving
@@ -157,7 +187,7 @@ export function DataView<Row>({
   if (prevRows !== rows) {
     setPrevRows(rows);
     setActiveIndex(0);
-    setSaved(new Map());
+    setSaved((current) => rowsStillAhead(current, rows, getRowId));
   }
 
   const shownRows = saved.size ? rows.map((row) => saved.get(getRowId(row)) ?? row) : rows;
