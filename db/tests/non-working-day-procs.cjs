@@ -5,13 +5,17 @@
 // read or remove. These assertions pin both rules in the procs, where they are enforced, rather
 // than in the dialog that calls them.
 //
-// Runs against the seeded database in the CI db-apply job (E2E_SEED=1: admin, e2e-pm Manager on
-// project 2, e2e-contributor, e2e-viewer) and locally: node db/tests/non-working-day-procs.cjs.
+// Runs against the seeded database in the CI db-apply job (E2E_SEED=1: users 1 admin, 3 e2e-pm
+// Manager on project 2, 4 e2e-contributor, 5 e2e-viewer) and locally:
+// node db/tests/non-working-day-procs.cjs.
 // Leaves soft-deleted rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
 require("./support/test-env.cjs");
 const sql = require("mssql");
 
+const ADMIN = 1;
+const MANAGER = 3;
+const VIEWER = 5;
 let pool;
 let failures = 0;
 let passes = 0;
@@ -67,22 +71,16 @@ const remove = (id, rowVer, actor) =>
     options: { trustServerCertificate: true, encrypt: true },
   });
 
-  const users = (
-    await pool.request().query(
-      `SELECT u.Username, u.UserId, r.Name AS RoleName
-       FROM auth.[User] u JOIN auth.Role r ON r.RoleId = u.RoleId
-       WHERE u.IsActive = 1 AND u.IsDeleted = 0`,
-    )
-  ).recordset;
-  const of = (name) => users.find((u) => u.Username === name);
-  const ADMIN = users.find((u) => u.RoleName === "Admin")?.UserId;
-  const MANAGER = of("e2e-pm")?.UserId;
-  const VIEWER = of("e2e-viewer")?.UserId;
-  if (!ADMIN || !MANAGER || !VIEWER) {
+  // The app login may execute procs and read no table, so the fixture is checked through one.
+  const users = await exec("usp_User_List", { ActorUserId: ADMIN, PageSize: 100 })
+    .then(([rows]) => rows)
+    .catch(() => []);
+  const of = (id) => users.find((u) => u.UserId === id);
+  if (![ADMIN, MANAGER, VIEWER].every((id) => of(id)?.IsActive)) {
     console.log("FAIL the e2e users are not seeded; run the db-apply job with E2E_SEED=1");
     process.exit(2);
   }
-  ok(of("e2e-pm").RoleName !== "Admin", "e2e-pm is no administrator, so it can test that rule");
+  ok(of(MANAGER).RoleName !== "Admin", "e2e-pm is no administrator, so it can test that rule");
 
   // Each run takes its own fortnight, so repeated runs never collide on the one-marker-a-day index.
   const base = 400 + (Math.floor(Date.now() / 1000) % 2000);
