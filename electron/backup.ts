@@ -69,7 +69,15 @@ async function copyFileExclusive(
     while (true) {
       const { bytesRead } = await srcHandle.read(buffer, 0, buffer.length, offset);
       if (bytesRead === 0) break;
-      await dstHandle.write(buffer, 0, bytesRead);
+      // A write may take fewer bytes than it was given, so the rest is written
+      // again: a copy that quietly dropped a chunk would still be renamed into
+      // place and could prune the last good backup.
+      let written = 0;
+      while (written < bytesRead) {
+        const { bytesWritten } = await dstHandle.write(buffer, written, bytesRead - written);
+        if (bytesWritten === 0) throw new Error(`Could not finish copying ${source}`);
+        written += bytesWritten;
+      }
       offset += bytesRead;
     }
   } catch (err) {
