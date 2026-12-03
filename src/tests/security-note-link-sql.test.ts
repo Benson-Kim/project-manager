@@ -448,7 +448,10 @@ describe("note and link lists have an index on the owner", () => {
     expect(guarded("IX_PageNote_Creator", "app.PageNote")).toBe(true);
     expect(OWNER_INDEX.match(/CREATE INDEX/gi)?.length).toBe(2);
     expect(OWNER_INDEX.match(/WHERE IsDeleted = 0;/gi)?.length).toBe(2);
-    expect(OWNER_INDEX).not.toMatch(/\bDROP\b|\bUSE\b/i);
+    expect(OWNER_INDEX).not.toMatch(/\bDROP\b/i);
+    // db-apply.sh runs sqlcmd without -d, so a migration that names no database
+    // builds its objects in master. One USE, and only the application database.
+    expect(OWNER_INDEX.match(/\bUSE\s+\w+/gi)).toEqual(["USE ProjectManager"]);
   });
 
   it("the lists filter by the same owner column the indexes lead with", () => {
