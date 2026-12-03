@@ -31,17 +31,18 @@ function makePackagedFixture() {
   fs.writeFileSync(path.join(resDir, "app-update.yml"), updateYml);
 
   const manifestPath = path.join(root, "integrity-manifest.json");
+  const files: Record<string, string> = {
+    "db/migrations/001_init.sql": sha256(sqlContent),
+    "standalone/server.js": sha256(serverContent),
+    "app-update.yml": sha256(updateYml),
+  };
   const writeManifest = (override: Record<string, unknown> = {}) => {
     fs.writeFileSync(
       manifestPath,
       JSON.stringify({
         version: 1,
         mode: "packaged",
-        files: {
-          "db/migrations/001_init.sql": sha256(sqlContent),
-          "standalone/server.js": sha256(serverContent),
-          "app-update.yml": sha256(updateYml),
-        },
+        files,
         update: {
           disabled: false,
           feed: { provider: "github", owner: "org", repo: "app" },
@@ -52,7 +53,7 @@ function makePackagedFixture() {
     );
   };
   writeManifest();
-  return { root, resDir, manifestPath, writeManifest };
+  return { root, resDir, manifestPath, writeManifest, files };
 }
 
 describe("verifyResourceIntegrity & readBakedUpdateConfig", () => {
@@ -100,6 +101,37 @@ describe("verifyResourceIntegrity & readBakedUpdateConfig", () => {
     expect(() =>
       verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
     ).toThrow(/Unexpected extra file/);
+  });
+
+  it("accepts a catch-all route folder, whose name contains two dots", () => {
+    const { resDir, manifestPath, writeManifest, files } = makePackagedFixture();
+    const rel = "standalone/.next/server/app/api/auth/[...nextauth]/route.js";
+    const content = "export const GET = () => {};\n";
+    const full = path.join(resDir, ...rel.split("/"));
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+    writeManifest({ files: { ...files, [rel]: sha256(content) } });
+
+    expect(
+      verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
+    ).toEqual({ ok: true, skipped: false, checkedFiles: 4 });
+  });
+
+  it.each([
+    "standalone/../../evil.js",
+    "db/migrations/../../../evil.sql",
+    "standalone/./server.js",
+    "standalone/..\\..\\evil.js",
+    "standalone//server.js",
+    "/etc/passwd",
+    "C:/Windows/System32/evil.dll",
+    "evil.js",
+  ])("fails closed on manifest key %s", (rel) => {
+    const { resDir, manifestPath, writeManifest, files } = makePackagedFixture();
+    writeManifest({ files: { ...files, [rel]: sha256("evil") } });
+    expect(() =>
+      verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
+    ).toThrow(/Unexpected manifest key/);
   });
 
   it("fails closed when manifest is still in staged mode or missing update config", () => {
