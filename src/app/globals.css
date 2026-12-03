@@ -405,6 +405,75 @@ button:focus-visible {
   list-style-type: square;
 }
 
+/* A checklist: the box is drawn from data-checked, so a saved note, a print
+   and the editor all show the same thing without an <input> in the markup. */
+.rich-text ul[data-type="checklist"] {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+
+.rich-text ul[data-type="checklist"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.rich-text ul[data-type="checklist"] > li > [data-checklist-content] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rich-text ul[data-type="checklist"] > li > [data-checkbox],
+.rich-text ul[data-type="checklist"] > li::before {
+  flex: 0 0 auto;
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-top: 0.28rem;
+  border: 1px solid var(--ink-muted);
+  border-radius: 0.1875rem;
+  background: var(--surface);
+  line-height: 0.85rem;
+  font-size: 0.75rem;
+  text-align: center;
+  color: var(--ink);
+}
+
+/* Outside the editor there is no box element, so the item draws its own. */
+.rich-text ul[data-type="checklist"] > li:not(:has(> [data-checkbox]))::before {
+  content: "";
+  display: inline-block;
+}
+
+.rich-text
+  ul[data-type="checklist"]
+  > li[data-checked="true"]:not(:has(> [data-checkbox]))::before {
+  content: "✓";
+}
+
+.rich-text ul[data-type="checklist"] > li > [data-checkbox] {
+  cursor: pointer;
+  user-select: none;
+}
+
+.rich-text ul[data-type="checklist"] > li > [data-checkbox]::after {
+  content: "";
+}
+
+.rich-text ul[data-type="checklist"] > li[data-checked="true"] > [data-checkbox]::after {
+  content: "✓";
+}
+
+@media print {
+  .rich-text ul[data-type="checklist"] > li > [data-checkbox],
+  .rich-text ul[data-type="checklist"] > li::before {
+    border-color: #000;
+    background: #fff;
+    color: #000;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
 .rich-text ol {
   list-style: decimal;
   padding-left: 1.5rem;
@@ -420,6 +489,27 @@ button:focus-visible {
 
 .rich-text :is(ul, ol[style]) ol:not([style]) > li::marker {
   content: counter(list-item) ". ";
+}
+
+/* A mention reads as a name, not as markup: colour alone, no underline and no
+   @, and it answers the pointer because it opens the person's overview. */
+.rich-text [data-mention] {
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.rich-text [data-mention]:hover,
+.rich-text [data-mention]:focus-visible {
+  color: var(--accent-strong);
+}
+
+@media print {
+  .rich-text [data-mention] {
+    color: inherit;
+    font-weight: 600;
+  }
 }
 
 .rich-text blockquote {
@@ -1101,9 +1191,19 @@ button:focus-visible {
   margin: 15mm 12mm;
 }
 
+/* Turned sideways for a wide table, kept per reader by the orientation control. */
+@page minutesLandscape {
+  size: A4 landscape;
+  margin: 12mm 15mm;
+}
+
 @media print {
   [data-print-page="minutes"] {
     page: minutes;
+  }
+
+  [data-print-page="minutes"][data-orientation="landscape"] {
+    page: minutesLandscape;
   }
 
   [data-print-page="minutes"] tr {

@@ -54,6 +54,9 @@ const MODULES: Record<string, string> = {
   "project-assignee": "projects",
   search: "projects",
   meeting: "meetings",
+  // @ mentions (migration 106): written from the meeting minutes today, and
+  // guarded as the text that carries them is.
+  mention: "meetings",
   "meeting-agenda-item": "meetings",
   "meeting-discussion-point": "meetings",
   "meeting-action-item": "meetings",
@@ -185,6 +188,8 @@ const EXEMPT: Record<string, string> = {
   usp_Todo_GetDueAlerts:
     "returns the actor's alerts and own to-dos, filtered by the to-do rule (ufn_TodoItem_AccessLevel)",
   usp_Todo_GetUpcomingAlerts: "returns only the actor's own to-dos (CreatedBy)",
+  usp_Mention_ListForMe:
+    "returns only the actor's own mentions, filtered to projects they can read via ufn_AccessLevel_Resolve; enforced by mention-sql-guardrails.test.ts",
   usp_KeyDeliverable_AssertPlacement:
     "checks a parent inside the write procs' transaction, after their own access check",
   usp_Financial_AssertLabelList: "checks a JSON list of labels; no data access",

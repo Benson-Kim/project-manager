@@ -50,7 +50,7 @@ test("viewer sees the participants but cannot change them", async ({ page }) => 
 test("viewer reads the minutes and prints them but cannot change them", async ({ page }) => {
   await page.goto("/projects/2/meetings/1");
   const minutes = page.getByTestId("minutes");
-  await expect(minutes.getByTestId("open-actions")).toBeVisible();
+  await expect(minutes.getByTestId("action-items-table")).toBeVisible();
   await expect(minutes.getByRole("button", { name: M.addAgendaItem, exact: true })).toHaveCount(0);
   await expect(minutes.getByRole("button", { name: /^(Edit|Delete|Move) / })).toHaveCount(0);
 

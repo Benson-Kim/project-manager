@@ -447,8 +447,9 @@ export function OnHoldReasonDialog({
 }
 
 /**
- * Adds an action under a discussion point (or directly under an agenda
- * item), or edits one: the action, the person responsible (a stakeholder of
+ * Adds an action under a discussion point, directly under an agenda item or,
+ * with no topic above it, at the foot of the minutes against the meeting
+ * itself; or edits one: the action, the person responsible (a stakeholder of
  * the project, checklist row 13), the due date, the status and, for a hold,
  * its reason.
  */
@@ -457,12 +458,15 @@ export function ActionItemForm({
   action,
   onDone,
 }: {
-  /** Where a new action goes: under the discussion point, else directly under the agenda item. */
-  parent?: { agendaItemId: number; discussionPointId: number | null };
+  /**
+   * Where a new action goes: under the discussion point, else directly under
+   * the agenda item, else against the meeting itself.
+   */
+  parent?: { agendaItemId: number; discussionPointId: number | null } | { meeting: true };
   action?: WorkspaceActionItem;
   onDone: (saved: boolean) => void;
 }) {
-  const { answer, people, projectId, canAddStakeholder } = useMinutes();
+  const { answer, people, projectId, canAddStakeholder, meetingId } = useMinutes();
   const [started] = useState(action);
   const common = {
     label: action ? M.editItem(M.actionEntity) : M.addAction,
@@ -539,21 +543,30 @@ export function ActionItemForm({
     );
   }
   if (!parent) return null;
-  const { agendaItemId, discussionPointId } = parent;
+  const under =
+    "meeting" in parent
+      ? { name: "meetingId" as const, value: meetingId, part: `m${meetingId}` }
+      : parent.discussionPointId == null
+        ? {
+            name: "agendaItemId" as const,
+            value: parent.agendaItemId,
+            part: `a${parent.agendaItemId}`,
+          }
+        : {
+            name: "discussionPointId" as const,
+            value: parent.discussionPointId,
+            part: `p${parent.discussionPointId}`,
+          };
   return (
     <MinutesForm
       {...common}
-      part={`action-new-${discussionPointId == null ? `a${agendaItemId}` : `p${discussionPointId}`}`}
+      part={`action-new-${under.part}`}
       schema={createActionItemSchema}
       submit={createActionItemAction}
     >
       {(errors, changed) => (
         <>
-          {discussionPointId == null ? (
-            <input type="hidden" name="agendaItemId" value={agendaItemId} />
-          ) : (
-            <input type="hidden" name="discussionPointId" value={discussionPointId} />
-          )}
+          <input type="hidden" name={under.name} value={under.value} />
           {fields(errors, changed)}
         </>
       )}

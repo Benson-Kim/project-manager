@@ -100,6 +100,11 @@ export const updateStakeholderInput = createStakeholderInput.extend({
 export type UpdateStakeholderInput = z.input<typeof updateStakeholderInput>;
 export type UpdateStakeholderParsed = z.infer<typeof updateStakeholderInput>;
 
+/** One mentioned person, read for the overview a mention opens. */
+export const mentionedStakeholderInput = z.object({
+  stakeholderId: z.coerce.number().int().positive(),
+});
+
 export const deleteStakeholderInput = z.object({
   stakeholderId: z.coerce.number().int().positive(),
   rowVer: rowVerSchema,

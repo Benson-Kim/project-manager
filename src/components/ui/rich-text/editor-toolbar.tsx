@@ -13,6 +13,7 @@ import { messages } from "@/lib/messages";
 import {
   AlignIcon,
   BulletListIcon,
+  ChecklistIcon,
   ClearFormattingIcon,
   FormatPainterIcon,
   IndentIcon,
@@ -132,6 +133,7 @@ export function EditorToolbar({ editor, onOpenLink }: { editor: Editor; onOpenLi
         strike: e.isActive("strike"),
         bulletList: e.isActive("bulletList"),
         orderedList: e.isActive("orderedList"),
+        checklist: e.isActive("checklist"),
         listType: list ? (list.type ?? "1") : null,
         listStart: list?.start ?? 1,
         textColor: (e.getAttributes("textColor").color as string | undefined) ?? null,
@@ -347,6 +349,14 @@ export function EditorToolbar({ editor, onOpenLink }: { editor: Editor; onOpenLi
         onRun={() => editor.chain().toggleOrderedList().run()}
       >
         <OrderedListIcon />
+      </ToolButton>
+      <ToolButton
+        label={t.checklist}
+        shortcut="Control+Shift+9"
+        pressed={state.checklist}
+        onRun={() => editor.chain().toggleChecklist().run()}
+      >
+        <ChecklistIcon />
       </ToolButton>
       <NumberingMenu editor={editor} current={state.listType} start={state.listStart} />
       <ToolButton

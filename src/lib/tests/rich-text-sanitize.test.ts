@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { htmlToPlainText, legacyFontSizeToPt, sanitizeRichText } from "../rich-text/sanitize";
+import { isEmptyRichText } from "../rich-text/schema";
 
 const ALLOWED_TAGS = new Set([
   "p",
@@ -296,6 +297,50 @@ describe("sanitizeRichText — what the toolbar makes survives", () => {
     expect(sanitizeRichText("<b>a</b><i>b</i><strike>c</strike><del>d</del>")).toBe(
       "<strong>a</strong><em>b</em><s>c</s><s>d</s>",
     );
+  });
+});
+
+describe("sanitizeRichText — checklists", () => {
+  const list =
+    '<ul data-type="checklist"><li data-checked="true"><p>done</p></li>' +
+    '<li data-checked="false"><p>to do</p></li></ul>';
+
+  it("keeps a checklist and what each item is ticked as", () => {
+    expect(sanitizeRichText(list)).toBe(list);
+  });
+
+  it("is a fixed point, so saving and rendering never add to it", () => {
+    expect(sanitizeRichText(sanitizeRichText(list))).toBe(list);
+  });
+
+  it("drops a tick that is not one of the two values, and one outside a checklist", () => {
+    expect(sanitizeRichText('<ul data-type="checklist"><li data-checked="yes">x</li></ul>')).toBe(
+      '<ul data-type="checklist"><li>x</li></ul>',
+    );
+    expect(sanitizeRichText('<ul data-type="shopping"><li data-checked="true">x</li></ul>')).toBe(
+      '<ul><li data-checked="true">x</li></ul>',
+    );
+  });
+
+  it("keeps the editor's box out of the stored markup", () => {
+    const cleaned = sanitizeRichText(
+      '<ul data-type="checklist"><li data-checked="true">' +
+        '<span data-checkbox="" role="checkbox" aria-checked="true"></span>' +
+        '<div data-checklist-content=""><p>done</p></div></li></ul>',
+    );
+    expect(cleaned).not.toContain("data-checkbox");
+    expect(cleaned).not.toContain("data-checklist-content");
+    expect(cleaned).not.toContain("aria-checked");
+    expect(cleaned).toContain('<li data-checked="true">');
+    expect(cleaned).toContain("done");
+  });
+
+  it("reads as its lines in plain text", () => {
+    expect(htmlToPlainText(list)).toBe("done\nto do");
+  });
+
+  it("is not an empty document", () => {
+    expect(isEmptyRichText(list)).toBe(false);
   });
 });
 

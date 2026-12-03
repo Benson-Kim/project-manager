@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Fragment } from "react";
 import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
 import { previewText } from "@/components/ui/data-view/datasheet";
+import { PrintOrientation } from "@/components/ui/print-orientation";
 import { RichTextView } from "@/components/ui/rich-text/rich-text-view";
 import { auth } from "@/lib/auth/provider";
 import { formatDate } from "@/lib/format";
@@ -15,6 +16,7 @@ import { sectionTitle } from "@/modules/meetings/minutes-sections";
 import { getMeetingWorkspace } from "@/modules/meetings/repository/meetings";
 import { meetingTimes } from "@/modules/meetings/schemas/meeting-display";
 import {
+  allActionNodes,
   buildMinutes,
   carriedOverActions,
   itemName,
@@ -200,14 +202,15 @@ function CarriedOverTable({ rows, title }: { rows: CarriedOver[]; title: string 
 /**
  * The printed minutes (Access rptMeetingMinutes, with subrptMeetingAttendees
  * and subrptMeetingApologies) — /projects/[id]/meetings/[meetingId]/print,
- * outside the app shell, in the workspace's order: the header fields, who was
+ * outside the app shell, in the workspace's order: the header fields, who chaired, who was
  * present and who sent apologies, the agenda with its discussion points and
- * actions, then the summary (objective and description), the conclusion and date
- * received, the added sections, and last the action follow-ups carried over from
- * earlier meetings. One workspace read, so the page is one consistent snapshot. It
+ * actions, then the summary (objective and description), the sections a user
+ * added, the conclusion and date received, what earlier meetings left unfinished
+ * and, last, every action the meeting raised. One workspace read, so the page is one consistent snapshot. It
  * renders on paper on screen too, so what you see is what prints — "Print
- * minutes" is window.print over the same stylesheet (portrait A4), in the
- * browser and the desktop app alike.
+ * minutes" is window.print over the same stylesheet, in the browser and the
+ * desktop app alike. A4 portrait unless the reader turns the page sideways,
+ * which the preview shows before it prints.
  * Access is the workspace's: a meeting of another project, or one the actor
  * can't open, is not found.
  */
@@ -227,10 +230,12 @@ export default async function MeetingMinutesPrintPage({
   if (!meeting) notFound();
 
   const title = meeting.Subject ?? messages.app.untitled;
+  const chair = workspace.participants.find((p) => p.IsChair)?.Label ?? null;
   const present = workspace.participants.filter((p) => !p.IsApology).map((p) => p.Label);
   const apologies = workspace.participants.filter((p) => p.IsApology).map((p) => p.Label);
   const agenda = buildMinutes(workspace);
   const carried = carriedOverActions(workspace.carriedOver, todayIso());
+  const raised = allActionNodes(workspace);
 
   return (
     <main
@@ -244,7 +249,10 @@ export default async function MeetingMinutesPrintPage({
         >
           {M.backToMeeting}
         </Link>
-        <PrintMinutesButton />
+        <div className="flex items-center gap-2">
+          <PrintOrientation page="minutes" label={messages.print.orientation} />
+          <PrintMinutesButton />
+        </div>
       </div>
 
       <div className="flex flex-col gap-6" data-testid="printed-minutes">
@@ -258,6 +266,7 @@ export default async function MeetingMinutesPrintPage({
             [M.startDate, formatDate(meeting.StartDate)],
             [M.time, meetingTimes(meeting.StartTime, meeting.EndTime)],
             [M.location, meeting.Location],
+            [M.chairedBy, chair],
             [M.nextMeeting, formatDate(meeting.NextMeeting)],
           ]}
         />
@@ -334,12 +343,6 @@ export default async function MeetingMinutesPrintPage({
             <RichBlock title={M.description} html={meeting.Description} level="h3" />
           </section>
         ) : null}
-        <RichBlock
-          title={sectionTitle(workspace.sections, "Conclusion", M.conclusion)}
-          html={meeting.Conclusion}
-        />
-        <Details items={[[M.dateReceived, formatDate(meeting.DateReceived)]]} />
-
         {workspace.sections
           .filter((section) => section.SectionKey === null)
           .map((section) => (
@@ -353,10 +356,25 @@ export default async function MeetingMinutesPrintPage({
             </section>
           ))}
 
+        <RichBlock
+          title={sectionTitle(workspace.sections, "Conclusion", M.conclusion)}
+          html={meeting.Conclusion}
+        />
+        <Details items={[[M.dateReceived, formatDate(meeting.DateReceived)]]} />
+
         <CarriedOverTable
           rows={carried}
           title={sectionTitle(workspace.sections, "CarryOver", M.carriedOver)}
         />
+
+        <section className="flex flex-col gap-3" data-testid="print-action-items">
+          <h2 className="text-base font-semibold">{M.actionItems}</h2>
+          {raised.length === 0 ? (
+            <p className="text-sm text-ink-muted">{M.noActionItems}</p>
+          ) : (
+            <ActionsTable actions={raised} name={title} />
+          )}
+        </section>
       </div>
     </main>
   );
