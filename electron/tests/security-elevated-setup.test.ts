@@ -441,7 +441,10 @@ exit 7
 `;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "pm-elevated-"));
+    // The bootstrap reports the folder it really used, so the paths compared against it
+    // must be canonical too: a Windows temp folder often arrives as an 8.3 short name
+    // (C:\Users\RUNNER~1\...) that no longer matches once it is resolved.
+    dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "pm-elevated-")));
     staging = path.join(dir, "staging");
     fs.mkdirSync(staging);
     fs.writeFileSync(path.join(dir, "provision.ps1"), fake);
