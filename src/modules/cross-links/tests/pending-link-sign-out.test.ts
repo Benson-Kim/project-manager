@@ -94,9 +94,9 @@ describe("a pending cross-link does not outlive the person who picked it", () =>
       .filter((file) => /action=\{\s*logoutAction\s*\}/.test(read(file)))
       .map((file) => file.replace(/\\/g, "/"));
     expect(forms).toEqual(["src/components/shell/sign-out-form.tsx"]);
-    expect(read("src/components/shell/sign-out-form.tsx")).toMatch(
-      /onSubmit=\{\(\) => clearPendingCrossLink\(\)\}/,
-    );
+    const form = read("src/components/shell/sign-out-form.tsx");
+    expect(form).toMatch(/onSubmit=\{clearTabState\}/);
+    expect(form).toMatch(/const clearTabState = \(\) => \{\s*clearPendingCrossLink\(\);/);
     for (const file of ["header-actions", "sidebar-content"]) {
       expect(read(`src/components/shell/${file}.tsx`), file).toContain("<SignOutForm>");
     }
