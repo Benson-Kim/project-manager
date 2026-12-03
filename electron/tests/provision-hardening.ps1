@@ -229,5 +229,17 @@ try {
   }
 }
 
+# Repair must stay repeatable, and must not change a password it cannot then record ------
+Assert-True (-not $provisionText.Contains('$group.IsMember(')) 'provision.ps1 must not gate group membership on IsMember(): it answers false for a member added by SID, so every later repair fails'
+Assert-True ($provisionText.Contains('function Approve-WindowsUser')) 'provision.ps1 must approve a Windows user through the idempotent Approve-WindowsUser'
+Assert-True ($provisionText.Contains('function Test-GroupHasSid')) 'provision.ps1 must read group membership by SID'
+
+$groupStep = $provisionText.IndexOf('$groupSid = Initialize-AccessGroup')
+$aclStep = $provisionText.IndexOf('$fileAcl = New-ConfigFileSecurity')
+$rotateStep = $provisionText.IndexOf('Invoke-Sql $adminCs $loginSql')
+Assert-True ($groupStep -gt 0 -and $aclStep -gt 0 -and $rotateStep -gt 0) 'provision.ps1 must still set up the access group, the config ACL and the SQL logins'
+Assert-True ($groupStep -lt $rotateStep) 'provision.ps1 must create the access group before rotating the SQL passwords: a rotation it cannot record locks the PC out of its data'
+Assert-True ($aclStep -lt $rotateStep) 'provision.ps1 must build the machine.json ACL before rotating the SQL passwords'
+
 $global:LASTEXITCODE = 0
-Write-Host 'Provisioning hardening checks passed: env locking, reparse-point refusal, split ACLs, cert pinning, and uninstaller path validation.'
+Write-Host 'Provisioning hardening checks passed: env locking, reparse-point refusal, split ACLs, cert pinning, uninstaller path validation, repeatable repair, and password rotation ordering.'

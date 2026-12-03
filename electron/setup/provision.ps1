@@ -694,20 +694,61 @@ function Initialize-AccessGroup {
   $path = "WinNT://./$AccessGroup,group"
   if (-not [System.DirectoryServices.DirectoryEntry]::Exists($path)) {
     $created = ([ADSI]'WinNT://.').Create('group', $AccessGroup)
-    $created.Put('Description', 'Windows users allowed to run Modulus on this PC')
-    $created.SetInfo()
+    # Every call below is silenced: PowerShell returns whatever is left on the output
+    # stream, so one stray value would make the caller receive an array, not the SID.
+    [void]$created.Put('Description', 'Windows users allowed to run Modulus on this PC')
+    [void]$created.SetInfo()
     Write-Log "Created local group '$AccessGroup'."
   }
   $group = [ADSI]$path
   $groupSid = New-Object Security.Principal.SecurityIdentifier(([byte[]] $group.Properties['objectSid'].Value), 0)
   if ($ApproveUserSid) {
-    $member = "WinNT://$ApproveUserSid"
-    if (-not $group.IsMember($member)) {
-      $group.Add($member)
-      Write-Log "Approved Windows user $ApproveUserSid for '$AccessGroup'."
-    }
+    Approve-WindowsUser $group $ApproveUserSid
   }
   return $groupSid
+}
+
+# Reads membership from the group itself. IsMember() answers false for a member that was
+# added by SID, which would make every later repair try to add that member again.
+function Test-GroupHasSid($Group, [string] $Sid) {
+  foreach ($member in @($Group.Invoke('Members'))) {
+    try {
+      $entry = New-Object System.DirectoryServices.DirectoryEntry($member)
+      $bytes = [byte[]] $entry.InvokeGet('objectSid')
+      if ((New-Object Security.Principal.SecurityIdentifier($bytes, 0)).Value -eq $Sid) {
+        return $true
+      }
+    } catch {
+      continue
+    }
+  }
+  return $false
+}
+
+# A repair runs on PCs that have already been repaired, so approving a user has to succeed
+# when that user is approved already: this step must never be what fails a second repair.
+# The account is checked here as well, so no caller can reach the group with another SID.
+function Approve-WindowsUser($Group, [string] $Sid) {
+  Assert-ApprovableSid $Sid
+  if (Test-GroupHasSid $Group $Sid) {
+    Write-Log "Windows user $Sid is already approved for '$AccessGroup'."
+    return
+  }
+  try {
+    [void]$Group.Add("WinNT://$Sid")
+  } catch {
+    # ERROR_MEMBER_IN_ALIAS (0x80070562) means another repair added them first.
+    $alreadyMember = $false
+    $ex = $_.Exception
+    while ($ex -and -not $alreadyMember) {
+      if ($ex.HResult -eq -2147023518) { $alreadyMember = $true }
+      $ex = $ex.InnerException
+    }
+    if (-not $alreadyMember -and -not (Test-GroupHasSid $Group $Sid)) { throw }
+    Write-Log "Windows user $Sid is already approved for '$AccessGroup'."
+    return
+  }
+  Write-Log "Approved Windows user $Sid for '$AccessGroup'."
 }
 
 function New-ConfigFileSecurity([Security.Principal.SecurityIdentifier] $GroupSid) {
@@ -969,6 +1010,15 @@ ALTER LOGIN [sa] WITH PASSWORD = N'$saPassword';
 ALTER LOGIN [sa] DISABLE;
 SELECT 1;
 "@
+  # The access group and the file's permissions are settled before the passwords change.
+  # Nothing here can undo a password SQL Server has already accepted, so a failure after
+  # the rotation but before machine.json is written locks this PC out of its own data.
+  $groupSid = Initialize-AccessGroup
+  if ($groupSid -isnot [Security.Principal.SecurityIdentifier]) {
+    throw [ProvisionError]::new(50, "Could not read the SID of local group '$AccessGroup'.")
+  }
+  $fileAcl = New-ConfigFileSecurity $groupSid
+
   try {
     Invoke-Sql $adminCs $loginSql | Out-Null
   } catch {
@@ -976,7 +1026,6 @@ SELECT 1;
   }
   Write-Log "Logins '$AppLogin' (db owner, no dbcreator/sysadmin) and '$WebLogin' (app_executor) configured; 'sa' disabled."
 
-  $groupSid = Initialize-AccessGroup
   $config = [ordered]@{
     schemaVersion    = 1
     sql              = [ordered]@{
@@ -1003,7 +1052,6 @@ SELECT 1;
     provisionedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
   }
   $jsonBytes = (New-Object Text.UTF8Encoding $false).GetBytes(($config | ConvertTo-Json -Depth 5))
-  $fileAcl = New-ConfigFileSecurity $groupSid
   $tmp = Join-Path $DataRoot ("machine." + [guid]::NewGuid().ToString('N') + '.tmp')
   $fs = $null
   try {
@@ -1017,7 +1065,9 @@ SELECT 1;
   } catch {
     if ($fs) { $fs.Dispose() }
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-    throw
+    throw [ProvisionError]::new(
+      50,
+      "The new database passwords were set but $ConfigPath could not be written: $($_.Exception.Message). Run Repair again to finish.")
   }
   Write-Log "Wrote $ConfigPath"
 
