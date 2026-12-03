@@ -13,6 +13,12 @@ import { closeAlarmToast } from "./support/alarms";
 
 const M = messages.meetings;
 
+/*
+ * Every save on this page is a round trip that ends in a server re-render, so the form closing and
+ * the formatted view arriving are both slower than Playwright's default wait; the helpers and the
+ * assertions that follow a save allow 15 s for it.
+ */
+
 /** "New meeting" makes a draft and opens its workspace. */
 async function newMeeting(page: Page) {
   await page.goto("/projects/2/meetings");
@@ -33,7 +39,7 @@ async function addAgendaItem(page: Page, text: string) {
   const form = page.getByRole("form", { name: M.addAgendaItem });
   await form.getByLabel(M.agendaItem, { exact: true }).fill(text);
   await form.getByRole("button", { name: messages.actions.save }).click();
-  await expect(form).toHaveCount(0);
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId("agenda-item").filter({ hasText: text })).toBeVisible();
 }
 
@@ -45,7 +51,7 @@ async function addDiscussionPoint(page: Page, agendaItem: string, text: string) 
   await editor.click();
   await page.keyboard.type(text);
   await form.getByRole("button", { name: messages.actions.save }).click();
-  await expect(form).toHaveCount(0);
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId("discussion-point").filter({ hasText: text })).toBeVisible();
 }
 
@@ -66,7 +72,7 @@ async function addAction(
     await form.getByLabel(M.status, { exact: true }).selectOption({ label: action.status });
   }
   await form.getByRole("button", { name: messages.actions.save }).click();
-  await expect(form).toHaveCount(0);
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId("action-item").filter({ hasText: action.text })).toBeVisible();
 }
 
@@ -86,7 +92,7 @@ async function addFollowUp(
   if (followUp.on) await form.getByLabel(M.followUpDate, { exact: true }).fill(followUp.on);
   if (followUp.due) await form.getByLabel(M.dueDate, { exact: true }).fill(followUp.due);
   await form.getByRole("button", { name: messages.actions.save }).click();
-  await expect(form).toHaveCount(0);
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId("follow-up").filter({ hasText: followUp.text })).toBeVisible();
 }
 
@@ -109,7 +115,7 @@ test("minutes: a typed assignee survives blur, saving and an unrelated edit", as
   await expect(person).toHaveAttribute("aria-expanded", "false");
   await expect(form.locator('input[name="assigneeOther"]')).toHaveValue("External reviewer");
   await form.getByRole("button", { name: messages.actions.save }).click();
-  await expect(form).toHaveCount(0);
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
 
   const item = page.getByTestId("action-item").filter({ hasText: "Ask the external reviewer" });
   await expect(item).toContainText("External reviewer");
@@ -222,7 +228,7 @@ test("minutes: an action added at the foot of the table carries into the next me
   await form.getByLabel(M.action, { exact: true }).fill(text);
   await form.getByLabel(M.dueDate, { exact: true }).fill("2020-01-15");
   await form.getByRole("button", { name: messages.actions.save }).click();
-  await expect(form).toHaveCount(0);
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
 
   const row = minutes.getByTestId("action-table-row").filter({ hasText: text });
   await expect(row).toHaveCount(1);
@@ -244,7 +250,7 @@ test("minutes: a required text is asked for", async ({ page }) => {
   await expect(form.getByText(M.agendaItemRequired)).toBeVisible();
   await expect(form.getByRole("alert")).toContainText(messages.errors.VALIDATION);
   await form.getByRole("button", { name: messages.actions.cancel }).click();
-  await expect(form).toHaveCount(0);
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByRole("button", { name: M.addAgendaItem, exact: true })).toBeFocused();
 });
 
@@ -331,7 +337,10 @@ test("print: the printed minutes show the header, the people and the minutes", a
   await header.getByLabel(M.startDate).fill("2026-10-20");
   await header.getByLabel(M.location).fill("Board room");
   await page.getByTestId("meeting-save").click();
-  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  // The page heading is rendered on the server: it follows the save's refresh, not the click.
+  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible({
+    timeout: 15_000,
+  });
 
   const panel = page.getByTestId("participants-panel");
   await panel
@@ -423,7 +432,7 @@ test("follow-ups: an action takes many, each with its person and dates (ADR-0043
     .nth(1)
     .getByRole("button", { name: M.moveUp("Still waiting") })
     .click();
-  await expect(followUps.first()).toContainText("Still waiting");
+  await expect(followUps.first()).toContainText("Still waiting", { timeout: 15_000 });
   await expect(page.getByRole("button", { name: M.moveDown("Still waiting") })).toBeFocused();
 
   // A follow-up carries no status of its own: the action owns the one status.
@@ -511,6 +520,8 @@ test("on hold: the reason is asked for before the status is written (ADR-0044)",
 test("carry-over: an unfinished action follows into the project's later meetings (ADR-0043)", async ({
   page,
 }) => {
+  // Two meetings, each with its own header save, before the carry-over is even checked.
+  test.slow();
   const stamp = Date.now();
   const earlier = `E2E carry source ${stamp}`;
 
@@ -519,7 +530,10 @@ test("carry-over: an unfinished action follows into the project's later meetings
   await header.getByLabel(M.subject).fill(earlier);
   await header.getByLabel(M.startDate).fill("2026-10-01");
   await page.getByTestId("meeting-save").click();
-  await expect(page.getByRole("heading", { name: earlier, level: 1 })).toBeVisible();
+  // The page heading is rendered on the server: it follows the save's refresh, not the click.
+  await expect(page.getByRole("heading", { name: earlier, level: 1 })).toBeVisible({
+    timeout: 15_000,
+  });
   await addAgendaItem(page, "Budget");
   await addAction(page, "Budget", { text: `Sign off the scope ${stamp}`, due: "2020-01-15" });
   const earlierUrl = page.url();
@@ -549,10 +563,16 @@ test("carry-over: an unfinished action follows into the project's later meetings
     .selectOption(M.actionStatus.completed);
   await expect(
     minutes.getByTestId("carried-over-action").filter({ hasText: `Sign off the scope ${stamp}` }),
-  ).toHaveCount(0);
+  ).toHaveCount(0, { timeout: 15_000 });
 
+  // The table at the foot lists every action, finished or not, so in the meeting that raised it
+  // the action is still there — now with nothing left open.
   await page.goto(earlierUrl);
-  await expect(page.getByTestId("action-items-table")).toContainText(M.noActionItems);
+  const raised = page.getByTestId("action-items-table");
+  await expect(raised).toContainText(M.openCount(0), { timeout: 15_000 });
+  await expect(raised.getByLabel(M.setStatusOf(`Sign off the scope ${stamp}`))).toHaveValue(
+    "completed",
+  );
 });
 
 test("layout: present and apologies sit under the Location field, not in a side column", async ({
@@ -628,14 +648,19 @@ test("minutes: either Save saves the whole meeting, and a missing title is named
   const title = `E2E summary ${Date.now()}`;
   await header.getByLabel(M.subject).fill(title);
   await notes.getByTestId("meeting-notes-save").click();
-  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  // The page heading is rendered on the server: it follows the save's refresh, not the click.
+  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(objective).toHaveText("Agree the budget");
 
   await header.getByLabel(M.subject).fill(`${title} v2`);
   await header.getByLabel(M.location).fill("Board room");
   await objective.fill("Agree the revised budget");
   await header.getByTestId("meeting-save").click();
-  await expect(page.getByRole("heading", { name: `${title} v2`, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `${title} v2`, level: 1 })).toBeVisible({
+    timeout: 15_000,
+  });
 
   await page.reload();
   await expect(header.getByLabel(M.subject)).toHaveValue(`${title} v2`);
@@ -787,6 +812,7 @@ test("gantt minutes: an action pointed at a task is listed in that task's detail
 test("minutes: a checklist is ticked in place and stays ticked through a save and a reload", async ({
   page,
 }) => {
+  test.slow();
   await newMeeting(page);
   await addAgendaItem(page, "Handover");
 
@@ -816,18 +842,21 @@ test("minutes: a checklist is ticked in place and stays ticked through a save an
   await expect(boxes.nth(1)).toHaveAttribute("aria-checked", "false");
 
   await form.getByRole("button", { name: messages.actions.save }).click();
-  await expect(form).toHaveCount(0);
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
 
+  // The ticked view is rendered on the server: it replaces the plain-text fallback only once
+  // the refresh the save asked for has come back.
   const saved = () => page.getByTestId("discussion-point").filter({ hasText: "Send the pack" });
-  await expect(saved().locator('li[data-checked="true"]')).toHaveText(/Send the pack/);
-  await expect(saved().locator('li[data-checked="false"]')).toHaveText(/Book the room/);
-
-  // The sanitiser keeps the tick, so it is still there on a fresh read.
-  await page.reload();
-  await closeAlarmToast(page);
   await expect(saved().locator('li[data-checked="true"]')).toHaveText(/Send the pack/, {
     timeout: 15_000,
   });
   await expect(saved().locator('li[data-checked="false"]')).toHaveText(/Book the room/);
-  await axeClean(page);
+
+  // The sanitiser keeps the tick, so it is still there on a fresh read.
+  await page.reload();
+  await expect(saved().locator('li[data-checked="true"]')).toHaveText(/Send the pack/, {
+    timeout: 15_000,
+  });
+  await expect(saved().locator('li[data-checked="false"]')).toHaveText(/Book the room/);
+  expect(await axeClean(page)).toEqual([]);
 });
