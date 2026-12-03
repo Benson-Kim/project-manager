@@ -610,6 +610,10 @@ export const messages = {
       move: "Move",
       series: "The whole series",
       openSeries: "Open the series",
+      find: "Find in this month",
+      findNone: (month: string) => `Nothing in ${month} matches. Try another month.`,
+      findHidden: (count: number) =>
+        count === 1 ? "1 match hidden here" : `${count} matches hidden here`,
     },
     nonWorkingDays: {
       open: "Days off",

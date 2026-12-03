@@ -14,6 +14,15 @@ import { nonWorkingDaysByDay } from "../non-working-days";
 import { plannerStartFor } from "../planner";
 import type { NonWorkingDay } from "../schemas/non-working-day";
 import { isClosedStatus } from "../schemas/todo-item";
+import {
+  CalendarFindBar,
+  CalendarFindMarksProvider,
+  FindHiddenNote,
+  dayFindClass,
+  entryFindClass,
+  useCalendarFind,
+  useCalendarFindMarks,
+} from "./calendar-find";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
 import { NonWorkingDayMark } from "./non-working-day-mark";
 import { NonWorkingDaysDialog } from "./non-working-days-dialog";
@@ -179,6 +188,7 @@ function EntryButton({
   const skipped = entry.occurrence?.isSkipped ?? false;
   const done = skipped || isClosedStatus(entry.status);
   const statusClass = useListValueClass("todo-item.status");
+  const mark = useCalendarFindMarks().entry(entry.key);
   return (
     <button
       type="button"
@@ -186,8 +196,10 @@ function EntryButton({
       data-testid="calendar-entry"
       data-key={entry.key}
       data-status={entry.status ?? ""}
+      data-find={mark === "none" ? undefined : mark}
+      aria-current={mark === "current" || undefined}
       onClick={() => onOpen(entry)}
-      className={`flex min-h-11 w-full items-center gap-1 rounded border px-1 text-left text-xs hover:opacity-80 md:min-h-6 ${skipped ? statusClass(null) : statusClass(entry.status)} ${done ? "line-through" : ""}`}
+      className={`flex min-h-11 w-full items-center gap-1 rounded border px-1 text-left text-xs hover:opacity-80 md:min-h-6 ${skipped ? statusClass(null) : statusClass(entry.status)} ${done ? "line-through" : ""} ${entryFindClass(mark)}`}
     >
       {entry.time ? <span className="shrink-0 tabular-nums">{entry.time}</span> : null}
       <span className="truncate">{title}</span>
@@ -218,6 +230,7 @@ function DayEntries({
   limit?: number;
   showNote?: boolean;
 }) {
+  const marks = useCalendarFindMarks();
   const all = byDay.get(day) ?? [];
   if (all.length === 0) return null;
   const shown = all.slice(0, limit);
@@ -248,10 +261,11 @@ function DayEntries({
           <button
             type="button"
             data-testid="calendar-more"
+            data-find={marks.currentHiddenOn(day) ? "current" : undefined}
             data-hidden-alerts={hiddenAlerts > 0 ? hiddenAlerts : undefined}
             title={hiddenAlerts > 0 ? C.moreWithAlerts(hiddenCount, hiddenAlerts) : undefined}
             onClick={() => onMore(day)}
-            className="min-h-11 w-full rounded px-1 text-left text-xs font-medium text-accent hover:bg-surface-raised md:min-h-6"
+            className={`min-h-11 w-full rounded px-1 text-left text-xs font-medium text-accent hover:bg-surface-raised md:min-h-6 ${entryFindClass(marks.currentHiddenOn(day) ? "current" : "none")}`}
           >
             {hiddenAlerts > 0 ? (
               <>
@@ -266,6 +280,7 @@ function DayEntries({
             ) : (
               C.more(hiddenCount)
             )}
+            <FindHiddenNote day={day} />
           </button>
         </li>
       ) : null}
@@ -311,6 +326,12 @@ export function TodoCalendar({
   const { update } = useListUrlState();
   const addOn = (day: string | null) => update({ id: "new", day });
   const [openDay, setOpenDay] = useState<string | null>(null);
+  const find = useCalendarFind({
+    entries,
+    month,
+    shownPerDay: SHOWN_PER_DAY,
+    onShowDay: setOpenDay,
+  });
   const [occurrence, setOccurrence] = useState<CalendarEntry | null>(null);
   const [markingDays, setMarkingDays] = useState(false);
   const byDay = groupByDay(entries);
@@ -339,190 +360,205 @@ export function TodoCalendar({
   );
 
   return (
-    <div className="flex flex-col gap-3" data-testid="todo-calendar">
-      <Toolbar>
-        {projectFilterOptions ? <ProjectFilter options={projectFilterOptions} /> : null}
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label={C.previous}
-            data-testid="calendar-previous"
-            onClick={() => update({ month: grid.previous })}
-            className={navButton}
-          >
-            <span aria-hidden="true">‹</span>
-          </button>
-          <span
-            aria-live="polite"
-            data-testid="calendar-month"
-            className="min-w-20 text-center text-sm font-semibold tabular-nums text-ink"
-          >
-            {month}
-          </span>
-          <button
-            type="button"
-            aria-label={C.next}
-            data-testid="calendar-next"
-            onClick={() => update({ month: grid.next })}
-            className={navButton}
-          >
-            <span aria-hidden="true">›</span>
-          </button>
-        </div>
-        <button
-          type="button"
-          data-testid="calendar-today"
-          onClick={() => update({ month: null })}
-          className={navButton}
-        >
-          {C.today}
-        </button>
-        <CalendarModeSwitch mode="month" day={plannerStartFor(month, today)} />
-        <div className="ml-auto flex items-center gap-2">
-          {canAdd ? (
+    <CalendarFindMarksProvider marks={find.marks}>
+      <div className="flex flex-col gap-3" data-testid="todo-calendar">
+        <Toolbar>
+          {projectFilterOptions ? <ProjectFilter options={projectFilterOptions} /> : null}
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              data-testid="calendar-days-off"
-              onClick={() => setMarkingDays(true)}
+              aria-label={C.previous}
+              data-testid="calendar-previous"
+              onClick={() => update({ month: grid.previous })}
               className={navButton}
             >
-              {messages.todoItems.nonWorkingDays.open}
+              <span aria-hidden="true">‹</span>
             </button>
-          ) : null}
-          {canAdd ? (
+            <span
+              aria-live="polite"
+              data-testid="calendar-month"
+              className="min-w-20 text-center text-sm font-semibold tabular-nums text-ink"
+            >
+              {month}
+            </span>
             <button
               type="button"
-              data-testid="calendar-new"
-              onClick={() => addOn(null)}
+              aria-label={C.next}
+              data-testid="calendar-next"
+              onClick={() => update({ month: grid.next })}
               className={navButton}
             >
-              {messages.todoItems.newTodoItem}
+              <span aria-hidden="true">›</span>
             </button>
-          ) : null}
-          {switchable ? <CalendarSwitch on /> : null}
-        </div>
-      </Toolbar>
+          </div>
+          <button
+            type="button"
+            data-testid="calendar-today"
+            onClick={() => update({ month: null })}
+            className={navButton}
+          >
+            {C.today}
+          </button>
+          <CalendarModeSwitch mode="month" day={plannerStartFor(month, today)} />
+          <div className="ml-auto flex items-center gap-2">
+            {canAdd ? (
+              <button
+                type="button"
+                data-testid="calendar-days-off"
+                onClick={() => setMarkingDays(true)}
+                className={navButton}
+              >
+                {messages.todoItems.nonWorkingDays.open}
+              </button>
+            ) : null}
+            {canAdd ? (
+              <button
+                type="button"
+                data-testid="calendar-new"
+                onClick={() => addOn(null)}
+                className={navButton}
+              >
+                {messages.todoItems.newTodoItem}
+              </button>
+            ) : null}
+            {switchable ? <CalendarSwitch on /> : null}
+          </div>
+        </Toolbar>
 
-      {cut > 0 ? (
-        <p role="status" className="text-sm text-warning">
-          {C.cut}
-        </p>
-      ) : null}
-      {agenda.length === 0 ? (
-        <p className="text-sm text-ink-muted" data-testid="calendar-empty">
-          {C.empty}
-        </p>
-      ) : null}
+        {find.open ? (
+          <CalendarFindBar
+            find={find}
+            monthLabel={month}
+            onPreviousMonth={() => update({ month: grid.previous })}
+            onNextMonth={() => update({ month: grid.next })}
+          />
+        ) : null}
 
-      <table className="hidden w-full table-fixed border-collapse md:table" aria-label={month}>
-        <thead>
-          <tr>
-            {WEEKDAYS.map((weekday) => (
-              <th key={weekday} scope="col" className="py-1 text-xs font-medium text-ink-muted">
-                {weekday}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {weeks.map((week) => (
-            <tr key={week[0]}>
-              {week.map((day) => (
-                <td
-                  key={day}
-                  data-testid="calendar-day"
-                  data-day={day}
-                  className={`h-28 border border-line p-1 align-top ${inMonth(day) ? "bg-surface" : "bg-surface-sunken"}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span
-                      aria-current={day === today ? "date" : undefined}
-                      className={`inline-flex size-6 items-center justify-center rounded-full text-xs tabular-nums ${day === today ? "bg-accent-soft font-semibold text-accent" : inMonth(day) ? "text-ink" : "text-ink-muted"}`}
-                    >
-                      <span aria-hidden="true">{Number(day.slice(8))}</span>
-                      <span className="sr-only">{formatDate(day)}</span>
-                    </span>
-                    <div className="flex items-center">
-                      <PlanOnDay day={day} onPlan={plan} />
-                      {canAddOn(day) ? <AddOnDay day={day} onAdd={addOn} /> : null}
-                    </div>
-                  </div>
-                  {(notWorked.get(day) ?? []).map((marked) => (
-                    <NonWorkingDayMark key={marked.nonWorkingDayId} day={marked} />
-                  ))}
-                  <DayEntries
-                    day={day}
-                    byDay={byDay}
-                    onOpen={open}
-                    onAlert={setAlert}
-                    onMore={setOpenDay}
-                  />
-                </td>
+        {cut > 0 ? (
+          <p role="status" className="text-sm text-warning">
+            {C.cut}
+          </p>
+        ) : null}
+        {agenda.length === 0 ? (
+          <p className="text-sm text-ink-muted" data-testid="calendar-empty">
+            {C.empty}
+          </p>
+        ) : null}
+
+        <table className="hidden w-full table-fixed border-collapse md:table" aria-label={month}>
+          <thead>
+            <tr>
+              {WEEKDAYS.map((weekday) => (
+                <th key={weekday} scope="col" className="py-1 text-xs font-medium text-ink-muted">
+                  {weekday}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <ol className="flex flex-col gap-3 md:hidden" data-testid="calendar-agenda">
-        {agenda.map(({ day, weekday }) => (
-          <li key={day} data-day={day} className="rounded-md border border-line p-2">
-            <div className="flex items-center justify-between">
-              <p
-                aria-current={day === today ? "date" : undefined}
-                className={`text-sm font-semibold ${day === today ? "text-accent" : "text-ink"}`}
-              >
-                {weekday} {formatDate(day)}
-              </p>
-              <div className="flex items-center">
-                <PlanOnDay day={day} onPlan={plan} />
-                {canAddOn(day) ? <AddOnDay day={day} onAdd={addOn} /> : null}
-              </div>
-            </div>
-            {(notWorked.get(day) ?? []).map((marked) => (
-              <NonWorkingDayMark key={marked.nonWorkingDayId} day={marked} />
+          </thead>
+          <tbody>
+            {weeks.map((week) => (
+              <tr key={week[0]}>
+                {week.map((day) => (
+                  <td
+                    key={day}
+                    data-testid="calendar-day"
+                    data-day={day}
+                    className={`h-28 border border-line p-1 align-top ${inMonth(day) ? "bg-surface" : "bg-surface-sunken"} ${dayFindClass(find.marks.day(day))}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        aria-current={day === today ? "date" : undefined}
+                        className={`inline-flex size-6 items-center justify-center rounded-full text-xs tabular-nums ${day === today ? "bg-accent-soft font-semibold text-accent" : inMonth(day) ? "text-ink" : "text-ink-muted"}`}
+                      >
+                        <span aria-hidden="true">{Number(day.slice(8))}</span>
+                        <span className="sr-only">{formatDate(day)}</span>
+                      </span>
+                      <div className="flex items-center">
+                        <PlanOnDay day={day} onPlan={plan} />
+                        {canAddOn(day) ? <AddOnDay day={day} onAdd={addOn} /> : null}
+                      </div>
+                    </div>
+                    {(notWorked.get(day) ?? []).map((marked) => (
+                      <NonWorkingDayMark key={marked.nonWorkingDayId} day={marked} />
+                    ))}
+                    <DayEntries
+                      day={day}
+                      byDay={byDay}
+                      onOpen={open}
+                      onAlert={setAlert}
+                      onMore={setOpenDay}
+                    />
+                  </td>
+                ))}
+              </tr>
             ))}
+          </tbody>
+        </table>
+
+        <ol className="flex flex-col gap-3 md:hidden" data-testid="calendar-agenda">
+          {agenda.map(({ day, weekday }) => (
+            <li
+              key={day}
+              data-day={day}
+              className={`rounded-md border border-line p-2 ${dayFindClass(find.marks.day(day))}`}
+            >
+              <div className="flex items-center justify-between">
+                <p
+                  aria-current={day === today ? "date" : undefined}
+                  className={`text-sm font-semibold ${day === today ? "text-accent" : "text-ink"}`}
+                >
+                  {weekday} {formatDate(day)}
+                </p>
+                <div className="flex items-center">
+                  <PlanOnDay day={day} onPlan={plan} />
+                  {canAddOn(day) ? <AddOnDay day={day} onAdd={addOn} /> : null}
+                </div>
+              </div>
+              {(notWorked.get(day) ?? []).map((marked) => (
+                <NonWorkingDayMark key={marked.nonWorkingDayId} day={marked} />
+              ))}
+              <DayEntries
+                day={day}
+                byDay={byDay}
+                onOpen={open}
+                onAlert={setAlert}
+                onMore={setOpenDay}
+              />
+            </li>
+          ))}
+        </ol>
+
+        <Dialog
+          open={openDay !== null}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setOpenDay(null);
+          }}
+          title={openDay ? C.dayTitle(formatDate(openDay)) : ""}
+        >
+          {openDay ? (
             <DayEntries
-              day={day}
+              day={openDay}
               byDay={byDay}
               onOpen={open}
               onAlert={setAlert}
-              onMore={setOpenDay}
+              limit={Infinity}
+              showNote
             />
-          </li>
-        ))}
-      </ol>
-
-      <Dialog
-        open={openDay !== null}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) setOpenDay(null);
-        }}
-        title={openDay ? C.dayTitle(formatDate(openDay)) : ""}
-      >
-        {openDay ? (
-          <DayEntries
-            day={openDay}
-            byDay={byDay}
-            onOpen={open}
-            onAlert={setAlert}
-            limit={Infinity}
-            showNote
-          />
-        ) : null}
-      </Dialog>
-      <TodoOccurrenceDialog
-        entry={occurrence}
-        onClose={() => setOccurrence(null)}
-        onSeries={openSeries}
-      />
-      <NonWorkingDaysDialog
-        open={markingDays}
-        onOpenChange={setMarkingDays}
-        month={month}
-        canSetHoliday={canSetHoliday}
-        days={nonWorkingDays}
-      />
-    </div>
+          ) : null}
+        </Dialog>
+        <TodoOccurrenceDialog
+          entry={occurrence}
+          onClose={() => setOccurrence(null)}
+          onSeries={openSeries}
+        />
+        <NonWorkingDaysDialog
+          open={markingDays}
+          onOpenChange={setMarkingDays}
+          month={month}
+          canSetHoliday={canSetHoliday}
+          days={nonWorkingDays}
+        />
+      </div>
+    </CalendarFindMarksProvider>
   );
 }
