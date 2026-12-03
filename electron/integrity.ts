@@ -136,6 +136,17 @@ function collectActualTree(
 }
 
 /**
+ * Manifest keys are "/"-joined relative paths produced by collectActualTree. A key can only
+ * escape the resources directory through a whole path segment, so each segment is checked on
+ * its own: a substring test for ".." also rejects legitimate directory names, and Next.js
+ * names every catch-all route folder that way ("[...nextauth]").
+ */
+function isSafeRelativeKey(rel: string): boolean {
+  if (rel.includes("\\") || rel.startsWith("/") || /^[a-zA-Z]:/.test(rel)) return false;
+  return rel.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+
+/**
  * Verifies resources/db/**, resources/standalone/**, and resources/app-update.yml
  * against the SHA-256 manifest sealed inside app.asar. Fails closed in packaged
  * builds on any missing, modified, symlinked, or unexpected extra file.
@@ -163,7 +174,7 @@ export function verifyResourceIntegrity(opts: IntegrityCheckOptions = {}): Integ
     }
     const isAllowed =
       rel.startsWith("db/") || rel.startsWith("standalone/") || rel === APP_UPDATE_YML;
-    if (!isAllowed || rel.includes("..")) {
+    if (!isAllowed || !isSafeRelativeKey(rel)) {
       throw new IntegrityError(`Unexpected manifest key: ${rel}.`);
     }
     if (rel.startsWith("db/")) dbCount += 1;
