@@ -1,6 +1,7 @@
 import { execProc } from "@/lib/db";
 import {
   canvasItemSchema,
+  canvasLanesWrittenSchema,
   canvasLinkSchema,
   canvasSummarySchema,
   type AddCanvasNodeInput,
@@ -13,6 +14,7 @@ import {
   type DeleteCanvasInput,
   type MoveCanvasNodesInput,
   type RemoveCanvasNodeInput,
+  type SetCanvasLanesInput,
   type SetCanvasLinkStyleInput,
   type UpdateCanvasInput,
 } from "../schemas/canvas";
@@ -80,6 +82,21 @@ export function deleteCanvas(input: DeleteCanvasInput, actorUserId: number): Pro
     RowVer: input.rowVer,
     ActorUserId: actorUserId,
   });
+}
+
+/** Unlike the writes above it answers the new RowVer too: the next lane change from the page needs it. */
+export async function setCanvasLanes(
+  input: SetCanvasLanesInput,
+  actorUserId: number,
+): Promise<{ projectId: number; rowVer: number }> {
+  const rows = await execProc("usp_RequirementCanvas_SetLanes", {
+    RequirementCanvasId: input.canvasId,
+    LanesJson: input.lanes === null ? null : JSON.stringify(input.lanes),
+    RowVer: input.rowVer,
+    ActorUserId: actorUserId,
+  });
+  const written = canvasLanesWrittenSchema.parse(rows[0]);
+  return { projectId: written.ProjectId, rowVer: written.RowVer };
 }
 
 /** The one place a node's kind becomes the proc parameter that names it. */

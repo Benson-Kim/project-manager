@@ -9,11 +9,14 @@ import { PLAIN_STYLE } from "@/lib/connector-style";
 import { messages } from "@/lib/messages";
 import { itemConnection, type BranchStart } from "../../canvas/board-model";
 import { canvasGaps, itemKey } from "../../canvas/gaps";
+import { laneSheets } from "../../canvas/lane-sheets";
 import type { Point } from "../../canvas/layout";
+import type { SwimLanes } from "../../canvas/swimlanes";
 import { savedLink, stepBack, undoApplies, type CanvasUndo } from "../../canvas/undo";
 import type { CanvasItem, CanvasLink } from "../../schemas/canvas";
 import type { LinkRule } from "../../schemas/link-rules";
 import { CanvasBoard, type CanvasView } from "./canvas-board";
+import { LanePrintSheets } from "./lane-print-sheets";
 
 const M = messages.requirements.canvas;
 import { RepositoryList } from "./repository-list";
@@ -21,14 +24,18 @@ import { useCanvasLinks } from "./use-canvas-links";
 import { useCanvasLinkStyles } from "./use-canvas-link-styles";
 import { useCanvasNodes } from "./use-canvas-nodes";
 import { useCanvasUndo } from "./use-canvas-undo";
-import { WalkthroughView } from "./walkthrough-view";
+import { useHistoryPersistence } from "./use-history-persistence";
+import { useSwimLanes } from "./use-swim-lanes";
 
 /**
  * The three panes. The inspector, built on the server from ?inspect=, takes the third column.
  * Opening one swaps the address in place, so this keeps its key and the board keeps its state.
  */
 export function CanvasWorkspace({
+  userId,
   canvasId,
+  rowVer,
+  initialLanes,
   items,
   links: savedLinks,
   linkRules,
@@ -36,7 +43,10 @@ export function CanvasWorkspace({
   newRequirementHref,
   inspector,
 }: {
+  userId: number;
   canvasId: number;
+  rowVer: number;
+  initialLanes: SwimLanes | null;
   items: readonly CanvasItem[];
   links: readonly CanvasLink[];
   linkRules: readonly LinkRule[];
@@ -54,14 +64,16 @@ export function CanvasWorkspace({
   };
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const history = useCanvasUndo();
-  const { shown, reveal, hide, move, autoLayout, toggleCollapse, restore } = useCanvasNodes(
-    canvasId,
-    items,
-    history.remember,
-  );
+  const { shown, reveal, hide, move, placeAll, autoLayout, toggleCollapse, restore } =
+    useCanvasNodes(canvasId, items, history.remember);
   const { connect, disconnect } = useCanvasLinks(history.remember);
   const { links, setLook } = useCanvasLinkStyles(canvasId, savedLinks, history.remember);
   const gaps = useMemo(() => canvasGaps(shown, links), [shown, links]);
+  const swim = useSwimLanes(canvasId, rowVer, initialLanes, shown, links, history.remember, {
+    placeAll,
+    move,
+  });
+  useHistoryPersistence({ userId, canvasId, history, items: shown, links, lanes: swim.lanes });
 
   const linkFor = (sourceKey: string, targetKey: string) =>
     itemConnection(shown, links, linkRules, sourceKey, targetKey);
@@ -86,10 +98,14 @@ export function CanvasWorkspace({
   };
 
   const applies = (step: CanvasUndo) => undoApplies(step, shown, links, linkRules);
-  const back = (step: CanvasUndo) => stepBack(step, shown, links, linkRules);
+  const back = (step: CanvasUndo) => stepBack(step, shown, links, linkRules, swim.lanes);
   /** Applies a step from Undo or Redo; the hook keeps its step back, so the write remembers none. */
   const apply = (step: CanvasUndo | null) => {
     if (step?.kind === "nodes") restore(step.before);
+    if (step?.kind === "lanes") {
+      if (step.before.size > 0) restore(step.before);
+      swim.put(step.lanes);
+    }
     if (step?.kind === "unlink") {
       const saved = savedLink(links, step.upKey, step.downId);
       if (saved) void disconnect(saved, false);
@@ -119,8 +135,6 @@ export function CanvasWorkspace({
 
   const [view, setView] = useState<CanvasView>("board");
   const [printRequest, setPrintRequest] = useState(0);
-  const [walkthrough, setWalkthrough] = useState(false);
-  const showWalkthrough = walkthrough && view !== "preview";
   const print = () => {
     setView("preview");
     setPrintRequest((count) => count + 1);
@@ -140,6 +154,11 @@ export function CanvasWorkspace({
       className="min-h-10"
       onPrint={print}
     />
+  );
+
+  const sheets = useMemo(
+    () => (view === "preview" && swim.lanes ? laneSheets(swim.lanes, shown) : null),
+    [view, swim.lanes, shown],
   );
 
   return (
@@ -170,11 +189,12 @@ export function CanvasWorkspace({
               ? viewButton("canvas-exit-full-page", M.exitFullPage, () => setView("board"))
               : viewButton("canvas-full-page", M.fullPage, () => setView("full"))}
             {viewButton("canvas-preview", M.preview, () => setView("preview"))}
-            {viewButton(
-              "canvas-walkthrough",
-              walkthrough ? M.walkthrough.close : M.walkthrough.open,
-              () => setWalkthrough((open) => !open),
-            )}
+            {canEdit &&
+              viewButton(
+                "canvas-swimlanes",
+                swim.lanes ? M.swimLanes.close : M.swimLanes.open,
+                swim.lanes ? swim.leave : swim.enter,
+              )}
             {printButton}
           </>
         )}
@@ -185,9 +205,7 @@ export function CanvasWorkspace({
           view === "board"
             ? "border-t border-line lg:h-[calc(100dvh-12.5rem)] lg:flex-none lg:grid-rows-[minmax(0,1fr)]"
             : ""
-        } ${inspector ? "lg:grid-cols-[20rem_1fr_22rem]" : "lg:grid-cols-[20rem_1fr]"} ${
-          showWalkthrough ? "print:hidden" : ""
-        }`}
+        } ${inspector ? "lg:grid-cols-[20rem_1fr_22rem]" : "lg:grid-cols-[20rem_1fr]"}`}
       >
         <RepositoryList
           items={shown}
@@ -200,7 +218,7 @@ export function CanvasWorkspace({
         />
         <div
           data-testid="canvas-board"
-          data-canvas-page={showWalkthrough ? undefined : true}
+          data-canvas-page={sheets ? undefined : ""}
           className="h-[60dvh] min-w-0 lg:h-full"
         >
           <CanvasBoard
@@ -212,10 +230,14 @@ export function CanvasWorkspace({
             canEdit={canEdit}
             selectedKey={selectedKey}
             onSelect={setSelectedKey}
-            onMove={(moves) => void move(moves)}
+            lanes={swim.bands}
+            onRenameLane={swim.rename}
+            onMove={(moves) => {
+              if (!swim.moveCards(moves)) void move(moves);
+            }}
             onHide={(item) => void hide(item)}
             onDropItem={dropItem}
-            onAutoLayout={() => void autoLayout()}
+            onAutoLayout={() => void (swim.lanes ? swim.arrange() : autoLayout())}
             onUndo={undo}
             canUndo={history.canUndo(applies)}
             onRedo={redo}
@@ -229,11 +251,9 @@ export function CanvasWorkspace({
             onToggleCollapse={(item) => void toggleCollapse(item)}
           />
         </div>
+        {sheets && <LanePrintSheets sheets={sheets} />}
         {inspector}
       </div>
-      {showWalkthrough && (
-        <WalkthroughView items={shown} links={links} onClose={() => setWalkthrough(false)} />
-      )}
     </div>
   );
 }

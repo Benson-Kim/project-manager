@@ -8,6 +8,7 @@ import {
   deleteCanvas,
   moveCanvasNodes,
   removeCanvasNode,
+  setCanvasLanes,
   setCanvasLinkStyle,
   updateCanvas,
 } from "../repository/canvases";
@@ -35,6 +36,7 @@ import {
   deleteCanvasInput,
   moveCanvasNodesInput,
   removeCanvasNodeInput,
+  setCanvasLanesInput,
   setCanvasLinkStyleInput,
   unallocateRequirementInput,
   updateCanvasInput,
@@ -200,6 +202,22 @@ export const setCanvasLinkStyleAction = action({
   permission: "requirements:update",
   revalidate: CANVAS_TARGETS,
   handler: (input, ctx) => setCanvasLinkStyle(input, ctx.session.userId),
+});
+
+/**
+ * The lanes sit on the canvas row, whose RowVer the rename form also sends, so the page is
+ * revalidated and a rename after a lane change never meets a stale RowVer. The answer carries the
+ * new RowVer for the next lane change from the same page.
+ */
+export const setCanvasLanesAction = action({
+  name: "requirements.setCanvasLanes",
+  schema: setCanvasLanesInput,
+  permission: "requirements:update",
+  revalidate: CANVAS_TARGETS,
+  handler: async (input, ctx) => {
+    const { rowVer } = await setCanvasLanes(input, ctx.session.userId);
+    return { rowVer };
+  },
 });
 
 export const removeCanvasNodeAction = action({
