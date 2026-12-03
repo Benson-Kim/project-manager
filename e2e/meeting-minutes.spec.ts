@@ -65,7 +65,7 @@ async function addAction(
   await form.getByLabel(M.action, { exact: true }).fill(action.text);
   if (action.person) {
     await form.getByRole("combobox", { name: M.personResponsible }).fill("Gary");
-    await page.getByRole("option", { name: action.person }).first().click();
+    await form.getByRole("option", { name: action.person }).first().click();
   }
   if (action.due) await form.getByLabel(M.dueDate, { exact: true }).fill(action.due);
   if (action.status) {
@@ -87,7 +87,7 @@ async function addFollowUp(
   await form.getByLabel(M.followUp, { exact: true }).fill(followUp.text);
   if (followUp.person) {
     await form.getByRole("combobox", { name: M.assignedTo }).fill("Gary");
-    await page.getByRole("option", { name: followUp.person }).first().click();
+    await form.getByRole("option", { name: followUp.person }).first().click();
   }
   if (followUp.on) await form.getByLabel(M.followUpDate, { exact: true }).fill(followUp.on);
   if (followUp.due) await form.getByLabel(M.dueDate, { exact: true }).fill(followUp.due);
@@ -472,11 +472,14 @@ test("status: completing an action takes it off the open list (ADR-0043)", async
 
   // The tick writes the same status, so one click marks a thing done mid-meeting.
   const room = page.getByTestId("action-item").filter({ hasText: "Book the room" });
-  await room.getByLabel(M.markActionDone("Book the room")).check();
+  const roomDone = room.getByLabel(M.markActionDone("Book the room"));
+  await roomDone.click();
+  await expect(roomDone).toBeChecked();
   await expect(room.getByLabel(M.setStatusOf("Book the room"))).toHaveValue("completed");
   await expect(minutes.getByTestId("open-count")).toHaveText(M.openCount(0));
 
-  await room.getByLabel(M.markActionDone("Book the room")).uncheck();
+  await roomDone.click();
+  await expect(roomDone).not.toBeChecked();
   await expect(room.getByLabel(M.setStatusOf("Book the room"))).toHaveValue("in-progress");
   await expect(minutes.getByTestId("open-count")).toHaveText(M.openCount(1));
 });
@@ -806,7 +809,10 @@ test("gantt minutes: an action pointed at a task is listed in that task's detail
   const row = minutes.getByTestId("action-table-row").filter({ hasText: text });
   await row.getByRole("button", { name: /^Tasks for / }).click();
   await row.getByRole("searchbox").fill(taskName);
-  const option = row.getByRole("checkbox").first();
+  const option = row
+    .getByRole("dialog", { name: /^Tasks for / })
+    .getByRole("checkbox")
+    .first();
   await option.click();
   await expect(option).toBeChecked();
   await expect(row.getByTestId("action-task-chip")).toHaveCount(1);
