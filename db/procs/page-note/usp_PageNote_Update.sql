@@ -18,7 +18,7 @@ BEGIN
 
     IF @Body IS NULL OR LEN(@Body) > 1000
         THROW 50004, N'VALIDATION:Check the note length', 1;
-    IF @Color NOT IN (N'yellow', N'blue', N'green', N'orange', N'purple', N'gray')
+    IF @Color NOT IN (N'teal', N'yellow', N'orange', N'purple', N'sky', N'red', N'pink', N'green', N'forest', N'gray')
         THROW 50004, N'VALIDATION:Unknown colour', 1;
     IF @Body COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
         THROW 50004, N'VALIDATION:HTML is not allowed in page notes', 1;

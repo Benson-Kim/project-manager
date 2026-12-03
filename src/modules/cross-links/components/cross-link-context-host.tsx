@@ -36,7 +36,7 @@ import {
   writeElectronContextMenuHint,
 } from "./anchor-capture";
 import { consumeCrossLinkReturnHop } from "./anchor-slot";
-import { CrossLinkMenuContext } from "./context-menu-bridge";
+import { CrossLinkMenuContext, crossLinkMenuEntries } from "./context-menu-bridge";
 import { CrossLinkDialog } from "./cross-link-dialog";
 import { PageNoteDialog } from "./page-note-dialog";
 import { PageStickiesStrip } from "./page-stickies-strip";
@@ -635,38 +635,22 @@ function CrossLinkContextHostInner({
           label={messages.crossLinks.sectionTitle}
           onClose={() => setWebMenu(null)}
         >
-          <MenuButton
-            testId="cl-menu-add-link"
-            onClick={() => {
-              const ep = webMenu.endpoint;
-              setWebMenu(null);
-              startCrossLink(ep);
-            }}
-          >
-            {messages.crossLinks.addCrossLinkMenu}
-          </MenuButton>
-          {canCompleteInWebMenu && pendingSource ? (
-            <MenuButton
-              testId="cl-menu-complete-link"
-              onClick={() => {
-                const ep = webMenu.endpoint;
-                setWebMenu(null);
-                completeCrossLink(ep);
-              }}
-            >
-              {messages.crossLinks.completeCrossLinkWithMenu(pendingSource.label.slice(0, 40))}
+          {crossLinkMenuEntries(
+            {
+              pendingSource,
+              startCrossLink,
+              completeCrossLink,
+              cancelPendingCrossLink,
+              openAddPageNote,
+            },
+            webMenu.endpoint,
+            canCompleteInWebMenu,
+            () => setWebMenu(null),
+          ).map((entry) => (
+            <MenuButton key={entry.id} testId={`cl-menu-${entry.slug}`} onClick={entry.run}>
+              {entry.label}
             </MenuButton>
-          ) : null}
-          <MenuButton
-            testId="cl-menu-add-note"
-            onClick={() => {
-              const ep = webMenu.endpoint;
-              setWebMenu(null);
-              openAddPageNote(ep);
-            }}
-          >
-            {messages.crossLinks.addPageNoteMenu}
-          </MenuButton>
+          ))}
         </ContextMenu>
       ) : null}
 

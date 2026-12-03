@@ -39,7 +39,7 @@ test("creates, edits, and removes a private page note via web right-click and hi
   const dialog = page.getByRole("dialog", { name: C.dialogCreateNoteTitle });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel(C.dialogNoteBodyLabel).fill(noteBody);
-  await dialog.getByRole("button", { name: C.colors.blue }).click();
+  await dialog.getByRole("button", { name: C.colors.sky }).click();
   await dialog.getByRole("button", { name: messages.actions.save }).click();
   await expect(dialog).toBeHidden();
 

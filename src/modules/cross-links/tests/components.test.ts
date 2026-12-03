@@ -145,7 +145,7 @@ const SAMPLE_LINK: CrossLinkItem = {
   },
   linkTitle: "Linked mitigation",
   noteText: "Wait for Q3 SLA review",
-  color: "blue",
+  color: "sky",
   createdBy: 4,
   createdAtUtc: "2026-11-27T09:00:00.000Z",
   updatedAtUtc: null,

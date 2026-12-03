@@ -58,7 +58,7 @@ const SAMPLE_LINK_ROW = {
   EndBLabel: "Decision 33",
   LinkTitle: "Follow-up",
   NoteText: null,
-  Color: "blue",
+  Color: "sky",
   CreatedBy: 4,
   CreatedAtUtc: "2026-11-27T09:00:00Z",
   UpdatedAtUtc: null,
@@ -138,7 +138,7 @@ describe("cross-links server actions, repository parameter whitelists, and licen
       },
       linkTitle: "Follow-up",
       noteText: null,
-      color: "blue",
+      color: "sky",
     });
 
     expect(mockRefuseIfReadOnly).toHaveBeenCalledTimes(1);
@@ -159,7 +159,7 @@ describe("cross-links server actions, repository parameter whitelists, and licen
       EndBLabel: "Decision 33",
       LinkTitle: "Follow-up",
       NoteText: null,
-      Color: "blue",
+      Color: "sky",
       ActorUserId: 4,
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith("/projects/9/boards/5");

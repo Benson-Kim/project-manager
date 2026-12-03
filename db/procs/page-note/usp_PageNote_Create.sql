@@ -38,7 +38,7 @@ BEGIN
         THROW 50004, N'VALIDATION:Unknown anchor kind', 1;
     IF @AnchorKey IS NOT NULL AND (LEN(@AnchorKey) > 80 OR @AnchorKey COLLATE Latin1_General_BIN2 LIKE N'%[^-a-z0-9:_]%')
         THROW 50004, N'VALIDATION:Invalid anchor key', 1;
-    IF @Color NOT IN (N'yellow', N'blue', N'green', N'orange', N'purple', N'gray')
+    IF @Color NOT IN (N'teal', N'yellow', N'orange', N'purple', N'sky', N'red', N'pink', N'green', N'forest', N'gray')
         THROW 50004, N'VALIDATION:Unknown colour', 1;
     IF @Body COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
        OR (@AnchorLabel IS NOT NULL AND @AnchorLabel COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%')

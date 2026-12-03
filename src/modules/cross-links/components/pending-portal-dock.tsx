@@ -12,6 +12,7 @@ import {
 } from "../schemas/location";
 import type { EndpointWithLabel } from "../schemas/cross-link";
 import type { PendingCrossLinkSource } from "./pending-link-storage";
+import { StickyMark } from "./sticky-mark";
 
 function hitToEndpoint(hit: SearchHit): EndpointWithLabel | null {
   // A projectless hit has no href, so there is nothing to link to.
@@ -78,13 +79,16 @@ function PendingPortalDockBody({
       className="fixed right-4 bottom-4 z-(--z-dialog) w-[min(23rem,calc(100vw-2rem))] rounded-lg border border-focus/50 bg-surface-raised p-3 shadow-xl print:hidden"
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-strong">
-            {messages.crossLinks.dockTitle}
-          </p>
-          <p className="truncate text-sm font-medium text-ink" title={pendingSource.label}>
-            {pendingSource.label}
-          </p>
+        <div className="flex min-w-0 items-start gap-2.5">
+          <StickyMark kind="waiting" color="yellow" size="dock" />
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-strong">
+              {messages.crossLinks.dockTitle}
+            </p>
+            <p className="truncate text-sm font-medium text-ink" title={pendingSource.label}>
+              {pendingSource.label}
+            </p>
+          </div>
         </div>
         <Button
           type="button"

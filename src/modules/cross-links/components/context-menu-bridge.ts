@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import { messages } from "@/lib/messages";
 import type { CrossLinkItem } from "../schemas/cross-link";
 import type { LocationAnchor } from "../schemas/location";
 import type { PageNoteItem } from "../schemas/page-note";
@@ -27,6 +28,94 @@ export interface CrossLinkMenuContextValue {
 }
 
 export const CrossLinkMenuContext = createContext<CrossLinkMenuContextValue | null>(null);
+
+export type CrossLinkMenuItemId = "complete" | "pickTarget" | "discard" | "addPageNote";
+
+/**
+ * The cross-link entries of every right-click menu, in order: finishing the waiting link only
+ * where it can be finished, discarding it only while one waits.
+ */
+export function crossLinkMenuItems(state: {
+  pending: boolean;
+  canComplete: boolean;
+}): CrossLinkMenuItemId[] {
+  const items: CrossLinkMenuItemId[] = [];
+  if (state.pending && state.canComplete) items.push("complete");
+  items.push("pickTarget");
+  if (state.pending) items.push("discard");
+  items.push("addPageNote");
+  return items;
+}
+
+export interface CrossLinkMenuEntry {
+  id: CrossLinkMenuItemId;
+  slug: string;
+  label: string;
+  run: () => void;
+}
+
+export function crossLinkMenuEntries(
+  menu: Pick<
+    CrossLinkMenuContextValue,
+    | "pendingSource"
+    | "startCrossLink"
+    | "completeCrossLink"
+    | "cancelPendingCrossLink"
+    | "openAddPageNote"
+  >,
+  endpoint: EndpointWithLabel,
+  canComplete: boolean,
+  close: () => void,
+): CrossLinkMenuEntry[] {
+  const { pendingSource } = menu;
+  const entry = (id: CrossLinkMenuItemId): CrossLinkMenuEntry => {
+    switch (id) {
+      case "complete":
+        return {
+          id,
+          slug: "complete-link",
+          label: messages.crossLinks.completeCrossLinkWithMenu(
+            (pendingSource?.label ?? "").slice(0, 40),
+          ),
+          run: () => {
+            close();
+            menu.completeCrossLink(endpoint);
+          },
+        };
+      case "pickTarget":
+        return {
+          id,
+          slug: "add-link",
+          label: messages.crossLinks.addCrossLinkMenu,
+          run: () => {
+            close();
+            menu.startCrossLink(endpoint);
+          },
+        };
+      case "discard":
+        return {
+          id,
+          slug: "discard-link",
+          label: messages.crossLinks.discardCrossLinkMenu,
+          run: () => {
+            close();
+            menu.cancelPendingCrossLink();
+          },
+        };
+      case "addPageNote":
+        return {
+          id,
+          slug: "add-note",
+          label: messages.crossLinks.addPageNoteMenu,
+          run: () => {
+            close();
+            menu.openAddPageNote(endpoint);
+          },
+        };
+    }
+  };
+  return crossLinkMenuItems({ pending: pendingSource !== null, canComplete }).map(entry);
+}
 
 export function useCrossLinkMenu(): CrossLinkMenuContextValue | null {
   return useContext(CrossLinkMenuContext);

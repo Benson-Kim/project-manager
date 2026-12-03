@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { messages } from "@/lib/messages";
-import type { CrossLinkEndpointDto } from "../schemas/cross-link";
+import type { CrossLinkEndpointDto, CrossLinkItem } from "../schemas/cross-link";
+import type { PageNoteItem } from "../schemas/page-note";
 import { rowAnchorIdentity, type CrossLinkAnchorKind } from "../schemas/location";
-import { STICKY_COLOR_STYLES } from "./color-tokens";
 import { useCrossLinkMenu } from "./context-menu-bridge";
+import { StickyMark, STICKY_MARK_TRIGGER } from "./sticky-mark";
+import { splitMarks, stickyMarkName } from "./sticky-mark-model";
 
 const RETURN_HOP_KEY = "pm:cross-link-return:v1";
 
@@ -84,6 +87,7 @@ export function AnchorSlot({
   className = "",
 }: AnchorSlotProps) {
   const ctx = useCrossLinkMenu();
+  const [expanded, setExpanded] = useState(false);
 
   if (!ctx) return null;
 
@@ -113,7 +117,22 @@ export function AnchorSlot({
     return true;
   });
 
-  const empty = matchingLinks.length === 0 && matchingNotes.length === 0;
+  const pending = ctx.pendingSource;
+  const waitingHere =
+    pending !== null &&
+    ctx.location !== null &&
+    pending.moduleKey === ctx.location.moduleKey &&
+    pending.anchorKey === anchorKey &&
+    (wanted.entityId === null || pending.entityId === wanted.entityId) &&
+    (wanted.subEntityId === null || pending.subEntityId === wanted.subEntityId);
+
+  const marks: SlotMark[] = [
+    ...matchingLinks.map((link): SlotMark => ({ kind: "link", link })),
+    ...matchingNotes.map((note): SlotMark => ({ kind: "note", note })),
+  ];
+  const { shown, hidden } = splitMarks(marks);
+  const visible = expanded ? marks : shown;
+  const empty = marks.length === 0 && !waitingHere;
 
   return (
     <span
@@ -121,54 +140,105 @@ export function AnchorSlot({
       className={
         empty
           ? "hidden"
-          : `inline-flex max-w-full flex-wrap items-center gap-1 print:hidden ${className}`
+          : `inline-flex max-w-full flex-wrap items-center gap-1.5 print:hidden ${className}`
       }
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {matchingLinks.map((link) => {
-        const tone = STICKY_COLOR_STYLES[link.color];
-        return (
-          <span
-            key={`cl-${link.crossLinkId}-${link.side}`}
-            data-testid={`cross-link-chip-${link.crossLinkId}`}
-            className={`inline-flex max-w-56 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-tight ${tone.chipClass}`}
-          >
-            <Link
-              href={link.there.href}
-              onClick={() => rememberCrossLinkReturnHop(link.here, link.there)}
-              className="truncate hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
-              title={`${link.linkTitle} — ${messages.crossLinks.targetPrefix} ${link.there.label}`}
-            >
-              ↗ {link.linkTitle}
-            </Link>
-            <button
-              type="button"
-              onClick={() => ctx.openEditCrossLink(link)}
-              data-testid={`cross-link-edit-${link.crossLinkId}`}
-              aria-label={`${messages.crossLinks.editAction} ${link.linkTitle}`}
-              className="shrink-0 rounded-full px-1 text-[10px] hover:bg-(--tone-yellow-ink)/10"
-            >
-              ···
-            </button>
-          </span>
-        );
-      })}
-      {matchingNotes.map((note) => {
-        const tone = STICKY_COLOR_STYLES[note.color];
-        return (
-          <button
-            key={`pn-${note.pageNoteId}`}
-            type="button"
-            data-testid={`page-note-chip-${note.pageNoteId}`}
-            onClick={() => ctx.openEditPageNote(note)}
-            className={`inline-flex max-w-52 items-center gap-1 rounded border px-2 py-0.5 text-[11px] leading-tight hover:opacity-95 ${tone.chipClass}`}
-            title={note.body}
-          >
-            <span className="truncate">{note.body}</span>
-          </button>
-        );
-      })}
+      {waitingHere && pending ? (
+        <span
+          role="img"
+          data-testid="cross-link-waiting-mark"
+          aria-label={messages.crossLinks.waitingMarkLabel(pending.label)}
+          title={messages.crossLinks.waitingMarkLabel(pending.label)}
+          className="inline-flex shrink-0"
+        >
+          <StickyMark kind="waiting" color="yellow" />
+        </span>
+      ) : null}
+      {visible.map((mark) =>
+        mark.kind === "link" ? (
+          <LinkMark
+            key={`cl-${mark.link.crossLinkId}-${mark.link.side}`}
+            link={mark.link}
+            onEdit={ctx.openEditCrossLink}
+          />
+        ) : (
+          <NoteMark
+            key={`pn-${mark.note.pageNoteId}`}
+            note={mark.note}
+            onEdit={ctx.openEditPageNote}
+          />
+        ),
+      )}
+      {!expanded && hidden.length > 0 ? (
+        <button
+          type="button"
+          data-testid="cross-link-more-marks"
+          aria-label={messages.crossLinks.moreMarks(hidden.length)}
+          title={messages.crossLinks.moreMarks(hidden.length)}
+          onClick={() => setExpanded(true)}
+          className={STICKY_MARK_TRIGGER}
+        >
+          <StickyMark kind="note" color="gray" count={hidden.length} />
+        </button>
+      ) : null}
     </span>
+  );
+}
+
+type SlotMark = { kind: "link"; link: CrossLinkItem } | { kind: "note"; note: PageNoteItem };
+
+function LinkMark({
+  link,
+  onEdit,
+}: {
+  link: CrossLinkItem;
+  onEdit: (link: CrossLinkItem) => void;
+}) {
+  const name = stickyMarkName(
+    { note: link.noteText, title: link.linkTitle, target: link.there.label },
+    messages.crossLinks.linkedBadgeLabel,
+  );
+  return (
+    <span
+      data-testid={`cross-link-chip-${link.crossLinkId}`}
+      className="inline-flex items-center gap-0.5"
+    >
+      <Link
+        href={link.there.href}
+        onClick={() => rememberCrossLinkReturnHop(link.here, link.there)}
+        className={STICKY_MARK_TRIGGER}
+        title={`${link.linkTitle} — ${messages.crossLinks.targetPrefix} ${link.there.label}`}
+      >
+        <StickyMark kind="linked" color={link.color} />
+        <span className="sr-only">{name}</span>
+      </Link>
+      <button
+        type="button"
+        onClick={() => onEdit(link)}
+        data-testid={`cross-link-edit-${link.crossLinkId}`}
+        aria-label={`${messages.crossLinks.editAction} ${link.linkTitle}`}
+        className="shrink-0 rounded px-0.5 text-[10px] leading-none text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      >
+        ···
+      </button>
+    </span>
+  );
+}
+
+function NoteMark({ note, onEdit }: { note: PageNoteItem; onEdit: (note: PageNoteItem) => void }) {
+  const name = stickyMarkName({ note: note.body }, messages.crossLinks.noteBadgeLabel);
+  return (
+    <button
+      type="button"
+      data-testid={`page-note-chip-${note.pageNoteId}`}
+      onClick={() => onEdit(note)}
+      className={STICKY_MARK_TRIGGER}
+      title={note.body}
+    >
+      <StickyMark kind="note" color={note.color} />
+      <span className="sr-only">{name}</span>
+    </button>
   );
 }
