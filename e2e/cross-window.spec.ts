@@ -10,10 +10,9 @@ import { escapeRegExp, expectListed, waitForHydrated } from "./support/datasheet
 async function watch(context: BrowserContext, url: string): Promise<Page> {
   const other = await context.newPage();
   await other.goto(url);
-  // The channel a window announces its saves on keeps nothing for a listener yet to arrive, so
-  // this page has to be listening before the save: served markup alone would miss it.
+  // The channel a save is announced on keeps nothing for a listener yet to arrive, and this
+  // page only starts listening once it hydrates: served markup alone would miss the save.
   await waitForHydrated(other.getByRole("button", { name: messages.app.openInNewWindow }));
-  await other.waitForLoadState("networkidle");
   return other;
 }
 
