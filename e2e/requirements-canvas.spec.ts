@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
 
@@ -94,6 +94,28 @@ function countActions(page: Page): () => number {
     if ((request.postData() ?? "").includes('"canvasId"')) count += 1;
   });
   return () => count;
+}
+
+/**
+ * Waits until no canvas write is in flight and none has started for half a second, which is longer
+ * than the board's save delay. Changes show at once and save behind, so a reload straight after one
+ * would cut its save short.
+ */
+function savesSettled(page: Page): () => Promise<void> {
+  const pending = new Set<Request>();
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || !request.headers()["next-action"]) return;
+    if ((request.postData() ?? "").includes('"canvasId"')) pending.add(request);
+  });
+  const finished = (request: Request) => void pending.delete(request);
+  page.on("requestfinished", finished);
+  page.on("requestfailed", finished);
+  return async () => {
+    for (let quiet = 0; quiet < 5;) {
+      await page.waitForTimeout(100);
+      quiet = pending.size === 0 ? quiet + 1 : 0;
+    }
+  };
 }
 
 test("a new project names its first canvas, lands on it, and the tab reopens it", async ({
@@ -920,26 +942,27 @@ test("New requirement in the repository pane opens the form over the full-page b
   });
 });
 
-test("the walkthrough lays placed requirements in lanes as they are placed and linked, by type or owner, and prints alone", async ({
+test("swim lanes put each card in a lane of its own, rename one in a single undo step, and leave and return as one step each", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const settled = savesSettled(page);
   const projectId = await createProject(page);
   const stamp = Date.now();
-  const business = `E2E walkthrough business ${stamp}`;
-  const stakeholder = `E2E walkthrough stakeholder ${stamp}`;
-  await addRequirement(page, projectId, "BR", business);
-  await addRequirement(page, projectId, "SR", stakeholder);
+  const first = `E2E lanes first ${stamp}`;
+  const second = `E2E lanes second ${stamp}`;
+  await addRequirement(page, projectId, "BR", first);
+  await addRequirement(page, projectId, "SR", second);
   await canvasWithAll(page, projectId, 1);
 
-  const walk = page.getByTestId("requirement-walkthrough");
-  const lanes = walk.getByTestId("requirement-lane");
-  const cards = walk.getByTestId("walkthrough-card");
-  await page.getByTestId("canvas-walkthrough").click();
-  await expect(walk).toHaveAttribute("data-lanes-by", "type");
+  const lanes = page.getByTestId("swim-lane");
+  const names = page.getByTestId("swim-lane-name");
+  const toggle = page.getByTestId("canvas-swimlanes");
+  const undo = page.getByTestId("canvas-undo");
+  await expect(lanes).toHaveCount(0);
+  await toggle.click();
   await expect(lanes).toHaveCount(1);
-  await expect(cards).toHaveCount(1);
 
   await page
     .getByRole("button", { name: /^Add .+ to the canvas$/ })
@@ -947,40 +970,145 @@ test("the walkthrough lays placed requirements in lanes as they are placed and l
     .click();
   await expect(page.getByTestId("canvas-on-count")).toHaveText(M.onCanvasCount(2));
   await expect(lanes).toHaveCount(2);
-  await expect(lanes.nth(0)).toHaveAttribute("data-lane", "type:BR");
-  await expect(lanes.nth(1)).toHaveAttribute("data-lane", "type:SR");
-  await expect(cards.filter({ hasText: stakeholder })).toHaveAttribute("data-step", "0");
 
-  const nodes = page.locator(".react-flow__node");
-  await nodes.filter({ hasText: business }).click({ button: "right" });
-  await page.getByTestId("canvas-menu-link-downstream").click();
-  await nodes.filter({ hasText: stakeholder }).click();
-  await expect(page.locator(".react-flow__edge")).toHaveCount(1, { timeout: 15_000 });
-  await expect(cards.filter({ hasText: business })).toHaveAttribute("data-step", "0");
-  await expect(cards.filter({ hasText: stakeholder })).toHaveAttribute("data-step", "1");
+  const rename = async () => {
+    await names.first().click();
+    await page.getByTestId("swim-lane-name-input").fill("Renamed lane");
+    await page.keyboard.press("Enter");
+    await expect(names.first()).toHaveText("Renamed lane");
+  };
+  await rename();
+  await undo.click();
+  await expect(names.first()).not.toHaveText("Renamed lane");
+  await rename();
+  await settled();
+  await page.reload();
+  await expect(lanes).toHaveCount(2);
+  await expect(names.first()).toHaveText("Renamed lane");
 
-  await walk.getByTestId("walkthrough-by-owner").click();
-  await expect(walk).toHaveAttribute("data-lanes-by", "owner");
-  await expect(walk.getByTestId("walkthrough-by-owner")).toHaveAttribute("aria-checked", "true");
-  await expect(lanes.first()).toHaveAttribute("data-lane", /^owner:/);
-  await expect(cards).toHaveCount(2);
+  await toggle.click();
+  await expect(lanes).toHaveCount(0);
+  await undo.click();
+  await expect(lanes).toHaveCount(2);
+  await settled();
+  await page.reload();
+  await expect(lanes).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
 
-  const scan = await new AxeBuilder({ page })
-    .include('[data-testid="requirement-walkthrough"]')
-    .withTags(["wcag2a", "wcag2aa"])
-    .analyze();
-  expect(scan.violations).toEqual([]);
+/** Two requirements in two lanes, then the first card dropped onto the second, which leaves one lane. */
+async function dropCardOntoOtherLane(page: Page, label: string) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const settled = savesSettled(page);
+  const projectId = await createProject(page);
+  const stamp = Date.now();
+  const first = `E2E lane ${label} first ${stamp}`;
+  const second = `E2E lane ${label} second ${stamp}`;
+  await addRequirement(page, projectId, "BR", first);
+  await addRequirement(page, projectId, "SR", second);
+  await canvasWithAll(page, projectId, 1);
 
-  await page.emulateMedia({ media: "print" });
-  await expect(page.locator("[data-canvas-panes]")).toBeHidden();
-  await expect(page.getByTestId("walkthrough-print")).toBeHidden();
-  await expect(cards).toHaveCount(2);
-  await expect(cards.first()).toBeVisible();
-  await page.emulateMedia({ media: "screen" });
+  const lanes = page.getByTestId("swim-lane");
+  const card = (title: string) => page.locator(".react-flow__node", { hasText: title });
+  await page.getByTestId("canvas-swimlanes").click();
+  await page
+    .getByRole("button", { name: /^Add .+ to the canvas$/ })
+    .first()
+    .click();
+  await expect(lanes).toHaveCount(2);
 
-  await walk.getByTestId("walkthrough-close").click();
-  await expect(walk).toHaveCount(0);
-  await expect(page.locator("[data-canvas-panes]")).toBeVisible();
+  const from = (await card(first).boundingBox())!;
+  const onto = (await card(second).boundingBox())!;
+  await dragBy(page, card(first), 0, onto.y - from.y);
+  await expect(lanes).toHaveCount(1);
+  return { errors, lanes, settled };
+}
+
+test("dragging a card out of a one-card lane removes that lane, and it stays gone after a reload", async ({
+  page,
+}) => {
+  const { errors, lanes, settled } = await dropCardOntoOtherLane(page, "drop");
+  await settled();
+  await page.reload();
+  await expect(lanes).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("one undo brings back the lane a drag removed, and it stays back after a reload", async ({
+  page,
+}) => {
+  const { errors, lanes, settled } = await dropCardOntoOtherLane(page, "undo");
+  await page.getByTestId("canvas-undo").click();
+  await expect(lanes).toHaveCount(2);
+  await settled();
+  await page.reload();
+  await expect(lanes).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test("the undo history survives a reload: the drag is taken back after it, and Redo is kept too", async ({
+  page,
+}) => {
+  const { errors, lanes, settled } = await dropCardOntoOtherLane(page, "history");
+  await settled();
+  await page.reload();
+  await expect(lanes).toHaveCount(1);
+
+  const undo = page.getByTestId("canvas-undo");
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(lanes).toHaveCount(2);
+  await settled();
+
+  await page.reload();
+  await expect(lanes).toHaveCount(2);
+  await expect(page.getByTestId("canvas-redo")).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test("swim lanes print on the same number of pages as the preview shows, each card once", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const projectId = await createProject(page);
+  const stamp = Date.now();
+  const titles = [1, 2, 3, 4].map((n) => `E2E lane sheet ${n} ${stamp}`);
+  for (const title of titles) await addRequirement(page, projectId, "BR", title);
+  await canvasWithAll(page, projectId, 1);
+
+  const lanes = page.getByTestId("swim-lane");
+  await page.getByTestId("canvas-swimlanes").click();
+  for (let placed = 2; placed <= titles.length; placed += 1) {
+    await page
+      .getByRole("button", { name: /^Add .+ to the canvas$/ })
+      .first()
+      .click();
+    await expect(page.getByTestId("canvas-on-count")).toHaveText(M.onCanvasCount(placed));
+  }
+  await expect(lanes).toHaveCount(titles.length);
+
+  await page.getByTestId("canvas-preview").click();
+  const sheets = page.getByTestId("canvas-print-page");
+  await expect(sheets.first()).toBeVisible();
+  const count = await sheets.count();
+  expect(count).toBeGreaterThan(1);
+  const box = await sheets.first().boundingBox();
+  expect(box && [Math.round(box.width), Math.round(box.height)]).toEqual([1040, 712]);
+  await expect(page.getByTestId("canvas-print-lane")).toHaveCount(titles.length);
+  await expect(page.getByTestId("canvas-print-card")).toHaveCount(titles.length);
+  for (const title of titles) {
+    await expect(page.getByTestId("canvas-print-card").filter({ hasText: title })).toHaveCount(1);
+  }
+  await expect(page.getByTestId("canvas-board")).toBeHidden();
+
+  const pdf = await page.pdf({ preferCSSPageSize: true });
+  const printed =
+    Buffer.from(pdf)
+      .toString("latin1")
+      .match(/\/Type\s*\/Page(?![a-z])/g) ?? [];
+  expect(printed).toHaveLength(count);
   expect(errors).toEqual([]);
 });
 

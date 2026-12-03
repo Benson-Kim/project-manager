@@ -1018,9 +1018,23 @@ button:focus-visible {
   overflow: auto;
   padding: 1rem;
 }
-[data-canvas-view="preview"] [data-canvas-panes] > :not([data-canvas-page]),
+[data-canvas-view="preview"] [data-canvas-panes] > :not([data-canvas-page], [data-canvas-pages]),
 [data-canvas-view="preview"] [data-canvas-chrome] {
   display: none;
+}
+[data-canvas-pages] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  margin: auto;
+}
+[data-canvas-pages] [data-canvas-page] {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+  color: #000;
 }
 [data-canvas-view="preview"] [data-canvas-page] {
   flex: none;
@@ -1048,6 +1062,9 @@ button:focus-visible {
     width: 1040px !important;
     height: 712px !important;
     border: 0 !important;
+  }
+  [data-canvas-pages] [data-canvas-page]:not(:last-child) {
+    break-after: page;
   }
 }
 

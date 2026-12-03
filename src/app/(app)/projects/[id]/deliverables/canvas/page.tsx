@@ -27,6 +27,7 @@ import {
   listCanvasLinks,
   listCanvases,
 } from "@/modules/requirements/repository/canvases";
+import { parseSwimLanes } from "@/modules/requirements/schemas/canvas";
 import {
   getRequirementById,
   listLinkRules,
@@ -116,7 +117,10 @@ export default async function RequirementCanvasPage({
         <>
           <CanvasWorkspace
             key={canvas.RequirementCanvasId}
+            userId={session.userId}
             canvasId={canvas.RequirementCanvasId}
+            rowVer={canvas.RowVer}
+            initialLanes={parseSwimLanes(canvas.LanesJson)}
             items={items}
             links={links}
             linkRules={linkRules}

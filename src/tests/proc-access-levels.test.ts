@@ -380,6 +380,7 @@ const VERB_BY_PROC: Record<string, string> = {
   usp_Requirement_DeleteImpact: "delete",
   usp_RequirementCanvas_Items: "read",
   usp_RequirementCanvas_Links: "read",
+  usp_RequirementCanvas_SetLanes: "update",
   usp_RequirementCanvasLink_SetStyle: "update",
   usp_RequirementCanvasNode_Add: "update",
   usp_RequirementCanvasNode_Remove: "update",
