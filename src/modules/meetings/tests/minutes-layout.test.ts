@@ -76,3 +76,58 @@ describe("minutes layout", () => {
     expect(source("minutes-editor.tsx")).toContain("border-accent bg-accent-soft");
   });
 });
+
+describe("the tick that marks an action done", () => {
+  it("writes the status as it is ticked, and puts the action back when unticked", () => {
+    const text = source("minutes-tree.tsx");
+    expect(text).toContain("export function ActionDoneBox(");
+    expect(text).toContain('data-testid="action-done"');
+    expect(text).toContain('done ? "in-progress" : "completed"');
+  });
+
+  it("is on every list an action is shown in", () => {
+    for (const file of ["minutes-tree.tsx", "action-items-table.tsx", "minutes-editor.tsx"]) {
+      expect(source(file), file).toContain("<ActionDoneBox action={action} name={name} />");
+    }
+  });
+
+  it("waits while a save is in flight, so one tick is not written twice", () => {
+    expect(source("minutes-tree.tsx")).toContain("disabled={!canEdit || busy}");
+  });
+});
+
+describe("naming the chair", () => {
+  it("can be done before anybody's attendance has been marked", () => {
+    const text = source("participants-panel.tsx");
+    expect(text).toContain('data-testid="chair-select"');
+    expect(text).not.toContain('onChair && attendance !== "none"');
+  });
+});
+
+describe("a section title is changed where it is read", () => {
+  it("opens the title's own form from a double-click or the keyboard", () => {
+    const text = source("minutes-sections.tsx");
+    expect(text).toContain("onDoubleClick={onEdit}");
+    expect(text).toContain('event.key !== "Enter" && event.key !== " " && event.key !== "F2"');
+  });
+
+  it("has no Rename or Edit button beside a heading any more", () => {
+    const text = source("minutes-sections.tsx");
+    expect(text).not.toContain("{M.rename}");
+    expect(text).not.toContain("{messages.actions.edit}");
+  });
+
+  it("names the form it opens for what it does, so Rename is not read out either", () => {
+    expect(source("minutes-sections.tsx")).toContain("M.changeSectionTitle(title)");
+    const strings = readFileSync("src/lib/messages.ts", "utf8");
+    const meetings = strings.slice(
+      strings.indexOf("  meetings: {"),
+      strings.indexOf("  customColumns: {"),
+    );
+    expect(meetings).not.toMatch(/Rename/);
+  });
+
+  it("keeps the way back to a built-in section's own title", () => {
+    expect(source("minutes-sections.tsx")).toContain("{M.resetSectionTitle}");
+  });
+});

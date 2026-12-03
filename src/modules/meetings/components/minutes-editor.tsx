@@ -55,7 +55,7 @@ import {
 import { ActionItemsTable } from "./action-items-table";
 import { CustomSections, SectionHeading } from "./minutes-sections";
 import { AgendaItemForm, OnHoldReasonDialog } from "./minutes-forms";
-import { ActionStatusCell, AgendaBlock, OverdueBadge } from "./minutes-tree";
+import { ActionDoneBox, ActionStatusCell, AgendaBlock, OverdueBadge } from "./minutes-tree";
 import { notifySaved } from "@/lib/cross-window";
 
 const M = messages.meetings;
@@ -568,6 +568,7 @@ export function MinutesEditor({
                     data-testid="carried-over-action"
                     className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
                   >
+                    <ActionDoneBox action={action} name={name} />
                     <span className="min-w-0 grow basis-48 text-ink wrap-anywhere">
                       {action.Action}
                     </span>

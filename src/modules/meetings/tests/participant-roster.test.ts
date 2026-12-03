@@ -17,6 +17,7 @@ import {
   isGuest,
   participantsPayload,
   personKey,
+  pickChair,
   rosterAfterSave,
   savedAttendance,
   savedChair,
@@ -245,6 +246,37 @@ describe("participant roster: the chair", () => {
   it("takes the stored chair back from a save", () => {
     const stored = rosterAfterSave(chaired, [{ ...participant(2, false), IsChair: true }]);
     expect(savedChair(stored)).toBe(key(lucy));
+  });
+});
+
+describe("participant roster: picking the chair", () => {
+  it("marks whoever is made chair as attending, so a fresh meeting can name one", () => {
+    const picked = pickChair(roster, none, key(lucy));
+    expect(picked.picked).toBe(key(lucy));
+    expect(attendanceOf(lucy, picked.choices)).toBe("attended");
+    expect(chairOf(roster, picked.choices, picked.picked)).toBe(key(lucy));
+  });
+
+  it("leaves the attendance of someone already coming alone", () => {
+    expect(pickChair(roster, none, key(gary))).toEqual({ choices: none, picked: key(gary) });
+    const apology = pickChair(roster, none, key(tome));
+    expect(apology.picked).toBe(key(tome));
+    expect(attendanceOf(tome, apology.choices)).toBe("apology");
+  });
+
+  it("changes no one's attendance when nobody is to chair", () => {
+    expect(pickChair(roster, none, null)).toEqual({ choices: none, picked: null });
+  });
+
+  it("leaves nobody chairing for someone the roster does not list, or no longer a stakeholder", () => {
+    expect(pickChair(roster, none, "stakeholder:99")).toEqual({ choices: none, picked: null });
+    expect(pickChair(roster, none, key(gone))).toEqual({ choices: none, picked: null });
+  });
+
+  it("does not mutate the choices it was given", () => {
+    const before = new Map([[key(tome), "none"]] as const);
+    pickChair(roster, before, key(lucy));
+    expect([...before]).toEqual([[key(tome), "none"]]);
   });
 });
 

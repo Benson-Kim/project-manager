@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
-import { escapeRegExp, expectListed } from "./support/datasheet";
+import { escapeRegExp, expectListed, waitForHydrated } from "./support/datasheet";
 
 /**
  * A save in one window shows in the app's other open windows without a reload. Two pages of one
@@ -10,6 +10,10 @@ import { escapeRegExp, expectListed } from "./support/datasheet";
 async function watch(context: BrowserContext, url: string): Promise<Page> {
   const other = await context.newPage();
   await other.goto(url);
+  // The channel a window announces its saves on keeps nothing for a listener yet to arrive, so
+  // this page has to be listening before the save: served markup alone would miss it.
+  await waitForHydrated(other.getByRole("button", { name: messages.app.openInNewWindow }));
+  await other.waitForLoadState("networkidle");
   return other;
 }
 

@@ -90,6 +90,23 @@ export function chairOf(
   return entry && attendanceOf(entry, choices) !== "none" ? chair : null;
 }
 
+/**
+ * The panel's state once somebody is made chair, or nobody is. Whoever chairs
+ * is marked as attending, so the chair can be set on a meeting where nobody's
+ * attendance has been recorded yet; `chairOf` would otherwise drop the pick.
+ */
+export function pickChair(
+  entries: readonly RosterEntry[],
+  choices: Choices,
+  chair: Chair,
+): { choices: Choices; picked: Chair } {
+  if (chair === null) return { choices, picked: null };
+  const entry = entries.find((candidate) => personKey(candidate) === chair);
+  if (!entry || entry.IsHistorical) return { choices, picked: null };
+  const attending = attendanceOf(entry, choices) !== "none";
+  return { choices: attending ? choices : choose(choices, entry, "attended"), picked: chair };
+}
+
 export function chairChanged(
   entries: readonly RosterEntry[],
   choices: Choices,

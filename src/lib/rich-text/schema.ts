@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { messages } from "@/lib/messages";
+import { stripRepeatedly } from "./strip-tags";
 
 /**
  * Rich-text form field (ADR-0025). Form schemas are shared by the browser and
@@ -37,7 +38,7 @@ function currentSanitizer(): RichTextSanitizer {
  */
 export function isEmptyRichText(html: string): boolean {
   if (/<(?:table|li|img)\b/i.test(html)) return false;
-  return html.replace(/<[^>]*>|&nbsp;|\s/gi, "") === "";
+  return stripRepeatedly(html, /<[^>]*>|&nbsp;|\s/gi) === "";
 }
 
 /**

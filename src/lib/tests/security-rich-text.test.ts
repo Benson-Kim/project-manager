@@ -849,11 +849,28 @@ describe("a very large or very deep value", () => {
     expect(within(300, () => richTextToPlain("<".repeat(20_000)))).toBe(true);
   });
 
+  it("repeats the tag strip on a document nested far deeper than the pass count", () => {
+    const nested = "<a".repeat(20_000) + ">".repeat(20_000);
+    expect(within(300, () => richTextToPlain(nested))).toBe(true);
+  });
+
   it("scans clipboard markup in time", () => {
     expect(within(300, () => countImages("<img".repeat(10_000)))).toBe(true);
     expect(within(300, () => dropsImages("<img".repeat(10_000)))).toBe(true);
     expect(within(300, () => prefersClipboardHtml("<style".repeat(10_000)))).toBe(true);
     expect(within(300, () => prefersClipboardHtml("<!--".repeat(10_000)))).toBe(true);
+  });
+});
+
+describe("the plain-text conversions drop a tag built out of another one", () => {
+  // The tag patterns stop at a nested "<", so one pass takes the inner <script>
+  // out and what closes up behind it reads as <script> again. Both helpers
+  // repeat the pass, so nothing tag-shaped survives.
+  const woven = "<scr<script>ipt>alert(1)</scr</script>ipt>";
+
+  it("leaves nothing that reads as a tag", () => {
+    expect(richTextToPlain(woven)).not.toMatch(/<script/i);
+    expect(htmlToPlainText(woven)).not.toMatch(/<script/i);
   });
 });
 
