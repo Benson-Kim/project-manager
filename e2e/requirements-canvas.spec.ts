@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { messages } from "../src/lib/messages";
+import { HISTORY_KEY_PREFIX } from "../src/modules/requirements/canvas/history-store";
 import { closeAlarmToast } from "./support/alarms";
 
 const M = messages.requirements.canvas;
@@ -80,6 +81,18 @@ async function canvasWithAll(page: Page, projectId: string, count: number): Prom
       .click();
     await expect(page.getByTestId("canvas-on-count")).toHaveText(M.onCanvasCount(placed));
   }
+}
+
+/**
+ * Empties this tab's saved canvas histories on the next load, the way signing out does. A history
+ * now outlives a reload, so a test that starts from "nothing to undo yet" has to say so.
+ */
+async function forgetUndoHistory(page: Page): Promise<void> {
+  await page.addInitScript((prefix: string) => {
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key.startsWith(prefix)) window.sessionStorage.removeItem(key);
+    }
+  }, HISTORY_KEY_PREFIX);
 }
 
 /**
@@ -751,6 +764,7 @@ test("Undo takes back a move, a link and a removal from the canvas, and they sta
   const edges = page.locator(".react-flow__edge");
   const node = nodes.filter({ hasText: business });
   const transform = () => node.evaluate((el) => (el as HTMLElement).style.transform);
+  await forgetUndoHistory(page);
   await page.reload();
   await expect(nodes).toHaveCount(2);
   await expect(undo).toBeDisabled();
@@ -1146,6 +1160,7 @@ test("right-clicking in focus mode offers Show all links without touching Undo",
   await canvasWithAll(page, projectId, 3);
   await linkDown(page, first, second, 1);
 
+  await forgetUndoHistory(page);
   await page.reload();
   const nodes = page.locator(".react-flow__node");
   await expect(nodes).toHaveCount(3);
