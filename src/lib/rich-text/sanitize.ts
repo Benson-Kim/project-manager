@@ -1,6 +1,8 @@
 import sanitizeHtml from "sanitize-html";
 import {
   CELL_SHADES,
+  CHECKED_VALUES,
+  CHECKLIST_TYPE,
   HIGHLIGHT_COLORS,
   PAGE_BREAK_VALUE,
   TEXT_COLORS,
@@ -11,6 +13,7 @@ import {
 } from "./formats";
 import { imagePixels, isAllowedImageSrc } from "./images";
 import { isAllowedLinkHref, isAllowedLocalPath, LOCAL_PATH_LINK_ATTRIBUTES } from "./links";
+import { MENTION_ATTRIBUTE, isMentionId } from "./mentions";
 import { installRichTextSanitizer } from "./schema";
 
 /**
@@ -79,6 +82,9 @@ function span(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.
     nearestColor(attribs["data-color"], TEXT_COLORS) ??
     nearestColor(styleColor(attribs.style), TEXT_COLORS);
   if (color) kept["data-color"] = color;
+  // A mention keeps only the id it names; its text is text like any other.
+  const mention = attribs[MENTION_ATTRIBUTE]?.trim();
+  if (isMentionId(mention)) kept[MENTION_ATTRIBUTE] = mention;
   return { tagName: "span", attribs: kept };
 }
 
@@ -99,6 +105,26 @@ function orderedList(_tagName: string, attribs: sanitizeHtml.Attributes): saniti
     kept.style = `list-style-type:${css}`;
   }
   return { tagName: "ol", attribs: kept };
+}
+
+/** <ul>: a checklist only for data-type="checklist", otherwise a plain bullet list. */
+function bulletList(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
+  return {
+    tagName: "ul",
+    attribs: attribs["data-type"] === CHECKLIST_TYPE ? { "data-type": CHECKLIST_TYPE } : {},
+  };
+}
+
+/** <li>: ticked or not, and only inside a checklist, where the box is drawn from it. */
+function listItem(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
+  const checked = attribs["data-checked"]?.trim();
+  return {
+    tagName: "li",
+    attribs:
+      checked && (CHECKED_VALUES as readonly string[]).includes(checked)
+        ? { "data-checked": checked }
+        : {},
+  };
 }
 
 /** <hr>: a page break only for data-page-break="true", otherwise a line. */
@@ -189,9 +215,11 @@ const OPTIONS: sanitizeHtml.IOptions = {
     img: ["src", "alt", "width", "height"],
     td: ["colspan", "rowspan", "data-shade"],
     th: ["colspan", "rowspan", "data-shade"],
-    span: ["style", "data-color"],
+    span: ["style", "data-color", MENTION_ATTRIBUTE],
     mark: ["data-color"],
     ol: ["start", "type", "style"],
+    ul: ["data-type"],
+    li: ["data-checked"],
     hr: ["data-page-break"],
     p: ["style", "data-indent"],
     ...Object.fromEntries(HEADINGS.map((h) => [h, ["style", "data-indent"]])),
@@ -242,6 +270,8 @@ const OPTIONS: sanitizeHtml.IOptions = {
     img: picture,
     mark: highlight,
     ol: orderedList,
+    ul: bulletList,
+    li: listItem,
     hr: rule,
     font: legacyFont,
     a: link,

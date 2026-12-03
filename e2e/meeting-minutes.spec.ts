@@ -137,7 +137,7 @@ test("minutes: build the agenda, discussion points and actions, then reorder fro
   test.slow();
   const minutes = await newMeeting(page);
   await expect(minutes.getByText(M.noAgenda)).toBeVisible();
-  await expect(minutes.getByTestId("open-actions")).toContainText(M.noOpenActions);
+  await expect(minutes.getByTestId("action-items-table")).toContainText(M.noActionItems);
 
   await addAgendaItem(page, "Budget");
   await addAgendaItem(page, "Risks");
@@ -153,12 +153,11 @@ test("minutes: build the agenda, discussion points and actions, then reorder fro
   await expect(budgetAction).toContainText("Gary Cantrall");
   await expect(budgetAction).toContainText(M.overdue);
 
-  // Open actions: earliest due first, the overdue one marked.
-  const open = minutes.getByTestId("open-action");
-  await expect(open).toHaveCount(2);
-  await expect(open.first()).toContainText("Send the revised budget");
-  await expect(open.first()).toContainText(M.overdue);
-  await expect(open.nth(1)).not.toContainText(M.overdue);
+  // The action table lists both, the overdue one marked.
+  const rows = minutes.getByTestId("action-table-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "Send the revised budget" })).toContainText(M.overdue);
+  await expect(rows.filter({ hasText: "Update the risk log" })).not.toContainText(M.overdue);
   await expect(minutes.getByTestId("overdue-count")).toHaveText(M.overdueCount(1));
 
   // Reorder with the keyboard: focus stays on the moved item's buttons.
@@ -204,6 +203,39 @@ test("minutes: build the agenda, discussion points and actions, then reorder fro
   expect(await axeClean(page)).toEqual([]);
 });
 
+test("minutes: an action added at the foot of the table carries into the next meeting", async ({
+  page,
+}) => {
+  test.slow();
+  const stamp = Date.now();
+  const text = `Circulate the recording ${stamp}`;
+  const minutes = await newMeeting(page);
+
+  // The order the minutes are written in: the agenda first, the actions last.
+  const sections = minutes.locator("> *");
+  await expect(sections.last()).toHaveAttribute("data-testid", "action-items-table");
+
+  // No agenda topic is needed: the add row sits at the foot of the action table.
+  const addRow = minutes.getByTestId("action-add-row");
+  await addRow.getByRole("button", { name: M.addAction, exact: true }).click();
+  const form = addRow.getByRole("form", { name: M.addAction });
+  await form.getByLabel(M.action, { exact: true }).fill(text);
+  await form.getByLabel(M.dueDate, { exact: true }).fill("2020-01-15");
+  await form.getByRole("button", { name: messages.actions.save }).click();
+  await expect(form).toHaveCount(0);
+
+  const row = minutes.getByTestId("action-table-row").filter({ hasText: text });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(M.overdue);
+
+  await page.reload();
+  await expect(minutes.getByTestId("action-table-row").filter({ hasText: text })).toHaveCount(1);
+
+  // Unfinished, so the project's next meeting inherits it (ADR-0043).
+  const next = await newMeeting(page);
+  await expect(next.getByTestId("carried-over-action").filter({ hasText: text })).toHaveCount(1);
+});
+
 test("minutes: a required text is asked for", async ({ page }) => {
   await newMeeting(page);
   await page.getByRole("button", { name: M.addAgendaItem, exact: true }).click();
@@ -247,7 +279,7 @@ test("minutes: deleting an agenda item takes its discussion points and actions",
   await addDiscussionPoint(page, "Drop me", "Going away");
   await addAction(page, "Going away", { text: "Never done" });
   await addAction(page, "Keep me", { text: "Still open" });
-  await expect(minutes.getByTestId("open-action")).toHaveCount(2);
+  await expect(minutes.getByTestId("action-table-row")).toHaveCount(2);
 
   await page.getByRole("button", { name: M.deleteItem("Drop me") }).click();
   const dialog = page.getByRole("dialog", {
@@ -259,7 +291,7 @@ test("minutes: deleting an agenda item takes its discussion points and actions",
 
   await expect(minutes.getByTestId("agenda-item")).toHaveCount(1);
   await expect(minutes.getByTestId("discussion-point")).toHaveCount(0);
-  await expect(minutes.getByTestId("open-action")).toHaveText([/Still open/]);
+  await expect(minutes.getByTestId("action-table-row")).toHaveText([/Still open/]);
   await page.reload();
   await expect(minutes.getByTestId("agenda-item")).toHaveText([/Keep me/]);
   await expect(minutes.getByText("Never done")).toHaveCount(0);
@@ -411,14 +443,13 @@ test("status: completing an action takes it off the open list (ADR-0043)", async
   await addAction(page, "Budget", { text: "Book the room", status: M.actionStatus["on-hold"] });
 
   // On hold still counts as open; only completed drops out.
-  await expect(minutes.getByTestId("open-action")).toHaveCount(2);
+  await expect(minutes.getByTestId("open-count")).toHaveText(M.openCount(2));
 
   const action = page.getByTestId("action-item").filter({ hasText: "Send the revised" });
   await action
     .getByLabel(M.setStatusOf("Send the revised budget"))
     .selectOption(M.actionStatus.completed);
-  await expect(minutes.getByTestId("open-action")).toHaveCount(1);
-  await expect(minutes.getByTestId("open-action")).toContainText("Book the room");
+  await expect(minutes.getByTestId("open-count")).toHaveText(M.openCount(1));
 
   // It survives a reload, and the action is still there to re-open.
   await page.reload();
@@ -455,7 +486,7 @@ test("on hold: the reason is asked for before the status is written (ADR-0044)",
   await page.getByTestId("hold-with-reason").click();
   await expect(action.getByTestId("on-hold-reason-note")).toContainText("Waiting on the supplier");
   // On hold still counts as open (ADR-0043).
-  await expect(minutes.getByTestId("open-action")).toHaveCount(1);
+  await expect(minutes.getByTestId("open-count")).toHaveText(M.openCount(1));
 
   // It survives a reload, and completing the action clears it: only a hold
   // carries a reason (CK_MeetingActionItem_OnHoldReason).
@@ -508,9 +539,9 @@ test("carry-over: an unfinished action follows into the project's later meetings
   await expect(carried).toContainText(M.overdue);
   await expect(carried).toContainText(M.carriedFrom(earlier));
 
-  // It is not one of this meeting's own actions, and it is not in its open list.
+  // It is not one of this meeting's own actions, and it is not in its table.
   await expect(minutes.getByTestId("action-item")).toHaveCount(0);
-  await expect(minutes.getByTestId("open-actions")).toContainText(M.noOpenActions);
+  await expect(minutes.getByTestId("action-items-table")).toContainText(M.noActionItems);
 
   // Completing it here clears it from this meeting and from the one that raised it.
   await carried
@@ -521,7 +552,7 @@ test("carry-over: an unfinished action follows into the project's later meetings
   ).toHaveCount(0);
 
   await page.goto(earlierUrl);
-  await expect(page.getByTestId("open-actions")).toContainText(M.noOpenActions);
+  await expect(page.getByTestId("action-items-table")).toContainText(M.noActionItems);
 });
 
 test("layout: present and apologies sit under the Location field, not in a side column", async ({
@@ -751,4 +782,52 @@ test("gantt minutes: an action pointed at a task is listed in that task's detail
   await expect(list.getByRole("link", { name: text })).toBeVisible();
   await list.getByRole("link", { name: text }).click();
   await page.waitForURL(meetingUrl);
+});
+
+test("minutes: a checklist is ticked in place and stays ticked through a save and a reload", async ({
+  page,
+}) => {
+  await newMeeting(page);
+  await addAgendaItem(page, "Handover");
+
+  await page.getByRole("button", { name: M.addDiscussionPointTo("Handover") }).click();
+  const form = page.getByRole("form", { name: M.addDiscussionPoint });
+  const editor = form.getByRole("textbox", { name: M.discussionPoint, exact: true });
+  await expect(editor).toBeVisible({ timeout: 15_000 });
+  await editor.click();
+
+  // The one strip at the top serves whichever box was last worked in.
+  const strip = page.getByTestId("shared-toolbar");
+  await strip.getByRole("button", { name: messages.richText.checklist }).click();
+  await page.keyboard.type("Send the pack");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Book the room");
+
+  const boxes = editor.locator("[data-checkbox]");
+  await expect(boxes).toHaveCount(2);
+
+  // One is ticked with the mouse, the other from the keyboard.
+  await boxes.first().click();
+  await expect(boxes.first()).toHaveAttribute("aria-checked", "true");
+  await boxes.nth(1).focus();
+  await page.keyboard.press(" ");
+  await expect(boxes.nth(1)).toHaveAttribute("aria-checked", "true");
+  await boxes.nth(1).click();
+  await expect(boxes.nth(1)).toHaveAttribute("aria-checked", "false");
+
+  await form.getByRole("button", { name: messages.actions.save }).click();
+  await expect(form).toHaveCount(0);
+
+  const saved = () => page.getByTestId("discussion-point").filter({ hasText: "Send the pack" });
+  await expect(saved().locator('li[data-checked="true"]')).toHaveText(/Send the pack/);
+  await expect(saved().locator('li[data-checked="false"]')).toHaveText(/Book the room/);
+
+  // The sanitiser keeps the tick, so it is still there on a fresh read.
+  await page.reload();
+  await closeAlarmToast(page);
+  await expect(saved().locator('li[data-checked="true"]')).toHaveText(/Send the pack/, {
+    timeout: 15_000,
+  });
+  await expect(saved().locator('li[data-checked="false"]')).toHaveText(/Book the room/);
+  await axeClean(page);
 });

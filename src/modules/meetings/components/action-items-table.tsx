@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import type { WorkspaceActionItem } from "../schemas/meeting";
@@ -72,7 +73,7 @@ function ActionItemRow({ action, index }: { action: WorkspaceActionItem; index: 
             </span>
             {action.Status === "on-hold" && action.OnHoldReason ? (
               <span className="text-xs text-ink-muted italic">
-                Hold reason: {action.OnHoldReason}
+                {M.onHoldReason}: {action.OnHoldReason}
               </span>
             ) : null}
           </div>
@@ -103,7 +104,7 @@ function ActionItemRow({ action, index }: { action: WorkspaceActionItem; index: 
             <span className="truncate text-sm text-ink">{action.AssigneeName}</span>
           </div>
         ) : (
-          <span className="text-xs italic text-ink-muted">Unassigned</span>
+          <span className="text-xs italic text-ink-muted">{M.unassigned}</span>
         )}
       </td>
 
@@ -137,9 +138,14 @@ function ActionItemRow({ action, index }: { action: WorkspaceActionItem; index: 
   );
 }
 
-/** Every action raised in this meeting, displayed in a clean card matching the project overview. */
+/**
+ * Every action raised in this meeting, with an add row at the foot: minutes are
+ * filled in live, and the last thing a meeting produces is an action nobody has
+ * a topic for yet, so one can be raised here without going back up the agenda.
+ */
 export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }) {
-  const { today } = useMinutes();
+  const { today, canCreate, focusSoon } = useMinutes();
+  const [adding, setAdding] = useState(false);
 
   const openCount = actions.filter((a) => a.Status !== "completed").length;
   const doneCount = actions.filter((a) => a.Status === "completed").length;
@@ -168,19 +174,25 @@ export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }
 
         {actions.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-ink-muted">
+            <span
+              data-testid="open-count"
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-ink-muted"
+            >
               <span className="h-2 w-2 rounded-full bg-accent" />
-              <span>{openCount} open</span>
+              <span>{M.openCount(openCount)}</span>
             </span>
             {overdueCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-danger/30 bg-danger-soft px-2.5 py-1 font-medium text-danger">
+              <span
+                data-testid="overdue-count"
+                className="inline-flex items-center gap-1.5 rounded-md border border-danger/30 bg-danger-soft px-2.5 py-1 font-medium text-danger"
+              >
                 <span className="h-2 w-2 rounded-full bg-danger" />
                 <span>{M.overdueCount(overdueCount)}</span>
               </span>
             )}
             <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-ink-muted">
               <span className="h-2 w-2 rounded-full bg-success" />
-              <span>{doneCount} completed</span>
+              <span>{M.completedCount(doneCount)}</span>
             </span>
           </div>
         )}
@@ -205,9 +217,7 @@ export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }
             </svg>
           </div>
           <p className="text-sm font-medium text-ink">{M.noActionItems}</p>
-          <p className="mt-1 max-w-sm text-xs text-ink-muted">
-            Actions raised under agenda topics or discussion points will appear here.
-          </p>
+          <p className="mt-1 max-w-sm text-xs text-ink-muted">{M.noActionItemsHint}</p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-b-lg">
@@ -242,6 +252,30 @@ export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }
           </table>
         </div>
       )}
+
+      {canCreate ? (
+        <div className="border-t border-line px-5 py-3.5 print:hidden" data-testid="action-add-row">
+          {adding ? (
+            <ActionItemForm
+              parent={{ meeting: true }}
+              onDone={() => {
+                setAdding(false);
+                focusSoon("action-table-add");
+              }}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-11"
+              data-focus-key="action-table-add"
+              onClick={() => setAdding(true)}
+            >
+              {M.addAction}
+            </Button>
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }

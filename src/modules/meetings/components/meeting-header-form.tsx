@@ -561,48 +561,52 @@ export function MeetingHeaderForm({
   );
 }
 
-/** The summary (objective, description, date received), then the conclusion, under the agenda. */
-export function MeetingNotesForm() {
+/** The summary: objective, description and the date the minutes were received. */
+export function MeetingSummaryForm() {
+  return (
+    <MeetingPartForm
+      part="notes"
+      title={M.notes}
+      titleKey="Summary"
+      level="h3"
+      fields={(values, errors) => (
+        <>
+          <Field label={M.objective} name="objective" errors={errors.objective}>
+            <RichTextEditor name="objective" defaultValue={values.objective as string} />
+          </Field>
+          <Field label={M.description} name="description" errors={errors.description}>
+            <RichTextEditor name="description" defaultValue={values.description as string} />
+          </Field>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+            <Field label={M.dateReceived} name="dateReceived" errors={errors.dateReceived}>
+              <DatePicker name="dateReceived" defaultValue={values.dateReceived as string} />
+            </Field>
+          </div>
+        </>
+      )}
+    />
+  );
+}
+
+/** What the meeting concluded, after the sections a user added. */
+export function MeetingConclusionForm() {
   const { sections } = useMinutes();
   return (
-    <>
-      <MeetingPartForm
-        part="notes"
-        title={M.notes}
-        titleKey="Summary"
-        level="h3"
-        fields={(values, errors) => (
-          <>
-            <Field label={M.objective} name="objective" errors={errors.objective}>
-              <RichTextEditor name="objective" defaultValue={values.objective as string} />
-            </Field>
-            <Field label={M.description} name="description" errors={errors.description}>
-              <RichTextEditor name="description" defaultValue={values.description as string} />
-            </Field>
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-              <Field label={M.dateReceived} name="dateReceived" errors={errors.dateReceived}>
-                <DatePicker name="dateReceived" defaultValue={values.dateReceived as string} />
-              </Field>
-            </div>
-          </>
-        )}
-      />
-      <MeetingPartForm
-        part="conclusion"
-        title={M.conclusion}
-        titleKey="Conclusion"
-        level="h3"
-        fields={(values, errors) => (
-          <Field
-            label={sectionTitle(sections, "Conclusion", M.conclusion)}
-            name="conclusion"
-            errors={errors.conclusion}
-            labelClassName="sr-only"
-          >
-            <RichTextEditor name="conclusion" defaultValue={values.conclusion as string} />
-          </Field>
-        )}
-      />
-    </>
+    <MeetingPartForm
+      part="conclusion"
+      title={M.conclusion}
+      titleKey="Conclusion"
+      level="h3"
+      fields={(values, errors) => (
+        <Field
+          label={sectionTitle(sections, "Conclusion", M.conclusion)}
+          name="conclusion"
+          errors={errors.conclusion}
+          labelClassName="sr-only"
+        >
+          <RichTextEditor name="conclusion" defaultValue={values.conclusion as string} />
+        </Field>
+      )}
+    />
   );
 }

@@ -1,9 +1,11 @@
 -- usp_MeetingActionItem_Create — add an action at the end of a discussion point's actions, or of the
 -- actions directly under an agenda item (module #10, ADR-0028); audits in-transaction; returns the
 -- new row with ProjectId.
--- Parent: @DiscussionPointId, else @AgendaItemId (VALIDATION 50004 when neither). The agenda item and
---   the meeting are always derived from the parent, never taken from the caller: an @AgendaItemId
---   that is not the discussion point's own is VALIDATION 50004. Parents must be live (NOT_FOUND 50001).
+-- Parent: @DiscussionPointId, else @AgendaItemId, else none at all — an action raised against the
+--   meeting itself, which @MeetingId then names (VALIDATION 50004 when all three are missing). With a
+--   parent the agenda item and the meeting are always derived from it, never taken from the caller: an
+--   @AgendaItemId that is not the discussion point's own is VALIDATION 50004. Parents must be live
+--   (NOT_FOUND 50001), and so must the meeting.
 -- Person responsible (checklist row 13): @AssignedToStakeholderId must be a live stakeholder of the
 --   meeting's project (VALIDATION 50004), checked inside the transaction with that row locked
 --   (UPDLOCK, HOLDLOCK) so a concurrent usp_Stakeholder_Delete fails the check or waits. AssigneeName
@@ -23,6 +25,7 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_MeetingActionItem_Create
     @DiscussionPointId       INT           = NULL,
     @AgendaItemId            INT           = NULL,
+    @MeetingId               INT           = NULL,
     @Action                  NVARCHAR(MAX) = NULL,
     @AssignedToStakeholderId INT           = NULL,
     @AssigneeOther           NVARCHAR(255) = NULL,
@@ -35,7 +38,7 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @MeetingId INT, @ParentAgendaId INT;
+    DECLARE @RowProjectId INT, @ParentAgendaId INT;
 
     IF @DiscussionPointId IS NOT NULL
     BEGIN
@@ -61,8 +64,16 @@ BEGIN
         IF @@ROWCOUNT = 0
             THROW 50001, N'NOT_FOUND:MeetingAgendaItem not found', 1;
     END
+    ELSE IF @MeetingId IS NOT NULL
+    BEGIN
+        SELECT @RowProjectId = m.ProjectId
+        FROM app.Meeting AS m
+        WHERE m.MeetingId = @MeetingId AND m.IsDeleted = 0;
+        IF @@ROWCOUNT = 0
+            THROW 50001, N'NOT_FOUND:Meeting not found', 1;
+    END
     ELSE
-        THROW 50004, N'VALIDATION:DiscussionPointId or AgendaItemId is required', 1;
+        THROW 50004, N'VALIDATION:DiscussionPointId, AgendaItemId or MeetingId is required', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
@@ -96,7 +107,9 @@ BEGIN
                        WHERE s.StakeholderId = @AssignedToStakeholderId AND s.ProjectId = @RowProjectId
                          AND s.IsDeleted = 0)
         THROW 50004, N'VALIDATION:The person responsible must be a stakeholder of the meeting''s project', 1;
-    IF NOT EXISTS (SELECT 1 FROM app.MeetingAgendaItem WHERE MeetingAgendaItemId = @AgendaItemId AND IsDeleted = 0)
+    IF @AgendaItemId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.MeetingAgendaItem
+                       WHERE MeetingAgendaItemId = @AgendaItemId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:MeetingAgendaItem not found', 1;
     IF @DiscussionPointId IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM app.MeetingDiscussionPoint
@@ -107,7 +120,10 @@ BEGIN
         ISNULL((SELECT MAX(SortOrder) FROM app.MeetingActionItem
                 WHERE IsDeleted = 0
                   AND ((@DiscussionPointId IS NOT NULL AND DiscussionPointId = @DiscussionPointId)
-                       OR (@DiscussionPointId IS NULL AND AgendaItemId = @AgendaItemId
+                       OR (@DiscussionPointId IS NULL AND @AgendaItemId IS NOT NULL
+                           AND AgendaItemId = @AgendaItemId AND DiscussionPointId IS NULL)
+                       OR (@DiscussionPointId IS NULL AND @AgendaItemId IS NULL
+                           AND MeetingId = @MeetingId AND AgendaItemId IS NULL
                            AND DiscussionPointId IS NULL))), 0) + 1;
 
     INSERT INTO app.MeetingActionItem ([MeetingId], [AgendaItemId], [DiscussionPointId], [Action],

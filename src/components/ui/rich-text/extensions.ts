@@ -12,6 +12,8 @@ import {
   LOCAL_PATH_LINK_ATTRIBUTES,
   localPathPasteRanges,
 } from "@/lib/rich-text/links";
+import { CheckList, CheckListItem } from "./checklist-extensions";
+import { Mention } from "./mention-extensions";
 import { NamedHighlight, PageBreak, RichTextFormats, TextColorMark } from "./format-extensions";
 
 /** Word's Ctrl+Shift+X strikethrough, next to Tiptap's own Ctrl+Shift+S. */
@@ -109,6 +111,9 @@ export const PictureResizeKeys = Extension.create({
  */
 export const richTextExtensions = [
   LocalPathMark,
+  CheckList,
+  CheckListItem,
+  Mention,
   StarterKit.configure({
     code: false,
     codeBlock: false,

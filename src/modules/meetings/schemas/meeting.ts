@@ -232,6 +232,8 @@ export const workspaceParticipantSchema = z.object({
   /** "Name - Position, Organization" (Access qryMeetingAttendees); "Name - Organization" for a guest. */
   Label: z.string(),
   IsApology: z.boolean(),
+  /** The one participant chairing the meeting (migration 105). */
+  IsChair: z.boolean(),
   StakeholderIsDeleted: z.boolean(),
   /** A guest: someone who attended without being a stakeholder. Both null for a stakeholder. */
   GuestName: z.string().nullable(),
@@ -279,6 +281,8 @@ export const rosterEntrySchema = z.object({
   /** Both null for a stakeholder who is not invited. */
   MeetingParticipantId: z.number().int().nullable(),
   IsApology: z.boolean().nullable(),
+  /** The one participant chairing the meeting (migration 105). */
+  IsChair: z.boolean(),
   /** A participant who is no longer a live stakeholder of the project: kept, read-only. */
   IsHistorical: z.boolean(),
   /** A guest's name and organization; both null for a stakeholder. */

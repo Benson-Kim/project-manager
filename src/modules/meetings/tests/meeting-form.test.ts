@@ -244,7 +244,21 @@ describe("minutes schemas", () => {
     ).toBe(M.discussionPointRequired);
   });
 
-  it("an action needs a discussion point or an agenda item", () => {
+  it("an action raised at the foot of the minutes names the meeting instead", () => {
+    const parsed = createActionItemSchema.parse({
+      meetingId: "7",
+      discussionPointId: "",
+      agendaItemId: "",
+      action: "Do it",
+    });
+    expect(parsed).toMatchObject({
+      meetingId: 7,
+      discussionPointId: null,
+      agendaItemId: null,
+    });
+  });
+
+  it("an action needs a discussion point, an agenda item or the meeting", () => {
     expect(issuesOf(createActionItemSchema.safeParse({ action: "Do it" }))).toEqual({
       agendaItemId: M.actionParentRequired,
     });
@@ -479,8 +493,8 @@ describe("setParticipantsSchema", () => {
     });
     expect(parsed.stamp).toBe(2004);
     expect(parsed.participants).toEqual([
-      { stakeholderId: 3, isApology: false },
-      { stakeholderId: 4, isApology: true },
+      { stakeholderId: 3, isApology: false, isChair: false },
+      { stakeholderId: 4, isApology: true, isChair: false },
     ]);
   });
 
@@ -499,9 +513,14 @@ describe("setParticipantsSchema", () => {
       ],
     });
     expect(parsed.participants).toEqual([
-      { guestName: "Ada Lovelace", guestOrganization: "Analytical Engines", isApology: false },
-      { guestName: "Bob", guestOrganization: null, isApology: true },
-      { guestName: "Cy", guestOrganization: null, isApology: false },
+      {
+        guestName: "Ada Lovelace",
+        guestOrganization: "Analytical Engines",
+        isApology: false,
+        isChair: false,
+      },
+      { guestName: "Bob", guestOrganization: null, isApology: true, isChair: false },
+      { guestName: "Cy", guestOrganization: null, isApology: false, isChair: false },
     ]);
   });
 

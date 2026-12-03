@@ -1,3 +1,5 @@
+import type { MentionPerson } from "@/components/ui/rich-text/mention-extensions";
+import { GUEST_MENTION_ID } from "@/lib/rich-text/mentions";
 import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeholder-options";
 import { isOpenStatus } from "./meeting";
 import type {
@@ -82,6 +84,26 @@ export function buildMinutes(
     actions.get(followUp.MeetingActionItemId)?.followUps.push(followUp);
   }
   return [...agenda.values()];
+}
+
+/**
+ * Every action this meeting raised, each with its follow-ups, in the order the
+ * table shows them. Unlike the agenda tree this keeps the ones raised at the
+ * foot of the minutes, which have no topic above them.
+ */
+export function allActionNodes(
+  workspace: Pick<MeetingWorkspace, "actionItems" | "followUps">,
+): ActionNode[] {
+  const nodes = new Map<number, ActionNode>();
+  for (const action of workspace.actionItems) {
+    nodes.set(action.MeetingActionItemId, { action, followUps: [] });
+  }
+  for (const followUp of [...workspace.followUps].sort(
+    bySortOrder((f) => f.MeetingActionFollowUpId),
+  )) {
+    nodes.get(followUp.MeetingActionItemId)?.followUps.push(followUp);
+  }
+  return [...nodes.values()];
 }
 
 export interface Sibling {
@@ -183,6 +205,18 @@ export function carriedOverActions(rows: CarriedOverAction[], today: string): Ca
  * current person responsible who is no longer one stays on offer, so saving
  * the action's text keeps them (the proc checks the person only on a change).
  */
+/**
+ * Who `@` may name in this meeting: its project's live stakeholders, and its
+ * guests, who are named in the text only and have no row to reach (id 0).
+ * Somebody who has left the project is not offered, so a mention is never
+ * written against a stakeholder who is no longer there.
+ */
+export function mentionPeople(roster: readonly RosterEntry[]): MentionPerson[] {
+  return roster.flatMap((entry) =>
+    entry.IsHistorical ? [] : [{ id: entry.StakeholderId ?? GUEST_MENTION_ID, label: entry.Label }],
+  );
+}
+
 export function personOptions(
   roster: RosterEntry[],
   current?: { id: number | null; name: string | null },
