@@ -214,6 +214,31 @@
   color-scheme: dark;
 }
 
+/* Sticky-note paper: the same in every theme and in print, like a real note. Each ink is chosen
+   for >= 4.5:1 on its fill (guarded by src/modules/cross-links/tests/sticky-colours.test.ts). */
+:root {
+  --sticky-teal: #2bb5a6;
+  --sticky-teal-ink: #04302c;
+  --sticky-yellow: #fde047;
+  --sticky-yellow-ink: #422006;
+  --sticky-orange: #fb923c;
+  --sticky-orange-ink: #431407;
+  --sticky-purple: #7e22ce;
+  --sticky-purple-ink: #faf5ff;
+  --sticky-sky: #7dd3fc;
+  --sticky-sky-ink: #0c4a6e;
+  --sticky-red: #c62828;
+  --sticky-red-ink: #ffffff;
+  --sticky-pink: #f9a8d4;
+  --sticky-pink-ink: #500724;
+  --sticky-green: #4ade80;
+  --sticky-green-ink: #052e16;
+  --sticky-forest: #166534;
+  --sticky-forest-ink: #f0fdf4;
+  --sticky-gray: #cbd5e1;
+  --sticky-gray-ink: #1e293b;
+}
+
 /* Dark variant for the rare case a component needs an explicit dark: utility. */
 @custom-variant dark ([data-theme="dark"] &);
 

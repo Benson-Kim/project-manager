@@ -281,7 +281,7 @@ const createProject = (name, actor = PM) =>
       EndBLabel: "Decision 2",
       LinkTitle: `${stamp} Link 1-2`,
       NoteText: "x < y is valid plain text",
-      Color: "blue",
+      Color: "sky",
       ActorUserId: CONTRIB,
     });
     cleanupCrossLinks.push(link12);
@@ -361,11 +361,11 @@ const createProject = (name, actor = PM) =>
       CrossLinkId: link12.CrossLinkId,
       LinkTitle: `${stamp} Updated`,
       NoteText: "Edited",
-      Color: "green",
+      Color: "forest",
       RowVer: link12.RowVer,
       ActorUserId: CONTRIB,
     });
-    ok(updated12.LinkTitle === `${stamp} Updated` && updated12.Color === "green", "Contributor updates cross-link");
+    ok(updated12.LinkTitle === `${stamp} Updated` && updated12.Color === "forest", "Contributor updates cross-link");
     await expectCode(50002, "stale RowVer throws 50002 CONFLICT", () =>
       one("usp_CrossLink_Update", {
         CrossLinkId: link12.CrossLinkId,
@@ -670,7 +670,7 @@ const createProject = (name, actor = PM) =>
     const dashUpd = await one("usp_PageNote_Update", {
       PageNoteId: dashNote.PageNoteId,
       Body: `${stamp} Updated private dash`,
-      Color: "blue",
+      Color: "sky",
       RowVer: dashNote.RowVer,
       ActorUserId: CONTRIB,
     });
@@ -759,6 +759,49 @@ const createProject = (name, actor = PM) =>
       ActorUserId: CONTRIB,
     });
     ok(true, "Personal: a Contributor deletes their own project page note");
+
+    const palette = ["teal", "yellow", "orange", "purple", "sky", "red", "pink", "green", "forest", "gray"];
+    for (const colour of palette) {
+      const note = await one("usp_PageNote_Create", {
+        ModuleKey: "decisions",
+        ProjectId: p1.ProjectId,
+        EntityId: d1.DecisionId,
+        SubEntityId: null,
+        AnchorKind: "record",
+        AnchorKey: `row:${d1.DecisionId}`,
+        AnchorLabel: "D1",
+        Body: `${stamp} Palette ${colour}`,
+        Color: colour,
+        ActorUserId: CONTRIB,
+      });
+      cleanupPageNotes.push(note);
+      ok(note.Color === colour, `Palette: a page note saves the colour ${colour}`);
+      const moved = await one("usp_PageNote_Update", {
+        PageNoteId: note.PageNoteId,
+        Body: `${stamp} Palette ${colour} again`,
+        Color: palette[(palette.indexOf(colour) + 1) % palette.length],
+        RowVer: note.RowVer,
+        ActorUserId: CONTRIB,
+      });
+      ok(
+        moved.Color === palette[(palette.indexOf(colour) + 1) % palette.length],
+        `Palette: a page note changes from ${colour} to the next colour`,
+      );
+    }
+    await expectCode(50004, "Palette: the retired colour blue is refused on a page note", () =>
+      one("usp_PageNote_Create", {
+        ModuleKey: "decisions",
+        ProjectId: p1.ProjectId,
+        EntityId: d1.DecisionId,
+        SubEntityId: null,
+        AnchorKind: "record",
+        AnchorKey: `row:${d1.DecisionId}`,
+        AnchorLabel: "D1",
+        Body: `${stamp} Palette blue`,
+        Color: "blue",
+        ActorUserId: CONTRIB,
+      }),
+    );
 
     // 7. Caps under sp_getapplock: 20 page notes per location (21st -> 50007).
     const capNotes = await Promise.all(

@@ -63,7 +63,7 @@ BEGIN
        OR (@EndBAnchorKey IS NOT NULL AND (LEN(@EndBAnchorKey) > 80 OR @EndBAnchorKey COLLATE Latin1_General_BIN2 LIKE N'%[^-a-z0-9:_]%'))
         THROW 50004, N'VALIDATION:Invalid anchor key', 1;
 
-    IF @Color NOT IN (N'yellow', N'blue', N'green', N'orange', N'purple', N'gray')
+    IF @Color NOT IN (N'teal', N'yellow', N'orange', N'purple', N'sky', N'red', N'pink', N'green', N'forest', N'gray')
         THROW 50004, N'VALIDATION:Unknown colour', 1;
 
     -- Plain-text invariant: refuse HTML tags in any text column.

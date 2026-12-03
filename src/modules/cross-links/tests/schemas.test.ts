@@ -39,7 +39,7 @@ describe("cross-links and page-notes plain-text and DTO schemas", () => {
       endB,
       linkTitle: "Mitigation",
       noteText: "Cost < $50k if done in Q1",
-      color: "blue",
+      color: "sky",
     });
     expect(okLink.noteText).toBe("Cost < $50k if done in Q1");
   });
