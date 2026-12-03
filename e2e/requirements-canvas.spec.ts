@@ -69,8 +69,13 @@ async function addSubRequirement(page: Page, projectId: string, under: string, t
   await expect(form).toHaveCount(0, { timeout: 15_000 });
 }
 
-/** A new canvas with every requirement of the project placed on it. */
+/**
+ * A new canvas with every requirement of the project placed on it, waiting for those writes to
+ * land. The count beside the list is the placement showing at once, not the save, so a caller
+ * that reloads straight after it would cut the last save short and come back a card down.
+ */
 async function canvasWithAll(page: Page, projectId: string, count: number): Promise<void> {
+  const settled = savesSettled(page);
   const canvasPath = `/projects/${projectId}/deliverables/canvas`;
   await page.goto(canvasPath);
   await createCanvas(page, canvasPath);
@@ -81,6 +86,7 @@ async function canvasWithAll(page: Page, projectId: string, count: number): Prom
       .click();
     await expect(page.getByTestId("canvas-on-count")).toHaveText(M.onCanvasCount(placed));
   }
+  await settled();
 }
 
 /**
