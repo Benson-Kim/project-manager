@@ -10,7 +10,7 @@ import { ActionLogLinks } from "./action-log-links";
 import { ActionTaskLinks } from "./action-task-links";
 import { useMinutes } from "./minutes-context";
 import { ActionItemForm } from "./minutes-forms";
-import { ActionStatusCell, OverdueBadge } from "./minutes-tree";
+import { ActionDoneBox, ActionStatusCell, OverdueBadge } from "./minutes-tree";
 
 const M = messages.meetings;
 
@@ -55,13 +55,14 @@ function ActionItemRow({ action, index }: { action: WorkspaceActionItem; index: 
     <tr data-testid="action-table-row" className={`group transition-colors ${rowTone}`}>
       {/* Index */}
       <td
-        className={`${tdStyle} relative w-10 text-center font-mono text-xs text-ink-muted before:absolute before:inset-y-0 before:left-0 before:w-1 before:content-[''] ${barTone}`}
+        className={`${tdStyle} relative w-16 font-mono text-xs text-ink-muted before:absolute before:inset-y-0 before:left-0 before:w-1 before:content-[''] ${barTone}`}
       >
-        {isCompleted ? (
-          <span className="font-semibold text-success">✓{index + 1}</span>
-        ) : (
-          <span>{index + 1}</span>
-        )}
+        <div className="flex items-center justify-center gap-1.5">
+          <ActionDoneBox action={action} name={name} />
+          <span className={isCompleted ? "font-semibold text-success" : undefined}>
+            {index + 1}
+          </span>
+        </div>
       </td>
 
       {/* Action & Edit */}
@@ -224,7 +225,7 @@ export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }
           <table className="w-full border-collapse">
             <thead className="bg-surface-sunken/60 text-left border-b border-line">
               <tr>
-                <th scope="col" className={`${thStyle} w-10 text-center`}>
+                <th scope="col" className={`${thStyle} w-16 text-center`}>
                   #
                 </th>
                 <th scope="col" className={thStyle}>

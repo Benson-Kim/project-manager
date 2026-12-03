@@ -446,6 +446,7 @@ test("follow-ups: an action takes many, each with its person and dates (ADR-0043
 });
 
 test("status: completing an action takes it off the open list (ADR-0043)", async ({ page }) => {
+  test.slow();
   const minutes = await newMeeting(page);
   await addAgendaItem(page, "Budget");
   await addAction(page, "Budget", { text: "Send the revised budget", due: "2099-12-31" });
@@ -468,6 +469,16 @@ test("status: completing an action takes it off the open list (ADR-0043)", async
       .filter({ hasText: "Send the revised" })
       .getByLabel(M.setStatusOf("Send the revised budget")),
   ).toHaveValue("completed");
+
+  // The tick writes the same status, so one click marks a thing done mid-meeting.
+  const room = page.getByTestId("action-item").filter({ hasText: "Book the room" });
+  await room.getByLabel(M.markActionDone("Book the room")).check();
+  await expect(room.getByLabel(M.setStatusOf("Book the room"))).toHaveValue("completed");
+  await expect(minutes.getByTestId("open-count")).toHaveText(M.openCount(0));
+
+  await room.getByLabel(M.markActionDone("Book the room")).uncheck();
+  await expect(room.getByLabel(M.setStatusOf("Book the room"))).toHaveValue("in-progress");
+  await expect(minutes.getByTestId("open-count")).toHaveText(M.openCount(1));
 });
 
 test("on hold: the reason is asked for before the status is written (ADR-0044)", async ({
@@ -752,7 +763,7 @@ test("minutes: a section is renamed and a box added, both kept and printed", asy
   const minutes = await newMeeting(page);
   const meetingUrl = page.url();
 
-  await minutes.getByTestId("rename-Agenda").click();
+  await minutes.getByTestId("rename-Agenda").dblclick();
   const rename = minutes.getByTestId("section-form");
   await rename.getByLabel(M.sectionTitle, { exact: true }).fill("Topics");
   await rename.getByRole("button", { name: messages.actions.save }).click();

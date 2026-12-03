@@ -7,6 +7,7 @@ import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
+import { Select } from "@/components/ui/form/inputs";
 import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { useToast } from "@/components/ui/toast";
 import { PANEL_BODY, PANEL_SHELL } from "@/components/ui/panel-styles";
@@ -30,6 +31,7 @@ import {
   isGuest,
   participantsPayload,
   personKey,
+  pickChair,
   rosterAfterSave,
   type Attendance,
   type Chair,
@@ -219,9 +221,15 @@ export function ParticipantsPanel({
     }
   };
 
-  const pickChair = (entry: RosterEntry) => {
+  const chooseChair = (key: Chair) => {
+    const next = pickChair(entries, choices, key);
+    setChoices(next.choices);
+    setPicked(next.picked);
+  };
+
+  const toggleChair = (entry: RosterEntry) => {
     const key = personKey(entry);
-    setPicked(chair === key ? null : key);
+    chooseChair(chair === key ? null : key);
   };
 
   const reload = () => {
@@ -288,7 +296,7 @@ export function ParticipantsPanel({
           <span className="text-xs text-ink-muted" data-testid="participant-counts">
             {M.attendedCount(counts.attended)} · {M.apologyCount(counts.apologies)}
           </span>
-          {chairLabel ? (
+          {chairLabel && !canEdit ? (
             <span className="text-xs font-medium text-ink" data-testid="participant-chair-name">
               {M.chairedBy}: {chairLabel}
             </span>
@@ -397,6 +405,34 @@ export function ParticipantsPanel({
             aria-labelledby={headingId}
             className="flex flex-col gap-4"
           >
+            {canEdit ? (
+              <div className="flex flex-wrap items-center gap-2" data-testid="chair-picker">
+                <label htmlFor={`${searchId}-chair`} className="text-sm font-medium text-ink">
+                  {M.chairedBy}
+                </label>
+                <div className="w-full sm:max-w-xs">
+                  <Select
+                    id={`${searchId}-chair`}
+                    data-testid="chair-select"
+                    value={chair ?? ""}
+                    aria-describedby={`${searchId}-chair-hint`}
+                    onChange={(event) => chooseChair(event.target.value || null)}
+                  >
+                    <option value="">{M.noChair}</option>
+                    {entries
+                      .filter((entry) => !entry.IsHistorical)
+                      .map((entry) => (
+                        <option key={personKey(entry)} value={personKey(entry)}>
+                          {entry.Label}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
+                <p id={`${searchId}-chair-hint`} className="text-xs text-ink-muted">
+                  {M.chairPickHint}
+                </p>
+              </div>
+            ) : null}
             {!canEdit ? (
               <p id={`${searchId}-read-only`} className="sr-only">
                 {messages.app.readOnly}
@@ -412,7 +448,7 @@ export function ParticipantsPanel({
                       entry={entry}
                       attendance={attendanceOf(entry, choices)}
                       isChair={chair === personKey(entry)}
-                      onChair={canEdit ? pickChair : undefined}
+                      onChair={canEdit ? toggleChair : undefined}
                       disabled={!canEdit || entry.IsHistorical}
                       describedBy={canEdit ? undefined : `${searchId}-read-only`}
                       onPick={pick}
@@ -598,7 +634,7 @@ function ParticipantRow({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
-        {onChair && attendance !== "none" ? (
+        {onChair ? (
           <button
             type="button"
             aria-pressed={isChair}

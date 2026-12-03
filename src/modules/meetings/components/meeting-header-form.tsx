@@ -281,7 +281,7 @@ function MeetingPartForm({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const values = meetingFormValues(meeting);
   const Heading = level;
-  const heading = (text: string) => (
+  const heading = (text: React.ReactNode) => (
     <Heading
       id={headingId}
       className="text-xs font-semibold uppercase tracking-wide text-ink-muted"

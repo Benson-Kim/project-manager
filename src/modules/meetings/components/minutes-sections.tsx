@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
@@ -37,9 +37,16 @@ function SectionForm({
     <MinutesForm
       part={`section-${row?.MeetingMinutesSectionId ?? sectionKey ?? "new"}`}
       schema={saveMinutesSectionSchema}
-      label={row || sectionKey ? M.renameSection(title) : M.addSection}
+      label={
+        row || sectionKey
+          ? withBody
+            ? M.editItem(title)
+            : M.changeSectionTitle(title)
+          : M.addSection
+      }
       testId="section-form"
       submit={saveMinutesSectionAction}
+      closeOnEscape={!withBody}
       onSaved={(workspace) => {
         answer(workspace, withBody);
         onDone();
@@ -76,6 +83,44 @@ function SectionForm({
   );
 }
 
+/**
+ * A title that opens its own edit form: a double-click on it, or Enter, Space
+ * or F2 once it has focus. Minutes are written while the meeting runs, so a
+ * title is changed where it is read instead of through a button beside it.
+ */
+function TitleTrigger({
+  title,
+  testId,
+  focusKey,
+  describedBy,
+  onEdit,
+}: {
+  title: string;
+  testId?: string;
+  focusKey: string;
+  describedBy: string;
+  onEdit: () => void;
+}) {
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      data-testid={testId}
+      data-focus-key={focusKey}
+      aria-describedby={describedBy}
+      onDoubleClick={onEdit}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " " && event.key !== "F2") return;
+        event.preventDefault();
+        onEdit();
+      }}
+      className="-mx-1 cursor-text rounded-sm px-1 hover:bg-surface-sunken focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus print:mx-0 print:px-0"
+    >
+      {title}
+    </span>
+  );
+}
+
 /** A built-in section's heading, under the title the meeting gave it. */
 export function SectionHeading({
   sectionKey,
@@ -84,10 +129,12 @@ export function SectionHeading({
 }: {
   sectionKey: MinutesSectionKey;
   fallback: string;
-  heading: (title: string) => React.ReactNode;
+  heading: (title: React.ReactNode) => React.ReactNode;
 }) {
-  const { canEdit, canDelete, askDelete, sections } = useMinutes();
+  const { canEdit, canDelete, askDelete, sections, focusSoon } = useMinutes();
   const [editing, setEditing] = useState(false);
+  const hintId = useId();
+  const focusKey = `section-title-${sectionKey}`;
   const row = sections.find((section) => section.SectionKey === sectionKey) ?? null;
   const title = row?.Title ?? fallback;
 
@@ -98,23 +145,32 @@ export function SectionHeading({
         sectionKey={sectionKey}
         title={title}
         withBody={false}
-        onDone={() => setEditing(false)}
+        onDone={() => {
+          setEditing(false);
+          focusSoon(focusKey);
+        }}
       />
     );
   }
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {heading(title)}
+      {heading(
+        canEdit ? (
+          <TitleTrigger
+            title={title}
+            testId={`rename-${sectionKey}`}
+            focusKey={focusKey}
+            describedBy={hintId}
+            onEdit={() => setEditing(true)}
+          />
+        ) : (
+          title
+        ),
+      )}
       {canEdit ? (
-        <button
-          type="button"
-          className={textButton}
-          aria-label={M.renameSection(title)}
-          data-testid={`rename-${sectionKey}`}
-          onClick={() => setEditing(true)}
-        >
-          {M.rename}
-        </button>
+        <span id={hintId} className="sr-only">
+          {M.editTitleHint}
+        </span>
       ) : null}
       {row && canDelete ? (
         <button
@@ -138,13 +194,19 @@ export function SectionHeading({
 
 /** The boxes users added to the minutes, each with a title and formatted text, under the button that adds one. */
 export function CustomSections({ sections }: { sections: WorkspaceSection[] }) {
-  const { canEdit, canDelete, askDelete, sectionView } = useMinutes();
+  const { canEdit, canDelete, askDelete, sectionView, focusSoon } = useMinutes();
   const [adding, setAdding] = useState(false);
+  const hintId = useId();
   const [editingId, setEditingId] = useState<number | null>(null);
   const boxes = sections.filter((section) => section.SectionKey === null);
 
   return (
     <div className="flex flex-col gap-4" data-testid="custom-sections">
+      {canEdit ? (
+        <span id={hintId} className="sr-only">
+          {M.editTitleHint}
+        </span>
+      ) : null}
       {canEdit ? (
         adding ? (
           <SectionForm
@@ -176,7 +238,10 @@ export function CustomSections({ sections }: { sections: WorkspaceSection[] }) {
               sectionKey={null}
               title={box.Title}
               withBody
-              onDone={() => setEditingId(null)}
+              onDone={() => {
+                setEditingId(null);
+                focusSoon(`section-title-${id}`);
+              }}
             />
           );
         }
@@ -192,18 +257,18 @@ export function CustomSections({ sections }: { sections: WorkspaceSection[] }) {
                 id={`section-${id}-heading`}
                 className="text-sm font-medium text-ink wrap-anywhere"
               >
-                {box.Title}
+                {canEdit ? (
+                  <TitleTrigger
+                    title={box.Title}
+                    testId="edit-custom-section"
+                    focusKey={`section-title-${id}`}
+                    describedBy={hintId}
+                    onEdit={() => setEditingId(id)}
+                  />
+                ) : (
+                  box.Title
+                )}
               </h3>
-              {canEdit ? (
-                <button
-                  type="button"
-                  className={textButton}
-                  aria-label={M.editItem(box.Title)}
-                  onClick={() => setEditingId(id)}
-                >
-                  {messages.actions.edit}
-                </button>
-              ) : null}
               {canDelete ? (
                 <button
                   type="button"

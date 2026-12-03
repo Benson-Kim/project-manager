@@ -15,6 +15,7 @@ import { imagePixels, isAllowedImageSrc } from "./images";
 import { isAllowedLinkHref, isAllowedLocalPath, LOCAL_PATH_LINK_ATTRIBUTES } from "./links";
 import { MENTION_ATTRIBUTE, isMentionId } from "./mentions";
 import { installRichTextSanitizer } from "./schema";
+import { stripRepeatedly } from "./strip-tags";
 
 /**
  * Server-side rich-text sanitiser (ADR-0025, ADR-0041). The allow-list is
@@ -300,15 +301,15 @@ export function sanitizeRichText(html: string): string {
  * <br> become line breaks, table cells are tab-separated, entities decoded.
  */
 export function htmlToPlainText(html: string): string {
+  const blocks = sanitizeRichText(html)
+    // A list item's or cell's last paragraph ends with its container, not a line.
+    .replace(/<\/p>(?=<\/(?:li|td|th)>)/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<hr[^>]*>/gi, "\n")
+    .replace(/<\/(?:p|h[2-6]|li|tr|blockquote)>/gi, "\n")
+    .replace(/<\/(?:td|th)>/gi, "\t");
   return (
-    sanitizeRichText(html)
-      // A list item's or cell's last paragraph ends with its container, not a line.
-      .replace(/<\/p>(?=<\/(?:li|td|th)>)/gi, "")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<hr[^>]*>/gi, "\n")
-      .replace(/<\/(?:p|h[2-6]|li|tr|blockquote)>/gi, "\n")
-      .replace(/<\/(?:td|th)>/gi, "\t")
-      .replace(/<[^>]*>/g, "")
+    stripRepeatedly(blocks, /<[^>]*>/g)
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&quot;/g, '"')

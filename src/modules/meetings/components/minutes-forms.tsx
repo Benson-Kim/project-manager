@@ -73,6 +73,7 @@ export function MinutesForm<S extends z.ZodType>({
   submit,
   onSaved,
   onClose,
+  closeOnEscape = false,
   children,
 }: {
   /** The form's name in the unsaved-changes scope; unique on the page. */
@@ -83,6 +84,11 @@ export function MinutesForm<S extends z.ZodType>({
   submit: (data: FormData) => Promise<MinutesAnswer>;
   onSaved: (workspace: MeetingWorkspace | null) => void;
   onClose: () => void;
+  /**
+   * Escape gives up on the form. Only for forms that hold a single short
+   * field: Escape over a box of formatted text would throw the text away.
+   */
+  closeOnEscape?: boolean;
   children: (errors: Record<string, string[]>, changed: () => void) => React.ReactNode;
 }) {
   const router = useRouter();
@@ -139,6 +145,11 @@ export function MinutesForm<S extends z.ZodType>({
       data-testid={testId}
       onSubmit={onSubmit}
       onChange={changed}
+      onKeyDown={(event) => {
+        if (!closeOnEscape || event.key !== "Escape" || pending) return;
+        event.preventDefault();
+        close();
+      }}
       onBlur={(event) => {
         if (dirty) form.onBlur(event);
       }}

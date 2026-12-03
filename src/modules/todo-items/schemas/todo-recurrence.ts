@@ -2,6 +2,7 @@ import { z } from "zod";
 import { actorAccessSchema } from "@/lib/auth/actor-access";
 import { LOCAL_WALL_CLOCK } from "@/lib/local-time";
 import { listValue } from "@/lib/lookup-lists";
+import { stripRepeatedly } from "@/lib/rich-text/strip-tags";
 import {
   ALL_WEEKDAYS,
   CALENDAR_MAX_DAYS,
@@ -205,9 +206,10 @@ const NOTE_LINE_MAX = 140;
 /** The first line of a to-do's rich-text notes as plain text, or null when there is none. */
 export function notesFirstLine(html: string | null): string | null {
   if (html === null) return null;
-  const text = html
-    .replace(/<\/(p|div|h[1-6]|li|blockquote|pre|tr)>|<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+  const text = stripRepeatedly(
+    html.replace(/<\/(p|div|h[1-6]|li|blockquote|pre|tr)>|<br\s*\/?>/gi, "\n"),
+    /<[^>]*>/g,
+  )
     .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")

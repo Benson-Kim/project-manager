@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { htmlToPlainText, legacyFontSizeToPt, sanitizeRichText } from "../rich-text/sanitize";
 import { isEmptyRichText } from "../rich-text/schema";
+import { stripRepeatedly } from "../rich-text/strip-tags";
 
 const ALLOWED_TAGS = new Set([
   "p",
@@ -487,8 +488,7 @@ describe("legacy Access markup", () => {
     const clean = sanitizeRichText(html);
     expectOnlyAllowedMarkup(clean);
     expect(clean).not.toMatch(/<\/?(div|font)\b/i);
-    const text = html
-      .replace(/<[^>]*>/g, "")
+    const text = stripRepeatedly(html, /<[^>]*>/g)
       .replace(/&quot;/g, '"')
       .replace(/&amp;/g, "&");
     expect(words(htmlToPlainText(html))).toBe(words(text));
