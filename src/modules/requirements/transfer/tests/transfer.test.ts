@@ -101,10 +101,7 @@ describe("requirements transfer: export", () => {
     );
     const payload = await requirementsTransfer.buildPayload({ projectId: 5, actorUserId: 9 });
     expect(payload).toEqual({
-      requirements: [
-        entry(A),
-        entry(C, { type: "FR", estimateDays: 2.5, validatesUids: [A] }),
-      ],
+      requirements: [entry(A), entry(C, { type: "FR", estimateDays: 2.5, validatesUids: [A] })],
     });
     expect(vi.mocked(execProcSets)).toHaveBeenCalledWith("usp_Requirement_ListForTransfer", {
       ProjectId: 5,
@@ -143,7 +140,9 @@ describe("requirements transfer: import", () => {
       "usp_Requirement_SetMoSCoW",
       "usp_Requirement_Update",
     ]);
-    const [create, update, moscow, link] = vi.mocked(execProcTx).mock.calls.map(([, , params]) => params);
+    const [create, update, moscow, link] = vi
+      .mocked(execProcTx)
+      .mock.calls.map(([, , params]) => params);
     expect(create).toMatchObject({
       ProjectId: 5,
       RequirementType: "FR",
@@ -203,8 +202,14 @@ describe("requirements transfer: import", () => {
       "usp_Requirement_Update",
     ]);
     const calls = vi.mocked(execProcTx).mock.calls.map(([, , params]) => params ?? {});
-    expect(calls.every((params) => params.ProjectId === undefined || params.ProjectId === 99)).toBe(true);
-    expect(calls[2]).toMatchObject({ RequirementType: null, ParentRequirementId: 30, ExportUid: C });
+    expect(calls.every((params) => params.ProjectId === undefined || params.ProjectId === 99)).toBe(
+      true,
+    );
+    expect(calls[2]).toMatchObject({
+      RequirementType: null,
+      ParentRequirementId: 30,
+      ExportUid: C,
+    });
     expect(calls[3]).toMatchObject({
       RequirementId: 40,
       RequirementType: "FR",
@@ -215,7 +220,10 @@ describe("requirements transfer: import", () => {
   it("refuses a payload that does not fit the schema before reading the project", async () => {
     database([]);
     await expect(
-      requirementsTransfer.planImport({ projectId: 5, actorUserId: 9 }, envelope([entry("not-a-key")])),
+      requirementsTransfer.planImport(
+        { projectId: 5, actorUserId: 9 },
+        envelope([entry("not-a-key")]),
+      ),
     ).rejects.toMatchObject({ reason: "invalidPayload" });
     expect(vi.mocked(execProcSets)).not.toHaveBeenCalled();
   });

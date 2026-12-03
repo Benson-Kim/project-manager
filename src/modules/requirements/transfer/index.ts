@@ -4,7 +4,11 @@ import { rowVerSchema } from "@/modules/projects/schemas/project";
 import { defineTransfer } from "@/modules/transfer/registry";
 import { moscowSchema } from "../schemas/moscow";
 import { requirementTypeSchema } from "../schemas/requirement-types";
-import { REQUIREMENTS_SCHEMA_VERSION, requirementsPayloadSchema, type RequirementEntry } from "./payload";
+import {
+  REQUIREMENTS_SCHEMA_VERSION,
+  requirementsPayloadSchema,
+  type RequirementEntry,
+} from "./payload";
 import { planRequirements, type LocalRequirement, type RequirementPlan } from "./planner";
 
 const rowSchema = z.object({
@@ -58,7 +62,8 @@ async function applyPlan(
   };
   const idList = (uids: string[]) => JSON.stringify(uids.map((uid) => known(uid).id));
   const version = async (proc: string, params: ProcParams) =>
-    versionSchema.parse((await execProcTx(tx, proc, { ...params, ActorUserId: actorUserId }))[0]).RowVer;
+    versionSchema.parse((await execProcTx(tx, proc, { ...params, ActorUserId: actorUserId }))[0])
+      .RowVer;
 
   for (const op of plan.creates) {
     const [row] = await execProcTx(tx, "usp_Requirement_Create", {
@@ -78,7 +83,11 @@ async function applyPlan(
     });
     const answer = madeSchema.parse(row);
     ids.set(op.uid, { id: answer.RequirementId, rowVer: answer.RowVer });
-    made.set(op.uid, { type: answer.RequirementType, requirement: answer.Requirement, isMet: answer.IsMet });
+    made.set(op.uid, {
+      type: answer.RequirementType,
+      requirement: answer.Requirement,
+      isMet: answer.IsMet,
+    });
   }
 
   for (const op of plan.updates) {
@@ -169,7 +178,8 @@ export const requirementsTransfer = defineTransfer({
     const rules = z
       .array(ruleSchema)
       .parse(
-        (await execProcSets("usp_RequirementLinkRule_List", { ActorUserId: ctx.actorUserId }))[0] ?? [],
+        (await execProcSets("usp_RequirementLinkRule_List", { ActorUserId: ctx.actorUserId }))[0] ??
+          [],
       );
     const local: LocalRequirement[] = rows.map((row) => ({
       id: row.RequirementId,
@@ -187,8 +197,14 @@ export const requirementsTransfer = defineTransfer({
     }));
     const plan = planRequirements({
       local,
-      localLinks: links.map((link) => ({ uid: lower(link.ExportUid), validatesUid: lower(link.ValidatesExportUid) })),
-      rules: rules.map((rule) => ({ downstreamType: rule.DownstreamType, upstreamType: rule.UpstreamType })),
+      localLinks: links.map((link) => ({
+        uid: lower(link.ExportUid),
+        validatesUid: lower(link.ValidatesExportUid),
+      })),
+      rules: rules.map((rule) => ({
+        downstreamType: rule.DownstreamType,
+        upstreamType: rule.UpstreamType,
+      })),
       entries: payload.requirements,
       exportedAtMs: Date.parse(file.exportedAtUtc),
     });

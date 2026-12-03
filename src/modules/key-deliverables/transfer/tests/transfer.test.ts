@@ -138,7 +138,14 @@ describe("wbs transfer: export", () => {
           Deadline: "2026-12-04",
         }),
       ],
-      [{ PredecessorExportUid: C.toUpperCase(), SuccessorExportUid: A.toUpperCase(), DependencyType: "FS", LagDays: "2" }],
+      [
+        {
+          PredecessorExportUid: C.toUpperCase(),
+          SuccessorExportUid: A.toUpperCase(),
+          DependencyType: "FS",
+          LagDays: "2",
+        },
+      ],
     );
     const payload = await wbsTransfer.buildPayload(ctx);
     expect(payload).toEqual({
@@ -169,7 +176,10 @@ describe("wbs transfer: import", () => {
     database([row(A)]);
     const plan = await wbsTransfer.planImport(
       ctx,
-      envelope([entry(A, { title: "Renamed" }), entry(B, { title: "New item", note: "hello" })], [link(A, B)]),
+      envelope(
+        [entry(A, { title: "Renamed" }), entry(B, { title: "New item", note: "hello" })],
+        [link(A, B)],
+      ),
     );
     expect(plan.report).toMatchObject({ added: 1, updated: 1 });
     expect(vi.mocked(execProcTx)).not.toHaveBeenCalled();
@@ -217,7 +227,12 @@ describe("wbs transfer: import", () => {
     const plan = await wbsTransfer.planImport(
       ctx,
       envelope([
-        entry(A, { title: "Renamed", startDate: "2026-12-02", deadline: "2026-12-05", note: "hello" }),
+        entry(A, {
+          title: "Renamed",
+          startDate: "2026-12-02",
+          deadline: "2026-12-05",
+          note: "hello",
+        }),
       ]),
     );
 
@@ -280,12 +295,18 @@ describe("wbs transfer: import", () => {
       "usp_KeyDeliverable_Rename",
     ]);
     expect(paramsOf("usp_KeyDeliverable_Create")[0]).toMatchObject({ ParentKeyDeliverableId: 10 });
-    expect(paramsOf("usp_KeyDeliverable_Rename")[0]).toMatchObject({ KeyDeliverableId: 10, RowVer: 4 });
+    expect(paramsOf("usp_KeyDeliverable_Rename")[0]).toMatchObject({
+      KeyDeliverableId: 10,
+      RowVer: 4,
+    });
   });
 
   it("leaves a row changed here alone and writes nothing for it", async () => {
     database([row(A, { UpdatedAtUtc: new Date("2026-12-02T10:00:00.000Z") })]);
-    const plan = await wbsTransfer.planImport(ctx, envelope([entry(A, { title: "Older wording" })]));
+    const plan = await wbsTransfer.planImport(
+      ctx,
+      envelope([entry(A, { title: "Older wording" })]),
+    );
     await plan.apply(tx, 5);
     expect(plan.report.keptLocal.total).toBe(1);
     expect(procs()).toEqual([]);
@@ -319,9 +340,11 @@ describe("wbs transfer: import", () => {
 
   it("refuses a payload that does not fit the schema before reading the project", async () => {
     database([]);
-    await expect(wbsTransfer.planImport(ctx, envelope([entry("not-a-key")]))).rejects.toMatchObject({
-      reason: "invalidPayload",
-    });
+    await expect(wbsTransfer.planImport(ctx, envelope([entry("not-a-key")]))).rejects.toMatchObject(
+      {
+        reason: "invalidPayload",
+      },
+    );
     expect(vi.mocked(execProcSets)).not.toHaveBeenCalled();
   });
 

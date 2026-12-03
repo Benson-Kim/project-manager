@@ -70,7 +70,8 @@ export interface RequirementPlan {
 }
 
 const lower = (value: string) => value.toLowerCase();
-const blankToNull = (value: string | null) => (value === null || value.trim() === "" ? null : value);
+const blankToNull = (value: string | null) =>
+  value === null || value.trim() === "" ? null : value;
 
 /**
  * Works out what a merge would do. Pure: it reads rows already loaded and writes nothing.
@@ -143,7 +144,9 @@ export function planRequirements(input: PlanInput): RequirementPlan {
     pending = waiting;
   }
 
-  const parentsHere = new Set(input.local.flatMap((row) => (row.parentUid === null ? [] : [row.parentUid])));
+  const parentsHere = new Set(
+    input.local.flatMap((row) => (row.parentUid === null ? [] : [row.parentUid])),
+  );
   for (const row of fresh) if (row.parentUid !== null) parentsHere.add(row.parentUid);
   const finalType = new Map<string, string>();
   for (const { file, local } of matched) {
@@ -212,7 +215,10 @@ export function planRequirements(input: PlanInput): RequirementPlan {
       links: accepted.length > 0 ? [...existing, ...accepted] : null,
       moscow: moscowChanged ? { value: file.moscow } : null,
       planning: planningChanged
-        ? { acceptanceCriteria: blankToNull(file.acceptanceCriteria), estimateDays: file.estimateDays }
+        ? {
+            acceptanceCriteria: blankToNull(file.acceptanceCriteria),
+            estimateDays: file.estimateDays,
+          }
         : null,
     });
   }

@@ -63,7 +63,9 @@ describe("planRequirements: matching", () => {
   });
 
   it("reports a row the file repeats once, keeping the first", () => {
-    const result = plan({ entries: [entry("u1", { requirement: "first" }), entry("u1", { requirement: "second" })] });
+    const result = plan({
+      entries: [entry("u1", { requirement: "first" }), entry("u1", { requirement: "second" })],
+    });
     expect(result.creates.map((op) => op.requirement)).toEqual(["first"]);
     expect(result.report.dropped.total).toBe(1);
   });
@@ -89,7 +91,10 @@ describe("planRequirements: matching", () => {
 describe("planRequirements: parents", () => {
   it("writes a parent before its child however the file orders them", () => {
     const result = plan({
-      entries: [entry("child", { parentUid: "parent", type: "FR" }), entry("parent", { type: "FR" })],
+      entries: [
+        entry("child", { parentUid: "parent", type: "FR" }),
+        entry("parent", { type: "FR" }),
+      ],
     });
     expect(result.creates.map((op) => op.uid)).toEqual(["parent", "child"]);
     expect(result.creates[1]?.type).toBeNull();
@@ -188,7 +193,11 @@ describe("planRequirements: what stays as it is here", () => {
       local: [local("u1")],
       entries: [entry("u1", { moscow: "M" })],
     });
-    expect(result.updates[0]).toMatchObject({ rowChanged: false, moscow: { value: "M" }, planning: null });
+    expect(result.updates[0]).toMatchObject({
+      rowChanged: false,
+      moscow: { value: "M" },
+      planning: null,
+    });
   });
 
   it("changes only the planning fields when only they differ", () => {

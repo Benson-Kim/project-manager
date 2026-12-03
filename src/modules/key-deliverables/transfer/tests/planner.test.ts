@@ -87,15 +87,25 @@ describe("planWbs: new rows", () => {
 
   it("clears a request date and a start date that fall after the deadline, and says so", () => {
     const result = plan({
-      entries: [entry(A, { requestedDate: "2026-12-20", startDate: "2026-12-15", deadline: "2026-12-10" })],
+      entries: [
+        entry(A, { requestedDate: "2026-12-20", startDate: "2026-12-15", deadline: "2026-12-10" }),
+      ],
     });
-    expect(result.creates[0]).toMatchObject({ requestedDate: null, startDate: null, deadline: "2026-12-10" });
+    expect(result.creates[0]).toMatchObject({
+      requestedDate: null,
+      startDate: null,
+      deadline: "2026-12-10",
+    });
     expect(result.report.dropped.total).toBe(1);
   });
 
   it("keeps a milestone only when it starts and ends on one day", () => {
-    const ok = plan({ entries: [entry(A, { isMilestone: true, startDate: "2026-12-10", deadline: "2026-12-10" })] });
-    const bad = plan({ entries: [entry(A, { isMilestone: true, startDate: "2026-12-09", deadline: "2026-12-10" })] });
+    const ok = plan({
+      entries: [entry(A, { isMilestone: true, startDate: "2026-12-10", deadline: "2026-12-10" })],
+    });
+    const bad = plan({
+      entries: [entry(A, { isMilestone: true, startDate: "2026-12-09", deadline: "2026-12-10" })],
+    });
     expect(ok.creates[0]?.isMilestone).toBe(true);
     expect(bad.creates[0]?.isMilestone).toBe(false);
     expect(bad.report.dropped.total).toBe(1);
@@ -114,7 +124,8 @@ describe("planWbs: new rows", () => {
   it("copes with a very deep chain without overflowing the stack", () => {
     const entries = Array.from({ length: 3000 }, (_, index) =>
       entry(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, {
-        parentUid: index === 0 ? null : `00000000-0000-4000-8000-${String(index - 1).padStart(12, "0")}`,
+        parentUid:
+          index === 0 ? null : `00000000-0000-4000-8000-${String(index - 1).padStart(12, "0")}`,
       }),
     );
     expect(plan({ entries }).creates).toHaveLength(3000);
@@ -151,7 +162,15 @@ describe("planWbs: rows that exist here", () => {
 
   it("never blanks a local value with an empty one in the file", () => {
     const result = plan({
-      local: [local(A, { priority: "High", color: "red", actualDate: "2026-11-01", budget: 5, note: "keep" })],
+      local: [
+        local(A, {
+          priority: "High",
+          color: "red",
+          actualDate: "2026-11-01",
+          budget: 5,
+          note: "keep",
+        }),
+      ],
       entries: [entry(A)],
     });
     expect(result.updates).toEqual([]);
@@ -173,8 +192,12 @@ describe("planWbs: rows that exist here", () => {
 
   it("moves dates and leaves the request date alone", () => {
     const result = plan({
-      local: [local(A, { requestedDate: "2026-12-01", startDate: "2026-12-02", deadline: "2026-12-03" })],
-      entries: [entry(A, { requestedDate: "2026-12-09", startDate: "2026-12-04", deadline: "2026-12-06" })],
+      local: [
+        local(A, { requestedDate: "2026-12-01", startDate: "2026-12-02", deadline: "2026-12-03" }),
+      ],
+      entries: [
+        entry(A, { requestedDate: "2026-12-09", startDate: "2026-12-04", deadline: "2026-12-06" }),
+      ],
     });
     expect(result.updates[0]?.dates).toEqual({ startDate: "2026-12-04", deadline: "2026-12-06" });
     expect(result.updates[0]?.full).toBeNull();
@@ -182,7 +205,9 @@ describe("planWbs: rows that exist here", () => {
 
   it("refuses dates that fall before the local request date", () => {
     const result = plan({
-      local: [local(A, { requestedDate: "2026-12-10", startDate: "2026-12-11", deadline: "2026-12-12" })],
+      local: [
+        local(A, { requestedDate: "2026-12-10", startDate: "2026-12-11", deadline: "2026-12-12" }),
+      ],
       entries: [entry(A, { startDate: "2026-12-02", deadline: "2026-12-04" })],
     });
     expect(result.updates).toEqual([]);
@@ -192,7 +217,14 @@ describe("planWbs: rows that exist here", () => {
   it("skips dates, milestone and budget on a row that has children", () => {
     const result = plan({
       local: [local(A, { hasChildren: true, startDate: "2026-12-02", deadline: "2026-12-03" })],
-      entries: [entry(A, { startDate: "2026-12-04", deadline: "2026-12-06", budget: 9, isMilestone: false })],
+      entries: [
+        entry(A, {
+          startDate: "2026-12-04",
+          deadline: "2026-12-06",
+          budget: 9,
+          isMilestone: false,
+        }),
+      ],
     });
     expect(result.updates).toEqual([]);
   });
@@ -200,7 +232,10 @@ describe("planWbs: rows that exist here", () => {
   it("treats a local row as a parent once the file adds a child under it", () => {
     const result = plan({
       local: [local(A, { startDate: "2026-12-02", deadline: "2026-12-03" })],
-      entries: [entry(A, { startDate: "2026-12-04", deadline: "2026-12-06" }), entry(B, { parentUid: A })],
+      entries: [
+        entry(A, { startDate: "2026-12-04", deadline: "2026-12-06" }),
+        entry(B, { parentUid: A }),
+      ],
     });
     expect(result.updates).toEqual([]);
     expect(result.creates).toHaveLength(1);
@@ -220,8 +255,13 @@ describe("planWbs: rows that exist here", () => {
   });
 
   it("sets a note only when the file has one that differs", () => {
-    expect(plan({ local: [local(A)], entries: [entry(A, { note: "hello" })] }).updates[0]?.note).toBe("hello");
-    expect(plan({ local: [local(A, { note: "hello" })], entries: [entry(A, { note: "hello" })] }).updates).toEqual([]);
+    expect(
+      plan({ local: [local(A)], entries: [entry(A, { note: "hello" })] }).updates[0]?.note,
+    ).toBe("hello");
+    expect(
+      plan({ local: [local(A, { note: "hello" })], entries: [entry(A, { note: "hello" })] })
+        .updates,
+    ).toEqual([]);
   });
 });
 
