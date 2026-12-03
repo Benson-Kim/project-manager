@@ -82,7 +82,7 @@ export default async function UsersPage({
               </div>
               <div role="cell">
                 <span className="text-xs text-ink-muted">{U.role}</span>
-                <p className="mt-1 text-sm font-medium text-ink">
+                <p data-testid="user-role" className="mt-1 text-sm font-medium text-ink">
                   {user.RoleName ? U.roles[user.RoleName] : ""}
                 </p>
               </div>

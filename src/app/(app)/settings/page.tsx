@@ -50,6 +50,10 @@ export default async function Page() {
   }));
   return (
     <div className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
+      <header className="mb-6 flex min-w-0 items-center gap-3">
+        <SettingsIconTile name="settings" />
+        <h1 className="text-xl font-semibold tracking-tight text-ink">{messages.nav.settings}</h1>
+      </header>
       <div className="grid gap-4 lg:grid-cols-2">
         <PreferenceCard id="settings-todos" title={messages.settings.todos.title} icon="clock">
           <DueSoonSetting dueSoonDays={preference.dueSoonDays} />
