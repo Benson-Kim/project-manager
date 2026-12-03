@@ -14,14 +14,15 @@ const { subjectMatches } = require("./signing.cjs");
 /**
  * @param {{ Status: string, Subject: string | null, Issuer: string | null, Timestamped: boolean }} sig
  * @param {string} publisher
+ * @param {{ allowSelfIssued?: boolean }} [options]
  * @returns {string[]} what is wrong; empty when installed apps will accept it
  */
-export function signatureProblems(sig, publisher) {
+export function signatureProblems(sig, publisher, { allowSelfIssued = false } = {}) {
   if (!sig.Subject) return [`not signed (${sig.Status})`];
   const problems = [];
-  // The self-issued certificate is trusted only on PCs provision.ps1 set up, not here.
+  // The self-issued certificate is trusted only on PCs provision.ps1 set up, not on public CA builds.
   const selfIssued = sig.Issuer === sig.Subject;
-  const chainOnly = selfIssued && ["UnknownError", "NotTrusted"].includes(sig.Status);
+  const chainOnly = allowSelfIssued && selfIssued && ["UnknownError", "NotTrusted"].includes(sig.Status);
   if (sig.Status !== "Valid" && !chainOnly) problems.push(`signature status ${sig.Status}`);
   if (!subjectMatches(sig.Subject, publisher)) {
     problems.push(`signed by "${sig.Subject}", installed apps expect "${publisher}"`);
@@ -52,10 +53,13 @@ const isMain =
 if (isMain) {
   const argv = process.argv.slice(2);
   const allowUnsigned = argv.includes("--allow-unsigned");
+  const allowSelfIssued = argv.includes("--allow-self-issued");
   const [file] = argv.filter((a) => !a.startsWith("--"));
   const publisher = (process.env.PM_PUBLISHER || "").trim();
   if (!file) {
-    console.error("usage: node scripts/desktop/verify-signature.mjs [--allow-unsigned] <installer.exe>");
+    console.error(
+      "usage: node scripts/desktop/verify-signature.mjs [--allow-unsigned] [--allow-self-issued] <installer.exe>",
+    );
     process.exit(2);
   }
   if (!publisher) {
@@ -68,7 +72,7 @@ if (isMain) {
     console.log("::warning::Unsigned release allowed on purpose (PM_ALLOW_UNSIGNED_RELEASE): nothing to verify.");
     process.exit(0);
   }
-  const problems = signatureProblems(readSignature(file), publisher);
+  const problems = signatureProblems(readSignature(file), publisher, { allowSelfIssued });
   if (problems.length) {
     for (const p of problems) console.error(`::error::${file}: ${p}`);
     process.exit(1);

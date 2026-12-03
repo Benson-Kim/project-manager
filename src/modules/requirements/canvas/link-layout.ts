@@ -99,6 +99,61 @@ export const carriesLook = (link: CanvasLink, look: LinkLook) => {
 
 export const isPlainLook = (look: LinkLook) => isPlain(look.style) && look.branchFromId === null;
 
+/** A band of the canvas, over the x range `left` to `right`, that no level run of a link may lie along. */
+export type Strip = { top: number; bottom: number; left: number; right: number };
+
+/** How far from a strip a run is moved, and how near it may lie before it counts as along it. */
+export const STRIP_CLEARANCE = 6;
+const STRIP_MARGIN = 3;
+
+const clearY = (y: number, from: number, to: number, strips: readonly Strip[]) => {
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  const strip = strips.find(
+    (each) =>
+      y >= each.top - STRIP_MARGIN &&
+      y <= each.bottom + STRIP_MARGIN &&
+      hi >= each.left &&
+      lo <= each.right,
+  );
+  if (!strip) return y;
+  const above = strip.top - STRIP_CLEARANCE;
+  const below = strip.bottom + STRIP_CLEARANCE;
+  return y - above <= below - y ? above : below;
+};
+
+/**
+ * The same line with every level run that lies along a strip moved to just above or below it,
+ * whichever is nearer. Upright runs may cross a strip: a link may pass between lanes. With no
+ * strips the points come back untouched.
+ */
+export function clearOfStrips(
+  points: readonly Point[],
+  strips: readonly Strip[],
+): readonly Point[] {
+  if (strips.length === 0) return points;
+  const out = points.map((point) => ({ ...point }));
+  for (let i = 0; i + 1 < out.length; i++) {
+    const a = out[i]!;
+    const b = out[i + 1]!;
+    if (a.y !== b.y || a.x === b.x) continue;
+    const y = clearY(a.y, a.x, b.x, strips);
+    if (y === a.y) continue;
+    let start = i;
+    if (start === 0) {
+      out.splice(1, 0, { x: a.x, y });
+      start = 1;
+    } else a.y = y;
+    const end = start + 1;
+    if (end === out.length - 1) out.splice(end, 0, { x: b.x, y });
+    else out[end]!.y = y;
+    i = start;
+  }
+  return out.filter(
+    (point, i) => i === 0 || point.x !== out[i - 1]!.x || point.y !== out[i - 1]!.y,
+  );
+}
+
 const towards = (from: Point, to: Point): Side => {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -113,10 +168,13 @@ const labelOf = (line: Line, shape: string) =>
 export const plainPoints = (
   edge: Pick<LaidEdge, "id" | "source" | "target">,
   rects: ReadonlyMap<string, Rect>,
+  strips: readonly Strip[] = [],
 ) =>
-  layoutLinks([{ ...edge, style: { ...PLAIN_STYLE, shape: "angled" }, branch: null }], rects).get(
-    edge.id,
-  )?.points;
+  layoutLinks(
+    [{ ...edge, style: { ...PLAIN_STYLE, shape: "angled" }, branch: null }],
+    rects,
+    strips,
+  ).get(edge.id)?.points;
 
 /**
  * The drawn line of every edge someone styled or branched, from the cards' boxes, so a line stays
@@ -126,6 +184,7 @@ export const plainPoints = (
 export function layoutLinks(
   edges: readonly LaidEdge[],
   rects: ReadonlyMap<string, Rect>,
+  strips: readonly Strip[] = [],
 ): Map<string, EdgeGeometry> {
   const lines = new Map<string, { line: Line; shape: string; jumps: boolean }>();
   const lay = (edge: LaidEdge, parent?: Line) => {
@@ -143,7 +202,7 @@ export function layoutLinks(
       (edge.branch?.at == null
         ? labelPoint(parent.points)
         : pointAt(parent.points, edge.branch.at / 100));
-    const line = start
+    const drawnLine = start
       ? lineBetween(start, towards(start, to), to, route.targetSide, drawn.shape, 0)
       : lineBetween(
           anchorOn(source, route.sourceSide),
@@ -153,6 +212,10 @@ export function layoutLinks(
           drawn.shape,
           STANDOFF,
         );
+    const line =
+      drawn.shape === "angled"
+        ? { ...drawnLine, points: [...clearOfStrips(drawnLine.points, strips)] }
+        : drawnLine;
     lines.set(edge.id, { line, shape: drawn.shape, jumps: drawn.jumps });
   };
   for (const edge of edges) if (!edge.branch) lay(edge);

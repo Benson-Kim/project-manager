@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCalendarDay } from "@/lib/day-input";
 import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { toDateInput } from "@/lib/format";
 import { listChoice, listChoiceSet } from "@/lib/lookup-lists";
@@ -33,7 +34,7 @@ const dateInput = z
   .string()
   .trim()
   .optional()
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), M.invalidDate)
+  .refine((v) => !v || isCalendarDay(v), M.invalidDate)
   .transform((v) => (v ? new Date(v) : null));
 
 /** A row this decision points at; "" clears it. */

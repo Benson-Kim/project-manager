@@ -6,7 +6,7 @@ import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { messages } from "@/lib/messages";
 import { MAX_LINK_NOTE_LEN, MAX_LINK_TITLE_LEN, type StickyColor } from "../schemas/location";
 import { createCrossLinkInput } from "../schemas/cross-link";
-import { StickyColorPicker } from "./page-note-dialog";
+import { StickyColorPicker } from "./sticky-color-picker";
 
 export interface CrossLinkDialogProps {
   open: boolean;

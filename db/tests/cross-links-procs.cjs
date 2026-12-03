@@ -281,7 +281,7 @@ const createProject = (name, actor = PM) =>
       EndBLabel: "Decision 2",
       LinkTitle: `${stamp} Link 1-2`,
       NoteText: "x < y is valid plain text",
-      Color: "blue",
+      Color: "sky",
       ActorUserId: CONTRIB,
     });
     cleanupCrossLinks.push(link12);
@@ -361,11 +361,11 @@ const createProject = (name, actor = PM) =>
       CrossLinkId: link12.CrossLinkId,
       LinkTitle: `${stamp} Updated`,
       NoteText: "Edited",
-      Color: "green",
+      Color: "forest",
       RowVer: link12.RowVer,
       ActorUserId: CONTRIB,
     });
-    ok(updated12.LinkTitle === `${stamp} Updated` && updated12.Color === "green", "Contributor updates cross-link");
+    ok(updated12.LinkTitle === `${stamp} Updated` && updated12.Color === "forest", "Contributor updates cross-link");
     await expectCode(50002, "stale RowVer throws 50002 CONFLICT", () =>
       one("usp_CrossLink_Update", {
         CrossLinkId: link12.CrossLinkId,
@@ -670,7 +670,7 @@ const createProject = (name, actor = PM) =>
     const dashUpd = await one("usp_PageNote_Update", {
       PageNoteId: dashNote.PageNoteId,
       Body: `${stamp} Updated private dash`,
-      Color: "blue",
+      Color: "sky",
       RowVer: dashNote.RowVer,
       ActorUserId: CONTRIB,
     });
@@ -759,6 +759,49 @@ const createProject = (name, actor = PM) =>
       ActorUserId: CONTRIB,
     });
     ok(true, "Personal: a Contributor deletes their own project page note");
+
+    const palette = ["teal", "yellow", "orange", "purple", "sky", "red", "pink", "green", "forest", "gray"];
+    for (const colour of palette) {
+      const note = await one("usp_PageNote_Create", {
+        ModuleKey: "decisions",
+        ProjectId: p1.ProjectId,
+        EntityId: d1.DecisionId,
+        SubEntityId: null,
+        AnchorKind: "record",
+        AnchorKey: `row:${d1.DecisionId}`,
+        AnchorLabel: "D1",
+        Body: `${stamp} Palette ${colour}`,
+        Color: colour,
+        ActorUserId: CONTRIB,
+      });
+      cleanupPageNotes.push(note);
+      ok(note.Color === colour, `Palette: a page note saves the colour ${colour}`);
+      const moved = await one("usp_PageNote_Update", {
+        PageNoteId: note.PageNoteId,
+        Body: `${stamp} Palette ${colour} again`,
+        Color: palette[(palette.indexOf(colour) + 1) % palette.length],
+        RowVer: note.RowVer,
+        ActorUserId: CONTRIB,
+      });
+      ok(
+        moved.Color === palette[(palette.indexOf(colour) + 1) % palette.length],
+        `Palette: a page note changes from ${colour} to the next colour`,
+      );
+    }
+    await expectCode(50004, "Palette: the retired colour blue is refused on a page note", () =>
+      one("usp_PageNote_Create", {
+        ModuleKey: "decisions",
+        ProjectId: p1.ProjectId,
+        EntityId: d1.DecisionId,
+        SubEntityId: null,
+        AnchorKind: "record",
+        AnchorKey: `row:${d1.DecisionId}`,
+        AnchorLabel: "D1",
+        Body: `${stamp} Palette blue`,
+        Color: "blue",
+        ActorUserId: CONTRIB,
+      }),
+    );
 
     // 7. Caps under sp_getapplock: 20 page notes per location (21st -> 50007).
     const capNotes = await Promise.all(
@@ -880,6 +923,160 @@ const createProject = (name, actor = PM) =>
     const canvasLink = await one("usp_CrossLink_Create", canvasEnd(`requirement:${canvasReq.RequirementId}`));
     cleanupCrossLinks.push(canvasLink);
     ok(!!canvasLink.CrossLinkId, "A canvas end whose key matches its requirement sub-entity is accepted");
+
+    // 10. A project's board opened from the global /boards list: the URL names no project, so the
+    // location's own live project — not the URL's — has to decide what belongs on the page. When
+    // it did not, a note saved there was stored under the board's project and then listed nowhere.
+    const routeBoard = await one("usp_Board_Create", {
+      ProjectId: p1.ProjectId,
+      Name: `${stamp} Global-route Board`,
+      Description: null,
+      ColumnsJson: JSON.stringify([{ name: "To do", category: "todo" }]),
+      ActorUserId: PM,
+    });
+    cleanupBoards.push(routeBoard);
+
+    const routeNote = await one("usp_PageNote_Create", {
+      ModuleKey: "board",
+      ProjectId: null,
+      EntityId: routeBoard.BoardId,
+      SubEntityId: null,
+      AnchorKind: "page",
+      AnchorKey: null,
+      AnchorLabel: routeBoard.Name,
+      Body: `${stamp} note from the global board route`,
+      Color: "yellow",
+      ActorUserId: PM,
+    });
+    cleanupPageNotes.push(routeNote);
+    ok(
+      routeNote.ProjectId === p1.ProjectId,
+      "A note saved from /boards/<id> is stored under the board's live project",
+    );
+
+    const [notesAtGlobalRoute] = await exec("usp_PageNote_ListForLocation", {
+      ModuleKey: "board",
+      ProjectId: null,
+      EntityId: routeBoard.BoardId,
+      ActorUserId: PM,
+    });
+    ok(
+      notesAtGlobalRoute.some((n) => n.PageNoteId === routeNote.PageNoteId),
+      "The note saved from /boards/<id> is listed back on that same page",
+    );
+    const [notesAtProjectRoute] = await exec("usp_PageNote_ListForLocation", {
+      ModuleKey: "board",
+      ProjectId: p1.ProjectId,
+      EntityId: routeBoard.BoardId,
+      ActorUserId: PM,
+    });
+    ok(
+      notesAtProjectRoute.some((n) => n.PageNoteId === routeNote.PageNoteId),
+      "Both routes to one board show the same note, so the two screens never disagree",
+    );
+
+    // 10b. Notes made before a board moved are stored under its old project: the per-place cap
+    // has to count them by where the board lives now, not by the stored project.
+    const movedBoard = await one("usp_Board_Create", {
+      ProjectId: p1.ProjectId,
+      Name: `${stamp} Moved Board`,
+      Description: null,
+      ColumnsJson: JSON.stringify([{ name: "To do", category: "todo" }]),
+      ActorUserId: ADMIN,
+    });
+    cleanupBoards.push(movedBoard);
+    const movedBoardNote = (body, projectId) => ({
+      ModuleKey: "board",
+      ProjectId: projectId,
+      EntityId: movedBoard.BoardId,
+      SubEntityId: null,
+      AnchorKind: "page",
+      AnchorKey: null,
+      AnchorLabel: movedBoard.Name,
+      Body: body,
+      Color: "yellow",
+      ActorUserId: ADMIN,
+    });
+    const beforeMove = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => one("usp_PageNote_Create", movedBoardNote(`${stamp} moved ${i + 1}`, p1.ProjectId))),
+    );
+    cleanupPageNotes.push(...beforeMove);
+    ok(
+      beforeMove.every((n) => n.ProjectId === p1.ProjectId),
+      "Notes made on a board are stored under the project it was in at the time",
+    );
+    await one("usp_Board_SetProject", {
+      BoardId: movedBoard.BoardId,
+      RowVer: movedBoard.RowVer,
+      ProjectId: p3.ProjectId,
+      RemoveForeignCards: 0,
+      ActorUserId: ADMIN,
+    });
+    await expectCode(50007, "A moved board still counts its notes made under the old project toward the 20-per-page cap", () =>
+      one("usp_PageNote_Create", movedBoardNote(`${stamp} moved 21`, null)),
+    );
+    await expectCode(50007, "The cap holds when the caller names the board's new project too", () =>
+      one("usp_PageNote_Create", movedBoardNote(`${stamp} moved 21b`, p3.ProjectId)),
+    );
+
+    const routeLink = await one("usp_CrossLink_Create", {
+      ...boardLinkArgs,
+      EndAProjectId: null,
+      EndAEntityId: routeBoard.BoardId,
+      EndALabel: routeBoard.Name,
+      LinkTitle: `${stamp} link from the global board route`,
+      ActorUserId: PM,
+    });
+    cleanupCrossLinks.push(routeLink);
+    const [linksAtGlobalRoute] = await exec("usp_CrossLink_ListForLocation", {
+      ModuleKey: "board",
+      ProjectId: null,
+      EntityId: routeBoard.BoardId,
+      ActorUserId: PM,
+    });
+    ok(
+      linksAtGlobalRoute.some((r) => r.CrossLinkId === routeLink.CrossLinkId),
+      "A cross-link made from /boards/<id> is listed back on that same page",
+    );
+
+    // ...and a project page's notes still stay off its global counterpart.
+    const projectTodoNote = await one("usp_PageNote_Create", {
+      ModuleKey: "todo",
+      ProjectId: p1.ProjectId,
+      EntityId: null,
+      SubEntityId: null,
+      AnchorKind: "page",
+      AnchorKey: null,
+      AnchorLabel: "To-do",
+      Body: `${stamp} project to-do page note`,
+      Color: "yellow",
+      ActorUserId: PM,
+    });
+    cleanupPageNotes.push(projectTodoNote);
+    const globalTodoNote = await one("usp_PageNote_Create", {
+      ModuleKey: "todo",
+      ProjectId: null,
+      EntityId: null,
+      SubEntityId: null,
+      AnchorKind: "page",
+      AnchorKey: null,
+      AnchorLabel: "To-do",
+      Body: `${stamp} global to-do page note`,
+      Color: "yellow",
+      ActorUserId: PM,
+    });
+    cleanupPageNotes.push(globalTodoNote);
+    const [todoGlobalNotes] = await exec("usp_PageNote_ListForLocation", {
+      ModuleKey: "todo",
+      ProjectId: null,
+      EntityId: null,
+      ActorUserId: PM,
+    });
+    ok(
+      todoGlobalNotes.some((n) => n.PageNoteId === globalTodoNote.PageNoteId) &&
+        !todoGlobalNotes.some((n) => n.PageNoteId === projectTodoNote.PageNoteId),
+      "A project to-do page's notes stay off the global to-do page",
+    );
 
     // Cleanup check for deactivated actor.
     const outLatest = await one("usp_User_GetById", { UserId: outsiderId, ActorUserId: ADMIN });

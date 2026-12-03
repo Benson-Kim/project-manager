@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCalendarDay } from "@/lib/day-input";
 import { messages } from "@/lib/messages";
 import { REPEAT_UNITS, rowVerSchema, snoozeOptionsSchema } from "./todo-alert";
 
@@ -11,7 +12,7 @@ const dateInput = z
   .string()
   .trim()
   .optional()
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), messages.todoItems.invalidDate)
+  .refine((v) => !v || isCalendarDay(v), messages.todoItems.invalidDate)
   .transform((v) => (v ? new Date(v) : null));
 
 const optionalInt = (min = 0, max = 999) =>

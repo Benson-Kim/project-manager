@@ -1,0 +1,55 @@
+import type { NonWorkingDay, NonWorkingDayKind } from "./schemas/non-working-day";
+
+/** A statutory holiday is everyone's, so it reads before the person's own day. */
+const ORDER: Record<NonWorkingDayKind, number> = { holiday: 0, vacation: 1, off: 2 };
+
+/**
+ * The window's non-working days keyed by the day they fall on, ignoring anything outside it.
+ * A day can carry both a statutory holiday and the viewer's own vacation; the holiday comes
+ * first, and two rows of the same kind keep a stable order by their id.
+ */
+export function nonWorkingDaysByDay(
+  days: readonly NonWorkingDay[],
+  window?: { from: string; to: string },
+): Map<string, NonWorkingDay[]> {
+  const byDay = new Map<string, NonWorkingDay[]>();
+  for (const day of days) {
+    if (window && (day.day < window.from || day.day > window.to)) continue;
+    const list = byDay.get(day.day);
+    if (list) list.push(day);
+    else byDay.set(day.day, [day]);
+  }
+  for (const list of byDay.values())
+    list.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.nonWorkingDayId - b.nonWorkingDayId);
+  return byDay;
+}
+
+/** The day's own marker, when it has one: what the calendar cell shows. */
+export function markerFor(
+  byDay: Map<string, NonWorkingDay[]>,
+  day: string,
+): NonWorkingDay | undefined {
+  return byDay.get(day)?.[0];
+}
+
+const DAY_MS = 86_400_000;
+
+/** Just the days, for the callers that only ask whether a date is worked. */
+export const nonWorkingDaySet = (days: readonly NonWorkingDay[]): Set<string> =>
+  new Set(days.map((day) => day.day));
+
+/**
+ * The first day from `day` onwards that is worked. A run longer than a year is left alone rather
+ * than walked forever, so a mistake in the data cannot hang a page.
+ */
+export function nextDayWorked(day: string, notWorked: ReadonlySet<string>): string {
+  if (!notWorked.has(day)) return day;
+  let cursor = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(cursor)) return day;
+  for (let step = 0; step < 366; step++) {
+    cursor += DAY_MS;
+    const next = new Date(cursor).toISOString().slice(0, 10);
+    if (!notWorked.has(next)) return next;
+  }
+  return day;
+}

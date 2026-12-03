@@ -8,6 +8,7 @@ import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { getUpcomingAlerts, type UpcomingAlert } from "@/lib/repositories/upcoming-alerts";
 import { getUserPreference, type UserPreference } from "@/lib/repositories/user-preference";
+import { ViewerTimeZone } from "@/components/shell/viewer-time-zone";
 import { IdleSignOut } from "@/modules/auth/components/idle-sign-out";
 import { listProjectOptions } from "@/modules/projects/repository/projects";
 import type { ProjectOption } from "@/components/shell/project-header";
@@ -49,6 +50,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       projectOptions={projectOptions}
       alerts={alerts}
     >
+      <ViewerTimeZone />
       {session ? <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} /> : null}
       {children}
       <LocalPathLinkHandler />

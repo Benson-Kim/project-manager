@@ -14,6 +14,7 @@ const canvas = (id: number, wbs: number | null): CanvasSummary => ({
   KeyDeliverableId: wbs,
   NodeCount: 0,
   RowVer: 1,
+  LanesJson: null,
 });
 
 describe("canvas WBS filter", () => {

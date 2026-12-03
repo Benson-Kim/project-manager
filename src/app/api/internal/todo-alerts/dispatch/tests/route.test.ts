@@ -26,6 +26,11 @@ vi.mock("@/lib/push/config", () => ({
       : null,
 }));
 
+const logRefusal = vi.fn();
+vi.mock("@/lib/refusal-log", () => ({
+  logRefusal: (...args: unknown[]) => logRefusal(...args),
+}));
+
 // ── Mock repository ───────────────────────────────────────────────────────────
 const listDuePushDeliveries = vi.fn();
 const deactivateAlertSubscription = vi.fn();
@@ -92,6 +97,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     expect(res.status).toBe(503);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.error).toMatch(/not configured/i);
+    expect(logRefusal).not.toHaveBeenCalled();
   });
 
   // ── Auth guard ───────────────────────────────────────────────────────────
@@ -118,6 +124,21 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     expect(res.status).toBe(401);
   });
 
+  it.each([
+    ["a missing header", new Request("http://localhost/x", { method: "POST" })],
+    ["a wrong token", makeRequest("b".repeat(32))],
+    ["a near miss", makeRequest(VALID_TOKEN.slice(0, -1) + "Z")],
+  ])("logs %s as a bad token and never the token itself", async (_label, req) => {
+    await POST(req);
+    expect(logRefusal).toHaveBeenCalledExactlyOnceWith("dispatch", "bad-token");
+  });
+
+  it("logs nothing for a request with the right token", async () => {
+    listDuePushDeliveries.mockResolvedValue(due([]));
+    await POST(makeRequest(VALID_TOKEN));
+    expect(logRefusal).not.toHaveBeenCalled();
+  });
+
   // ── Empty queue ──────────────────────────────────────────────────────────
 
   it("returns 200 with zero counters when there are no deliveries", async () => {
@@ -142,6 +163,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
       1,
       10,
       new Date("2026-11-18T00:00:00Z"),
+      1,
     );
     expect(deactivateAlertSubscription).not.toHaveBeenCalled();
   });
@@ -154,7 +176,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     const res = await POST(makeRequest(VALID_TOKEN));
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual({ attempted: 1, sent: 0, failed: 0, retired: 1, skipped: 0 });
-    expect(deactivateAlertSubscription).toHaveBeenCalledWith(2);
+    expect(deactivateAlertSubscription).toHaveBeenCalledWith(2, 1);
     expect(recordAlertSubscriptionDelivery).not.toHaveBeenCalled();
   });
 
@@ -206,7 +228,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     expect(body).toEqual({ attempted: 10, sent: 8, failed: 1, retired: 1, skipped: 0 });
     // deactivate called only for the 410
     expect(deactivateAlertSubscription).toHaveBeenCalledOnce();
-    expect(deactivateAlertSubscription).toHaveBeenCalledWith(9);
+    expect(deactivateAlertSubscription).toHaveBeenCalledWith(9, 1);
     // stamp called for the 8 successes
     expect(recordAlertSubscriptionDelivery).toHaveBeenCalledTimes(8);
   });

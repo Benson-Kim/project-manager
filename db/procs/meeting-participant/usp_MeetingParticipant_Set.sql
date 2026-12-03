@@ -1,7 +1,8 @@
 -- usp_MeetingParticipant_Set — save the participant panel in one call (module #10, checklist rows
 -- 13 and 54, ADR-0028 and its amendment of 2026-10-17). @ParticipantsJson lists who attended
 -- (isApology false) or sent apologies (true), one item per person:
---   {"stakeholderId": <id>, "isApology": ...}       a stakeholder of the meeting's project;
+--   {"stakeholderId": <id>, "isApology": ..., "isChair": ...}  a stakeholder of the meeting's
+--       project;
 --   {"guestName": "...", "guestOrganization": "..."|null, "isApology": ...}
 --       a guest (migration 033): someone who is not a stakeholder. The trimmed name is the guest's
 --       identity in this meeting (case-insensitive, like the unique index); the stored spelling and
@@ -13,9 +14,11 @@
 --     is a guest who is not listed;
 --   * participants whose stakeholder was deleted since (or is outside the project) are left as they
 --     are, so saving the panel never rewrites who came to an old meeting.
+-- isChair: optional, false by default. At most one item may be the chair, the one participant the
+--   minutes name as chairing the meeting (migration 105); nobody chairing is fine.
 -- VALIDATION 50004, nothing written: an item with both identities or neither, a guest name that is
 --   empty or longer than 255 (an organization longer than 255 too), a stakeholder or a guest name
---   listed twice, more than 1000 items, or a stakeholder who is not a live stakeholder of the
+--   listed twice, two chairs, more than 1000 items, or a stakeholder who is not a live stakeholder of the
 --   meeting's project. That last check runs inside the transaction with those stakeholder rows
 --   locked (UPDLOCK, HOLDLOCK), so a delete of one of them (usp_Stakeholder_Delete takes no meeting
 --   lock) lands before it and fails it, or waits.
@@ -55,18 +58,21 @@ BEGIN
         StakeholderId     INT NULL,
         GuestName         NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NULL,
         GuestOrganization NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NULL,
-        IsApology         BIT NULL);
-    INSERT INTO @Wanted (StakeholderId, GuestName, GuestOrganization, IsApology)
+        IsApology         BIT NULL,
+        IsChair           BIT NOT NULL);
+    INSERT INTO @Wanted (StakeholderId, GuestName, GuestOrganization, IsApology, IsChair)
     SELECT TRY_CAST(v.StakeholderId AS INT),
            NULLIF(TRIM(v.GuestName), N''),
            NULLIF(TRIM(v.GuestOrganization), N''),
-           CASE v.IsApology WHEN N'true' THEN 1 WHEN N'false' THEN 0 END
+           CASE v.IsApology WHEN N'true' THEN 1 WHEN N'false' THEN 0 END,
+           CASE v.IsChair WHEN N'true' THEN 1 ELSE 0 END
     FROM OPENJSON(@ParticipantsJson) AS j
     OUTER APPLY OPENJSON(CASE WHEN j.[type] = 5 THEN j.[value] END)
         WITH (StakeholderId     NVARCHAR(30)  N'$.stakeholderId',
               GuestName         NVARCHAR(MAX) N'$.guestName',
               GuestOrganization NVARCHAR(MAX) N'$.guestOrganization',
-              IsApology         NVARCHAR(10)  N'$.isApology') AS v;
+              IsApology         NVARCHAR(10)  N'$.isApology',
+              IsChair           NVARCHAR(10)  N'$.isChair') AS v;
 
     IF EXISTS (SELECT 1 FROM @Wanted
                WHERE IsApology IS NULL
@@ -79,6 +85,9 @@ BEGIN
        OR (SELECT COUNT(*) FROM @Wanted WHERE GuestName IS NOT NULL)
           <> (SELECT COUNT(*) FROM (SELECT GuestName FROM @Wanted WHERE GuestName IS NOT NULL GROUP BY GuestName) AS g)
         THROW 50004, N'VALIDATION:ParticipantsJson must list each person once, as {stakeholderId, isApology} or {guestName, guestOrganization, isApology}', 1;
+
+    IF (SELECT COUNT(*) FROM @Wanted WHERE IsChair = 1) > 1
+        THROW 50004, N'VALIDATION:Only one participant may chair the meeting', 1;
 
     BEGIN TRAN;
 
@@ -98,7 +107,7 @@ BEGIN
         THROW 50002, N'CONFLICT:The participants were changed by someone else', 1;
 
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT StakeholderId, GuestName, GuestOrganization, IsApology FROM app.MeetingParticipant
+        (SELECT StakeholderId, GuestName, GuestOrganization, IsApology, IsChair FROM app.MeetingParticipant
          WHERE MeetingId = @MeetingId AND IsDeleted = 0 ORDER BY StakeholderId, GuestName
          FOR JSON PATH, INCLUDE_NULL_VALUES);
 
@@ -111,13 +120,18 @@ BEGIN
     WHERE mp.MeetingId = @MeetingId AND mp.IsDeleted = 0
       AND NOT EXISTS (SELECT 1 FROM @Wanted AS w WHERE w.StakeholderId = mp.StakeholderId);
 
+    -- The chair is cleared from every row first: moving it between two live rows would otherwise
+    -- break UX_MeetingParticipant_Meeting_Chair part-way through the statement.
+    UPDATE app.MeetingParticipant SET IsChair = 0, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+    WHERE MeetingId = @MeetingId AND IsDeleted = 0 AND IsChair = 1;
+
     UPDATE mp SET IsApology = w.IsApology, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
     FROM app.MeetingParticipant AS mp
     JOIN @Wanted AS w ON w.StakeholderId = mp.StakeholderId
     WHERE mp.MeetingId = @MeetingId AND mp.IsDeleted = 0 AND mp.IsApology <> w.IsApology;
 
-    INSERT INTO app.MeetingParticipant ([MeetingId], [StakeholderId], [IsApology], CreatedBy)
-    SELECT @MeetingId, w.StakeholderId, w.IsApology, @ActorUserId
+    INSERT INTO app.MeetingParticipant ([MeetingId], [StakeholderId], [IsApology], IsChair, CreatedBy)
+    SELECT @MeetingId, w.StakeholderId, w.IsApology, w.IsChair, @ActorUserId
     FROM @Wanted AS w
     WHERE w.StakeholderId IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM app.MeetingParticipant AS mp
@@ -139,17 +153,25 @@ BEGIN
            OR ISNULL(mp.GuestOrganization, N'') COLLATE Latin1_General_BIN2
               <> ISNULL(w.GuestOrganization, N'') COLLATE Latin1_General_BIN2);
 
-    INSERT INTO app.MeetingParticipant ([MeetingId], [StakeholderId], GuestName, GuestOrganization, [IsApology], CreatedBy)
-    SELECT @MeetingId, NULL, w.GuestName, w.GuestOrganization, w.IsApology, @ActorUserId
+    INSERT INTO app.MeetingParticipant ([MeetingId], [StakeholderId], GuestName, GuestOrganization, [IsApology], IsChair, CreatedBy)
+    SELECT @MeetingId, NULL, w.GuestName, w.GuestOrganization, w.IsApology, w.IsChair, @ActorUserId
     FROM @Wanted AS w
     WHERE w.GuestName IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM app.MeetingParticipant AS mp
                       WHERE mp.MeetingId = @MeetingId AND mp.StakeholderId IS NULL
                         AND mp.GuestName = w.GuestName AND mp.IsDeleted = 0);
 
+    -- Rows that were already there take the chair after every insert, so the cleared flag lands once.
+    UPDATE mp SET IsChair = 1, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+    FROM app.MeetingParticipant AS mp
+    JOIN @Wanted AS w
+      ON (w.StakeholderId IS NOT NULL AND w.StakeholderId = mp.StakeholderId)
+      OR (w.StakeholderId IS NULL AND mp.StakeholderId IS NULL AND w.GuestName = mp.GuestName)
+    WHERE mp.MeetingId = @MeetingId AND mp.IsDeleted = 0 AND w.IsChair = 1 AND mp.IsChair = 0;
+
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'SetParticipants', N'app.Meeting', CAST(@MeetingId AS NVARCHAR(64)), @Before,
-            (SELECT StakeholderId, GuestName, GuestOrganization, IsApology FROM app.MeetingParticipant
+            (SELECT StakeholderId, GuestName, GuestOrganization, IsApology, IsChair FROM app.MeetingParticipant
              WHERE MeetingId = @MeetingId AND IsDeleted = 0 ORDER BY StakeholderId, GuestName
              FOR JSON PATH, INCLUDE_NULL_VALUES));
 

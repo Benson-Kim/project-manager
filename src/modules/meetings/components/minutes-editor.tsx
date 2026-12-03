@@ -40,7 +40,6 @@ import {
   carriedOverActions,
   itemName,
   moveOrder,
-  openActions,
   personOptions,
   type Sibling,
 } from "../schemas/minutes";
@@ -56,7 +55,7 @@ import {
 import { ActionItemsTable } from "./action-items-table";
 import { CustomSections, SectionHeading } from "./minutes-sections";
 import { AgendaItemForm, OnHoldReasonDialog } from "./minutes-forms";
-import { ActionStatusCell, AgendaBlock, OverdueBadge } from "./minutes-tree";
+import { ActionDoneBox, ActionStatusCell, AgendaBlock, OverdueBadge } from "./minutes-tree";
 import { notifySaved } from "@/lib/cross-window";
 
 const M = messages.meetings;
@@ -117,8 +116,10 @@ const DELETE_BODY = {
  * the project's stakeholders. Every level adds, edits inline, deletes behind
  * a confirmation and moves up or down from the keyboard. Each change answers
  * with the whole workspace, which replaces what is shown unless a newer read
- * already arrived; a stale RowVer is a CONFLICT with Reload. The open actions
- * sit on top, the overdue ones marked.
+ * already arrived; a stale RowVer is a CONFLICT with Reload. The order is the
+ * one a meeting is written in: the agenda and its discussion, the summary, the
+ * sections a user added, the conclusion, what the last meeting left unfinished,
+ * and the actions last, where a new one can be added while the meeting runs.
  */
 export function MinutesEditor({
   workspace,
@@ -139,6 +140,7 @@ export function MinutesEditor({
   logKinds,
   taskOptions,
   notes,
+  conclusion,
 }: {
   workspace: MeetingWorkspace;
   /** Each discussion point's formatted view, rendered on the server (RichTextView). */
@@ -160,8 +162,10 @@ export function MinutesEditor({
   canAddStakeholder: boolean;
   logKinds: readonly GovernanceLogKind[];
   taskOptions: readonly { id: number; label: string }[];
-  /** The meeting's notes form, shown under the agenda. */
+  /** The meeting's summary form, shown under the agenda. */
   notes?: React.ReactNode;
+  /** The meeting's conclusion form, shown after the sections a user added. */
+  conclusion?: React.ReactNode;
 }) {
   const router = useRouter();
   const { announce } = useAnnouncer();
@@ -189,16 +193,16 @@ export function MinutesEditor({
   const [adding, setAdding] = useState(false);
   const [focusTarget, setFocusTarget] = useState<{ key: string } | null>(null);
 
+  // Focus goes back to the control only once the save it started has finished,
+  // so the next press on it is acted on rather than dropped as still busy.
   useEffect(() => {
-    if (!focusTarget) return;
+    if (!focusTarget || busy) return;
     document
       .querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusTarget.key)}"]`)
       ?.focus();
-  }, [focusTarget]);
+  }, [focusTarget, busy]);
 
   const tree = useMemo(() => buildMinutes(shown), [shown]);
-  const open = useMemo(() => openActions(shown.actionItems, today), [shown, today]);
-  const overdue = open.filter((o) => o.overdue).length;
   const carried = useMemo(() => carriedOverActions(shown.carriedOver, today), [shown, today]);
 
   const answer = useCallback(
@@ -453,49 +457,6 @@ export function MinutesEditor({
   return (
     <MinutesContext.Provider value={context}>
       <div className="flex flex-col gap-6" data-testid="minutes">
-        <section
-          aria-labelledby="open-actions-heading"
-          data-testid="open-actions"
-          className="flex flex-col gap-2 rounded-md border border-line p-4"
-        >
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h3 id="open-actions-heading" className="text-sm font-medium text-ink">
-              {M.openActions}
-            </h3>
-            {overdue > 0 ? (
-              <p className="text-sm text-danger" data-testid="overdue-count">
-                {M.overdueCount(overdue)}
-              </p>
-            ) : null}
-          </div>
-          {open.length === 0 ? (
-            <p className="text-sm text-ink-muted">{M.noOpenActions}</p>
-          ) : (
-            <ul className="flex flex-col divide-y divide-line">
-              {open.map(({ action, overdue: late }) => (
-                <li
-                  key={action.MeetingActionItemId}
-                  data-testid="open-action"
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
-                >
-                  <span className="min-w-0 grow basis-48 text-ink wrap-anywhere">
-                    {action.Action}
-                  </span>
-                  {action.AssigneeName ? (
-                    <span className="text-ink-muted">{action.AssigneeName}</span>
-                  ) : null}
-                  {action.DueDate ? (
-                    <span className="text-ink-muted tabular-nums">
-                      {formatDate(action.DueDate)}
-                    </span>
-                  ) : null}
-                  {late ? <OverdueBadge /> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
         <section aria-labelledby="agenda-heading" className="flex flex-col gap-3">
           <SectionHeading
             sectionKey="Agenda"
@@ -576,7 +537,7 @@ export function MinutesEditor({
 
         <CustomSections sections={shown.sections} />
 
-        <ActionItemsTable actions={shown.actionItems} />
+        {conclusion}
 
         <section
           aria-labelledby="carried-over-heading"
@@ -607,6 +568,7 @@ export function MinutesEditor({
                     data-testid="carried-over-action"
                     className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
                   >
+                    <ActionDoneBox action={action} name={name} />
                     <span className="min-w-0 grow basis-48 text-ink wrap-anywhere">
                       {action.Action}
                     </span>
@@ -633,6 +595,7 @@ export function MinutesEditor({
             </ul>
           )}
         </section>
+        <ActionItemsTable actions={shown.actionItems} />
       </div>
 
       <ConfirmDialog

@@ -1,0 +1,237 @@
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+
+export const INTEGRITY_MANIFEST_PATH = path.join(__dirname, "integrity-manifest.json");
+
+export interface BakedUpdateConfig {
+  disabled: boolean;
+  feed: Record<string, unknown> | null;
+  publisherNames: string[];
+}
+
+export interface IntegrityManifest {
+  version: 1;
+  mode: "staged" | "packaged";
+  files: Record<string, string>;
+  update?: BakedUpdateConfig;
+}
+
+export class IntegrityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "IntegrityError";
+  }
+}
+
+export interface IntegrityCheckOptions {
+  isPackaged?: boolean;
+  resourcesPath?: string;
+  manifestPath?: string;
+}
+
+export interface IntegrityCheckResult {
+  ok: true;
+  skipped: boolean;
+  checkedFiles: number;
+}
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const APP_UPDATE_YML = "app-update.yml";
+
+function detectPackaged(explicit?: boolean): boolean {
+  if (explicit !== undefined) return explicit;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const electron = require("electron") as { app?: { isPackaged?: boolean } };
+    return Boolean(electron?.app?.isPackaged);
+  } catch {
+    return false;
+  }
+}
+
+function readManifest(manifestPath: string): IntegrityManifest {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(manifestPath, "utf8");
+  } catch (err) {
+    throw new IntegrityError(
+      `Integrity manifest is missing or unreadable (${err instanceof Error ? err.message : String(err)}).`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new IntegrityError("Integrity manifest is corrupt JSON.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new IntegrityError("Integrity manifest has invalid structure.");
+  }
+  const m = parsed as Partial<IntegrityManifest>;
+  if (m.version !== 1 || (m.mode !== "staged" && m.mode !== "packaged")) {
+    throw new IntegrityError("Integrity manifest has unsupported version or mode.");
+  }
+  if (!m.files || typeof m.files !== "object" || Array.isArray(m.files)) {
+    throw new IntegrityError("Integrity manifest file map is missing.");
+  }
+  return m as IntegrityManifest;
+}
+
+function sha256File(filePath: string): string {
+  const hash = crypto.createHash("sha256");
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const buf = Buffer.allocUnsafe(65536);
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      if (n === 0) break;
+      hash.update(n === buf.length ? buf : buf.subarray(0, n));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+function collectActualTree(
+  resourcesPath: string,
+  rootSubdir: "db" | "standalone",
+  out: Map<string, string>,
+): void {
+  const rootDir = path.join(resourcesPath, rootSubdir);
+  let rootStat: fs.Stats;
+  try {
+    rootStat = fs.lstatSync(rootDir);
+  } catch {
+    throw new IntegrityError(`Required resource folder is missing: ${rootSubdir}`);
+  }
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    throw new IntegrityError(`Resource folder is invalid or a symlink: ${rootSubdir}`);
+  }
+
+  const walk = (dir: string, relPrefix: string): void => {
+    const entries = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      const st = fs.lstatSync(full);
+      if (st.isSymbolicLink()) {
+        throw new IntegrityError(
+          `Unexpected symlink in packaged resources: ${relPrefix}/${entry.name}`,
+        );
+      }
+      const rel = `${relPrefix}/${entry.name}`;
+      if (st.isDirectory()) {
+        walk(full, rel);
+      } else if (st.isFile()) {
+        out.set(rel, full);
+      } else {
+        throw new IntegrityError(`Unexpected special file in packaged resources: ${rel}`);
+      }
+    }
+  };
+  walk(rootDir, rootSubdir);
+}
+
+/**
+ * Verifies resources/db/**, resources/standalone/**, and resources/app-update.yml
+ * against the SHA-256 manifest sealed inside app.asar. Fails closed in packaged
+ * builds on any missing, modified, symlinked, or unexpected extra file.
+ */
+export function verifyResourceIntegrity(opts: IntegrityCheckOptions = {}): IntegrityCheckResult {
+  const packaged = detectPackaged(opts.isPackaged);
+  if (!packaged) return { ok: true, skipped: true, checkedFiles: 0 };
+
+  const resourcesPath = opts.resourcesPath ?? process.resourcesPath;
+  if (!resourcesPath) {
+    throw new IntegrityError("Packaged resourcesPath is not available.");
+  }
+  const manifestPath = opts.manifestPath ?? INTEGRITY_MANIFEST_PATH;
+  const manifest = readManifest(manifestPath);
+  if (manifest.mode !== "packaged") {
+    throw new IntegrityError("Integrity manifest was not sealed for a packaged build.");
+  }
+
+  const expected = new Map<string, string>();
+  let dbCount = 0;
+  let standaloneCount = 0;
+  for (const [rel, hex] of Object.entries(manifest.files)) {
+    if (typeof hex !== "string" || !SHA256_RE.test(hex)) {
+      throw new IntegrityError(`Invalid manifest digest for ${rel}.`);
+    }
+    const isAllowed =
+      rel.startsWith("db/") || rel.startsWith("standalone/") || rel === APP_UPDATE_YML;
+    if (!isAllowed || rel.includes("..")) {
+      throw new IntegrityError(`Unexpected manifest key: ${rel}.`);
+    }
+    if (rel.startsWith("db/")) dbCount += 1;
+    if (rel.startsWith("standalone/")) standaloneCount += 1;
+    expected.set(rel, hex.toLowerCase());
+  }
+  if (dbCount === 0 || standaloneCount === 0) {
+    throw new IntegrityError("Integrity manifest does not cover required db and standalone files.");
+  }
+
+  const actual = new Map<string, string>();
+  collectActualTree(resourcesPath, "db", actual);
+  collectActualTree(resourcesPath, "standalone", actual);
+
+  const appUpdatePath = path.join(resourcesPath, APP_UPDATE_YML);
+  if (fs.existsSync(appUpdatePath)) {
+    const st = fs.lstatSync(appUpdatePath);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      throw new IntegrityError(`${APP_UPDATE_YML} is not a regular file.`);
+    }
+    actual.set(APP_UPDATE_YML, appUpdatePath);
+  }
+
+  for (const rel of actual.keys()) {
+    if (!expected.has(rel)) {
+      throw new IntegrityError(`Unexpected extra file in packaged resources: ${rel}.`);
+    }
+  }
+  for (const [rel, expectedHex] of expected) {
+    const full = actual.get(rel);
+    if (!full) {
+      throw new IntegrityError(`Missing packaged resource file: ${rel}.`);
+    }
+    const actualHex = sha256File(full).toLowerCase();
+    if (actualHex !== expectedHex) {
+      throw new IntegrityError(`Tampered packaged resource file detected: ${rel}.`);
+    }
+  }
+
+  return { ok: true, skipped: false, checkedFiles: expected.size };
+}
+
+function isValidBakedUpdate(value: unknown): value is BakedUpdateConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const cfg = value as Partial<BakedUpdateConfig>;
+  if (typeof cfg.disabled !== "boolean") return false;
+  if (
+    !Array.isArray(cfg.publisherNames) ||
+    !cfg.publisherNames.every((p) => typeof p === "string")
+  ) {
+    return false;
+  }
+  if (cfg.disabled) return cfg.feed === null;
+  if (!cfg.feed || typeof cfg.feed !== "object" || Array.isArray(cfg.feed)) return false;
+  return true;
+}
+
+/**
+ * Reads the build-sealed auto-update configuration from app.asar so runtime code
+ * never trusts mutable resources/app-update.yml for feed URL or publisher subjects.
+ */
+export function readBakedUpdateConfig(
+  opts: Pick<IntegrityCheckOptions, "isPackaged" | "manifestPath"> = {},
+): BakedUpdateConfig | null {
+  if (!detectPackaged(opts.isPackaged)) return null;
+  const manifest = readManifest(opts.manifestPath ?? INTEGRITY_MANIFEST_PATH);
+  if (manifest.mode !== "packaged" || !isValidBakedUpdate(manifest.update)) {
+    throw new IntegrityError("Baked update configuration inside app.asar is missing or invalid.");
+  }
+  return manifest.update;
+}

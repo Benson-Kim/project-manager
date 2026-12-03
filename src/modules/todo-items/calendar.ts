@@ -1,3 +1,4 @@
+import { nextDayWorked } from "./non-working-days";
 import { expandOccurrences, type CalendarWindow, type Occurrence } from "./recurrence";
 import { isClosedStatus } from "./schemas/todo-item";
 import type { CalendarTodo, TodoOccurrenceRow } from "./schemas/todo-recurrence";
@@ -13,6 +14,8 @@ export interface CalendarEntry {
   todo: CalendarTodo;
   /** The day it shows on, "YYYY-MM-DD". */
   day: string;
+  /** The day it was due on, when that day is not worked and it moved to the next one. */
+  pushedFrom: string | null;
   /** "HH:MM" for an hourly series; null for a whole day. */
   time: string | null;
   status: string | null;
@@ -47,6 +50,7 @@ export function calendarEntries(
   rows: readonly TodoOccurrenceRow[],
   window: CalendarWindow,
   today: string,
+  notWorked: ReadonlySet<string> = new Set(),
 ): CalendarEntries {
   const rowsOf = new Map<number, TodoOccurrenceRow[]>();
   for (const row of rows) rowsOf.set(row.todoItemId, [...(rowsOf.get(row.todoItemId) ?? []), row]);
@@ -65,6 +69,7 @@ export function calendarEntries(
           time: todo.slot?.start.slice(11, 16) ?? null,
           status: todo.status,
           occurrence: null,
+          pushedFrom: null,
         });
       continue;
     }
@@ -97,6 +102,7 @@ export function calendarEntries(
         key: `${todo.todoItemId}@${o.occursAt}`,
         todo,
         day,
+        pushedFrom: null,
         time: rule.unit === "Hour" ? startsAt.slice(11, 16) : null,
         status: row?.status ?? null,
         occurrence: {
@@ -110,6 +116,14 @@ export function calendarEntries(
     }
   }
 
+  if (notWorked.size > 0)
+    for (const entry of entries) {
+      const moved = nextDayWorked(entry.day, notWorked);
+      if (moved === entry.day) continue;
+      entry.pushedFrom = entry.day;
+      entry.day = moved;
+    }
+
   entries.sort(
     (a, b) =>
       a.day.localeCompare(b.day) ||
@@ -118,6 +132,20 @@ export function calendarEntries(
       a.key.localeCompare(b.key),
   );
   return { entries, cut };
+}
+
+/**
+ * Whether the viewer has an alert waiting on this entry. A one-off carries its to-do's alert; a
+ * series has one alert, which belongs to the occurrence on the alert's day.
+ */
+export function entryHasAlert(entry: CalendarEntry): boolean {
+  const { alertDay } = entry.todo;
+  return alertDay !== null && (entry.occurrence === null || alertDay === entry.day);
+}
+
+/** How many of a day's entries sit past the first `limit`, hidden behind its "+N more" row, with an alert. */
+export function hiddenAlertCount(entries: readonly CalendarEntry[], limit: number): number {
+  return entries.slice(limit).filter(entryHasAlert).length;
 }
 
 function movedDue(o: Occurrence, day: string): string | null {

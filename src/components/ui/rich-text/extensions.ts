@@ -1,15 +1,19 @@
-import { Extension, Mark } from "@tiptap/core";
+import { Extension, Mark, isNodeSelection, markPasteRule } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import TextAlign from "@tiptap/extension-text-align";
 import { FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import StarterKit from "@tiptap/starter-kit";
 import { HEADING_LEVELS } from "@/lib/rich-text/formats";
+import { IMAGE_MIN_WIDTH, stepImageWidth } from "@/lib/rich-text/images";
 import {
   isAllowedLinkHref,
   isAllowedLocalPath,
   LOCAL_PATH_LINK_ATTRIBUTES,
+  localPathPasteRanges,
 } from "@/lib/rich-text/links";
+import { CheckList, CheckListItem } from "./checklist-extensions";
+import { Mention } from "./mention-extensions";
 import { NamedHighlight, PageBreak, RichTextFormats, TextColorMark } from "./format-extensions";
 
 /** Word's Ctrl+Shift+X strikethrough, next to Tiptap's own Ctrl+Shift+S. */
@@ -49,6 +53,54 @@ export const LocalPathMark = Mark.create({
   renderHTML({ HTMLAttributes }) {
     return ["a", { ...HTMLAttributes, ...LOCAL_PATH_LINK_ATTRIBUTES }, 0];
   },
+  /** Pasting a folder path makes the link, which is how the path reaches a note (ADR-0075). */
+  addPasteRules() {
+    return [
+      markPasteRule({
+        find: (text) => localPathPasteRanges(text),
+        type: this.type,
+        getAttributes: (match) => ({ path: match[0] ?? null }),
+      }),
+    ];
+  },
+});
+
+/** The width a picture may take: the editor's text column, where its drag handles stop too. */
+function availableWidth(surface: HTMLElement): number {
+  const style = surface.ownerDocument.defaultView?.getComputedStyle(surface);
+  const padding = style ? parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) : 0;
+  return Math.max(0, surface.clientWidth - (Number.isFinite(padding) ? padding : 0));
+}
+
+/**
+ * Resizing a picture without a mouse (ADR-0078): the drag handles need one, so a selected picture
+ * grows and shrinks with Ctrl/Cmd+Shift+Arrow, keeping the proportions it is shown at.
+ */
+export const PictureResizeKeys = Extension.create({
+  name: "pictureResizeKeys",
+  addKeyboardShortcuts() {
+    const resize = (grow: boolean) => () => {
+      const { selection } = this.editor.state;
+      if (!isNodeSelection(selection) || selection.node.type.name !== "image") return false;
+      const dom = this.editor.view.nodeDOM(selection.from);
+      const element = dom instanceof HTMLElement ? dom : null;
+      const picture =
+        element instanceof HTMLImageElement ? element : (element?.querySelector("img") ?? null);
+      if (!picture) return false;
+      const width = picture.offsetWidth;
+      const height = picture.offsetHeight;
+      if (width < 1 || height < 1) return false;
+      const next = stepImageWidth(width, grow, availableWidth(this.editor.view.dom));
+      if (next === width) return false;
+      // The drag writes this itself as it goes; a keystroke has to, or the picture waits for a reload.
+      picture.style.width = `${next}px`;
+      return this.editor.commands.updateAttributes("image", {
+        width: next,
+        height: Math.max(1, Math.round((next * height) / width)),
+      });
+    };
+    return { "Mod-Shift-ArrowRight": resize(true), "Mod-Shift-ArrowLeft": resize(false) };
+  },
 });
 
 /**
@@ -59,6 +111,9 @@ export const LocalPathMark = Mark.create({
  */
 export const richTextExtensions = [
   LocalPathMark,
+  CheckList,
+  CheckListItem,
+  Mention,
   StarterKit.configure({
     code: false,
     codeBlock: false,
@@ -79,10 +134,19 @@ export const richTextExtensions = [
   TableRow,
   TableHeader,
   TableCell,
-  Image.configure({ allowBase64: false }),
+  Image.configure({
+    allowBase64: false,
+    resize: {
+      enabled: true,
+      directions: ["top-left", "top-right", "bottom-left", "bottom-right"],
+      minWidth: IMAGE_MIN_WIDTH,
+      alwaysPreserveAspectRatio: true,
+    },
+  }),
   TextColorMark,
   NamedHighlight,
   PageBreak,
   RichTextFormats,
   WordShortcuts,
+  PictureResizeKeys,
 ];

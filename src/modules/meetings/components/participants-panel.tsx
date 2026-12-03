@@ -7,6 +7,7 @@ import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
+import { Select } from "@/components/ui/form/inputs";
 import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { useToast } from "@/components/ui/toast";
 import { PANEL_BODY, PANEL_SHELL } from "@/components/ui/panel-styles";
@@ -19,6 +20,8 @@ import {
   attendNewMember,
   attendanceCounts,
   attendanceOf,
+  chairChanged,
+  chairOf,
   choicesAfterSave,
   choose,
   filterRoster,
@@ -28,8 +31,10 @@ import {
   isGuest,
   participantsPayload,
   personKey,
+  pickChair,
   rosterAfterSave,
   type Attendance,
+  type Chair,
   type Choices,
 } from "../schemas/participant-roster";
 import { notifySaved } from "@/lib/cross-window";
@@ -55,6 +60,9 @@ const INPUT = "min-h-11 w-full rounded-md border border-line bg-surface px-3 tex
  *
  * Add member makes a new stakeholder in a pop-up on this page; they join the list as attended,
  * unsaved, once the refreshed roster lists them.
+ *
+ * One of them may be marked as chairing the meeting, which the minutes and the printed copy name;
+ * dropping that person from the meeting leaves nobody chairing.
  */
 export function ParticipantsPanel({
   meetingId,
@@ -77,6 +85,7 @@ export function ParticipantsPanel({
   const [base, setBase] = useState(roster);
   const [seen, setSeen] = useState(roster);
   const [choices, setChoices] = useState<Choices>(NO_CHOICES);
+  const [picked, setPicked] = useState<Chair | undefined>(undefined);
   const [drafts, setDrafts] = useState<RosterEntry[]>([]);
   const [query, setQuery] = useState("");
   const [summary, setSummary] = useState<string | null>(null);
@@ -87,7 +96,9 @@ export function ParticipantsPanel({
   const [newMember, setNewMember] = useState<number | null>(null);
   const canAddMember = canEdit && canAddStakeholder;
   const entries = drafts.length === 0 ? base.entries : [...base.entries, ...drafts];
-  const dirty = canEdit && hasChanges(entries, choices);
+  const chair = chairOf(entries, choices, picked);
+  const chairLabel = entries.find((entry) => personKey(entry) === chair)?.Label ?? null;
+  const dirty = canEdit && (hasChanges(entries, choices) || chairChanged(entries, choices, picked));
   const { markClean } = useUnsavedPart("meeting-participants", dirty);
   const searchId = useId();
 
@@ -101,6 +112,7 @@ export function ParticipantsPanel({
     } else if (roster.stamp > base.stamp && !dirty) {
       setBase(roster);
       setChoices(NO_CHOICES);
+      setPicked(undefined);
     }
   }
 
@@ -209,10 +221,22 @@ export function ParticipantsPanel({
     }
   };
 
+  const chooseChair = (key: Chair) => {
+    const next = pickChair(entries, choices, key);
+    setChoices(next.choices);
+    setPicked(next.picked);
+  };
+
+  const toggleChair = (entry: RosterEntry) => {
+    const key = personKey(entry);
+    chooseChair(chair === key ? null : key);
+  };
+
   const reload = () => {
     setBase(seen);
     setDrafts([]);
     setChoices(NO_CHOICES);
+    setPicked(undefined);
     setSummary(null);
     setConflict(false);
     markClean();
@@ -232,7 +256,7 @@ export function ParticipantsPanel({
       const result = await setParticipantsAction({
         meetingId,
         stamp: base.stamp,
-        participants: participantsPayload(sentEntries, sent),
+        participants: participantsPayload(sentEntries, sent, chair),
       });
       if (result.ok) {
         // The radios stay live during the save: picks made meanwhile are kept
@@ -245,6 +269,7 @@ export function ParticipantsPanel({
           setDrafts((current) => current.filter((draft) => !sentDrafts.includes(draft)));
         }
         setChoices((current) => choicesAfterSave(sentEntries, stored, sent, current));
+        setPicked(undefined);
         toast({ variant: "success", title: messages.feedback.saved });
         announce(messages.feedback.saved);
         router.refresh();
@@ -271,6 +296,11 @@ export function ParticipantsPanel({
           <span className="text-xs text-ink-muted" data-testid="participant-counts">
             {M.attendedCount(counts.attended)} · {M.apologyCount(counts.apologies)}
           </span>
+          {chairLabel && !canEdit ? (
+            <span className="text-xs font-medium text-ink" data-testid="participant-chair-name">
+              {M.chairedBy}: {chairLabel}
+            </span>
+          ) : null}
         </div>
         {canEdit ? (
           <div className="flex items-center gap-2">
@@ -375,6 +405,34 @@ export function ParticipantsPanel({
             aria-labelledby={headingId}
             className="flex flex-col gap-4"
           >
+            {canEdit ? (
+              <div className="flex flex-wrap items-center gap-2" data-testid="chair-picker">
+                <label htmlFor={`${searchId}-chair`} className="text-sm font-medium text-ink">
+                  {M.chairedBy}
+                </label>
+                <div className="w-full sm:max-w-xs">
+                  <Select
+                    id={`${searchId}-chair`}
+                    data-testid="chair-select"
+                    value={chair ?? ""}
+                    aria-describedby={`${searchId}-chair-hint`}
+                    onChange={(event) => chooseChair(event.target.value || null)}
+                  >
+                    <option value="">{M.noChair}</option>
+                    {entries
+                      .filter((entry) => !entry.IsHistorical)
+                      .map((entry) => (
+                        <option key={personKey(entry)} value={personKey(entry)}>
+                          {entry.Label}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
+                <p id={`${searchId}-chair-hint`} className="text-xs text-ink-muted">
+                  {M.chairPickHint}
+                </p>
+              </div>
+            ) : null}
             {!canEdit ? (
               <p id={`${searchId}-read-only`} className="sr-only">
                 {messages.app.readOnly}
@@ -389,6 +447,8 @@ export function ParticipantsPanel({
                     <ParticipantRow
                       entry={entry}
                       attendance={attendanceOf(entry, choices)}
+                      isChair={chair === personKey(entry)}
+                      onChair={canEdit ? toggleChair : undefined}
                       disabled={!canEdit || entry.IsHistorical}
                       describedBy={canEdit ? undefined : `${searchId}-read-only`}
                       onPick={pick}
@@ -499,20 +559,24 @@ function GuestForm({
   );
 }
 
-/** One person: a radio group named by their label with prototype styling. */
+/** One person: a radio group named by their label, with a toggle for who chairs. */
 function ParticipantRow({
   entry,
   attendance,
+  isChair,
   disabled,
   describedBy,
   onPick,
+  onChair,
   onRemove,
 }: {
   entry: RosterEntry;
   attendance: Attendance;
+  isChair: boolean;
   disabled: boolean;
   describedBy?: string;
   onPick: (entry: RosterEntry, attendance: Attendance) => void;
+  onChair?: (entry: RosterEntry) => void;
   onRemove?: (entry: RosterEntry) => void;
 }) {
   const name = useId();
@@ -546,6 +610,7 @@ function ParticipantRow({
       <legend className="sr-only">
         {entry.Label}
         {guest ? ` - ${M.guest}` : ""}
+        {isChair ? ` - ${M.chair}` : ""}
         {entry.IsHistorical ? ` - ${M.historical}` : ""}
       </legend>
 
@@ -569,6 +634,30 @@ function ParticipantRow({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        {onChair ? (
+          <button
+            type="button"
+            aria-pressed={isChair}
+            onClick={() => onChair(entry)}
+            data-testid="participant-chair"
+            title={M.chairHint}
+            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold capitalize tracking-wider transition-colors ${
+              isChair
+                ? "border-accent bg-accent text-white"
+                : "border-line text-ink-muted hover:bg-surface-soft hover:text-ink"
+            }`}
+          >
+            {M.chair}
+          </button>
+        ) : isChair ? (
+          <span
+            data-testid="participant-chair"
+            className="shrink-0 rounded border border-accent bg-accent px-1.5 py-0.5 text-[10px] font-bold capitalize tracking-wider text-white"
+          >
+            {M.chair}
+          </span>
+        ) : null}
+
         {guest ? (
           <span className="rounded px-1.5 py-0.5 text-[10px] font-bold capitalize tracking-wider border border-purple-200 text-purple-700 bg-purple-50 shrink-0">
             {M.guest.split(",")[0]}

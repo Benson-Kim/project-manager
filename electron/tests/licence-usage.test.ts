@@ -58,11 +58,14 @@ describe("usage counter", () => {
     expect(usageStep({ elapsed: -USAGE_TICK, idleSeconds: 0, focused: true })).toBe(0);
   });
 
-  it("keeps the hours sealed to one licence", () => {
+  it("keeps the hours sealed to one licence and fails closed on forged licenceId swaps", () => {
     const key = randomBytes(32);
     const sealed = sealUsage("lic-1", 3 * HOUR, key);
     expect(readUsage(sealed, "lic-1", key)).toBe(3 * HOUR);
     expect(readUsage(sealed, "lic-2", key)).toBe(0);
+    // Forged licenceId without re-computing HMAC MUST be rejected as tampered (Infinity), not 0!
+    expect(readUsage({ ...sealed, licenceId: "lic-2" }, "lic-1", key)).toBe(Infinity);
+    expect(readUsage({ ...sealed, licenceId: "lic-2", ms: 0 }, "lic-2", key)).toBe(Infinity);
     expect(readUsage({ ...sealed, ms: HOUR }, "lic-1", key)).toBe(Infinity);
     expect(readUsage(sealed, "lic-1", randomBytes(32))).toBe(Infinity);
     expect(readUsage(null, "lic-1", key)).toBe(0);

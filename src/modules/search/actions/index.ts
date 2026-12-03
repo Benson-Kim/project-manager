@@ -1,8 +1,8 @@
 "use server";
 
 import { action } from "@/lib/action";
-import { searchGlobal } from "../repository/search";
-import { globalSearchInput } from "../schemas/search";
+import { searchBrowse, searchGlobal } from "../repository/search";
+import { globalSearchInput, searchBrowseInput } from "../schemas/search";
 
 /**
  * Search across all active projects the actor can read (RBAC projects:read — row-level
@@ -15,4 +15,16 @@ export const searchGlobalAction = action({
   permission: "projects:read",
   licence: "read",
   handler: (input, ctx) => searchGlobal(input, ctx.session.userId),
+});
+
+/**
+ * List one kind of record without a search term, paged. Same permission, licence and
+ * row-level rules as the search (dbo.usp_Search_Browse).
+ */
+export const searchBrowseAction = action({
+  name: "search.browse",
+  schema: searchBrowseInput,
+  permission: "projects:read",
+  licence: "read",
+  handler: (input, ctx) => searchBrowse(input, ctx.session.userId),
 });

@@ -1,4 +1,5 @@
 import type { CalendarEntry } from "./calendar";
+import { isCalendarDay } from "@/lib/day-input";
 import type { PlannerEntry } from "./schemas/todo-schedule";
 import {
   nextMidnight,
@@ -24,23 +25,22 @@ export interface PlannerWindow {
   to: string;
 }
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-function isDay(value: string | null | undefined): value is string {
-  if (!value || !DAY.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
+const FIRST_DAY = "0001-01-01";
+const LAST_DAY = "9999-12-31";
+const LAST_START = "9999-12-29";
 
 export function addDays(day: string, count: number): string {
   const date = new Date(`${day}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + count);
-  return date.toISOString().slice(0, 10);
+  const result = date.toISOString().slice(0, 10);
+  if (date.getUTCFullYear() > 9999) return LAST_DAY;
+  return result < FIRST_DAY ? FIRST_DAY : result;
 }
 
 /** The three days `?days=` asks for; a missing or invalid value starts at today. */
 export function plannerWindow(param: string | null | undefined, today: string): PlannerWindow {
-  const from = isDay(param) ? param : today;
+  const asked = param && isCalendarDay(param) ? param : today;
+  const from = asked > LAST_START ? LAST_START : asked;
   const days = Array.from({ length: PLANNER_DAYS }, (_, i) => addDays(from, i));
   return { days, from, to: days[PLANNER_DAYS - 1] };
 }

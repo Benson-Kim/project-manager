@@ -38,7 +38,7 @@ BEGIN
         THROW 50004, N'VALIDATION:Unknown anchor kind', 1;
     IF @AnchorKey IS NOT NULL AND (LEN(@AnchorKey) > 80 OR @AnchorKey COLLATE Latin1_General_BIN2 LIKE N'%[^-a-z0-9:_]%')
         THROW 50004, N'VALIDATION:Invalid anchor key', 1;
-    IF @Color NOT IN (N'yellow', N'blue', N'green', N'orange', N'purple', N'gray')
+    IF @Color NOT IN (N'teal', N'yellow', N'orange', N'purple', N'sky', N'red', N'pink', N'green', N'forest', N'gray')
         THROW 50004, N'VALIDATION:Unknown colour', 1;
     IF @Body COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
        OR (@AnchorLabel IS NOT NULL AND @AnchorLabel COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%')
@@ -63,16 +63,34 @@ BEGIN
     EXEC @LockRes = sp_getapplock @Resource = @LocLock, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
     IF @LockRes < 0 THROW 50999, N'INTERNAL:Page note lock busy', 1;
 
+    -- The place may have moved to another project between the first check and the locks.
+    DECLARE @CheckedProjectId INT, @CheckedGlobal BIT;
+    EXEC dbo.usp_PageNote_AssertAccess
+         @ModuleKey = @ModuleKey, @StoredProjectId = @ProjectId,
+         @EntityId = @EntityId, @SubEntityId = @SubEntityId, @AnchorKey = @AnchorKey,
+         @ActorUserId = @ActorUserId, @MinLevel = N'Contributor', @Permission = N'page-notes:create',
+         @RequireMatch = 1, @LiveProjectId = @CheckedProjectId OUTPUT, @IsGlobalPersonal = @CheckedGlobal OUTPUT;
+    IF ISNULL(@CheckedProjectId, -1) <> ISNULL(@LiveProjectId, -1)
+        THROW 50002, N'CONFLICT:This page changed while the note was being saved', 1;
+
+    -- Caps count by where each note lives now: a stored project goes stale when a record moves.
     DECLARE @LocCount INT = (
         SELECT COUNT(*)
         FROM app.PageNote pn
         WHERE pn.IsDeleted = 0
           AND pn.CreatedBy = @ActorUserId
           AND pn.ModuleKey = @ModuleKey
-          AND ISNULL(pn.ProjectId, -1) = ISNULL(@LiveProjectId, -1)
           AND ISNULL(pn.EntityId, -1) = ISNULL(@EntityId, -1)
           AND ISNULL(pn.SubEntityId, -1) = ISNULL(@SubEntityId, -1)
           AND ISNULL(pn.AnchorKey, N'') = ISNULL(@AnchorKey, N'')
+          AND EXISTS (
+              SELECT 1
+              FROM dbo.ufn_CrossLink_ResolveEndpoint(
+                  pn.ModuleKey, pn.ProjectId, pn.EntityId, pn.SubEntityId, pn.AnchorKey, N'Admin', @ActorUserId
+              ) AS live
+              WHERE live.AccessLevel IS NOT NULL
+                AND ISNULL(live.LiveProjectId, -1) = ISNULL(@LiveProjectId, -1)
+          )
     );
     IF @LocCount >= 20
         THROW 50007, N'LIMIT_REACHED:This place already holds 20 page notes', 1;
@@ -81,14 +99,17 @@ BEGIN
         DECLARE @ProjCount INT = (
             SELECT COUNT(*)
             FROM app.PageNote pn
-            WHERE pn.IsDeleted = 0 AND ISNULL(pn.ProjectId, -1) = ISNULL(@LiveProjectId, -1)
+            WHERE pn.IsDeleted = 0
               AND pn.CreatedBy = @ActorUserId
+              AND (pn.ModuleKey IN (N'board', N'note', N'todo', N'daily-activity')
+                   OR ISNULL(pn.ProjectId, -1) = ISNULL(@LiveProjectId, -1))
               AND EXISTS (
                   SELECT 1
                   FROM dbo.ufn_CrossLink_ResolveEndpoint(
                       pn.ModuleKey, pn.ProjectId, pn.EntityId, pn.SubEntityId, pn.AnchorKey, N'Admin', @ActorUserId
                   ) AS live
                   WHERE live.AccessLevel IS NOT NULL
+                    AND ISNULL(live.LiveProjectId, -1) = ISNULL(@LiveProjectId, -1)
               )
         );
         IF @ProjCount >= 500

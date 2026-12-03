@@ -1,6 +1,9 @@
--- usp_PageNote_ListForLocation — lists up to TOP (200) active small page notes at a location.
+-- usp_PageNote_ListForLocation — lists up to TOP (1000) active small page notes at a location.
 -- Enforces live endpoint resolution and Viewer+ access (ADR-0074).
 -- Personal on every page: returns only notes created by @ActorUserId.
+-- A note belongs here when its live project matches the live project of the location itself, not
+-- the one the URL carries: a board opened from the global list names no project, while the notes
+-- made on it are stored under the board's live project.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_PageNote_ListForLocation
@@ -56,7 +59,7 @@ BEGIN
         N'board', N'note', N'todo', N'daily-activity'
     ) THEN 1 ELSE 0 END;
 
-    SELECT TOP (200)
+    SELECT TOP (1000)
            pn.PageNoteId,
            pn.ModuleKey,
            res.LiveProjectId AS ProjectId,
@@ -83,7 +86,7 @@ BEGIN
           (@EntityId IS NOT NULL AND pn.EntityId = @EntityId)
           OR (@EntityId IS NULL AND (@IsWorkspaceScoped = 0 OR pn.EntityId IS NULL))
       )
-      AND ISNULL(res.LiveProjectId, -1) = ISNULL(@ProjectId, -1)
+      AND ISNULL(res.LiveProjectId, -1) = ISNULL(@LiveLocProjectId, -1)
       AND res.AccessLevel IS NOT NULL
     ORDER BY pn.CreatedAtUtc ASC, pn.PageNoteId ASC;
 END;

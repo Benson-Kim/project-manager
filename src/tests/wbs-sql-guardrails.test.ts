@@ -77,7 +77,7 @@ describe("work breakdown SQL guardrails", () => {
   it("rolls parent dates up after every change that can move them", () => {
     for (const proc of ["Create", "Update", "Delete", "Move", "Reschedule", "SetMilestone"]) {
       expect(sql(`${PROCS}/usp_KeyDeliverable_${proc}.sql`), proc).toContain(
-        "EXEC dbo.usp_KeyDeliverable_RollUp",
+        "EXEC internal.usp_KeyDeliverable_RollUp",
       );
     }
   });
@@ -85,11 +85,11 @@ describe("work breakdown SQL guardrails", () => {
   it("rolls up only the changed item's branch, and a move also the branch it left", () => {
     for (const proc of ["Create", "Update", "Delete", "Move", "Reschedule", "SetMilestone"]) {
       expect(sql(`${PROCS}/usp_KeyDeliverable_${proc}.sql`), proc).toMatch(
-        /EXEC dbo\.usp_KeyDeliverable_RollUp\s+@ProjectId = @\w+, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @(Id|KeyDeliverableId);/,
+        /EXEC internal\.usp_KeyDeliverable_RollUp\s+@ProjectId = @\w+, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @(Id|KeyDeliverableId);/,
       );
     }
     expect(sql(`${PROCS}/usp_KeyDeliverable_Move.sql`)).toMatch(
-      /@OldParent IS NOT NULL[^\n]*\n\s+EXEC dbo\.usp_KeyDeliverable_RollUp\s[^;]*@FromKeyDeliverableId = @OldParent;/,
+      /@OldParent IS NOT NULL[^\n]*\n\s+EXEC internal\.usp_KeyDeliverable_RollUp\s[^;]*@FromKeyDeliverableId = @OldParent;/,
     );
     expect(sql(`${PROCS}/usp_KeyDeliverable_RollUp.sql`)).toContain(
       "WHERE (up.Lvl = 0 OR up.IsDeleted = 0) AND up.Lvl < 50",
@@ -297,7 +297,7 @@ describe("work breakdown SQL guardrails", () => {
   });
 
   it("reschedules after every change that can move a date later, and only those", () => {
-    const cascade = "EXEC dbo.usp_KeyDeliverable_CascadeDependencies";
+    const cascade = "EXEC internal.usp_KeyDeliverable_CascadeDependencies";
     for (const proc of ["Create", "Update", "Move", "Reschedule"]) {
       expect(sql(`${PROCS}/usp_KeyDeliverable_${proc}.sql`), proc).toContain(cascade);
     }
@@ -315,10 +315,11 @@ describe("work breakdown SQL guardrails", () => {
   it("runs the scheduler after the roll-up it adds to, never instead of it", () => {
     for (const proc of ["Create", "Update", "Move", "Reschedule"]) {
       const text = sql(`${PROCS}/usp_KeyDeliverable_${proc}.sql`);
-      expect(text.indexOf("EXEC dbo.usp_KeyDeliverable_RollUp"), proc).toBeGreaterThan(0);
-      expect(text.indexOf("EXEC dbo.usp_KeyDeliverable_CascadeDependencies"), proc).toBeGreaterThan(
-        text.indexOf("EXEC dbo.usp_KeyDeliverable_RollUp"),
-      );
+      expect(text.indexOf("EXEC internal.usp_KeyDeliverable_RollUp"), proc).toBeGreaterThan(0);
+      expect(
+        text.indexOf("EXEC internal.usp_KeyDeliverable_CascadeDependencies"),
+        proc,
+      ).toBeGreaterThan(text.indexOf("EXEC internal.usp_KeyDeliverable_RollUp"));
     }
   });
 

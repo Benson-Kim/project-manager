@@ -2,7 +2,8 @@
 -- 62 days. Two result sets; the app works the occurrences out from them:
 --   1. To-dos, the rule LEFT JOINed (RepeatUnit NULL = a one-off). One-offs that start in the
 --      window; series that start by @To and do not end before @From, or have an occurrence moved
---      into the window.
+--      into the window. AlertDay is the day of the actor's alert still waiting on the to-do (the
+--      rule of usp_Todo_GetDueAlerts), else NULL.
 --   2. Those series' occurrence rows that start in the window or were moved into it.
 -- Row-level access as usp_TodoItem_List: a supplied @ProjectId must be readable
 -- (dbo.usp_Project_AssertAccess -> FORBIDDEN_ROW 50003); rows follow the to-do rule
@@ -68,10 +69,20 @@ BEGIN
            CAST(t.RowVer AS BIGINT) AS RowVer,
            s.AccessLevel AS ActorAccess,
            r.RepeatUnit, r.RepeatEvery, r.StartTime, r.Weekdays, r.MonthMode, r.Ordinal, r.[Weekday],
-           r.EndsOn, r.EndsAfter
+           r.EndsOn, r.EndsAfter,
+           al.AlertDay
     FROM @Shown s
     JOIN app.TodoItem t ON t.TodoItemId = s.TodoItemId
     LEFT JOIN app.TodoRecurrence r ON r.TodoItemId = t.TodoItemId
+    LEFT JOIN app.TodoAlert al
+           ON al.TodoItemId = t.TodoItemId
+          AND al.IsDeleted = 0
+          AND al.IsDismissed = 0
+          AND al.AlertDay IS NOT NULL
+          AND t.[Status] NOT IN (N'Completed', N'Cancelled')
+          AND (al.RecipientUserId = @ActorUserId
+               OR (al.RecipientUserId IS NULL
+                   AND (al.CreatedBy = @ActorUserId OR t.CreatedBy = @ActorUserId)))
     ORDER BY t.StartDate, t.TodoItemId;
 
     SELECT o.TodoOccurrenceId, o.TodoItemId, o.OccursAt, o.[Status], o.MovedTo, o.IsSkipped,

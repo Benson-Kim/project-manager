@@ -6,7 +6,7 @@
 --   ParticipantsStamp  read BEFORE the roster, as usp_Meeting_GetWorkspace computes it: a save sent
 --                      back with it from usp_MeetingParticipant_Set never overwrites a change made
 --                      after this read (CONFLICT 50002 instead);
---   RosterJson         [{StakeholderId, Label, MeetingParticipantId, IsApology, IsHistorical,
+--   RosterJson         [{StakeholderId, Label, MeetingParticipantId, IsApology, IsChair, IsHistorical,
 --                        GuestName, GuestOrganization}];
 --                      MeetingParticipantId and IsApology are null for a stakeholder who is not
 --                      invited. StakeholderId is null for a guest, whose GuestName (and perhaps
@@ -46,7 +46,8 @@ BEGIN
     WITH People AS (
         SELECT s.StakeholderId, s.FirstName, s.LastName,
                CONCAT(TRIM(CONCAT(s.FirstName, N' ', s.LastName)), N' - ' + NULLIF(TRIM(s.OrgTitle), N''), N', ' + NULLIF(TRIM(s.DepartmentOrganization), N'')) AS Label,
-               mp.MeetingParticipantId, mp.IsApology, CAST(0 AS BIT) AS IsHistorical,
+               mp.MeetingParticipantId, mp.IsApology, ISNULL(mp.IsChair, 0) AS IsChair,
+               CAST(0 AS BIT) AS IsHistorical,
                CAST(NULL AS NVARCHAR(255)) AS GuestName, CAST(NULL AS NVARCHAR(255)) AS GuestOrganization
         FROM app.Stakeholder AS s
         LEFT JOIN app.MeetingParticipant AS mp
@@ -55,14 +56,14 @@ BEGIN
         UNION ALL
         SELECT CAST(NULL AS INT), mp.GuestName, CAST(NULL AS NVARCHAR(255)),
                CONCAT(mp.GuestName, N' - ' + NULLIF(TRIM(mp.GuestOrganization), N'')) AS Label,
-               mp.MeetingParticipantId, mp.IsApology, CAST(0 AS BIT),
+               mp.MeetingParticipantId, mp.IsApology, mp.IsChair, CAST(0 AS BIT),
                mp.GuestName, mp.GuestOrganization
         FROM app.MeetingParticipant AS mp
         WHERE mp.MeetingId = @MeetingId AND mp.IsDeleted = 0 AND mp.StakeholderId IS NULL
         UNION ALL
         SELECT s.StakeholderId, s.FirstName, s.LastName,
                CONCAT(TRIM(CONCAT(s.FirstName, N' ', s.LastName)), N' - ' + NULLIF(TRIM(s.OrgTitle), N''), N', ' + NULLIF(TRIM(s.DepartmentOrganization), N'')) AS Label,
-               mp.MeetingParticipantId, mp.IsApology, CAST(1 AS BIT) AS IsHistorical,
+               mp.MeetingParticipantId, mp.IsApology, mp.IsChair, CAST(1 AS BIT) AS IsHistorical,
                CAST(NULL AS NVARCHAR(255)), CAST(NULL AS NVARCHAR(255))
         FROM app.MeetingParticipant AS mp
         JOIN app.Stakeholder AS s ON s.StakeholderId = mp.StakeholderId
@@ -80,7 +81,8 @@ BEGIN
     SELECT @RowProjectId AS ProjectId,
            @MeetingId AS MeetingId,
            @ParticipantsStamp AS ParticipantsStamp,
-           (SELECT r.StakeholderId, r.Label, r.MeetingParticipantId, r.IsApology, r.IsHistorical,
+           (SELECT r.StakeholderId, r.Label, r.MeetingParticipantId, r.IsApology,
+                   CAST(ISNULL(r.IsChair, 0) AS BIT) AS IsChair, r.IsHistorical,
                    r.GuestName, r.GuestOrganization
             FROM Picked AS r
             WHERE r.MeetingParticipantId IS NOT NULL OR r.Pick <= 1000

@@ -40,7 +40,7 @@ BEGIN
     COMMIT;
 
     SELECT RequirementCanvasId, Name, KeyDeliverableId, CAST(0 AS INT) AS NodeCount,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer, LanesJson
     FROM app.RequirementCanvas
     WHERE RequirementCanvasId = @Id;
 END;

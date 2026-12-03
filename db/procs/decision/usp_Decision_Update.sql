@@ -139,10 +139,10 @@ BEGIN
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     IF @ImpactedAreasSet = 1
-        EXEC dbo.usp_Decision_ReplaceImpactedAreas
+        EXEC internal.usp_Decision_ReplaceImpactedAreas
              @DecisionId = @DecisionId, @Labels = @ImpactedAreas, @ActorUserId = @ActorUserId;
     IF @StakeholderIdsSet = 1
-        EXEC dbo.usp_Decision_ReplaceStakeholders
+        EXEC internal.usp_Decision_ReplaceStakeholders
              @DecisionId = @DecisionId, @Ids = @StakeholderIds, @ActorUserId = @ActorUserId;
 
     COMMIT;

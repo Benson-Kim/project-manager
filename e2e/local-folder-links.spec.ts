@@ -95,3 +95,31 @@ test("a folder link to a program is refused when clicked", async ({ page }) => {
   await expect(page.getByTestId("toast-error").first()).toBeVisible();
   await expect(page.getByRole("dialog", { name: R.localPathTitle })).toHaveCount(0);
 });
+
+test("a folder path pasted into a note becomes a folder link, a program does not", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/projects/2/notes");
+  await page.getByTestId("new-note").click();
+  await page.waitForURL(/\/projects\/2\/notes\/\d+$/);
+  await expect(editor(page)).toBeVisible({ timeout: 15_000 });
+  await editor(page).click();
+
+  await page.evaluate((path) => navigator.clipboard.writeText(path), FOLDER);
+  await page.keyboard.press("Control+V");
+  const link = editor(page).locator("a[data-local-path]");
+  await expect(link).toHaveAttribute("data-local-path", FOLDER);
+  await expect(link).toHaveText(FOLDER);
+  await expect(link).not.toHaveAttribute("href", /.*/);
+
+  await page.keyboard.press("Enter");
+  await page.evaluate(
+    (path) => navigator.clipboard.writeText(path),
+    String.raw`C:\Tools\setup.exe`,
+  );
+  await page.keyboard.press("Control+V");
+  await expect(editor(page)).toContainText("setup.exe");
+  await expect(link).toHaveCount(1);
+});

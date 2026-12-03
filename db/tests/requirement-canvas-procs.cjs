@@ -229,6 +229,53 @@ const wbsLinks = async (requirementId) =>
   const cleared = itemOf(await items(id), "Requirement", br.RequirementId);
   ok(cleared.X === null && cleared.Y === null && cleared.IsCollapsed === true, "null clears a position");
 
+  // Lanes.
+  const laneRow = async (canvasId) => (await summaries(P)).find((s) => s.RequirementCanvasId === canvasId);
+  const setLanes = (canvasId, lanes, rowVer, actor = PM) =>
+    exec("usp_RequirementCanvas_SetLanes", {
+      RequirementCanvasId: canvasId,
+      LanesJson: lanes === null || typeof lanes === "string" ? lanes : JSON.stringify(lanes),
+      RowVer: rowVer, ActorUserId: actor,
+    });
+  const laneDoc = {
+    lanes: [{ id: "lane-1", name: "Billing" }, { id: "lane-2", name: "Reports" }],
+    assignment: { [`Requirement:${br.RequirementId}`]: "lane-1", [`Wbs:${D11}`]: "lane-2" },
+    issued: 2,
+  };
+  let atLanes = await laneRow(id);
+  ok(atLanes.LanesJson === null, "a canvas starts outside swim lane mode");
+  const beforeLanes = atLanes;
+  const savedLanes = (await setLanes(id, laneDoc, atLanes.RowVer, CONTRIB))[0][0];
+  atLanes = await laneRow(id);
+  ok(savedLanes.ProjectId === P, "lanes answer the project");
+  ok(atLanes.LanesJson === JSON.stringify(laneDoc), "lanes are saved as written and List reads them back");
+  ok(String(savedLanes.RowVer) === String(atLanes.RowVer) && String(savedLanes.RowVer) !== String(beforeLanes.RowVer),
+    "lanes answer the new RowVer, the one List now reads");
+  ok((await laneRow(other.RequirementCanvasId)).LanesJson === null, "another canvas keeps no lanes");
+  await expectCode(50002, "lanes with a stale RowVer are a conflict", () => setLanes(id, laneDoc, beforeLanes.RowVer));
+  await expectCode(50003, "a Viewer cannot set lanes", () => setLanes(id, laneDoc, atLanes.RowVer, VIEWER));
+  const outside = await canvas(Q, "Lanes");
+  await expectCode(50003, "a user without access to the project cannot set its canvas lanes",
+    () => setLanes(outside.RequirementCanvasId, laneDoc, outside.RowVer, CONTRIB));
+  await expectCode(50001, "lanes on a canvas that does not exist are not found", () => setLanes(2147483647, laneDoc, 0));
+  const badLanes = (label, lanes) => expectCode(50004, label, () => setLanes(id, lanes, atLanes.RowVer));
+  await badLanes("lanes refuse text that is not JSON", "not json");
+  await badLanes("lanes refuse a JSON array", "[]");
+  await badLanes("lanes refuse a missing lane list", { assignment: {}, issued: 0 });
+  await badLanes("lanes refuse a missing assignment", { lanes: [], issued: 0 });
+  await badLanes("lanes refuse a missing counter", { lanes: [], assignment: {} });
+  await badLanes("lanes refuse a lane list that is an object", { lanes: {}, assignment: {}, issued: 0 });
+  await badLanes("lanes refuse over 2,000 lanes", {
+    lanes: Array.from({ length: 2001 }, (_, i) => ({ id: `lane-${i + 1}`, name: `L${i + 1}` })), assignment: {}, issued: 2001,
+  });
+  await badLanes("lanes refuse a document over the size limit", { lanes: [], assignment: {}, issued: 0, pad: "x".repeat(400001) });
+  const afterBad = await laneRow(id);
+  ok(afterBad.LanesJson === atLanes.LanesJson && String(afterBad.RowVer) === String(atLanes.RowVer),
+    "a refused document leaves the lanes and the RowVer alone");
+  const left = (await setLanes(id, null, atLanes.RowVer))[0][0];
+  atLanes = await laneRow(id);
+  ok(atLanes.LanesJson === null && String(left.RowVer) === String(atLanes.RowVer), "NULL clears the lanes");
+
   // Hide.
   const hide = (item, actor = PM) => exec("usp_RequirementCanvasNode_Remove", { RequirementCanvasId: id, ActorUserId: actor, ...item });
   await expectCode(50003, "a Viewer cannot hide", () => hide({ RequirementId: br.RequirementId }, VIEWER));

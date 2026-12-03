@@ -61,8 +61,58 @@ export function guestEntry(name: string, organization: string): RosterEntry {
     Label: guestLabel(guestName, guestOrganization),
     MeetingParticipantId: null,
     IsApology: null,
+    IsChair: false,
     IsHistorical: false,
   };
+}
+
+/** Who chairs the meeting, as a person key, or nobody. */
+export type Chair = string | null;
+
+/** The chair the roster read. */
+export function savedChair(entries: readonly RosterEntry[]): Chair {
+  const entry = entries.find((candidate) => candidate.IsChair);
+  return entry ? personKey(entry) : null;
+}
+
+/**
+ * Who chairs once the pick and the attendance choices are read together:
+ * undefined is "no pick made", and somebody who is not coming cannot chair.
+ */
+export function chairOf(
+  entries: readonly RosterEntry[],
+  choices: Choices,
+  picked: Chair | undefined,
+): Chair {
+  const chair = picked === undefined ? savedChair(entries) : picked;
+  if (chair === null) return null;
+  const entry = entries.find((candidate) => personKey(candidate) === chair);
+  return entry && attendanceOf(entry, choices) !== "none" ? chair : null;
+}
+
+/**
+ * The panel's state once somebody is made chair, or nobody is. Whoever chairs
+ * is marked as attending, so the chair can be set on a meeting where nobody's
+ * attendance has been recorded yet; `chairOf` would otherwise drop the pick.
+ */
+export function pickChair(
+  entries: readonly RosterEntry[],
+  choices: Choices,
+  chair: Chair,
+): { choices: Choices; picked: Chair } {
+  if (chair === null) return { choices, picked: null };
+  const entry = entries.find((candidate) => personKey(candidate) === chair);
+  if (!entry || entry.IsHistorical) return { choices, picked: null };
+  const attending = attendanceOf(entry, choices) !== "none";
+  return { choices: attending ? choices : choose(choices, entry, "attended"), picked: chair };
+}
+
+export function chairChanged(
+  entries: readonly RosterEntry[],
+  choices: Choices,
+  picked: Chair | undefined,
+): boolean {
+  return chairOf(entries, choices, picked) !== savedChair(entries);
 }
 
 /** What the roster read for this person. */
@@ -116,21 +166,24 @@ export function hasChanges(entries: readonly RosterEntry[], choices: Choices): b
 export function participantsPayload(
   entries: readonly RosterEntry[],
   choices: Choices,
+  chair: Chair,
 ): SetParticipantsValues["participants"] {
   return entries.flatMap((entry): SetParticipantsValues["participants"] => {
     if (entry.IsHistorical) return [];
     const attendance = attendanceOf(entry, choices);
     if (attendance === "none") return [];
     const isApology = attendance === "apology";
+    const isChair = personKey(entry) === chair;
     return entry.StakeholderId === null
       ? [
           {
             guestName: entry.GuestName ?? "",
             guestOrganization: entry.GuestOrganization,
             isApology,
+            isChair,
           },
         ]
-      : [{ stakeholderId: entry.StakeholderId, isApology }];
+      : [{ stakeholderId: entry.StakeholderId, isApology, isChair }];
   });
 }
 
@@ -157,6 +210,7 @@ function entryOf(participant: WorkspaceParticipant, known: RosterEntry | null): 
     Label: known && !isGuest(participant) ? known.Label : participant.Label,
     MeetingParticipantId: participant.MeetingParticipantId,
     IsApology: participant.IsApology,
+    IsChair: participant.IsChair,
     IsHistorical: known?.IsHistorical ?? false,
   };
 }
@@ -182,7 +236,8 @@ export function rosterAfterSave(
     const participant = stored.get(key);
     stored.delete(key);
     if (participant) next.push(entryOf(participant, entry));
-    else if (!isGuest(entry)) next.push({ ...entry, MeetingParticipantId: null, IsApology: null });
+    else if (!isGuest(entry))
+      next.push({ ...entry, MeetingParticipantId: null, IsApology: null, IsChair: false });
   }
   for (const participant of stored.values()) {
     if (isGuest(participant)) next.push(entryOf(participant, null));

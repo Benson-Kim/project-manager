@@ -19,6 +19,14 @@ import {
 } from "@/modules/file-storage/schemas/attachment";
 import { dropsImages, prefersClipboardHtml } from "./clipboard-images";
 import { EditorToolbar } from "./editor-toolbar";
+import {
+  MentionSuggestion,
+  setMentionPeople,
+  type MentionPerson,
+  type MentionQuery,
+} from "./mention-extensions";
+import { MentionList } from "./mention-list";
+import { useSharedToolbar } from "./shared-toolbar";
 import { richTextExtensions } from "./extensions";
 import { FindBar, type FindRequest } from "./find-bar";
 import { FindReplace } from "./find-replace";
@@ -198,6 +206,8 @@ export interface EditorSurfaceProps {
   findSeed?: string;
   /** Enables pasting and dropping images directly into the editor. */
   imageUpload?: ImageUploadTarget;
+  /** The people `@` may name here; none means no mentions. */
+  mentionPeople?: readonly MentionPerson[];
 }
 
 /** Sets the value past React's value tracker, so React reports the input event. */
@@ -244,6 +254,7 @@ export function EditorSurface({
   findReplace = false,
   findSeed,
   imageUpload,
+  mentionPeople,
 }: EditorSurfaceProps) {
   const { toast } = useToast();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -406,8 +417,19 @@ export function EditorSurface({
     ],
   );
 
+  const [mentionQuery, setMentionQuery] = useState<MentionQuery | null>(null);
+  const mentionExtension = useMemo(
+    () => MentionSuggestion.configure({ onQuery: setMentionQuery }),
+    [],
+  );
+
+  const extensions = useMemo(
+    () => [...(findReplace ? findExtensions : baseExtensions), mentionExtension],
+    [findReplace, mentionExtension],
+  );
+
   const editor = useEditor({
-    extensions: findReplace ? findExtensions : baseExtensions,
+    extensions,
     content: initialHtml,
     editable,
     autofocus: autoFocus ? "end" : false,
@@ -420,6 +442,30 @@ export function EditorSurface({
       onChange?.(html);
     },
   });
+  // One strip for a page of boxes: the box takes the shared strip when it is
+  // worked in, and gives it up when it goes. With no scope around it the box
+  // carries its own strip, as a lone field does.
+  const shared = useSharedToolbar();
+  // Only the two functions, which never change. Depending on the whole scope
+  // rebinds every box each time the strip changes hands, and then the last box
+  // on the page takes it instead of the one being worked in.
+  const take = shared?.bind;
+  const give = shared?.release;
+  useEffect(() => {
+    if (!editor || !take || !give || !editable) return;
+    const bind = () => take({ editor, openLink: () => setLinkOpen(true) });
+    bind();
+    editor.on("focus", bind);
+    return () => {
+      editor.off("focus", bind);
+      give(editor);
+    };
+  }, [editor, take, give, editable, setLinkOpen]);
+
+  useEffect(() => {
+    if (editor) setMentionPeople(editor, mentionPeople ?? []);
+  }, [editor, mentionPeople]);
+
   useEffect(() => {
     imageUploadRef.current = imageUpload;
     toastRef.current = toast;
@@ -484,18 +530,32 @@ export function EditorSurface({
   return (
     <div
       ref={containerRef}
-      className={`rounded-md border ${invalid ? "border-danger" : "border-line"} ${editable ? "bg-surface" : "bg-surface-sunken"}`}
+      className={`relative rounded-md border ${invalid ? "border-danger" : "border-line"} ${editable ? "bg-surface" : "bg-surface-sunken"}`}
     >
-      {canFind && findRequest ? (
-        // One sticky block, so the find bar stays under the toolbar as a long page scrolls.
+      {editable && !shared ? (
+        // Every control lives in this one strip at the top, and it stays there as a
+        // long document scrolls; the find bar rides under it.
         <div className="sticky top-[var(--editor-toolbar-top,0px)] z-10">
           <EditorToolbar editor={editor} onOpenLink={() => setLinkOpen(true)} />
+          {canFind && findRequest ? (
+            <FindBar editor={editor} request={findRequest} onClose={() => setFindRequest(null)} />
+          ) : null}
+        </div>
+      ) : canFind && findRequest ? (
+        <div className="sticky top-[var(--editor-toolbar-top,0px)] z-10">
           <FindBar editor={editor} request={findRequest} onClose={() => setFindRequest(null)} />
         </div>
-      ) : editable ? (
-        <EditorToolbar editor={editor} onOpenLink={() => setLinkOpen(true)} />
       ) : null}
       <EditorContent editor={editor} />
+      {mentionQuery && editor ? (
+        <MentionList
+          editor={editor}
+          query={mentionQuery}
+          people={mentionPeople ?? []}
+          onClose={() => setMentionQuery(null)}
+        />
+      ) : null}
+
       <LinkDialog
         open={linkOpen}
         initialHref={currentHref}

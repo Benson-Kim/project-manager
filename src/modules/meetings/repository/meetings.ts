@@ -1,6 +1,7 @@
 import { execProc } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import { sanitizeRichText } from "@/lib/rich-text/sanitize";
+import { indexMeetingMentions } from "./mentions";
 import {
   attendeeRowSchema,
   meetingListRowSchema,
@@ -144,7 +145,10 @@ export async function updateMeeting(
     RowVer: input.rowVer,
     ActorUserId: actorUserId,
   });
-  return cleanMeeting(meetingRowSchema.parse(rows[0]));
+  const meeting = cleanMeeting(meetingRowSchema.parse(rows[0]));
+  const workspace = await getMeetingWorkspace(meeting.MeetingId, actorUserId);
+  if (workspace) await indexMeetingMentions(workspace, actorUserId);
+  return meeting;
 }
 
 /** Soft-deletes the meeting with its minutes and participants (one transaction, in-proc). */
@@ -305,7 +309,12 @@ async function workspaceAfter(
 ): Promise<MeetingWorkspace | null> {
   const rows = await execProc(proc, { ...params, ActorUserId: actorUserId });
   const scope = meetingScopeRowSchema.parse(rows[0]);
-  return scope.MeetingId == null ? null : getMeetingWorkspace(scope.MeetingId, actorUserId);
+  if (scope.MeetingId == null) return null;
+  const workspace = await getMeetingWorkspace(scope.MeetingId, actorUserId);
+  // The index follows the text it describes, and is read from the workspace the
+  // save just produced, so it can never describe a save that did not land.
+  if (workspace) await indexMeetingMentions(workspace, actorUserId);
+  return workspace;
 }
 
 const orderJson = (order: { id: number; rowVer: number }[]) => JSON.stringify(order);
@@ -473,13 +482,17 @@ export function reorderDiscussionPoints(input: ReorderDiscussionPointsValues, ac
   );
 }
 
-/** The proc derives the agenda item and the meeting from the parent. */
+/**
+ * The proc derives the agenda item and the meeting from the parent; with no
+ * parent the action hangs off the meeting itself.
+ */
 export function createActionItem(input: CreateActionItemValues, actorUserId: number) {
   return workspaceAfter(
     "usp_MeetingActionItem_Create",
     {
       DiscussionPointId: input.discussionPointId,
       AgendaItemId: input.agendaItemId,
+      MeetingId: input.meetingId,
       Action: input.action,
       AssignedToStakeholderId: input.assignedToStakeholderId,
       AssigneeOther: input.assigneeOther,

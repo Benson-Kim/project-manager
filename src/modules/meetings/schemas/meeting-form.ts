@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCalendarDay } from "@/lib/day-input";
 import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { toDateInput } from "@/lib/format";
 import { messages } from "@/lib/messages";
@@ -52,7 +53,7 @@ const dateInput = z
   .string()
   .trim()
   .optional()
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), messages.errors.VALIDATION)
+  .refine((v) => !v || isCalendarDay(v), messages.errors.VALIDATION)
   .transform((v) => (v ? new Date(v) : null));
 
 /** "HH:mm" from <input type="time">; empty is no time. */
@@ -229,11 +230,20 @@ function heldReasonOnly<T extends { status: ActionStatus; onHoldReason: string |
   return value.status === "on-hold" ? value : { ...value, onHoldReason: null };
 }
 
-/** The parent is a discussion point, else an agenda item; the proc derives the rest. */
+/**
+ * The parent is a discussion point, else an agenda item; the proc derives the
+ * rest. An action raised at the foot of the minutes has no topic above it, so
+ * it names the meeting instead and hangs directly off it.
+ */
 export const createActionItemSchema = z
-  .object({ discussionPointId: optionalId, agendaItemId: optionalId, ...actionFields })
+  .object({
+    discussionPointId: optionalId,
+    agendaItemId: optionalId,
+    meetingId: optionalId,
+    ...actionFields,
+  })
   .superRefine((value, ctx) => {
-    if (value.discussionPointId == null && value.agendaItemId == null) {
+    if (value.discussionPointId == null && value.agendaItemId == null && value.meetingId == null) {
       ctx.addIssue({ code: "custom", path: ["agendaItemId"], message: M.actionParentRequired });
     }
   })
@@ -309,11 +319,12 @@ const guestText = z.string().trim().max(255, messages.errors.VALIDATION);
 
 /** One person in the panel's save: a stakeholder of the project, or a guest named in full. */
 const participantItemSchema = z.union([
-  z.object({ stakeholderId: id, isApology: z.boolean() }),
+  z.object({ stakeholderId: id, isApology: z.boolean(), isChair: z.boolean().default(false) }),
   z.object({
     guestName: guestText.min(1, messages.meetings.guestProblem.empty),
     guestOrganization: guestText.nullish().transform((value) => value || null),
     isApology: z.boolean(),
+    isChair: z.boolean().default(false),
   }),
 ]);
 

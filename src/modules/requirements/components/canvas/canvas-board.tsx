@@ -10,6 +10,7 @@ import {
   useStore,
   useViewport,
   ViewportPortal,
+  type FitViewOptions,
   type NodeChange,
   type ReactFlowState,
 } from "@xyflow/react";
@@ -46,6 +47,8 @@ import {
 } from "../../canvas/board-model";
 import { plainPoints, type LinkLook } from "../../canvas/link-layout";
 import { nearestAt, type Rect } from "@/lib/connector-route";
+import type { LaneBand } from "../../canvas/lane-bands";
+import { headerStrips, LANE_HEADER_BLOCK } from "../../canvas/lane-layout";
 import { LinkMenu } from "./link-menu";
 import { LinkStylePanel } from "./link-style-panel";
 import type { CanvasGaps } from "../../canvas/gaps";
@@ -62,7 +65,9 @@ import { CANVAS_MOVE_MAX, type CanvasItem, type CanvasLink } from "../../schemas
 import { BoardContext, ItemNodeView } from "./item-node";
 import { NodeMenu } from "./node-menu";
 import { RoutedEdge } from "./routed-edge";
-import { LinkLayoutContext, useLinkLayout } from "./use-link-layout";
+import { SwimLaneLayer } from "./swim-lane-layer";
+import { LinkLayoutProvider } from "./link-layout-provider";
+import { useLinkLayout } from "./use-link-layout";
 
 const M = messages.requirements.canvas;
 
@@ -77,6 +82,17 @@ const SAVE_DELAY_MS = 300;
  * outside the viewport — where `onlyRenderVisibleElements` would drop them from the DOM.
  */
 const FIT_OPTIONS = { maxZoom: 1 } as const;
+const TOOLBAR_CLEARANCE_PX = 48;
+/** Lanes put a header above their first card, and the toolbar covers the top corner: room for both. */
+const LANE_FIT_OPTIONS = {
+  maxZoom: 1,
+  padding: {
+    top: `${LANE_HEADER_BLOCK + TOOLBAR_CLEARANCE_PX}px`,
+    right: 0.1,
+    bottom: 0.1,
+    left: 0.1,
+  },
+} as const;
 const THEME =
   "[--xy-background-color:var(--surface)] [--xy-background-pattern-dots-color:var(--line)] [--xy-edge-stroke:var(--ink-muted)] [--xy-edge-stroke-selected:var(--accent)] [--xy-handle-background-color:var(--surface-raised)] [--xy-handle-border-color:var(--line)]";
 
@@ -94,6 +110,8 @@ interface BoardProps {
   canEdit: boolean;
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
+  lanes: readonly LaneBand[];
+  onRenameLane: (laneId: string, name: string) => void;
   onMove: (moves: readonly ({ id: string } & Point)[]) => void;
   onHide: (item: CanvasItem) => void;
   onDropItem: (key: string, point: Point) => void;
@@ -144,10 +162,12 @@ function Toolbar({
   canRedo,
   focus,
   onFocus,
+  fit,
 }: Pick<
   BoardProps,
   "items" | "canEdit" | "onAutoLayout" | "onUndo" | "canUndo" | "onRedo" | "canRedo"
 > & {
+  fit: FitViewOptions;
   canSeparate: boolean;
   onSeparateOverlaps: () => void;
   focus: Focus | null;
@@ -235,7 +255,7 @@ function Toolbar({
       <Button type="button" variant="secondary" aria-label={M.zoomIn} onClick={() => zoomIn()}>
         +
       </Button>
-      <Button type="button" variant="secondary" onClick={() => fitView(FIT_OPTIONS)}>
+      <Button type="button" variant="secondary" onClick={() => fitView(fit)}>
         {M.reset}
       </Button>
       <ConfirmDialog
@@ -257,7 +277,7 @@ function Toolbar({
  * Isolated viewport subscriber so panning/zooming never re-renders `<Board>`, and computes
  * visibility in ReactFlow coordinates because `onlyRenderVisibleElements` culls off-screen DOM.
  */
-function BackToContent({ nodes }: { nodes: readonly ItemNode[] }) {
+function BackToContent({ nodes, fit }: { nodes: readonly ItemNode[]; fit: FitViewOptions }) {
   const { fitView } = useReactFlow();
   const viewport = useViewport();
   const width = useStore((state: ReactFlowState) => state.width);
@@ -270,7 +290,7 @@ function BackToContent({ nodes }: { nodes: readonly ItemNode[] }) {
         type="button"
         variant="secondary"
         data-testid="canvas-back-to-content"
-        onClick={() => void fitView(FIT_OPTIONS)}
+        onClick={() => void fitView(fit)}
       >
         {M.backToContent}
       </Button>
@@ -283,6 +303,8 @@ type MenuState = ({ of: "node" | "edge"; key: string } & Point) | ({ of: "pane" 
 function Board(props: BoardProps) {
   const { items, links, gaps, canEdit, selectedKey, onSelect, onHide, onDropItem } = props;
   const { screenToFlowPosition, fitView, getInternalNode } = useReactFlow();
+  const laneMode = props.lanes.length > 0;
+  const fit = laneMode ? LANE_FIT_OPTIONS : FIT_OPTIONS;
   const { hiddenBy, hiddenCount } = useMemo(() => collapsedView(items), [items]);
   const collapsible = useMemo(() => collapsibleKeys(items), [items]);
   const [focus, setFocus] = useState<Focus | null>(null);
@@ -314,15 +336,16 @@ function Board(props: BoardProps) {
     (next: Focus | null) => {
       setFocus(next);
       if (!next) setPinnedKeys(new Set());
-      void fitView({ ...FIT_OPTIONS, duration: 200 });
+      void fitView({ ...fit, duration: 200 });
     },
-    [fitView],
+    [fit, fitView],
   );
   const edges = useMemo(
     () => boardEdges(items, links, hiddenBy, focused?.links ?? null),
     [items, links, hiddenBy, focused],
   );
-  const linkLayout = useLinkLayout(edges);
+  const strips = useMemo(() => headerStrips(props.lanes), [props.lanes]);
+  const linkLayout = useLinkLayout(edges, strips);
   const unsaved = useRef(new Map<string, { id: string } & Point>());
   // The board's own scratch record, not rendered: a Map held in state so that writing it while
   // deriving `nodes` from `wanted` is not a ref access during render. The first cards are placed
@@ -383,7 +406,7 @@ function Board(props: BoardProps) {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
-        void fitView(FIT_OPTIONS);
+        void fitView(fit);
         if (print) timeout = setTimeout(() => window.print(), PRINT_SETTLE_MS);
       });
     });
@@ -391,24 +414,35 @@ function Board(props: BoardProps) {
       cancelAnimationFrame(frame);
       clearTimeout(timeout);
     };
-  }, [view, printRequest, fitView]);
+  }, [view, printRequest, fit, fitView]);
 
   // Re-fit when cards are added (dropped or sent from the repository) so a new card never lands
   // outside the viewport and gets culled. Count only grows on add, so dragging and panning, which
   // leave the count unchanged, never trigger a refit.
   const fitted = useRef(nodes.length);
   useEffect(() => {
-    if (nodes.length > fitted.current) void fitView(FIT_OPTIONS);
+    if (nodes.length > fitted.current) void fitView(fit);
     fitted.current = nodes.length;
-  }, [nodes.length, fitView]);
+  }, [nodes.length, fit, fitView]);
+
+  // Entering or leaving the lanes moves every card, so the view follows to show them all.
+  const wasLaneMode = useRef(laneMode);
+  useEffect(() => {
+    if (wasLaneMode.current === laneMode) return;
+    wasLaneMode.current = laneMode;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => void fitView({ ...fit, duration: 200 }));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [laneMode, fit, fitView]);
 
   // A new link regroups the cards that have no saved place, which can move one out of view.
   const laidOut = useRef(new Map<string, string>());
   useEffect(() => {
     const next = layoutMoves(laidOut.current, wanted);
     laidOut.current = next.laidOut;
-    if (next.moved) void fitView(FIT_OPTIONS);
-  }, [wanted, fitView]);
+    if (next.moved) void fitView(fit);
+  }, [wanted, fit, fitView]);
 
   const onNodesChange = (changes: NodeChange<ItemNode>[]) => {
     setNodes((current) => applyNodeChanges(changes, current));
@@ -514,7 +548,7 @@ function Board(props: BoardProps) {
       const rect = rectOf(key);
       if (rect) rects.set(key, rect);
     }
-    const points = linkLayout.get(edge.id)?.points ?? plainPoints(edge, rects);
+    const points = linkLayout.get(edge.id)?.points ?? plainPoints(edge, rects, strips);
     return points ? Math.round(nearestAt(points, screenToFlowPosition(at)) * 100) : null;
   };
   const [styling, setStyling] = useState<string | null>(null);
@@ -546,7 +580,7 @@ function Board(props: BoardProps) {
 
   return (
     <BoardContext.Provider value={context}>
-      <LinkLayoutContext.Provider value={linkLayout}>
+      <LinkLayoutProvider layout={linkLayout} strips={strips}>
         <ReactFlow
           className={THEME}
           proOptions={{ hideAttribution: true }}
@@ -593,11 +627,12 @@ function Board(props: BoardProps) {
           onlyRenderVisibleElements
           minZoom={0.1}
           fitView
-          fitViewOptions={FIT_OPTIONS}
+          fitViewOptions={fit}
         >
           <Background />
           <ViewportPortal>
-            {labels.map((label) => (
+            <SwimLaneLayer lanes={props.lanes} canEdit={canEdit} onRename={props.onRenameLane} />
+            {(props.lanes.length > 0 ? [] : labels).map((label) => (
               <p
                 key={label.key}
                 data-testid="canvas-cluster-label"
@@ -623,8 +658,9 @@ function Board(props: BoardProps) {
             canRedo={props.canRedo}
             focus={focus}
             onFocus={focusOn}
+            fit={fit}
           />
-          <BackToContent nodes={nodes} />
+          <BackToContent nodes={nodes} fit={fit} />
           <Panel position="bottom-center" data-canvas-chrome className="print:hidden">
             <div role="status">
               {picking ? (
@@ -700,7 +736,7 @@ function Board(props: BoardProps) {
             </MenuButton>
           </ContextMenu>
         ) : null}
-      </LinkLayoutContext.Provider>
+      </LinkLayoutProvider>
     </BoardContext.Provider>
   );
 }

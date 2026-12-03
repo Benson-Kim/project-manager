@@ -13,6 +13,7 @@ import { uploadsEnabled } from "@/lib/env";
 import { listParamsSchema } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
+import { viewerToday } from "@/lib/viewer-day";
 import { fiscalYearLabel, fiscalYearOf } from "@/modules/financials/calc/fiscal";
 import { centsFromDb, formatMoney } from "@/modules/financials/calc/money";
 import { BudgetPlanner } from "@/modules/financials/components/budget-planner";
@@ -70,7 +71,7 @@ export async function FinancialView({
   const chosen = picked?.data ?? (rows.length === 1 ? rows[0]!.FinancialId : null);
 
   const startMonth = templates[0]?.definition.fiscalYearStartMonth ?? 4;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await viewerToday();
   const newFinancial = allows("financials:create") ? (
     <NewFinancialDialog
       projectId={projectId}

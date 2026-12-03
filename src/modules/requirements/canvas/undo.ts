@@ -3,25 +3,28 @@ import type { LinkRule } from "../schemas/link-rules";
 import { itemConnection, type Placement, type Placements } from "./board-model";
 import { itemKey } from "./gaps";
 import { lookOf, type LinkLook } from "./link-layout";
+import type { SwimLanes } from "./swimlanes";
 
 /**
  * What takes one board change back: the nodes as they were, the new link gone, the old link back,
- * or a link drawn as it was.
+ * a link drawn as it was, or the swim lanes as they were with the nodes they moved. `lanes` is the
+ * lane state to put back, null for none; `before` may be empty when only the lanes changed.
  */
 export type CanvasUndo =
   | { kind: "nodes"; before: Placements }
+  | { kind: "lanes"; before: Placements; lanes: SwimLanes | null }
   | { kind: "unlink"; upKey: string; downId: number }
   | { kind: "relink"; upKey: string; downKey: string }
   | { kind: "style"; upKey: string; downId: number; before: LinkLook };
 
-const placementOf = ({ OnCanvas, X, Y, IsCollapsed }: CanvasItem): Placement => ({
+export const placementOf = ({ OnCanvas, X, Y, IsCollapsed }: CanvasItem): Placement => ({
   OnCanvas,
   X,
   Y,
   IsCollapsed,
 });
 
-const same = (a: Placement, b: Placement) =>
+export const samePlacement = (a: Placement, b: Placement) =>
   a.OnCanvas === b.OnCanvas && a.X === b.X && a.Y === b.Y && a.IsCollapsed === b.IsCollapsed;
 
 /** The placements a write replaces, for the nodes it changes; null when it changes none. */
@@ -31,7 +34,7 @@ export function nodesBack(items: readonly CanvasItem[], changes: Placements): Ca
     const key = itemKey(item.Kind, item.ItemId);
     const change = changes.get(key);
     const was = placementOf(item);
-    if (change && !same(change, was)) before.set(key, was);
+    if (change && !samePlacement(change, was)) before.set(key, was);
   }
   return before.size > 0 ? { kind: "nodes", before } : null;
 }
@@ -64,8 +67,13 @@ export function stepBack(
   items: readonly CanvasItem[],
   links: readonly CanvasLink[],
   rules: readonly LinkRule[],
+  lanes: SwimLanes | null = null,
 ): CanvasUndo | null {
   if (step.kind === "nodes") return nodesBack(items, step.before);
+  if (step.kind === "lanes") {
+    const moved = nodesBack(items, step.before);
+    return { kind: "lanes", before: moved?.kind === "nodes" ? moved.before : new Map(), lanes };
+  }
   if (step.kind === "style") {
     const saved = savedLink(links, step.upKey, step.downId);
     return saved ? { ...step, before: lookOf(saved) } : null;
@@ -78,13 +86,17 @@ export function stepBack(
   return made ? linkBack(made.up, made.down) : null;
 }
 
-/** A step applies while one of its nodes is still listed, or its link can still go or come back. */
+/**
+ * A step applies while one of its nodes is still listed, or its link can still go or come back. A
+ * lanes step always applies: the lanes it puts back do not depend on any one card.
+ */
 export function undoApplies(
   step: CanvasUndo,
   items: readonly CanvasItem[],
   links: readonly CanvasLink[],
   rules: readonly LinkRule[],
 ): boolean {
+  if (step.kind === "lanes") return true;
   if (step.kind === "unlink" || step.kind === "style") {
     return savedLink(links, step.upKey, step.downId) !== undefined;
   }

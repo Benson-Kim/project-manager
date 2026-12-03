@@ -1,5 +1,5 @@
 import { sameSecret } from "./crypto";
-import type { LicenceService, Outcome, ServiceError } from "./service";
+import { TRIAL_USAGE_LIMIT, type LicenceService, type Outcome, type ServiceError } from "./service";
 
 export type LogEvent = Record<string, string | number | boolean | null>;
 
@@ -24,6 +24,7 @@ const PATTERNS = {
   id: /^[A-Za-z0-9_-]{22}$/,
   nonce: /^[A-Za-z0-9_-]{16,64}$/,
   version: /^[0-9A-Za-z.+-]{1,32}$/,
+  proof: /^[A-Za-z0-9_-]{43}$/,
 } as const;
 
 const STATUS: Record<ServiceError, number> = {
@@ -36,6 +37,7 @@ const STATUS: Record<ServiceError, number> = {
 };
 
 const SECURITY_HEADERS = {
+  "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
   "cache-control": "no-store",
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
   "x-frame-options": "DENY",
@@ -43,7 +45,7 @@ const SECURITY_HEADERS = {
   "referrer-policy": "no-referrer",
 };
 
-const MAX_USED_MS = 366 * 24 * 60 * 60 * 1000;
+const MAX_USED_MS = TRIAL_USAGE_LIMIT;
 
 class InvalidRequest extends Error {}
 
@@ -137,46 +139,56 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
         ? json(202, {})
         : reply(outcome);
     }),
-    "/v1/trial/verify": strict(["email", "machineHash", "code"], async (b) =>
+    "/v1/trial/verify": strict(["email", "machineHash", "code"], async (b, client) =>
       reply(
         await service.verifyTrial(
           match(b, "email", PATTERNS.email),
           match(b, "machineHash", PATTERNS.machineHash),
           match(b, "code", PATTERNS.code),
+          client,
         ),
       ),
     ),
-    "/v1/checkin": strict(["licenceId", "machineHash", "nonce", "usedMs"], async (b) =>
-      reply(
-        await service.checkIn(
-          match(b, "licenceId", PATTERNS.id),
-          match(b, "machineHash", PATTERNS.machineHash),
-          match(b, "nonce", PATTERNS.nonce),
-          duration(b, "usedMs", MAX_USED_MS),
+    "/v1/checkin": strict(
+      ["licenceId", "machineHash", "nonce", "usedMs", "proof"],
+      async (b, client) =>
+        reply(
+          await service.checkIn(
+            match(b, "licenceId", PATTERNS.id),
+            match(b, "machineHash", PATTERNS.machineHash),
+            match(b, "nonce", PATTERNS.nonce),
+            duration(b, "usedMs", MAX_USED_MS),
+            match(b, "proof", PATTERNS.proof),
+            client,
+          ),
         ),
-      ),
     ),
-    "/v1/licence/redeem": strict(["code", "machineHash"], async (b) =>
+    "/v1/licence/redeem": strict(["code", "machineHash"], async (b, client) =>
       reply(
         await service.redeem(
           match(b, "code", PATTERNS.id),
           match(b, "machineHash", PATTERNS.machineHash),
+          client,
         ),
       ),
     ),
-    "/v1/feedback": strict(["licenceId", "machineHash", "body", "appVersion"], async (b) =>
-      reply(
-        await service.recordFeedback(
-          match(b, "licenceId", PATTERNS.id),
-          match(b, "machineHash", PATTERNS.machineHash),
-          text(b, "body", 1, 5000),
-          match(b, "appVersion", PATTERNS.version),
+    "/v1/feedback": strict(
+      ["licenceId", "machineHash", "body", "appVersion", "proof"],
+      async (b, client) =>
+        reply(
+          await service.recordFeedback(
+            match(b, "licenceId", PATTERNS.id),
+            match(b, "machineHash", PATTERNS.machineHash),
+            text(b, "body", 1, 5000),
+            match(b, "appVersion", PATTERNS.version),
+            match(b, "proof", PATTERNS.proof),
+            client,
+          ),
         ),
-      ),
     ),
     "/v1/consent": strict(
-      ["licenceId", "machineHash", "kind", "granted", "quote", "displayName"],
-      async (b) =>
+      ["licenceId", "machineHash", "kind", "granted", "quote", "displayName", "proof"],
+      async (b, client) =>
         reply(
           await service.recordConsent(
             match(b, "licenceId", PATTERNS.id),
@@ -187,6 +199,8 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
               quote: text(b, "quote", 0, 2000),
               displayName: text(b, "displayName", 0, 120) || null,
             },
+            match(b, "proof", PATTERNS.proof),
+            client,
           ),
         ),
     ),

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { decodeCommand } from "../elevated-setup";
 import {
   getServiceState,
   runElevatedRepair,
@@ -12,7 +13,23 @@ const ps = vi.hoisted(() => ({
   exec: vi.fn(),
 }));
 
-vi.mock("child_process", () => ({ execFile: ps.exec }));
+vi.mock("child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("child_process")>();
+  return { ...actual, execFile: ps.exec };
+});
+vi.mock("../setup-hashes", () => ({
+  SETUP_HASHES: {
+    "provision.ps1": "a".repeat(64),
+    "publisher.cer": "b".repeat(64),
+    "SQLEXPR_x64_ENU.exe": "c".repeat(64),
+  },
+}));
+
+function elevatedScript(call = 0): string {
+  const outer = String(ps.exec.mock.calls[call][1].at(-1));
+  const encoded = outer.match(/-EncodedCommand ([A-Za-z0-9+/=]+)'/)?.[1] ?? "";
+  return `${outer}\n${decodeCommand(encoded)}`;
+}
 
 const log = { file: "", info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -88,9 +105,10 @@ describe("service-only repair", () => {
     expect(
       await runElevatedServiceRepair("C:\\Modulus\\provision.ps1", "C:\\sql.exe", target, log),
     ).toBe(0);
-    const command = ps.exec.mock.calls[0][1].at(-1);
-    expect(command).toContain("-ServiceOnly -InstanceName PROJECTMGR -Port 14330");
-    expect(command).toContain('-DataRoot "C:\\ProgramData\\Modulus"');
+    const command = elevatedScript();
+    expect(command).toContain(
+      "'-ServiceOnly', '-InstanceName', 'PROJECTMGR', '-Port', '14330', '-DataRoot', 'C:\\ProgramData\\Modulus'",
+    );
     expect(command).toContain("-Verb RunAs");
     expect(command).toContain("$ErrorActionPreference = 'Stop'");
   });
@@ -98,21 +116,67 @@ describe("service-only repair", () => {
   it("asks for the beta setup only from a beta app", async () => {
     await runElevatedRepair("provision.ps1", "sql.exe", log);
     await runElevatedRepair("provision.ps1", "sql.exe", log, true);
-    const [client, beta] = ps.exec.mock.calls.map((call) => String(call[1].at(-1)));
+    const [client, beta] = [elevatedScript(0), elevatedScript(1)];
     expect(client).not.toContain("-Beta");
-    expect(beta).toContain("-Beta");
+    expect(beta).toContain("'-Beta'");
+  });
+
+  describe("approving a Windows user", () => {
+    const sid = "S-1-5-21-1004336348-1177238915-682003330-1002";
+
+    it("passes a valid account SID as a quoted switch value after -Beta", async () => {
+      await runElevatedRepair("provision.ps1", "sql.exe", log, true, false, sid);
+      expect(elevatedScript()).toContain(`'-Beta', '-ApproveUserSid', '${sid}'`);
+    });
+
+    it("passes it for a client build too", async () => {
+      await runElevatedRepair("provision.ps1", "sql.exe", log, false, false, sid);
+      const command = elevatedScript();
+      expect(command).toContain(`'-ApproveUserSid', '${sid}'`);
+      expect(command).not.toContain("-Beta");
+    });
+
+    it.each([[undefined], [""]])("adds no switch when the value is %j", async (value) => {
+      await runElevatedRepair("provision.ps1", "sql.exe", log, false, false, value);
+      expect(elevatedScript()).not.toContain("ApproveUserSid");
+    });
+
+    it.each([
+      ["Everyone", "S-1-1-0"],
+      ["Users", "S-1-5-32-545"],
+      ["Administrators", "S-1-5-32-544"],
+      ["a short account SID", "S-1-5-21-1-2-3"],
+      ["a built-in RID", "S-1-5-21-1004336348-1177238915-682003330-501"],
+      ["an injected value", `${sid}'; Remove-Item C:\\ -Recurse; '`],
+      ["a second switch", `${sid} -Beta`],
+    ])("rejects %s before anything runs", async (_label, bad) => {
+      await expect(
+        runElevatedRepair("provision.ps1", "sql.exe", log, false, false, bad),
+      ).rejects.toThrow("not a valid account");
+      expect(ps.exec).not.toHaveBeenCalled();
+    });
+
+    it("never gives the service-only repair a user to approve", async () => {
+      await runElevatedServiceRepair(
+        "provision.ps1",
+        "sql.exe",
+        { instanceName: "PROJECTMGR", port: 14330, dataRoot: "C:\\ProgramData\\Modulus" },
+        log,
+      );
+      expect(elevatedScript()).not.toContain("ApproveUserSid");
+    });
   });
 
   it("keeps normal first-install provisioning separate", async () => {
     expect(await runElevatedRepair("C:\\provision.ps1", "C:\\sql.exe", log)).toBe(0);
-    expect(ps.exec.mock.calls[0][1].at(-1)).not.toContain("-ServiceOnly");
+    expect(elevatedScript()).not.toContain("-ServiceOnly");
   });
 
   it("hands the SQL Server setup file over only when this copy of Modulus has it", async () => {
     await runElevatedRepair("C:\provision.ps1", process.execPath, log);
-    expect(ps.exec.mock.calls[0][1].at(-1)).toContain("-SqlInstaller");
+    expect(elevatedScript(0)).toContain("-SqlInstaller");
     await runElevatedRepair("C:\provision.ps1", "C:\missing\sql.exe", log);
-    expect(ps.exec.mock.calls[1][1].at(-1)).not.toContain("-SqlInstaller");
+    expect(elevatedScript(1)).not.toContain("-SqlInstaller");
   });
 
   it("explains in plain words when the engine needs the full installer", async () => {
@@ -135,6 +199,46 @@ describe("service-only repair", () => {
     await expect(runElevatedServiceRepair("script.ps1", "sql.exe", target, log)).rejects.toThrow(
       "declined",
     );
+  });
+
+  it("sanitizes PSModulePath and PATH in getServiceState and elevated wrapper", async () => {
+    await getServiceState("PROJECTMGR");
+    const stateCmd = String(ps.exec.mock.calls[0][1].at(-1));
+    expect(stateCmd).toContain(
+      "$env:PSModulePath = Join-Path $sys 'WindowsPowerShell\\v1.0\\Modules'",
+    );
+    expect(stateCmd).toContain('$env:PATH = "$sys;$win"');
+
+    await runElevatedRepair("C:\\provision.ps1", "C:\\sql.exe", log);
+    const outer = String(ps.exec.mock.calls[1][1].at(-1));
+    expect(outer).toContain(
+      "$env:PSModulePath = Join-Path $sys 'WindowsPowerShell\\v1.0\\Modules'",
+    );
+    expect(outer).toContain('$env:PATH = "$sys;$win"');
+  });
+
+  it("restricts packaged service repair to PROJECTMGR and channel-matches DataRoot", async () => {
+    await expect(
+      runElevatedServiceRepair(
+        "script.ps1",
+        "sql.exe",
+        { ...target, instanceName: "OTHER" },
+        log,
+        false,
+        true,
+      ),
+    ).rejects.toThrow("Invalid SQL Server instance name");
+
+    await runElevatedServiceRepair(
+      "script.ps1",
+      "sql.exe",
+      { ...target, dataRoot: "C:\\ProgramData\\Modulus" },
+      log,
+      true,
+      true,
+    );
+    expect(elevatedScript()).not.toContain("-DataRoot");
+    expect(log.warn).toHaveBeenCalled();
   });
 
   it("rejects invalid arguments before requesting elevation", async () => {

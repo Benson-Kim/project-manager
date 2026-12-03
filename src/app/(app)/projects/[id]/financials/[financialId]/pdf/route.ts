@@ -5,6 +5,7 @@ import { isRowUnavailable } from "@/lib/row-access";
 import { financialReport } from "@/modules/financials/calc/report";
 import { financialPdf } from "@/modules/financials/calc/report-pdf";
 import { getFinancialSheet } from "@/modules/financials/repository/financials";
+import { viewerToday } from "@/lib/viewer-day";
 
 /**
  * GET /projects/<id>/financials/<financialId>/pdf — the financial report as a
@@ -43,7 +44,7 @@ export async function GET(
   try {
     const sheet = await getFinancialSheet(sheetId.data, session.userId);
     if (sheet.financial.projectId !== projectId.data) return status(404);
-    const bytes = financialPdf(financialReport(sheet), new Date().toISOString().slice(0, 10));
+    const bytes = financialPdf(financialReport(sheet), await viewerToday());
     return new Response(bytes as BodyInit, {
       headers: {
         "Content-Type": "application/pdf",

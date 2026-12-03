@@ -18,6 +18,8 @@ export const RATE_LIMITS = {
   actions: { env: "RATE_LIMIT_ACTIONS_PER_MINUTE", fallback: 240 },
   /** CSV and PDF route handlers. */
   exports: { env: "RATE_LIMIT_EXPORTS_PER_MINUTE", fallback: 20 },
+  /** Read-only API routes every page loads from (cross-link stickies), kept apart from saves. */
+  reads: { env: "RATE_LIMIT_READS_PER_MINUTE", fallback: 600 },
 } as const;
 
 export type RateLimitKind = keyof typeof RATE_LIMITS;

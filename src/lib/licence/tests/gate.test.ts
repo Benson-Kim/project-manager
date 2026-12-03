@@ -8,7 +8,7 @@ import {
   licenceStatus,
   type GateEnv,
 } from "../gate";
-import { sealMark } from "../policy";
+import { sealMark, sealStateMac, sealUsage } from "../policy";
 import type { StoredLicence } from "../repository";
 
 vi.mock("@/lib/db", () => ({ execProc: vi.fn() }));
@@ -72,14 +72,18 @@ describe("licence gate", () => {
     expect(await gate(null, () => START).status()).toBe("unlicensed");
   });
 
-  it("allows changes during a trial with a recent check-in", async () => {
+  it("allows changes during a trial with a recent check-in and forwards userKey to reader", async () => {
     const wall = START + 2 * DAY;
     const stored = {
       licence,
       checkIn: checkInAt(wall - 1000),
       mark: sealMark(wall - 1000, markKey),
     };
-    expect(await gate(stored, () => wall).status()).toBe("active");
+    const { read, status } = gate(stored, () => wall, {
+      env: { ...env, userKey: "win-user-hash" },
+    });
+    expect(await status()).toBe("active");
+    expect(read).toHaveBeenCalledWith(machine, "win-user-hash");
   });
 
   it("asks a trial to reconnect when its time mark was tampered with", async () => {
@@ -215,6 +219,45 @@ describe("licence gate", () => {
     status.invalidate();
     expect(await status()).toBe("expired");
   });
+
+  it("enforces checkIn.usedMs and seenUsedMs floors and detects combined stateMac tampering", async () => {
+    const wall = START + 2 * DAY;
+    const usage = sealUsage(licenceId, 112 * 60 * 60 * 1000, markKey);
+    const mark = sealMark(wall, markKey);
+    const checkIn = signDoc({
+      licenceId,
+      machineHash: machine,
+      nonce: "n",
+      serverTime: wall,
+      usedMs: 112 * 60 * 60 * 1000,
+      licence,
+    });
+    let stored: StoredLicence = {
+      licence,
+      checkIn,
+      mark,
+      usage,
+      stateMac: sealStateMac(licenceId, mark, usage, markKey),
+    };
+    const status = createLicenceGate({
+      env: () => env,
+      read: async () => stored,
+      wall: () => wall,
+    });
+    expect(await status()).toBe("expired");
+
+    // Mixing an older usage (0ms) with newer mark invalidates stateMac -> expires/refuses changes
+    const rolledBackUsage = sealUsage(licenceId, 0, markKey);
+    stored = {
+      licence,
+      checkIn: checkInAt(wall),
+      mark,
+      usage: rolledBackUsage,
+      stateMac: sealStateMac(licenceId, mark, usage, markKey),
+    };
+    status.invalidate();
+    expect(await status()).toBe("expired");
+  });
 });
 
 describe("licence status from the environment", () => {
@@ -226,8 +269,9 @@ describe("licence status from the environment", () => {
   };
 
   it("enforces and reads its keys when PM_LICENCE_ENFORCE is exactly 1", () => {
-    const enforced = enforcedEnv({});
+    const enforced = enforcedEnv({ PM_LICENCE_USER_KEY: "user-key-1" });
     expect(enforced.enforce).toBe(true);
+    expect(enforced.userKey).toBe("user-key-1");
     expect(licenceStatus(enforced, stored, wall)).toBe("active");
   });
 

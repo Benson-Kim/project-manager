@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { htmlToPlainText, legacyFontSizeToPt, sanitizeRichText } from "../rich-text/sanitize";
+import { isEmptyRichText } from "../rich-text/schema";
+import { stripRepeatedly } from "../rich-text/strip-tags";
 
 const ALLOWED_TAGS = new Set([
   "p",
@@ -181,12 +183,47 @@ describe("sanitizeRichText — pasted images", () => {
     expect(sanitizeRichText(html)).toBe(html);
   });
 
-  it("drops disallowed attributes from allowed images", () => {
+  it("drops disallowed attributes from allowed images but keeps the size", () => {
     expect(
       sanitizeRichText(
         '<img src="/api/files/5?owner=note" alt="shot" onerror="alert(1)" style="width:999px" srcset="https://evil.example/x.png" width="100" height="100" class="x" />',
       ),
-    ).toBe('<img src="/api/files/5?owner=note" alt="shot" />');
+    ).toBe('<img src="/api/files/5?owner=note" alt="shot" width="100" height="100" />');
+  });
+
+  it.each([
+    [
+      '<img src="/api/files/5?owner=note" alt="" width="640" height="480" />',
+      '<img src="/api/files/5?owner=note" alt="" width="640" height="480" />',
+    ],
+    [
+      '<img src="/api/files/5?owner=note" width=" 640 " height="0480" />',
+      '<img src="/api/files/5?owner=note" width="640" height="480" />',
+    ],
+    [
+      '<img src="/api/files/5?owner=note" width="640" />',
+      '<img src="/api/files/5?owner=note" width="640" />',
+    ],
+  ])("keeps a whole-pixel size on %s", (html, expected) => {
+    expect(sanitizeRichText(html)).toBe(expected);
+    expect(sanitizeRichText(sanitizeRichText(html))).toBe(expected);
+  });
+
+  it.each([
+    '<img src="/api/files/5?owner=note" width="100%" height="50%" />',
+    '<img src="/api/files/5?owner=note" width="640px" height="480px" />',
+    '<img src="/api/files/5?owner=note" width="-640" height="-480" />',
+    '<img src="/api/files/5?owner=note" width="0" height="0" />',
+    '<img src="/api/files/5?owner=note" width="640.5" height="480.5" />',
+    '<img src="/api/files/5?owner=note" width="40000" height="30000" />',
+    '<img src="/api/files/5?owner=note" width="auto" height="auto" />',
+    '<img src="/api/files/5?owner=note" style="width:640px;height:480px" />',
+    '<img src="/api/files/5?owner=note" height="480" />',
+    '<img src="/api/files/5?owner=note" width="expression(alert(1))" height="480" />',
+  ])("drops a size that is not whole pixels on %s", (html) => {
+    const clean = sanitizeRichText(html);
+    expect(clean).toBe('<img src="/api/files/5?owner=note" />');
+    expect(clean).not.toMatch(/style|%|px|expression/i);
   });
 
   it.each([
@@ -261,6 +298,50 @@ describe("sanitizeRichText — what the toolbar makes survives", () => {
     expect(sanitizeRichText("<b>a</b><i>b</i><strike>c</strike><del>d</del>")).toBe(
       "<strong>a</strong><em>b</em><s>c</s><s>d</s>",
     );
+  });
+});
+
+describe("sanitizeRichText — checklists", () => {
+  const list =
+    '<ul data-type="checklist"><li data-checked="true"><p>done</p></li>' +
+    '<li data-checked="false"><p>to do</p></li></ul>';
+
+  it("keeps a checklist and what each item is ticked as", () => {
+    expect(sanitizeRichText(list)).toBe(list);
+  });
+
+  it("is a fixed point, so saving and rendering never add to it", () => {
+    expect(sanitizeRichText(sanitizeRichText(list))).toBe(list);
+  });
+
+  it("drops a tick that is not one of the two values, and one outside a checklist", () => {
+    expect(sanitizeRichText('<ul data-type="checklist"><li data-checked="yes">x</li></ul>')).toBe(
+      '<ul data-type="checklist"><li>x</li></ul>',
+    );
+    expect(sanitizeRichText('<ul data-type="shopping"><li data-checked="true">x</li></ul>')).toBe(
+      '<ul><li data-checked="true">x</li></ul>',
+    );
+  });
+
+  it("keeps the editor's box out of the stored markup", () => {
+    const cleaned = sanitizeRichText(
+      '<ul data-type="checklist"><li data-checked="true">' +
+        '<span data-checkbox="" role="checkbox" aria-checked="true"></span>' +
+        '<div data-checklist-content=""><p>done</p></div></li></ul>',
+    );
+    expect(cleaned).not.toContain("data-checkbox");
+    expect(cleaned).not.toContain("data-checklist-content");
+    expect(cleaned).not.toContain("aria-checked");
+    expect(cleaned).toContain('<li data-checked="true">');
+    expect(cleaned).toContain("done");
+  });
+
+  it("reads as its lines in plain text", () => {
+    expect(htmlToPlainText(list)).toBe("done\nto do");
+  });
+
+  it("is not an empty document", () => {
+    expect(isEmptyRichText(list)).toBe(false);
   });
 });
 
@@ -407,8 +488,7 @@ describe("legacy Access markup", () => {
     const clean = sanitizeRichText(html);
     expectOnlyAllowedMarkup(clean);
     expect(clean).not.toMatch(/<\/?(div|font)\b/i);
-    const text = html
-      .replace(/<[^>]*>/g, "")
+    const text = stripRepeatedly(html, /<[^>]*>/g)
       .replace(/&quot;/g, '"')
       .replace(/&amp;/g, "&");
     expect(words(htmlToPlainText(html))).toBe(words(text));

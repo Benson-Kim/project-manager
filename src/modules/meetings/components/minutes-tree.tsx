@@ -176,6 +176,47 @@ export function StatusBadge({ status }: { status: ActionStatus }) {
 }
 
 /**
+ * The tick that marks an action done, wherever the action is listed. Minutes
+ * are filled in live, so the thing people do most, saying a thing is done, is
+ * one click that is written there and then. Unticking puts the action back in
+ * progress; a hold still goes through the status picker, which asks why.
+ */
+export function ActionDoneBox({
+  action,
+  name,
+}: {
+  action: {
+    MeetingActionItemId: number;
+    Status: ActionStatus;
+    OnHoldReason: string | null;
+    RowVer: number;
+  };
+  name: string;
+}) {
+  const { canEdit, busy, setStatus } = useMinutes();
+  const done = action.Status === "completed";
+  return (
+    <input
+      type="checkbox"
+      checked={done}
+      disabled={!canEdit || busy}
+      readOnly={!canEdit}
+      data-testid="action-done"
+      aria-label={M.markActionDone(name)}
+      className="h-4 w-4 shrink-0 accent-success disabled:opacity-50"
+      onChange={() =>
+        setStatus(
+          action.MeetingActionItemId,
+          action.RowVer,
+          done ? "in-progress" : "completed",
+          name,
+        )
+      }
+    />
+  );
+}
+
+/**
  * An action's status wherever it is shown — its own row and a later meeting's
  * carried-over list — with the reason a hold carries beside it. Both lists had
  * the same picker-or-badge markup; keeping it in one place is what stops the
@@ -428,6 +469,7 @@ function ActionRow({
             >
               {action.Action}
             </p>
+            <ActionDoneBox action={action} name={name} />
             <ActionStatusCell action={action} name={name} />
             <ItemControls
               name={name}

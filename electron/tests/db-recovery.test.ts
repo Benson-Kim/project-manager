@@ -7,6 +7,7 @@ function deps(overrides: Partial<RecoveryDeps> = {}) {
     serviceState: vi.fn<RecoveryDeps["serviceState"]>().mockResolvedValue("stopped"),
     startService: vi.fn<RecoveryDeps["startService"]>().mockResolvedValue(true),
     waitForSql: vi.fn<RecoveryDeps["waitForSql"]>().mockResolvedValue(undefined),
+    serves: vi.fn<RecoveryDeps["serves"]>().mockResolvedValue(true),
     repairService: vi.fn<RecoveryDeps["repairService"]>().mockResolvedValue(false),
     log: { file: "", info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     ...overrides,

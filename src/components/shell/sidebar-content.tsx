@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { messages } from "@/lib/messages";
-import { logoutAction } from "@/modules/auth/actions";
 import { navItems, settingsNavItem } from "./nav-items";
 import { LogoMark, SidebarIcon } from "./shell-icons";
+import { SignOutForm } from "./sign-out-form";
 import { SidebarToggle } from "./sidebar-toggle";
 
 function isCurrent(pathname: string, href: string): boolean {
@@ -152,7 +152,7 @@ export function SidebarContent({
           </Link>
         </li>
         <li>
-          <form action={logoutAction}>
+          <SignOutForm>
             <button
               type="submit"
               title={titleOf(messages.auth.signOut)}
@@ -161,7 +161,7 @@ export function SidebarContent({
               <SidebarIcon name="logout" />
               <span className={label}>{messages.auth.signOut}</span>
             </button>
-          </form>
+          </SignOutForm>
         </li>
       </ul>
     </div>

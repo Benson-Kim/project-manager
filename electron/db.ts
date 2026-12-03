@@ -1,4 +1,5 @@
 import sql from "mssql";
+import { isUnreachable, PROBE_TIMEOUT_MS, servedOneRequest } from "./db-probe";
 
 export interface DbTarget {
   host: string;
@@ -14,6 +15,7 @@ function openPool(
   target: DbTarget,
   database: string,
   maxConnections: number,
+  timeoutMs?: number,
 ): Promise<sql.ConnectionPool> {
   return new sql.ConnectionPool({
     server: target.host,
@@ -23,9 +25,9 @@ function openPool(
     database,
     options: { encrypt: true, trustServerCertificate: true },
     pool: { max: maxConnections, min: 0, idleTimeoutMillis: 30_000 },
-    connectionTimeout: 30_000,
+    connectionTimeout: timeoutMs ?? 30_000,
     // Backups / restores / migrations on a slow laptop can take minutes.
-    requestTimeout: 30 * 60_000,
+    requestTimeout: timeoutMs ?? 30 * 60_000,
   }).connect();
 }
 
@@ -70,6 +72,11 @@ export async function waitForSql(target: DbTarget, timeoutMs: number): Promise<v
   }
   const msg = lastError instanceof Error ? lastError.message : String(lastError);
   throw new Error(`SQL Server did not accept connections within ${timeoutMs / 1000}s: ${msg}`);
+}
+
+/** Readiness the engine has to earn: one small request, not just a port and a login. */
+export function servesRequests(target: DbTarget, timeoutMs = PROBE_TIMEOUT_MS): Promise<boolean> {
+  return servedOneRequest(() => openPool(target, target.database, 1, timeoutMs), isUnreachable);
 }
 
 /** Bracket-quote an identifier (database names come from machine.json). */

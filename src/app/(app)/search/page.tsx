@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { SearchWorkspace } from "@/modules/search/components/search-workspace";
-import { searchGlobal } from "@/modules/search/repository/search";
+import { searchBrowse, searchGlobal } from "@/modules/search/repository/search";
 import {
   SEARCH_DEFAULT_TOP_PER_KIND,
+  buildSearchBrowseHref,
+  parseBrowseParams,
   parseSearchQueryParams,
+  searchBrowsePageCount,
   type GlobalSearchResult,
+  type SearchBrowseResult,
+  type SearchKind,
 } from "@/modules/search/schemas/search";
 
 export const metadata: Metadata = {
@@ -27,11 +33,29 @@ export default async function SearchPage({
   const raw = await searchParams;
   const parsed = parseSearchQueryParams(raw);
 
+  const browse = parseBrowseParams(raw);
+
   let initialResult: GlobalSearchResult | null = null;
+  let initialBrowse: SearchBrowseResult | null = null;
+  let initialBrowseFailed: SearchKind | null = null;
   let initialError: string | null = null;
   let initialActionError = false;
 
-  if (parsed.status === "invalid") {
+  if (browse) {
+    try {
+      initialBrowse = await searchBrowse(browse, session.userId);
+    } catch {
+      initialBrowseFailed = browse.kind;
+    }
+    if (initialBrowse && initialBrowse.hits.length === 0 && initialBrowse.total > 0) {
+      redirect(
+        buildSearchBrowseHref(
+          browse.kind,
+          searchBrowsePageCount(initialBrowse.total, initialBrowse.pageSize),
+        ),
+      );
+    }
+  } else if (parsed.status === "invalid") {
     initialError = parsed.validationError;
   } else if (parsed.status === "ready") {
     try {
@@ -53,9 +77,11 @@ export default async function SearchPage({
       <h1 className="sr-only">{messages.search.title}</h1>
       <div className="mt-3 flex flex-1 flex-col">
         <SearchWorkspace
-          initialQuery={parsed.q}
+          initialQuery={browse ? "" : parsed.q}
           initialKinds={parsed.kinds}
           initialResult={initialResult}
+          initialBrowse={initialBrowse}
+          initialBrowseFailed={initialBrowseFailed}
           initialPrompt={
             parsed.status === "empty" || parsed.status === "too_short" ? parsed.status : null
           }

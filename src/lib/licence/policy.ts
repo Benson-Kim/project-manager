@@ -191,13 +191,56 @@ export function sealUsage(licenceId: string, ms: number, key: Buffer): Usage {
 
 export function readUsage(usage: unknown, licenceId: string, key: Buffer): number {
   if (usage === null || usage === undefined) return 0;
+  if (key.length < MARK_KEY_BYTES || typeof usage !== "object") return Infinity;
   const { licenceId: owner, ms, mac } = usage as Partial<Usage>;
-  if (owner !== licenceId) return 0;
-  if (key.length < MARK_KEY_BYTES || !isTime(ms) || ms < 0 || typeof mac !== "string")
+  if (typeof owner !== "string" || !isTime(ms) || ms < 0 || typeof mac !== "string") {
     return Infinity;
+  }
   const given = Buffer.from(mac, "base64url");
-  const wanted = usageMac(licenceId, ms, key);
-  return given.length === wanted.length && timingSafeEqual(given, wanted) ? ms : Infinity;
+  const wanted = usageMac(owner, ms, key);
+  if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return Infinity;
+  return owner === licenceId ? ms : 0;
+}
+
+function stateMacDigest(
+  licenceId: string,
+  mark: Mark | null,
+  usage: Usage | null,
+  key: Buffer,
+): Buffer {
+  const markPart = mark ? `${mark.at}:${mark.mac}` : "none";
+  const usagePart = usage ? `${usage.licenceId}:${usage.ms}:${usage.mac}` : "none";
+  return createHmac("sha256", key)
+    .update(`modulus-state:${licenceId}:${markPart}:${usagePart}`)
+    .digest();
+}
+
+/** Binds mark and usage together so partial rollback/mix-and-match is detected. */
+export function sealStateMac(
+  licenceId: string,
+  mark: Mark | null,
+  usage: Usage | null,
+  key: Buffer,
+): string {
+  return stateMacDigest(licenceId, mark, usage, key).toString("base64url");
+}
+
+export function verifyStateMac(
+  stateMac: unknown,
+  licenceId: string,
+  mark: Mark | null,
+  usage: Usage | null,
+  key: Buffer,
+): boolean {
+  if (key.length < MARK_KEY_BYTES || typeof stateMac !== "string") return false;
+  const given = Buffer.from(stateMac, "base64url");
+  const wanted = stateMacDigest(licenceId, mark, usage, key);
+  return given.length === wanted.length && timingSafeEqual(given, wanted);
+}
+
+/** Computes client proof-of-possession HMAC for authenticated licence service endpoints. */
+export function proofOfPossession(popKey: string, canonical: string): string {
+  return createHmac("sha256", popKey).update(canonical).digest("base64url");
 }
 
 export function trustedNow(input: {

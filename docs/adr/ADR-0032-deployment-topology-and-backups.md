@@ -10,9 +10,12 @@ The app ships in two editions and the documents never said which one an office s
 who hosts it, or where its backups go:
 
 - **Desktop** (Electron + private SQL Server Express): one database per PC. Two project managers
-  cannot see each other's projects unless they share the PC. Every local Windows account can
-  read `machine.json` (the database password and the auth secret), so the PC is the trust
-  boundary. The daily backup is copied to the user's OneDrive folder, unencrypted.
+  cannot see each other's projects unless they share the PC. Every local Windows account that
+  can run the desktop app reads `machine.json` (which remains readable to local standard users),
+  so the PC itself remains the confidentiality boundary even after the Chain 1 & Chain 2 shared-PC
+  hardening. Local verified backups stay in `%ProgramData%\Project Manager\Backups` and off-box
+  copying to a user folder (e.g. OneDrive or a network share) is opt-in (`Choose backup copy
+  folder…`).
 - **Server** (Docker Compose: Next.js + SQL Server 2022): shared data, per-user accounts, the
   access levels and audit trail the rest of the design assumes. It needs a host the office
   controls and someone to run it.
@@ -50,10 +53,56 @@ who hosts it, or where its backups go:
 4. **CI keeps the rehearsal.** `backup.yml` still backs up and restores a seeded database on a
    throwaway container every night, which is the only automatic proof that the scripts and
    the chain work. It is not a backup of anything.
-5. **Desktop backups** stay as they are (daily verified `.bak`, copied to the user's chosen
-   folder). SQL Server Express cannot use `BACKUP … WITH ENCRYPTION` without a certificate
-   the user would have to keep somewhere safer than the backup itself; the written
-   assumption (OneDrive account protection + BitLocker) is the honest control.
+5. **Desktop backups** keep verified local snapshots in `%ProgramData%\Project Manager\Backups`,
+   while copying `.bak` files out to a user-chosen folder (e.g. OneDrive or a network share) is
+   **opt-in** — disabled by default (`backupCopyEnabled: false`) until the user explicitly selects
+   a folder via tray → *Choose backup copy folder…*. SQL Server Express cannot use `BACKUP … WITH
+   ENCRYPTION` without a certificate the user would have to keep somewhere safer than the backup
+   itself; opt-in folder selection plus the target's OS/account encryption (OneDrive account
+   protection + BitLocker) is the honest control.
+
+## Shared-PC OS trust boundary (Desktop hardening)
+
+A shared Windows PC has both standard users and Windows administrators. Desktop hardening enforces
+clear tamper-resistance and least-privilege controls inside the desktop host while keeping the
+underlying OS boundary explicit:
+
+- **Enforced controls inside the desktop host:**
+  - **Windows Standard-User vs. Administrator split:** `%ProgramData%\Project Manager` and
+    `machine.json` are owned by Administrators/`SYSTEM` with reparse-point checks
+    (`Assert-NoReparsePoint`, `Test-TrustedAdminOwner`), granting standard users only narrow read
+    rights (`Uploads` writable for attachments, service query/start rights on `MSSQL$PROJECTMGR`).
+  - **Least-privilege SQL split:** elevated `electron/setup/provision.ps1` pre-creates the
+    database (`READ_COMMITTED_SNAPSHOT ON`), strips `dbcreator`/`sysadmin` from `pm_app` (leaving
+    it DB owner of only its own database for schema migrations, backup and restore), and provisions
+    `pm_web` (stored in optional `sqlWeb` inside `machine.json`, preserving `schemaVersion: 1`) in
+    `app_executor` with `EXECUTE` on `SCHEMA::dbo` only for the Next.js server runtime. Internal
+    helper procedures and `usp_Licence_Save` live in `SCHEMA::internal` (never granted to
+    `app_executor`).
+  - **Runtime & supply-chain integrity:** Electron fuses lock down the runtime (`runAsNode: false`,
+    `onlyLoadAppFromAsar: true`, `enableEmbeddedAsarIntegrityValidation: true`,
+    `enableCookieEncryption: true`, `grantFileProtocolExtraPrivileges: false`, CLI inspect and
+    `NODE_OPTIONS` disabled). A build-sealed SHA-256 integrity manifest inside `app.asar` covers
+    unpacked `resources/db/**`, `resources/standalone/**`, and `resources/app-update.yml`, and is
+    verified before database schema apply, `argon2` load, and Next.js startup. The Next.js server
+    runs inside an Electron `utilityProcess` with a strict OS env allowlist, binds `127.0.0.1:0`
+    directly, checks exact `Host`, and requires a per-launch 256-bit `X-Modulus-Desktop-Token` +
+    boot nonce.
+  - **Fail-closed auto-updates:** the update feed URL and publisher subjects are baked inside
+    `app.asar`. Updates fail closed on Authenticode `Status === 'Valid'`, matching baked publisher
+    subject, and PE `ProductVersion`/`FileVersion` strictly greater than the running version—both
+    on download and again immediately before `quitAndInstall()`.
+  - **Shared-PC licence & destructive-action gates:** per-user licence state is tracked in
+    `app.LicenceUserState` alongside an atomic DPAPI-protected state file with HMAC sealing and
+    server proof-of-possession. Tray *Restore from backup…* requires interactive Modulus Admin
+    credential verification, and copying `.bak` files outside `%ProgramData%` is opt-in.
+- **Explicitly outside the app's boundary on a shared PC:**
+  - Local Windows Administrators or `SYSTEM`, and any malicious local Windows account reading
+    `machine.json`, inspecting its own or an unlocked sibling Windows session's local process
+    memory, or querying SQL Server locally with credentials readable by desktop runtime accounts.
+  - Because the desktop edition executes locally under the signed-in Windows account against a
+    local SQL Server Express instance, **the PC remains the confidentiality trust boundary**.
+    Organisations that require strict per-user data isolation MUST deploy the **Server edition**.
 
 ## Consequences
 

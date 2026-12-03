@@ -45,7 +45,7 @@ test.describe("as an Admin", () => {
     await expect(page.getByRole("heading", { name: U.title, exact: true })).toBeVisible();
     await page.goto(`/settings/users?q=${username}`);
     const row = page.getByTestId("users-table").getByRole("row").filter({ hasText: username });
-    const roleCell = row.getByRole("cell").nth(2);
+    const roleCell = row.getByTestId("user-role");
 
     await page.getByTestId("add-user").click();
     let dialog = page.getByRole("dialog");

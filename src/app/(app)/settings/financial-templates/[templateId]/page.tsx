@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNull } from "@/lib/row-access";
@@ -36,19 +34,12 @@ export default async function FinancialTemplatePage({
   }
 
   return (
-    <>
-      <Link
-        href="/settings/financial-templates"
-        className="mt-2 inline-flex min-h-10 items-center text-sm text-accent"
-      >
-        {T.title}
-      </Link>
-      <PageHeader title={template?.name ?? T.newTemplate} />
+    <div className="mx-auto w-full max-w-[1480px]">
       <TemplateEditor
         key={template ? `${template.id}:${template.rowVer}` : "new"}
         template={template}
         canEdit={isAdmin}
       />
-    </>
+    </div>
   );
 }

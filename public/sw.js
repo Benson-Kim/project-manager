@@ -8,6 +8,9 @@
 //               clients so the fresh worker controls existing tabs.
 //   fetch     → navigation requests: network-first with cache fallback so users
 //               always see fresh data when online; cached skeleton when offline.
+//               A page is kept only when the server allows it: nothing marked
+//               no-store or private, and no download, is ever stored, so one
+//               user's signed-in pages are never served to the next.
 //               Static assets (an allowlist): cache-first. Everything else,
 //               above all the page data Next fetches on refresh and on
 //               client-side navigation (`?_rsc=`), goes to the network
@@ -30,24 +33,30 @@
 //   • Use a short date stamp or incrementing integer, e.g. "v2", "v3", "2026-10".
 //   • After bumping, `skipWaiting()` in the install handler activates the new
 //     worker immediately; existing tabs call `clients.claim()` and switch over.
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 
 // App-shell assets to precache.  Next.js content-hashes JS/CSS filenames so
 // stale entries are never served for those; the navigation fallback ("/") is
 // the only entry whose content can silently become stale — it is re-fetched
-// network-first on every navigation when online.
+// network-first on every navigation when online. Like every other response it
+// is kept only when the server allows caching it.
 const PRECACHE_URLS = ["/", "/favicon.ico", "/manifest.webmanifest"];
 
 // ─── Install ─────────────────────────────────────────────────────────────────
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting()),
+async function precache() {
+  const cache = await caches.open(SHELL_CACHE);
+  await Promise.all(
+    PRECACHE_URLS.map(async (url) => {
+      const response = await fetch(url);
+      if (isStorable(response)) await cache.put(url, response);
+    }),
   );
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 // ─── Activate ────────────────────────────────────────────────────────────────
@@ -81,8 +90,17 @@ function isStaticAsset(url) {
   );
 }
 
+// A response the server marked no-store or private, or a download, belongs to one
+// signed-in user and is never kept.
+function isStorable(response) {
+  if (!response || !response.ok) return false;
+  const header = (name) => (response.headers && response.headers.get(name)) || "";
+  if (/\b(?:no-store|private)\b/i.test(header("Cache-Control"))) return false;
+  return !/^\s*attachment/i.test(header("Content-Disposition"));
+}
+
 function keepInCache(request, response) {
-  if (response.ok) {
+  if (isStorable(response)) {
     const clone = response.clone();
     caches.open(SHELL_CACHE).then((cache) => cache.put(request, clone));
   }

@@ -6,8 +6,14 @@ import { messages } from "@/lib/messages";
 import type { CrossLinkItem } from "../schemas/cross-link";
 import type { PageNoteItem } from "../schemas/page-note";
 import { rememberCrossLinkReturnHop } from "./anchor-slot";
-import { STICKY_COLOR_STYLES } from "./color-tokens";
 import { useCrossLinkMenu } from "./context-menu-bridge";
+import { StickyMark } from "./sticky-mark";
+
+const STRIP_ITEM =
+  "flex min-w-0 gap-2.5 rounded-md border border-line bg-surface p-2.5 text-xs shadow-xs";
+const STRIP_TAG =
+  "max-w-36 truncate rounded border border-line px-1.5 py-0.5 text-[10px] font-medium text-ink";
+const STRIP_ACTION = "rounded px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-hover";
 
 const PERSONAL_NOTE_MODULES = new Set(["dashboard", "reports"]);
 
@@ -113,105 +119,109 @@ export function PageStickiesStrip({
       {!collapsed && (visibleLinks.length > 0 || visibleNotes.length > 0) ? (
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {visibleNotes.map((note) => {
-            const tone = STICKY_COLOR_STYLES[note.color];
             const isPersonal = isPersonalStickyNote(note);
             const hasOnTag = note.anchorKind !== "page" && Boolean(note.anchorLabel);
             return (
               <article
                 key={`strip-pn-${note.pageNoteId}`}
                 data-testid={`strip-page-note-${note.pageNoteId}`}
-                className={`flex min-w-0 flex-col justify-between gap-2 rounded-md border p-2.5 text-xs shadow-xs ${tone.surfaceClass}`}
+                className={STRIP_ITEM}
               >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="font-semibold">{messages.crossLinks.noteBadgeLabel}</span>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {hasOnTag ? (
-                        <span className="max-w-36 truncate rounded bg-surface/60 px-1.5 py-0.5 text-[10px] font-medium text-ink">
-                          {messages.crossLinks.onTargetPrefix} {note.anchorLabel}
-                        </span>
-                      ) : null}
-                      {isPersonal ? (
-                        <span className="rounded bg-surface/60 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                          {messages.crossLinks.privateNoteTag}
-                        </span>
-                      ) : null}
+                <StickyMark kind="note" color={note.color} size="strip" className="mt-0.5" />
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className="font-semibold">{messages.crossLinks.noteBadgeLabel}</span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {hasOnTag ? (
+                          <span className={STRIP_TAG}>
+                            {messages.crossLinks.onTargetPrefix} {note.anchorLabel}
+                          </span>
+                        ) : null}
+                        {isPersonal ? (
+                          <span className={`${STRIP_TAG} text-ink-muted`}>
+                            {messages.crossLinks.privateNoteTag}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
+                    <p className="whitespace-pre-wrap break-words text-sm leading-snug text-ink">
+                      {note.body}
+                    </p>
                   </div>
-                  <p className="whitespace-pre-wrap break-words text-sm leading-snug text-ink">
-                    {note.body}
-                  </p>
-                </div>
-                <div className="flex items-center justify-end gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => ctx.openEditPageNote(note)}
-                    className="rounded px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface/60"
-                  >
-                    {messages.crossLinks.editAction}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => ctx.openDeletePageNote(note)}
-                    className="rounded px-2 py-0.5 text-[11px] font-medium text-danger hover:bg-surface/60"
-                  >
-                    {messages.crossLinks.deleteAction}
-                  </button>
+                  <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => ctx.openEditPageNote(note)}
+                      className={STRIP_ACTION}
+                    >
+                      {messages.crossLinks.editAction}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => ctx.openDeletePageNote(note)}
+                      className={`${STRIP_ACTION} text-danger`}
+                    >
+                      {messages.crossLinks.deleteAction}
+                    </button>
+                  </div>
                 </div>
               </article>
             );
           })}
 
           {visibleLinks.map((link) => {
-            const tone = STICKY_COLOR_STYLES[link.color];
             const showHereTag = link.here.anchorKind !== "page";
             return (
               <article
                 key={`strip-cl-${link.crossLinkId}-${link.side}`}
                 data-testid={`strip-cross-link-${link.crossLinkId}`}
-                className={`flex min-w-0 flex-col justify-between gap-2 rounded-md border p-2.5 text-xs shadow-xs ${tone.surfaceClass}`}
+                className={STRIP_ITEM}
               >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="font-semibold">{messages.crossLinks.linkedBadgeLabel}</span>
-                    {showHereTag ? (
-                      <span className="max-w-36 truncate rounded bg-surface/60 px-1.5 py-0.5 text-[10px] font-medium text-ink">
-                        {messages.crossLinks.onTargetPrefix} {link.here.label}
-                      </span>
+                <StickyMark kind="linked" color={link.color} size="strip" className="mt-0.5" />
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className="font-semibold">{messages.crossLinks.linkedBadgeLabel}</span>
+                      {showHereTag ? (
+                        <span className={STRIP_TAG}>
+                          {messages.crossLinks.onTargetPrefix} {link.here.label}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="truncate text-sm font-semibold text-ink">{link.linkTitle}</p>
+                    {link.noteText ? (
+                      <p className="whitespace-pre-wrap break-words text-xs text-ink-muted">
+                        {link.noteText}
+                      </p>
                     ) : null}
+                    <Link
+                      href={link.there.href}
+                      onClick={() => rememberCrossLinkReturnHop(link.here, link.there)}
+                      data-testid={`strip-cross-link-jump-${link.crossLinkId}`}
+                      className="inline-flex max-w-full items-center gap-1 rounded bg-hover px-2 py-1 text-xs font-medium text-accent-strong hover:underline"
+                    >
+                      <span className="truncate">
+                        ↗ {messages.crossLinks.targetPrefix}: {link.there.label}
+                      </span>
+                    </Link>
                   </div>
-                  <p className="truncate text-sm font-semibold text-ink">{link.linkTitle}</p>
-                  {link.noteText ? (
-                    <p className="whitespace-pre-wrap break-words text-xs text-ink-muted">
-                      {link.noteText}
-                    </p>
-                  ) : null}
-                  <Link
-                    href={link.there.href}
-                    onClick={() => rememberCrossLinkReturnHop(link.here, link.there)}
-                    data-testid={`strip-cross-link-jump-${link.crossLinkId}`}
-                    className="inline-flex max-w-full items-center gap-1 rounded bg-surface/75 px-2 py-1 text-xs font-medium text-accent-strong hover:underline"
-                  >
-                    <span className="truncate">
-                      ↗ {messages.crossLinks.targetPrefix}: {link.there.label}
-                    </span>
-                  </Link>
-                </div>
-                <div className="flex items-center justify-end gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => ctx.openEditCrossLink(link)}
-                    className="rounded px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface/60"
-                  >
-                    {messages.crossLinks.editAction}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => ctx.openDeleteCrossLink(link)}
-                    className="rounded px-2 py-0.5 text-[11px] font-medium text-danger hover:bg-surface/60"
-                  >
-                    {messages.crossLinks.deleteAction}
-                  </button>
+                  <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => ctx.openEditCrossLink(link)}
+                      className={STRIP_ACTION}
+                    >
+                      {messages.crossLinks.editAction}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => ctx.openDeleteCrossLink(link)}
+                      className={`${STRIP_ACTION} text-danger`}
+                    >
+                      {messages.crossLinks.deleteAction}
+                    </button>
+                  </div>
                 </div>
               </article>
             );

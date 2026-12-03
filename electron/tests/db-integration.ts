@@ -276,13 +276,16 @@ async function main() {
         .slice(start, end)
         .join("\n")
         .replaceAll("pm_app", testLogin)
+        .replaceAll("pm_web", `${testLogin}_web`)
         .replaceAll("ProjectManager", target.database);
-      assert.ok(block.includes("DROP MEMBER") && block.includes("db_owner"));
+      assert.ok(block.includes("DROP MEMBER") && block.includes("app_executor"));
 
       await exec(
         `IF SUSER_ID(N'${testLogin}') IS NOT NULL DROP LOGIN ${quoteName(testLogin)};
+         IF SUSER_ID(N'${testLogin}_web') IS NOT NULL DROP LOGIN ${quoteName(`${testLogin}_web`)};
          CREATE LOGIN ${quoteName(testLogin)} WITH PASSWORD = N'Desktop-Test-Login-0123456789', CHECK_POLICY = OFF;
-         ALTER SERVER ROLE [sysadmin] ADD MEMBER ${quoteName(testLogin)};`,
+         ALTER SERVER ROLE [sysadmin] ADD MEMBER ${quoteName(testLogin)};
+         ALTER SERVER ROLE [dbcreator] ADD MEMBER ${quoteName(testLogin)};`,
         "master",
       );
       await exec(block, "master");
@@ -293,14 +296,28 @@ async function main() {
       );
       assert.equal(
         await scalar<number>(`SELECT IS_SRVROLEMEMBER(N'dbcreator', N'${testLogin}')`),
-        1,
+        0,
+      );
+      assert.equal(
+        await scalar<string>(
+          `SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N'${testLogin}')`,
+        ),
+        "dbo",
+        "owns the app database",
       );
       assert.equal(
         await scalar<number>(
-          `SELECT IS_ROLEMEMBER(N'db_owner', (SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N'${testLogin}')))`,
+          `SELECT IS_ROLEMEMBER(N'app_executor', (SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N'${testLogin}_web')))`,
         ),
         1,
-        "db_owner of the app database",
+        "web login is in app_executor",
+      );
+      assert.equal(
+        await scalar<number>(
+          `SELECT IS_ROLEMEMBER(N'db_owner', (SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N'${testLogin}_web')))`,
+        ),
+        0,
+        "web login is not db_owner",
       );
       assert.equal(
         await scalar<number>(
@@ -311,29 +328,20 @@ async function main() {
       // What the demoted login can and cannot do (impersonated: server-level permissions).
       const asLogin = (sql: string) =>
         exec(`EXECUTE AS LOGIN = N'${testLogin}'; ${sql}; REVERT;`, "master");
-      await asLogin(`CREATE DATABASE ${quoteName(ownDb)}`);
-      await exec(`CREATE TABLE dbo.ProvisionTest (Id INT)`, ownDb);
-      await exec(`DROP TABLE dbo.ProvisionTest`, ownDb);
       for (const forbidden of [
+        `CREATE DATABASE ${quoteName(ownDb)}`,
         `ALTER SERVER ROLE [sysadmin] ADD MEMBER ${quoteName(testLogin)}`,
         `EXEC sp_configure N'xp_cmdshell', 1`,
       ]) {
         await assert.rejects(asLogin(forbidden), /permission|not have|does not exist/i, forbidden);
       }
-      // A database the login created maps it to dbo: the block must skip the grant quietly.
-      await exec(block.replaceAll(target.database, ownDb), "master");
-      assert.equal(
-        await scalar<string>(
-          `SELECT name FROM ${quoteName(ownDb)}.sys.database_principals WHERE sid = SUSER_SID(N'${testLogin}')`,
-        ),
-        "dbo",
-      );
     });
 
     console.log(`\nAll ${passed} checks passed.`);
   } finally {
     await exec(
       `IF DB_ID(N'${ownDb}') IS NOT NULL BEGIN ALTER DATABASE ${quoteName(ownDb)} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ${quoteName(ownDb)}; END;
+       IF SUSER_ID(N'${testLogin}_web') IS NOT NULL DROP LOGIN ${quoteName(`${testLogin}_web`)};
        IF SUSER_ID(N'${testLogin}') IS NOT NULL DROP LOGIN ${quoteName(testLogin)};`,
       "master",
     ).catch((e) => console.error("login cleanup failed:", e));

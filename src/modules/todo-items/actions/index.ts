@@ -39,6 +39,7 @@ import {
   scheduleTodoItem,
   unscheduleTodoItem,
 } from "../repository/todo-schedule";
+import { assertPastDatesAreStored, assertPastSlotIsStored } from "../stored-dates";
 import { findConflict, scheduleConflictInput } from "../schemas/calendar-slot";
 import {
   createPlannerEntryInput,
@@ -76,7 +77,10 @@ export const updateTodoItemAction = action({
   name: "todo-items.update",
   schema: updateTodoItemFormSchema,
   permission: "todo-items:update",
-  handler: (input, ctx) => updateTodoItem(input, ctx.session.userId),
+  handler: async (input, ctx) => {
+    await assertPastDatesAreStored(input, ctx.session.userId);
+    return updateTodoItem(input, ctx.session.userId);
+  },
 });
 
 /** Soft-delete a to-do item (RBAC todo-items:delete — project level checked in-proc, ADR-0021; audited in-proc). */
@@ -264,7 +268,10 @@ export const scheduleTodoItemAction = action({
   name: "todo-items.schedule",
   schema: scheduleTodoItemInput,
   permission: "todo-items:update",
-  handler: (input, ctx) => scheduleTodoItem(input, ctx.session.userId),
+  handler: async (input, ctx) => {
+    await assertPastSlotIsStored(input, ctx.session.userId);
+    return scheduleTodoItem(input, ctx.session.userId);
+  },
 });
 
 /** The first other to-do on the user's planner booked across this slot, if any (slots never pass midnight). */

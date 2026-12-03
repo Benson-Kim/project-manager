@@ -4,9 +4,8 @@ import { BaseEdge, Position, type EdgeProps } from "@xyflow/react";
 import { useContext } from "react";
 import { labelPoint, orthogonalPoints, pathOf, type Side } from "@/lib/connector-route";
 import type { LinkEdge } from "../../canvas/board-model";
-import { LinkLayoutContext } from "./use-link-layout";
-
-const STANDOFF = 12;
+import { clearOfStrips, STANDOFF } from "../../canvas/link-layout";
+import { LaneStripsContext, LinkLayoutContext } from "./use-link-layout";
 
 const sideOf: Record<Position, Side> = {
   [Position.Left]: "left",
@@ -21,17 +20,21 @@ const sideOf: Record<Position, Side> = {
  */
 export function RoutedEdge(props: EdgeProps) {
   const laid = useContext(LinkLayoutContext).get(props.id);
+  const strips = useContext(LaneStripsContext);
   const style = (props.data as LinkEdge["data"])?.style;
   const dot = `dot-${props.id.replace(/[^\w-]/g, "_")}`;
   const dots = style?.startEnd === "dot" || style?.endEnd === "dot";
   const points =
     laid?.points ??
-    orthogonalPoints(
-      { x: props.sourceX, y: props.sourceY },
-      sideOf[props.sourcePosition],
-      { x: props.targetX, y: props.targetY },
-      sideOf[props.targetPosition],
-      STANDOFF,
+    clearOfStrips(
+      orthogonalPoints(
+        { x: props.sourceX, y: props.sourceY },
+        sideOf[props.sourcePosition],
+        { x: props.targetX, y: props.targetY },
+        sideOf[props.targetPosition],
+        STANDOFF,
+      ),
+      strips,
     );
   const label = laid?.label ?? labelPoint(points);
   return (

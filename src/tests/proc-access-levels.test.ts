@@ -54,6 +54,9 @@ const MODULES: Record<string, string> = {
   "project-assignee": "projects",
   search: "projects",
   meeting: "meetings",
+  // @ mentions (migration 106): written from the meeting minutes today, and
+  // guarded as the text that carries them is.
+  mention: "meetings",
   "meeting-agenda-item": "meetings",
   "meeting-discussion-point": "meetings",
   "meeting-action-item": "meetings",
@@ -178,11 +181,15 @@ const EXEMPT: Record<string, string> = {
   usp_Project_Search: "filters to Admin-or-assigned projects instead of asserting one",
   usp_Search_Global:
     "filters every branch to active projects the actor can read via ufn_AccessLevel_Resolve (plus shared projectless keywords) and p.IsDeleted = 0; enforced by search-sql-guardrails.test.ts",
+  usp_Search_Browse:
+    "filters every branch to active projects the actor can read via ufn_AccessLevel_Resolve (plus shared projectless keywords) and p.IsDeleted = 0, the same predicates as usp_Search_Global; enforced by search-sql-guardrails.test.ts",
   usp_CrossLink_ListForLocation:
     "filters every row across both live endpoints via ufn_CrossLink_ResolveEndpoint (including p.IsDeleted = 0) and silently omits unreadable pairs; enforced by cross-link-sql-guardrails.test.ts",
   usp_Todo_GetDueAlerts:
     "returns the actor's alerts and own to-dos, filtered by the to-do rule (ufn_TodoItem_AccessLevel)",
   usp_Todo_GetUpcomingAlerts: "returns only the actor's own to-dos (CreatedBy)",
+  usp_Mention_ListForMe:
+    "returns only the actor's own mentions, filtered to projects they can read via ufn_AccessLevel_Resolve; enforced by mention-sql-guardrails.test.ts",
   usp_KeyDeliverable_AssertPlacement:
     "checks a parent inside the write procs' transaction, after their own access check",
   usp_Financial_AssertLabelList: "checks a JSON list of labels; no data access",
@@ -294,6 +301,8 @@ const CROSS_SCOPE: Record<
   usp_CrossLink_Create: [
     { entity: "CrossLink", level: "Contributor", permission: "cross-links:create" },
     { entity: "CrossLink", level: "Contributor", permission: "cross-links:create" },
+    { entity: "CrossLink", level: "Contributor", permission: "cross-links:create" },
+    { entity: "CrossLink", level: "Contributor", permission: "cross-links:create" },
   ],
   usp_CrossLink_Update: [
     { entity: "CrossLink", level: "Contributor", permission: "cross-links:update" },
@@ -371,11 +380,14 @@ const VERB_BY_PROC: Record<string, string> = {
   usp_MeetingMinutesSection_Save: "update",
   usp_MeetingActionItem_SetWbsLinks: "update",
   usp_KeyDeliverable_ListMeetingActions: "read",
+  usp_KeyDeliverable_ListForTransfer: "read",
+  usp_Requirement_ListForTransfer: "read",
   usp_RequirementLink_Create: "update",
   usp_RequirementLink_Delete: "update",
   usp_Requirement_DeleteImpact: "delete",
   usp_RequirementCanvas_Items: "read",
   usp_RequirementCanvas_Links: "read",
+  usp_RequirementCanvas_SetLanes: "update",
   usp_RequirementCanvasLink_SetStyle: "update",
   usp_RequirementCanvasNode_Add: "update",
   usp_RequirementCanvasNode_Remove: "update",
@@ -562,6 +574,8 @@ const UNSCOPED: Record<string, string> = {
     "per-install licence state keyed by machine hash, read by the licence gate outside any user session",
   "login-attempt": "pre-authentication lockout counters keyed by IP; there is no actor yet",
   "lookup-list": "global dropdown lists; usp_LookupList_Set is Admin-only in-proc",
+  "non-working-day":
+    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc",
   "project-permission": "per-person overrides; it asserts the project itself",
   role: "the reference list of roles, holding no project's rows",
   user: "identity; Admin only at the action gate and in the procs (user-sql-guardrails), not per project",
@@ -570,37 +584,47 @@ const UNSCOPED: Record<string, string> = {
 };
 
 /**
- * Module #3 scaffold whose procs check NO access at all and which NOTHING calls.
- * app.RiskIssue sat here until ADR-0050 gave its five procs the checks they never
- * had; this is what is left of that generation. They are safe today only because no
- * repository reaches them, so the tripwire below asserts exactly that — wire one up
- * and it fails until the ADR-0021 check is in place.
+ * Module #3 unguarded scaffold folders were retired in migration 100 and deleted from
+ * db/procs so app_executor cannot execute procedures lacking ADR-0021 authorization checks.
  */
-const UNCALLED_SCAFFOLD: Record<string, string> = {
-  "existing-system-interface":
-    "app.ExistingSystemInterface carries a ProjectId and not one of its procs checks it",
-  "it-resource-category": "a global catalogue, but with no authorization of any kind",
-  "it-resource-item": "a global catalogue, but with no authorization of any kind",
+const RETIRED_SCAFFOLD_PROCS: Record<string, string[]> = {
+  "existing-system-interface": [
+    "usp_ExistingSystemInterface_Create",
+    "usp_ExistingSystemInterface_Update",
+    "usp_ExistingSystemInterface_Delete",
+    "usp_ExistingSystemInterface_GetById",
+    "usp_ExistingSystemInterface_List",
+  ],
+  "it-resource-category": [
+    "usp_ItResourceCategory_Create",
+    "usp_ItResourceCategory_Update",
+    "usp_ItResourceCategory_Delete",
+    "usp_ItResourceCategory_GetById",
+    "usp_ItResourceCategory_List",
+  ],
+  "it-resource-item": [
+    "usp_ItResourceItem_Create",
+    "usp_ItResourceItem_Update",
+    "usp_ItResourceItem_Delete",
+    "usp_ItResourceItem_GetById",
+    "usp_ItResourceItem_List",
+  ],
 };
 
 const procFolders = readdirSync(join("db", "procs")).filter((f) =>
   statSync(join("db", "procs", f)).isDirectory(),
 );
-const procNamesOf = (folder: string) =>
-  readdirSync(join("db", "procs", folder))
-    .filter((f) => f.startsWith("usp_") && f.endsWith(".sql"))
-    .map((f) => basename(f, ".sql"));
 
 describe("every db/procs folder is classified", () => {
-  it.each(procFolders)("%s is in exactly one of MODULES, UNSCOPED, UNCALLED_SCAFFOLD", (folder) => {
-    const maps = [folder in MODULES, folder in UNSCOPED, folder in UNCALLED_SCAFFOLD];
+  it.each(procFolders)("%s is in exactly one of MODULES or UNSCOPED", (folder) => {
+    const maps = [folder in MODULES, folder in UNSCOPED];
     expect(
       maps.filter(Boolean).length,
       `db/procs/${folder} is in no map, so none of the access checks above ever reads it`,
     ).toBe(1);
   });
 
-  it.each([...Object.keys(UNSCOPED), ...Object.keys(UNCALLED_SCAFFOLD)])(
+  it.each(Object.keys(UNSCOPED))(
     "%s still exists, so a classification cannot outlive its folder",
     (folder) => {
       expect(procFolders).toContain(folder);
@@ -608,28 +632,20 @@ describe("every db/procs folder is classified", () => {
   );
 });
 
-describe("the unprotected scaffold stays uncalled (ADR-0050's lesson)", () => {
+describe("the retired unprotected scaffold stays removed (migration 100)", () => {
   const texts = sourceFiles.map((file) => readFileSync(file, "utf8"));
+  const migration = readFileSync(
+    join("db", "migrations", "100_internal_schema_and_hardening.sql"),
+    "utf8",
+  );
 
-  it.each(Object.keys(UNCALLED_SCAFFOLD))("nothing under src/ names a %s proc", (folder) => {
-    const names = procNamesOf(folder);
-    expect(names.length).toBeGreaterThan(0);
-    const called = names.filter((name) => texts.some((text) => text.includes(name)));
-    expect(
-      called,
-      `${folder}: these procs check no access at all. Give them the ADR-0021 check and move the folder into MODULES before anything calls them`,
-    ).toEqual([]);
-  });
-
-  it.each(Object.keys(UNCALLED_SCAFFOLD))(
-    "%s really does check no access, so the classification stays honest",
-    (folder) => {
-      for (const name of procNamesOf(folder)) {
-        const source = readFileSync(join("db", "procs", folder, `${name}.sql`), "utf8");
-        expect(
-          /AssertAccess|AccessLevel_Resolve|GetActorRole/.test(source),
-          `${name} now checks access — move ${folder} into MODULES so its level is verified`,
-        ).toBe(false);
+  it.each(Object.entries(RETIRED_SCAFFOLD_PROCS))(
+    "%s is absent from db/procs, dropped in migration 100, and unreferenced in src/",
+    (folder, names) => {
+      expect(procFolders).not.toContain(folder);
+      for (const name of names) {
+        expect(migration).toContain(`DROP PROCEDURE IF EXISTS dbo.${name};`);
+        expect(texts.some((text) => text.includes(name))).toBe(false);
       }
     },
   );

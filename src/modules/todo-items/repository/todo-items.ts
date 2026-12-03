@@ -77,6 +77,11 @@ export interface TodoListFilters {
   withoutProject?: boolean;
   /** Only to-dos with no planner slot (the planner's to-do panel). */
   unscheduled?: boolean;
+  /**
+   * The viewer's day, "YYYY-MM-DD" (ADR-0077), which decides a series' next open occurrence.
+   * Screens inject it from `viewerToday()`; the server's UTC day is the fallback.
+   */
+  today?: string;
 }
 
 export async function listTodoItems(
@@ -96,7 +101,7 @@ export async function listTodoItems(
     WithoutProject: filters.withoutProject ?? false,
     Unscheduled: filters.unscheduled ?? false,
   });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = filters.today ?? new Date().toISOString().slice(0, 10);
   return rows.map((r) => {
     const row = todoItemListRowSchema.parse(r);
     return { ...row, Next: row.Repeats ? nextOccurrence(row, r, today) : null };

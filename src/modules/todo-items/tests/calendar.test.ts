@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { calendarDay, calendarEntries, calendarMonth, monthGrid } from "../calendar";
+import {
+  calendarDay,
+  calendarEntries,
+  calendarMonth,
+  entryHasAlert,
+  hiddenAlertCount,
+  monthGrid,
+} from "../calendar";
 import { notesFirstLine } from "../schemas/todo-recurrence";
 import type { RecurrenceRule } from "../recurrence";
 import type { CalendarTodo, TodoOccurrenceRow } from "../schemas/todo-recurrence";
@@ -34,6 +41,7 @@ function todo(over: Partial<CalendarTodo> = {}): CalendarTodo {
     slot: null,
     rowVer: 9,
     actorAccess: "Manager",
+    alertDay: null,
     rule: null,
     ...over,
   };
@@ -52,6 +60,48 @@ function row(over: Partial<TodoOccurrenceRow> & { occursAt: string }): TodoOccur
 }
 
 const days = (r: ReturnType<typeof calendarEntries>) => r.entries.map((e) => e.day);
+
+describe("calendarEntries over days not worked", () => {
+  it("moves a to-do to the next day worked and says where it came from", () => {
+    const r = calendarEntries(
+      [todo({ startDate: "2026-11-03" })],
+      [],
+      WEEK,
+      TODAY,
+      new Set(["2026-11-03", "2026-11-04"]),
+    );
+    expect(r.entries.map((e) => [e.day, e.pushedFrom])).toEqual([["2026-11-05", "2026-11-03"]]);
+  });
+
+  it("leaves a to-do on a day that is worked", () => {
+    const r = calendarEntries(
+      [todo({ startDate: "2026-11-03" })],
+      [],
+      WEEK,
+      TODAY,
+      new Set(["2026-11-05"]),
+    );
+    expect(r.entries.map((e) => [e.day, e.pushedFrom])).toEqual([["2026-11-03", null]]);
+  });
+
+  it("moves each occurrence of a series and keeps the day order", () => {
+    const r = calendarEntries(
+      [todo({ rule: daily, startDate: "2026-11-02" })],
+      [],
+      WEEK,
+      TODAY,
+      new Set(["2026-11-03"]),
+    );
+    expect(days(r)).toEqual([
+      "2026-11-02",
+      "2026-11-04",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-07",
+    ]);
+  });
+});
 
 describe("calendarEntries", () => {
   it("puts a one-off to-do booked on the planner on its booked day and time", () => {
@@ -80,6 +130,7 @@ describe("calendarEntries", () => {
           key: "5",
           todo: shown,
           day: "2026-11-03",
+          pushedFrom: null,
           time: null,
           status: "Not Started",
           occurrence: null,
@@ -213,6 +264,89 @@ describe("calendarEntries", () => {
       TODAY,
     );
     expect(r.entries.map((e) => e.todo.title)).toEqual(["Alpha", "Alum", "Zinc"]);
+  });
+});
+
+describe("entryHasAlert", () => {
+  it("is true for a one-off whose to-do has an alert, and false without one", () => {
+    const [withAlert] = calendarEntries(
+      [todo({ startDate: "2026-11-03", alertDay: "2026-11-03" })],
+      [],
+      WEEK,
+      TODAY,
+    ).entries;
+    const [without] = calendarEntries([todo({ startDate: "2026-11-03" })], [], WEEK, TODAY).entries;
+    expect(entryHasAlert(withAlert)).toBe(true);
+    expect(entryHasAlert(without)).toBe(false);
+  });
+
+  it("marks only the occurrence on the alert's day for a series", () => {
+    const r = calendarEntries(
+      [todo({ rule: daily, startDate: "2026-11-02", alertDay: "2026-11-04" })],
+      [],
+      WEEK,
+      TODAY,
+    );
+    expect(r.entries.filter(entryHasAlert).map((e) => e.day)).toEqual(["2026-11-04"]);
+  });
+
+  it("follows an occurrence that was pushed to the next day worked", () => {
+    const r = calendarEntries(
+      [todo({ rule: daily, startDate: "2026-11-02", alertDay: "2026-11-04" })],
+      [],
+      WEEK,
+      TODAY,
+      new Set(["2026-11-03"]),
+    );
+    const marked = r.entries.filter(entryHasAlert);
+    expect(marked.map((e) => [e.day, e.pushedFrom])).toEqual([
+      ["2026-11-04", "2026-11-03"],
+      ["2026-11-04", null],
+    ]);
+  });
+
+  it("marks no occurrence of a series whose alert is on a day it does not occur", () => {
+    const everyOther = { ...daily, every: 2 };
+    const r = calendarEntries(
+      [todo({ rule: everyOther, startDate: "2026-11-01", alertDay: "2026-11-02" })],
+      [],
+      WEEK,
+      TODAY,
+    );
+    expect(r.entries.some(entryHasAlert)).toBe(false);
+  });
+});
+
+describe("hiddenAlertCount", () => {
+  const crowded = (alertAt: number | null) =>
+    calendarEntries(
+      Array.from({ length: 5 }, (_, i) =>
+        todo({
+          todoItemId: i + 1,
+          title: `Task ${i}`,
+          startDate: "2026-11-03",
+          alertDay: i === alertAt ? "2026-11-03" : null,
+        }),
+      ),
+      [],
+      WEEK,
+      TODAY,
+    ).entries;
+
+  it("is zero when no entry has an alert", () => {
+    expect(hiddenAlertCount(crowded(null), 3)).toBe(0);
+  });
+
+  it("counts an alert on an entry behind the limit", () => {
+    expect(hiddenAlertCount(crowded(4), 3)).toBe(1);
+  });
+
+  it("ignores an alert on an entry that is shown", () => {
+    expect(hiddenAlertCount(crowded(1), 3)).toBe(0);
+  });
+
+  it("is zero when the limit shows every entry", () => {
+    expect(hiddenAlertCount(crowded(4), Infinity)).toBe(0);
   });
 });
 

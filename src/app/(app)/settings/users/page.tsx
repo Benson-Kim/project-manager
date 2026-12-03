@@ -3,13 +3,13 @@ import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { ListPager } from "@/components/ui/data-view/list-pager";
 import { SearchInput } from "@/components/ui/data-view/search-input";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { DEFAULT_PAGE_SIZE, parseListParams, totalPages } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { AddUserButton, UserActions } from "@/modules/auth/components/users-admin";
 import { listUsers } from "@/modules/auth/repository/users";
 import { USER_SORT, type UserRow } from "@/modules/auth/schemas/user";
+import { SettingsIconTile } from "../settings-primitives";
 
 const U = messages.settings.users;
 
@@ -37,77 +37,84 @@ export default async function UsersPage({
   const { rows: users, totalCount } = await listUsers(params, session.userId);
 
   return (
-    <>
-      <PageHeader title={U.title} />
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <SearchInput testId="users-search" placeholder={U.search} />
+    <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <SettingsIconTile name="users" />
+          <h1 className="text-xl font-semibold tracking-tight text-ink">{U.title}</h1>
         </div>
         <AddUserButton />
+      </header>
+      <div className="mb-5">
+        <SearchInput testId="users-search" placeholder={U.search} />
       </div>
-      <div className="overflow-x-auto">
-        <table data-testid="users-table" className="w-full text-left text-sm">
-          <thead className="text-ink-muted">
-            <tr>
-              <th scope="col" className="py-2 pr-4 font-medium">
-                {U.displayName}
-              </th>
-              <th scope="col" className="py-2 pr-4 font-medium">
-                {U.username}
-              </th>
-              <th scope="col" className="py-2 pr-4 font-medium">
-                {U.role}
-              </th>
-              <th scope="col" className="py-2 pr-4 font-medium">
-                {U.status}
-              </th>
-              <th scope="col" className="py-2 font-medium">
-                <span className="sr-only">{messages.datasheet.actions}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.UserId} className="border-t border-line">
-                <td className="py-2 pr-4 text-ink">
+      <div data-testid="users-table" role="table" aria-label={U.title}>
+        <div role="rowgroup" className="sr-only">
+          <div role="row">
+            {[U.displayName, U.username, U.role, U.status, messages.datasheet.actions].map(
+              (label) => (
+                <span key={label} role="columnheader">
+                  {label}
+                </span>
+              ),
+            )}
+          </div>
+        </div>
+        <div role="rowgroup" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {users.map((user) => (
+            <article
+              key={user.UserId}
+              role="row"
+              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-2xl border border-line bg-surface p-5 shadow-sm"
+            >
+              <div role="cell" className="col-span-2 flex items-start gap-3">
+                <SettingsIconTile name="users" />
+                <h2 className="min-w-0 flex-1 truncate pt-1 text-base font-semibold text-ink">
                   {user.DisplayName}
                   {user.UserId === session.userId ? (
-                    <span className="ml-2 text-ink-muted">({U.you})</span>
+                    <span className="ml-2 text-sm font-normal text-ink-muted">({U.you})</span>
                   ) : null}
-                </td>
-                <td className="py-2 pr-4 text-ink">{user.Username}</td>
-                <td className="py-2 pr-4 text-ink">
+                </h2>
+              </div>
+              <div role="cell" className="col-span-2 border-t border-line pt-3">
+                <span className="text-xs text-ink-muted">{U.username}</span>
+                <p className="mt-1 truncate text-sm font-medium text-ink">{user.Username}</p>
+              </div>
+              <div role="cell">
+                <span className="text-xs text-ink-muted">{U.role}</span>
+                <p data-testid="user-role" className="mt-1 text-sm font-medium text-ink">
                   {user.RoleName ? U.roles[user.RoleName] : ""}
-                </td>
-                <td className="py-2 pr-4">
-                  <Badge value={statusOf(user)} />
-                </td>
-                <td className="py-2">
-                  {user.RoleName ? (
-                    <UserActions
-                      isSelf={user.UserId === session.userId}
-                      user={{
-                        userId: user.UserId,
-                        username: user.Username,
-                        displayName: user.DisplayName,
-                        email: user.Email,
-                        role: user.RoleName,
-                        isActive: user.IsActive,
-                        rowVer: user.RowVer,
-                      }}
-                    />
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </p>
+              </div>
+              <div role="cell" className="justify-self-end">
+                <span className="sr-only">{U.status}</span>
+                <Badge value={statusOf(user)} />
+              </div>
+              <div role="cell" className="col-span-2 mt-1 border-t border-line pt-4">
+                {user.RoleName ? (
+                  <UserActions
+                    isSelf={user.UserId === session.userId}
+                    user={{
+                      userId: user.UserId,
+                      username: user.Username,
+                      displayName: user.DisplayName,
+                      email: user.Email,
+                      role: user.RoleName,
+                      isActive: user.IsActive,
+                      rowVer: user.RowVer,
+                    }}
+                  />
+                ) : null}
+              </div>
+            </article>
+          ))}
+        </div>
       </div>
       <ListPager
         className="mt-4"
         page={params.page}
         pages={totalPages(totalCount, DEFAULT_PAGE_SIZE)}
       />
-    </>
+    </section>
   );
 }

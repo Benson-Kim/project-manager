@@ -5,10 +5,15 @@ import {
   createStakeholder,
   updateStakeholder,
   deleteStakeholder,
+  getStakeholderById,
   placeStakeholder,
 } from "../repository/stakeholders";
 import { stakeholderFormSchema, updateStakeholderFormSchema } from "../schemas/stakeholder-form";
-import { deleteStakeholderInput, placeStakeholderInput } from "../schemas/stakeholder";
+import {
+  deleteStakeholderInput,
+  mentionedStakeholderInput,
+  placeStakeholderInput,
+} from "../schemas/stakeholder";
 
 /** Create a stakeholder (RBAC stakeholders:create — project level checked in-proc, ADR-0021; audited in-proc). */
 export const createStakeholderAction = action({
@@ -48,4 +53,17 @@ export const deleteStakeholderAction = action({
     await deleteStakeholder(input.stakeholderId, input.rowVer, ctx.session.userId);
     return { stakeholderId: input.stakeholderId };
   },
+});
+
+/**
+ * One mentioned person's overview (RBAC stakeholders:read — the proc checks the
+ * project in-proc, so a mention of somebody on a project the reader cannot open
+ * is not found rather than shown).
+ */
+export const getMentionedStakeholderAction = action({
+  name: "stakeholders.mentioned",
+  schema: mentionedStakeholderInput,
+  permission: "stakeholders:read",
+  revalidate: [],
+  handler: (input, ctx) => getStakeholderById(input.stakeholderId, ctx.session.userId),
 });

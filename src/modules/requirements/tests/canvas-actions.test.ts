@@ -134,6 +134,7 @@ describe("canvas writes", () => {
       KeyDeliverableId: null,
       NodeCount: 0,
       RowVer: 7,
+      LanesJson: null,
     };
     proc.mockResolvedValue([row]);
     await expect(

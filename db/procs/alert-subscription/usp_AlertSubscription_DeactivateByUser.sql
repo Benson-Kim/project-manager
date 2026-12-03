@@ -2,8 +2,7 @@
 -- for a given user.  Called on logout and on password change (which bumps the
 -- session version) so that a user who signs out of a shared browser profile
 -- stops receiving Web Push notifications on that device immediately.
--- @ActorUserId is normally the user themselves; it may be an admin user id for
--- a forced-logout, or 0 for a trusted internal caller.
+-- @ActorUserId is normally the user themselves, or an Admin for a forced-logout.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_AlertSubscription_DeactivateByUser
@@ -14,20 +13,18 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    IF @ActorUserId IS NULL OR @ActorUserId <= 0
+        THROW 50003, N'FORBIDDEN_ROW:Active actor required', 1;
+
     IF NOT EXISTS (SELECT 1 FROM auth.[User] WHERE UserId = @UserId)
         THROW 50004, N'VALIDATION:UserId does not exist', 1;
 
-    -- Function-level authorization (ADR-0021): 0 is the trusted internal caller and a
-    -- user may always retire their own endpoints (logout, password change). Retiring
-    -- SOMEONE ELSE'S is the forced-logout case, which is an Admin's to make — the role
-    -- is read from auth.User, never trusted from the caller.
-    IF @ActorUserId <> 0 AND @ActorUserId <> @UserId
-    BEGIN
-        DECLARE @ActorRole NVARCHAR(50);
-        EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
-        IF @ActorRole <> N'Admin'
-            THROW 50003, N'FORBIDDEN_ROW:Only an administrator may retire another user''s subscriptions', 1;
-    END
+    -- Function-level authorization (ADR-0021): a user may retire their own endpoints
+    -- (logout, password change); retiring someone else's requires Admin read from auth.User.
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF @ActorUserId <> @UserId AND @ActorRole <> N'Admin'
+        THROW 50003, N'FORBIDDEN_ROW:Only an administrator may retire another user''s subscriptions', 1;
 
     BEGIN TRAN;
 
