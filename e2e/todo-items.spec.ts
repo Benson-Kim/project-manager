@@ -321,6 +321,49 @@ async function deleteTodo(page: Page, title: string) {
   await expect(page.getByTestId("todo-item-form")).toHaveCount(0, { timeout: 15_000 });
 }
 
+test("calendar find — a match behind '+N more' is flagged on that row, and Enter opens the day", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const stamp = Date.now();
+  const day = localDay();
+  const F = messages.todoItems.calendar;
+  const earlier = [1, 2, 3].map((n) => `E2E find a${n} ${stamp}`);
+  const target = `E2E find zulu ${stamp}`;
+  const created: string[] = [];
+
+  try {
+    for (const title of [...earlier, target]) {
+      await createTodo(page, title, { startDate: day });
+      created.push(title);
+    }
+
+    await page.goto("/projects/2/todos?view=calendar");
+    await closeAlarmToast(page);
+    await expect(page.getByTestId("todo-calendar")).toBeVisible();
+
+    await page.keyboard.press("Control+f");
+    const input = page.getByTestId("calendar-find-input");
+    await expect(input).toBeFocused();
+
+    await input.fill(`no such entry ${stamp}`);
+    await expect(page.getByTestId("calendar-find-none")).toBeVisible();
+
+    await input.fill(`zulu ${stamp}`);
+    await expect(page.getByTestId("calendar-find-none")).toHaveCount(0);
+    await expect(page.getByTestId("calendar-entry").filter({ hasText: target })).toHaveCount(0);
+    await expect(page.getByTestId("calendar-more-match").first()).toHaveText(F.findHidden(1));
+
+    await input.press("Enter");
+    const dialog = page.getByRole("dialog");
+    const entry = dialog.getByTestId("calendar-entry").filter({ hasText: target });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("data-find", "current");
+  } finally {
+    for (const title of created) await deleteTodo(page, title).catch(() => undefined);
+  }
+});
+
 test("calendar — the bell on an entry opens the alert on that day and saves it", async ({
   page,
 }) => {

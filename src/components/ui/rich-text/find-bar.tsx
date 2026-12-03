@@ -3,10 +3,9 @@
 import { type Editor, useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { inputBase } from "@/components/ui/form/inputs";
 import { messages } from "@/lib/messages";
+import { FindControls, findField } from "./find-controls";
 import { readFind, replaceAll, replaceCurrent, setFind, stepFind } from "./find-replace";
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "./icons";
 
 const M = messages.richText;
 
@@ -22,8 +21,6 @@ interface FindBarProps {
   request: FindRequest;
   onClose: () => void;
 }
-
-const field = `${inputBase} min-w-0 flex-1 py-1`;
 
 /**
  * Its inputs carry no name and stop their change events, so typing a search
@@ -84,49 +81,20 @@ export function FindBar({ editor, request, onClose }: FindBarProps) {
       className="flex flex-col gap-1 border-b border-line bg-surface p-1"
       onKeyDown={onBarKeyDown}
     >
-      <div className="flex items-center gap-1">
-        <input
-          ref={findRef}
-          type="search"
-          aria-label={M.find}
-          placeholder={M.find}
-          className={field}
-          value={query}
-          data-testid="find-input"
-          onChange={(event) => {
-            event.stopPropagation();
-            setQuery(event.target.value);
-            setFind(editor.view, event.target.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            stepFind(editor.view, event.shiftKey ? -1 : 1);
-          }}
-        />
-        <span role="status" className="min-w-16 text-xs text-ink-muted" data-testid="find-count">
-          {status}
-        </span>
-        <Button
-          variant="ghost"
-          size="compact"
-          aria-label={M.previousMatch}
-          title={M.previousMatch}
-          disabled={!total}
-          onClick={() => stepFind(editor.view, -1)}
-        >
-          <ChevronUpIcon />
-        </Button>
-        <Button
-          variant="ghost"
-          size="compact"
-          aria-label={M.nextMatch}
-          title={M.nextMatch}
-          disabled={!total}
-          onClick={() => stepFind(editor.view, 1)}
-        >
-          <ChevronDownIcon />
-        </Button>
+      <FindControls
+        label={M.find}
+        inputRef={findRef}
+        query={query}
+        onQueryChange={(value) => {
+          setQuery(value);
+          setFind(editor.view, value);
+        }}
+        status={status}
+        canStep={total > 0}
+        onStep={(direction) => stepFind(editor.view, direction)}
+        onClose={close}
+        testIds={{ input: "find-input", count: "find-count" }}
+      >
         <Button
           variant="ghost"
           size="compact"
@@ -135,23 +103,14 @@ export function FindBar({ editor, request, onClose }: FindBarProps) {
         >
           {M.showReplace}
         </Button>
-        <Button
-          variant="ghost"
-          size="compact"
-          aria-label={M.closeFind}
-          title={M.closeFind}
-          onClick={close}
-        >
-          <CloseIcon />
-        </Button>
-      </div>
+      </FindControls>
       {replaceOpen ? (
         <div className="flex items-center gap-1">
           <input
             type="text"
             aria-label={M.replaceWith}
             placeholder={M.replaceWith}
-            className={field}
+            className={findField}
             value={replacement}
             data-testid="replace-input"
             onChange={(event) => {
