@@ -38,6 +38,11 @@ describe("todo alert SQL review guardrails", () => {
     expect(push).toContain("FROM app.TodoAlertDelivery AS d");
     expect(push).not.toContain("LastPushSentAtUtc");
     expect(record).toContain("INSERT INTO app.TodoAlertDelivery");
+    expect(record).toContain("@ActorUserId <= 0");
+    expect(record).not.toContain("@ActorUserId = 0");
+    expect(sql("db/procs/alert-subscription/usp_AlertSubscription_Deactivate.sql")).not.toMatch(
+      /@ActorUserId\s*(?:=|\<\>)\s*0\b/,
+    );
     expect(migration).toContain("PRIMARY KEY (TodoAlertId, AlertSubscriptionId, AlertDate)");
   });
 

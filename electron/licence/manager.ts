@@ -3,12 +3,15 @@ import {
   evaluate,
   openCheckIn,
   openLicence,
+  proofOfPossession,
   readMark,
   readUsage,
   sealMark,
+  sealStateMac,
   sealUsage,
   trustedNow,
   usageLimit,
+  verifyStateMac,
   type Anchor,
   type Licence,
   type LicenceKind,
@@ -31,7 +34,10 @@ function supersedes(offered: Licence, held: Licence | null): boolean {
   return offered.startsAt > held.startsAt;
 }
 
-export type MirroredState = Pick<LicenceState, "licence" | "checkIn" | "mark" | "usage">;
+export type MirroredState = Pick<
+  LicenceState,
+  "licence" | "checkIn" | "mark" | "usage" | "stateMac"
+>;
 
 export interface TrialAllowance {
   usedMs: number;
@@ -69,6 +75,7 @@ const describe = (error: unknown): string =>
 export class LicenceManager {
   private state: LicenceState;
   private anchor: Anchor | null = null;
+  private seenUsedMs = 0;
   private mirrorStale = false;
   private readonly wall: () => number;
   private readonly monotonic: () => number;
@@ -85,6 +92,10 @@ export class LicenceManager {
 
   async start(): Promise<LicenceStatus> {
     await this.adoptMirror();
+    this.anchor = {
+      serverTime: Math.max(this.trustedMark() ?? 0, this.lastServerTime() ?? 0, this.wall()),
+      monotonicAt: this.monotonic(),
+    };
     return this.status();
   }
 
@@ -102,7 +113,15 @@ export class LicenceManager {
 
   usedMs(usage: unknown = this.state.usage): number {
     const licence = this.licence();
-    return licence ? readUsage(usage, licence.licenceId, this.key()) : 0;
+    if (!licence) return 0;
+    if (usage === this.state.usage && !this.hasValidCombinedState(this.state)) {
+      return Infinity;
+    }
+    const localUsed = readUsage(usage, licence.licenceId, this.key());
+    if (!Number.isFinite(localUsed)) return Infinity;
+    const floored = Math.max(localUsed, this.lastServerUsedMs(licence), this.seenUsedMs);
+    if (usage === this.state.usage) this.seenUsedMs = floored;
+    return floored;
   }
 
   allowance(): TrialAllowance | null {
@@ -118,7 +137,9 @@ export class LicenceManager {
     if (licence?.kind !== "trial" || !(ms > 0) || !Number.isFinite(used)) return;
     const limit = usageLimit(licence);
     if (used >= limit) return;
-    this.state = { ...this.state, usage: this.sealUsed(licence, used + Math.round(ms)) };
+    const nextUsage = this.sealUsed(licence, used + Math.round(ms));
+    this.seenUsedMs = Math.min(limit, used + Math.round(ms));
+    this.state = this.withStateMac({ ...this.state, usage: nextUsage });
     this.save();
     this.mirrorStale = true;
   }
@@ -151,11 +172,24 @@ export class LicenceManager {
   }
 
   async sendFeedback(body: string, appVersion: string): Promise<LicenceReply> {
-    return this.asLicensee("/v1/feedback", { body, appVersion });
+    const licence = this.licence();
+    if (!licence) return { ok: false, reason: "unlicensed" };
+    const cleanBody = body.trim();
+    const proof = this.proofFor(
+      `feedback:${licence.licenceId}:${this.deps.machineHash}:${appVersion}:${cleanBody}`,
+    );
+    return this.asLicensee("/v1/feedback", { body: cleanBody, appVersion, proof });
   }
 
   async setConsent(choice: ConsentChoice): Promise<LicenceReply> {
-    return this.asLicensee("/v1/consent", { ...choice });
+    const licence = this.licence();
+    if (!licence) return { ok: false, reason: "unlicensed" };
+    const cleanQuote = (choice.quote ?? "").trim();
+    const cleanName = (choice.displayName ?? "").trim();
+    const proof = this.proofFor(
+      `consent:${licence.licenceId}:${this.deps.machineHash}:${choice.kind}:${choice.granted}:${cleanQuote}:${cleanName}`,
+    );
+    return this.asLicensee("/v1/consent", { ...choice, proof });
   }
 
   async checkIn(): Promise<LicenceStatus> {
@@ -166,19 +200,25 @@ export class LicenceManager {
     const expected = { licenceId: licence.licenceId, machineHash: this.deps.machineHash, nonce };
     try {
       const used = this.usedMs();
-      const usedMs = Math.min(used, usageLimit(licence));
-      const reply = await this.deps.service.post("/v1/checkin", { ...expected, usedMs });
+      const usedMs = Number.isNaN(used) ? usageLimit(licence) : Math.min(used, usageLimit(licence));
+      const proof = this.proofFor(
+        `checkin:${licence.licenceId}:${this.deps.machineHash}:${nonce}:${usedMs}`,
+      );
+      const reply = await this.deps.service.post("/v1/checkin", { ...expected, usedMs, proof });
       const opened = openCheckIn(reply, this.deps.keys, expected);
       if (opened) {
         this.anchor = { serverTime: opened.serverTime, monotonicAt: this.monotonic() };
+        this.seenUsedMs = Math.max(this.seenUsedMs, opened.usedMs);
         const raised = Number.isFinite(used) && opened.usedMs > used;
-        this.state = {
+        const nextMark = sealMark(opened.serverTime, this.key());
+        const nextUsage = raised ? this.sealUsed(opened.licence, opened.usedMs) : this.state.usage;
+        this.state = this.withStateMac({
           ...this.state,
           licence: opened.licenceDocument,
           checkIn: reply as SignedDocument,
-          mark: sealMark(opened.serverTime, this.key()),
-          ...(raised ? { usage: this.sealUsed(opened.licence, opened.usedMs) } : {}),
-        };
+          mark: nextMark,
+          usage: nextUsage,
+        });
         await this.persist();
       }
     } catch (error) {
@@ -192,8 +232,14 @@ export class LicenceManager {
     if (mark === null) return;
     const now = this.now();
     if (now <= mark) return this.flushMirror();
-    this.state = { ...this.state, mark: sealMark(now, this.key()) };
+    this.state = this.withStateMac({ ...this.state, mark: sealMark(now, this.key()) });
     await this.persist();
+  }
+
+  /** Re-mirrors active licence state after a backup restore overwrote the database. */
+  async flushAfterRestore(): Promise<void> {
+    this.mirrorStale = true;
+    await this.flushMirror();
   }
 
   schedule(onStatus: (status: LicenceStatus) => void): () => void {
@@ -217,7 +263,11 @@ export class LicenceManager {
     if (offered?.machineHash !== this.deps.machineHash) return "invalid";
     const held = this.licence();
     if (held && RANK[offered.kind] < RANK[held.kind]) return "already_licensed";
-    this.state = { ...this.state, licence: document as SignedDocument, checkIn: null };
+    this.state = this.withStateMac({
+      ...this.state,
+      licence: document as SignedDocument,
+      checkIn: null,
+    });
     await this.persist();
     return null;
   }
@@ -255,16 +305,57 @@ export class LicenceManager {
     return Buffer.from(this.state.markKey, "base64url");
   }
 
+  private proofFor(canonical: string): string {
+    const doc = this.state.licence;
+    if (!doc) return "";
+    let popKey = doc.sig;
+    try {
+      const payload = JSON.parse(Buffer.from(doc.payload, "base64url").toString("utf8")) as {
+        pop?: unknown;
+      };
+      if (typeof payload.pop === "string" && payload.pop.length > 0) popKey = payload.pop;
+    } catch {
+      /* fall back to doc.sig for mock documents */
+    }
+    return proofOfPossession(popKey, canonical);
+  }
+
+  private hasValidCombinedState(
+    state: Pick<LicenceState, "licence" | "mark" | "usage" | "stateMac">,
+  ): boolean {
+    if (state.stateMac === undefined || state.stateMac === null) return true;
+    const licence = openLicence(state.licence, this.deps.keys);
+    if (!licence) return false;
+    return verifyStateMac(state.stateMac, licence.licenceId, state.mark, state.usage, this.key());
+  }
+
+  private withStateMac(next: LicenceState): LicenceState {
+    const licence = openLicence(next.licence, this.deps.keys);
+    const key = Buffer.from(next.markKey, "base64url");
+    return {
+      ...next,
+      stateMac: licence ? sealStateMac(licence.licenceId, next.mark, next.usage, key) : null,
+    };
+  }
+
   private trustedMark(mark: unknown = this.state.mark): number | null {
+    if (mark === this.state.mark && !this.hasValidCombinedState(this.state)) return null;
     const at = readMark(mark, this.key());
     return typeof at === "number" ? at : null;
   }
 
-  private lastServerTime(): number | null {
-    const licence = this.licence();
+  private lastServerCheckIn(licence = this.licence()) {
     if (!licence) return null;
     const expected = { licenceId: licence.licenceId, machineHash: this.deps.machineHash };
-    return openCheckIn(this.state.checkIn, this.deps.keys, expected)?.serverTime ?? null;
+    return openCheckIn(this.state.checkIn, this.deps.keys, expected);
+  }
+
+  private lastServerTime(): number | null {
+    return this.lastServerCheckIn()?.serverTime ?? null;
+  }
+
+  private lastServerUsedMs(licence = this.licence()): number {
+    return this.lastServerCheckIn(licence)?.usedMs ?? 0;
   }
 
   now(): number {
@@ -286,13 +377,34 @@ export class LicenceManager {
       next.licence = mirrored.licence;
       next.checkIn = mirrored.checkIn;
     }
-    const mirroredMark = this.trustedMark(mirrored.mark);
-    if (mirroredMark !== null && mirroredMark > (this.trustedMark() ?? -1))
-      next.mark = mirrored.mark;
-    this.state = next;
-    const theirUsage = this.usedMs(mirrored.usage);
-    if (Number.isFinite(theirUsage) && theirUsage > this.usedMs())
-      this.state = { ...next, usage: mirrored.usage };
+    const combinedMirroredOk =
+      mirrored.stateMac === undefined ||
+      mirrored.stateMac === null ||
+      (theirs !== null &&
+        verifyStateMac(
+          mirrored.stateMac,
+          theirs.licenceId,
+          mirrored.mark,
+          mirrored.usage,
+          this.key(),
+        ));
+    if (combinedMirroredOk) {
+      const mirroredMark = readMark(mirrored.mark, this.key());
+      if (typeof mirroredMark === "number" && mirroredMark > (this.trustedMark() ?? -1)) {
+        next.mark = mirrored.mark;
+      }
+      const licenceForUsage = openLicence(next.licence, this.deps.keys);
+      const theirUsage = licenceForUsage
+        ? readUsage(mirrored.usage, licenceForUsage.licenceId, this.key())
+        : 0;
+      const curUsage = licenceForUsage
+        ? readUsage(next.usage, licenceForUsage.licenceId, this.key())
+        : 0;
+      if (Number.isFinite(theirUsage) && theirUsage > curUsage) {
+        next.usage = mirrored.usage;
+      }
+    }
+    this.state = this.withStateMac(next);
     this.deps.store.write(this.state);
   }
 
@@ -312,9 +424,9 @@ export class LicenceManager {
 
   private async flushMirror(): Promise<void> {
     if (!this.mirrorStale || !this.deps.mirror) return;
-    const { licence, checkIn, mark, usage } = this.state;
+    const { licence, checkIn, mark, usage, stateMac } = this.state;
     try {
-      await this.deps.mirror.write({ licence, checkIn, mark, usage });
+      await this.deps.mirror.write({ licence, checkIn, mark, usage, stateMac });
       this.mirrorStale = false;
     } catch (error) {
       this.deps.log?.warn(`licence: saving the database copy failed: ${describe(error)}`);

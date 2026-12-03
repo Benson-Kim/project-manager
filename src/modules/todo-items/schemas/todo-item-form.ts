@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCalendarDay } from "@/lib/day-input";
 import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { datesInOrder, datesNotPast, datesWere, storedDates } from "@/lib/date-range";
 import { toDateInput } from "@/lib/format";
@@ -27,7 +28,7 @@ const dateInput = z
   .string()
   .trim()
   .optional()
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), messages.todoItems.invalidDate)
+  .refine((v) => !v || isCalendarDay(v), messages.todoItems.invalidDate)
   .transform((v) => (v ? new Date(v) : null));
 
 const vocab = <T extends readonly [string, ...string[]]>(values: T) =>

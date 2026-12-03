@@ -152,6 +152,27 @@ describe("duration", () => {
     expect(duration({ start: "", end: "2026-11-06" }).calendarDays).toBeNull();
     expect(duration({ start: "2026-11-06", end: "" }).workingDays).toBeNull();
   });
+
+  it("counts the days already marked as not worked, on top of the number typed", () => {
+    const result = duration({
+      start: "2026-11-06",
+      end: "2026-12-04",
+      holidays: 2,
+      holidayDates: ["2026-11-11", "2026-11-12"],
+    });
+    expect(result.holidayCount).toBe(4);
+    expect(result.workingDays).toBe(17);
+  });
+
+  it("ignores a marked day outside the range, or on a weekend, which is not worked anyway", () => {
+    const result = duration({
+      start: "2026-11-06",
+      end: "2026-12-04",
+      holidayDates: ["2026-10-30", "2026-11-07", "2026-12-25"],
+    });
+    expect(result.holidayCount).toBe(0);
+    expect(result.workingDays).toBe(21);
+  });
 });
 
 describe("addWorkingDays", () => {
@@ -167,6 +188,16 @@ describe("addWorkingDays", () => {
 
   it("skips holidays before counting days", () => {
     expect(addWorkingDays({ start: "2026-11-06", days: 1, holidays: 1 }).date).toBe("2026-11-10");
+  });
+
+  it("steps over a day already marked as not worked without spending one of the days", () => {
+    expect(
+      addWorkingDays({ start: "2026-11-06", days: 1, holidayDates: ["2026-11-09"] }).date,
+    ).toBe("2026-11-10");
+    expect(
+      addWorkingDays({ start: "2026-11-06", days: 2, holidayDates: ["2026-11-09", "2026-11-10"] })
+        .date,
+    ).toBe("2026-11-12");
   });
 
   it("returns null for missing input", () => {

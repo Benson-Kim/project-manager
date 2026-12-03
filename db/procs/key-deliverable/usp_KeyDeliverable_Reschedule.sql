@@ -119,10 +119,10 @@ BEGIN
            (SELECT c.NewStart AS StartDate, c.NewEnd AS [Deadline] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
     FROM @Changed AS c;
 
-    EXEC dbo.usp_KeyDeliverable_RollUp
+    EXEC internal.usp_KeyDeliverable_RollUp
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @KeyDeliverableId;
 
-    EXEC dbo.usp_KeyDeliverable_CascadeDependencies
+    EXEC internal.usp_KeyDeliverable_CascadeDependencies
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
 
     COMMIT;

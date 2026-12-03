@@ -6,7 +6,7 @@
 --   decision.impacted-area list one at a time, which also rewrites it to the option's spelling.
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Decision_ReplaceImpactedAreas
+CREATE OR ALTER PROCEDURE internal.usp_Decision_ReplaceImpactedAreas
     @DecisionId  INT,
     @Labels      NVARCHAR(MAX),
     @ActorUserId INT

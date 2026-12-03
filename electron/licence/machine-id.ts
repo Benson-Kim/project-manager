@@ -1,5 +1,7 @@
 import { execFile } from "child_process";
 import { createHash } from "crypto";
+import path from "path";
+import { windowsSystemRoot } from "../app-folders";
 
 export const MACHINE_GUID_QUERY = [
   "query",
@@ -20,15 +22,11 @@ export function parseMachineGuid(regOutput: string): string | null {
 }
 
 export function readMachineHash(): Promise<string | null> {
+  const regExe = path.win32.join(windowsSystemRoot(), "System32", "reg.exe");
   return new Promise((resolve) => {
-    execFile(
-      "reg.exe",
-      MACHINE_GUID_QUERY,
-      { windowsHide: true, timeout: 5000 },
-      (error, stdout) => {
-        const guid = error ? null : parseMachineGuid(String(stdout));
-        resolve(guid ? hashMachineGuid(guid) : null);
-      },
-    );
+    execFile(regExe, MACHINE_GUID_QUERY, { windowsHide: true, timeout: 5000 }, (error, stdout) => {
+      const guid = error ? null : parseMachineGuid(String(stdout));
+      resolve(guid ? hashMachineGuid(guid) : null);
+    });
   });
 }

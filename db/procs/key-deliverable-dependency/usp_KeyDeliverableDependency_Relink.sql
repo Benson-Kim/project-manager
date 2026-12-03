@@ -69,7 +69,7 @@ BEGIN
             (SELECT @DependencyType AS dependencyType, @LagDays AS lagDays
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
-    EXEC dbo.usp_KeyDeliverable_CascadeDependencies
+    EXEC internal.usp_KeyDeliverable_CascadeDependencies
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
 
     COMMIT;

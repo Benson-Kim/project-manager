@@ -9,11 +9,12 @@ import {
   connectorStyleSchema,
 } from "@/lib/connector-style";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { LANE_NAME_MAX, type SwimLanes } from "../canvas/swimlanes";
 import { idSchema } from "./requirement-link";
 import { requirementTypeSchema } from "./requirement-types";
 
 const itemKindSchema = z.enum(["Requirement", "Wbs"]);
-const positionSchema = z.int32().nullable();
+export const positionSchema = z.int32().nullable();
 
 export const canvasSummarySchema = z.object({
   RequirementCanvasId: z.number().int(),
@@ -21,8 +22,15 @@ export const canvasSummarySchema = z.object({
   KeyDeliverableId: z.number().int().nullable(),
   NodeCount: z.number().int(),
   RowVer: rowVerSchema,
+  LanesJson: z.string().nullable(),
 });
 export type CanvasSummary = z.infer<typeof canvasSummarySchema>;
+
+/** What usp_RequirementCanvas_SetLanes answers: the project, and the RowVer the next lane write needs. */
+export const canvasLanesWrittenSchema = z.object({
+  ProjectId: z.number().int(),
+  RowVer: rowVerSchema,
+});
 
 /** Title and Summary are cut to 400 characters for display: an edit reads the row by id. */
 export const canvasItemSchema = z.object({
@@ -71,6 +79,68 @@ const nodeRefShape = { kind: itemKindSchema, itemId: idSchema };
 const hasWholePosition = (v: { x: number | null; y: number | null }) =>
   (v.x === null) === (v.y === null);
 
+/** A canvas moves at most CANVAS_MOVE_MAX cards at once, so it holds no more than that in lanes. */
+export const SWIM_LANE_MAX = CANVAS_MOVE_MAX;
+
+const LANE_ID_NUMBER = /^lane-(\d+)$/;
+
+const laneSchema = z.object({
+  id: z.string().min(1).max(40),
+  name: z.string().trim().min(1).max(LANE_NAME_MAX),
+});
+
+export const cardKeySchema = z.string().regex(/^(Requirement|Wbs):\d{1,10}$/);
+
+/**
+ * The stored lane arrangement. Strict, because a document that passes is trusted by the model:
+ * ids are unique, every card sits in a lane that exists, and no lane id is ahead of the counter
+ * that issues the next one.
+ */
+export const swimLanesSchema = z
+  .object({
+    lanes: z.array(laneSchema).max(SWIM_LANE_MAX),
+    assignment: z
+      .record(cardKeySchema, z.string().min(1).max(40))
+      .refine((a) => Object.keys(a).length <= SWIM_LANE_MAX),
+    issued: z.int().min(0).max(2_000_000_000),
+  })
+  .superRefine((state, ctx) => {
+    const ids = new Set(state.lanes.map((lane) => lane.id));
+    if (ids.size !== state.lanes.length) {
+      ctx.addIssue({ code: "custom", path: ["lanes"], message: "Lane ids must be unique" });
+    }
+    if (state.issued < state.lanes.length) {
+      ctx.addIssue({ code: "custom", path: ["issued"], message: "Counter behind the lanes" });
+    }
+    const ahead = state.lanes.some((lane) => {
+      const issuedNumber = LANE_ID_NUMBER.exec(lane.id)?.[1];
+      return issuedNumber !== undefined && Number(issuedNumber) > state.issued;
+    });
+    if (ahead) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["lanes"],
+        message: "A lane id is ahead of the counter",
+      });
+    }
+    for (const [card, lane] of Object.entries(state.assignment)) {
+      if (!ids.has(lane)) {
+        ctx.addIssue({ code: "custom", path: ["assignment", card], message: "No such lane" });
+      }
+    }
+  });
+
+/** What a canvas row stores, read back: a bad or missing document is no lanes, never an error. */
+export function parseSwimLanes(json: string | null): SwimLanes | null {
+  if (json === null) return null;
+  try {
+    const parsed = swimLanesSchema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export const createCanvasInput = z.object({
   projectId: idSchema,
   name: nameSchema,
@@ -86,6 +156,13 @@ export const updateCanvasInput = z.object({
 });
 
 export const deleteCanvasInput = z.object({ canvasId: idSchema, rowVer: rowVerSchema });
+
+/** lanes is required: only an explicit null takes the canvas out of swim lane mode. */
+export const setCanvasLanesInput = z.object({
+  canvasId: idSchema,
+  rowVer: rowVerSchema,
+  lanes: swimLanesSchema.nullable(),
+});
 
 export const addCanvasNodeInput = z
   .object({
@@ -138,6 +215,7 @@ export type CanvasNodeRef = { kind: z.infer<typeof itemKindSchema>; itemId: numb
 export type CreateCanvasInput = z.output<typeof createCanvasInput>;
 export type UpdateCanvasInput = z.output<typeof updateCanvasInput>;
 export type DeleteCanvasInput = z.output<typeof deleteCanvasInput>;
+export type SetCanvasLanesInput = z.output<typeof setCanvasLanesInput>;
 export type AddCanvasNodeInput = z.output<typeof addCanvasNodeInput>;
 export type MoveCanvasNodesInput = z.output<typeof moveCanvasNodesInput>;
 export type SetCanvasLinkStyleInput = z.output<typeof setCanvasLinkStyleInput>;

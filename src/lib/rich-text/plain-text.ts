@@ -1,9 +1,11 @@
+import { stripRepeatedly } from "./strip-tags";
+
 /**
  * Text saved before a field took rich text has no markup. Its lines become paragraphs, escaped,
  * so the line breaks it was written with still show; anything already marked up is left alone.
  */
 export function asRichText(value: string): string {
-  if (!value || /<\/?[a-z][^>]*>/i.test(value)) return value;
+  if (!value || /<\/?[a-z][^<>]*>/i.test(value)) return value;
   const escape = (line: string) =>
     line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return value
@@ -21,9 +23,10 @@ export function asRichText(value: string): string {
  */
 export function richTextToPlain(value: string | null | undefined): string {
   if (!value) return "";
-  return value
-    .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, " ")
-    .replace(/<[^>]*>/g, "")
+  return stripRepeatedly(
+    value.replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^<>]*>/gi, " "),
+    /<[^<>]*>/g,
+  )
     .replace(/&nbsp;/gi, " ")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")

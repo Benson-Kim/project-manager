@@ -5,6 +5,8 @@ import {
   attendNewMember,
   attendanceCounts,
   attendanceOf,
+  chairChanged,
+  chairOf,
   choicesAfterSave,
   choose,
   filterRoster,
@@ -15,8 +17,10 @@ import {
   isGuest,
   participantsPayload,
   personKey,
+  pickChair,
   rosterAfterSave,
   savedAttendance,
+  savedChair,
   type Choices,
 } from "../schemas/participant-roster";
 
@@ -26,6 +30,7 @@ function person(id: number, overrides: Partial<RosterEntry> = {}): RosterEntry {
     Label: `Person ${id}`,
     MeetingParticipantId: null,
     IsApology: null,
+    IsChair: false,
     IsHistorical: false,
     GuestName: null,
     GuestOrganization: null,
@@ -55,6 +60,7 @@ const participant = (stakeholderId: number, isApology: boolean): WorkspacePartic
   StakeholderId: stakeholderId,
   Label: `Person ${stakeholderId}`,
   IsApology: isApology,
+  IsChair: false,
   StakeholderIsDeleted: false,
   GuestName: null,
   GuestOrganization: null,
@@ -71,6 +77,7 @@ const guest = (
   StakeholderId: null,
   Label: guestLabel(name, organization),
   IsApology: isApology,
+  IsChair: false,
   StakeholderIsDeleted: false,
   GuestName: name,
   GuestOrganization: organization,
@@ -128,6 +135,7 @@ describe("participant roster: guests", () => {
       Label: "Ada Lovelace - Analytical Engines",
       MeetingParticipantId: null,
       IsApology: null,
+      IsChair: false,
       IsHistorical: false,
     });
     expect(guestEntry("Ada", "  ").Label).toBe("Ada");
@@ -148,11 +156,16 @@ describe("participant roster: guests", () => {
     const all = [...roster, ada];
     const choices = choose(none, ada, "attended");
     expect(hasChanges(all, choices)).toBe(true);
-    const payload = participantsPayload(all, choices);
+    const payload = participantsPayload(all, choices, null);
     expect(payload).toEqual([
-      { stakeholderId: 1, isApology: false },
-      { stakeholderId: 3, isApology: true },
-      { guestName: "Ada Lovelace", guestOrganization: "Analytical Engines", isApology: false },
+      { stakeholderId: 1, isApology: false, isChair: false },
+      { stakeholderId: 3, isApology: true, isChair: false },
+      {
+        guestName: "Ada Lovelace",
+        guestOrganization: "Analytical Engines",
+        isApology: false,
+        isChair: false,
+      },
     ]);
     expect(attendanceCounts(all, choices)).toEqual({ attended: 3, apologies: 1 });
     expect(
@@ -164,25 +177,106 @@ describe("participant roster: guests", () => {
 describe("participant roster: save payload", () => {
   it("lists every live attendee and apology, and leaves out the not invited and history", () => {
     const choices = choose(choose(none, lucy, "attended"), tome, "none");
-    expect(participantsPayload(roster, choices)).toEqual([
-      { stakeholderId: 1, isApology: false },
-      { stakeholderId: 2, isApology: false },
+    expect(participantsPayload(roster, choices, null)).toEqual([
+      { stakeholderId: 1, isApology: false, isChair: false },
+      { stakeholderId: 2, isApology: false, isChair: false },
     ]);
   });
 
   it("an empty list uninvites everyone", () => {
     const choices = choose(choose(none, gary, "none"), tome, "none");
-    expect(participantsPayload(roster, choices)).toEqual([]);
+    expect(participantsPayload(roster, choices, null)).toEqual([]);
   });
 
   it("is what the Set action accepts", () => {
-    const payload = participantsPayload(roster, choose(none, lucy, "apology"));
+    const payload = participantsPayload(roster, choose(none, lucy, "apology"), null);
     const parsed = setParticipantsSchema.safeParse({
       meetingId: 2,
       stamp: 2004,
       participants: payload,
     });
     expect(parsed.success).toBe(true);
+  });
+});
+
+describe("participant roster: the chair", () => {
+  const chaired = [
+    gary,
+    { ...lucy, MeetingParticipantId: 13, IsApology: false, IsChair: true },
+    tome,
+  ];
+
+  it("reads who the roster says chairs, and nobody when no one does", () => {
+    expect(savedChair(roster)).toBeNull();
+    expect(savedChair(chaired)).toBe(key(lucy));
+  });
+
+  it("keeps the saved chair until one is picked", () => {
+    expect(chairOf(chaired, none, undefined)).toBe(key(lucy));
+    expect(chairChanged(chaired, none, undefined)).toBe(false);
+    expect(chairOf(chaired, none, key(gary))).toBe(key(gary));
+    expect(chairChanged(chaired, none, key(gary))).toBe(true);
+    expect(chairOf(chaired, none, null)).toBeNull();
+    expect(chairChanged(chaired, none, null)).toBe(true);
+  });
+
+  it("leaves nobody chairing once that person is no longer coming", () => {
+    const dropped = choose(none, chaired[1], "none");
+    expect(chairOf(chaired, dropped, undefined)).toBeNull();
+    expect(chairChanged(chaired, dropped, undefined)).toBe(true);
+    expect(chairOf(chaired, dropped, key(lucy))).toBeNull();
+  });
+
+  it("sends the chair on their own item and nobody else's", () => {
+    const payload = participantsPayload(chaired, none, key(lucy));
+    expect(payload).toEqual([
+      { stakeholderId: 1, isApology: false, isChair: false },
+      { stakeholderId: 2, isApology: false, isChair: true },
+      { stakeholderId: 3, isApology: true, isChair: false },
+    ]);
+    expect(
+      setParticipantsSchema.safeParse({ meetingId: 2, stamp: 2004, participants: payload }).success,
+    ).toBe(true);
+  });
+
+  it("sends nobody as the chair when none is picked", () => {
+    expect(participantsPayload(chaired, none, null).filter((item) => item.isChair)).toEqual([]);
+  });
+
+  it("takes the stored chair back from a save", () => {
+    const stored = rosterAfterSave(chaired, [{ ...participant(2, false), IsChair: true }]);
+    expect(savedChair(stored)).toBe(key(lucy));
+  });
+});
+
+describe("participant roster: picking the chair", () => {
+  it("marks whoever is made chair as attending, so a fresh meeting can name one", () => {
+    const picked = pickChair(roster, none, key(lucy));
+    expect(picked.picked).toBe(key(lucy));
+    expect(attendanceOf(lucy, picked.choices)).toBe("attended");
+    expect(chairOf(roster, picked.choices, picked.picked)).toBe(key(lucy));
+  });
+
+  it("leaves the attendance of someone already coming alone", () => {
+    expect(pickChair(roster, none, key(gary))).toEqual({ choices: none, picked: key(gary) });
+    const apology = pickChair(roster, none, key(tome));
+    expect(apology.picked).toBe(key(tome));
+    expect(attendanceOf(tome, apology.choices)).toBe("apology");
+  });
+
+  it("changes no one's attendance when nobody is to chair", () => {
+    expect(pickChair(roster, none, null)).toEqual({ choices: none, picked: null });
+  });
+
+  it("leaves nobody chairing for someone the roster does not list, or no longer a stakeholder", () => {
+    expect(pickChair(roster, none, "stakeholder:99")).toEqual({ choices: none, picked: null });
+    expect(pickChair(roster, none, key(gone))).toEqual({ choices: none, picked: null });
+  });
+
+  it("does not mutate the choices it was given", () => {
+    const before = new Map([[key(tome), "none"]] as const);
+    pickChair(roster, before, key(lucy));
+    expect([...before]).toEqual([[key(tome), "none"]]);
   });
 });
 

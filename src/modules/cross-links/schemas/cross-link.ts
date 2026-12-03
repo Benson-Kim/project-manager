@@ -97,10 +97,12 @@ export const getCrossLinkInput = z.object({
   crossLinkId: z.number().int().positive(),
 });
 
+const SQL_INT_MAX = 2_147_483_647;
+
 export const listCrossLinksInput = z.object({
   moduleKey: locationAnchorSchema.shape.moduleKey,
-  projectId: z.number().int().positive().nullable(),
-  entityId: z.number().int().positive().nullable(),
+  projectId: z.number().int().positive().max(SQL_INT_MAX).nullable(),
+  entityId: z.number().int().positive().max(SQL_INT_MAX).nullable(),
 });
 
 export const isoDateTimeParser = z

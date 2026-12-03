@@ -52,6 +52,14 @@ export const LIST_START_MAX = 9999;
 /** A page break is `<hr data-page-break="true">`; an `<hr>` with any other value is a line. */
 export const PAGE_BREAK_VALUE = "true";
 
+/**
+ * A checklist is `<ul data-type="checklist">` whose items carry
+ * `data-checked="true"` or `"false"`; the box is drawn from that, so nothing
+ * but the two attributes has to survive the sanitiser.
+ */
+export const CHECKLIST_TYPE = "checklist";
+export const CHECKED_VALUES = ["true", "false"] as const;
+
 /** h1 belongs to the page, so the editor's "Heading 1..5" are h2..h6. */
 export const HEADING_LEVELS = [2, 3, 4, 5, 6] as const;
 export type HeadingLevel = (typeof HEADING_LEVELS)[number];

@@ -136,7 +136,8 @@ foundation module.
 ## Secrets management
 
 - Production secrets live in the host's `.env` (server edition) or
-  `%ProgramData%\Project Manager\machine.json` (desktop; see DESKTOP.md
+  `%ProgramData%\Project Manager\machine.json` (desktop; readable only by SYSTEM,
+  Administrators and a dedicated local group, ADR-0080; see DESKTOP.md
   "Security notes" for its trust boundary). CI uses throwaway values on
   ephemeral containers and, where a real one is needed, GitHub Actions secrets
   (`MSSQL_SA_PASSWORD` for the backup rehearsal). The repo contains
@@ -147,10 +148,15 @@ foundation module.
   can run the procs and cannot read, change or define a table itself.
   `scripts/db-apply.sh` creates it from `DB_APP_USER` / `DB_APP_PASSWORD` and
   fails when it holds anything more; CI runs the proc checks and Playwright as
-  that login. `sa` (`MSSQL_SA_PASSWORD`, or `DB_ADMIN_USER` /
-  `DB_ADMIN_PASSWORD`) is used only by the operator's scripts. The desktop
-  edition uses `pm_app` (dbcreator + db_owner on its own database, not
-  sysadmin), because it creates and migrates its database itself.
+  that login; CI runs the proc checks and Playwright as that login. `sa`
+  (`MSSQL_SA_PASSWORD`, or `DB_ADMIN_USER` / `DB_ADMIN_PASSWORD`) is used only by
+  the operator's scripts. On the desktop edition, elevated provisioning
+  pre-creates the database, scopes `pm_app` to `db_owner` of only its own
+  database (no `dbcreator`, no `sysadmin`) for migrations, backups and restores,
+  and provisions `pm_web` (stored in optional `sqlWeb` inside `machine.json`,
+  preserving `schemaVersion: 1`) in `app_executor` (`EXECUTE` on `SCHEMA::dbo`
+  only) for the Next.js web runtime. Internal-only helpers and `usp_Licence_Save`
+  live in `SCHEMA::internal`, which is never granted to `app_executor`.
 
 ## Vulnerability management (automatic)
 
@@ -164,13 +170,19 @@ foundation module.
   `GITHUB_TOKEN` is read-only at workflow level (CodeQL adds
   `security-events: write`, the desktop release job its own `contents: write`).
   Desktop releases are signed with a publicly trusted certificate (Microsoft
-  Artifact Signing, or an OV certificate as the fallback) and every installed app
-  verifies an update's Authenticode signature against the publisher subjects it
-  was built with ([ADR-0034](adr/ADR-0034-desktop-update-signing.md)): writing a
-  GitHub release is not enough to put code on a PC, the signing identity is. The
-  signing secrets live in the `desktop-release` environment, limited to develop.
-  Until they exist the release job builds unsigned with a warning; protected
-  branches and the two-maintainer release rule remain the only control until then.
+  Artifact Signing, or an OV certificate as the fallback), packaged under strict
+  Electron fuses (`runAsNode: false`, `onlyLoadAppFromAsar: true`,
+  `enableEmbeddedAsarIntegrityValidation: true`), and embed a build-time
+  SHA-256 manifest of unpacked `resources/db`, `resources/standalone` and
+  `resources/app-update.yml` plus the baked update feed URL and publisher
+  subjects inside `app.asar`. Every installed app verifies Authenticode status,
+  signer subject and PE version anti-downgrade (`> current`) both on download
+  and immediately before `quitAndInstall()` ([ADR-0034](adr/ADR-0034-desktop-update-signing.md)):
+  writing a GitHub release is not enough to put code on a PC, the signing
+  identity is. The signing secrets live in the `desktop-release` environment,
+  limited to develop. Until they exist the release job builds unsigned with a
+  warning; protected branches and the two-maintainer release rule remain the only
+  control until then.
 - Playbook: security PRs are reviewed/merged first; a red develop run from a
   security workflow blocks releases to main.
 

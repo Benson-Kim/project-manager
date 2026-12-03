@@ -26,7 +26,7 @@
 --     @CarryOverMax rows. "Earlier" is (StartDate, MeetingId) with an undated meeting last, so a
 --     new draft sees the project's open actions and never leaks into a past meeting.
 --   ParticipantsJson     [{MeetingParticipantId, StakeholderId, GuestName, GuestOrganization, Label,
---                          IsApology, StakeholderIsDeleted, RowVer}] (labels as
+--                          IsApology, IsChair, StakeholderIsDeleted, RowVer}] (labels as
 --                          usp_Meeting_GetParticipants; a guest has StakeholderId null, migration 033)
 -- ParticipantsStamp: the highest RowVer among the meeting's participant rows, deleted ones included;
 --   usp_MeetingParticipant_Set refuses a save made from an older stamp (CONFLICT 50002).
@@ -165,7 +165,7 @@ BEGIN
             FOR JSON PATH, INCLUDE_NULL_VALUES) AS CarriedOverJson,
            (SELECT mp.MeetingParticipantId, mp.StakeholderId, mp.GuestName, mp.GuestOrganization,
                    CASE WHEN mp.StakeholderId IS NULL THEN CONCAT(mp.GuestName, N' - ' + NULLIF(TRIM(mp.GuestOrganization), N'')) ELSE CONCAT(TRIM(CONCAT(s.FirstName, N' ', s.LastName)), N' - ' + NULLIF(TRIM(s.OrgTitle), N''), N', ' + NULLIF(TRIM(s.DepartmentOrganization), N'')) END AS Label,
-                   mp.IsApology, ISNULL(s.IsDeleted, 0) AS StakeholderIsDeleted, CAST(mp.RowVer AS BIGINT) AS RowVer
+                   mp.IsApology, mp.IsChair, ISNULL(s.IsDeleted, 0) AS StakeholderIsDeleted, CAST(mp.RowVer AS BIGINT) AS RowVer
             FROM app.MeetingParticipant AS mp
             LEFT JOIN app.Stakeholder AS s ON s.StakeholderId = mp.StakeholderId
             WHERE mp.MeetingId = m.MeetingId AND mp.IsDeleted = 0

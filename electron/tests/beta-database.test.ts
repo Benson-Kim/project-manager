@@ -25,9 +25,11 @@ describe("beta database separation", () => {
     const script = read("electron/setup/provision.ps1");
     expect(script).toContain("$Database = 'ProjectManager'\n$AppLogin = 'pm_app'\nif ($Beta) {");
     expect(script).toContain("$Database = 'ModulusBeta'\n  $AppLogin = 'pm_beta'");
-    expect(script).toContain("if ($Beta) { $argList += ' -Beta' }");
+    expect(script).toContain("$WebLogin = if ($Beta) { 'pm_beta_web' } else { 'pm_web' }");
+    expect(script).toContain("if ($Beta) { $forwardArgs += '-Beta' }");
     const sql = script.slice(script.indexOf("$loginSql = @"));
     expect(sql).not.toContain("pm_app");
+    expect(sql).not.toContain("pm_web");
     expect(sql).not.toContain("'ProjectManager'");
   });
 
@@ -35,8 +37,9 @@ describe("beta database separation", () => {
     const hooks = read("build-resources/installer.nsh");
     const skip = hooks.indexOf("!ifdef PM_BETA\n    Goto pm_legacy_done");
     expect(skip).toBeGreaterThan(-1);
-    expect(skip).toBeLessThan(hooks.indexOf("-InstallDir"));
-    expect(hooks).toContain("$R3${PM_SETUP_ARGS}'");
-    expect(hooks).toContain('!define PM_SETUP_ARGS ""');
+    expect(skip).toBeLessThan(hooks.indexOf('PM_RunVerifiedElevated "remove"'));
+    expect(hooks).toContain("!ifdef PM_BETA");
+    expect(hooks).toContain("''-Beta''");
+    expect(hooks).toContain('!define PM_DATA_FOLDER "Modulus Beta"');
   });
 });

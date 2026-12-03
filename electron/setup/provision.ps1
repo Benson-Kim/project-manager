@@ -2,7 +2,8 @@
 <#
 .SYNOPSIS
   Modulus - database engine provisioning. Runs elevated (asks for
-  administrator approval itself when started by a standard user).
+  administrator approval itself when started by an administrator from a
+  trusted location, or via the signed installer / elevated-setup bootstrap).
 
 .DESCRIPTION
   Called by the NSIS installer (build-resources/installer.nsh, customInstall)
@@ -15,13 +16,20 @@
     3. Mixed-mode auth, service Automatic + running
     4. Dedicated login 'pm_app' (password kept in machine.json); 'sa' disabled
     5. Backups folder writable by the SQL Server service; Uploads folder
-       (attachments) writable by every local user
-    6. %ProgramData%\Modulus\machine.json (atomic write; a folder from before
-       the rename, %ProgramData%\Project Manager, is moved there first)
+       (attachments) writable by every local user without folder-object delete/reparse rights
+    6. %ProgramData%\Modulus\machine.json (atomic write; a trusted folder from
+       before the rename, %ProgramData%\Project Manager, is moved there first).
+       It is readable only by SYSTEM, Administrators and the local group
+       'Modulus Users' ('Modulus Beta Users' for the beta); -ApproveUserSid adds
+       one Windows user to that group. The restrictive ACL is applied before any
+       secret byte is written. A machine.json that was readable by every local
+       user is treated as exposed: its SQL passwords and sign-in secret are
+       replaced.
 
   Secrets are never written to the log.
 
-  Exit codes: 0 ok | 10 not elevated | 11 administrator approval declined |
+  Exit codes: 0 ok | 10 not elevated / untrusted elevation context |
+              11 administrator approval declined |
               20 installer missing/untrusted |
               30 SQL setup failed | 40 service/network config failed |
               50 login/config failed | 1 unexpected error
@@ -31,26 +39,45 @@ param(
   [string] $SqlInstaller = '',
   [ValidatePattern('^[A-Za-z][A-Za-z0-9_]{0,15}$')] [string] $InstanceName = 'PROJECTMGR',
   [ValidateRange(1, 65535)] [int] $Port = 14330,
-  [string] $DataRoot = (Join-Path $env:ProgramData 'Modulus'),
+  [string] $DataRoot = '',
+  [ValidatePattern('^$|^[0-9a-fA-F]{64}$')] [string] $ExpectedSqlSha256 = '',
+  [ValidatePattern('^$|^[0-9a-fA-F]{64}$')] [string] $ExpectedCertSha256 = '',
+  [switch] $RequireElevated,
   [switch] $ServiceOnly,
-  [switch] $Beta
+  [switch] $Beta,
+  [ValidatePattern('^$|^S-1-5-21(-\d+){4}$')] [string] $ApproveUserSid = ''
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
+
+$SysDir = [Environment]::GetFolderPath('System')
+$WinDir = [Environment]::GetFolderPath('Windows')
+$RealProgramData = [Environment]::GetFolderPath('CommonApplicationData')
+$env:PSModulePath = Join-Path $SysDir 'WindowsPowerShell\v1.0\Modules'
+$env:PATH = "$SysDir;$WinDir"
+$script:ScExe = Join-Path $SysDir 'sc.exe'
+$script:IcaclsExe = Join-Path $SysDir 'icacls.exe'
+$script:PowerShellExe = Join-Path $SysDir 'WindowsPowerShell\v1.0\powershell.exe'
+$script:ScriptRoot = $PSScriptRoot
 
 $Database = 'ProjectManager'
 $AppLogin = 'pm_app'
 if ($Beta) {
   $Database = 'ModulusBeta'
   $AppLogin = 'pm_beta'
-  if (-not $PSBoundParameters.ContainsKey('DataRoot')) { $DataRoot = Join-Path $env:ProgramData 'Modulus Beta' }
+}
+$WebLogin = if ($Beta) { 'pm_beta_web' } else { 'pm_web' }
+$AccessGroup = if ($Beta) { 'Modulus Beta Users' } else { 'Modulus Users' }
+$script:BroadSids = @('S-1-1-0', 'S-1-5-32-545', 'S-1-5-32-546', 'S-1-5-11', 'S-1-5-4', 'S-1-2-0')
+if (-not $DataRoot) {
+  $DataRoot = Join-Path $RealProgramData $(if ($Beta) { 'Modulus Beta' } else { 'Modulus' })
 }
 
 $ServiceName = "MSSQL`$$InstanceName"
 $ServiceSid = "NT SERVICE\MSSQL`$$InstanceName"
-$DefaultDataRoot = Join-Path $env:ProgramData 'Modulus'
-$LegacyDataRoot = Join-Path $env:ProgramData 'Project Manager'
+$DefaultDataRoot = Join-Path $RealProgramData 'Modulus'
+$LegacyDataRoot = Join-Path $RealProgramData 'Project Manager'
 
 function Use-DataRoot([string] $Root) {
   $script:DataRoot = $Root
@@ -62,7 +89,11 @@ function Use-DataRoot([string] $Root) {
 }
 Use-DataRoot $DataRoot
 $SqlRegRoot = 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server'
-$FirewallRuleName = 'ProjectManager-SQL-BlockInbound'
+$FirewallRuleName = "Modulus-SQL-BlockInbound-$InstanceName-$Port"
+
+$script:LogReady = $false
+$script:LogBuffer = New-Object System.Collections.Generic.List[string]
+$script:TrustExistingConfig = $true
 
 class ProvisionError : System.Exception {
   [int] $Code
@@ -71,8 +102,167 @@ class ProvisionError : System.Exception {
 
 function Write-Log([string] $Message) {
   $line = '{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Message
-  try { Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8 } catch { }
+  if ($script:LogReady) {
+    try {
+      Assert-NoReparsePoint $script:LogFile $RealProgramData
+      Add-Content -LiteralPath $script:LogFile -Value $line -Encoding UTF8
+    } catch { }
+  } else {
+    $script:LogBuffer.Add($line)
+  }
   Write-Host $line
+}
+
+function Assert-AllowedDataRoot([string] $Root) {
+  if (-not $Root) {
+    throw [ProvisionError]::new(50, 'DataRoot cannot be empty.')
+  }
+  $full = ([IO.Path]::GetFullPath($Root)).TrimEnd('\')
+  $allowed = if ($Beta) {
+    @(([IO.Path]::GetFullPath((Join-Path $RealProgramData 'Modulus Beta'))).TrimEnd('\'))
+  } else {
+    @(
+      ([IO.Path]::GetFullPath((Join-Path $RealProgramData 'Modulus'))).TrimEnd('\'),
+      ([IO.Path]::GetFullPath((Join-Path $RealProgramData 'Project Manager'))).TrimEnd('\')
+    )
+  }
+  $matched = $false
+  foreach ($candidate in $allowed) {
+    if ($full.Equals($candidate, [StringComparison]::OrdinalIgnoreCase)) {
+      $matched = $true
+      break
+    }
+  }
+  if (-not $matched) {
+    throw [ProvisionError]::new(50, "Refusing untrusted DataRoot '$Root'.")
+  }
+}
+
+function Assert-NoReparsePoint([string] $Path, [string] $StopAt = '') {
+  if (-not $Path) { return }
+  $cur = ([IO.Path]::GetFullPath($Path)).TrimEnd('\')
+  $stopNorm = if ($StopAt) { ([IO.Path]::GetFullPath($StopAt)).TrimEnd('\') } else { '' }
+  $driveRoot = ([IO.Path]::GetPathRoot($cur)).TrimEnd('\')
+  while ($cur -and $cur -ne $driveRoot) {
+    if ($stopNorm -and $cur.Equals($stopNorm, [StringComparison]::OrdinalIgnoreCase)) { break }
+    $attrs = $null
+    try {
+      $attrs = [IO.File]::GetAttributes($cur)
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+      $attrs = $null
+    }
+    if ($null -ne $attrs -and (($attrs -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+      throw [ProvisionError]::new(50, "Refusing NTFS reparse point at '$cur'.")
+    }
+    $parent = Split-Path -Parent $cur
+    if (-not $parent -or $parent -eq $cur) { break }
+    $cur = $parent.TrimEnd('\')
+  }
+}
+
+function Test-TrustedAdminOwner([string] $Path) {
+  if (-not $Path) { return $false }
+  if (-not ([IO.Directory]::Exists($Path) -or [IO.File]::Exists($Path))) { return $false }
+  try {
+    $ownerSid = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    return $ownerSid -in @('S-1-5-18', 'S-1-5-32-544')
+  } catch {
+    return $false
+  }
+}
+
+function New-AdminOnlyTempDir(
+  [string] $Prefix,
+  [string] $BaseDir = '',
+  [string[]] $AllowedSids = @('S-1-5-18', 'S-1-5-32-544'),
+  [string] $OwnerSid = 'S-1-5-32-544'
+) {
+  if (-not $BaseDir) { $BaseDir = Join-Path $WinDir 'Temp' }
+  Assert-NoReparsePoint $BaseDir
+  $dir = Join-Path $BaseDir ($Prefix + '-' + [guid]::NewGuid().ToString('N'))
+  if ([IO.Directory]::Exists($dir) -or [IO.File]::Exists($dir)) {
+    throw [ProvisionError]::new(30, "Temporary directory already exists: '$dir'.")
+  }
+  $acl = New-Object System.Security.AccessControl.DirectorySecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  if ($OwnerSid) {
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier $OwnerSid))
+  }
+  foreach ($sid in $AllowedSids) {
+    $id = New-Object System.Security.Principal.SecurityIdentifier $sid
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+      $id, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+  }
+  [void][IO.Directory]::CreateDirectory($dir, $acl)
+  Assert-NoReparsePoint $dir $BaseDir
+  return $dir
+}
+
+function Get-Sha256Hex([string] $Path) {
+  $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $hash = $sha.ComputeHash($fs)
+    return ([BitConverter]::ToString($hash) -replace '-', '').ToLowerInvariant()
+  } finally {
+    $sha.Dispose()
+    $fs.Dispose()
+  }
+}
+
+function Assert-MicrosoftAuthenticode([string] $Path) {
+  Assert-NoReparsePoint $Path
+  $sig = Get-AuthenticodeSignature -LiteralPath $Path
+  if ($sig.Status -ne 'Valid' -or $null -eq $sig.SignerCertificate) {
+    throw [ProvisionError]::new(20, "SQL Server binary signature is not valid ($($sig.Status)).")
+  }
+  if ($sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=("Microsoft Corporation"|Microsoft Corporation)(,|$)') {
+    throw [ProvisionError]::new(20, "SQL Server binary is not signed by Microsoft Corporation ($($sig.SignerCertificate.Subject)).")
+  }
+  $eku = $sig.SignerCertificate.Extensions |
+    Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
+    Select-Object -First 1
+  $hasCodeSigning = $false
+  if ($null -ne $eku) {
+    foreach ($oid in $eku.EnhancedKeyUsages) {
+      if ($oid.Value -eq '1.3.6.1.5.5.7.3.3') { $hasCodeSigning = $true }
+    }
+  }
+  if (-not $hasCodeSigning) {
+    throw [ProvisionError]::new(20, 'SQL Server binary certificate lacks the Code Signing EKU.')
+  }
+  $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+  try {
+    $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+    if (-not $chain.Build($sig.SignerCertificate)) {
+      throw [ProvisionError]::new(20, "SQL Server signature chain failed to build for '$Path'.")
+    }
+    $rootCert = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
+    $isMsRoot = ($rootCert.Subject -match '(^|,\s*)O=("Microsoft Corporation"|Microsoft Corporation)(,|$)') -or
+                ($rootCert.Subject -match '(^|,\s*)CN=("?Microsoft Root Certificate Authority[^"]*"?)(,|$)')
+    if (-not $isMsRoot) {
+      throw [ProvisionError]::new(20, "SQL Server signature root is not Microsoft ($($rootCert.Subject)).")
+    }
+  } finally {
+    $chain.Reset()
+    if ($chain -is [IDisposable]) { $chain.Dispose() }
+  }
+}
+
+function Enable-FileLogging {
+  Assert-NoReparsePoint $script:DataRoot $RealProgramData
+  Assert-NoReparsePoint $script:LogDir $RealProgramData
+  if (-not (Test-TrustedAdminOwner $script:DataRoot) -or -not (Test-TrustedAdminOwner $script:LogDir)) {
+    throw [ProvisionError]::new(50, 'Refusing to write log into non-administrator-owned folder.')
+  }
+  Assert-NoReparsePoint $script:LogFile $RealProgramData
+  $script:LogReady = $true
+  if ($script:LogBuffer.Count -gt 0) {
+    try {
+      Add-Content -LiteralPath $script:LogFile -Value $script:LogBuffer -Encoding UTF8
+    } catch { }
+    $script:LogBuffer.Clear()
+  }
 }
 
 function New-Secret([int] $Length) {
@@ -81,15 +271,34 @@ function New-Secret([int] $Length) {
   $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; $lower = 'abcdefghijkmnpqrstuvwxyz'; $digits = '23456789'
   $all = $upper + $lower + $digits
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-  $pick = {
-    param([string] $set)
-    $b = New-Object byte[] 4
-    do { $rng.GetBytes($b); $n = [BitConverter]::ToUInt32($b, 0) } while ($n -ge ([uint32]::MaxValue - ([uint32]::MaxValue % $set.Length)))
-    $set[[int]($n % $set.Length)]
+  try {
+    $nextInt = {
+      param([int] $bound)
+      $b = New-Object byte[] 4
+      $limit = [uint32]::MaxValue - ([uint32]::MaxValue % [uint32]$bound)
+      do {
+        $rng.GetBytes($b)
+        $n = [BitConverter]::ToUInt32($b, 0)
+      } while ($n -ge $limit)
+      [int]($n % [uint32]$bound)
+    }
+    $chars = New-Object char[] $Length
+    $chars[0] = $upper[(& $nextInt $upper.Length)]
+    $chars[1] = $lower[(& $nextInt $lower.Length)]
+    $chars[2] = $digits[(& $nextInt $digits.Length)]
+    for ($i = 3; $i -lt $Length; $i++) {
+      $chars[$i] = $all[(& $nextInt $all.Length)]
+    }
+    for ($i = $Length - 1; $i -gt 0; $i--) {
+      $j = & $nextInt ($i + 1)
+      $tmp = $chars[$i]
+      $chars[$i] = $chars[$j]
+      $chars[$j] = $tmp
+    }
+    return (-join $chars)
+  } finally {
+    $rng.Dispose()
   }
-  $chars = @((& $pick $upper), (& $pick $lower), (& $pick $digits))
-  while ($chars.Count -lt $Length) { $chars += (& $pick $all) }
-  -join $chars
 }
 
 function Get-InstanceRegistryId {
@@ -140,47 +349,71 @@ function Write-Utf8NoBom([string] $Path, [string] $Text) {
 
 # --------------------------------------------------------------------------
 function Install-SqlExpress {
-  if (-not $SqlInstaller -or -not (Test-Path -LiteralPath $SqlInstaller)) {
+  if (-not $SqlInstaller -or -not (Test-Path -LiteralPath $SqlInstaller -PathType Leaf)) {
     throw [ProvisionError]::new(20, "This PC has no Modulus database engine yet. Run the full Modulus installer (Modulus-Setup-Full) once to set it up. Missing: '$SqlInstaller'")
   }
-  $sig = Get-AuthenticodeSignature -LiteralPath $SqlInstaller
-  if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-    throw [ProvisionError]::new(20, "SQL Server installer signature is not a valid Microsoft signature ($($sig.Status)).")
+  Assert-NoReparsePoint $SqlInstaller
+
+  $stageDir = $null
+  $extract = $null
+  try {
+    $stageDir = New-AdminOnlyTempDir 'MSql'
+    $stagedInstaller = Join-Path $stageDir 'SQLEXPR_x64_ENU.exe'
+    $in = [IO.File]::Open($SqlInstaller, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    $out = [IO.File]::Open($stagedInstaller, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+      $in.CopyTo($out)
+    } finally {
+      $out.Dispose()
+      $in.Dispose()
+    }
+
+    if ($ExpectedSqlSha256) {
+      $actualSha = Get-Sha256Hex $stagedInstaller
+      if ($actualSha -ine $ExpectedSqlSha256) {
+        throw [ProvisionError]::new(20, "SQL Server installer SHA-256 mismatch (expected $ExpectedSqlSha256, got $actualSha).")
+      }
+    }
+    Assert-MicrosoftAuthenticode $stagedInstaller
+
+    # Extract to an Admin-only GUID path without spaces.
+    $extract = New-AdminOnlyTempDir 'MSqlX'
+    Write-Log "Extracting SQL Server Express to $extract ..."
+    $p = Start-Process -FilePath $stagedInstaller -ArgumentList @('/Q', "/x:$extract") -Wait -PassThru
+    $setup = Join-Path $extract 'SETUP.EXE'
+    if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $setup -PathType Leaf)) {
+      throw [ProvisionError]::new(30, "Extracting the SQL Server installer failed (exit $($p.ExitCode)).")
+    }
+    Assert-MicrosoftAuthenticode $setup
+
+    # Account names are localized on non-English Windows - resolve from well-known SIDs.
+    $adminsGroup = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value
+
+    $arguments = @(
+      '/Q', '/ACTION=Install', '/IACCEPTSQLSERVERLICENSETERMS', '/SUPPRESSPRIVACYSTATEMENTNOTICE',
+      '/FEATURES=SQLENGINE', "/INSTANCENAME=$InstanceName",
+      "/SQLSVCACCOUNT=`"$ServiceSid`"", '/SQLSVCSTARTUPTYPE=Automatic',
+      "/SQLSYSADMINACCOUNTS=`"$adminsGroup`"",
+      '/TCPENABLED=1', '/NPENABLED=0', '/BROWSERSVCSTARTUPTYPE=Disabled',
+      '/UPDATEENABLED=False', '/SKIPRULES=RebootRequiredCheck'
+    ) -join ' '
+
+    Write-Log "Running SQL Server setup (instance $InstanceName). This takes several minutes..."
+    Write-Log "Setup arguments: $arguments"
+    $p = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+    $exit = $p.ExitCode
+  } finally {
+    if ($extract -and (Test-Path -LiteralPath $extract)) {
+      Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
+      Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
   }
-
-  # Extract to a path without spaces: the self-extractor's /x: switch is fragile with quotes.
-  $extract = Join-Path $env:SystemRoot "Temp\PMSqlSetup"
-  if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
-  Write-Log "Extracting SQL Server Express to $extract ..."
-  $p = Start-Process -FilePath $SqlInstaller -ArgumentList @('/Q', "/x:$extract") -Wait -PassThru
-  $setup = Join-Path $extract 'SETUP.EXE'
-  if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $setup)) {
-    throw [ProvisionError]::new(30, "Extracting the SQL Server installer failed (exit $($p.ExitCode)).")
-  }
-
-  # Account names are localized on non-English Windows - resolve from well-known SIDs.
-  $adminsGroup = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value
-  $installingUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-  $saPassword = New-Secret 32
-
-  $arguments = @(
-    '/Q', '/ACTION=Install', '/IACCEPTSQLSERVERLICENSETERMS', '/SUPPRESSPRIVACYSTATEMENTNOTICE',
-    '/FEATURES=SQLENGINE', "/INSTANCENAME=$InstanceName",
-    "/SQLSVCACCOUNT=`"$ServiceSid`"", '/SQLSVCSTARTUPTYPE=Automatic',
-    "/SQLSYSADMINACCOUNTS=`"$adminsGroup`" `"$installingUser`"",
-    '/SECURITYMODE=SQL', "/SAPWD=$saPassword",
-    '/TCPENABLED=1', '/NPENABLED=0', '/BROWSERSVCSTARTUPTYPE=Disabled',
-    '/UPDATEENABLED=False', '/SKIPRULES=RebootRequiredCheck'
-  ) -join ' '
-
-  Write-Log "Running SQL Server setup (instance $InstanceName). This takes several minutes..."
-  Write-Log ("Setup arguments: " + ($arguments -replace '/SAPWD=\S+', '/SAPWD=***'))
-  $p = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
-  $exit = $p.ExitCode
-  Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
 
   if ($exit -ne 0 -and $exit -ne 3010) {
-    $summary = Get-ChildItem -Path "$env:ProgramFiles\Microsoft SQL Server\*\Setup Bootstrap\Log\Summary.txt" -ErrorAction SilentlyContinue |
+    $progFiles = [Environment]::GetFolderPath('ProgramFiles')
+    $summary = Get-ChildItem -Path "$progFiles\Microsoft SQL Server\*\Setup Bootstrap\Log\Summary.txt" -ErrorAction SilentlyContinue |
       Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($summary) {
       Write-Log "SQL Server setup summary ($($summary.FullName)):"
@@ -226,18 +459,24 @@ function Set-NetworkConfiguration([string] $InstanceId) {
 
   # Mixed-mode authentication (SQL logins) is required by the app.
   $changed = (Set-RegValueIfDifferent "$SqlRegRoot\$InstanceId\MSSQLServer" 'LoginMode' 2) -or $changed
-  return $changed
+  return [PSCustomObject]@{
+    Changed      = $changed
+    LoopbackOnly = ($null -ne $loopback)
+  }
 }
 
-function Set-FirewallRule {
+function Set-FirewallRule([bool] $LoopbackOnly) {
   try {
     $existing = Get-NetFirewallRule -Name $FirewallRuleName -ErrorAction SilentlyContinue
     if (-not $existing) {
-      New-NetFirewallRule -Name $FirewallRuleName -DisplayName 'Modulus database (block network access)' `
+      New-NetFirewallRule -Name $FirewallRuleName -DisplayName "Modulus database ($InstanceName, block network access)" `
         -Direction Inbound -Action Block -Protocol TCP -LocalPort $Port -Profile Any | Out-Null
-      Write-Log "Firewall: inbound TCP $Port blocked."
+      Write-Log "Firewall: inbound TCP $Port blocked ($FirewallRuleName)."
     }
   } catch {
+    if (-not $LoopbackOnly) {
+      throw [ProvisionError]::new(40, "Could not create inbound firewall block rule ($FirewallRuleName) while ListenOnAllIPs is enabled: $($_.Exception.Message)")
+    }
     Write-Log "WARNING: could not create firewall rule ($($_.Exception.Message)). The engine still listens on loopback only."
   }
 }
@@ -271,11 +510,12 @@ function Start-SqlService([bool] $Restart) {
 # this one service and query status, never stop or configure. Failure is reported so
 # Repair cannot claim success while this PC still cannot recover automatically.
 function Set-ServiceRecovery {
-  & sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/300000 | Out-Null
+  $sc = if (Test-Path 'Variable:script:ScExe') { $script:ScExe } else { 'sc.exe' }
+  & $sc failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/300000 | Out-Null
   if ($LASTEXITCODE -ne 0) { throw [ProvisionError]::new(40, "Could not set restart-on-failure for $ServiceName (exit $LASTEXITCODE).") }
-  & sc.exe failureflag $ServiceName 1 | Out-Null
+  & $sc failureflag $ServiceName 1 | Out-Null
   if ($LASTEXITCODE -ne 0) { throw [ProvisionError]::new(40, "Could not enable failure recovery for $ServiceName (exit $LASTEXITCODE).") }
-  $sddl = & sc.exe sdshow $ServiceName | Where-Object { $_ -match 'D:' } | Select-Object -First 1
+  $sddl = & $sc sdshow $ServiceName | Where-Object { $_ -match 'D:' } | Select-Object -First 1
   if ($LASTEXITCODE -ne 0 -or -not $sddl) { throw [ProvisionError]::new(40, "Could not read the permissions of $ServiceName.") }
   $sddl = "$sddl".Trim()
   # Add/merge an allow ACE while preserving the descriptor and canonical deny ordering.
@@ -288,42 +528,93 @@ function Set-ServiceRecovery {
     [System.Security.AccessControl.PropagationFlags]::None)
   $updated = $descriptor.GetSddlForm([System.Security.AccessControl.AccessControlSections]::All)
   if ($updated -ne $sddl) {
-    & sc.exe sdset $ServiceName $updated | Out-Null
+    & $sc sdset $ServiceName $updated | Out-Null
     if ($LASTEXITCODE -ne 0) { throw [ProvisionError]::new(40, "Could not grant service-start permission for $ServiceName (exit $LASTEXITCODE).") }
   }
   Write-Log "Signed-in users may query and start $ServiceName."
 }
 
-function Set-AccessControl {
-  foreach ($d in @($DataRoot, $LogDir, $BackupDir, $UploadsDir)) {
-    if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+function Set-AccessControl(
+  [string] $OwnerSid = 'S-1-5-32-544',
+  [string] $StopAt = $RealProgramData,
+  [string[]] $AdminSids = @('S-1-5-18', 'S-1-5-32-544')
+) {
+  $usersId = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-545'
+  $ownerId = if ($OwnerSid) { New-Object System.Security.Principal.SecurityIdentifier $OwnerSid } else { $null }
+  $dirCreateRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
+                     [Security.AccessControl.FileSystemRights]::WriteData -bor
+                     [Security.AccessControl.FileSystemRights]::AppendData
+
+  foreach ($d in @($script:DataRoot, $script:LogDir, $script:BackupDir, $script:UploadsDir)) {
+    Assert-NoReparsePoint $d $StopAt
+    if (-not (Test-Path -LiteralPath $d)) {
+      [void][IO.Directory]::CreateDirectory($d)
+    }
+    Assert-NoReparsePoint $d $StopAt
+
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    if ($ownerId) { $acl.SetOwner($ownerId) }
+    foreach ($sid in $AdminSids) {
+      $id = New-Object System.Security.Principal.SecurityIdentifier $sid
+      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $id, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    }
+
+    if ($d -eq $script:BackupDir -or $d -eq $script:UploadsDir) {
+      # Directory object: allow listing and creating files/subfolders, NEVER Delete or WriteAttributes (reparse-point LPE).
+      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $usersId, $dirCreateRights, 'None', 'None', 'Allow')))
+      # Children only: allow Modify on files and subdirectories inside Backups/Uploads.
+      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $usersId, 'Modify', 'ContainerInherit, ObjectInherit', 'InheritOnly', 'Allow')))
+    } else {
+      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $usersId, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    }
+    [IO.Directory]::SetAccessControl($d, $acl)
   }
-  # Root: SYSTEM + Administrators full, Users read (machine.json holds the DB password).
-  & icacls.exe $DataRoot /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw [ProvisionError]::new(50, "icacls failed on $DataRoot") }
-  # Backups: the app (any local user) copies/prunes; the SQL service writes .bak files.
-  & icacls.exe $BackupDir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw [ProvisionError]::new(50, "icacls failed on $BackupDir") }
-  # Uploads (attachments, ADR-0026): the app server runs as whichever local user is
-  # signed in, and the records are shared by all of them, so every user writes here.
-  & icacls.exe $UploadsDir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw [ProvisionError]::new(50, "icacls failed on $UploadsDir") }
 }
 
 function Import-PublisherCertificate {
-  # Updates are verified against the publisher (ADR-0034): an installed app refuses an
-  # installer whose Authenticode signature does not chain to a root this PC trusts with
-  # that subject. Only a build signed with the self-issued certificate ships it; trust it
-  # here, once, while elevated. A publicly trusted certificate already chains to a root
-  # Windows trusts, so nothing is imported. Never fatal: the app runs without it, updates
-  # wait for the next Repair.
-  $cer = Join-Path $PSScriptRoot 'publisher.cer'
-  if (-not (Test-Path -LiteralPath $cer)) {
-    Write-Log 'No publisher.cer shipped: nothing to trust (public certificate or unsigned build).'
+  # Legacy PFX bridging support only: never import a certificate without an explicit
+  # build-pinned SHA-256 hash, Admin/SYSTEM-owned non-reparse directory, non-CA BasicConstraints,
+  # and strict Code Signing EKU (1.3.6.1.5.5.7.3.3 only).
+  if (-not $ExpectedCertSha256) {
+    Write-Log 'No ExpectedCertSha256 supplied: skipping publisher certificate import.'
     return
+  }
+  Assert-NoReparsePoint $script:ScriptRoot
+  if (-not (Test-TrustedAdminOwner $script:ScriptRoot)) {
+    throw [ProvisionError]::new(20, 'Refusing publisher.cer from a non-administrator-owned folder.')
+  }
+  $cer = Join-Path $script:ScriptRoot 'publisher.cer'
+  if (-not (Test-Path -LiteralPath $cer -PathType Leaf)) {
+    throw [ProvisionError]::new(20, 'Expected publisher.cer is missing.')
+  }
+  Assert-NoReparsePoint $cer
+  $actual = Get-Sha256Hex $cer
+  if ($actual -ine $ExpectedCertSha256) {
+    throw [ProvisionError]::new(20, "publisher.cer SHA-256 mismatch (expected $ExpectedCertSha256, got $actual).")
   }
   try {
     $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 $cer
+    $bc = $cert.Extensions |
+      Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] } |
+      Select-Object -First 1
+    if ($null -ne $bc -and $bc.CertificateAuthority) {
+      throw [ProvisionError]::new(20, 'Refusing publisher.cer with BasicConstraints CA=true.')
+    }
+    $eku = $cert.Extensions |
+      Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
+      Select-Object -First 1
+    $oids = @()
+    if ($null -ne $eku) {
+      foreach ($oid in $eku.EnhancedKeyUsages) { $oids += $oid.Value }
+    }
+    if ($oids.Count -ne 1 -or $oids[0] -ne '1.3.6.1.5.5.7.3.3') {
+      throw [ProvisionError]::new(20, 'Refusing publisher.cer: EKU must be strictly Code Signing (1.3.6.1.5.5.7.3.3 only).')
+    }
     foreach ($storeName in @('Root', 'TrustedPublisher')) {
       $store = New-Object System.Security.Cryptography.X509Certificates.X509Store($storeName, 'LocalMachine')
       $store.Open('ReadWrite')
@@ -335,23 +626,47 @@ function Import-PublisherCertificate {
         }
       } finally { $store.Close() }
     }
+  } catch [ProvisionError] {
+    throw
   } catch {
     Write-Log "WARNING: could not trust the publisher certificate: $($_.Exception.Message). Updates will not install until Repair succeeds."
   }
 }
 
 function Grant-ServiceBackupAccess {
-  & icacls.exe $BackupDir /grant "${ServiceSid}:(OI)(CI)M" | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw [ProvisionError]::new(50, "Could not grant $ServiceSid access to $BackupDir") }
+  Assert-NoReparsePoint $script:BackupDir $RealProgramData
+  $serviceAccountSid = (New-Object System.Security.Principal.NTAccount $ServiceSid).Translate([Security.Principal.SecurityIdentifier])
+  $dirCreateRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
+                     [Security.AccessControl.FileSystemRights]::WriteData -bor
+                     [Security.AccessControl.FileSystemRights]::AppendData
+  $acl = [IO.Directory]::GetAccessControl($script:BackupDir)
+  $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+    $serviceAccountSid, $dirCreateRights, 'None', 'None', 'Allow')))
+  $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+    $serviceAccountSid, 'Modify', 'ContainerInherit, ObjectInherit', 'InheritOnly', 'Allow')))
+  [IO.Directory]::SetAccessControl($script:BackupDir, $acl)
 }
 
 # A PC set up before the rename keeps its database password, sign-in secret, backups and
 # attachments: its folder becomes the new one. When it cannot be moved (a file in it is
-# open), this run keeps using it, as the app does. Runs before logging: the log lives inside.
+# open), this run keeps using it, as the app does.
 function Move-LegacyDataRoot {
   if ($DataRoot -ne $DefaultDataRoot) { return '' }
+  $legacyConfig = Join-Path $LegacyDataRoot 'machine.json'
+  if (-not (Test-Path -LiteralPath $LegacyDataRoot)) { return '' }
+  Assert-NoReparsePoint $LegacyDataRoot $RealProgramData
+  if (-not (Test-TrustedAdminOwner $LegacyDataRoot)) {
+    return "WARNING: ignoring untrusted non-administrator-owned legacy folder $LegacyDataRoot."
+  }
+  if (Test-Path -LiteralPath $legacyConfig) {
+    Assert-NoReparsePoint $legacyConfig $RealProgramData
+    if (-not (Test-TrustedAdminOwner $legacyConfig)) {
+      return "WARNING: ignoring untrusted legacy machine.json in $LegacyDataRoot."
+    }
+  } else {
+    return ''
+  }
   if (Test-Path -LiteralPath (Join-Path $DataRoot 'machine.json')) { return '' }
-  if (-not (Test-Path -LiteralPath (Join-Path $LegacyDataRoot 'machine.json'))) { return '' }
   if (-not (Test-Path -LiteralPath $DataRoot)) {
     try {
       Move-Item -LiteralPath $LegacyDataRoot -Destination $DataRoot
@@ -365,25 +680,136 @@ function Move-LegacyDataRoot {
   return "$DefaultDataRoot exists without machine.json; using $LegacyDataRoot as it is."
 }
 
+function Assert-ApprovableSid([string] $Sid) {
+  if (-not $Sid) { return }
+  $rid = 0
+  $isIndividual = ($Sid -match '^S-1-5-21(-\d+){4}$') -and [uint64]::TryParse(($Sid -split '-')[-1], [ref] $rid) -and ($rid -ge 1000)
+  if (($Sid -in $script:BroadSids) -or -not $isIndividual) {
+    throw [ProvisionError]::new(50, 'The Windows user to approve is not an individual local or domain account.')
+  }
+}
+
+function Initialize-AccessGroup {
+  Assert-ApprovableSid $ApproveUserSid
+  $path = "WinNT://./$AccessGroup,group"
+  if (-not [System.DirectoryServices.DirectoryEntry]::Exists($path)) {
+    $created = ([ADSI]'WinNT://.').Create('group', $AccessGroup)
+    $created.Put('Description', 'Windows users allowed to run Modulus on this PC')
+    $created.SetInfo()
+    Write-Log "Created local group '$AccessGroup'."
+  }
+  $group = [ADSI]$path
+  $groupSid = New-Object Security.Principal.SecurityIdentifier(([byte[]] $group.Properties['objectSid'].Value), 0)
+  if ($ApproveUserSid) {
+    $member = "WinNT://$ApproveUserSid"
+    if (-not $group.IsMember($member)) {
+      $group.Add($member)
+      Write-Log "Approved Windows user $ApproveUserSid for '$AccessGroup'."
+    }
+  }
+  return $groupSid
+}
+
+function New-ConfigFileSecurity([Security.Principal.SecurityIdentifier] $GroupSid) {
+  $acl = New-Object System.Security.AccessControl.FileSecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'))
+  foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+      (New-Object Security.Principal.SecurityIdentifier $sid), 'FullControl', 'Allow')))
+  }
+  $readers = @($GroupSid)
+  if ($ApproveUserSid) { $readers += New-Object Security.Principal.SecurityIdentifier $ApproveUserSid }
+  foreach ($reader in $readers) {
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($reader, 'ReadAndExecute', 'Allow')))
+  }
+  return , $acl
+}
+
+function Test-ConfigOpenToEveryone([string] $Path) {
+  try {
+    foreach ($rule in (Get-Acl -LiteralPath $Path).Access) {
+      if ($rule.AccessControlType -ne 'Allow') { continue }
+      $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+      if ($sid -in $script:BroadSids) { return $true }
+    }
+    return $false
+  } catch {
+    return $true
+  }
+}
+
 function Read-ExistingConfig {
-  if (-not (Test-Path -LiteralPath $ConfigPath)) { return $null }
+  if (-not $script:TrustExistingConfig) {
+    Write-Log 'WARNING: pre-existing machine.json was not administrator-owned; ignoring its secrets and regenerating.'
+    return $null
+  }
+  if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { return $null }
+  Assert-NoReparsePoint $ConfigPath $RealProgramData
+  if (Test-ConfigOpenToEveryone $ConfigPath) {
+    Write-Log 'WARNING: pre-existing machine.json was readable by every local user; treating its secrets as exposed and replacing them.'
+    return $null
+  }
   try { return (Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json) }
   catch { Write-Log "WARNING: existing machine.json is unreadable; it will be rewritten."; return $null }
 }
 
 # --------------------------------------------------------------------------
-# The app is installed per user, so the installer is not elevated. Ask Windows
-# for administrator approval once and run this same script elevated. This
-# happens before any logging: a standard user cannot write to $LogDir.
+try {
+  Assert-AllowedDataRoot $DataRoot
+} catch [ProvisionError] {
+  Write-Error $_.Exception.Message
+  exit $_.Exception.Code
+}
+
 $principal = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  $argList = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSCommandPath`" " +
-    "-InstanceName $InstanceName -Port $Port -DataRoot `"$DataRoot`""
-  if ($SqlInstaller) { $argList += " -SqlInstaller `"$SqlInstaller`"" }
-  if ($ServiceOnly) { $argList += ' -ServiceOnly' }
-  if ($Beta) { $argList += ' -Beta' }
+  if ($RequireElevated) {
+    Write-Error 'Provisioning requires elevation (-RequireElevated).'
+    exit 10
+  }
+  $scriptDir = Split-Path -Parent $PSCommandPath
   try {
-    $p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList `
+    Assert-NoReparsePoint $PSCommandPath
+    if (-not (Test-TrustedAdminOwner $scriptDir) -or -not (Test-TrustedAdminOwner $PSCommandPath)) {
+      Write-Error 'Refusing self-elevation from a non-administrator-owned location.'
+      exit 10
+    }
+  } catch {
+    Write-Error $_.Exception.Message
+    exit 10
+  }
+
+  $q = { param([string] $v) "'" + ($v -replace "'", "''") + "'" }
+  $forwardArgs = @(
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', (& $q $PSCommandPath),
+    '-RequireElevated',
+    '-InstanceName', (& $q $InstanceName),
+    '-Port', "$Port",
+    '-DataRoot', (& $q $DataRoot)
+  )
+  if ($SqlInstaller) { $forwardArgs += @('-SqlInstaller', (& $q $SqlInstaller)) }
+  if ($ExpectedSqlSha256) { $forwardArgs += @('-ExpectedSqlSha256', (& $q $ExpectedSqlSha256)) }
+  if ($ExpectedCertSha256) { $forwardArgs += @('-ExpectedCertSha256', (& $q $ExpectedCertSha256)) }
+  if ($ServiceOnly) { $forwardArgs += '-ServiceOnly' }
+  if ($Beta) { $forwardArgs += '-Beta' }
+  if ($ApproveUserSid) { $forwardArgs += @('-ApproveUserSid', (& $q $ApproveUserSid)) }
+
+  $elevatedCmd = @(
+    "`$ErrorActionPreference = 'Stop'",
+    "`$sys = [Environment]::GetFolderPath('System')",
+    "`$win = [Environment]::GetFolderPath('Windows')",
+    "`$env:PSModulePath = Join-Path `$sys 'WindowsPowerShell\v1.0\Modules'",
+    "`$env:PATH = `"`$sys;`$win`"",
+    "`$ps = Join-Path `$sys 'WindowsPowerShell\v1.0\powershell.exe'",
+    "& `$ps @($($forwardArgs -join ', '))",
+    'exit $LASTEXITCODE'
+  ) -join "`n"
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($elevatedCmd))
+  try {
+    $p = Start-Process -FilePath $script:PowerShellExe `
+      -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded" `
       -Verb RunAs -Wait -PassThru -WindowStyle Hidden
   } catch {
     exit 11 # administrator approval declined
@@ -393,14 +819,44 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 $exitCode = 0
 try {
-  $moved = if ($ServiceOnly) { '' } else { Move-LegacyDataRoot }
-  if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
-  Write-Log "=== Provisioning start (instance $InstanceName, port $Port) ==="
-  if ($moved) { Write-Log $moved }
-
   $principal = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
   if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw [ProvisionError]::new(10, 'Provisioning must run as administrator.')
+  }
+
+  if ($ApproveUserSid) {
+    if ($ServiceOnly) { throw [ProvisionError]::new(50, 'A Windows user cannot be approved during a connection repair.') }
+    Assert-ApprovableSid $ApproveUserSid
+  }
+
+  Write-Log "=== Provisioning start (instance $InstanceName, port $Port) ==="
+  Assert-NoReparsePoint $script:DataRoot $RealProgramData
+  if (-not $ServiceOnly) {
+    $moved = Move-LegacyDataRoot
+    if ($moved) { Write-Log $moved }
+
+    Assert-NoReparsePoint $script:DataRoot $RealProgramData
+    if (Test-Path -LiteralPath $script:DataRoot) {
+      if (-not (Test-TrustedAdminOwner $script:DataRoot)) {
+        $script:TrustExistingConfig = $false
+        Write-Log "WARNING: pre-existing $($script:DataRoot) was not administrator-owned; taking ownership and ignoring prior machine.json."
+      }
+    }
+    if (Test-Path -LiteralPath $script:ConfigPath) {
+      Assert-NoReparsePoint $script:ConfigPath $RealProgramData
+      if (-not (Test-TrustedAdminOwner $script:ConfigPath)) {
+        $script:TrustExistingConfig = $false
+      }
+    }
+    foreach ($checkPath in @($script:LogDir, $script:BackupDir, $script:UploadsDir, "$($script:ConfigPath).tmp")) {
+      Assert-NoReparsePoint $checkPath $RealProgramData
+    }
+    Set-AccessControl
+    Enable-FileLogging
+  } else {
+    if ((Test-Path -LiteralPath $script:LogDir) -and (Test-TrustedAdminOwner $script:DataRoot) -and (Test-TrustedAdminOwner $script:LogDir)) {
+      Enable-FileLogging
+    }
   }
 
   # Runtime repair must never change SQL credentials, machine.json, data folders or
@@ -415,7 +871,6 @@ try {
     exit 0
   }
 
-  Set-AccessControl
   Import-PublisherCertificate
 
   if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
@@ -426,9 +881,9 @@ try {
 
   $instanceId = Get-InstanceRegistryId
   if (-not $instanceId) { throw [ProvisionError]::new(40, "Instance $InstanceName is not registered in the SQL Server registry.") }
-  $changed = Set-NetworkConfiguration $instanceId
-  Set-FirewallRule
-  Start-SqlService $changed
+  $net = Set-NetworkConfiguration $instanceId
+  Set-FirewallRule $net.LoopbackOnly
+  Start-SqlService $net.Changed
   Set-ServiceRecovery
   Grant-ServiceBackupAccess
 
@@ -440,12 +895,19 @@ try {
   } else {
     $appPassword = New-Secret 32
   }
+  $webPassword = $null
+  if ($existing -and $existing.PSObject.Properties['sqlWeb'] -and $existing.sqlWeb -and $existing.sqlWeb.password -match '^[A-Za-z0-9]{24,}$') {
+    $webPassword = $existing.sqlWeb.password
+  } else {
+    $webPassword = New-Secret 32
+  }
   $authSecret = $null
   if ($existing -and $existing.PSObject.Properties['authSecret'] -and "$($existing.authSecret)".Length -ge 32) {
     $authSecret = $existing.authSecret
   } else {
     $bytes = New-Object byte[] 32
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
     $authSecret = [Convert]::ToBase64String($bytes)
   }
 
@@ -458,10 +920,23 @@ IF SUSER_ID(N'$AppLogin') IS NULL
 ELSE
     ALTER LOGIN [$AppLogin] WITH PASSWORD = N'$appPassword', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
 ALTER LOGIN [$AppLogin] ENABLE;
--- Least privilege (ADR-0031 review): the app creates and owns its database (dbcreator), and is
--- db_owner there; it is not sysadmin. A PC provisioned before this change is demoted by Repair.
+IF DB_ID(N'$Database') IS NULL
+    CREATE DATABASE [$Database];
+IF EXISTS (SELECT 1 FROM sys.databases WHERE name = N'$Database' AND is_read_committed_snapshot_on = 0)
+    ALTER DATABASE [$Database] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
+-- Least privilege (ADR-0032): desktop helper owns ONLY its database (no server-wide sysadmin/dbcreator);
+-- the web server login runs in app_executor with EXECUTE on schema dbo only.
 IF IS_SRVROLEMEMBER(N'sysadmin', N'$AppLogin') = 1 ALTER SERVER ROLE [sysadmin] DROP MEMBER [$AppLogin];
-IF IS_SRVROLEMEMBER(N'dbcreator', N'$AppLogin') = 0 ALTER SERVER ROLE [dbcreator] ADD MEMBER [$AppLogin];
+IF IS_SRVROLEMEMBER(N'dbcreator', N'$AppLogin') = 1 ALTER SERVER ROLE [dbcreator] DROP MEMBER [$AppLogin];
+IF SUSER_SID(N'$AppLogin') <> (SELECT owner_sid FROM sys.databases WHERE name = N'$Database')
+    ALTER AUTHORIZATION ON DATABASE::[$Database] TO [$AppLogin];
+IF SUSER_ID(N'$WebLogin') IS NULL
+    CREATE LOGIN [$WebLogin] WITH PASSWORD = N'$webPassword', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF, DEFAULT_DATABASE = [$Database];
+ELSE
+    ALTER LOGIN [$WebLogin] WITH PASSWORD = N'$webPassword', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF, DEFAULT_DATABASE = [$Database];
+ALTER LOGIN [$WebLogin] ENABLE;
+IF IS_SRVROLEMEMBER(N'sysadmin', N'$WebLogin') = 1 ALTER SERVER ROLE [sysadmin] DROP MEMBER [$WebLogin];
+IF IS_SRVROLEMEMBER(N'dbcreator', N'$WebLogin') = 1 ALTER SERVER ROLE [dbcreator] DROP MEMBER [$WebLogin];
 IF DB_ID(N'$Database') IS NOT NULL
     EXEC(N'USE [$Database];
 DECLARE @principal SYSNAME = (SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N''$AppLogin''));
@@ -470,9 +945,26 @@ IF @principal <> N''dbo'' AND ISNULL(IS_ROLEMEMBER(N''db_owner'', @principal), 0
 BEGIN
     DECLARE @grant NVARCHAR(400) = N''ALTER ROLE [db_owner] ADD MEMBER '' + QUOTENAME(@principal) + N'';'';
     EXEC(@grant);
+END;
+IF DATABASE_PRINCIPAL_ID(N''app_executor'') IS NULL CREATE ROLE [app_executor];
+GRANT EXECUTE ON SCHEMA::[dbo] TO [app_executor];
+DECLARE @webPrincipal SYSNAME = (SELECT name FROM sys.database_principals WHERE sid = SUSER_SID(N''$WebLogin''));
+IF @webPrincipal IS NULL BEGIN CREATE USER [$WebLogin] FOR LOGIN [$WebLogin]; SET @webPrincipal = N''$WebLogin''; END;
+IF ISNULL(IS_ROLEMEMBER(N''app_executor'', @webPrincipal), 0) = 0
+BEGIN
+    DECLARE @addWeb NVARCHAR(400) = N''ALTER ROLE [app_executor] ADD MEMBER '' + QUOTENAME(@webPrincipal) + N'';'';
+    EXEC(@addWeb);
+END;
+IF ISNULL(IS_ROLEMEMBER(N''db_owner'', @webPrincipal), 0) = 1
+BEGIN
+    DECLARE @dropOwner NVARCHAR(400) = N''ALTER ROLE [db_owner] DROP MEMBER '' + QUOTENAME(@webPrincipal) + N'';'';
+    EXEC(@dropOwner);
 END;');
 EXEC sp_configure N'show advanced options', 1; RECONFIGURE;
 EXEC sp_configure N'xp_cmdshell', 0; RECONFIGURE;
+EXEC sp_configure N'Ole Automation Procedures', 0; RECONFIGURE;
+EXEC sp_configure N'clr enabled', 0; RECONFIGURE;
+EXEC sp_configure N'show advanced options', 0; RECONFIGURE;
 ALTER LOGIN [sa] WITH PASSWORD = N'$saPassword';
 ALTER LOGIN [sa] DISABLE;
 SELECT 1;
@@ -482,8 +974,9 @@ SELECT 1;
   } catch {
     throw [ProvisionError]::new(50, "Configuring SQL logins failed: $($_.Exception.Message)")
   }
-  Write-Log "Login '$AppLogin' configured (dbcreator + db_owner, not sysadmin); 'sa' disabled."
+  Write-Log "Logins '$AppLogin' (db owner, no dbcreator/sysadmin) and '$WebLogin' (app_executor) configured; 'sa' disabled."
 
+  $groupSid = Initialize-AccessGroup
   $config = [ordered]@{
     schemaVersion    = 1
     sql              = [ordered]@{
@@ -494,21 +987,48 @@ SELECT 1;
       user         = $AppLogin
       password     = $appPassword
     }
+    sqlWeb           = [ordered]@{
+      instanceName = $InstanceName
+      host         = '127.0.0.1'
+      port         = $Port
+      database     = $Database
+      user         = $WebLogin
+      password     = $webPassword
+    }
     authSecret       = $authSecret
     backupDir        = $BackupDir
     # Added by F1 (ADR-0026); schemaVersion stays 1 so 1.0.x apps on this PC still read the file.
     uploadsDir       = $UploadsDir
+    accessGroup      = $AccessGroup
     provisionedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
   }
-  $tmp = "$ConfigPath.tmp"
-  Write-Utf8NoBom $tmp ($config | ConvertTo-Json -Depth 5)
-  Move-Item -LiteralPath $tmp -Destination $ConfigPath -Force
+  $jsonBytes = (New-Object Text.UTF8Encoding $false).GetBytes(($config | ConvertTo-Json -Depth 5))
+  $fileAcl = New-ConfigFileSecurity $groupSid
+  $tmp = Join-Path $DataRoot ("machine." + [guid]::NewGuid().ToString('N') + '.tmp')
+  $fs = $null
+  try {
+    $fs = New-Object IO.FileStream($tmp, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]'Write, ReadPermissions, ChangePermissions, TakeOwnership', [IO.FileShare]::None, 4096, [IO.FileOptions]::None)
+    $fs.SetAccessControl($fileAcl)
+    $fs.Write($jsonBytes, 0, $jsonBytes.Length)
+    $fs.Dispose()
+    $fs = $null
+    Assert-NoReparsePoint $ConfigPath $RealProgramData
+    Move-Item -LiteralPath $tmp -Destination $ConfigPath -Force
+  } catch {
+    if ($fs) { $fs.Dispose() }
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    throw
+  }
   Write-Log "Wrote $ConfigPath"
 
-  # Prove the app's own credentials work before declaring success.
-  $appCs = "Server=tcp:127.0.0.1,$Port;Database=master;User ID=$AppLogin;Password=$appPassword;Connect Timeout=30"
+  # Prove both the app helper login and least-privilege web login work before declaring success.
+  $appCs = "Server=tcp:127.0.0.1,$Port;Database=$Database;User ID=$AppLogin;Password=$appPassword;Connect Timeout=30"
   try { Invoke-Sql $appCs 'SELECT 1' | Out-Null } catch {
     throw [ProvisionError]::new(50, "The app login could not connect: $($_.Exception.Message)")
+  }
+  $webCs = "Server=tcp:127.0.0.1,$Port;Database=$Database;User ID=$WebLogin;Password=$webPassword;Connect Timeout=30"
+  try { Invoke-Sql $webCs 'SELECT 1' | Out-Null } catch {
+    throw [ProvisionError]::new(50, "The web login could not connect: $($_.Exception.Message)")
   }
   Write-Log '=== Provisioning complete ==='
 } catch [ProvisionError] {

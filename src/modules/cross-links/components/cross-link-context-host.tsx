@@ -13,7 +13,6 @@ import {
   createPageNoteAction,
   deleteCrossLinkAction,
   deletePageNoteAction,
-  listLocationStickiesAction,
   updateCrossLinkAction,
   updatePageNoteAction,
 } from "../actions";
@@ -37,7 +36,7 @@ import {
   writeElectronContextMenuHint,
 } from "./anchor-capture";
 import { consumeCrossLinkReturnHop } from "./anchor-slot";
-import { CrossLinkMenuContext } from "./context-menu-bridge";
+import { CrossLinkMenuContext, crossLinkMenuEntries } from "./context-menu-bridge";
 import { CrossLinkDialog } from "./cross-link-dialog";
 import { PageNoteDialog } from "./page-note-dialog";
 import { PageStickiesStrip } from "./page-stickies-strip";
@@ -72,6 +71,36 @@ type LinkDialogState =
 
 type DeleteConfirmState =
   { kind: "link"; link: CrossLinkItem } | { kind: "note"; note: PageNoteItem } | null;
+
+/**
+ * Reads the screen's stickies over plain HTTP, not as a Server Action. A browser
+ * sends Server Actions one at a time, so this read — which every page makes as it
+ * mounts — queued ahead of the user's own saves and could leave one never sent.
+ */
+async function readLocationStickies(query: {
+  moduleKey: string;
+  projectId: number | null;
+  entityId: number | null;
+}): Promise<{ links: CrossLinkItem[]; notes: PageNoteItem[] } | null> {
+  const params = new URLSearchParams({ moduleKey: query.moduleKey });
+  if (query.projectId !== null) params.set("projectId", String(query.projectId));
+  if (query.entityId !== null) params.set("entityId", String(query.entityId));
+  try {
+    const response = await fetch(`/api/cross-links/stickies?${params.toString()}`, {
+      headers: { accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const body: unknown = await response.json();
+    const payload = body as {
+      ok?: boolean;
+      data?: { links: CrossLinkItem[]; notes: PageNoteItem[] };
+    };
+    return payload.ok && payload.data ? payload.data : null;
+  } catch {
+    return null;
+  }
+}
 
 function SearchStringReporter({ onChange }: { onChange: (value: string) => void }) {
   const searchParams = useSearchParams();
@@ -223,15 +252,15 @@ function CrossLinkContextHostInner({
     }
     setLoading(true);
     try {
-      const res = await listLocationStickiesAction({
+      const res = await readLocationStickies({
         moduleKey: location.moduleKey,
         projectId: location.projectId,
         entityId: queryEntityId,
       });
       if (seq !== loadSeqRef.current) return;
-      if (res.ok) {
-        setLinks(res.data.links);
-        setNotes(res.data.notes);
+      if (res) {
+        setLinks(res.links);
+        setNotes(res.notes);
       }
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
@@ -606,38 +635,22 @@ function CrossLinkContextHostInner({
           label={messages.crossLinks.sectionTitle}
           onClose={() => setWebMenu(null)}
         >
-          <MenuButton
-            testId="cl-menu-add-link"
-            onClick={() => {
-              const ep = webMenu.endpoint;
-              setWebMenu(null);
-              startCrossLink(ep);
-            }}
-          >
-            {messages.crossLinks.addCrossLinkMenu}
-          </MenuButton>
-          {canCompleteInWebMenu && pendingSource ? (
-            <MenuButton
-              testId="cl-menu-complete-link"
-              onClick={() => {
-                const ep = webMenu.endpoint;
-                setWebMenu(null);
-                completeCrossLink(ep);
-              }}
-            >
-              {messages.crossLinks.completeCrossLinkWithMenu(pendingSource.label.slice(0, 40))}
+          {crossLinkMenuEntries(
+            {
+              pendingSource,
+              startCrossLink,
+              completeCrossLink,
+              cancelPendingCrossLink,
+              openAddPageNote,
+            },
+            webMenu.endpoint,
+            canCompleteInWebMenu,
+            () => setWebMenu(null),
+          ).map((entry) => (
+            <MenuButton key={entry.id} testId={`cl-menu-${entry.slug}`} onClick={entry.run}>
+              {entry.label}
             </MenuButton>
-          ) : null}
-          <MenuButton
-            testId="cl-menu-add-note"
-            onClick={() => {
-              const ep = webMenu.endpoint;
-              setWebMenu(null);
-              openAddPageNote(ep);
-            }}
-          >
-            {messages.crossLinks.addPageNoteMenu}
-          </MenuButton>
+          ))}
         </ContextMenu>
       ) : null}
 

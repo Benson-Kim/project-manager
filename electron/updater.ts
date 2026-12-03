@@ -2,12 +2,14 @@ import { app, BrowserWindow, dialog, Notification, type MessageBoxOptions } from
 import type { UpdateInfo } from "electron-updater";
 import fs from "fs";
 import path from "path";
+import { readBakedUpdateConfig, type BakedUpdateConfig } from "./integrity";
 import { updateNotIncludedText } from "./licence/licence-text";
 import type { Licence } from "./licence/policy";
 import type { Logger } from "./log";
 import { paths } from "./paths";
 import { alignDifferentialBase, updaterCacheDir, type BaseState } from "./update-cache";
-import { isSignatureRefusal, trustedPublishers } from "./update-publishers";
+import { isSignatureRefusal } from "./update-publishers";
+import { verifyInstallerIntegrity } from "./update-verify";
 import {
   checkAnswer,
   installOutcome,
@@ -77,19 +79,53 @@ export interface Updater {
  * so no administrator approval is needed (build-resources/installer.nsh). The
  * app reopens afterwards and upgrades the database on start (backup first).
  */
+export function resolveInstallerSha512(
+  info: Pick<UpdateInfo, "files"> & { sha512?: string },
+): string | undefined {
+  const exe = Array.isArray(info.files)
+    ? info.files.find((f) => typeof f.url === "string" && f.url.toLowerCase().endsWith(".exe"))
+    : undefined;
+  return typeof exe?.sha512 === "string"
+    ? exe.sha512
+    : typeof info.sha512 === "string"
+      ? info.sha512
+      : undefined;
+}
+
 export function setupAutoUpdater(
   log: Logger,
   settings: Pick<SettingsStore, "get" | "set">,
   hooks: UpdaterHooks,
+  deps?: { autoUpdater?: typeof import("electron-updater").autoUpdater },
 ): Updater | null {
-  const feedFile = path.join(process.resourcesPath, "app-update.yml");
-  if (!app.isPackaged || !fs.existsSync(feedFile)) {
+  if (!app.isPackaged) {
     log.info("[updater] no update feed configured — auto-update disabled");
     return null;
   }
+  let baked: BakedUpdateConfig | null;
+  try {
+    baked = readBakedUpdateConfig({ isPackaged: true });
+  } catch (err) {
+    log.error("[updater] baked update configuration unreadable — auto-update disabled", err);
+    return null;
+  }
+  if (!baked || baked.disabled || !baked.feed) {
+    log.info("[updater] no update feed configured — auto-update disabled");
+    return null;
+  }
+  const publishers = baked.publisherNames;
+  if (publishers.length === 0) {
+    log.error(
+      "[updater] no baked publisher subject configured — refusing auto-updates (fail closed)",
+    );
+    return null;
+  }
+
   // Loaded lazily so a build without a feed never touches it.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
+  const autoUpdater =
+    deps?.autoUpdater ??
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require("electron-updater") as typeof import("electron-updater")).autoUpdater;
   autoUpdater.logger = {
     info: log.info,
     warn: log.warn,
@@ -99,18 +135,20 @@ export function setupAutoUpdater(
   autoUpdater.autoDownload = false; // "update-available" downloads what the licence includes
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.disableWebInstaller = true; // we ship the full NSIS installer
-  // ADR-0034: with a publisherName in the feed, electron-updater checks the downloaded
-  // installer's Authenticode signature (valid chain + one of these subjects) before installing.
-  const feed = fs.readFileSync(feedFile, "utf8");
-  const publishers = trustedPublishers(feed);
-  log.info(
-    publishers.length
-      ? `[updater] installer signatures are verified against ${publishers.join(" | ")}`
-      : "[updater] releases are unsigned: installer signatures are not verified",
-  );
-  const cacheDir = updaterCacheDir(feed);
+  autoUpdater.setFeedURL({
+    ...baked.feed,
+    publisherName: publishers,
+  } as Parameters<typeof autoUpdater.setFeedURL>[0]);
+  log.info(`[updater] installer signatures are verified against ${publishers.join(" | ")}`);
+
+  const feedFile = process.resourcesPath ? path.join(process.resourcesPath, "app-update.yml") : "";
+  const diskFeed = feedFile && fs.existsSync(feedFile) ? fs.readFileSync(feedFile, "utf8") : "";
+  const cacheDir = updaterCacheDir(diskFeed);
 
   let ready: UpdateInfo | null = null;
+  let readyDownloadedFile: string | null = null;
+  let expectedDownloadVersion = "";
+  let expectedDownloadSha512: string | undefined;
   let requiredTimer: NodeJS.Timeout | null = null;
   let installTimer: NodeJS.Timeout | null = null;
   let lastNotice = { version: "", at: 0 };
@@ -122,6 +160,41 @@ export function setupAutoUpdater(
   let base: BaseState | null = null;
   // Held while it can still be clicked: a garbage-collected Notification drops its click.
   let notice: Notification | null = null;
+
+  const verifyDownloaded = (
+    filePath: string,
+    expectedVersion: string,
+    expectedSha512?: string,
+  ): Promise<string | null> =>
+    verifyInstallerIntegrity({
+      filePath,
+      expectedVersion,
+      currentVersion: app.getVersion(),
+      publisherNames: publishers,
+      expectedSha512,
+    });
+
+  // Fail closed: override both verifyUpdateCodeSignature and NsisUpdater.verifySignature so
+  // mutable app-update.yml on disk can never weaken publisher enforcement or downgrade checks.
+  const updaterWithHooks = autoUpdater as unknown as {
+    verifyUpdateCodeSignature: (
+      ignoredPublishers: string[],
+      tempUpdateFile: string,
+    ) => Promise<string | null>;
+    verifySignature: (tempUpdateFile: string) => Promise<string | null>;
+  };
+  updaterWithHooks.verifyUpdateCodeSignature = async (_ignoredPublishers, tempUpdateFile) =>
+    verifyDownloaded(
+      tempUpdateFile,
+      expectedDownloadVersion || ready?.version || "",
+      expectedDownloadSha512,
+    );
+  updaterWithHooks.verifySignature = (tempUpdateFile) =>
+    verifyDownloaded(
+      tempUpdateFile,
+      expectedDownloadVersion || ready?.version || "",
+      expectedDownloadSha512,
+    );
 
   const ask = async (opts: MessageBoxOptions): Promise<number> => {
     const win = hooks.getWindow();
@@ -189,12 +262,31 @@ export function setupAutoUpdater(
   const install = async (): Promise<void> => {
     if (installing || !ready) return;
     installing = true;
-    const version = ready.version;
+    const info = ready;
+    const version = info.version;
     notice?.close();
     notice = null;
     log.info(`[updater] installing ${version}`);
     try {
       await hooks.prepareToQuit();
+      const installerFile =
+        readyDownloadedFile ??
+        (autoUpdater as unknown as { downloadedUpdateHelper?: { file?: string | null } })
+          .downloadedUpdateHelper?.file ??
+        null;
+      if (!installerFile) {
+        dropReady();
+        throw new Error("Downloaded update installer path is missing.");
+      }
+      const installError = await verifyDownloaded(
+        installerFile,
+        version,
+        resolveInstallerSha512(info),
+      );
+      if (installError !== null) {
+        dropReady();
+        throw Object.assign(new Error(installError), { code: "ERR_UPDATER_INVALID_SIGNATURE" });
+      }
       settings.set({ updateInstalling: version });
       startInstaller();
       installTimer = setTimeout(
@@ -276,6 +368,7 @@ export function setupAutoUpdater(
   // A newer release replaces one downloaded earlier: nobody installs the version it replaced.
   const dropReady = (): void => {
     ready = null;
+    readyDownloadedFile = null;
     hooks.onReadyChanged(null);
     notice?.close();
     notice = null;
@@ -300,8 +393,14 @@ export function setupAutoUpdater(
 
   autoUpdater.on("update-available", (info: UpdateInfo) => {
     if (!included(info)) return;
+    if (!isNewer(info.version, app.getVersion())) {
+      log.warn(`[updater] ignoring non-newer update ${info.version} on ${app.getVersion()}`);
+      return;
+    }
     const kind = isRequired(info) ? "required" : "optional";
     available = info.version;
+    expectedDownloadVersion = info.version;
+    expectedDownloadSha512 = resolveInstallerSha512(info);
     log.info(`[updater] ${info.version} available (${kind}), downloading`);
     if (ready && isNewer(info.version, ready.version) && !installing) {
       log.info(`[updater] ${info.version} replaces ${ready.version}, which is no longer offered`);
@@ -311,8 +410,9 @@ export function setupAutoUpdater(
     autoUpdater.downloadUpdate().catch(() => undefined);
   });
 
-  autoUpdater.on("update-downloaded", (info: UpdateInfo) => {
+  autoUpdater.on("update-downloaded", (info: UpdateInfo & { downloadedFile?: string }) => {
     ready = info;
+    readyDownloadedFile = info.downloadedFile ?? null;
     hooks.onReadyChanged(info.version);
     const required = isRequired(info);
     log.info(`[updater] ${info.version} ready to install (${required ? "required" : "optional"})`);

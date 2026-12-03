@@ -16,7 +16,7 @@
 -- Checks no access itself.
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_RollUp
+CREATE OR ALTER PROCEDURE internal.usp_KeyDeliverable_RollUp
     @ProjectId            INT,
     @ActorUserId          INT,
     @FromKeyDeliverableId INT = NULL,

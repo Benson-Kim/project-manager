@@ -58,6 +58,12 @@ export const BulletListIcon = () => (
   </Icon>
 );
 
+export const ChecklistIcon = () => (
+  <Icon>
+    <path d="M7.5 4H14M7.5 8H14M7.5 12H14M1.5 3.6l1 1 2-2.2M1.5 7.6l1 1 2-2.2M1.5 11.6l1 1 2-2.2" />
+  </Icon>
+);
+
 export const OrderedListIcon = () => (
   <Icon>
     <path d="M6.5 4H14M6.5 8H14M6.5 12H14M2.5 2.75 3.5 2.25v3.5M2.25 10.5a1 1 0 0 1 1.75.6c0 .9-1.75 1.4-1.75 2.4H4" />

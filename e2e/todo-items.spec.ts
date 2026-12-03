@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { formatDate } from "../src/lib/format";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
 import { calendarEntry, localDay } from "./support/calendar";
@@ -297,7 +298,7 @@ test("project Calendar section — New to-do and a day's + start a to-do; a bad 
 async function createTodo(
   page: Page,
   title: string,
-  fields: { startDate?: string; dueDate?: string } = {},
+  fields: { startDate?: string; dueDate?: string; status?: string } = {},
 ) {
   await page.goto("/projects/2/todos");
   await closeAlarmToast(page);
@@ -307,6 +308,7 @@ async function createTodo(
   await form.getByLabel(messages.todoItems.todoItem).fill(title);
   if (fields.startDate) await form.getByLabel(messages.todoItems.startDate).fill(fields.startDate);
   if (fields.dueDate) await form.getByLabel(messages.todoItems.dueDate).fill(fields.dueDate);
+  if (fields.status) await form.getByLabel(messages.todoItems.status).selectOption(fields.status);
   await page.getByTestId("todo-item-save").click();
   await expect(form).toHaveCount(0, { timeout: 15_000 });
 }
@@ -319,18 +321,65 @@ async function deleteTodo(page: Page, title: string) {
   await expect(page.getByTestId("todo-item-form")).toHaveCount(0, { timeout: 15_000 });
 }
 
+test("calendar find — a match behind '+N more' is flagged on that row, and Enter opens the day", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const stamp = Date.now();
+  const day = localDay();
+  const F = messages.todoItems.calendar;
+  const earlier = [1, 2, 3].map((n) => `E2E find a${n} ${stamp}`);
+  const target = `E2E find zulu ${stamp}`;
+  const created: string[] = [];
+
+  try {
+    for (const title of [...earlier, target]) {
+      await createTodo(page, title, { startDate: day });
+      created.push(title);
+    }
+
+    await page.goto("/projects/2/todos?view=calendar");
+    await closeAlarmToast(page);
+    await expect(page.getByTestId("todo-calendar")).toBeVisible();
+
+    await page.keyboard.press("Control+f");
+    const input = page.getByTestId("calendar-find-input");
+    await expect(input).toBeFocused();
+
+    await input.fill(`no such entry ${stamp}`);
+    await expect(page.getByTestId("calendar-find-none")).toBeVisible();
+
+    await input.fill(`zulu ${stamp}`);
+    await expect(page.getByTestId("calendar-find-none")).toHaveCount(0);
+    await expect(page.getByTestId("calendar-entry").filter({ hasText: target })).toHaveCount(0);
+    await expect(page.getByTestId("calendar-more-match").first()).toHaveText(F.findHidden(1));
+
+    await input.press("Enter");
+    const dialog = page.getByRole("dialog");
+    const entry = dialog.getByTestId("calendar-entry").filter({ hasText: target });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("data-find", "current");
+  } finally {
+    for (const title of created) await deleteTodo(page, title).catch(() => undefined);
+  }
+});
+
 test("calendar — the bell on an entry opens the alert on that day and saves it", async ({
   page,
 }) => {
   test.slow();
   const title = `E2E calendar bell ${Date.now()}`;
   const day = localDay(2);
-  await createTodo(page, title, { startDate: day });
+  await createTodo(page, title, { startDate: day, status: "Not Started" });
   try {
     await page.goto(`/projects/2/calendar?month=${day.slice(0, 7)}`);
     await closeAlarmToast(page);
     const key = await (await calendarEntry(page, day, title)).first().getAttribute("data-key");
-    await page.locator(`[data-testid="calendar-alert"][data-key="${key}"]:visible`).first().click();
+    const bell = page.locator(`[data-testid="calendar-alert"][data-key="${key}"]:visible`).first();
+    const C = messages.todoItems.calendar;
+    await expect(bell).not.toHaveAttribute("data-alert-set", /.*/);
+    await expect(bell).toHaveAttribute("aria-label", C.alertOn(title, formatDate(day)));
+    await bell.click();
     await expect(page).toHaveURL(new RegExp(`alert=${day}`));
     const alertForm = page.getByTestId("todo-alert-form");
     await expect(alertForm).toBeVisible();
@@ -341,6 +390,11 @@ test("calendar — the bell on an entry opens the alert on that day and saves it
       page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
     ).toBeVisible({ timeout: 15_000 });
 
+    await page.goto(`/projects/2/calendar?month=${day.slice(0, 7)}`);
+    await (await calendarEntry(page, day, title)).first().waitFor();
+    await expect(bell).toHaveAttribute("data-alert-set", "true");
+    await expect(bell).toHaveAttribute("aria-label", C.alertSet(title, formatDate(day)));
+
     await page.goto(`/projects/2/todos?q=${encodeURIComponent(title)}`);
     await openListed(page, title);
     await expect(
@@ -348,6 +402,56 @@ test("calendar — the bell on an entry opens the alert on that day and saves it
     ).toHaveValue(day);
   } finally {
     await deleteTodo(page, title);
+  }
+});
+
+test("calendar — an alert behind '+N more' shows on that row", async ({ page }) => {
+  test.slow();
+  const stamp = Date.now();
+  const day = localDay(2);
+  const C = messages.todoItems.calendar;
+  const titles = [...[1, 2, 3].map((n) => `E2E alert a${n} ${stamp}`), `E2E alert zulu ${stamp}`];
+  const target = titles[3] as string;
+  const created: string[] = [];
+  try {
+    for (const title of titles) {
+      await createTodo(page, title, { startDate: day, status: "Not Started" });
+      created.push(title);
+    }
+
+    await page.goto(`/projects/2/calendar?month=${day.slice(0, 7)}`);
+    await closeAlarmToast(page);
+    const cell = page.locator(`[data-testid="calendar-day"][data-day="${day}"]`);
+    const more = cell.getByTestId("calendar-more");
+    await expect(more).toBeVisible();
+    await expect(more).not.toHaveAttribute("data-hidden-alerts", /.*/);
+    const shown = await cell.getByTestId("calendar-entry").count();
+
+    await more.click();
+    const dialog = page.getByRole("dialog");
+    const listed = await dialog.getByTestId("calendar-entry").count();
+    const entry = dialog.getByTestId("calendar-entry").filter({ hasText: target });
+    const key = await entry.first().getAttribute("data-key");
+    await dialog.locator(`[data-testid="calendar-alert"][data-key="${key}"]`).click();
+    await page
+      .getByTestId("todo-alert-form")
+      .getByLabel(messages.todoItems.alertTime)
+      .fill("09:00");
+    await page.getByTestId("todo-alert-save").click();
+    await expect(
+      page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await page.goto(`/projects/2/calendar?month=${day.slice(0, 7)}`);
+    await expect(more).toHaveAttribute("data-hidden-alerts", "1");
+    await expect(more).toContainText(C.moreWithAlerts(listed - shown, 1));
+
+    await more.click();
+    await expect(
+      dialog.locator(`[data-testid="calendar-alert"][data-key="${key}"]`),
+    ).toHaveAttribute("data-alert-set", "true");
+  } finally {
+    for (const title of created) await deleteTodo(page, title);
   }
 });
 

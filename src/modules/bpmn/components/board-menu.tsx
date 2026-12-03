@@ -4,7 +4,10 @@ import { BinIcon } from "@/components/ui/action-icons";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { MenuButton, MenuSeparator } from "@/components/ui/menu";
 import { messages } from "@/lib/messages";
-import { useCrossLinkMenu } from "@/modules/cross-links/components/context-menu-bridge";
+import {
+  crossLinkMenuEntries,
+  useCrossLinkMenu,
+} from "@/modules/cross-links/components/context-menu-bridge";
 import { isSameEndpoint, normalizeAnchorKey } from "@/modules/cross-links/schemas/location";
 import { FLOW_KINDS, type BpmnDiagram, type FlowKind } from "../model/diagram";
 import type { Point } from "../model/edit";
@@ -145,38 +148,11 @@ export function BoardMenu({
       {cl && clEndpoint ? (
         <>
           <MenuSeparator key="before-cross-links" />
-          <MenuButton
-            key="cl-add-link"
-            testId="bpmn-menu-cl-add-link"
-            onClick={() => {
-              onClose();
-              cl.startCrossLink(clEndpoint);
-            }}
-          >
-            {messages.crossLinks.addCrossLinkMenu}
-          </MenuButton>
-          {canCompleteLink && cl.pendingSource ? (
-            <MenuButton
-              key="cl-complete-link"
-              testId="bpmn-menu-cl-complete-link"
-              onClick={() => {
-                onClose();
-                cl.completeCrossLink(clEndpoint);
-              }}
-            >
-              {messages.crossLinks.completeCrossLinkWithMenu(cl.pendingSource.label.slice(0, 40))}
+          {crossLinkMenuEntries(cl, clEndpoint, canCompleteLink, onClose).map((entry) => (
+            <MenuButton key={entry.id} testId={`bpmn-menu-cl-${entry.slug}`} onClick={entry.run}>
+              {entry.label}
             </MenuButton>
-          ) : null}
-          <MenuButton
-            key="cl-add-note"
-            testId="bpmn-menu-cl-add-note"
-            onClick={() => {
-              onClose();
-              cl.openAddPageNote(clEndpoint);
-            }}
-          >
-            {messages.crossLinks.addPageNoteMenu}
-          </MenuButton>
+          ))}
         </>
       ) : null}
     </ContextMenu>

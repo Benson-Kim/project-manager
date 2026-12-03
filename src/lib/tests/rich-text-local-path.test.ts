@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { LocalPathMark } from "@/components/ui/rich-text/extensions";
 import { activateLocalPathLink } from "@/components/ui/rich-text/local-path-view";
 import {
   BLOCKED_LOCAL_EXTENSIONS,
   isAllowedLinkHref,
+  localPathPasteRanges,
   localPathProblem,
   parseLinkInput,
 } from "../rich-text/links";
@@ -50,6 +52,8 @@ describe("local folder links (ADR-0075)", () => {
       String.raw`C:\a\b|c`,
       String.raw`C:\a\b?c`,
       String.raw`C:\a\b*c`,
+      String.raw`C:\Folder.{ED7BA470-8E54-465E-825C-99712043E01C}`,
+      String.raw`C:\{20D04FE0-3AEA-1069-A2D8-08002B30309D}`,
       "file:///C:/Users/x",
       "javascript:alert(1)",
       "C:",
@@ -174,5 +178,38 @@ describe("activating a folder link", () => {
     const { open, preventDefault } = press(type, init, inEditor);
     expect(open).not.toHaveBeenCalled();
     expect(preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe("a pasted folder path becomes a link (X3)", () => {
+  it("links a whole line that is a path, spaces in folder names and all", () => {
+    expect(localPathPasteRanges(FOLDER)).toEqual([{ index: 0, text: FOLDER }]);
+    expect(localPathPasteRanges(`  ${FOLDER}\r`)).toEqual([{ index: 2, text: FOLDER }]);
+  });
+
+  it("links every path when a list of them is pasted", () => {
+    const second = String.raw`D:\Shared\Reports`;
+    expect(localPathPasteRanges(`${FOLDER}\n${second}`)).toEqual([
+      { index: 0, text: FOLDER },
+      { index: FOLDER.length + 1, text: second },
+    ]);
+  });
+
+  it("leaves a path inside a sentence, a program and a share as plain text", () => {
+    expect(localPathPasteRanges(`See ${FOLDER} for the files`)).toEqual([]);
+    expect(localPathPasteRanges(String.raw`C:\Tools\setup.exe`)).toEqual([]);
+    expect(localPathPasteRanges(String.raw`\server\share\Plans`)).toEqual([]);
+    expect(localPathPasteRanges("")).toEqual([]);
+    expect(localPathPasteRanges("   \n\n")).toEqual([]);
+  });
+
+  it("is the rule the editor pastes with, so the client's gesture makes the link", () => {
+    const addPasteRules = LocalPathMark.config.addPasteRules as unknown as (this: {
+      type: unknown;
+    }) => { find: (text: string) => unknown }[];
+    const [rule, ...rest] = addPasteRules.call({ type: {} });
+    expect(rest).toHaveLength(0);
+    expect(rule?.find(FOLDER)).toEqual([{ index: 0, text: FOLDER }]);
+    expect(rule?.find(String.raw`C:\Tools\setup.exe`)).toEqual([]);
   });
 });

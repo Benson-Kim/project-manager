@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { messages } from "@/lib/messages";
-import { MAX_PAGE_NOTE_LEN, STICKY_COLORS, type StickyColor } from "../schemas/location";
+import { MAX_PAGE_NOTE_LEN, type StickyColor } from "../schemas/location";
 import { createPageNoteInput } from "../schemas/page-note";
-import { STICKY_COLOR_STYLES } from "./color-tokens";
+import { StickyColorPicker } from "./sticky-color-picker";
 
 export interface PageNoteDialogProps {
   open: boolean;
@@ -19,51 +19,6 @@ export interface PageNoteDialogProps {
   onOpenChange: (open: boolean) => void;
   onSubmit: (data: { body: string; color: StickyColor }) => Promise<void> | void;
   onRequestDelete?: () => void;
-}
-
-export function StickyColorPicker({
-  value,
-  onChange,
-  disabled = false,
-}: {
-  value: StickyColor;
-  onChange: (next: StickyColor) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <fieldset className="space-y-1.5">
-      <legend className="text-xs font-medium text-ink-muted">
-        {messages.crossLinks.dialogColorLabel}
-      </legend>
-      <div className="flex flex-wrap gap-2">
-        {STICKY_COLORS.map((color) => {
-          const style = STICKY_COLOR_STYLES[color];
-          const selected = value === color;
-          return (
-            <button
-              key={color}
-              type="button"
-              disabled={disabled}
-              aria-pressed={selected}
-              onClick={() => onChange(color)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${style.chipClass} ${
-                selected
-                  ? "ring-2 ring-focus ring-offset-1 ring-offset-surface"
-                  : "opacity-80 hover:opacity-100"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className="size-2.5 rounded-full"
-                style={{ backgroundColor: style.dotColorVar }}
-              />
-              <span>{style.label}</span>
-            </button>
-          );
-        })}
-      </div>
-    </fieldset>
-  );
 }
 
 function PageNoteForm({

@@ -7,7 +7,7 @@
 -- Audits one row per to-do changed.
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_Todo_FollowBoardCards
+CREATE OR ALTER PROCEDURE internal.usp_Todo_FollowBoardCards
     @BoardId     INT,
     @ActorUserId INT
 AS

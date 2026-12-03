@@ -11,6 +11,13 @@ export type PreviewSource = {
 export type PreviewWindow = {
   loadFile(file: string): Promise<void>;
   once(event: "closed", listener: () => void): void;
+  webContents?: {
+    on(
+      event: "will-navigate" | "will-redirect",
+      listener: (event: { preventDefault(): void }) => void,
+    ): void;
+    setWindowOpenHandler(handler: () => { action: "deny" }): void;
+  };
 };
 
 export type PrintPreviewDeps = {
@@ -21,9 +28,17 @@ export type PrintPreviewDeps = {
 
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|\u0000-\u001f]+/g;
 
+const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])([. ]|$)/i;
+
 export function previewFileName(title: string): string {
-  const name = title.replace(UNSAFE_FILE_CHARS, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-  return `${name || "Print"}.pdf`;
+  const name = title
+    .replace(UNSAFE_FILE_CHARS, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80)
+    .replace(/[. ]+$/, "");
+  const safe = DEVICE_NAME.test(name) ? `Print ${name}` : name;
+  return `${safe || "Print"}.pdf`;
 }
 
 /** Renders the page through its print stylesheet and opens the pages in a preview window to print from. */
@@ -50,6 +65,9 @@ export function createPrintPreview(deps: PrintPreviewDeps) {
           plugins: true,
         },
       });
+      win.webContents?.on("will-navigate", (event) => event.preventDefault());
+      win.webContents?.on("will-redirect", (event) => event.preventDefault());
+      win.webContents?.setWindowOpenHandler(() => ({ action: "deny" }));
       win.once("closed", () => void deps.removePdf(file).catch(() => undefined));
       await win.loadFile(file);
     } finally {

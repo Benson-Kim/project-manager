@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth/provider";
 import { parseLocalWallClock } from "@/lib/local-time";
 import { messages } from "@/lib/messages";
+import { logRefusal } from "@/lib/refusal-log";
 import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
 
 /**
@@ -15,10 +16,13 @@ import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
  * alerts they set and those on their own to-dos. 401 when unauthenticated (SW
  * skips silently). Never throws — returns an empty array on repository errors.
  */
+const NO_STORE = { "Cache-Control": "no-store" };
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const session = await auth.getSession();
   if (!session) {
-    return NextResponse.json([], { status: 401 });
+    logRefusal("due-alerts", "unauthenticated");
+    return NextResponse.json([], { status: 401, headers: NO_STORE });
   }
 
   const localNow = parseLocalWallClock(request.nextUrl.searchParams.get("now"));
@@ -30,5 +34,5 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     rowVer: r.RowVer,
   }));
 
-  return NextResponse.json(alerts);
+  return NextResponse.json(alerts, { headers: NO_STORE });
 }

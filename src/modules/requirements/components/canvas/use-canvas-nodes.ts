@@ -15,6 +15,7 @@ import {
 } from "../../canvas/board-model";
 import { itemKey } from "../../canvas/gaps";
 import type { Point } from "../../canvas/layout";
+import { saveQueue } from "../../canvas/save-queue";
 import { nodesBack } from "../../canvas/undo";
 import type { CanvasItem } from "../../schemas/canvas";
 import type { Remember } from "./use-canvas-undo";
@@ -45,6 +46,7 @@ const nodeMove = (item: CanvasItem, to: Placement): NodeMove => ({
 export function useCanvasNodes(canvasId: number, items: readonly CanvasItem[], remember: Remember) {
   const { toast } = useToast();
   const [overlay, setOverlay] = useState<ReadonlyMap<string, Placement>>(new Map());
+  const [enqueue] = useState(saveQueue);
   const [seen, setSeen] = useState(items);
   if (seen !== items) {
     setSeen(items);
@@ -60,7 +62,7 @@ export function useCanvasNodes(canvasId: number, items: readonly CanvasItem[], r
     const before = overlay;
     const forget = undoable ? remember(nodesBack(shown, changes)) : undefined;
     setOverlay((current) => new Map([...current, ...changes]));
-    const result = await save();
+    const result = await enqueue(save);
     if (result.ok) {
       notifySaved();
       return true;
@@ -113,7 +115,18 @@ export function useCanvasNodes(canvasId: number, items: readonly CanvasItem[], r
     return write(changes, () => moveCanvasNodesAction({ canvasId, nodes: [...nodes] }), undoable);
   };
 
-  const move = (moves: readonly Moved[]) => place(savedMoves(moves, shown));
+  const move = (moves: readonly Moved[], undoable = true) =>
+    place(savedMoves(moves, shown), undoable);
+
+  /** Places every card of a layout in one save that leaves no undo step; the caller remembers its own. */
+  const placeAll = (points: ReadonlyMap<string, Point>) =>
+    place(
+      savedMoves(
+        [...points].map(([id, point]) => ({ id, ...point })),
+        shown,
+      ),
+      false,
+    );
 
   /** Null positions hand every node back to the layout, which runs on each load. */
   const autoLayout = () =>
@@ -144,5 +157,5 @@ export function useCanvasNodes(canvasId: number, items: readonly CanvasItem[], r
     void place(back, false);
   };
 
-  return { shown, reveal, hide, move, autoLayout, toggleCollapse, restore };
+  return { shown, reveal, hide, move, placeAll, autoLayout, toggleCollapse, restore };
 }

@@ -45,14 +45,25 @@ export type CrossLinkModuleKey = (typeof CROSS_LINK_MODULES)[number];
 export const CROSS_LINK_ANCHOR_KINDS = ["page", "section", "record", "subrecord"] as const;
 export type CrossLinkAnchorKind = (typeof CROSS_LINK_ANCHOR_KINDS)[number];
 
-export const STICKY_COLORS = ["yellow", "blue", "green", "orange", "purple", "gray"] as const;
+export const STICKY_COLORS = [
+  "teal",
+  "yellow",
+  "orange",
+  "purple",
+  "sky",
+  "red",
+  "pink",
+  "green",
+  "forest",
+  "gray",
+] as const;
 export type StickyColor = (typeof STICKY_COLORS)[number];
 
 export const CROSS_LINK_MAX_PER_LOCATION = 25;
 export const CROSS_LINK_MAX_PER_PROJECT = 500;
 export const PAGE_NOTE_MAX_PER_LOCATION = 20;
 export const PAGE_NOTE_MAX_PER_PROJECT = 500;
-export const CROSS_LINK_LIST_LIMIT = 200;
+export const CROSS_LINK_LIST_LIMIT = 1000;
 
 export const MAX_LINK_TITLE_LEN = 120;
 export const MAX_LINK_NOTE_LEN = 500;

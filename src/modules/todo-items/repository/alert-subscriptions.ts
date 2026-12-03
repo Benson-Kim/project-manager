@@ -46,10 +46,13 @@ export async function listDuePushDeliveries(localNow: Date): Promise<DuePushDeli
   return { deliveries, skipped };
 }
 
-export async function deactivateAlertSubscription(alertSubscriptionId: number): Promise<void> {
+export async function deactivateAlertSubscription(
+  alertSubscriptionId: number,
+  actorUserId: number,
+): Promise<void> {
   await execProc("usp_AlertSubscription_Deactivate", {
     AlertSubscriptionId: alertSubscriptionId,
-    ActorUserId: 0,
+    ActorUserId: actorUserId,
   });
 }
 
@@ -61,12 +64,13 @@ export async function recordAlertSubscriptionDelivery(
   alertSubscriptionId: number,
   todoAlertId: number,
   alertDate: Date,
+  actorUserId: number,
 ): Promise<void> {
   await execProc("usp_AlertSubscription_RecordDelivery", {
     AlertSubscriptionId: alertSubscriptionId,
     TodoAlertId: todoAlertId,
     AlertDate: alertDate,
-    ActorUserId: 0,
+    ActorUserId: actorUserId,
   });
 }
 

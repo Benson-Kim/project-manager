@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCalendarDay } from "@/lib/day-input";
 import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { datesInOrder, datesWere, storedDates } from "@/lib/date-range";
 import { toDateInput } from "@/lib/format";
@@ -53,7 +54,7 @@ const dateInput = z
   .string()
   .trim()
   .optional()
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), messages.projects.invalidDate)
+  .refine((v) => !v || isCalendarDay(v), messages.projects.invalidDate)
   .transform((v) => (v ? new Date(v) : null));
 
 const projectFields = z.object({

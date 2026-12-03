@@ -16,6 +16,8 @@ export interface CardProps {
   currency: string;
   /** The card's saved values, used when they still fit its shape. */
   initial?: unknown;
+  /** Days nobody works, "YYYY-MM-DD": the statutory holidays and the viewer's own days. */
+  nonWorkingDays?: readonly string[];
   onChange?: (values: unknown) => void;
 }
 

@@ -156,10 +156,10 @@ describe("meeting SQL guardrails", () => {
     expect(text).toContain("LEN(GuestName) > 255 OR LEN(GuestOrganization) > 255");
     expect(text).toContain("<> (SELECT COUNT(*) FROM @Wanted WHERE StakeholderId IS NOT NULL)");
     expect(flat).toContain(
-      "INSERT INTO app.MeetingParticipant ([MeetingId], [StakeholderId], [IsApology], CreatedBy) SELECT @MeetingId, w.StakeholderId, w.IsApology, @ActorUserId FROM @Wanted AS w WHERE w.StakeholderId IS NOT NULL",
+      "INSERT INTO app.MeetingParticipant ([MeetingId], [StakeholderId], [IsApology], IsChair, CreatedBy) SELECT @MeetingId, w.StakeholderId, w.IsApology, w.IsChair, @ActorUserId FROM @Wanted AS w WHERE w.StakeholderId IS NOT NULL",
     );
     expect(flat).toContain(
-      "INSERT INTO app.MeetingParticipant ([MeetingId], [StakeholderId], GuestName, GuestOrganization, [IsApology], CreatedBy) SELECT @MeetingId, NULL, w.GuestName, w.GuestOrganization, w.IsApology, @ActorUserId FROM @Wanted AS w WHERE w.GuestName IS NOT NULL",
+      "INSERT INTO app.MeetingParticipant ([MeetingId], [StakeholderId], GuestName, GuestOrganization, [IsApology], IsChair, CreatedBy) SELECT @MeetingId, NULL, w.GuestName, w.GuestOrganization, w.IsApology, w.IsChair, @ActorUserId FROM @Wanted AS w WHERE w.GuestName IS NOT NULL",
     );
     expect(flat).toContain(
       "AND mp.StakeholderId IS NULL AND NOT EXISTS (SELECT 1 FROM @Wanted AS w WHERE w.GuestName = mp.GuestName)",

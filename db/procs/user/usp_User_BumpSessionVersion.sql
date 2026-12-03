@@ -11,6 +11,14 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    IF @ActorUserId IS NULL OR @ActorUserId <= 0
+        THROW 50003, N'FORBIDDEN_ROW:Active actor required', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF @UserId <> @ActorUserId AND @ActorRole <> N'Admin'
+        THROW 50003, N'FORBIDDEN_ROW:Only self or Admin may bump session version', 1;
+
     IF NOT EXISTS (SELECT 1 FROM auth.[User] WHERE UserId = @UserId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:User not found', 1;
 

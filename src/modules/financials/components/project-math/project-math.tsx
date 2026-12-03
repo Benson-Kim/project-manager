@@ -48,6 +48,8 @@ const CARDS: { key: string; category: Category; Card: ComponentType<CardProps> }
 interface ProjectMathProps {
   projectId: number;
   currency: string;
+  /** Days nobody works, "YYYY-MM-DD", for the cards that count working days. */
+  nonWorkingDays: readonly string[];
   saved: { state: ProjectMathState | null; rowVer: number | null };
   canSave: boolean;
 }
@@ -61,6 +63,7 @@ interface ProjectMathProps {
 export function ProjectMath({
   projectId,
   currency: projectCurrency,
+  nonWorkingDays,
   saved,
   canSave,
 }: ProjectMathProps) {
@@ -187,6 +190,7 @@ export function ProjectMath({
               key={round}
               onUse={use}
               currency={symbol}
+              nonWorkingDays={nonWorkingDays}
               initial={startCards[key]}
               onChange={(cardValues) => {
                 values.current[key] = cardValues;

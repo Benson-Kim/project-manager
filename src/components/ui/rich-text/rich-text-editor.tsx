@@ -5,6 +5,8 @@ import { useState } from "react";
 import { useFieldContext } from "@/components/ui/form/field";
 import { asRichText } from "@/lib/rich-text/plain-text";
 import type { EditorHeight, ImageUploadTarget } from "./editor-surface";
+import type { MentionPerson } from "./mention-extensions";
+import { useMentionPeople } from "./mention-people";
 
 /**
  * Word-like rich-text field (ADR-0025). This wrapper is light; the Tiptap
@@ -46,6 +48,8 @@ export interface RichTextEditorProps {
   findSeed?: string;
   /** Enables pasting and dropping images directly into the editor. */
   imageUpload?: ImageUploadTarget;
+  /** The people `@` may name here; the page's own by default. */
+  mentionPeople?: readonly MentionPerson[];
   /** Test hook on the wrapper. */
   testId?: string;
 }
@@ -62,9 +66,13 @@ export function RichTextEditor({
   findReplace = false,
   findSeed,
   imageUpload,
+  mentionPeople,
   testId,
 }: RichTextEditorProps) {
   const field = useFieldContext();
+  // A page may name its people once for every box on it (MentionPeopleScope).
+  const pagePeople = useMentionPeople();
+  const people = mentionPeople ?? pagePeople;
   // State, not a ref: the editor mounts once the bridge exists, and reads it.
   const [bridge, setBridge] = useState<HTMLInputElement | null>(null);
 
@@ -96,6 +104,7 @@ export function RichTextEditor({
           findReplace={findReplace}
           findSeed={findSeed}
           imageUpload={imageUpload}
+          mentionPeople={people}
         />
       ) : (
         <EditorPlaceholder />

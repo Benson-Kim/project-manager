@@ -37,7 +37,7 @@ function initialForm() {
   };
 }
 
-export function DurationCard({ onUse, initial: saved, onChange }: CardProps) {
+export function DurationCard({ onUse, initial: saved, onChange, nonWorkingDays = [] }: CardProps) {
   const startWith = useStartValues(saved, { form: initialForm(), days: "15" });
   const [form, setForm] = useState(startWith.form);
   const [days, setDays] = useState(startWith.days);
@@ -46,12 +46,28 @@ export function DurationCard({ onUse, initial: saved, onChange }: CardProps) {
     setForm((previous) => ({ ...previous, ...patch }));
 
   const span = useMemo(
-    () => duration({ start: form.start, end: form.end, holidays: form.holidays }),
-    [form.start, form.end, form.holidays],
+    () =>
+      duration({
+        start: form.start,
+        end: form.end,
+        holidays: form.holidays,
+        holidayDates: nonWorkingDays,
+      }),
+    [form.start, form.end, form.holidays, nonWorkingDays],
+  );
+  const marked = useMemo(
+    () => duration({ start: form.start, end: form.end, holidayDates: nonWorkingDays }).holidayCount,
+    [form.start, form.end, nonWorkingDays],
   );
   const deadline = useMemo(
-    () => addWorkingDays({ start: form.start, days, holidays: form.holidays }),
-    [form.start, form.holidays, days],
+    () =>
+      addWorkingDays({
+        start: form.start,
+        days,
+        holidays: form.holidays,
+        holidayDates: nonWorkingDays,
+      }),
+    [form.start, form.holidays, days, nonWorkingDays],
   );
 
   const primary =
@@ -118,6 +134,7 @@ export function DurationCard({ onUse, initial: saved, onChange }: CardProps) {
         {span.endMs !== null ? <Kv label={M.endsOn} value={formatDay(span.endMs)} /> : null}
       </Rows>
 
+      {marked > 0 ? <Note>{M.fromCalendar(marked)}</Note> : null}
       {span.reversed ? <Note tone="warning">{M.reversed}</Note> : null}
 
       <FieldGrid>

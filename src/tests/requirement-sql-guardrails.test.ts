@@ -158,7 +158,7 @@ describe("requirement writes lock the project before their checks (ADR-0037)", (
 
   it("a one-link allocation goes through the proc that owns the rule check (ADR-0061)", () => {
     expect(sql(join(DIR, "usp_Requirement_Allocate.sql"))).toContain(
-      "EXEC dbo.usp_Requirement_ReplaceAllocations",
+      "EXEC internal.usp_Requirement_ReplaceAllocations",
     );
   });
 });

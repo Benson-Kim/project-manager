@@ -6,8 +6,11 @@ import {
   readMark,
   readUsage,
   trustedNow,
+  verifyStateMac,
   type LicenceStatus,
+  type Mark,
   type PublicKeys,
+  type Usage,
 } from "./policy";
 import { readStoredLicence, type StoredLicence } from "./repository";
 
@@ -18,6 +21,7 @@ export interface GateEnv {
   machineHash: string;
   keys: PublicKeys;
   markKey: Buffer;
+  userKey?: string;
 }
 
 function parseKeys(raw: string | undefined): PublicKeys {
@@ -38,6 +42,7 @@ export function gateEnv(env: NodeJS.ProcessEnv = process.env): GateEnv {
     machineHash: env.PM_LICENCE_MACHINE ?? "",
     keys: parseKeys(env.PM_LICENCE_PUBLIC_KEYS),
     markKey: Buffer.from(env.PM_LICENCE_MARK_KEY ?? "", "base64url"),
+    userKey: env.PM_LICENCE_USER_KEY || undefined,
   };
 }
 
@@ -46,8 +51,10 @@ function assess(
   stored: StoredLicence | null,
   wall: number,
   seenMark = 0,
-): { status: LicenceStatus; changesAt: number; mark: number } {
-  if (!env.enforce) return { status: "off", changesAt: Infinity, mark: seenMark };
+  seenUsedMs = 0,
+): { status: LicenceStatus; changesAt: number; mark: number; usedMs: number } {
+  if (!env.enforce)
+    return { status: "off", changesAt: Infinity, mark: seenMark, usedMs: seenUsedMs };
   const licence = openLicence(stored?.licence, env.keys);
   const checkIn = licence
     ? openCheckIn(stored?.checkIn, env.keys, {
@@ -55,25 +62,42 @@ function assess(
         machineHash: env.machineHash,
       })
     : null;
-  const mark = readMark(stored?.mark, env.markKey);
+  const combinedOk =
+    !licence ||
+    stored?.stateMac === undefined ||
+    stored.stateMac === null ||
+    verifyStateMac(
+      stored.stateMac,
+      licence.licenceId,
+      (stored.mark as Mark | null) ?? null,
+      (stored.usage as Usage | null) ?? null,
+      env.markKey,
+    );
+  const mark = combinedOk ? readMark(stored?.mark, env.markKey) : "tampered";
   const lastServerTime = checkIn?.serverTime ?? null;
   const highest = Math.max(seenMark, typeof mark === "number" ? mark : 0);
   const floors = [highest, lastServerTime ?? 0];
-  const usedMs = licence ? readUsage(stored?.usage, licence.licenceId, env.markKey) : 0;
+  const localUsed = licence
+    ? combinedOk
+      ? readUsage(stored?.usage, licence.licenceId, env.markKey)
+      : Infinity
+    : 0;
+  const usedMs = Math.max(localUsed, checkIn?.usedMs ?? 0, seenUsedMs);
+  const nextSeenUsedMs = Number.isFinite(usedMs) ? usedMs : seenUsedMs;
   const status = evaluate({
     enforce: true,
     licence,
     machineHash: env.machineHash,
     now: trustedNow({ wall, monotonic: 0, anchor: null, floors }),
     lastServerTime,
-    markTrusted: typeof mark === "number",
+    markTrusted: combinedOk && typeof mark === "number",
     usedMs,
   });
   const changesAt =
     licence?.kind === "trial"
       ? Math.min(licence.expiresAt ?? Infinity, (lastServerTime ?? Infinity) + OFFLINE_GRACE)
       : Infinity;
-  return { status, changesAt, mark: highest };
+  return { status, changesAt, mark: highest, usedMs: nextSeenUsedMs };
 }
 
 export function licenceStatus(
@@ -92,16 +116,18 @@ export type LicenceGate = (() => Promise<LicenceStatus>) & { invalidate(): void 
 
 export function createLicenceGate(deps: {
   env: () => GateEnv;
-  read: (machineHash: string) => Promise<StoredLicence | null>;
+  read: (machineHash: string, userKey?: string) => Promise<StoredLicence | null>;
   wall: () => number;
 }): LicenceGate {
   let seenMark = 0;
+  let seenUsedMs = 0;
   let cached: { status: LicenceStatus; from: number; until: number } | null = null;
   let pending: Promise<LicenceStatus> | null = null;
   const load = async (env: GateEnv, wall: number) => {
-    const stored = env.machineHash ? await deps.read(env.machineHash) : null;
-    const { status, changesAt, mark } = assess(env, stored, wall, seenMark);
+    const stored = env.machineHash ? await deps.read(env.machineHash, env.userKey) : null;
+    const { status, changesAt, mark, usedMs } = assess(env, stored, wall, seenMark, seenUsedMs);
     seenMark = mark;
+    seenUsedMs = usedMs;
     cached =
       status === "active"
         ? { status, from: wall, until: Math.min(wall + GATE_CACHE_FOR, changesAt) }

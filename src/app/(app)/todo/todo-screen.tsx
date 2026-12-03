@@ -4,6 +4,7 @@ import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
 import { getUserPreference } from "@/lib/repositories/user-preference";
+import { viewerToday } from "@/lib/viewer-day";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNull } from "@/lib/row-access";
 import { formatDate } from "@/lib/format";
@@ -66,6 +67,8 @@ export async function TodoScreen({
 
   // Shared with the layout's project switcher (cached per request).
   const projectOptions = await listProjectOptions(session.userId);
+  // One "today" for every panel on this page: the viewer's day, not the server's (ADR-0077).
+  const today = await viewerToday();
   const projectFilter = parseProjectFilter(flat.project, projectOptions);
   const filters: TodoListFilters = {
     status: flat.status ?? null,
@@ -89,7 +92,10 @@ export async function TodoScreen({
     isCalendar
       ? []
       : listForView(effectiveParams, (p, size) =>
-          listTodoItems(p, session.userId, filteredProjectId(projectFilter), size, filters),
+          listTodoItems(p, session.userId, filteredProjectId(projectFilter), size, {
+            ...filters,
+            today,
+          }),
         ),
     getListPreference(session.userId, "todo-items").catch(() => null),
     getUpcomingAlertRows(session.userId).catch(() => []),
@@ -108,6 +114,7 @@ export async function TodoScreen({
             withoutProject: projectFilter.kind === "none",
           },
           session.userId,
+          today,
         )
       : null,
     isPlanner
@@ -119,6 +126,7 @@ export async function TodoScreen({
             withoutProject: projectFilter.kind === "none",
           },
           session.userId,
+          today,
         )
       : null,
     loadProjectColumns(
@@ -230,6 +238,7 @@ export async function TodoScreen({
             <TodoCalendar
               {...calendar}
               projectFilterOptions={projectOptions}
+              canSetHoliday={session.role === "Admin"}
               canAdd={canCreate}
               switchable={!calendarOnly}
             />

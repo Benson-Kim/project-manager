@@ -64,6 +64,11 @@ function call(n = 0) {
   return execProc.mock.calls[n] as [string, Record<string, unknown>];
 }
 
+/** The call to one proc, whatever a save reads or indexes around it. */
+function callTo(proc: string) {
+  return execProc.mock.calls.find((c) => c[0] === proc) as [string, Record<string, unknown>];
+}
+
 /** Child procs answer with their scope; the follow-up read is the workspace. */
 function answerWith(scope: Record<string, unknown>) {
   execProc.mockImplementation((proc: string) =>
@@ -141,7 +146,9 @@ describe("meetings repository: meetings", () => {
   });
 
   it("update never sends a project, even when one was posted", async () => {
-    execProc.mockResolvedValue([meetingDbRow()]);
+    execProc.mockImplementation((proc: string) =>
+      Promise.resolve(proc === "usp_Meeting_GetWorkspace" ? [workspaceDbRow()] : [meetingDbRow()]),
+    );
     const input = updateMeetingFormSchema.parse({
       meetingId: "2",
       rowVer: "1001",
@@ -149,7 +156,7 @@ describe("meetings repository: meetings", () => {
       projectId: "99",
     });
     await updateMeeting(input, ACTOR);
-    const [proc, params] = call();
+    const [proc, params] = callTo("usp_Meeting_Update");
     expect(proc).toBe("usp_Meeting_Update");
     expect(params).not.toHaveProperty("ProjectId");
     expect(params).toMatchObject({ MeetingId: 2, RowVer: 1001, Subject: "Weekly progress" });
@@ -289,6 +296,7 @@ describe("meetings repository: participant roster", () => {
         Label: "A",
         MeetingParticipantId: null,
         IsApology: null,
+        IsChair: false,
         IsHistorical: false,
         GuestName: null,
         GuestOrganization: null,
@@ -392,7 +400,7 @@ describe("meetings repository: minutes and participants", () => {
       }),
       ACTOR,
     );
-    expect(call(0)).toEqual([
+    expect(callTo("usp_MeetingAgendaItem_Update")).toEqual([
       "usp_MeetingAgendaItem_Update",
       { MeetingAgendaItemId: 1, AgendaItem: "A", RowVer: 4, ActorUserId: ACTOR },
     ]);
@@ -406,7 +414,7 @@ describe("meetings repository: minutes and participants", () => {
       }),
       ACTOR,
     );
-    expect(call(2)).toEqual([
+    expect(callTo("usp_MeetingActionItem_Update")).toEqual([
       "usp_MeetingActionItem_Update",
       {
         MeetingActionItemId: 1,
@@ -429,7 +437,7 @@ describe("meetings repository: minutes and participants", () => {
       }),
       ACTOR,
     );
-    expect(call(4)).toEqual([
+    expect(callTo("usp_MeetingActionFollowUp_Update")).toEqual([
       "usp_MeetingActionFollowUp_Update",
       {
         MeetingActionFollowUpId: 1,
@@ -473,6 +481,7 @@ describe("meetings repository: minutes and participants", () => {
           {
             discussionPointId: 1,
             agendaItemId: null,
+            meetingId: null,
             action: "Do it",
             assignedToStakeholderId: 3,
             assigneeOther: null,
@@ -486,6 +495,7 @@ describe("meetings repository: minutes and participants", () => {
       {
         DiscussionPointId: 1,
         AgendaItemId: null,
+        MeetingId: null,
         Action: "Do it",
         AssignedToStakeholderId: 3,
         AssigneeOther: null,
@@ -584,8 +594,8 @@ describe("meetings repository: minutes and participants", () => {
             meetingId: 2,
             stamp: 2004,
             participants: [
-              { stakeholderId: 3, isApology: false },
-              { stakeholderId: 4, isApology: true },
+              { stakeholderId: 3, isApology: false, isChair: true },
+              { stakeholderId: 4, isApology: true, isChair: false },
             ],
           },
           ACTOR,
@@ -594,7 +604,7 @@ describe("meetings repository: minutes and participants", () => {
       {
         MeetingId: 2,
         ParticipantsJson:
-          '[{"stakeholderId":3,"isApology":false},{"stakeholderId":4,"isApology":true}]',
+          '[{"stakeholderId":3,"isApology":false,"isChair":true},{"stakeholderId":4,"isApology":true,"isChair":false}]',
         Stamp: 2004,
       },
     ],

@@ -16,6 +16,27 @@ export interface WatchdogDeps {
   log: Logger;
 }
 
+/** A probe that never answers is silence, not a reason to hold every later check off. */
+export const REACHABLE_GUARD_MS = 30_000;
+
+function within(probe: () => Promise<boolean>, ms: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    Promise.resolve()
+      .then(probe)
+      .then(
+        (answer) => {
+          clearTimeout(timer);
+          resolve(answer);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      );
+  });
+}
+
 export type CheckResult = "ok" | "recovered" | "down" | "busy";
 
 export function createDbWatchdog(deps: WatchdogDeps): { check: () => Promise<CheckResult> } {
@@ -27,7 +48,7 @@ export function createDbWatchdog(deps: WatchdogDeps): { check: () => Promise<Che
       if (running) return "busy";
       running = true;
       try {
-        if (await deps.reachable()) {
+        if (await within(deps.reachable, REACHABLE_GUARD_MS)) {
           if (told) {
             deps.log.info("[db-watchdog] the database engine is back");
             deps.onRecovered();

@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import {
+  markerFor,
+  nextDayWorked,
+  nonWorkingDaySet,
+  nonWorkingDaysByDay,
+} from "../non-working-days";
+import type { NonWorkingDay, NonWorkingDayKind } from "../schemas/non-working-day";
+
+const day = (
+  nonWorkingDayId: number,
+  date: string,
+  kind: NonWorkingDayKind,
+  userId?: number | null,
+): NonWorkingDay => ({
+  nonWorkingDayId,
+  userId: userId ?? (kind === "holiday" ? null : 7),
+  day: date,
+  kind,
+  icon: "sun",
+  note: null,
+  rowVer: 1,
+});
+
+describe("nonWorkingDaysByDay", () => {
+  it("keys the days it is given", () => {
+    const byDay = nonWorkingDaysByDay([
+      day(1, "2026-12-24", "holiday"),
+      day(2, "2026-12-28", "off"),
+    ]);
+    expect([...byDay.keys()]).toEqual(["2026-12-24", "2026-12-28"]);
+    expect(byDay.get("2026-12-24")).toHaveLength(1);
+  });
+
+  it("keeps both the statutory holiday and the viewer's own day on one date, holiday first", () => {
+    const byDay = nonWorkingDaysByDay([
+      day(2, "2026-12-25", "vacation"),
+      day(1, "2026-12-25", "holiday"),
+    ]);
+    expect(byDay.get("2026-12-25")?.map((d) => d.kind)).toEqual(["holiday", "vacation"]);
+  });
+
+  it("orders two days of the same kind by their id, so a repaint cannot reshuffle them", () => {
+    const byDay = nonWorkingDaysByDay([day(9, "2026-12-25", "off"), day(3, "2026-12-25", "off")]);
+    expect(byDay.get("2026-12-25")?.map((d) => d.nonWorkingDayId)).toEqual([3, 9]);
+  });
+
+  it("drops days outside the window it is given", () => {
+    const byDay = nonWorkingDaysByDay(
+      [day(1, "2026-11-30", "off"), day(2, "2026-12-01", "off"), day(3, "2027-01-11", "off")],
+      { from: "2026-12-01", to: "2027-01-10" },
+    );
+    expect([...byDay.keys()]).toEqual(["2026-12-01"]);
+  });
+
+  it("keeps the window's own edges", () => {
+    const byDay = nonWorkingDaysByDay([day(1, "2026-12-01", "off"), day(2, "2027-01-10", "off")], {
+      from: "2026-12-01",
+      to: "2027-01-10",
+    });
+    expect([...byDay.keys()]).toEqual(["2026-12-01", "2027-01-10"]);
+  });
+
+  it("returns an empty map for no days", () => {
+    expect(nonWorkingDaysByDay([]).size).toBe(0);
+  });
+});
+
+describe("markerFor", () => {
+  it("gives the day's leading marker, and nothing for a working day", () => {
+    const byDay = nonWorkingDaysByDay([
+      day(2, "2026-12-25", "vacation"),
+      day(1, "2026-12-25", "holiday"),
+    ]);
+    expect(markerFor(byDay, "2026-12-25")?.kind).toBe("holiday");
+    expect(markerFor(byDay, "2026-12-26")).toBeUndefined();
+  });
+});
+
+describe("nonWorkingDaySet", () => {
+  it("holds one entry per date, however many marks that date carries", () => {
+    const set = nonWorkingDaySet([
+      day(1, "2026-12-25", "holiday"),
+      day(2, "2026-12-25", "vacation"),
+      day(3, "2026-12-28", "off"),
+    ]);
+    expect([...set].sort()).toEqual(["2026-12-25", "2026-12-28"]);
+  });
+});
+
+describe("nextDayWorked", () => {
+  const notWorked = new Set(["2026-12-24", "2026-12-25", "2026-12-26"]);
+
+  it("leaves a day that is worked where it is", () => {
+    expect(nextDayWorked("2026-12-23", notWorked)).toBe("2026-12-23");
+  });
+
+  it("steps over a run of days not worked, month end included", () => {
+    expect(nextDayWorked("2026-12-24", notWorked)).toBe("2026-12-27");
+    expect(nextDayWorked("2026-12-31", new Set(["2026-12-31"]))).toBe("2027-01-01");
+  });
+
+  it("gives the day back rather than walking for ever", () => {
+    const everyDay = new Set(
+      Array.from({ length: 800 }, (_, i) =>
+        new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString().slice(0, 10),
+      ),
+    );
+    expect(nextDayWorked("2026-01-01", everyDay)).toBe("2026-01-01");
+  });
+});

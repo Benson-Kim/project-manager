@@ -69,6 +69,8 @@ for (const c of CASES) {
 
     const undo = page.getByTestId("page-undo");
     const redo = page.getByTestId("page-redo");
+    const announcer = page.getByTestId("live-announcer");
+    const saved = messages.datasheet.saved(c.change);
     await expect(undo).toBeDisabled();
     await expect(redo).toBeDisabled();
 
@@ -80,8 +82,15 @@ for (const c of CASES) {
     await select.selectOption(first);
     await expect(undo).toBeEnabled();
     await expect(undo).toHaveAttribute("title", new RegExp(escapeRegExp(H.undoWhat(c.change))));
+    await expect(announcer).toHaveText(saved, { timeout: 30_000 });
+
+    // One live region says the same words twice, so a second save of the same column changes
+    // nothing to wait for. Emptied first, its next announcement marks the save Undo takes back.
+    await announcer.evaluate((region) => {
+      region.textContent = "";
+    });
     await select.selectOption(second);
-    await expect(page.getByText(messages.datasheet.saved(c.change)).first()).toBeAttached();
+    await expect(announcer).toHaveText(saved, { timeout: 30_000 });
 
     await undo.click();
     await expect(select).toHaveValue(first);

@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { createReadStream } from "fs";
 import fs from "fs/promises";
 import path from "path";
@@ -40,6 +40,8 @@ export async function mirrorUploads(
   targetDir: string,
   { replaceDamaged = false }: MirrorOptions = {},
 ): Promise<MirrorResult> {
+  await assertNotSymlink(sourceDir);
+  await assertNotSymlink(targetDir);
   const result: MirrorResult = { copied: 0, damaged: [] };
   for (const a of await subdirs(sourceDir)) {
     for (const b of await subdirs(path.join(sourceDir, a))) {
@@ -47,23 +49,34 @@ export async function mirrorUploads(
       for (const name of await files(shard)) {
         if (!HASH.test(name) || !name.startsWith(a + b)) continue;
         const source = path.join(shard, name);
+        const srcStat = await lstatOrNull(source);
+        if (!srcStat || srcStat.isSymbolicLink() || !srcStat.isFile()) continue;
         const dest = path.join(targetDir, a, b, name);
-        if (await exists(dest)) {
+        const destStat = await lstatOrNull(dest);
+        if (destStat) {
+          if (destStat.isSymbolicLink() || !destStat.isFile()) {
+            throw new Error(`Refusing symbolic link or non-file at ${dest}`);
+          }
           const intact = replaceDamaged
             ? (await sha256Of(dest)) === name
-            : (await fs.stat(dest)).size === (await fs.stat(source)).size;
+            : destStat.size === srcStat.size;
           if (intact) continue;
         }
         await fs.mkdir(path.dirname(dest), { recursive: true });
-        const partial = `${dest}.partial`;
-        await fs.copyFile(source, partial);
-        if ((await sha256Of(partial)) !== name) {
-          await fs.unlink(partial);
-          result.damaged.push(`${a}/${b}/${name}`);
-          continue;
+        const partial = `${dest}.${randomBytes(8).toString("hex")}.partial`;
+        await copyFileExclusive(source, partial);
+        try {
+          if ((await sha256Of(partial)) !== name) {
+            await fs.unlink(partial).catch(() => undefined);
+            result.damaged.push(`${a}/${b}/${name}`);
+            continue;
+          }
+          await fs.rename(partial, dest);
+          result.copied++;
+        } catch (err) {
+          await fs.unlink(partial).catch(() => undefined);
+          throw err;
         }
-        await fs.rename(partial, dest);
-        result.copied++;
       }
     }
   }
@@ -109,23 +122,59 @@ export async function restoreUploads(sources: string[], uploadsDir: string): Pro
 
 async function subdirs(dir: string): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
-  return entries.filter((e) => e.isDirectory() && SHARD.test(e.name)).map((e) => e.name);
+  return entries
+    .filter((e) => !e.isSymbolicLink() && e.isDirectory() && SHARD.test(e.name))
+    .map((e) => e.name);
 }
 
 async function files(dir: string): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
-  return entries.filter((e) => e.isFile()).map((e) => e.name);
+  return entries.filter((e) => !e.isSymbolicLink() && e.isFile()).map((e) => e.name);
+}
+
+async function lstatOrNull(file: string) {
+  try {
+    return await fs.lstat(file);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+async function assertNotSymlink(target: string): Promise<void> {
+  const stat = await lstatOrNull(target);
+  if (stat?.isSymbolicLink()) {
+    throw new Error(`Refusing symbolic link at ${target}`);
+  }
+}
+
+async function copyFileExclusive(source: string, tempPath: string): Promise<void> {
+  const srcHandle = await fs.open(source, "r");
+  let dstHandle: fs.FileHandle | null = null;
+  try {
+    dstHandle = await fs.open(tempPath, "wx");
+    const buffer = Buffer.allocUnsafe(65536);
+    let offset = 0;
+    while (true) {
+      const { bytesRead } = await srcHandle.read(buffer, 0, buffer.length, offset);
+      if (bytesRead === 0) break;
+      await dstHandle.write(buffer, 0, bytesRead);
+      offset += bytesRead;
+    }
+  } catch (err) {
+    await dstHandle?.close().catch(() => undefined);
+    dstHandle = null;
+    await fs.unlink(tempPath).catch(() => undefined);
+    throw err;
+  } finally {
+    await dstHandle?.close().catch(() => undefined);
+    await srcHandle.close().catch(() => undefined);
+  }
 }
 
 /** False only when it is not there; any other error (access, I/O) is thrown. */
 async function exists(file: string): Promise<boolean> {
-  try {
-    await fs.stat(file);
-    return true;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw err;
-  }
+  return (await lstatOrNull(file)) !== null;
 }
 
 async function sha256Of(file: string): Promise<string> {
