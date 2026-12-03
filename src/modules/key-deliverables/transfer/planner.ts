@@ -97,7 +97,8 @@ export interface WbsPlan {
 const lower = (value: string) => value.toLowerCase();
 const sameAmount = (a: number | null, b: number | null) =>
   a === b || (a !== null && b !== null && Math.abs(a - b) < 0.005);
-const blankToNull = (value: string | null) => (value === null || value.trim() === "" ? null : value);
+const blankToNull = (value: string | null) =>
+  value === null || value.trim() === "" ? null : value;
 const MAX_DEPTH = 10_000;
 
 function lookup(options: string[]) {
@@ -121,7 +122,11 @@ export function planWbs(input: PlanInput): WbsPlan {
   const seen = new Set<string>();
   const rows: WbsEntry[] = [];
   for (const entry of input.entries) {
-    const row = { ...entry, uid: lower(entry.uid), parentUid: entry.parentUid === null ? null : lower(entry.parentUid) };
+    const row = {
+      ...entry,
+      uid: lower(entry.uid),
+      parentUid: entry.parentUid === null ? null : lower(entry.parentUid),
+    };
     if (seen.has(row.uid)) {
       report.dropped({ uid: row.uid, label: row.title });
       continue;
@@ -140,10 +145,17 @@ export function planWbs(input: PlanInput): WbsPlan {
     else matched.push({ file: row, local });
   }
 
-  const listed = (value: string | null, find: (label: string) => string | undefined, current: string | null) => {
-    if (value === null || lower(value.trim()) === lower(current ?? "")) return { value: current, refused: false };
+  const listed = (
+    value: string | null,
+    find: (label: string) => string | undefined,
+    current: string | null,
+  ) => {
+    if (value === null || lower(value.trim()) === lower(current ?? ""))
+      return { value: current, refused: false };
     const label = find(value);
-    return label === undefined ? { value: current, refused: true } : { value: label, refused: false };
+    return label === undefined
+      ? { value: current, refused: true }
+      : { value: label, refused: false };
   };
 
   const createOp = (row: WbsEntry): { op: CreateOp; trimmed: boolean } => {
@@ -210,7 +222,9 @@ export function planWbs(input: PlanInput): WbsPlan {
     if (!emitted.has(row.uid)) report.dropped({ uid: row.uid, label: row.title });
   }
 
-  const gainsChildren = new Set(creates.flatMap((op) => (op.parentUid === null ? [] : [op.parentUid])));
+  const gainsChildren = new Set(
+    creates.flatMap((op) => (op.parentUid === null ? [] : [op.parentUid])),
+  );
   const updates: UpdateOp[] = [];
   const kept = new Set<string>();
   for (const { file, local } of matched) {
@@ -229,7 +243,11 @@ export function planWbs(input: PlanInput): WbsPlan {
     }
   }
 
-  function diff(file: WbsEntry, local: LocalWbs, summary: boolean): { op: UpdateOp | null; trimmed: boolean } {
+  function diff(
+    file: WbsEntry,
+    local: LocalWbs,
+    summary: boolean,
+  ): { op: UpdateOp | null; trimmed: boolean } {
     const priority = listed(file.priority, priorityOf, local.priority);
     const status = listed(file.status, statusOf, local.status);
     let trimmed = priority.refused || status.refused;
@@ -240,7 +258,8 @@ export function planWbs(input: PlanInput): WbsPlan {
         const ordered = file.startDate <= file.deadline;
         const afterRequest = local.requestedDate === null || file.deadline >= local.requestedDate;
         const keepsDay = !local.isMilestone || file.isMilestone || file.startDate === file.deadline;
-        if (ordered && afterRequest && keepsDay) dates = { startDate: file.startDate, deadline: file.deadline };
+        if (ordered && afterRequest && keepsDay)
+          dates = { startDate: file.startDate, deadline: file.deadline };
         else trimmed = true;
       }
     }
@@ -261,8 +280,12 @@ export function planWbs(input: PlanInput): WbsPlan {
     const color = file.color ?? local.color;
     const budgetSet = !summary && file.budget !== null && !sameAmount(file.budget, local.budget);
     const needsFull =
-      priority.value !== local.priority || actualDate !== local.actualDate || color !== local.color || budgetSet;
-    const note = file.note !== null && file.note.trim() !== "" && file.note !== local.note ? file.note : null;
+      priority.value !== local.priority ||
+      actualDate !== local.actualDate ||
+      color !== local.color ||
+      budgetSet;
+    const note =
+      file.note !== null && file.note.trim() !== "" && file.note !== local.note ? file.note : null;
 
     const full: FullUpdate | null = needsFull
       ? {
@@ -289,7 +312,8 @@ export function planWbs(input: PlanInput): WbsPlan {
       setStatus: full ? null : newStatus,
       note,
     };
-    const changes = endMilestone || makeMilestone || dates || full || op.rename || op.setStatus || note;
+    const changes =
+      endMilestone || makeMilestone || dates || full || op.rename || op.setStatus || note;
     return { op: changes ? op : null, trimmed };
   }
 
@@ -344,11 +368,18 @@ export function planWbs(input: PlanInput): WbsPlan {
       continue;
     }
     addEdge(predecessor, successor);
-    links.push({ predecessorUid: predecessor, successorUid: successor, type: dependency.type, lagDays: dependency.lagDays });
+    links.push({
+      predecessorUid: predecessor,
+      successorUid: successor,
+      type: dependency.type,
+      lagDays: dependency.lagDays,
+    });
   }
 
   const localRows = new Map(
-    input.local.filter((row) => !row.isDeleted).map((row) => [row.uid, { id: row.id, rowVer: row.rowVer }] as const),
+    input.local
+      .filter((row) => !row.isDeleted)
+      .map((row) => [row.uid, { id: row.id, rowVer: row.rowVer }] as const),
   );
   return { creates, updates, links, localRows, report: report.build() };
 }

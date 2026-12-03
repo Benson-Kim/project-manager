@@ -108,7 +108,8 @@ async function applyPlan(
   }
 
   const currentVersion = async (id: number) =>
-    versionSchema.parse((await call("usp_KeyDeliverable_GetById", { KeyDeliverableId: id }))[0]).RowVer;
+    versionSchema.parse((await call("usp_KeyDeliverable_GetById", { KeyDeliverableId: id }))[0])
+      .RowVer;
 
   for (const op of plan.updates) {
     await applyUpdate(op, idOf(op.uid), call, currentVersion, projectId);
