@@ -92,14 +92,16 @@ describe("copying a backup to the chosen folder", () => {
   it("writes every byte when a write takes only part of the buffer", async () => {
     const copyDir = path.join(dir, "copies");
     const open = fsp.open.bind(fsp);
-    const spy = vi.spyOn(fsp, "open").mockImplementation(async (...args: Parameters<typeof open>) => {
-      const handle = await open(...args);
-      if (args[1] !== "wx") return handle;
-      const write = handle.write.bind(handle);
-      handle.write = ((buffer: Buffer, offset: number, length: number) =>
-        write(buffer, offset, Math.min(3, length))) as typeof handle.write;
-      return handle;
-    });
+    const spy = vi
+      .spyOn(fsp, "open")
+      .mockImplementation(async (...args: Parameters<typeof open>) => {
+        const handle = await open(...args);
+        if (args[1] !== "wx") return handle;
+        const write = handle.write.bind(handle);
+        handle.write = ((buffer: Buffer, offset: number, length: number) =>
+          write(buffer, offset, Math.min(3, length))) as typeof handle.write;
+        return handle;
+      });
 
     try {
       const result = await backupDatabase("daily", {
