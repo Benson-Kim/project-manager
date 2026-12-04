@@ -143,8 +143,7 @@ export const messages = {
     securing: "Protecting the database passwords…",
     backupPermissionNeeded: "Modulus cannot check that your backups can be restored.",
     backupPermissionDetail:
-      "One administrator approval puts this right. Not an administrator? Choose Later: Modulus " +
-      "still works and still backs up, but it cannot check those backups until this is done.",
+      "One administrator approval puts this right. Choose Later and Modulus works without it.",
     backupPermissionFix: "Fix now",
     backupPermissionFixing: "Fixing the backup check…",
     restored: "Your data is available again",
