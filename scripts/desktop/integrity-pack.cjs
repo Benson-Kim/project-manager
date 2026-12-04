@@ -51,15 +51,37 @@ function collectResourceHashes(resourcesDir) {
   return files;
 }
 
-function buildUpdateConfig(feed, publisherNames) {
-  if (!feed || !Array.isArray(feed) || feed.length === 0) {
-    return { disabled: true, feed: null, publisherNames: [] };
+/**
+ * The update configuration baked into app.asar and read at startup (electron/updater.ts).
+ *
+ * An enabled configuration must name at least one publisher subject. electron-updater
+ * verifies every installer it downloads against them, so an app that has a feed but no
+ * subject refuses its own updates: it starts, logs an error on each launch and never
+ * moves off the version it was installed with. That build cannot be repaired from the
+ * feed afterwards — each PC needs an installer run by hand — so refuse to produce it.
+ *
+ * allowUnverified is for a release meant to ship without signing. The configuration is
+ * then baked disabled, which is what the app does in that state anyway, and says so.
+ */
+function buildUpdateConfig(feed, publisherNames, { allowUnverified = false } = {}) {
+  const off = { disabled: true, feed: null, publisherNames: [] };
+  if (!feed || !Array.isArray(feed) || feed.length === 0) return off;
+  const publishers = (Array.isArray(publisherNames) ? publisherNames : [])
+    .map((name) => (typeof name === "string" ? name.trim() : ""))
+    .filter((name) => name !== "");
+  if (publishers.length === 0) {
+    if (!allowUnverified) {
+      throw new Error(
+        "This build has an update feed but no publisher subject, so every app installed " +
+          "from it would refuse the update it downloads and stay on this version. " +
+          "Configure signing (PM_PUBLISHER with a signing method, docs/RELEASE-CHECKLIST.md), " +
+          "or build without a feed (PM_UPDATE_FEED=off), or set PM_ALLOW_UNSIGNED_RELEASE=true " +
+          "to ship with auto-update switched off on purpose.",
+      );
+    }
+    return off;
   }
-  return {
-    disabled: false,
-    feed: { ...feed[0] },
-    publisherNames: Array.isArray(publisherNames) ? [...publisherNames] : [],
-  };
+  return { disabled: false, feed: { ...feed[0] }, publisherNames: [...publishers] };
 }
 
 function replaceExeAsarIntegrity(executablePath, newAsarHeaderHash) {
@@ -86,14 +108,20 @@ function replaceExeAsarIntegrity(executablePath, newAsarHeaderHash) {
   fs.writeFileSync(executablePath, Buffer.from(executable.generate()));
 }
 
-async function sealPackagedIntegrity({ resourcesDir, executablePath, feed, publisherNames }) {
+async function sealPackagedIntegrity({
+  resourcesDir,
+  executablePath,
+  feed,
+  publisherNames,
+  allowUnverified,
+}) {
   const asarPath = path.join(resourcesDir, "app.asar");
   const files = collectResourceHashes(resourcesDir);
   const manifest = {
     version: 1,
     mode: "packaged",
     files,
-    update: buildUpdateConfig(feed, publisherNames),
+    update: buildUpdateConfig(feed, publisherNames, { allowUnverified }),
   };
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modulus-asar-"));

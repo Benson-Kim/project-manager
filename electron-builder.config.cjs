@@ -194,6 +194,9 @@ module.exports = {
       executablePath,
       feed,
       publisherNames: signing.publisherName ?? [],
+      // Shipping unsigned is a deliberate choice (the release workflow refuses one without
+      // this), and it bakes the update configuration off rather than on but unusable.
+      allowUnverified: process.env.PM_ALLOW_UNSIGNED_RELEASE === "true",
     });
   },
 };
