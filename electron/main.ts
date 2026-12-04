@@ -54,7 +54,7 @@ import {
 import { registerLicenceIpc } from "./licence/ipc";
 import type { LicenceStatus } from "./licence/policy";
 import { startLicence, type LicenceSetup } from "./licence/start";
-import { createLogger, describeError } from "./log";
+import { createLogger, describeError, errorMessage } from "./log";
 import { APP_BETA, APP_ID, APP_NAME, carryOverProfile, programDataDir } from "./app-folders";
 import {
   ConfigAccessDeniedError,
@@ -1376,7 +1376,7 @@ async function bootstrap(): Promise<void> {
       type: "error",
       title: "Modulus could not start",
       message: "Modulus could not start.",
-      detail: `${err instanceof Error ? err.message : String(err)}\n\nLog file: ${log.file}`,
+      detail: `${errorMessage(err)}\n\nLog file: ${log.file}`,
       buttons: ["Open log folder", "Close"],
       defaultId: 1,
     });
