@@ -81,7 +81,7 @@ export async function runDatabaseDeploy(deps: DeployDeps): Promise<number> {
     );
     return DEPLOY_OK;
   } catch (err) {
-    log.error("[deploy] failed; the database was left as it was found", err);
+    log.error("[deploy] failed; the database may be part-way through this update", err);
     return DEPLOY_FAILED;
   }
 }
