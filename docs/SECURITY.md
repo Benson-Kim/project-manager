@@ -152,7 +152,9 @@ foundation module.
   (`MSSQL_SA_PASSWORD`, or `DB_ADMIN_USER` / `DB_ADMIN_PASSWORD`) is used only by
   the operator's scripts. On the desktop edition, elevated provisioning
   pre-creates the database, scopes `pm_app` to `db_owner` of only its own
-  database (no `dbcreator`, no `sysadmin`) for migrations, backups and restores,
+  database (no `dbcreator`, no `sysadmin`, plus `CREATE ANY DATABASE`, which
+  `RESTORE VERIFYONLY` and `FILELISTONLY` require) for migrations, backups and
+  restores,
   and provisions `pm_web` (stored in optional `sqlWeb` inside `machine.json`,
   preserving `schemaVersion: 1`) in `app_executor` (`EXECUTE` on `SCHEMA::dbo`
   only) for the Next.js web runtime. Internal-only helpers and `usp_Licence_Save`

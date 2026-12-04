@@ -73,8 +73,10 @@ underlying OS boundary explicit:
     (`Assert-NoReparsePoint`, `Test-TrustedAdminOwner`), granting standard users only narrow read
     rights (`Uploads` writable for attachments, service query/start rights on `MSSQL$PROJECTMGR`).
   - **Least-privilege SQL split:** elevated `electron/setup/provision.ps1` pre-creates the
-    database (`READ_COMMITTED_SNAPSHOT ON`), strips `dbcreator`/`sysadmin` from `pm_app` (leaving
-    it DB owner of only its own database for schema migrations, backup and restore), and provisions
+    database (`READ_COMMITTED_SNAPSHOT ON`), strips `dbcreator`/`sysadmin` from `pm_app` and grants
+    it `CREATE ANY DATABASE` on its own (leaving it DB owner of only its own database for schema
+    migrations, backup and restore; `RESTORE VERIFYONLY`, `FILELISTONLY` and `HEADERONLY` all
+    demand that permission, while `dbcreator` would also carry `ALTER ANY DATABASE`), and provisions
     `pm_web` (stored in optional `sqlWeb` inside `machine.json`, preserving `schemaVersion: 1`) in
     `app_executor` with `EXECUTE` on `SCHEMA::dbo` only for the Next.js server runtime. Internal
     helper procedures and `usp_Licence_Save` live in `SCHEMA::internal` (never granted to

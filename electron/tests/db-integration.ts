@@ -329,12 +329,20 @@ async function main() {
       const asLogin = (sql: string) =>
         exec(`EXECUTE AS LOGIN = N'${testLogin}'; ${sql}; REVERT;`, "master");
       for (const forbidden of [
-        `CREATE DATABASE ${quoteName(ownDb)}`,
         `ALTER SERVER ROLE [sysadmin] ADD MEMBER ${quoteName(testLogin)}`,
         `EXEC sp_configure N'xp_cmdshell', 1`,
       ]) {
         await assert.rejects(asLogin(forbidden), /permission|not have|does not exist/i, forbidden);
       }
+      // RESTORE VERIFYONLY, FILELISTONLY and HEADERONLY demand CREATE DATABASE permission even
+      // though they create nothing: without it the pre-upgrade backup cannot be verified and the
+      // app refuses to start. dbcreator would hand over ALTER ANY DATABASE too, so it stays out.
+      const permits = (permission: string) =>
+        scalar<number>(
+          `EXECUTE AS LOGIN = N'${testLogin}'; SELECT HAS_PERMS_BY_NAME(NULL, NULL, '${permission}'); REVERT;`,
+        );
+      assert.equal(await permits("CREATE ANY DATABASE"), 1, "can verify a backup");
+      assert.equal(await permits("ALTER ANY DATABASE"), 0, "cannot alter other databases");
     });
 
     console.log(`\nAll ${passed} checks passed.`);
