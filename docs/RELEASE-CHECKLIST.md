@@ -4,6 +4,24 @@ How the Windows installer gets signed, checked and published for the client and 
 testers. The rules behind it are in [ADR-0034](adr/ADR-0034-desktop-update-signing.md); the
 build itself is in [DESKTOP.md](DESKTOP.md).
 
+## Where this stands (2026-12-04)
+
+Signing is not set up. The `desktop-release` environment carries
+`PM_ALLOW_UNSIGNED_RELEASE=true` (set 2026-11-19), so the release job ships an unsigned
+installer with a warning instead of refusing to build.
+
+Two consequences follow, both deliberate while that variable stands:
+
+- SmartScreen warns on a first install.
+- From 1.0.29 onward an installed app has no publisher subject baked in, so the updater
+  refuses to start (`electron/updater.ts`) and the app never offers an update. A PC that
+  installs one of these builds stays on it until someone runs a newer installer by hand.
+  Builds up to 1.0.28 predate that check, verify nothing, and still take whatever the feed
+  offers, so they move to the first signed release on their own.
+
+Setting signing up (below) clears both. Delete `PM_ALLOW_UNSIGNED_RELEASE` in the same
+change, or the job keeps shipping unsigned.
+
 ## One-time set-up
 
 Buy and set up, in this order (identity validation takes the longest):
