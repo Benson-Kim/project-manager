@@ -24,7 +24,12 @@ vi.mock("../auth/provider", () => ({
 }));
 
 import { action } from "../action";
-import { AppError, type AppErrorCode } from "../errors";
+import {
+  AppError,
+  type AppErrorCode,
+  DatabaseTimeoutError,
+  DatabaseUnavailableError,
+} from "../errors";
 import { messages } from "../messages";
 import { resetRateLimits } from "../rate-limit";
 import { richTextSchema } from "../rich-text/schema";
@@ -401,6 +406,35 @@ describe("failure references and logging", () => {
 
     expect(result.ok).toBe(false);
     expect(logged).toEqual([]);
+  });
+
+  /**
+   * Sign-in names an outage in its own words; every other action used to send the user
+   * away with a reference for something nobody did, and told them to try again — which
+   * after a statement that timed out costs them another half a minute to learn nothing.
+   */
+  it("names a database that is not answering instead of handing out a reference", async () => {
+    const run = makeAction(() => Promise.reject(new DatabaseUnavailableError()));
+    const result = await run({ name: "Acme" });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("INTERNAL");
+    expect(result.error.message).toBe(messages.errors.databaseUnavailable);
+    expect(result.error.message).not.toContain("Reference");
+    // The line a support call would be answered from is still written.
+    expect(onlyLine()).toMatchObject({ code: "INTERNAL", reason: "Database unavailable" });
+  });
+
+  it("says a statement outlived its time rather than that something went wrong", async () => {
+    const run = makeAction(() => Promise.reject(new DatabaseTimeoutError()));
+    const result = await run({ name: "Acme" });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.message).toBe(messages.errors.databaseTimeout);
+    expect(result.error.message).not.toBe(messages.errors.databaseUnavailable);
+    expect(onlyLine().reason).toBe("Database timed out");
   });
 });
 
