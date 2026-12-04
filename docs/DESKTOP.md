@@ -16,7 +16,7 @@ Installer (per user, no admin rights needed)
       ├─ installs SQL Server 2022 Express, instance PROJECTMGR   (first install only)
       ├─ TCP 127.0.0.1:14330 only + firewall block rule           (not reachable from the network)
       ├─ pre-creates the database (`READ_COMMITTED_SNAPSHOT ON`); `sa` disabled
-      ├─ login pm_app (random password): db_owner of its database only (no dbcreator/sysadmin)
+      ├─ login pm_app (random password): db_owner of its database only + CREATE ANY DATABASE (no dbcreator/sysadmin)
       ├─ login pm_web (random password, optional `sqlWeb` in machine.json): app_executor (`EXECUTE` on `dbo` only)
       ├─ service restarts itself after a failure; signed-in users may start it (not stop or configure)
       ├─ %ProgramData%\Project Manager\Backups  (writable by the SQL service)
@@ -467,7 +467,8 @@ administrator. The unit tests and the CI access-list test cannot create a real l
    untouched.
 - **Least privilege on the instance:** elevated provisioning pre-creates
   `ProjectManager`, scopes `pm_app` to `db_owner` of only its own database (no
-  `dbcreator`, no `sysadmin`, `sa` disabled, `xp_cmdshell` off) for schema apply,
+  `dbcreator`, no `sysadmin`, `sa` disabled, `xp_cmdshell` off, plus `CREATE ANY
+  DATABASE` for the `RESTORE` metadata statements) for schema apply,
   backup and restore, and provisions `pm_web` (stored in optional `sqlWeb` inside
   `machine.json`, keeping `schemaVersion: 1`) in `app_executor` (`EXECUTE` on
   `SCHEMA::dbo` only) for the Next.js web server. Internal helper procedures and

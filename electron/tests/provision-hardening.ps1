@@ -213,6 +213,7 @@ try {
   $provisionText = Get-Content -LiteralPath $provisionPath -Raw -Encoding UTF8
   Assert-True ($provisionText.Contains('$WebLogin = if ($Beta) { ''pm_beta_web'' } else { ''pm_web'' }')) 'provision.ps1 must separate pm_web / pm_beta_web'
   Assert-True ($provisionText.Contains('ALTER SERVER ROLE [dbcreator] DROP MEMBER [$AppLogin]')) 'provision.ps1 must drop server-wide dbcreator from AppLogin'
+  Assert-True ($provisionText.Contains('GRANT CREATE ANY DATABASE TO [$AppLogin]')) 'provision.ps1 must grant AppLogin CREATE ANY DATABASE: RESTORE VERIFYONLY and FILELISTONLY need it'
   Assert-True ($provisionText.Contains('SET READ_COMMITTED_SNAPSHOT ON')) 'provision.ps1 must enable READ_COMMITTED_SNAPSHOT'
   Assert-True ($provisionText.Contains('GRANT EXECUTE ON SCHEMA::[dbo] TO [app_executor]')) 'provision.ps1 must grant EXECUTE on dbo schema to app_executor'
 } finally {
