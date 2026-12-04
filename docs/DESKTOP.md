@@ -23,6 +23,12 @@ Installer (per user, no admin rights needed)
       ├─ %ProgramData%\Project Manager\Uploads  (attachments; writable by every local user, ADR-0026)
       └─ %ProgramData%\Project Manager\machine.json  (DB credentials, auth secret, uploadsDir; Admin/SYSTEM-owned, readable only by the Modulus Users group)
 
+The installer runs provisioning only on a PC that has no database engine yet, so a PC set up
+by an earlier build keeps the login it was given. A login without `CREATE ANY DATABASE` can
+write a backup but never verify or restore one, so the app checks at start-up and offers the
+repair (one administrator approval, once a day at most, and the app still opens if nobody can
+approve it). `electron/backup-permission.ts`.
+
 App launch (normal user, no admin needed)
  ├─ reads machine.json, starts a stopped SQL service and waits for a working login
  │    (a PC provisioned before F1 has no uploadsDir: the app runs with file uploads off
