@@ -46,6 +46,7 @@ import {
   wantsDatabaseDeploy,
 } from "./db-deploy";
 import { describeSchemaState, readSchemaState, schemaStampId } from "./db-schema-state";
+import { canVerifyBackups } from "./backup-permission";
 import { createDbWatchdog } from "./db-watchdog";
 import { createDatabaseRecovery, type DatabaseRecovery } from "./db-recovery";
 import { registerDatabaseIpc } from "./database-ipc";
@@ -809,6 +810,51 @@ async function offerConfigSecuring(cfg: MachineConfig): Promise<MachineConfig> {
   return cfg;
 }
 
+/**
+ * A PC set up by an earlier build carries a login that cannot verify or restore
+ * a backup (backup-permission.ts). Provisioning puts it right, but the installer
+ * runs provisioning only on a PC with no database engine yet, so no update fixes
+ * this on its own and the offer has to come from here.
+ *
+ * It never blocks: the client's staff are standard users who may have nobody to
+ * approve it, and a PC whose backups go unchecked still opens and still works.
+ */
+async function offerBackupPermission(cfg: MachineConfig): Promise<void> {
+  if (!app.isPackaged) return;
+  if ((await canVerifyBackups(cfg.sql)) !== false) return;
+  log.error("[backup] this PC's database login cannot verify or restore a backup");
+  const today = new Date().toISOString().slice(0, 10);
+  if (settings.get().backupPermissionOfferedOn === today) return;
+  settings.set({ backupPermissionOfferedOn: today });
+  const copy = messages.desktopDatabase;
+  splash?.hide();
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    title: copy.title,
+    message: copy.backupPermissionNeeded,
+    detail: copy.backupPermissionDetail,
+    buttons: [copy.backupPermissionFix, copy.later],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  splash?.show();
+  if (response !== 0 || quitting) return;
+  setSplashStatus(copy.backupPermissionFixing);
+  try {
+    // Provisioning rewrites machine.json, so the app reads it again from the start
+    // rather than carry a copy that may no longer open the database.
+    if ((await repairWithApproval()) === 0) {
+      app.relaunch();
+      app.exit(0);
+      return;
+    }
+    log.warn("[backup] the repair did not restore the backup check");
+  } catch (err) {
+    log.warn(`[backup] the repair did not complete: ${describeError(err)}`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Attachments folder (ADR-0026 §9). A PC provisioned before F1 has no
 // uploadsDir, and only an administrator can create it. The client's staff are
@@ -1361,6 +1407,8 @@ async function bootstrap(): Promise<void> {
 
     setSplashStatus("Checking the database…");
     verifyResourceIntegrity();
+    // Before the schema check, which may take a backup this login cannot verify.
+    await offerBackupPermission(cfg);
     if (!(await ensureSchemaDeployed(cfg))) {
       quitting = true;
       app.quit();

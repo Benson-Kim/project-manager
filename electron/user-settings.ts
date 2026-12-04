@@ -26,6 +26,8 @@ export interface UserSettings {
   detachedWindow?: Placement;
   /** Spelling and grammar are checked as this user types, and offered on right-click. */
   checkSpelling: boolean;
+  /** The day (YYYY-MM-DD) the offer to restore the backup check was last shown to this user. */
+  backupPermissionOfferedOn?: string;
   /** The version the app last restarted to install; checked and cleared at the next start. */
   updateInstalling?: string;
 }

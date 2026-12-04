@@ -141,6 +141,12 @@ export const messages = {
       "One administrator approval, then Modulus restarts. Not an administrator? Click Later.",
     secureNow: "Protect now",
     securing: "Protecting the database passwords…",
+    backupPermissionNeeded: "Modulus cannot check that your backups can be restored.",
+    backupPermissionDetail:
+      "One administrator approval puts this right. Not an administrator? Choose Later: Modulus " +
+      "still works and still backs up, but it cannot check those backups until this is done.",
+    backupPermissionFix: "Fix now",
+    backupPermissionFixing: "Fixing the backup check…",
     restored: "Your data is available again",
     continue: "You can continue working or sign in again.",
   },
