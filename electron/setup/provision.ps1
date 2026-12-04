@@ -965,10 +965,15 @@ IF DB_ID(N'$Database') IS NULL
     CREATE DATABASE [$Database];
 IF EXISTS (SELECT 1 FROM sys.databases WHERE name = N'$Database' AND is_read_committed_snapshot_on = 0)
     ALTER DATABASE [$Database] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
--- Least privilege (ADR-0032): desktop helper owns ONLY its database (no server-wide sysadmin/dbcreator);
+-- Least privilege (ADR-0032): desktop helper owns ONLY its database (no sysadmin, no dbcreator);
 -- the web server login runs in app_executor with EXECUTE on schema dbo only.
 IF IS_SRVROLEMEMBER(N'sysadmin', N'$AppLogin') = 1 ALTER SERVER ROLE [sysadmin] DROP MEMBER [$AppLogin];
 IF IS_SRVROLEMEMBER(N'dbcreator', N'$AppLogin') = 1 ALTER SERVER ROLE [dbcreator] DROP MEMBER [$AppLogin];
+-- RESTORE VERIFYONLY, FILELISTONLY and HEADERONLY all demand CREATE DATABASE permission even
+-- though they create nothing. Without it the pre-upgrade backup cannot be verified, so the app
+-- refuses to start, and a restore cannot read the backup's file list. Granted on its own rather
+-- than through dbcreator, which would also carry ALTER ANY DATABASE over every database here.
+GRANT CREATE ANY DATABASE TO [$AppLogin];
 IF SUSER_SID(N'$AppLogin') <> (SELECT owner_sid FROM sys.databases WHERE name = N'$Database')
     ALTER AUTHORIZATION ON DATABASE::[$Database] TO [$AppLogin];
 IF SUSER_ID(N'$WebLogin') IS NULL
@@ -1024,7 +1029,7 @@ SELECT 1;
   } catch {
     throw [ProvisionError]::new(50, "Configuring SQL logins failed: $($_.Exception.Message)")
   }
-  Write-Log "Logins '$AppLogin' (db owner, no dbcreator/sysadmin) and '$WebLogin' (app_executor) configured; 'sa' disabled."
+  Write-Log "Logins '$AppLogin' (db owner + create database, no dbcreator/sysadmin) and '$WebLogin' (app_executor) configured; 'sa' disabled."
 
   $config = [ordered]@{
     schemaVersion    = 1

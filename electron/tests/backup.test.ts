@@ -67,6 +67,16 @@ describe("backupDatabase", () => {
     expect(await latestBackup(dir, target.database)).toBeNull();
   });
 
+  it("records how much the failed backup had written, before deleting it", async () => {
+    db.verifyFails = true;
+    const errors: string[] = [];
+    const noisy = { ...log, error: (m: string) => errors.push(m) };
+    await expect(
+      backupDatabase("daily", { target, backupDir: dir, log: noisy as never }),
+    ).rejects.toThrow("not valid");
+    expect(errors.join(" ")).toContain(`${"backup bytes".length} byte(s)`);
+  });
+
   it("refuses a symbolic link or junction backupDir or copyDir", async () => {
     const realTarget = path.join(dir, "real");
     const linkDir = path.join(dir, "link");

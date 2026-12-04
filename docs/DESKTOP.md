@@ -16,20 +16,26 @@ Installer (per user, no admin rights needed)
       ├─ installs SQL Server 2022 Express, instance PROJECTMGR   (first install only)
       ├─ TCP 127.0.0.1:14330 only + firewall block rule           (not reachable from the network)
       ├─ pre-creates the database (`READ_COMMITTED_SNAPSHOT ON`); `sa` disabled
-      ├─ login pm_app (random password): db_owner of its database only (no dbcreator/sysadmin)
+      ├─ login pm_app (random password): db_owner of its database only + CREATE ANY DATABASE (no dbcreator/sysadmin)
       ├─ login pm_web (random password, optional `sqlWeb` in machine.json): app_executor (`EXECUTE` on `dbo` only)
       ├─ service restarts itself after a failure; signed-in users may start it (not stop or configure)
       ├─ %ProgramData%\Project Manager\Backups  (writable by the SQL service)
       ├─ %ProgramData%\Project Manager\Uploads  (attachments; writable by every local user, ADR-0026)
       └─ %ProgramData%\Project Manager\machine.json  (DB credentials, auth secret, uploadsDir; Admin/SYSTEM-owned, readable only by the Modulus Users group)
 
+The installer runs provisioning only on a PC that has no database engine yet, so a PC set up
+by an earlier build keeps the login it was given. A login without `CREATE ANY DATABASE` can
+write a backup but never verify or restore one, so the app checks at start-up and offers the
+repair (one administrator approval, once a day at most, and the app still opens if nobody can
+approve it). `electron/backup-permission.ts`.
+
 App launch (normal user, no admin needed)
  ├─ reads machine.json, starts a stopped SQL service and waits for a working login
  │    (a PC provisioned before F1 has no uploadsDir: the app runs with file uploads off
  │     and offers the one-time setup once per user; it never blocks start-up, ADR-0026 §9)
- ├─ applies the schema                               (electron/db-apply.ts)
- │    migrations once each, in a transaction, with a backup first when upgrading
- │    stored procedures only when they changed, seeds once each
+ ├─ reads the schema version                         (electron/db-schema-state.ts)
+ │    one query for the schema@<version> stamp — no migration, no backup, no writes
+ │    behind this build: stops and offers an update the user agrees to (ADR-0082)
  ├─ ensures an active admin account exists           → shows a one-time password if it created one
  ├─ starts the Next.js utilityProcess on 127.0.0.1:<ephemeral port>  (pm_web, per-launch X-Modulus-Desktop-Token, UPLOADS_DIR = uploadsDir)
  │    waits up to 3 minutes: right after Windows starts, the first start is slow
@@ -177,15 +183,15 @@ What installed apps do (`electron/updater.ts`):
 - Installing: the app closes, the installer runs silently (a few minutes, no
   window; 6 on a busy test PC) and the app reopens.
   No administrator approval: the app is installed per user and the database
-  engine is already set up. On start the database is upgraded, with a backup
-  first.
+  engine is already set up. The installer upgrades the database itself (a backup
+  first, then the migrations), so the app opens straight away afterwards.
 - After the restart a tray notice says *Update installed*. If the old version is
   still running, it says *Update not installed* and offers the update again;
   `main.log` has the reason. If the installer cannot start, the app stays open
   and says so.
 - Offline or GitHub unreachable: logged only, the user is not bothered.
-- **Always the newest version.** Every installer is the whole app, and on start the
-  database runs every migration it has not had yet, in order, so a PC on 1.0.8 goes
+- **Always the newest version.** Every installer is the whole app, and it runs every
+  migration the database has not had yet, in order, so a PC on 1.0.8 goes
   straight to the newest release without installing the ones between. Clicking the
   notification, the tray's *Install update* and *Check for updates* each ask the feed
   first, and a newer release replaces one downloaded earlier (its tray item and notice
@@ -344,6 +350,12 @@ that Windows account only; the database and backups stay (client data). To remov
 
 - *"Database setup needed"* on start → click **Repair** (re-runs provisioning
   elevated; safe to repeat). Details in `provision.log`.
+- *"Modulus needs to update your data"* on start → the installer's database step
+  did not finish on this PC, so the app will not touch the data on its own
+  (ADR-0082). Click **Update now** — it takes a backup first and then applies the
+  migrations — or run the Modulus installer again, which does the same thing. No
+  administrator approval is needed either way. Details in `main.log` under
+  `[deploy]`.
 - *"Attachments need a one-time setup"* after an update, or *"File uploads are
   not set up on this PC yet"* in a record → the PC was provisioned before F1,
   and only an administrator can create the shared Uploads folder. Everything
@@ -467,7 +479,8 @@ administrator. The unit tests and the CI access-list test cannot create a real l
    untouched.
 - **Least privilege on the instance:** elevated provisioning pre-creates
   `ProjectManager`, scopes `pm_app` to `db_owner` of only its own database (no
-  `dbcreator`, no `sysadmin`, `sa` disabled, `xp_cmdshell` off) for schema apply,
+  `dbcreator`, no `sysadmin`, `sa` disabled, `xp_cmdshell` off, plus `CREATE ANY
+  DATABASE` for the `RESTORE` metadata statements) for schema apply,
   backup and restore, and provisions `pm_web` (stored in optional `sqlWeb` inside
   `machine.json`, keeping `schemaVersion: 1`) in `app_executor` (`EXECUTE` on
   `SCHEMA::dbo` only) for the Next.js web server. Internal helper procedures and

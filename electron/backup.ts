@@ -130,6 +130,13 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
       .input("file", sql.NVarChar, file)
       .batch("RESTORE VERIFYONLY FROM DISK = @file WITH CHECKSUM");
   } catch (err) {
+    // The file is the only evidence of which half failed, and it is about to go: a backup
+    // that wrote nothing and a backup that could not be read back look the same in the log.
+    const wrote = await fs.stat(file).then(
+      (s) => `${s.size} byte(s)`,
+      () => "no file",
+    );
+    log.error(`[backup] ${kind} failed after writing ${wrote} to ${file}`, err);
     // A partial or unverified file would pass for today's backup (latestBackup) and stop retries.
     await fs.unlink(file).catch(() => undefined);
     throw err;

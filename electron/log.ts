@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { describeError } from "./describe-error";
 
-export { describeError };
+export { describeError, errorMessage } from "./describe-error";
 
 /**
  * Minimal rotating file logger. A packaged GUI app has no console, so without
