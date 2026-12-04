@@ -214,7 +214,7 @@
   StrCmp $R0 "0" pm_schema_ok
   ; 2 = this PC has no database engine yet; the step above has already said so.
   StrCmp $R0 "2" pm_schema_ok 0
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Modulus could not update its database (code $R0).$\r$\n$\r$\nYour data has not been changed. Open Modulus and it will offer to finish the update.$\r$\nDetails: $APPDATA\${PM_DATA_FOLDER}\logs\main.log" /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Modulus could not update its database (code $R0).$\r$\n$\r$\nPart of the update may already have been made. Open Modulus and it will offer to finish it.$\r$\nDetails: $APPDATA\${PM_DATA_FOLDER}\logs\main.log" /SD IDOK
   pm_schema_ok:
 !macroend
 

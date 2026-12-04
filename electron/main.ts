@@ -1297,9 +1297,10 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
     "error",
     firstTime ? "Modulus could not finish setting up" : "Your data could not be updated",
     firstTime
-      ? "Modulus could not finish setting up, so nothing was changed."
-      : "Modulus could not update your data, so your data has not been changed.",
-    `Please run the Modulus installer again. If it still fails, send this file for help:\n${log.file}`,
+      ? "Modulus could not finish setting up, and part of the setup may already have been made."
+      : "Modulus could not finish updating your data, and part of the update may already have been made.",
+    "Modulus cannot open until this is finished. Please run the Modulus installer again. " +
+      `If it still fails, send this file for help:\n${log.file}`,
   );
   return false;
 }
