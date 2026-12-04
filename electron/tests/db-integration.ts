@@ -100,6 +100,7 @@ async function main() {
         target,
         dbDir,
         log,
+        stamp: "schema@0.0.0-test",
         backupBeforeMigrations: async () => void backups++,
       });
       assert.equal(r.createdDatabase, true);
@@ -110,6 +111,13 @@ async function main() {
       assert.equal(r.procsApplied, true);
       assert.ok(r.seedsApplied.length > 20);
       assert.equal(backups, 0, "no backup for a brand-new database");
+      // ADR-0082: the stamp start-up reads is written only by a finished apply.
+      assert.equal(
+        await scalar<number>(
+          "SELECT COUNT(*) FROM app.SchemaMigrations WHERE MigrationId = N'schema@0.0.0-test'",
+        ),
+        1,
+      );
       assert.ok(
         (await scalar<number>("SELECT COUNT(*) FROM app.Project WHERE IsDeleted = 0")) > 0,
         "seeded projects",
@@ -134,10 +142,17 @@ async function main() {
       await exec(
         "UPDATE app.LookupOption SET Label = N'To do' WHERE ListKey = N'daily-activity.status' AND Label = N'Not Started'",
       );
-      const r = await applyDatabaseSchema({ target, dbDir, log });
+      const r = await applyDatabaseSchema({ target, dbDir, log, stamp: "schema@0.0.1-test" });
       assert.deepEqual(r.migrationsApplied, []);
       assert.equal(r.procsApplied, false);
       assert.deepEqual(r.seedsApplied, []);
+      // One stamp at a time: the table says which build deployed this database.
+      assert.equal(
+        await scalar<string>(
+          "SELECT STRING_AGG(MigrationId, N',') FROM app.SchemaMigrations WHERE MigrationId LIKE N'schema@%'",
+        ),
+        "schema@0.0.1-test",
+      );
       assert.equal(
         await scalar<boolean>("SELECT IsDeleted FROM app.Project WHERE ProjectId = 1"),
         true,
