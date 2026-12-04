@@ -203,6 +203,19 @@
   pm_db_failed:
     MessageBox MB_OK|MB_ICONEXCLAMATION "The database engine could not be set up (code $R0).$\r$\n$\r$\nModulus will offer to repair it when you open it.$\r$\nDetails: $R2\${PM_DATA_FOLDER}\logs\provision.log" /SD IDOK
   pm_db_ok:
+
+  ; 4. Database schema: migrations, stored procedures and the pre-upgrade backup
+  ;    run HERE, on every install and update, as a deploy step (ADR-0082). The app
+  ;    itself only reads the schema version when it starts, so a schema that could
+  ;    not be applied never stops it opening an up-to-date database. Not elevated:
+  ;    the app's SQL login already owns its own database.
+  DetailPrint "Updating the Modulus database..."
+  ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --apply-database' $R0
+  StrCmp $R0 "0" pm_schema_ok
+  ; 2 = this PC has no database engine yet; the step above has already said so.
+  StrCmp $R0 "2" pm_schema_ok 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Modulus could not update its database (code $R0).$\r$\n$\r$\nYour data has not been changed. Open Modulus and it will offer to finish the update.$\r$\nDetails: $APPDATA\${PM_DATA_FOLDER}\logs\main.log" /SD IDOK
+  pm_schema_ok:
 !macroend
 
 ; Uninstall keeps the database and its backups on purpose (client data).

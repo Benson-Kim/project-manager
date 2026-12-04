@@ -14,6 +14,7 @@ import {
   type ContextMenuParams,
   type WebContents,
 } from "electron";
+import { spawn } from "child_process";
 import crypto from "crypto";
 import fs from "fs";
 import { createRequire } from "module";
@@ -36,6 +37,15 @@ import {
 } from "./backup-status";
 import { servesRequests, waitForSql } from "./db";
 import { applyDatabaseSchema } from "./db-apply";
+import {
+  APPLY_DATABASE_FLAG,
+  DEPLOY_FAILED,
+  DEPLOY_NOT_PROVISIONED,
+  DEPLOY_OK,
+  runDatabaseDeploy,
+  wantsDatabaseDeploy,
+} from "./db-deploy";
+import { describeSchemaState, readSchemaState, schemaStampId } from "./db-schema-state";
 import { createDbWatchdog } from "./db-watchdog";
 import { createDatabaseRecovery, type DatabaseRecovery } from "./db-recovery";
 import { registerDatabaseIpc } from "./database-ipc";
@@ -1127,6 +1137,7 @@ async function restoreAction(): Promise<void> {
         verifyIntegrity: () => {
           verifyResourceIntegrity();
         },
+        stamp: schemaStampId(app.getVersion()),
       });
       filesNote = await restoreAttachmentFiles(cfg, file);
       const pwd = await ensureAdminAccount(cfg.sql, loadArgon2(), log);
@@ -1187,6 +1198,125 @@ async function restoreAttachmentFiles(cfg: MachineConfig, bakFile: string): Prom
 }
 
 // ---------------------------------------------------------------------------
+// Database schema (ADR-0082)
+
+/**
+ * Start-up reads the schema version and nothing else. A database that is
+ * behind this build is left exactly as it is and the user is asked first:
+ * applying migrations is a deploy step, and an upgrade nobody asked for that
+ * stops half-way is the one thing a client PC cannot put right on its own.
+ *
+ * Returns false when the app must not open this database.
+ */
+async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
+  const state = await readSchemaState(cfg.sql, app.getVersion());
+  log.info(`[startup] database ${describeSchemaState(state)}`);
+  if (state.kind === "current") return true;
+  // Not a schema question: the engine itself is unwell, which start-up already
+  // knows how to report and offer a repair for.
+  if (state.kind === "unreachable") throw state.error;
+
+  const firstTime = state.kind === "absent";
+  splash?.hide();
+  const { response } = await dialog.showMessageBox({
+    type: "info",
+    title: firstTime ? "Modulus needs to finish setting up" : "Modulus needs to update your data",
+    message: firstTime
+      ? "Modulus needs to finish setting up before it can open."
+      : "Modulus needs to update your data before it can open.",
+    detail:
+      (firstTime
+        ? "This happens once, and usually takes a minute or two."
+        : "This happens once after the app is updated, and usually takes a minute or two. " +
+          "A copy of your data is saved first.") +
+      "\n\nYou can also do this by running the Modulus installer again.",
+    buttons: [firstTime ? "Set up now" : "Update now", "Close Modulus"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response !== 0) {
+    log.info("[startup] the user chose not to update the database now");
+    return false;
+  }
+
+  splash?.show();
+  setSplashStatus(firstTime ? "Setting up your data…" : "Updating your data…");
+  const code = await runDeployProcess();
+  if (code === DEPLOY_OK && (await readSchemaState(cfg.sql, app.getVersion())).kind === "current") {
+    return true;
+  }
+  log.error(`[startup] the database update ended with code ${code}`);
+  splash?.hide();
+  await message(
+    "error",
+    firstTime ? "Modulus could not finish setting up" : "Your data could not be updated",
+    firstTime
+      ? "Modulus could not finish setting up, so nothing was changed."
+      : "Modulus could not update your data, so your data has not been changed.",
+    `Please run the Modulus installer again. If it still fails, send this file for help:\n${log.file}`,
+  );
+  return false;
+}
+
+/**
+ * The deploy step as its own process: the installer and this repair run the
+ * very same code, and a failure in it cannot take the app down with it.
+ */
+function runDeployProcess(): Promise<number> {
+  const args = app.isPackaged ? [APPLY_DATABASE_FLAG] : [app.getAppPath(), APPLY_DATABASE_FLAG];
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (code: number) => {
+      if (!settled) {
+        settled = true;
+        resolve(code);
+      }
+    };
+    const child = spawn(process.execPath, args, { windowsHide: true, stdio: "ignore" });
+    child.on("error", (err) => {
+      log.error("[startup] the database update could not be started", err);
+      done(DEPLOY_FAILED);
+    });
+    child.on("exit", (code) => done(code ?? DEPLOY_FAILED));
+  });
+}
+
+/** `Modulus.exe --apply-database`: the deploy step itself. No window, no server. */
+async function applyDatabaseAndExit(): Promise<void> {
+  let code = DEPLOY_FAILED;
+  try {
+    code = await runDatabaseDeploy({
+      appVersion: app.getVersion(),
+      dbDir: paths.dbDir,
+      log,
+      readConfig: async () =>
+        readMachineConfig(machineConfigPath(app.isPackaged), { packaged: app.isPackaged }),
+      waitForEngine: async (target) => {
+        try {
+          await waitForSql(target, 120_000);
+          return true;
+        } catch (err) {
+          log.warn(`[deploy] ${errorMessage(err)}`);
+          return false;
+        }
+      },
+      backup: (cfg) => backupAndRecord("pre-upgrade", cfg).then(() => undefined),
+      apply: applyDatabaseSchema,
+      verifyIntegrity: () => {
+        verifyResourceIntegrity();
+      },
+    });
+    if (code === DEPLOY_NOT_PROVISIONED) {
+      log.info("[deploy] nothing to do yet; the app will offer to finish this when it is opened");
+    }
+  } catch (err) {
+    // This process has no window, so without an exit the installer waits for ever.
+    log.error("[deploy] failed before it could run", err);
+  }
+  app.exit(code);
+}
+
+// ---------------------------------------------------------------------------
 
 async function bootstrap(): Promise<void> {
   log.info(`=== Modulus ${app.getVersion()} starting (packaged=${app.isPackaged}) ===`);
@@ -1231,19 +1361,11 @@ async function bootstrap(): Promise<void> {
 
     setSplashStatus("Checking the database…");
     verifyResourceIntegrity();
-    await applyDatabaseSchema({
-      target: cfg.sql,
-      dbDir: paths.dbDir,
-      log,
-      verifyIntegrity: () => {
-        verifyResourceIntegrity();
-      },
-      backupBeforeMigrations: async () => {
-        setSplashStatus("Backing up your data before upgrading…");
-        await backupAndRecord("pre-upgrade", cfg);
-        setSplashStatus("Upgrading the database…");
-      },
-    });
+    if (!(await ensureSchemaDeployed(cfg))) {
+      quitting = true;
+      app.quit();
+      return;
+    }
 
     const adminPassword = await ensureAdminAccount(cfg.sql, loadArgon2(), log);
 
@@ -1386,7 +1508,11 @@ async function bootstrap(): Promise<void> {
   }
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (wantsDatabaseDeploy(process.argv)) {
+  // No window, no single-instance lock: this process exists to apply the
+  // schema and leave.
+  app.whenReady().then(applyDatabaseAndExit);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", showMain);
