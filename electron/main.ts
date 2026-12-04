@@ -14,6 +14,7 @@ import {
   type ContextMenuParams,
   type WebContents,
 } from "electron";
+import { spawn } from "child_process";
 import crypto from "crypto";
 import fs from "fs";
 import { createRequire } from "module";
@@ -36,6 +37,16 @@ import {
 } from "./backup-status";
 import { servesRequests, waitForSql } from "./db";
 import { applyDatabaseSchema } from "./db-apply";
+import {
+  APPLY_DATABASE_FLAG,
+  DEPLOY_FAILED,
+  DEPLOY_NOT_PROVISIONED,
+  DEPLOY_OK,
+  runDatabaseDeploy,
+  wantsDatabaseDeploy,
+} from "./db-deploy";
+import { describeSchemaState, readSchemaState, schemaStampId } from "./db-schema-state";
+import { canVerifyBackups } from "./backup-permission";
 import { createDbWatchdog } from "./db-watchdog";
 import { createDatabaseRecovery, type DatabaseRecovery } from "./db-recovery";
 import { registerDatabaseIpc } from "./database-ipc";
@@ -54,7 +65,7 @@ import {
 import { registerLicenceIpc } from "./licence/ipc";
 import type { LicenceStatus } from "./licence/policy";
 import { startLicence, type LicenceSetup } from "./licence/start";
-import { createLogger, describeError } from "./log";
+import { createLogger, describeError, errorMessage } from "./log";
 import { APP_BETA, APP_ID, APP_NAME, carryOverProfile, programDataDir } from "./app-folders";
 import {
   ConfigAccessDeniedError,
@@ -799,6 +810,51 @@ async function offerConfigSecuring(cfg: MachineConfig): Promise<MachineConfig> {
   return cfg;
 }
 
+/**
+ * A PC set up by an earlier build carries a login that cannot verify or restore
+ * a backup (backup-permission.ts). Provisioning puts it right, but the installer
+ * runs provisioning only on a PC with no database engine yet, so no update fixes
+ * this on its own and the offer has to come from here.
+ *
+ * It never blocks: the client's staff are standard users who may have nobody to
+ * approve it, and a PC whose backups go unchecked still opens and still works.
+ */
+async function offerBackupPermission(cfg: MachineConfig): Promise<void> {
+  if (!app.isPackaged) return;
+  if ((await canVerifyBackups(cfg.sql)) !== false) return;
+  log.error("[backup] this PC's database login cannot verify or restore a backup");
+  const today = new Date().toISOString().slice(0, 10);
+  if (settings.get().backupPermissionOfferedOn === today) return;
+  settings.set({ backupPermissionOfferedOn: today });
+  const copy = messages.desktopDatabase;
+  splash?.hide();
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    title: copy.title,
+    message: copy.backupPermissionNeeded,
+    detail: copy.backupPermissionDetail,
+    buttons: [copy.backupPermissionFix, copy.later],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  splash?.show();
+  if (response !== 0 || quitting) return;
+  setSplashStatus(copy.backupPermissionFixing);
+  try {
+    // Provisioning rewrites machine.json, so the app reads it again from the start
+    // rather than carry a copy that may no longer open the database.
+    if ((await repairWithApproval()) === 0) {
+      app.relaunch();
+      app.exit(0);
+      return;
+    }
+    log.warn("[backup] the repair did not restore the backup check");
+  } catch (err) {
+    log.warn(`[backup] the repair did not complete: ${describeError(err)}`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Attachments folder (ADR-0026 §9). A PC provisioned before F1 has no
 // uploadsDir, and only an administrator can create it. The client's staff are
@@ -1127,6 +1183,7 @@ async function restoreAction(): Promise<void> {
         verifyIntegrity: () => {
           verifyResourceIntegrity();
         },
+        stamp: schemaStampId(app.getVersion()),
       });
       filesNote = await restoreAttachmentFiles(cfg, file);
       const pwd = await ensureAdminAccount(cfg.sql, loadArgon2(), log);
@@ -1187,6 +1244,126 @@ async function restoreAttachmentFiles(cfg: MachineConfig, bakFile: string): Prom
 }
 
 // ---------------------------------------------------------------------------
+// Database schema (ADR-0082)
+
+/**
+ * Start-up reads the schema version and nothing else. A database that is
+ * behind this build is left exactly as it is and the user is asked first:
+ * applying migrations is a deploy step, and an upgrade nobody asked for that
+ * stops half-way is the one thing a client PC cannot put right on its own.
+ *
+ * Returns false when the app must not open this database.
+ */
+async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
+  const state = await readSchemaState(cfg.sql, app.getVersion());
+  log.info(`[startup] database ${describeSchemaState(state)}`);
+  if (state.kind === "current") return true;
+  // Not a schema question: the engine itself is unwell, which start-up already
+  // knows how to report and offer a repair for.
+  if (state.kind === "unreachable") throw state.error;
+
+  const firstTime = state.kind === "absent";
+  splash?.hide();
+  const { response } = await dialog.showMessageBox({
+    type: "info",
+    title: firstTime ? "Modulus needs to finish setting up" : "Modulus needs to update your data",
+    message: firstTime
+      ? "Modulus needs to finish setting up before it can open."
+      : "Modulus needs to update your data before it can open.",
+    detail:
+      (firstTime
+        ? "This happens once, and usually takes a minute or two."
+        : "This happens once after the app is updated, and usually takes a minute or two. " +
+          "A copy of your data is saved first.") +
+      "\n\nYou can also do this by running the Modulus installer again.",
+    buttons: [firstTime ? "Set up now" : "Update now", "Close Modulus"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response !== 0) {
+    log.info("[startup] the user chose not to update the database now");
+    return false;
+  }
+
+  splash?.show();
+  setSplashStatus(firstTime ? "Setting up your data…" : "Updating your data…");
+  const code = await runDeployProcess();
+  if (code === DEPLOY_OK && (await readSchemaState(cfg.sql, app.getVersion())).kind === "current") {
+    return true;
+  }
+  log.error(`[startup] the database update ended with code ${code}`);
+  splash?.hide();
+  await message(
+    "error",
+    firstTime ? "Modulus could not finish setting up" : "Your data could not be updated",
+    firstTime
+      ? "Modulus could not finish setting up, and part of the setup may already have been made."
+      : "Modulus could not finish updating your data, and part of the update may already have been made.",
+    "Modulus cannot open until this is finished. Please run the Modulus installer again. " +
+      `If it still fails, send this file for help:\n${log.file}`,
+  );
+  return false;
+}
+
+/**
+ * The deploy step as its own process: the installer and this repair run the
+ * very same code, and a failure in it cannot take the app down with it.
+ */
+function runDeployProcess(): Promise<number> {
+  const args = app.isPackaged ? [APPLY_DATABASE_FLAG] : [app.getAppPath(), APPLY_DATABASE_FLAG];
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (code: number) => {
+      if (!settled) {
+        settled = true;
+        resolve(code);
+      }
+    };
+    const child = spawn(process.execPath, args, { windowsHide: true, stdio: "ignore" });
+    child.on("error", (err) => {
+      log.error("[startup] the database update could not be started", err);
+      done(DEPLOY_FAILED);
+    });
+    child.on("exit", (code) => done(code ?? DEPLOY_FAILED));
+  });
+}
+
+/** `Modulus.exe --apply-database`: the deploy step itself. No window, no server. */
+async function applyDatabaseAndExit(): Promise<void> {
+  let code = DEPLOY_FAILED;
+  try {
+    code = await runDatabaseDeploy({
+      appVersion: app.getVersion(),
+      dbDir: paths.dbDir,
+      log,
+      readConfig: async () =>
+        readMachineConfig(machineConfigPath(app.isPackaged), { packaged: app.isPackaged }),
+      waitForEngine: async (target) => {
+        try {
+          await waitForSql(target, 120_000);
+          return true;
+        } catch (err) {
+          log.warn(`[deploy] ${errorMessage(err)}`);
+          return false;
+        }
+      },
+      backup: (cfg) => backupAndRecord("pre-upgrade", cfg).then(() => undefined),
+      apply: applyDatabaseSchema,
+      verifyIntegrity: () => {
+        verifyResourceIntegrity();
+      },
+    });
+    if (code === DEPLOY_NOT_PROVISIONED) {
+      log.info("[deploy] nothing to do yet; the app will offer to finish this when it is opened");
+    }
+  } catch (err) {
+    // This process has no window, so without an exit the installer waits for ever.
+    log.error("[deploy] failed before it could run", err);
+  }
+  app.exit(code);
+}
+
+// ---------------------------------------------------------------------------
 
 async function bootstrap(): Promise<void> {
   log.info(`=== Modulus ${app.getVersion()} starting (packaged=${app.isPackaged}) ===`);
@@ -1231,19 +1408,13 @@ async function bootstrap(): Promise<void> {
 
     setSplashStatus("Checking the database…");
     verifyResourceIntegrity();
-    await applyDatabaseSchema({
-      target: cfg.sql,
-      dbDir: paths.dbDir,
-      log,
-      verifyIntegrity: () => {
-        verifyResourceIntegrity();
-      },
-      backupBeforeMigrations: async () => {
-        setSplashStatus("Backing up your data before upgrading…");
-        await backupAndRecord("pre-upgrade", cfg);
-        setSplashStatus("Upgrading the database…");
-      },
-    });
+    // Before the schema check, which may take a backup this login cannot verify.
+    await offerBackupPermission(cfg);
+    if (!(await ensureSchemaDeployed(cfg))) {
+      quitting = true;
+      app.quit();
+      return;
+    }
 
     const adminPassword = await ensureAdminAccount(cfg.sql, loadArgon2(), log);
 
@@ -1376,7 +1547,7 @@ async function bootstrap(): Promise<void> {
       type: "error",
       title: "Modulus could not start",
       message: "Modulus could not start.",
-      detail: `${err instanceof Error ? err.message : String(err)}\n\nLog file: ${log.file}`,
+      detail: `${errorMessage(err)}\n\nLog file: ${log.file}`,
       buttons: ["Open log folder", "Close"],
       defaultId: 1,
     });
@@ -1386,7 +1557,11 @@ async function bootstrap(): Promise<void> {
   }
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (wantsDatabaseDeploy(process.argv)) {
+  // No window, no single-instance lock: this process exists to apply the
+  // schema and leave.
+  app.whenReady().then(applyDatabaseAndExit);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", showMain);

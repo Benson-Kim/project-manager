@@ -100,6 +100,7 @@ async function main() {
         target,
         dbDir,
         log,
+        stamp: "schema@0.0.0-test",
         backupBeforeMigrations: async () => void backups++,
       });
       assert.equal(r.createdDatabase, true);
@@ -110,6 +111,13 @@ async function main() {
       assert.equal(r.procsApplied, true);
       assert.ok(r.seedsApplied.length > 20);
       assert.equal(backups, 0, "no backup for a brand-new database");
+      // ADR-0082: the stamp start-up reads is written only by a finished apply.
+      assert.equal(
+        await scalar<number>(
+          "SELECT COUNT(*) FROM app.SchemaMigrations WHERE MigrationId = N'schema@0.0.0-test'",
+        ),
+        1,
+      );
       assert.ok(
         (await scalar<number>("SELECT COUNT(*) FROM app.Project WHERE IsDeleted = 0")) > 0,
         "seeded projects",
@@ -134,10 +142,17 @@ async function main() {
       await exec(
         "UPDATE app.LookupOption SET Label = N'To do' WHERE ListKey = N'daily-activity.status' AND Label = N'Not Started'",
       );
-      const r = await applyDatabaseSchema({ target, dbDir, log });
+      const r = await applyDatabaseSchema({ target, dbDir, log, stamp: "schema@0.0.1-test" });
       assert.deepEqual(r.migrationsApplied, []);
       assert.equal(r.procsApplied, false);
       assert.deepEqual(r.seedsApplied, []);
+      // One stamp at a time: the table says which build deployed this database.
+      assert.equal(
+        await scalar<string>(
+          "SELECT STRING_AGG(MigrationId, N',') FROM app.SchemaMigrations WHERE MigrationId LIKE N'schema@%'",
+        ),
+        "schema@0.0.1-test",
+      );
       assert.equal(
         await scalar<boolean>("SELECT IsDeleted FROM app.Project WHERE ProjectId = 1"),
         true,
@@ -329,12 +344,20 @@ async function main() {
       const asLogin = (sql: string) =>
         exec(`EXECUTE AS LOGIN = N'${testLogin}'; ${sql}; REVERT;`, "master");
       for (const forbidden of [
-        `CREATE DATABASE ${quoteName(ownDb)}`,
         `ALTER SERVER ROLE [sysadmin] ADD MEMBER ${quoteName(testLogin)}`,
         `EXEC sp_configure N'xp_cmdshell', 1`,
       ]) {
         await assert.rejects(asLogin(forbidden), /permission|not have|does not exist/i, forbidden);
       }
+      // RESTORE VERIFYONLY, FILELISTONLY and HEADERONLY demand CREATE DATABASE permission even
+      // though they create nothing: without it the pre-upgrade backup cannot be verified and the
+      // app refuses to start. dbcreator would hand over ALTER ANY DATABASE too, so it stays out.
+      const permits = (permission: string) =>
+        scalar<number>(
+          `EXECUTE AS LOGIN = N'${testLogin}'; SELECT HAS_PERMS_BY_NAME(NULL, NULL, '${permission}'); REVERT;`,
+        );
+      assert.equal(await permits("CREATE ANY DATABASE"), 1, "can verify a backup");
+      assert.equal(await permits("ALTER ANY DATABASE"), 0, "cannot alter other databases");
     });
 
     console.log(`\nAll ${passed} checks passed.`);

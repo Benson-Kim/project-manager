@@ -25,6 +25,12 @@ export interface ApplyOptions {
   backupBeforeMigrations?: () => Promise<void>;
   /** Optional packaged resource-integrity gate checked before running scripts. */
   verifyIntegrity?: () => void;
+  /**
+   * Recorded only after everything below has succeeded, so its presence means
+   * "this build's schema is fully deployed" and nothing less (ADR-0082).
+   * Start-up reads it; it never writes it.
+   */
+  stamp?: string;
 }
 
 export interface ApplyResult {
@@ -139,6 +145,8 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
       await runScript(pool, content, id, log);
       result.seedsApplied.push(id);
     }
+    // Last, and only on the way out without an error.
+    if (opts.stamp) await replaceStamp(pool, opts.stamp);
   } finally {
     await pool.close();
   }
@@ -337,6 +345,21 @@ async function readLiveModulesHash(pool: sql.ConnectionPool): Promise<string> {
         "WHERE o.type IN ('P', 'FN', 'IF', 'TF') AND SCHEMA_NAME(o.schema_id) IN (N'dbo', N'internal')",
     );
   return hashSqlModules(r.recordset);
+}
+
+/**
+ * One `schema@<version>` row at a time: the table says which build deployed
+ * this database, rather than growing a row for every version it has ever seen.
+ */
+async function replaceStamp(pool: sql.ConnectionPool, stamp: string): Promise<void> {
+  await pool
+    .request()
+    .input("id", sql.NVarChar, stamp)
+    .query(
+      "DELETE FROM app.SchemaMigrations WHERE MigrationId LIKE N'schema@%' AND MigrationId <> @id; " +
+        "IF NOT EXISTS (SELECT 1 FROM app.SchemaMigrations WHERE MigrationId = @id) " +
+        "INSERT INTO app.SchemaMigrations (MigrationId) VALUES (@id)",
+    );
 }
 
 async function replaceModulesHash(pool: sql.ConnectionPool, modulesKey: string): Promise<void> {
