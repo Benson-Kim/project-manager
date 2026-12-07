@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { AppShell } from "@/components/shell/app-shell";
 import type { ShellAlert } from "@/components/shell/header-actions";
 import { RichTextLinkHandler } from "@/components/ui/rich-text/local-path-view";
@@ -11,6 +12,9 @@ import { getUserPreference, type UserPreference } from "@/lib/repositories/user-
 import { ViewerTimeZone } from "@/components/shell/viewer-time-zone";
 import { IdleSignOut } from "@/modules/auth/components/idle-sign-out";
 import { listProjectOptions } from "@/modules/projects/repository/projects";
+import { splitHref } from "@/modules/cross-links/schemas/location";
+import { readPageStickies } from "@/modules/cross-links/server/page-stickies";
+import type { StickyPreload } from "@/modules/cross-links/schemas/sticky-preload";
 import type { ProjectOption } from "@/components/shell/project-header";
 
 /**
@@ -22,15 +26,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const canCreateProject = session ? can(session.role, "projects:create") : false;
   const canCreateDailyActivity = session ? can(session.role, "daily-activities:create") : false;
   const canCreateTodo = session ? can(session.role, "todo-items:create") : false;
+  const pageUrl = (await headers()).get("x-page-url");
   let upcoming: UpcomingAlert[] = [];
   let projectOptions: ProjectOption[] = [];
+  let stickies: StickyPreload | null = null;
   let idleTimeoutMinutes = DEFAULT_IDLE_TIMEOUT_MINUTES;
   if (session) {
     let preference: UserPreference | null;
-    [upcoming, projectOptions, preference] = await Promise.all([
+    [upcoming, projectOptions, preference, stickies] = await Promise.all([
       getUpcomingAlerts(session.userId).catch(() => []),
       listProjectOptions(session.userId).catch(() => []),
       getUserPreference(session.userId).catch(() => null),
+      readPageStickies(pageUrl, session),
     ]);
     idleTimeoutMinutes = preference?.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
   }
@@ -50,6 +57,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       canCreateTodo={canCreateTodo}
       projectOptions={projectOptions}
       alerts={alerts}
+      pageSearch={pageUrl ? splitHref(pageUrl).search : ""}
+      stickies={stickies}
     >
       <ViewerTimeZone />
       {session ? <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} /> : null}

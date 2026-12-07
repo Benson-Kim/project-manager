@@ -12,10 +12,12 @@ import { listCrossLinksInput } from "@/modules/cross-links/schemas/cross-link";
 /**
  * GET /api/cross-links/stickies — the links and page notes touching one screen.
  *
- * Every page mounts the cross-link host, which loads this on mount. A browser
- * sends Server Actions one at a time, so the same read dispatched as an action
- * queued ahead of the user's own writes: a slow load left a column resize, or
- * any other save on the page, never sent. A plain GET leaves that queue free.
+ * A page arrives with the stickies it opened on, read in the layout; this is
+ * what the board uses once the screen moves, and when another window saves. A
+ * browser sends Server Actions one at a time, so the same read dispatched as an
+ * action queued ahead of the user's own writes: a slow load left a column
+ * resize, or any other save on the page, never sent. A plain GET leaves that
+ * queue free.
  *
  * Inside the proxy matcher (src/proxy.ts), so the proxy's gate runs first; the
  * checks here are the ones the action carried: a session, the global
