@@ -160,8 +160,12 @@ const EXEMPT: Record<string, string> = {
     "internal: runs inside the register label and column write procs, after their access check",
   usp_DailyActivityColumn_AssertName:
     "internal: runs inside the daily activity label and column write procs, after their access check",
+  usp_DailyActivityColumn_LockSpace:
+    "internal: holds one space's daily activity column names inside those same write procs",
   usp_TodoItemColumn_AssertName:
     "internal: runs inside the to-do label and column write procs, after their access check",
+  usp_TodoItemColumn_LockSpace:
+    "internal: holds one space's to-do column names inside those same write procs",
   usp_KeywordColumn_AssertName:
     "internal: runs inside the keyword label and column write procs, after their access check",
   usp_SupplierColumn_AssertName:
@@ -172,6 +176,8 @@ const EXEMPT: Record<string, string> = {
     "internal: runs inside the diagram create and rename procs, after their access check",
   usp_Whiteboard_AssertName:
     "internal: runs inside the whiteboard create and rename procs, after their access check",
+  usp_Whiteboard_LockSpace:
+    "internal: holds one space's whiteboard names inside the create and rename procs, after their access check",
   usp_RequirementCanvas_AssertDetails:
     "internal: runs inside the canvas write procs, after their access check",
   usp_Todo_FollowBoardCards:

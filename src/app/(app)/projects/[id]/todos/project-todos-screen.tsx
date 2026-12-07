@@ -163,6 +163,7 @@ export async function ProjectTodosScreen({
           ) : (
             <TodoView
               projectId={projectId}
+              columnSpace={{ projectId }}
               labels={labels}
               addedColumns={addedColumns}
               canManageColumns={{ create: canCreate, update: canEdit, delete: canDelete }}

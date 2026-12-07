@@ -26,6 +26,7 @@ import {
 import {
   canAddWith,
   filteredProjectId,
+  filteredSpace,
   parseProjectFilter,
   projectPicker,
 } from "@/modules/projects/project-options";
@@ -80,7 +81,7 @@ export default async function GlobalDailyActivitiesPage({
       ? orNull(getDailyActivityById(selectedId, session.userId))
       : null,
     loadProjectColumns(
-      filteredProjectId(projectFilter),
+      filteredSpace(projectFilter),
       {
         columns: activityColumns,
         permissions: getProjectPermissions,

@@ -14,15 +14,15 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT, @Old NVARCHAR(80);
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @Old = Name
+    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT, @Old NVARCHAR(80);
+    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @Old = Name
     FROM app.DailyActivityColumn WHERE DailyActivityColumnId = @DailyActivityColumnId AND IsDeleted = 0;
-    IF @ProjectId IS NULL
+    IF @Found = 0
         THROW 50001, N'NOT_FOUND:Column not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'daily-activities:update', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'daily-activities:update', @AllowProjectless = 1;
 
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Someone else changed this column', 1;
@@ -31,8 +31,7 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Locked INT;
-    SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @ProjectId;
+    EXEC dbo.usp_DailyActivityColumn_LockSpace @ProjectId = @ProjectId;
 
     EXEC dbo.usp_DailyActivityColumn_AssertName
          @ProjectId = @ProjectId, @Name = @Name, @BuiltInJson = @BuiltInJson,

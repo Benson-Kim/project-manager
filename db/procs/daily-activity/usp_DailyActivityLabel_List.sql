@@ -1,9 +1,10 @@
 -- usp_DailyActivityLabel_List — the project's own names for built-in register columns (ADR-0067).
 -- Row-level access: the project must be accessible at Viewer.
+-- @ProjectId NULL is the shared space: the records that belong to no project (migration 110).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_DailyActivityLabel_List
-    @ProjectId   INT,
+    @ProjectId   INT = NULL,
     @ActorUserId INT
 AS
 BEGIN
@@ -11,11 +12,11 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @AllowProjectless = 1;
 
     SELECT ColumnKey, Label, CAST(RowVer AS BIGINT) AS RowVer
     FROM app.DailyActivityLabel
-    WHERE ProjectId = @ProjectId
+    WHERE ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0)
     ORDER BY ColumnKey;
 END;
 GO

@@ -328,6 +328,7 @@ export function TodoView({
   layout,
   filtersActive,
   projectId,
+  columnSpace,
   projects,
   projectFilterOptions,
   canCreate,
@@ -348,6 +349,8 @@ export function TodoView({
   filtersActive: boolean;
   /** The project's page this list is on; null on /todo. */
   projectId: number | null;
+  /** Whose columns the toolbar manages, when the list is narrowed to one space. */
+  columnSpace?: { projectId: number | null };
   /** /todo: the Project column (where a to-do may go, and the new-entry row's project). */
   projects?: ProjectPicker;
   /** /todo: the toolbar's project filter. */
@@ -395,9 +398,9 @@ export function TodoView({
       onOpen={(row) => update({ id: String(row.TodoItemId) })}
       renderToolbar={(viewToggle) => (
         <TodoToolbar projectFilterOptions={projectFilterOptions}>
-          {projectId !== null ? (
+          {columnSpace ? (
             <CustomColumnsButton
-              projectId={projectId}
+              projectId={columnSpace.projectId}
               labels={labels}
               columns={addedColumns}
               can={canManageColumns}

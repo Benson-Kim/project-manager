@@ -47,6 +47,7 @@ export const messages = {
     dailyActivities: "Daily activities",
     todoLists: "To-do lists",
     notes: "Notes",
+    whiteboard: "Whiteboards",
     boards: "Kanban/Scrum Boards",
     reports: "Reports",
     settings: "Settings",
@@ -1614,6 +1615,8 @@ export const messages = {
       open: "Columns",
       title: "Register columns",
       hint: "Rename or add columns for this project. A new name changes the heading, never the data.",
+      hintShared:
+        "Rename or add columns for the records that belong to no project. A new name changes the heading, never the data.",
       builtIn: "Columns",
       added: "Added columns",
       defaultName: (name: string) => `Default: ${name}`,
@@ -2631,6 +2634,7 @@ export const messages = {
     noneRecorded: "None recorded",
   },
   customColumns: {
+    projectRequired: "Choose a project for this column.",
     activityTitle: "Activity columns",
     todoTitle: "To-do columns",
     supplierTitle: "Supplier columns",
@@ -2729,6 +2733,8 @@ export const messages = {
     boards: "Whiteboards",
     none: "No whiteboards yet",
     noneBody: "Create a whiteboard, then draw, write and connect shapes freely.",
+    noneBodyAll:
+      "Create a whiteboard, then draw, write and connect shapes freely. Without a project, everyone can read and edit it.",
     newBoard: "New whiteboard",
     renameBoard: "Rename whiteboard",
     deleteBoard: "Delete whiteboard",

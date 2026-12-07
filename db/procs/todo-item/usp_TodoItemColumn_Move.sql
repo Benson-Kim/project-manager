@@ -13,15 +13,15 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT;
+    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
     FROM app.TodoItemColumn WHERE TodoItemColumnId = @TodoItemColumnId AND IsDeleted = 0;
-    IF @ProjectId IS NULL
+    IF @Found = 0
         THROW 50001, N'NOT_FOUND:Column not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'todo-items:update', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'todo-items:update', @AllowProjectless = 1;
 
     IF @Direction IS NULL OR @Direction NOT IN (-1, 1)
         THROW 50004, N'VALIDATION:A column moves one place at a time', 1;
@@ -30,8 +30,7 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Locked INT;
-    SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @ProjectId;
+    EXEC dbo.usp_TodoItemColumn_LockSpace @ProjectId = @ProjectId;
     -- A rename or delete that took the lock first has changed the version read above.
     IF NOT EXISTS (SELECT 1 FROM app.TodoItemColumn
                    WHERE TodoItemColumnId = @TodoItemColumnId AND IsDeleted = 0 AND CAST(RowVer AS BIGINT) = @RowVer)
@@ -40,7 +39,7 @@ BEGIN
     DECLARE @Order TABLE (ColumnId INT PRIMARY KEY, Place INT NOT NULL);
     INSERT INTO @Order (ColumnId, Place)
     SELECT TodoItemColumnId, ROW_NUMBER() OVER (ORDER BY SortOrder, TodoItemColumnId)
-    FROM app.TodoItemColumn WHERE ProjectId = @ProjectId AND IsDeleted = 0;
+    FROM app.TodoItemColumn WHERE ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0) AND IsDeleted = 0;
 
     DECLARE @Place INT = (SELECT Place FROM @Order WHERE ColumnId = @TodoItemColumnId);
     DECLARE @OtherId INT = (SELECT ColumnId FROM @Order WHERE Place = @Place + @Direction);
@@ -62,7 +61,7 @@ BEGIN
     COMMIT;
 
     SELECT TodoItemColumnId, Name, Kind, SortOrder, CAST(RowVer AS BIGINT) AS RowVer
-    FROM app.TodoItemColumn WHERE ProjectId = @ProjectId AND IsDeleted = 0
+    FROM app.TodoItemColumn WHERE ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0) AND IsDeleted = 0
     ORDER BY SortOrder, TodoItemColumnId;
 END;
 GO

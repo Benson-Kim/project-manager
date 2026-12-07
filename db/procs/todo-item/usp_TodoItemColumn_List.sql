@@ -3,10 +3,11 @@
 -- HasValues says whether the column holds any value, so the app offers a kind change only when it
 --   would lose nothing (usp_TodoItemColumn_SetKind refuses it otherwise).
 -- Row-level access: the project must be accessible at Viewer.
+-- @ProjectId NULL is the shared space: the records that belong to no project (migration 110).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_TodoItemColumn_List
-    @ProjectId   INT,
+    @ProjectId   INT = NULL,
     @ActorUserId INT
 AS
 BEGIN
@@ -14,7 +15,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @AllowProjectless = 1;
 
     SELECT c.TodoItemColumnId, c.Name, c.Kind, c.SortOrder, CAST(c.RowVer AS BIGINT) AS RowVer,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.TodoItemCell v
@@ -27,7 +28,7 @@ BEGIN
             ORDER BY o.SortOrder, o.TodoItemColumnOptionId
             FOR JSON PATH) AS OptionsJson
     FROM app.TodoItemColumn c
-    WHERE c.ProjectId = @ProjectId AND c.IsDeleted = 0
+    WHERE ISNULL(c.ProjectId, 0) = ISNULL(@ProjectId, 0) AND c.IsDeleted = 0
     ORDER BY c.SortOrder, c.TodoItemColumnId;
 END;
 GO

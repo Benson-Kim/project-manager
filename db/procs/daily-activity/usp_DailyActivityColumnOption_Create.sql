@@ -11,15 +11,15 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @Kind VARCHAR(20);
-    SELECT @ProjectId = ProjectId, @Kind = Kind
+    DECLARE @Found BIT = 0, @ProjectId INT, @Kind VARCHAR(20);
+    SELECT @Found = 1, @ProjectId = ProjectId, @Kind = Kind
     FROM app.DailyActivityColumn WHERE DailyActivityColumnId = @DailyActivityColumnId AND IsDeleted = 0;
-    IF @ProjectId IS NULL
+    IF @Found = 0
         THROW 50001, N'NOT_FOUND:Column not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'daily-activities:create', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'daily-activities:create', @AllowProjectless = 1;
 
     IF @Kind <> 'choice'
         THROW 50004, N'VALIDATION:Only a choice list has choices', 1;

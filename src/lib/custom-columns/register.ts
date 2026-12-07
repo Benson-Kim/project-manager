@@ -17,6 +17,15 @@ export const CUSTOM_COLUMN_ENTITIES = [
   "Keyword",
 ] as const;
 export type CustomColumnEntity = (typeof CUSTOM_COLUMN_ENTITIES)[number];
+
+/**
+ * The lists whose records may belong to no project (migration 110). Their columns have a space of
+ * their own as well, the shared space, written with projectId null; every other list's columns
+ * belong to a project, and a null there is refused here rather than at the table's NOT NULL.
+ */
+export const SHARED_SPACE_ENTITIES: readonly CustomColumnEntity[] = ["DailyActivity", "TodoItem"];
+
+const hasSharedSpace = (entity: CustomColumnEntity) => SHARED_SPACE_ENTITIES.includes(entity);
 export type BuiltInColumn = { readonly key: string; readonly name: string };
 
 export const MAX_REGISTER_COLUMNS = 5;
@@ -24,6 +33,8 @@ export const MAX_CHOICES = 50;
 
 const M = messages.requirements.columns;
 const idSchema = z.coerce.number().int().positive();
+/** The space a column belongs to: one project, or null for the shared space. */
+const spaceSchema = idSchema.nullable();
 
 export const columnLabelSchema = z.object({
   ColumnKey: z.string(),
@@ -100,16 +111,31 @@ const checkChoices = (choices: string[] | undefined, ctx: z.RefinementCtx) => {
     ctx.addIssue({ code: "custom", message: checked.error.issues[0]!.message, path: ["choices"] });
 };
 
-export const labelInputsFor = <const T extends readonly BuiltInColumn[]>(builtIns: T) => {
+const inSpaceOf = (entity: CustomColumnEntity) => ({
+  check: (input: { projectId: number | null }) =>
+    input.projectId !== null || hasSharedSpace(entity),
+  message: messages.customColumns.projectRequired,
+  path: ["projectId"] as const,
+});
+
+export const labelInputsFor = <const T extends readonly BuiltInColumn[]>(
+  builtIns: T,
+  entity: CustomColumnEntity,
+) => {
   const keys = builtIns.map((c) => c.key) as [T[number]["key"], ...T[number]["key"][]];
+  const space = inSpaceOf(entity);
   return {
-    set: z.strictObject({
-      projectId: idSchema,
-      columnKey: z.enum(keys),
-      label: columnNameSchema,
-      rowVer: rowVerSchema.nullable(),
-    }),
-    clear: z.strictObject({ projectId: idSchema, columnKey: z.enum(keys), rowVer: rowVerSchema }),
+    set: z
+      .strictObject({
+        projectId: spaceSchema,
+        columnKey: z.enum(keys),
+        label: columnNameSchema,
+        rowVer: rowVerSchema.nullable(),
+      })
+      .refine(space.check, { message: space.message, path: [...space.path] }),
+    clear: z
+      .strictObject({ projectId: spaceSchema, columnKey: z.enum(keys), rowVer: rowVerSchema })
+      .refine(space.check, { message: space.message, path: [...space.path] }),
   };
 };
 type LabelInputs = ReturnType<typeof labelInputsFor>;
@@ -118,7 +144,7 @@ export type ClearLabelInput = z.infer<LabelInputs["clear"]>;
 
 export const createRegisterColumnInput = z
   .strictObject({
-    projectId: idSchema,
+    projectId: spaceSchema,
     name: columnNameSchema,
     kind: z.enum(REGISTER_KINDS),
     choices: z.array(z.string()).optional(),
@@ -129,6 +155,15 @@ export const createRegisterColumnInput = z
       ctx.addIssue({ code: "custom", message: M.onlyChoices, path: ["choices"] });
   });
 export type CreateRegisterColumnInput = z.infer<typeof createRegisterColumnInput>;
+
+/** The same input, refusing the shared space for a list whose records always have a project. */
+export const createColumnInputFor = (entity: CustomColumnEntity) => {
+  const space = inSpaceOf(entity);
+  return createRegisterColumnInput.refine(space.check, {
+    message: space.message,
+    path: [...space.path],
+  });
+};
 
 export const renameRegisterColumnInput = z.strictObject({
   columnId: idSchema,

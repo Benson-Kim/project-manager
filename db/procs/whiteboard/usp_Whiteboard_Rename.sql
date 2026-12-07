@@ -1,5 +1,6 @@
 -- usp_Whiteboard_Rename — rename a whiteboard (migration 086).
--- Access: Contributor + whiteboard:update. The project comes from the row. A stale @RowVer answers 409.
+-- Access: Contributor + whiteboard:update. The space comes from the row, and a row with no project is
+--   in the shared space (migration 109). A stale @RowVer answers 409.
 --   Answers with the same columns as usp_Whiteboard_List, plus ProjectId.
 USE ProjectManager;
 GO
@@ -13,16 +14,16 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @CurrentVer BIGINT, @OldName NVARCHAR(120);
-    SELECT @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldName = Name
+    DECLARE @RowProjectId INT, @CurrentVer BIGINT, @OldName NVARCHAR(120), @Found BIT = 0;
+    SELECT @Found = 1, @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldName = Name
     FROM app.Whiteboard
     WHERE WhiteboardId = @WhiteboardId AND IsDeleted = 0;
-    IF @RowProjectId IS NULL
+    IF @Found = 0
         THROW 50001, N'NOT_FOUND:Whiteboard not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'whiteboard:update', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'whiteboard:update', @AllowProjectless = 1;
 
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Whiteboard was modified by someone else', 1;
@@ -31,8 +32,7 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Locked INT;
-    SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @RowProjectId;
+    EXEC dbo.usp_Whiteboard_LockSpace @ProjectId = @RowProjectId;
 
     EXEC dbo.usp_Whiteboard_AssertName
          @ProjectId = @RowProjectId, @WhiteboardId = @WhiteboardId, @Name = @Name;

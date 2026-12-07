@@ -30,16 +30,25 @@ describe("loadProjectColumns", () => {
 
   it("loads the picked project's columns as the signed-in user", async () => {
     const d = deps([]);
-    const result = await loadProjectColumns(42, d, 7);
+    const result = await loadProjectColumns({ projectId: 42 }, d, 7);
     expect(d.columns.listLabels).toHaveBeenCalledWith(42, 7);
     expect(d.columns.listColumns).toHaveBeenCalledWith(42, 7);
     expect(d.permissions).toHaveBeenCalledWith(42, 7);
-    expect(result?.projectId).toBe(42);
+    expect(result?.columnSpace).toEqual({ projectId: 42 });
+  });
+
+  it("loads the shared space's columns when the list is narrowed to no project", async () => {
+    const d = deps([]);
+    const result = await loadProjectColumns({ projectId: null }, d, 7);
+    expect(d.columns.listLabels).toHaveBeenCalledWith(null, 7);
+    expect(d.columns.listColumns).toHaveBeenCalledWith(null, 7);
+    expect(d.permissions).toHaveBeenCalledWith(null, 7);
+    expect(result?.columnSpace).toEqual({ projectId: null });
   });
 
   it("maps the user's rights on that project to column rights", async () => {
     const result = await loadProjectColumns(
-      42,
+      { projectId: 42 },
       deps(["daily-activities:create", "daily-activities:delete"]),
       7,
     );

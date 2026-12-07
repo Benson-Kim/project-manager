@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canAddWith,
   filteredProjectId,
+  filteredSpace,
   parseProjectFilter,
   projectChoices,
   projectPicker,
@@ -34,6 +35,12 @@ describe("cross-project pickers and filters", () => {
     expect(parseProjectFilter(undefined, options)).toEqual({ kind: "all" });
     expect(filteredProjectId({ kind: "project", projectId: 2 })).toBe(2);
     expect(filteredProjectId({ kind: "none" })).toBeNull();
+  });
+
+  it("names the one space a filter narrows to, the shared space included", () => {
+    expect(filteredSpace({ kind: "project", projectId: 2 })).toEqual({ projectId: 2 });
+    expect(filteredSpace({ kind: "none" })).toEqual({ projectId: null });
+    expect(filteredSpace({ kind: "all" })).toBeNull();
   });
 
   it("starts the new-entry row in the preferred project when the actor may add there", () => {

@@ -55,7 +55,7 @@ export function WhiteboardWorkspace({
   boards,
   can,
 }: {
-  projectId: number;
+  projectId: number | null;
   row: WhiteboardRow;
   boards: readonly WhiteboardSummary[];
   can: { create: boolean; update: boolean; delete: boolean };

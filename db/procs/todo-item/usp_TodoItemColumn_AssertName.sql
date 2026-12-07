@@ -7,10 +7,11 @@
 -- Internal: runs inside the label and column write procs' transaction, after their access check,
 --   under their lock on the project row.
 -- THROW 50004 VALIDATION : empty, too long or no list of built-in columns. 50005 DUPLICATE : taken.
+-- @ProjectId NULL is the shared space: the records that belong to no project (migration 110).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_TodoItemColumn_AssertName
-    @ProjectId      INT,
+    @ProjectId      INT = NULL,
     @Name           NVARCHAR(200),
     @BuiltInJson    NVARCHAR(MAX),
     @ExceptKey      VARCHAR(64) = NULL,
@@ -26,12 +27,12 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM OPENJSON(@BuiltInJson) WITH ([key] VARCHAR(64) '$.key', [name] NVARCHAR(80) '$.name') b
-        LEFT JOIN app.TodoItemLabel l ON l.ProjectId = @ProjectId AND l.ColumnKey = b.[key]
+        LEFT JOIN app.TodoItemLabel l ON ISNULL(l.ProjectId, 0) = ISNULL(@ProjectId, 0) AND l.ColumnKey = b.[key]
         WHERE (@ExceptKey IS NULL OR b.[key] <> @ExceptKey)
           AND UPPER(COALESCE(l.Label, b.[name])) = UPPER(@Name))
        OR EXISTS (
         SELECT 1 FROM app.TodoItemColumn
-        WHERE ProjectId = @ProjectId AND IsDeleted = 0
+        WHERE ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0) AND IsDeleted = 0
           AND (@ExceptColumnId IS NULL OR TodoItemColumnId <> @ExceptColumnId)
           AND UPPER(Name) = UPPER(@Name))
         THROW 50005, N'DUPLICATE:Another column of the register already has that name', 1;

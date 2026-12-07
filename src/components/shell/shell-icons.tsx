@@ -61,6 +61,7 @@ export function SidebarIcon({
     | "dailyActivities"
     | "todo"
     | "notes"
+    | "whiteboard"
     | "boards"
     | "reports"
     | "settings"
@@ -96,6 +97,12 @@ export function SidebarIcon({
       <>
         <path d="M6 3h10l3 3v15H6z" />
         <path d="M4 7h4M4 12h4M4 17h4M11 9h5M11 13h5M11 17h3" />
+      </>
+    ),
+    whiteboard: (
+      <>
+        <rect x="3" y="4" width="18" height="13" rx="2" />
+        <path d="M12 17v4M8 21h8M7 12c1.5-3 3-3 4.5 0M14 9l3 3" />
       </>
     ),
     boards: (
