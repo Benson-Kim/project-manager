@@ -47,11 +47,16 @@ export async function proxy(request: NextRequest) {
     "upgrade-insecure-requests",
   ].join("; ");
 
+  const { pathname } = request.nextUrl;
+
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
+  // The address the page is being built for. A layout cannot read it any other way, and the
+  // sticky board needs it to come with the page instead of after it. Set, never merged, so a
+  // browser cannot name a screen of its own.
+  requestHeaders.set("x-page-url", `${pathname}${request.nextUrl.search}`);
 
-  const { pathname } = request.nextUrl;
   if (!isPublic(pathname)) {
     const token = await getToken({
       req: request,

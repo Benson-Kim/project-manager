@@ -28,6 +28,7 @@ import {
   parseLocationFromHref,
 } from "../schemas/location";
 import type { PageNoteItem } from "../schemas/page-note";
+import type { StickyPreload } from "../schemas/sticky-preload";
 import {
   clearElectronContextMenuHint,
   hasNonEmptySelection,
@@ -102,9 +103,10 @@ type LinkDialogState =
 type DeleteConfirmState = { kind: "link"; link: CrossLinkItem } | null;
 
 /**
- * Reads the screen's stickies over plain HTTP, not as a Server Action. A browser
- * sends Server Actions one at a time, so this read — which every page makes as it
- * mounts — queued ahead of the user's own saves and could leave one never sent.
+ * Reads the screen's stickies over plain HTTP, not as a Server Action. A browser sends Server
+ * Actions one at a time, so this read queued ahead of the user's own saves and could leave one
+ * never sent. The page itself arrives with the stickies it opened on; this is for the screens it
+ * moves to afterwards, and for a save made in another window.
  */
 async function readLocationStickies(query: {
   moduleKey: string;
@@ -144,13 +146,17 @@ function SearchStringReporter({ onChange }: { onChange: (value: string) => void 
 
 function CrossLinkContextHostInner({
   currentUserId,
+  pageSearch,
+  stickies,
   children,
 }: {
   currentUserId: number | null;
+  pageSearch: string;
+  stickies: StickyPreload | null;
   children: ReactNode;
 }) {
   const pathname = usePathname();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(pageSearch);
   const { toast } = useToast();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -166,9 +172,11 @@ function CrossLinkContextHostInner({
     fallbackLabel: string;
   }>({ entityId: null, label: null, fallbackLabel: "Current page" });
   const [mountedAnchorKeys, setMountedAnchorKeys] = useState<Set<string>>(() => new Set());
-  const [links, setLinks] = useState<CrossLinkItem[]>([]);
-  const [notes, setNotes] = useState<PageNoteItem[]>([]);
+  const [links, setLinks] = useState<CrossLinkItem[]>(stickies?.links ?? []);
+  const [notes, setNotes] = useState<PageNoteItem[]>(stickies?.notes ?? []);
   const [loading, setLoading] = useState(false);
+  /** The scope the page already came with, spent the first time that scope is asked for. */
+  const preloadedScope = useRef(stickies?.scopeKey ?? null);
 
   const [pendingSource, setPendingSource] = useState<PendingCrossLinkSource | null>(null);
   const [webMenu, setWebMenu] = useState<{
@@ -301,6 +309,9 @@ function CrossLinkContextHostInner({
     let active = true;
     void Promise.resolve().then(async () => {
       if (!active) return;
+      const alreadyHere = preloadedScope.current !== null && preloadedScope.current === scopeKey;
+      preloadedScope.current = null;
+      if (alreadyHere) return;
       setLinks([]);
       setNotes([]);
       await loadLocationStickies();
@@ -962,12 +973,22 @@ function CrossLinkContextHostInner({
 
 export function CrossLinkContextHost({
   currentUserId,
+  pageSearch = "",
+  stickies = null,
   children,
 }: {
   currentUserId: number | null;
+  pageSearch?: string;
+  stickies?: StickyPreload | null;
   children: ReactNode;
 }) {
   return (
-    <CrossLinkContextHostInner currentUserId={currentUserId}>{children}</CrossLinkContextHostInner>
+    <CrossLinkContextHostInner
+      currentUserId={currentUserId}
+      pageSearch={pageSearch}
+      stickies={stickies}
+    >
+      {children}
+    </CrossLinkContextHostInner>
   );
 }

@@ -521,3 +521,17 @@ export function locationScopeKey(
 ): string {
   return `${loc.moduleKey}:${loc.projectId ?? "none"}:${loc.entityId ?? "none"}`;
 }
+
+/**
+ * Splits a relative address into its path and its query, the query written the one way
+ * URLSearchParams writes it, so a page built on the server and the same page in the browser
+ * always name their screen alike.
+ */
+export function splitHref(href: string): { pathname: string; search: string } {
+  const cut = href.indexOf("?");
+  if (cut === -1) return { pathname: href, search: "" };
+  return {
+    pathname: href.slice(0, cut),
+    search: new URLSearchParams(href.slice(cut + 1)).toString(),
+  };
+}

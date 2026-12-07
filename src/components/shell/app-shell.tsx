@@ -22,6 +22,7 @@ import { pageTitleFor } from "./nav-items";
 import { OfflineBanner } from "./offline-banner";
 import { SaveWorkShortcut } from "./save-work-shortcut";
 import { CrossLinkContextHost } from "@/modules/cross-links/components/cross-link-context-host";
+import type { StickyPreload } from "@/modules/cross-links/schemas/sticky-preload";
 import { RouteProgress } from "./route-progress";
 import { MenuIcon } from "./shell-icons";
 import { SidebarContent } from "./sidebar-content";
@@ -45,6 +46,8 @@ export function AppShell({
   canCreateTodo,
   projectOptions,
   alerts,
+  pageSearch = "",
+  stickies = null,
   children,
 }: {
   username: string;
@@ -54,6 +57,8 @@ export function AppShell({
   canCreateTodo: boolean;
   projectOptions: ProjectOption[];
   alerts: ShellAlert[];
+  pageSearch?: string;
+  stickies?: StickyPreload | null;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -156,7 +161,11 @@ export function AppShell({
                 id="main"
                 className="relative z-0 flex flex-col flex-1 px-4 [--editor-toolbar-top:3.5rem]"
               >
-                <CrossLinkContextHost currentUserId={currentUserId}>
+                <CrossLinkContextHost
+                  currentUserId={currentUserId}
+                  pageSearch={pageSearch}
+                  stickies={stickies}
+                >
                   {children}
                 </CrossLinkContextHost>
               </main>
