@@ -258,6 +258,7 @@ export function TodoPlanner({
   const titleField = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLFormElement>(null);
   const opening = useRef(false);
+  const openedAt = useRef(0);
   const marks = useRef(0);
   const columns = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -447,6 +448,8 @@ export function TodoPlanner({
     setNewEntry(null);
     setSelectedId(entry.todoItemId);
     setSelectedDraft(draftOf(entry));
+    opening.current = true;
+    openedAt.current = Date.now();
   }
 
   function dayAt(x: number, fallback: string): string {
@@ -531,6 +534,9 @@ export function TodoPlanner({
 
   function onSweepStart(e: ReactPointerEvent<HTMLDivElement>, day: string) {
     if (e.button !== 0 || e.target !== e.currentTarget) return;
+    // Opening a block's form moves the grid down, so the second press of a double click lands
+    // on the grid. It belongs to the block, not to a new one being drawn here.
+    if (Date.now() - openedAt.current < 400) return;
     const column = e.currentTarget.getBoundingClientRect();
     const grabbed = edgeGrabbed(shown, day, pxToMinutes(e.clientY - column.top));
     if (grabbed && editable(grabbed)) {
@@ -991,10 +997,7 @@ export function TodoPlanner({
                         }}
                         onPointerDown={(e) => onPointerDown(e, entry, "move")}
                         onPointerCancel={cancelGesture}
-                        onDoubleClick={() => {
-                          select(entry);
-                          opening.current = true;
-                        }}
+                        onDoubleClick={() => select(entry)}
                         onKeyDown={(e) => {
                           if (e.key !== "Enter" && e.key !== " ") return;
                           e.preventDefault();
