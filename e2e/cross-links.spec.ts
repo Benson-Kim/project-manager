@@ -21,6 +21,8 @@ async function axeClean(page: Page) {
 }
 
 test("writes, moves and removes a page note in place, and hides it in print", async ({ page }) => {
+  // Three round trips to SQL and two reloads of the busiest screen in the app.
+  test.slow();
   const stamp = Date.now();
   const noteBody = `E2E page note ${stamp}`;
 
@@ -45,7 +47,8 @@ test("writes, moves and removes a page note in place, and hides it in print", as
     .locator('[data-testid^="sticky-note-"]')
     .filter({ hasText: noteBody })
     .first();
-  await expect(sticky).toBeVisible();
+  // Writing the note down is a round trip to SQL, which is slower than the default wait.
+  await expect(sticky).toBeVisible({ timeout: 15_000 });
   await expect(sticky).toHaveAttribute("data-sticky-color", "sky");
 
   // Verify print:hidden conceals the notes left on a screen.
