@@ -9,7 +9,6 @@ import {
   filterStyle,
   findImage,
   formatPageNumber,
-  hasText,
   mapImage,
   newFlowBlock,
   newImage,
@@ -83,12 +82,6 @@ describe("page furniture", () => {
     expect(readingMinutes(0)).toBe(1);
     expect(readingMinutes(600)).toBe(3);
   });
-
-  it("knows an empty block from one with words in it", () => {
-    expect(hasText("<p></p>")).toBe(false);
-    expect(hasText("<p>&nbsp; </p>")).toBe(false);
-    expect(hasText("<p>Hello</p>")).toBe(true);
-  });
 });
 
 describe("picture looks", () => {
@@ -145,6 +138,17 @@ describe("blocks and pairs", () => {
     // The dragged picture's empty block goes; the one with words stays, without its picture.
     expect(paired.blocks.filter((b) => b.type === "flow")).toHaveLength(1);
     expect(findImage(paired, left.id)?.inBento).toBe(true);
+  });
+
+  it("keeps a block whose only words are a list when its picture joins a strip", () => {
+    const left = picture();
+    const right = picture();
+    const layout = layoutOf(
+      newFlowBlock("<ul><li>Keep me</li></ul>", left),
+      newFlowBlock("<p></p>", right),
+    );
+    const paired = pairImages(layout, right.id, left.id);
+    expect(paired.blocks.filter((b) => b.type === "flow")).toHaveLength(1);
   });
 
   it("refuses to pair a picture with itself or with one already in a strip", () => {

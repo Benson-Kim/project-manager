@@ -1,3 +1,4 @@
+import { isEmptyRichText } from "@/lib/rich-text/schema";
 import {
   newBlockId,
   type BentoBlock,
@@ -237,13 +238,14 @@ export function pairImages(
   for (const block of layout.blocks) {
     if (block.id === target.block.id) {
       blocks.push(bento);
-      if (block.type === "flow" && hasText(block.html)) {
+      if (block.type === "flow" && !isEmptyRichText(block.html)) {
         blocks.push({ ...block, image: null });
       }
       continue;
     }
     if (block.id === dragged.block.id) {
-      if (block.type === "flow" && hasText(block.html)) blocks.push({ ...block, image: null });
+      if (block.type === "flow" && !isEmptyRichText(block.html))
+        blocks.push({ ...block, image: null });
       continue;
     }
     blocks.push(block);
@@ -281,10 +283,6 @@ export function swapBento(layout: PageLayout, blockId: string): PageLayout {
   return mapBlock(layout, blockId, (b) =>
     b.type === "bento" ? { ...b, images: [...b.images].reverse() } : b,
   );
-}
-
-export function hasText(html: string): boolean {
-  return html.replace(/<[^>]*>|&nbsp;|\s/gi, "") !== "";
 }
 
 export function newStickyNote(existing: readonly StickyNote[]): StickyNote {
