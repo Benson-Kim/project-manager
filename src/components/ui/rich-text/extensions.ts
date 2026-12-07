@@ -115,7 +115,8 @@ export const richTextExtensions = [
   CheckListItem,
   Mention,
   StarterKit.configure({
-    code: false,
+    // Inline code is a format a page may need; a code block is a whole surface this app does not
+    // keep (ADR-0084 §2.6).
     codeBlock: false,
     heading: { levels: [...HEADING_LEVELS] },
     link: {

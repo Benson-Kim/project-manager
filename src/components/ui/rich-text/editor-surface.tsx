@@ -364,7 +364,7 @@ export function EditorSurface({
         ...(invalid ? { "aria-invalid": "true" } : {}),
         ...(editable ? {} : { "aria-readonly": "true" }),
         spellcheck: "true",
-        class: `rich-text ${HEIGHTS[height]} px-3 py-2`,
+        class: `rich-text ${HEIGHTS[height]} ${height === "page" ? "nsw-page-body" : "px-3 py-2"}`,
       },
       handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
         const find = canFind ? findShortcut(event) : null;
@@ -515,7 +515,11 @@ export function EditorSurface({
     return (
       <div
         aria-hidden="true"
-        className="min-h-[14.75rem] rounded-md border border-line bg-surface"
+        className={
+          height === "page"
+            ? "min-h-[14.75rem]"
+            : "min-h-[14.75rem] rounded-md border border-line bg-surface"
+        }
       />
     );
   }
@@ -530,7 +534,13 @@ export function EditorSurface({
   return (
     <div
       ref={containerRef}
-      className={`relative rounded-md border ${invalid ? "border-danger" : "border-line"} ${editable ? "bg-surface" : "bg-surface-sunken"}`}
+      className={
+        // A page body sits on the page sheet itself, so it carries no frame of
+        // its own; only a failed check draws one.
+        height === "page"
+          ? `relative ${invalid ? "rounded-md border border-danger" : ""}`
+          : `relative rounded-md border ${invalid ? "border-danger" : "border-line"} ${editable ? "bg-surface" : "bg-surface-sunken"}`
+      }
     >
       {editable && !shared ? (
         // Every control lives in this one strip at the top, and it stays there as a

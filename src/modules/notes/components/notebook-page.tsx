@@ -1,63 +1,44 @@
-import Link from "next/link";
-import { PageHeader } from "@/components/ui/page-header";
-import { PrintLink } from "@/components/ui/print-link";
-import { RichTextView } from "@/components/ui/rich-text/rich-text-view";
-import { messages } from "@/lib/messages";
+import { auth } from "@/lib/auth/provider";
 import type { ProjectPermissions } from "@/modules/projects/repository/project-access";
-import { notePrintHref, notesListHref } from "../note-links";
+import { listNotebooks, listUngroupedNotes } from "../repository/notebooks";
+import { listPageComments } from "../repository/page-comments";
 import type { NoteWorkspace } from "../schemas/note";
-import { NotebookWorkspace } from "./notebook-workspace";
+import { blockViews } from "./spatial/block-views";
+import { SpatialWorkspace } from "./spatial/spatial-workspace";
 
 /**
- * The body of both notebook routes (/projects/[id]/notes/[noteId] and
- * /notes/[noteId]): the way back to its list, the title, the print link and the
- * workspace.
+ * The body of both notebook routes (/projects/[id]/notes/[noteId] and /notes/[noteId]): the
+ * spatial workspace (ADR-0084), with the shelves the actor may open so the switcher can move
+ * between notes, and the review comments on this note's pages.
  * `allows` is bound to the notebook's project, or to the shared space.
- * Readers without update get the pages rendered on the server.
  */
-export function NotebookPage({
+export async function NotebookPage({
   workspace,
   allows,
 }: {
   workspace: NoteWorkspace;
   allows: ProjectPermissions;
 }) {
+  const session = await auth.requireSession();
   const { note, sections, tabs } = workspace;
-  const listHref = notesListHref(note.ProjectId);
-  const canUpdate = allows("notes:update");
-  const views = canUpdate
-    ? {}
-    : Object.fromEntries(
-        tabs.map((tab) => [tab.NoteTabId, <RichTextView key={tab.NoteTabId} html={tab.Content} />]),
-      );
+  const [notebooks, ungrouped, comments] = await Promise.all([
+    listNotebooks(session.userId, note.ProjectId),
+    listUngroupedNotes(session.userId, note.ProjectId),
+    listPageComments(note.NoteId, session.userId),
+  ]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
-      <Link
-        href={listHref}
-        data-testid="notes-back"
-        className="inline-flex min-h-11 items-center text-sm font-medium text-accent"
-      >
-        {messages.notes.backToList}
-      </Link>
-      <PageHeader
-        title={note.Title ?? messages.notes.untitled}
-        action={
-          <PrintLink
-            href={notePrintHref(note)}
-            testId="note-print-link"
-            label={messages.notes.print}
-          />
-        }
-      />
-      <NotebookWorkspace
+    <div className="w-full">
+      <SpatialWorkspace
         note={note}
+        notebooks={notebooks}
+        ungrouped={ungrouped}
         sections={sections}
         tabs={tabs}
-        views={views}
-        listHref={listHref}
+        comments={comments}
+        views={blockViews(tabs)}
         canCreate={allows("notes:create")}
-        canUpdate={canUpdate}
+        canUpdate={allows("notes:update")}
         canDelete={allows("notes:delete")}
       />
     </div>

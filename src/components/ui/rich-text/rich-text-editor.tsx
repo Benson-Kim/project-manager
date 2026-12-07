@@ -107,15 +107,22 @@ export function RichTextEditor({
           mentionPeople={people}
         />
       ) : (
-        <EditorPlaceholder />
+        <EditorPlaceholder height={height} />
       )}
     </div>
   );
 }
 
 /** Same footprint as the editor, so nothing jumps when it arrives. */
-function EditorPlaceholder() {
+function EditorPlaceholder({ height }: { height?: EditorHeight }) {
   return (
-    <div aria-hidden="true" className="min-h-[14.75rem] rounded-md border border-line bg-surface" />
+    <div
+      aria-hidden="true"
+      className={
+        height === "page"
+          ? "min-h-[14.75rem]"
+          : "min-h-[14.75rem] rounded-md border border-line bg-surface"
+      }
+    />
   );
 }

@@ -4,10 +4,13 @@ import { messages } from "../src/lib/messages";
 import { caretAt } from "./support/editor";
 
 /**
- * Notes (notebooks of titled pages). Runs as e2e-pm, a Manager on project 2 and
- * a plain User, so a Contributor in the project-less shared space at /notes.
- * Every test makes its own notebook, so parallel specs do not collide.
+ * Notes — the spatial workspace (ADR-0084): a notebook of pages, each page a sheet where text,
+ * pictures and sticky notes share the space. Runs as e2e-pm, a Manager on project 2 and a plain
+ * User, so a Contributor in the project-less shared space at /notes. Every test makes its own
+ * notebook, so parallel specs do not collide.
  */
+
+const M = messages.notes;
 
 async function axeClean(page: Page) {
   const results = await new AxeBuilder({ page }).analyze();
@@ -26,29 +29,58 @@ async function newNotebook(page: Page, list = "/projects/2/notes") {
   await expect(editor(page)).toBeVisible({ timeout: 15_000 });
 }
 
-async function rename(page: Page, title: string) {
-  await page.getByTestId("note-title").fill(title);
-  await page.getByTestId("note-title-save").click();
-  await expect(page.getByTestId("toast-success").first()).toBeVisible({ timeout: 15_000 });
+/** The page switcher's popover: every page of the open tab, and what can be done to them. */
+async function openPages(page: Page) {
+  // The switcher stays open while pages are moved, so only open it when it is shut.
+  const list = page.getByRole("tablist", { name: M.pages });
+  if (!(await list.isVisible())) await page.getByTestId("note-pages").click();
+  await expect(list).toBeVisible();
+}
+
+function pages(page: Page) {
+  return page.getByRole("tablist", { name: M.pages }).getByTestId("note-tab");
 }
 
 function tabs(page: Page) {
-  return page.getByRole("tablist", { name: "Pages" }).getByTestId("note-tab");
+  return page.getByRole("tablist", { name: M.tabs }).getByTestId("note-section");
 }
 
-function sections(page: Page) {
-  return page.getByRole("tablist", { name: messages.notes.tabs }).getByTestId("note-section");
+/**
+ * Saves the open page and its notebook title together, as the one Save in the header does, and
+ * waits for the header to report the work written — a toast from an earlier save could still be
+ * on screen, so it says nothing about this one.
+ */
+async function save(page: Page) {
+  const state = page.getByTestId("note-save-state");
+  await expect(state).toHaveText(M.unsaved);
+  await page.getByTestId("note-save").click();
+  await expect(state).toHaveText(M.saved, { timeout: 15_000 });
 }
 
-async function addPage(page: Page, expected: number) {
-  await page.getByTestId("note-add-page").click();
-  await expect(tabs(page)).toHaveCount(expected);
+async function rename(page: Page, title: string) {
+  await page.getByTestId("note-title").fill(title);
+  await save(page);
 }
 
 async function savePage(page: Page, title: string) {
   await page.getByTestId("note-page-title").fill(title);
-  await page.getByTestId("note-page-save").click();
-  await expect(tabs(page).filter({ hasText: title })).toHaveCount(1);
+  await save(page);
+  await openPages(page);
+  await expect(pages(page).filter({ hasText: title })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+}
+
+async function addPage(page: Page, expected: number) {
+  await openPages(page);
+  await page.getByTestId("note-add-page").click();
+  await openPages(page);
+  await expect(pages(page)).toHaveCount(expected);
+  await page.keyboard.press("Escape");
+}
+
+async function selectPage(page: Page, index: number) {
+  await openPages(page);
+  await pages(page).nth(index).click();
 }
 
 test("creates a notebook, renames it, builds pages, reorders and keeps everything on reload", async ({
@@ -56,19 +88,19 @@ test("creates a notebook, renames it, builds pages, reorders and keeps everythin
 }) => {
   const unique = `Notebook ${Date.now()}`;
   await newNotebook(page);
-  await expect(tabs(page)).toHaveCount(1);
+  await openPages(page);
+  await expect(pages(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
 
-  await page.getByTestId("note-title").fill(unique);
-  await page.getByTestId("note-title-save").click();
-  await expect(page.getByTestId("toast-success").first()).toBeVisible({ timeout: 15_000 });
+  await rename(page, unique);
 
   await addPage(page, 2);
   await addPage(page, 3);
 
-  await tabs(page).nth(0).click();
+  await selectPage(page, 0);
   await savePage(page, "Alpha");
 
-  await tabs(page).nth(1).click();
+  await selectPage(page, 1);
   await editor(page).click();
   await page.keyboard.type("Plain ");
   await page.keyboard.press("Control+B");
@@ -83,18 +115,23 @@ test("creates a notebook, renames it, builds pages, reorders and keeps everythin
   await page.keyboard.type("Cell one");
   await savePage(page, "Beta");
 
-  await page.getByRole("tab", { name: "Alpha" }).click();
+  await selectPage(page, 0);
+  await expect(page.getByTestId("note-page-title")).toHaveValue("Alpha");
+  await openPages(page);
   await page.getByTestId("note-page-move-right").click();
-  await expect(tabs(page).nth(0)).toContainText("Beta");
-  await expect(tabs(page).nth(1)).toContainText("Alpha");
+  await openPages(page);
+  await expect(pages(page).nth(0)).toContainText("Beta");
+  await expect(pages(page).nth(1)).toContainText("Alpha");
+  await page.keyboard.press("Escape");
 
   await page.reload();
   await expect(page.getByTestId("note-title")).toHaveValue(unique);
-  await expect(tabs(page)).toHaveCount(3);
-  await expect(tabs(page).nth(0)).toContainText("Beta");
-  await expect(tabs(page).nth(1)).toContainText("Alpha");
+  await openPages(page);
+  await expect(pages(page)).toHaveCount(3);
+  await expect(pages(page).nth(0)).toContainText("Beta");
+  await expect(pages(page).nth(1)).toContainText("Alpha");
 
-  await tabs(page).nth(0).click();
+  await pages(page).nth(0).click();
   await expect(page.getByTestId("note-page-title")).toHaveValue("Beta");
   await expect(editor(page)).toBeVisible({ timeout: 15_000 });
   await expect(editor(page).locator("strong")).toHaveText("strong");
@@ -104,28 +141,72 @@ test("creates a notebook, renames it, builds pages, reorders and keeps everythin
 test("an empty notebook title shows an error and saves nothing", async ({ page }) => {
   await newNotebook(page);
   await page.getByTestId("note-title").fill("");
-  await page.getByTestId("note-title-save").click();
+  await page.getByTestId("note-save").click();
   await expect(page.getByRole("alert").first()).toBeVisible();
   await page.reload();
   await expect(page.getByTestId("note-title")).not.toHaveValue("");
 });
 
+test("a page keeps the typeface, size and status it was given", async ({ page }) => {
+  await newNotebook(page);
+  await rename(page, `Typography ${Date.now()}`);
+  await editor(page).click();
+  await page.keyboard.type("Set in serif");
+
+  await page.getByTitle(M.typography).click();
+  await page.getByRole("button", { name: M.fontSerif, exact: true }).click();
+  await page.getByRole("button", { name: "20", exact: true }).click();
+  await page.getByLabel(M.pageStatus).selectOption("in-review");
+  await savePage(page, "Serif page");
+
+  await page.reload();
+  await expect(editor(page)).toContainText("Set in serif", { timeout: 15_000 });
+  await expect(page.getByLabel(M.pageStatus)).toHaveValue("in-review");
+  const sheet = page.locator(".nsw-sheet .font-serif").first();
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveCSS("font-size", "20px");
+});
+
+test("a sticky note is placed, written on and kept on reload", async ({ page }) => {
+  await newNotebook(page);
+  await rename(page, `Sticky ${Date.now()}`);
+
+  await page.getByTestId("note-insert").click();
+  await page.getByRole("button", { name: M.stickyNote }).click();
+  const sticky = page.locator(`[data-placeholder="${M.stickyPlaceholder}"]`).first();
+  await expect(sticky).toBeVisible();
+  await sticky.click();
+  await page.keyboard.type("Ask about the budget");
+  // The note keeps what was typed once the caret leaves it.
+  await page.getByTestId("note-page-title").click();
+  await savePage(page, "With a sticky note");
+
+  await page.reload();
+  await expect(page.locator(`[data-placeholder="${M.stickyPlaceholder}"]`).first()).toHaveText(
+    "Ask about the budget",
+    { timeout: 15_000 },
+  );
+});
+
 test("deleting a page asks first and removes it", async ({ page }) => {
   await newNotebook(page);
   await addPage(page, 2);
-  await tabs(page).nth(1).click();
+  await selectPage(page, 1);
   await savePage(page, "Drop me");
 
+  await openPages(page);
   await page.getByTestId("note-page-delete").click();
   const dialog = page.getByRole("dialog").filter({ hasText: "Drop me" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: messages.actions.delete }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(tabs(page)).toHaveCount(1);
-  await expect(tabs(page).filter({ hasText: "Drop me" })).toHaveCount(0);
+  await openPages(page);
+  await expect(pages(page)).toHaveCount(1);
+  await expect(pages(page).filter({ hasText: "Drop me" })).toHaveCount(0);
 
   await page.reload();
-  await expect(tabs(page)).toHaveCount(1);
+  await openPages(page);
+  await expect(pages(page)).toHaveCount(1);
 });
 
 test("adding a page with unsaved edits asks before discarding them", async ({ page }) => {
@@ -133,17 +214,22 @@ test("adding a page with unsaved edits asks before discarding them", async ({ pa
   await editor(page).click();
   await page.keyboard.type("Keep me");
 
+  await openPages(page);
   await page.getByTestId("note-add-page").click();
-  const dialog = page.getByRole("dialog").filter({ hasText: messages.notes.discardTitle });
+  const dialog = page.getByRole("dialog").filter({ hasText: M.discardTitle });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: messages.actions.cancel }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(tabs(page)).toHaveCount(1);
+  await openPages(page);
+  await expect(pages(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
   await expect(editor(page)).toContainText("Keep me");
 
+  await openPages(page);
   await page.getByTestId("note-add-page").click();
   await dialog.getByRole("button", { name: messages.feedback.discard }).click();
-  await expect(tabs(page)).toHaveCount(2);
+  await openPages(page);
+  await expect(pages(page)).toHaveCount(2);
 });
 
 test("leaving through the side menu with unsaved edits asks first", async ({ page }) => {
@@ -154,7 +240,9 @@ test("leaving through the side menu with unsaved edits asks first", async ({ pag
 
   const dashboard = page.getByTestId("nav-primary").getByRole("link", { name: "Dashboard" });
   await dashboard.click();
-  const dialog = page.getByRole("dialog").filter({ hasText: messages.notes.discardTitle });
+  const dialog = page
+    .getByRole("dialog")
+    .filter({ hasText: messages.feedback.unsavedChangesTitle });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: messages.actions.cancel }).click();
   await expect(page).toHaveURL(here);
@@ -179,9 +267,12 @@ test("a notebook without a project lives at /notes, keeps its pages, and only an
   await expect(page.getByTestId("note-title")).toHaveValue(unique);
   await expect(editor(page)).toBeVisible({ timeout: 15_000 });
   await expect(editor(page)).toContainText("Everyone can edit this");
+  await openPages(page);
   await expect(page.getByTestId("note-add-page")).toBeVisible();
-  await expect(page.getByTestId("note-delete")).toHaveCount(0);
   await expect(page.getByTestId("note-page-delete")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByTestId("note-info").click();
+  await expect(page.getByTestId("note-delete")).toHaveCount(0);
 
   await page.getByTestId("notes-back").click();
   await page.waitForURL(/\/notes$/);
@@ -191,6 +282,7 @@ test("a notebook without a project lives at /notes, keeps its pages, and only an
   await page.waitForURL(/q=/);
   const row = page.getByRole("row").filter({ hasText: unique });
   await expect(row).toContainText(messages.projectPicker.none);
+  await expect(row).toContainText(M.ungrouped);
 });
 
 test("/notes lists a project's notebook with its project and opens it under the project", async ({
@@ -226,7 +318,7 @@ test("a list search opens the notebook on the page holding the text, where find,
   const notebookUrl = page.url();
   await savePage(page, "Alpha");
   await addPage(page, 2);
-  await tabs(page).nth(1).click();
+  await selectPage(page, 1);
   await editor(page).click();
   await page.keyboard.type(`One ${needle}, two ${needle}.`);
   await savePage(page, "Beta");
@@ -252,14 +344,14 @@ test("a list search opens the notebook on the page holding the text, where find,
   await page.getByTestId("replace-input").press("Escape");
   await expect(page.getByRole("search", { name: R.find })).toHaveCount(0);
 
-  // Ctrl+S presses the Save button of the form being edited.
+  // Ctrl+S saves the open page, as it does everywhere else in the app.
   await editor(page).press("Control+S");
   await expect(
     page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
   ).toBeVisible({ timeout: 15_000 });
 
   await page.goto(notebookUrl);
-  await page.getByRole("tab", { name: "Beta" }).click();
+  await selectPage(page, 1);
   await expect(editor(page)).toContainText("One garnet, two garnet.", { timeout: 15_000 });
   await expect(editor(page)).not.toContainText(needle);
 });
@@ -271,71 +363,148 @@ test("groups pages into tabs, moves a page between them, renames, reorders and r
   await rename(page, `Tabbed ${Date.now()}`);
   await savePage(page, "One");
   await addPage(page, 2);
-  await tabs(page).nth(1).click();
+  await selectPage(page, 1);
   await savePage(page, "Two");
-  await expect(sections(page)).toHaveCount(0);
+  await expect(tabs(page)).toHaveCount(0);
 
   await page.getByTestId("note-add-tab").click();
-  await expect(sections(page)).toHaveText([messages.notes.newTabTitle(1)]);
-  await expect(tabs(page)).toHaveText(["One", "Two"]);
+  await expect(tabs(page)).toHaveText([M.newTabTitle(1)]);
+  await openPages(page);
+  await expect(pages(page)).toHaveText([/One/, /Two/]);
+  await page.keyboard.press("Escape");
 
   await page.getByTestId("note-add-tab").click();
-  await expect(sections(page)).toHaveCount(2);
-  await expect(sections(page).nth(1)).toHaveAttribute("aria-selected", "true");
-  await expect(tabs(page)).toHaveText([messages.notes.firstPageTitle]);
-  await expect(page.getByTestId("note-page-title")).toHaveValue(messages.notes.firstPageTitle);
+  await expect(tabs(page)).toHaveCount(2);
+  await expect(tabs(page).nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("note-page-title")).toHaveValue(M.firstPageTitle);
+  await openPages(page);
+  await expect(pages(page)).toHaveText([new RegExp(M.firstPageTitle)]);
   await expect(page.getByTestId("note-page-delete")).toBeDisabled();
+  await page.keyboard.press("Escape");
   await savePage(page, "Three");
 
-  await sections(page).nth(0).click();
-  await page.getByRole("tab", { name: "Two" }).click();
-  await page
-    .getByTestId("note-page-move-to-tab")
-    .selectOption({ label: messages.notes.newTabTitle(2) });
-  await expect(sections(page).nth(1)).toHaveAttribute("aria-selected", "true");
-  await expect(tabs(page)).toHaveText(["Three", "Two"]);
-  await expect(page.getByRole("tab", { name: "Two" })).toHaveAttribute("aria-selected", "true");
+  await tabs(page).nth(0).click();
+  await selectPage(page, 1);
+  await expect(page.getByTestId("note-page-title")).toHaveValue("Two");
+  await openPages(page);
+  await page.getByTestId("note-page-move-to-tab").selectOption({ label: M.newTabTitle(2) });
+  await expect(tabs(page).nth(1)).toHaveAttribute("aria-selected", "true");
+  await openPages(page);
+  await expect(pages(page)).toHaveText([/Three/, /Two/]);
+  await page.keyboard.press("Escape");
 
-  await sections(page).nth(0).click();
-  await expect(tabs(page)).toHaveText(["One"]);
+  await tabs(page).nth(0).click();
+  await openPages(page);
+  await expect(pages(page)).toHaveText([/One/]);
   await expect(page.getByTestId("note-page-move-to-tab")).toBeDisabled();
   await expect(page.getByTestId("note-page-delete")).toBeDisabled();
+  await page.keyboard.press("Escape");
 
-  await sections(page).nth(1).click();
-  await page.getByTestId("note-tab-rename").click();
-  const renaming = page.getByRole("dialog").filter({ hasText: messages.notes.renameTab });
-  await renaming.getByTestId("note-tab-title").fill("Ideas");
-  await renaming.getByTestId("note-tab-save").click();
+  await tabs(page).nth(1).dblclick();
+  const renaming = page.getByTestId("note-tab-title");
+  await renaming.fill("Ideas");
+  await renaming.press("Enter");
   await expect(renaming).toHaveCount(0);
-  await expect(sections(page).nth(1)).toHaveText("Ideas");
+  await expect(tabs(page).nth(1)).toHaveText("Ideas");
 
   await page.getByTestId("note-section-move-left").click();
-  await expect(sections(page)).toHaveText(["Ideas", messages.notes.newTabTitle(1)]);
+  await expect(tabs(page)).toHaveText(["Ideas", M.newTabTitle(1)]);
 
   await page.getByTestId("note-add-tab").click();
-  await expect(sections(page)).toHaveCount(3);
-  await page.getByTestId("note-tab-delete").click();
-  const deleting = page.getByRole("dialog").filter({ hasText: messages.notes.deleteTab });
+  await expect(tabs(page)).toHaveCount(3);
+  await page.getByTestId("note-tab-delete").nth(2).click();
+  const deleting = page.getByRole("dialog").filter({ hasText: M.deleteTab });
   await deleting.getByRole("button", { name: messages.actions.delete }).click();
   await expect(deleting).toHaveCount(0);
-  await expect(sections(page)).toHaveText(["Ideas", messages.notes.newTabTitle(1)]);
+  await expect(tabs(page)).toHaveText(["Ideas", M.newTabTitle(1)]);
 
   await page.reload();
-  await expect(sections(page)).toHaveText(["Ideas", messages.notes.newTabTitle(1)]);
-  await expect(tabs(page)).toHaveText(["Three", "Two"]);
+  await expect(tabs(page)).toHaveText(["Ideas", M.newTabTitle(1)]);
+  await openPages(page);
+  await expect(pages(page)).toHaveText([/Three/, /Two/]);
+  await page.keyboard.press("Escape");
   await expect(editor(page)).toBeVisible({ timeout: 15_000 });
   expect(await axeClean(page)).toEqual([]);
 
   await page.getByTestId("note-tabs-remove").click();
-  const removing = page.getByRole("dialog").filter({ hasText: messages.notes.removeTabsConfirm });
-  await removing.getByRole("button", { name: messages.notes.removeTabs }).click();
+  const removing = page.getByRole("dialog").filter({ hasText: M.removeTabsConfirm });
+  await removing.getByRole("button", { name: M.removeTabs }).click();
   await expect(removing).toHaveCount(0);
-  await expect(sections(page)).toHaveCount(0);
-  await expect(tabs(page)).toHaveText(["Three", "Two", "One"]);
+  await expect(tabs(page)).toHaveCount(0);
+  await openPages(page);
+  await expect(pages(page)).toHaveText([/Three/, /Two/, /One/]);
 
   await page.reload();
-  await expect(sections(page)).toHaveCount(0);
-  await expect(tabs(page)).toHaveText(["Three", "Two", "One"]);
+  await expect(tabs(page)).toHaveCount(0);
+  await openPages(page);
+  await expect(pages(page)).toHaveText([/Three/, /Two/, /One/]);
+});
+
+test("a page is numbered in the style its tab is set to, on screen and on paper", async ({
+  page,
+}) => {
+  await newNotebook(page);
+  await rename(page, `Numbered ${Date.now()}`);
+  await savePage(page, "First");
+  await addPage(page, 2);
+  await selectPage(page, 1);
+  await savePage(page, "Second");
+
+  await page.getByTestId("note-add-tab").click();
+  await expect(tabs(page)).toHaveCount(1);
+  await openPages(page);
+  await page.getByLabel(M.pageNumbers).selectOption("roman");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nsw-sheet footer")).toContainText("I / II");
+
+  await page.reload();
+  await expect(page.locator(".nsw-sheet footer")).toContainText("I / II", { timeout: 15_000 });
+});
+
+test("the reviews drawer raises a comment on a page, replies to it and closes it", async ({
+  page,
+}) => {
+  await newNotebook(page);
+  await rename(page, `Reviewed ${Date.now()}`);
+  await editor(page).click();
+  await page.keyboard.type("The budget needs a second look");
+  await savePage(page, "Up for review");
+
+  await page.getByTestId("note-reviews").click();
+  const comment = page.getByPlaceholder(M.addComment);
+  await comment.fill("Is this the signed-off figure?");
+  await page.getByTestId("note-comment-post").click();
+  const raised = page.getByText("Is this the signed-off figure?");
+  await expect(raised).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("button", { name: M.reply, exact: true }).first().click();
+  await page.getByLabel(M.reply, { exact: true }).fill("Checking with finance");
+  await page.getByTestId("note-reply-post").click();
+  await expect(page.getByText("Checking with finance")).toBeVisible({ timeout: 15_000 });
+
+  await page.reload();
+  await page.getByTestId("note-reviews").click();
+  await expect(page.getByText("Is this the signed-off figure?")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Checking with finance")).toBeVisible();
+});
+
+test("the document panel records the owner, status and tags of a notebook", async ({ page }) => {
+  const unique = `Documented ${Date.now()}`;
+  await newNotebook(page);
+  await rename(page, unique);
+
+  await page.getByTestId("note-info").click();
+  await page.getByTestId("note-owner").fill("Amina");
+  await page.getByTestId("note-status").selectOption("in-review");
+  await page.getByTestId("note-tags").fill("budget");
+  await page.getByTestId("note-tags").press("Enter");
+  await save(page);
+
+  await page.reload();
+  await page.getByTestId("note-info").click();
+  await expect(page.getByTestId("note-owner")).toHaveValue("Amina", { timeout: 15_000 });
+  await expect(page.getByTestId("note-status")).toHaveValue("in-review");
+  await expect(page.getByText("#budget")).toBeVisible();
 });
 
 test("prints a notebook with each tab and its pages, and leads back to it", async ({ page }) => {
@@ -346,28 +515,30 @@ test("prints a notebook with each tab and its pages, and leads back to it", asyn
   await page.keyboard.type("First page text");
   await savePage(page, "Opening");
   await page.getByTestId("note-add-tab").click();
-  await expect(sections(page)).toHaveCount(1);
+  await expect(tabs(page)).toHaveCount(1);
   await page.getByTestId("note-add-tab").click();
-  await expect(sections(page)).toHaveCount(2);
-  await expect(page.getByTestId("note-page-title")).toHaveValue(messages.notes.firstPageTitle);
+  await expect(tabs(page)).toHaveCount(2);
+  await expect(page.getByTestId("note-page-title")).toHaveValue(M.firstPageTitle);
   await expect(editor(page)).toBeVisible({ timeout: 15_000 });
   await editor(page).click();
   await page.keyboard.type("Second tab text");
   await savePage(page, "Follow-up");
   const notebook = page.url();
 
+  await page.getByTestId("note-print-preview").click();
+  await expect(page.getByRole("heading", { name: M.printPreview })).toBeVisible();
   await page.getByTestId("note-print-link").click();
   await page.waitForURL(`${notebook}/print`);
   const printed = page.getByTestId("printed-note");
   await expect(printed.getByRole("heading", { level: 1 })).toHaveText(unique);
   await expect(printed.getByTestId("print-note-tab")).toHaveCount(2);
   await expect(printed.getByRole("heading", { level: 2 })).toHaveText([
-    messages.notes.newTabTitle(1),
-    messages.notes.newTabTitle(2),
+    M.newTabTitle(1),
+    M.newTabTitle(2),
   ]);
   await expect(printed.getByTestId("print-note-page")).toHaveText([
-    /Opening\s*First page text/,
-    /Follow-up\s*Second tab text/,
+    /Opening[\s\S]*First page text/,
+    /Follow-up[\s\S]*Second tab text/,
   ]);
   await expect(page.getByTestId("note-print")).toBeVisible();
   await expect(page).toHaveTitle(new RegExp(unique));
@@ -397,14 +568,14 @@ test("keeps the editor toolbar in view, under the header, while a long page scro
   await editor(page).click();
   for (let line = 0; line < 40; line++) await page.keyboard.press("Enter");
   await page.keyboard.type("Last line");
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 
-  const header = (await page.getByRole("banner").boundingBox())!;
-  const toolbar = page.getByRole("toolbar", { name: "Formatting" });
-  const bar = (await toolbar.boundingBox())!;
-  expect((await editor(page).boundingBox())!.y).toBeLessThan(0);
-  expect(Math.abs(bar.y - (header.y + header.height))).toBeLessThanOrEqual(1);
-  await toolbar.getByRole("button", { name: "Bold" }).click();
+  const bar = page.getByTestId("note-format-bar");
+  const before = (await bar.boundingBox())!;
+  await page.locator(".nsw-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const after = (await bar.boundingBox())!;
+  // The sheet scrolls under the strip: the one toolbar never leaves the top of the workspace.
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+  await bar.getByRole("button", { name: "Bold" }).click();
   await page.keyboard.type(" bold");
   await expect(editor(page).locator("strong")).toHaveText("bold");
 });
@@ -454,9 +625,6 @@ test("pasting a PNG into a note page uploads it and keeps the image on reload", 
     .toBe(true);
 
   await savePage(page, "With screenshot");
-  await expect(
-    page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
-  ).toBeVisible({ timeout: 15_000 });
 
   await page.reload();
   await expect(editor(page)).toBeVisible({ timeout: 15_000 });
@@ -485,8 +653,9 @@ async function statusOf(page: Page, url: string) {
 }
 
 async function deleteNotebook(page: Page) {
+  await page.getByTestId("note-info").click();
   await page.getByTestId("note-delete").click();
-  const dialog = page.getByRole("dialog", { name: messages.notes.deleteNote });
+  const dialog = page.getByRole("dialog", { name: M.deleteNote });
   await dialog.getByRole("button", { name: messages.actions.delete }).click();
   await page.waitForURL(/\/notes$/);
 }
@@ -593,9 +762,6 @@ test("a pasted picture can be resized with the keyboard and keeps its size on re
   expect(Number.parseInt(resized, 10)).toBeGreaterThan(started);
 
   await savePage(page, "With a resized screenshot");
-  await expect(
-    page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
-  ).toBeVisible({ timeout: 15_000 });
 
   // Only the saved width attribute can put the size back after a reload: a style never survives
   // the sanitiser, so this is the size making the round trip through the server.

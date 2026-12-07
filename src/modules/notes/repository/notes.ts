@@ -2,9 +2,11 @@ import { execProc } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { htmlToPlainText, sanitizeRichText } from "@/lib/rich-text/sanitize";
+import { layoutToHtml, pageLayoutSchema } from "../schemas/page-layout";
 import {
   noteListRowSchema,
   noteRowSchema,
+  pageLayoutJsonSchema,
   noteSectionCreatedSchema,
   noteSectionRowSchema,
   noteTabRowSchema,
@@ -12,6 +14,7 @@ import {
   type CreateNoteTabValues,
   type CreateNoteValues,
   type MoveNoteTabValues,
+  type MoveNoteToNotebookValues,
   type NoteListRow,
   type NoteRow,
   type NoteSectionRow,
@@ -38,10 +41,33 @@ interface WorkspaceRow extends NoteRow {
 /** FOR JSON writes DATETIME2 without a zone; the columns are UTC. */
 const utc = (v: unknown) => (typeof v === "string" && !/(Z|[+-]\d\d:\d\d)$/.test(v) ? `${v}Z` : v);
 
-/** Every page read leaves sanitised, so legacy Access markup reaches the editor converted (ADR-0025). */
+/**
+ * Every page read leaves sanitised, so legacy Access markup reaches the editor converted
+ * (ADR-0025). The spatial document carries HTML of its own, one piece per flow block
+ * (ADR-0084), so each of those is sanitised on the way out too.
+ */
 function toTab(raw: unknown): NoteTabRow {
   const tab = noteTabRowSchema.parse(raw);
-  return { ...tab, Content: tab.Content ? sanitizeRichText(tab.Content) || null : null };
+  return {
+    ...tab,
+    Content: tab.Content ? sanitizeRichText(tab.Content) || null : null,
+    LayoutJson: cleanLayoutJson(tab.LayoutJson),
+  };
+}
+
+function cleanLayoutJson(json: string | null): string | null {
+  if (!json) return null;
+  try {
+    const layout = pageLayoutSchema.parse(JSON.parse(json));
+    return JSON.stringify({
+      ...layout,
+      blocks: layout.blocks.map((b) =>
+        b.type === "flow" ? { ...b, html: b.html ? sanitizeRichText(b.html) : "" } : b,
+      ),
+    });
+  } catch {
+    return null;
+  }
 }
 
 function parseSections(json: string | null): NoteSectionRow[] {
@@ -63,6 +89,10 @@ function parseTabs(json: string | null): NoteTabRow[] {
 export interface NoteListFilters {
   /** Only project-less notebooks (the /notes page's "No project" filter). */
   withoutProject?: boolean;
+  /** Only the notes on one shelf (ADR-0084). */
+  notebookId?: number | null;
+  /** Only the notes on no shelf at all (the list's "Ungrouped" filter). */
+  withoutNotebook?: boolean;
 }
 
 /** One project's notebooks, or with `projectId` null every notebook the actor may read. */
@@ -78,6 +108,8 @@ export async function listNotes(
     ProjectId: projectId,
     ...toProcListParams(params, pageSize),
     WithoutProject: filters.withoutProject ?? false,
+    NotebookId: filters.notebookId ?? null,
+    WithoutNotebook: filters.withoutNotebook ?? false,
   });
   return rows.map((r) => noteListRowSchema.parse(r));
 }
@@ -120,6 +152,10 @@ export async function updateNote(input: UpdateNoteValues, actorUserId: number): 
   const rows = await execProc<NoteRow>("usp_Note_Update", {
     NoteId: input.noteId,
     Title: input.title,
+    OwnerName: input.ownerName,
+    StatusKey: input.status,
+    TargetDate: input.targetDate,
+    TagsJson: input.tags.length ? JSON.stringify(input.tags) : null,
     RowVer: input.rowVer,
     ActorUserId: actorUserId,
   });
@@ -151,12 +187,16 @@ export async function updateNoteTab(
   input: UpdateNoteTabValues,
   actorUserId: number,
 ): Promise<NoteTabRow> {
-  const content = input.content ? sanitizeRichText(input.content) || null : null;
+  const html = layoutToHtml(input.layout);
+  const content = html ? sanitizeRichText(html) || null : null;
+  const layoutJson = pageLayoutJsonSchema.parse(JSON.stringify(input.layout));
   const rows = await execProc<NoteTabRow>("usp_NoteTab_Update", {
     NoteTabId: input.noteTabId,
     Title: input.title,
     Content: content,
     SearchText: content ? htmlToPlainText(content) || null : null,
+    LayoutJson: layoutJson,
+    StatusKey: input.status,
     RowVer: input.rowVer,
     ActorUserId: actorUserId,
   });
@@ -200,6 +240,20 @@ export async function moveNoteTab(
   return toTab(rows[0]);
 }
 
+/** Puts a note on a shelf, or with a null notebook takes it off one (ADR-0084). */
+export async function moveNoteToNotebook(
+  input: MoveNoteToNotebookValues,
+  actorUserId: number,
+): Promise<NoteRow> {
+  const rows = await execProc<NoteRow>("usp_Note_MoveToNotebook", {
+    NoteId: input.noteId,
+    NotebookId: input.notebookId,
+    RowVer: input.rowVer,
+    ActorUserId: actorUserId,
+  });
+  return noteRowSchema.parse(rows[0]);
+}
+
 /** The note's first tab takes every page it already has; a later tab starts with one new page. */
 export async function createNoteSection(
   input: CreateNoteSectionValues,
@@ -221,6 +275,7 @@ export async function updateNoteSection(
   const rows = await execProc<unknown>("usp_NoteSection_Update", {
     NoteSectionId: input.sectionId,
     Title: input.title,
+    PageNumberStyle: input.pageNumberStyle,
     RowVer: input.rowVer,
     ActorUserId: actorUserId,
   });

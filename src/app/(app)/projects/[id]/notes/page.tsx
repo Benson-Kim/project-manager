@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
-import { initialViewOf, parseListParams } from "@/lib/list-params";
+import { flattenSearchParams, initialViewOf, parseListParams } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound } from "@/lib/row-access";
 import { NewNoteButton } from "@/modules/notes/components/new-note-button";
 import { NotesView } from "@/modules/notes/components/notes-view";
+import { parseNotebookFilter } from "@/modules/notes/notebook-filter-params";
+import { listNotebooks } from "@/modules/notes/repository/notebooks";
 import { listNotes } from "@/modules/notes/repository/notes";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { parseProjectId } from "../project-id";
@@ -31,10 +33,21 @@ export default async function NotesPage({
   const projectId = parseProjectId(id);
   if (projectId === null) notFound();
 
-  const listParams = parseListParams(await searchParams, NOTE_SORT);
+  const raw = await searchParams;
+  const listParams = parseListParams(raw, NOTE_SORT);
+
+  const notebooks = await orNotFound(listNotebooks(session.userId, projectId));
+  const notebookFilter = parseNotebookFilter(flattenSearchParams(raw).notebook, notebooks);
 
   const [rows, preference, allows] = await Promise.all([
-    orNotFound(listForView(listParams, (p, size) => listNotes(p, session.userId, projectId, size))),
+    orNotFound(
+      listForView(listParams, (p, size) =>
+        listNotes(p, session.userId, projectId, size, {
+          notebookId: notebookFilter.notebookId,
+          withoutNotebook: notebookFilter.withoutNotebook,
+        }),
+      ),
+    ),
     getListPreference(session.userId, "notes").catch(() => null),
     getProjectPermissions(projectId, session.userId),
   ]);
@@ -51,7 +64,8 @@ export default async function NotesPage({
           page={listParams.page}
           initialView={initialViewOf(listParams.view, preference?.viewMode)}
           layout={preference?.layout}
-          filtersActive={Boolean(listParams.q)}
+          filtersActive={Boolean(listParams.q) || notebookFilter.active}
+          notebookOptions={notebooks}
           newItemAction={newNote}
         />
       </div>

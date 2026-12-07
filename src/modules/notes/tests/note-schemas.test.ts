@@ -76,6 +76,10 @@ describe("note schemas", () => {
     expect(updateNoteSchema.parse({ noteId: "4", title: " T ", rowVer: "42" })).toEqual({
       noteId: 4,
       title: "T",
+      ownerName: null,
+      status: null,
+      targetDate: null,
+      tags: [],
       rowVer: 42,
     });
     expect(deleteNoteSchema.parse({ noteId: "4", rowVer: "42" })).toEqual({
@@ -100,33 +104,54 @@ describe("note schemas", () => {
     ).toBe(false);
   });
 
-  it("updateNoteTab turns empty content into null and keeps real content", () => {
+  it("updateNoteTab keeps the page's blocks and drops empty text", () => {
+    const layout = (html: string) => ({
+      fontFamily: "font-serif",
+      fontSize: "17px",
+      blocks: [{ type: "flow", id: "b1", image: null, html }],
+      stickyNotes: [],
+    });
+
     const empty = updateNoteTabSchema.parse({
       noteTabId: "9",
       title: "P",
-      content: "",
+      layout: layout(""),
       rowVer: "7",
     });
-    expect(empty.content).toBeNull();
+    expect(empty.layout.blocks[0]).toMatchObject({ type: "flow", html: "" });
     expect(empty.noteTabId).toBe(9);
     expect(empty.rowVer).toBe(7);
+    expect(empty.status).toBeNull();
+
     const full = updateNoteTabSchema.parse({
       noteTabId: "9",
       title: "P",
-      content: "<p>Hello</p>",
+      layout: layout("<p>Hello</p>"),
+      status: "in-review",
       rowVer: "7",
     });
-    expect(full.content).toContain("Hello");
+    const block = full.layout.blocks[0];
+    expect(block.type === "flow" && block.html).toContain("Hello");
+    expect(full.layout.fontFamily).toBe("font-serif");
+    expect(full.status).toBe("in-review");
   });
 
-  it("updateNoteTab strips scripts from the content", () => {
+  it("updateNoteTab strips scripts from a block", () => {
     const parsed = updateNoteTabSchema.parse({
       noteTabId: "9",
       title: "P",
-      content: "<p>ok</p><script>alert(1)</script>",
+      layout: {
+        fontFamily: "font-sans",
+        fontSize: "16px",
+        blocks: [
+          { type: "flow", id: "b1", image: null, html: "<p>ok</p><script>alert(1)</script>" },
+        ],
+        stickyNotes: [],
+      },
       rowVer: "7",
     });
-    expect(parsed.content).not.toContain("<script");
+    const block = parsed.layout.blocks[0];
+    expect(block.type === "flow" && block.html).not.toContain("<script");
   });
 
   it("deleteNoteTab coerces its numbers", () => {
