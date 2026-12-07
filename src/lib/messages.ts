@@ -1617,7 +1617,7 @@ export const messages = {
       title: "Register columns",
       hint: "Rename or add columns for this project. A new name changes the heading, never the data.",
       hintShared:
-        "Rename or add columns for the records that belong to no project. A new name changes the heading, never the data.",
+        "Rename or add columns everyone shares. A new name changes the heading, never the data.",
       builtIn: "Columns",
       added: "Added columns",
       defaultName: (name: string) => `Default: ${name}`,
@@ -2735,7 +2735,7 @@ export const messages = {
     none: "No whiteboards yet",
     noneBody: "Create a whiteboard, then draw, write and connect shapes freely.",
     noneBodyAll:
-      "Create a whiteboard, then draw, write and connect shapes freely. Without a project, everyone can read and edit it.",
+      "Create a whiteboard, then draw and write freely. Without a project, everyone can edit it.",
     newBoard: "New whiteboard",
     renameBoard: "Rename whiteboard",
     deleteBoard: "Delete whiteboard",
