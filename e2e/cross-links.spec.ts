@@ -11,6 +11,7 @@ import { closeAlarmToast } from "./support/alarms";
  */
 
 const C = messages.crossLinks;
+const S = { ...messages.sticky, colour: C.colors };
 
 async function axeClean(page: Page) {
   const results = await new AxeBuilder({ page })
@@ -19,12 +20,9 @@ async function axeClean(page: Page) {
   expect(results.violations).toEqual([]);
 }
 
-test("creates, edits, and removes a private page note via web right-click and hides it in print", async ({
-  page,
-}) => {
+test("writes, moves and removes a page note in place, and hides it in print", async ({ page }) => {
   const stamp = Date.now();
-  const noteBody = `E2E private note ${stamp}`;
-  const updatedBody = `E2E private note edited ${stamp}`;
+  const noteBody = `E2E page note ${stamp}`;
 
   await page.goto("/");
   await expect(page.getByTestId("page-title")).toBeVisible();
@@ -36,54 +34,58 @@ test("creates, edits, and removes a private page note via web right-click and hi
   await expect(addNoteItem).toBeVisible();
   await addNoteItem.click();
 
-  const dialog = page.getByRole("dialog", { name: C.dialogCreateNoteTitle });
-  await expect(dialog).toBeVisible();
-  await dialog.getByLabel(C.dialogNoteBodyLabel).fill(noteBody);
-  await dialog.getByRole("button", { name: C.colors.sky }).click();
-  await dialog.getByRole("button", { name: messages.actions.save }).click();
-  await expect(dialog).toBeHidden();
+  // The note is written on the page itself, not in a dialog.
+  const fresh = page.getByTestId("sticky-note-draft");
+  await expect(fresh).toBeVisible();
+  await fresh.getByRole("textbox", { name: S.body }).fill(noteBody);
+  await fresh.getByRole("button", { name: S.colour.sky }).click();
+  await page.getByTestId("page-title").click();
 
-  const strip = page.getByTestId("page-stickies-strip");
-  await expect(strip).toBeVisible();
-  await expect(strip).toContainText(noteBody);
-  await expect(strip).toContainText(C.privateNoteTag);
+  const sticky = page
+    .locator('[data-testid^="sticky-note-"]')
+    .filter({ hasText: noteBody })
+    .first();
+  await expect(sticky).toBeVisible();
+  await expect(sticky).toHaveAttribute("data-sticky-color", "sky");
 
-  // Verify print:hidden conceals sticky notes cleanly.
+  // Verify print:hidden conceals the notes left on a screen.
   await page.emulateMedia({ media: "print" });
-  await expect(strip).toBeHidden();
+  await expect(sticky).toBeHidden();
   await page.emulateMedia({ media: "screen" });
 
   // Reload confirms persistence from SQL.
   await page.reload();
-  await expect(page.getByTestId("page-stickies-strip")).toContainText(noteBody);
+  const kept = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: noteBody }).first();
+  // The stickies are read from SQL after the page itself, which is slower than the default wait.
+  await expect(kept).toBeVisible({ timeout: 15_000 });
 
-  // Edit note.
-  const card = page
-    .locator('[data-testid^="strip-page-note-"]')
+  // A note goes where it is dropped: take it by its head and let go at a chosen spot on the page.
+  const board = (await page.getByTestId("sticky-board").boundingBox())!;
+  const before = (await kept.boundingBox())!;
+  const grabX = before.x + 20;
+  const target = { x: board.x + 60, y: board.y + 220 };
+  await page.mouse.move(grabX, before.y + 14);
+  await page.mouse.down();
+  await page.mouse.move(target.x + (grabX - before.x), target.y + 14, { steps: 12 });
+  await page.mouse.up();
+  const moved = (await kept.boundingBox())!;
+  expect(Math.abs(moved.x - target.x)).toBeLessThan(4);
+  expect(Math.abs(moved.y - target.y)).toBeLessThan(4);
+
+  await page.reload();
+  const settled = page
+    .locator('[data-testid^="sticky-note-"]')
     .filter({ hasText: noteBody })
     .first();
-  await card.getByRole("button", { name: C.editAction }).click();
-  const editDialog = page.getByRole("dialog", { name: C.dialogEditNoteTitle });
-  await editDialog.getByLabel(C.dialogNoteBodyLabel).fill(updatedBody);
-  await editDialog.getByRole("button", { name: messages.actions.save }).click();
-  await expect(editDialog).toBeHidden();
-  await expect(page.getByTestId("page-stickies-strip")).toContainText(updatedBody);
+  await expect(settled).toBeVisible({ timeout: 15_000 });
+  const after = (await settled.boundingBox())!;
+  expect(Math.abs(after.x - moved.x)).toBeLessThan(4);
 
   await axeClean(page);
 
-  // Clean up via ConfirmDialog.
-  const updatedCard = page
-    .locator('[data-testid^="strip-page-note-"]')
-    .filter({ hasText: updatedBody })
-    .first();
-  await updatedCard.getByRole("button", { name: C.deleteAction }).click();
-  const confirm = page.getByRole("dialog", { name: C.confirmDeleteNoteTitle });
-  await expect(confirm).toBeVisible();
-  await confirm.getByRole("button", { name: C.deleteAction }).click();
-  await expect(confirm).toBeHidden();
-  // The strip is not rendered at all once its last note goes, so assert on the card itself.
+  await settled.getByRole("button", { name: S.remove }).click();
   await expect(
-    page.locator('[data-testid^="strip-page-note-"]').filter({ hasText: updatedBody }),
+    page.locator('[data-testid^="sticky-note-"]').filter({ hasText: noteBody }),
   ).toHaveCount(0);
 });
 
@@ -133,12 +135,12 @@ test("creates a 1-to-1 cross-link across windows via Pending Portal Dock, jumps,
   await expect(linkDialog).toBeHidden();
   await expect(second.getByTestId("pending-cross-link-dock")).toBeHidden();
 
-  const secondStrip = second.getByTestId("page-stickies-strip");
-  await expect(secondStrip).toContainText(linkTitle);
+  const secondBoard = second.getByTestId("sticky-board");
+  await expect(secondBoard).toContainText(linkTitle);
 
   // Jump from End B (Decisions) back to End A (Risk row) and confirm arrival banner + return link.
-  const jumpLink = secondStrip
-    .locator('[data-testid^="strip-cross-link-jump-"]')
+  const jumpLink = secondBoard
+    .locator('[data-testid^="board-cross-link-jump-"]')
     .filter({ hasText: riskDesc })
     .first();
   await jumpLink.click();

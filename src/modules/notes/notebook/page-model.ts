@@ -289,7 +289,7 @@ export function newStickyNote(existing: readonly StickyNote[]): StickyNote {
   const offset = (existing.length % 4) * 24;
   return {
     id: newBlockId("sn"),
-    colour: "amber",
+    colour: "yellow",
     x: 540 + offset,
     y: 90 + offset,
     text: "",

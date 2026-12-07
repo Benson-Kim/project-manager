@@ -1532,6 +1532,13 @@ body.nb-cropping .nb-dim {
   animation: nbPopIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* An empty sticky note says what it is for until something is written on it. */
+.nb-sticky-body[data-placeholder]:empty::before {
+  content: attr(data-placeholder);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 /* A panel you read from stands on its own ground: frosted chrome is fine over a picture, but a
    list of notebook names must not have the toolbar behind it showing through the words. */
 .nb-glass.nb-pop {

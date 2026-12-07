@@ -2,7 +2,7 @@
 
 import { messages } from "@/lib/messages";
 import { STICKY_COLORS, type StickyColor } from "../schemas/location";
-import { STICKY_COLOR_STYLES } from "./color-tokens";
+import { STICKY_COLOR_STYLES } from "@/lib/sticky/palette";
 
 export function StickyColorPicker({
   value,

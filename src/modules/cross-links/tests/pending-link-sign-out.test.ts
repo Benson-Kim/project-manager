@@ -70,7 +70,7 @@ describe("a pending cross-link does not outlive the person who picked it", () =>
   });
 
   it("the sign-out form drops it from this tab and tells the other tabs before it posts", () => {
-    setPendingCrossLink(PICKED);
+    setPendingCrossLink(PICKED, { x: 0, y: 0 });
     expect(readPendingCrossLink()?.label).toBe("Vendor bottleneck");
     posted.length = 0;
 
@@ -82,7 +82,7 @@ describe("a pending cross-link does not outlive the person who picked it", () =>
   });
 
   it("the login page drops what an expired or revoked session left in the tab", () => {
-    setPendingCrossLink(PICKED);
+    setPendingCrossLink(PICKED, { x: 0, y: 0 });
 
     ClearPendingLink();
 

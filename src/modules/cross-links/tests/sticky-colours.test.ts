@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { STICKY_COLORS } from "../schemas/location";
-import { STICKY_COLOR_STYLES } from "../components/color-tokens";
+import { STICKY_COLOR_STYLES } from "@/lib/sticky/palette";
 
 const css = readFileSync("src/app/globals.css", "utf8").replace(/\r\n/g, "\n");
 

@@ -117,6 +117,10 @@ describe("cross-links and page-notes plain-text and DTO schemas", () => {
       EndBAnchorKind: "record",
       EndBAnchorKey: "row:20",
       EndBLabel: "Decision 20",
+      EndAPosX: 0,
+      EndAPosY: 0,
+      EndBPosX: "416",
+      EndBPosY: "172",
       LinkTitle: "Escalation",
       NoteText: null,
       Color: "yellow",
@@ -127,6 +131,8 @@ describe("cross-links and page-notes plain-text and DTO schemas", () => {
     });
     expect(cl.CreatedAtUtc).toBe("2026-11-27T08:00:00.000Z");
     expect(cl.RowVer).toBe(112);
+    expect(cl.EndBPosX).toBe(416);
+    expect(cl.EndBPosY).toBe(172);
 
     const pn = pageNoteDbRowSchema.parse({
       PageNoteId: 5,
@@ -139,6 +145,8 @@ describe("cross-links and page-notes plain-text and DTO schemas", () => {
       AnchorLabel: "Home",
       Body: "Check backlog today",
       Color: "orange",
+      PosX: "24",
+      PosY: 148,
       CreatedBy: 4,
       CreatedAtUtc: "2026-11-27T08:00:00Z",
       UpdatedAtUtc: null,

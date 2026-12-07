@@ -1,11 +1,17 @@
 import { z } from "zod";
-import { endpointWithLabelSchema, type EndpointWithLabel } from "../schemas/cross-link";
+import {
+  endpointWithLabelSchema,
+  stickyPlace,
+  type EndpointWithLabel,
+} from "../schemas/cross-link";
 
 const STORAGE_KEY = "pm:pending-cross-link:v1";
 const CHANNEL_NAME = "pm-pending-cross-link";
 
 const pendingSourceSchema = endpointWithLabelSchema.extend({
   startedAtIso: z.string(),
+  posX: stickyPlace,
+  posY: stickyPlace,
 });
 
 export type PendingCrossLinkSource = z.infer<typeof pendingSourceSchema>;
@@ -49,11 +55,20 @@ export function readPendingCrossLink(): PendingCrossLinkSource | null {
   return safeReadSession();
 }
 
-export function setPendingCrossLink(endpoint: EndpointWithLabel): PendingCrossLinkSource {
+/**
+ * The end dropped first waits with the place it was dropped at, so when the other end is dropped
+ * somewhere else the note appears on both screens where the person put it, not in a corner.
+ */
+export function setPendingCrossLink(
+  endpoint: EndpointWithLabel,
+  place: { x: number; y: number },
+): PendingCrossLinkSource {
   const checked = endpointWithLabelSchema.parse(endpoint);
   const record: PendingCrossLinkSource = {
     ...checked,
     startedAtIso: new Date().toISOString(),
+    posX: place.x,
+    posY: place.y,
   };
   safeWriteSession(record);
   const ch = openChannel();
