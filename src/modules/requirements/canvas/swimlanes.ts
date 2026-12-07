@@ -1,7 +1,14 @@
+import { messages } from "@/lib/messages";
 import type { CanvasItem, CanvasLink } from "../schemas/canvas";
 import { itemKey } from "./gaps";
 
 export const LANE_NAME_MAX = 120;
+
+/**
+ * The lane shared by every card that links to nothing on the canvas. Its id is never issued to a
+ * group, so the model can find it again when another card with no links turns up.
+ */
+export const UNLINKED_LANE = "unlinked";
 
 export interface Lane {
   id: string;
@@ -29,6 +36,11 @@ const byRef = (a: CanvasItem, b: CanvasItem) =>
   a.Ref.localeCompare(b.Ref, undefined, { numeric: true });
 
 const nameFrom = (item: CanvasItem) => `${item.Ref} ${item.Title}`.trim().slice(0, LANE_NAME_MAX);
+
+const unlinkedLane = (): Lane => ({
+  id: UNLINKED_LANE,
+  name: messages.requirements.canvas.swimLanes.unlinked,
+});
 
 const linkEnds = (link: CanvasLink): [string, string] => [
   itemKey(link.UpstreamKind, link.UpstreamId),
@@ -110,8 +122,9 @@ const laneSize = (state: SwimLanes, laneId: string) =>
   Object.values(state.assignment).filter((id) => id === laneId).length;
 
 /**
- * One lane for every group of linked requirements and one for every card with no links.
- * Lanes holding a WBS item come first; each is named after that item, else its lowest ref.
+ * One lane for every group of cards that link to each other, then a last lane holding every card
+ * that links to nothing. Lanes holding a WBS item come first; each is named after that item, else
+ * its lowest ref.
  */
 export function computeLanes(
   items: readonly CanvasItem[],
@@ -120,20 +133,26 @@ export function computeLanes(
   const groups = groupsOf(
     items.filter((item) => item.OnCanvas),
     links,
-  )
-    .map((cards) => ({ cards, head: headOf(cards) }))
+  ).map((cards) => ({ cards, head: headOf(cards) }));
+  const joined = groups
+    .filter(({ cards }) => cards.length > 1)
     .sort(
       (a, b) =>
         Number(a.head.Kind !== "Wbs") - Number(b.head.Kind !== "Wbs") || byRef(a.head, b.head),
     );
+  const alone = groups.flatMap(({ cards }) => (cards.length > 1 ? [] : cards)).sort(byRef);
   const lanes: Lane[] = [];
   const assignment: Record<string, string> = {};
-  groups.forEach(({ cards, head }, index) => {
+  joined.forEach(({ cards, head }, index) => {
     const id = `lane-${index + 1}`;
     lanes.push({ id, name: nameFrom(head) });
     for (const card of cards) assignment[keyOf(card)] = id;
   });
-  return { lanes, assignment, issued: groups.length };
+  if (alone.length > 0) {
+    lanes.push(unlinkedLane());
+    for (const card of alone) assignment[keyOf(card)] = UNLINKED_LANE;
+  }
+  return { lanes, assignment, issued: lanes.length };
 }
 
 export function moveCard(state: SwimLanes, key: string, laneId: string): SwimLanes {
@@ -166,7 +185,10 @@ export function renameLane(state: SwimLanes, laneId: string, name: string): Swim
   };
 }
 
-/** A card that arrives joins the lane of a requirement it is linked to; with none, it opens a lane. */
+/**
+ * A card that arrives joins the lane of a requirement it is linked to; with none it goes to the
+ * lane the cards that link to nothing share, opening it when this is the first of them.
+ */
 export function addCard(state: SwimLanes, item: CanvasItem, links: readonly CanvasLink[]) {
   const key = keyOf(item);
   if (state.assignment[key] !== undefined) return state;
@@ -176,13 +198,9 @@ export function addCard(state: SwimLanes, item: CanvasItem, links: readonly Canv
   if (joined !== undefined) {
     return { ...state, assignment: { ...state.assignment, [key]: joined } };
   }
-  const issued = state.issued + 1;
-  const id = `lane-${issued}`;
-  return {
-    lanes: [...state.lanes, { id, name: nameFrom(item) }],
-    assignment: { ...state.assignment, [key]: id },
-    issued,
-  };
+  const assignment = { ...state.assignment, [key]: UNLINKED_LANE };
+  if (state.lanes.some((lane) => lane.id === UNLINKED_LANE)) return { ...state, assignment };
+  return { lanes: [...state.lanes, unlinkedLane()], assignment, issued: state.issued + 1 };
 }
 
 export function removeCard(state: SwimLanes, key: string): SwimLanes {

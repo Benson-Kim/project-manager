@@ -77,7 +77,15 @@ const selectClass =
  * control reachable. Selects apply on change; a pointer pick returns focus to
  * the text, as Word does.
  */
-export function EditorToolbar({ editor, onOpenLink }: { editor: Editor; onOpenLink: () => void }) {
+export function EditorToolbar({
+  editor,
+  onOpenLink,
+  inline = false,
+}: {
+  editor: Editor;
+  onOpenLink: () => void;
+  inline?: boolean;
+}) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const activeIndex = useRef(0);
   const pointerPick = useRef(false);
@@ -209,7 +217,11 @@ export function EditorToolbar({ editor, onOpenLink }: { editor: Editor; onOpenLi
       ref={toolbarRef}
       role="toolbar"
       aria-label={t.toolbar}
-      className="sticky top-[var(--editor-toolbar-top,0px)] z-10 flex flex-wrap items-center gap-1 rounded-t-md border-b border-line bg-surface p-1"
+      className={
+        inline
+          ? "contents"
+          : "sticky top-[var(--editor-toolbar-top,0px)] z-10 flex flex-wrap items-center gap-1 rounded-t-md border-b border-line bg-surface p-1"
+      }
       onKeyDown={onKeyDown}
       onFocus={onFocus}
     >

@@ -3,10 +3,11 @@
 -- @OptionsJson: for a choice column, ["Open","Closed"] (1 to 50 distinct labels of 1 to 80
 --   characters); NULL for any other kind. @BuiltInJson as usp_DailyActivityColumn_AssertName.
 -- Access: Contributor + daily-activities:create. At most 5 live added columns per project.
+-- @ProjectId NULL is the shared space: the records that belong to no project (migration 110).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_DailyActivityColumn_Create
-    @ProjectId   INT,
+    @ProjectId   INT = NULL,
     @Name        NVARCHAR(200),
     @Kind        VARCHAR(20),
     @OptionsJson NVARCHAR(MAX) = NULL,
@@ -19,7 +20,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'daily-activities:create', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'daily-activities:create', @AllowProjectless = 1;
 
     SET @Name = TRIM(@Name);
     IF @Kind IS NULL OR @Kind NOT IN ('date', 'text', 'document', 'choice')
@@ -45,16 +46,15 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Locked INT;
-    SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @ProjectId;
+    EXEC dbo.usp_DailyActivityColumn_LockSpace @ProjectId = @ProjectId;
 
-    IF (SELECT COUNT(*) FROM app.DailyActivityColumn WHERE ProjectId = @ProjectId AND IsDeleted = 0) >= 5
+    IF (SELECT COUNT(*) FROM app.DailyActivityColumn WHERE ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0) AND IsDeleted = 0) >= 5
         THROW 50004, N'VALIDATION:The register has at most 5 added columns', 1;
     EXEC dbo.usp_DailyActivityColumn_AssertName
          @ProjectId = @ProjectId, @Name = @Name, @BuiltInJson = @BuiltInJson;
 
     DECLARE @Sort INT = 1 + ISNULL((SELECT MAX(SortOrder) FROM app.DailyActivityColumn
-                                    WHERE ProjectId = @ProjectId AND IsDeleted = 0), 0);
+                                    WHERE ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0) AND IsDeleted = 0), 0);
     INSERT INTO app.DailyActivityColumn (ProjectId, Name, Kind, SortOrder, CreatedBy)
     VALUES (@ProjectId, @Name, @Kind, @Sort, @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();

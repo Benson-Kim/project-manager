@@ -17,19 +17,19 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT;
+    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
     FROM app.TodoItem WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
-    IF @ProjectId IS NULL
+    IF @Found = 0
         THROW 50001, N'NOT_FOUND:To-do not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'todo-items:update', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'todo-items:update', @AllowProjectless = 1;
 
     DECLARE @Kind VARCHAR(20) = (
         SELECT Kind FROM app.TodoItemColumn
-        WHERE TodoItemColumnId = @TodoItemColumnId AND ProjectId = @ProjectId AND IsDeleted = 0);
+        WHERE TodoItemColumnId = @TodoItemColumnId AND ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0) AND IsDeleted = 0);
     IF @Kind IS NULL
         THROW 50001, N'NOT_FOUND:Column not found', 1;
     IF @CurrentVer <> @RowVer

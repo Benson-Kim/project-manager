@@ -95,4 +95,11 @@ describe("whiteboard inputs", () => {
       expect(createWhiteboardInput.safeParse({ projectId, name: "A" }).success).toBe(false);
     }
   });
+
+  it("takes no project at all: a whiteboard in the shared space", () => {
+    const parsed = createWhiteboardInput.safeParse({ projectId: null, name: "Ideas" });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.projectId).toBeNull();
+    expect(createWhiteboardInput.safeParse({ name: "Ideas" }).success).toBe(false);
+  });
 });

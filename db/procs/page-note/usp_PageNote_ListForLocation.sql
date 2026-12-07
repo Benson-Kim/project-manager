@@ -40,7 +40,7 @@ BEGIN
         SELECT TOP (0)
                pn.PageNoteId, pn.ModuleKey, pn.ProjectId, pn.EntityId, pn.SubEntityId,
                pn.AnchorKind, pn.AnchorKey, pn.AnchorLabel, pn.Body, pn.Color,
-               pn.CreatedBy, pn.CreatedAtUtc, pn.UpdatedAtUtc, CAST(pn.RowVer AS BIGINT) AS RowVer
+               pn.PosX, pn.PosY, pn.CreatedBy, pn.CreatedAtUtc, pn.UpdatedAtUtc, CAST(pn.RowVer AS BIGINT) AS RowVer
         FROM app.PageNote pn;
         RETURN;
     END;
@@ -70,6 +70,8 @@ BEGIN
            pn.AnchorLabel,
            pn.Body,
            pn.Color,
+           pn.PosX,
+           pn.PosY,
            pn.CreatedBy,
            pn.CreatedAtUtc,
            pn.UpdatedAtUtc,

@@ -10,6 +10,20 @@
 @theme {
   --font-sans: var(--font-poppins), sans-serif;
 
+  /* The notes page sheet's typefaces (ADR-0084). */
+  --font-serif: var(--font-newsreader), Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-display: var(--font-plus-jakarta), var(--font-poppins), sans-serif;
+
+  /* The notes workspace's own indigo (ADR-0084); nothing else uses it. */
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+
   /* Semantic colours reference the runtime variables below so dark mode is a
      variable swap, not a class swap in every component. */
   /* canvas = the page behind the sections; surface = a section, field, menu or dialog on it;
@@ -518,9 +532,19 @@ button:focus-visible {
   color: var(--ink-muted);
 }
 
+.rich-text code {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.9em;
+  padding: 0.1em 0.35em;
+  border-radius: 0.3rem;
+  background: var(--surface-2, rgba(100, 116, 139, 0.12));
+}
+
 .rich-text a {
   color: var(--accent-strong);
   text-decoration: underline;
+  /* Folder links carry no href, so without this they read as plain text. */
+  cursor: pointer;
 }
 
 .rich-text table {
@@ -1233,4 +1257,316 @@ button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
   background-color: var(--accent-soft);
+}
+
+/* ---------------------------------------------------------------------------
+   The notebook workspace (ADR-0084). Glass surfaces, the page sheet's
+   editorial typography, the picture frame with its resize pills and arcs, the
+   magnetic snap guides, the bento drop beam and the crop viewfinder's dimming.
+   Prefixed nb- so nothing here reaches the rest of the app.
+--------------------------------------------------------------------------- */
+
+.nb-glass {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    0 10px 30px -10px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(148, 163, 184, 0.22);
+}
+[data-theme="dark"] .nb-glass {
+  background: rgba(15, 23, 42, 0.84);
+  box-shadow:
+    0 14px 36px -10px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(148, 163, 184, 0.16);
+}
+
+.nb-rich h1 {
+  font-size: 1.65em;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 1em 0 0.4em;
+  letter-spacing: -0.02em;
+}
+.nb-rich h2 {
+  font-size: 1.3em;
+  font-weight: 600;
+  line-height: 1.32;
+  margin: 1.1em 0 0.35em;
+  letter-spacing: -0.015em;
+}
+.nb-rich h3 {
+  font-size: 1.08em;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0.9em 0 0.3em;
+}
+.nb-rich p {
+  margin-bottom: 0.9em;
+  line-height: 1.8;
+}
+/* A strip of pills that may overrun its panel: it still scrolls, without a bar
+   cutting across the panel. */
+.nb-quiet-scroll {
+  scrollbar-width: none;
+}
+.nb-quiet-scroll::-webkit-scrollbar {
+  display: none;
+}
+/* Writing set straight onto the sheet — a title, a status, a sticky note: a click
+   leaves no box around it, the way a page of writing behaves. Tab still rings it. */
+[data-pointer-focus] .nb-plain-focus:focus-visible {
+  outline: none;
+}
+/* The page body writes straight onto the sheet, so its focus ring stands off
+   the text instead of boxing it in. */
+.nb-page-body:focus-visible {
+  outline-offset: 0.6rem;
+  border-radius: 0.5rem;
+}
+.nb-rich ul {
+  list-style-type: disc;
+  padding-left: 1.4em;
+  margin: 0.6em 0 1em;
+}
+.nb-rich ol {
+  list-style-type: decimal;
+  padding-left: 1.4em;
+  margin: 0.6em 0 1em;
+}
+.nb-rich li {
+  margin-bottom: 0.35em;
+  line-height: 1.7;
+}
+.nb-rich blockquote {
+  border-left: 2.5px solid #6366f1;
+  padding: 0.45em 1.1em;
+  margin: 1em 0;
+  color: #475569;
+  font-style: italic;
+}
+[data-theme="dark"] .nb-rich blockquote {
+  color: #94a3b8;
+}
+.nb-rich a {
+  color: #4f46e5;
+  text-decoration: underline;
+  text-decoration-color: rgba(79, 70, 229, 0.35);
+  text-underline-offset: 3px;
+}
+.nb-rich a:hover {
+  text-decoration-color: #4f46e5;
+}
+[data-theme="dark"] .nb-rich a {
+  color: #818cf8;
+}
+.nb-rich code {
+  font-family: var(--font-mono, ui-monospace), monospace;
+  font-size: 0.85em;
+  padding: 0.12em 0.38em;
+  border-radius: 0.35rem;
+  background: rgba(15, 23, 42, 0.05);
+  color: #334155;
+}
+[data-theme="dark"] .nb-rich code {
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.nb-frame {
+  position: relative;
+  transition:
+    width 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    margin 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.25s ease,
+    border-radius 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.nb-frame.is-resizing {
+  transition: none !important;
+}
+.nb-frame.is-selected::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(135deg, #6366f1 0%, #06b6d4 100%);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 25;
+  box-shadow: 0 0 18px -4px rgba(99, 102, 241, 0.45);
+}
+
+.nb-pill {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6px;
+  height: 40px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #6366f1, #06b6d4);
+  box-shadow:
+    0 0 10px rgba(99, 102, 241, 0.55),
+    0 0 0 2px rgba(255, 255, 255, 0.92);
+  cursor: ew-resize;
+  z-index: 35;
+  opacity: 0;
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+[data-theme="dark"] .nb-pill {
+  box-shadow:
+    0 0 12px rgba(6, 182, 212, 0.65),
+    0 0 0 2px rgba(15, 23, 42, 0.95);
+}
+.nb-frame.is-selected .nb-pill,
+.nb-frame:hover .nb-pill {
+  opacity: 1;
+}
+.nb-pill-left {
+  left: -3px;
+}
+.nb-pill-right {
+  right: -3px;
+}
+
+.nb-arc {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  z-index: 36;
+  opacity: 0;
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+.nb-frame.is-selected .nb-arc {
+  opacity: 1;
+}
+.nb-arc-br {
+  right: -4px;
+  bottom: -4px;
+  border-right: 2.5px solid #06b6d4;
+  border-bottom: 2.5px solid #6366f1;
+  border-bottom-right-radius: 10px;
+  cursor: nwse-resize;
+}
+.nb-arc-bl {
+  left: -4px;
+  bottom: -4px;
+  border-left: 2.5px solid #6366f1;
+  border-bottom: 2.5px solid #06b6d4;
+  border-bottom-left-radius: 10px;
+  cursor: nesw-resize;
+}
+
+.nb-mask-fade {
+  -webkit-mask-image: radial-gradient(ellipse 84% 82% at 50% 50%, black 58%, transparent 100%);
+  mask-image: radial-gradient(ellipse 84% 82% at 50% 50%, black 58%, transparent 100%);
+}
+.nb-glass-rim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 8px solid rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+  z-index: 15;
+}
+
+.nb-beam {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 5px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #6366f1, #06b6d4);
+  box-shadow: 0 0 16px 2px rgba(6, 182, 212, 0.75);
+  z-index: 40;
+  pointer-events: none;
+}
+.nb-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(99, 102, 241, 0.28) 18%,
+    rgba(6, 182, 212, 0.28) 82%,
+    transparent
+  );
+}
+.nb-guide.is-active {
+  width: 2px;
+  background: linear-gradient(180deg, #6366f1, #06b6d4);
+  box-shadow: 0 0 10px rgba(6, 182, 212, 0.8);
+}
+
+body.nb-cropping .nb-dim {
+  opacity: 0.2;
+  filter: blur(1.5px);
+  transition:
+    opacity 0.25s ease,
+    filter 0.25s ease;
+}
+
+@keyframes nbPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.nb-pop {
+  animation: nbPopIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* An empty sticky note says what it is for until something is written on it. */
+.nb-sticky-body[data-placeholder]:empty::before {
+  content: attr(data-placeholder);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* A panel you read from stands on its own ground: frosted chrome is fine over a picture, but a
+   list of notebook names must not have the toolbar behind it showing through the words. */
+.nb-glass.nb-pop {
+  background: rgba(255, 255, 255, 0.98);
+}
+[data-theme="dark"] .nb-glass.nb-pop {
+  background: rgba(15, 23, 42, 0.98);
+}
+
+.nb-flow::after {
+  content: "";
+  display: table;
+  clear: both;
+}
+
+@media print {
+  .nb-no-print {
+    display: none !important;
+  }
+  .nb-scroll {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .nb-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
 }

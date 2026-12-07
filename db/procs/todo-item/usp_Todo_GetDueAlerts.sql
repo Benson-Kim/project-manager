@@ -44,7 +44,7 @@ BEGIN
       AND (a.RecipientUserId = @ActorUserId
            OR (a.RecipientUserId IS NULL AND (a.CreatedBy = @ActorUserId OR t.CreatedBy = @ActorUserId)))
       AND acc.AccessLevel IS NOT NULL
-      AND t.[Status] NOT IN (N'Completed', N'Cancelled')
+      AND (t.[Status] IS NULL OR t.[Status] NOT IN (N'Completed', N'Cancelled'))
       AND a.AlertDay IS NOT NULL
       AND (
             a.AlertDay < @NowDate

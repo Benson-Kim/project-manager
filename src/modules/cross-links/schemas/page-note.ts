@@ -4,6 +4,7 @@ import {
   plainTextOptional,
   plainTextRequired,
   positiveRowVerParser,
+  stickyPlace,
 } from "./cross-link";
 import {
   CROSS_LINK_ANCHOR_KINDS,
@@ -22,6 +23,8 @@ export const createPageNoteInput = locationAnchorSchema.extend({
   anchorLabel: plainTextOptional(MAX_ENDPOINT_LABEL_LEN, false),
   body: plainTextRequired(MAX_PAGE_NOTE_LEN, true),
   color: z.enum(STICKY_COLORS).default("yellow"),
+  posX: stickyPlace,
+  posY: stickyPlace,
 });
 
 export type CreatePageNoteInput = z.input<typeof createPageNoteInput>;
@@ -30,6 +33,8 @@ export const updatePageNoteInput = z.object({
   pageNoteId: z.number().int().positive(),
   body: plainTextRequired(MAX_PAGE_NOTE_LEN, true),
   color: z.enum(STICKY_COLORS).default("yellow"),
+  posX: stickyPlace,
+  posY: stickyPlace,
   rowVer: z.coerce.number().int().positive(),
 });
 
@@ -63,6 +68,8 @@ export const pageNoteDbRowSchema = z.object({
   AnchorLabel: z.string().nullable(),
   Body: z.string(),
   Color: z.enum(STICKY_COLORS),
+  PosX: z.coerce.number().int(),
+  PosY: z.coerce.number().int(),
   CreatedBy: z.number().int().positive(),
   CreatedAtUtc: isoDateTimeParser,
   UpdatedAtUtc: isoDateTimeParser.nullable(),
@@ -74,6 +81,8 @@ export interface PageNoteItem extends LocationAnchor {
   anchorLabel: string | null;
   body: string;
   color: StickyColor;
+  posX: number;
+  posY: number;
   href: string;
   createdBy: number;
   createdAtUtc: string;
@@ -92,6 +101,8 @@ export type PageNoteDbRow = {
   AnchorLabel: string | null;
   Body: string;
   Color: StickyColor;
+  PosX: number;
+  PosY: number;
   CreatedBy: number;
   CreatedAtUtc: Date | string;
   UpdatedAtUtc: Date | string | null;

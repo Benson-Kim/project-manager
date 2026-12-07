@@ -6,7 +6,12 @@ import {
 } from "../../electron/db-probe";
 import { recoverDatabase } from "./db-recovery";
 import { getEnv } from "./env";
-import { AppError, appErrorFromProc, DatabaseUnavailableError } from "./errors";
+import {
+  AppError,
+  appErrorFromProc,
+  DatabaseTimeoutError,
+  DatabaseUnavailableError,
+} from "./errors";
 
 /**
  * Shared connection pool. ALL data access goes through stored procedures —
@@ -16,6 +21,29 @@ import { AppError, appErrorFromProc, DatabaseUnavailableError } from "./errors";
  */
 let pool: Promise<sql.ConnectionPool> | undefined;
 
+/**
+ * How long one statement may run before the app stops waiting for it. The driver's own
+ * default is 15s, which a long report crosses; set here so the ceiling is one named
+ * number rather than a library default nobody chose.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Connecting is cheap when the server is there, so waiting longer only delays the outage notice. */
+const CONNECT_TIMEOUT_MS = 15_000;
+
+/** Connections the app may hold at once. Named so the queue wait below can refer to it. */
+const POOL_MAX = 10;
+
+/**
+ * How long a request may queue for a free connection. Left unset the pool library picks
+ * 30s of its own, which stacks on top of the 30s a statement is then allowed to run and
+ * the probe after that: a bounded wait made out of three separate ceilings nobody chose
+ * together. Short on purpose — with {@link POOL_MAX} connections and procs that answer in
+ * milliseconds, a queue this long means the engine has already stopped keeping up, and
+ * waiting out a second statement's worth of time tells the user nothing new.
+ */
+const ACQUIRE_TIMEOUT_MS = 15_000;
+
 function config(): sql.config {
   const env = getEnv();
   return {
@@ -24,6 +52,8 @@ function config(): sql.config {
     database: env.DB_NAME,
     user: env.DB_USER,
     password: env.DB_PASSWORD,
+    connectionTimeout: CONNECT_TIMEOUT_MS,
+    requestTimeout: REQUEST_TIMEOUT_MS,
     options: {
       encrypt: true,
       // Trust the server certificate when explicitly requested (e.g. bundled
@@ -31,7 +61,12 @@ function config(): sql.config {
       // environments. In production, mount a trusted CA cert instead.
       trustServerCertificate: env.TRUST_SERVER_CERT || process.env.NODE_ENV !== "production",
     },
-    pool: { max: 10, min: 0, idleTimeoutMillis: 30_000 },
+    pool: {
+      max: POOL_MAX,
+      min: 0,
+      idleTimeoutMillis: 30_000,
+      acquireTimeoutMillis: ACQUIRE_TIMEOUT_MS,
+    },
   };
 }
 
@@ -64,9 +99,44 @@ export async function closePool(): Promise<void> {
   }
 }
 
+/**
+ * SQL Server refused the app's credentials. The driver reports it as a connection error,
+ * but the engine is there and answering — it said no. Only the readiness probe treats a
+ * refused login as silence, because a server that will not let the app in is not ready
+ * for it; on the request path it must not be, or every call waits out a recovery that
+ * retries the same rejected login until its deadline and then calls the database down.
+ */
+function isLoginRejected(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === "ELOGIN";
+}
+
 /** The server is down or not answering: no connection, or a request that never came back. */
 export function isUnreachable(err: unknown): boolean {
+  if (isLoginRejected(err)) return false;
   return err instanceof sql.ConnectionError || isSilence(err);
+}
+
+/**
+ * No connection came free within {@link ACQUIRE_TIMEOUT_MS}. The pool library raises an
+ * error of its own for this — `class TimeoutError extends Error {}` with no code, `name`
+ * left as "Error", and the only message it carries is "operation timed out for an unknown
+ * reason" — so there is nothing to match on but the class, and nothing in the log a reader
+ * could act on until this arm says what the wait was for. The statement never reached the
+ * engine.
+ */
+function isPoolExhausted(err: unknown): boolean {
+  return err instanceof Error && err.constructor.name === "TimeoutError";
+}
+
+/**
+ * The engine took this request and ran out of time on it. The driver says which:
+ * a request that outlived its timeout is a RequestError, while a connection that
+ * failed or a socket that died is a ConnectionError. On its own this says nothing
+ * about the server — a slow statement and an engine that has stopped serving raise
+ * the same error — so the caller still has to ask whether it can serve.
+ */
+export function isRequestTimeout(err: unknown): boolean {
+  return err instanceof sql.RequestError && err.code === "ETIMEOUT";
 }
 
 /** A fresh login with the app's credentials, so a dead pooled connection can't pass for ready. */
@@ -75,7 +145,11 @@ async function probeLogin(): Promise<void> {
   await probe.close();
 }
 
-/** Readiness the engine has to earn: one small request, not just a port and a login. */
+/**
+ * Readiness the engine has to earn: one small request, not just a port and a login.
+ * Judged by the probe's own silence test, not the request path's: here a refused login
+ * is still "not ready", which is the distinction {@link isLoginRejected} draws.
+ */
 function probeRequest(): Promise<boolean> {
   return servedOneRequest(
     () =>
@@ -84,8 +158,25 @@ function probeRequest(): Promise<boolean> {
         connectionTimeout: PROBE_TIMEOUT_MS,
         requestTimeout: PROBE_TIMEOUT_MS,
       }).connect(),
-    isUnreachable,
+    isSilence,
   );
+}
+
+let probing: Promise<boolean> | undefined;
+
+/**
+ * One probe for the episode, however many requests time out in it. A brownout times out
+ * every query at once, and each probe opens a fresh connection pool: probing per query
+ * would answer a server that is already failing to serve with one new login per query,
+ * which is what made the original brownout unrecoverable and what the recovery path's own
+ * single-flight guard exists to prevent. Only a probe still in flight is shared — the
+ * answer is dropped as soon as it settles, so a later episode is never told about this one.
+ */
+function probeRequestOnce(): Promise<boolean> {
+  probing ??= probeRequest().finally(() => {
+    probing = undefined;
+  });
+  return probing;
 }
 
 const probes = { probe: probeLogin, serves: probeRequest };
@@ -138,7 +229,22 @@ async function bindAndExecute<T>(
         throw appErrorFromProc(err.number, err.message);
       }
     }
+    if (isPoolExhausted(err)) {
+      console.error(
+        `[db] ${procName} gave up after ${ACQUIRE_TIMEOUT_MS}ms waiting for a free connection: ` +
+          `all ${POOL_MAX} are in use. It never reached the server.`,
+      );
+      throw new DatabaseTimeoutError();
+    }
     console.error(`[db] ${procName} failed:`, err);
+    if (isRequestTimeout(err)) {
+      // A statement that outlived its timeout is not evidence that the server is gone:
+      // ask the engine for one small request. Serving it means this statement was slow,
+      // and restarting a working service would only take the app away from its user.
+      if (await probeRequestOnce()) throw new DatabaseTimeoutError();
+      void recoverDatabase(probes);
+      throw new DatabaseUnavailableError();
+    }
     if (isUnreachable(err)) {
       // The request may have run, so it is never repeated; the next one finds SQL Server up.
       void recoverDatabase(probes);

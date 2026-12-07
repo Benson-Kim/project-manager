@@ -1,19 +1,5 @@
 /** Inline shell icons (no icon dependency — ADR-0014 keeps the tree lean). */
 
-export function BellIcon({ filled }: { filled: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
-      <path
-        d="M12 3a6 6 0 0 0-6 6v3.5l-1.6 2.7a1 1 0 0 0 .86 1.5h13.48a1 1 0 0 0 .86-1.5L18 12.5V9a6 6 0 0 0-6-6Zm-2.2 15a2.3 2.3 0 0 0 4.4 0h-4.4Z"
-        fill={filled ? "currentColor" : "none"}
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 export function SunIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
@@ -75,6 +61,7 @@ export function SidebarIcon({
     | "dailyActivities"
     | "todo"
     | "notes"
+    | "whiteboard"
     | "boards"
     | "reports"
     | "settings"
@@ -110,6 +97,12 @@ export function SidebarIcon({
       <>
         <path d="M6 3h10l3 3v15H6z" />
         <path d="M4 7h4M4 12h4M4 17h4M11 9h5M11 13h5M11 17h3" />
+      </>
+    ),
+    whiteboard: (
+      <>
+        <rect x="3" y="4" width="18" height="13" rx="2" />
+        <path d="M12 17v4M8 21h8M7 12c1.5-3 3-3 4.5 0M14 9l3 3" />
       </>
     ),
     boards: (

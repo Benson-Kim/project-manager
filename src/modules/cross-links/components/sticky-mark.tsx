@@ -1,7 +1,7 @@
 import type { StickyColor } from "../schemas/location";
-import { STICKY_COLOR_STYLES } from "./color-tokens";
+import { STICKY_COLOR_STYLES } from "@/lib/sticky/palette";
 
-export type StickyMarkKind = "linked" | "waiting" | "note";
+export type StickyMarkKind = "linked" | "waiting" | "more";
 export type StickyMarkSize = "inline" | "strip" | "dock";
 
 const SIZE_CLASS: Record<StickyMarkSize, string> = {

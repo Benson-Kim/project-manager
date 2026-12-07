@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Poppins } from "next/font/google";
+import { JetBrains_Mono, Newsreader, Plus_Jakarta_Sans, Poppins } from "next/font/google";
 import { headers } from "next/headers";
 import { LiveAnnouncer } from "@/components/ui/announcer";
 import { Toaster } from "@/components/ui/toast";
@@ -14,6 +14,28 @@ const poppins = Poppins({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-poppins",
+});
+
+// The notes page sheet offers four typefaces (ADR-0084); nothing else uses them.
+const newsreader = Newsreader({
+  weight: ["400", "600", "700"],
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-newsreader",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  weight: ["400", "500"],
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-jetbrains-mono",
+});
+
+const plusJakarta = Plus_Jakarta_Sans({
+  weight: ["500", "600", "700"],
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-plus-jakarta",
 });
 
 export const metadata: Metadata = {
@@ -49,7 +71,9 @@ export default async function RootLayout({
       <head>
         <ThemeScript nonce={nonce} />
       </head>
-      <body className={`${poppins.variable} min-h-dvh font-sans antialiased`}>
+      <body
+        className={`${poppins.variable} ${newsreader.variable} ${jetbrainsMono.variable} ${plusJakarta.variable} min-h-dvh font-sans antialiased`}
+      >
         <ThemeProvider>
           <LiveAnnouncer>
             <Toaster>{children}</Toaster>

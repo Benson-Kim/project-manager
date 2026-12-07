@@ -3,7 +3,7 @@ import path from "path";
 import type { IpcMainInvokeEvent } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import { localPathProblem } from "../../src/lib/rich-text/links";
-import { openLocalFolder, registerLocalPathIpc, type OpenLocalPathResult } from "../local-path";
+import { openLocalTarget, registerLocalPathIpc, type OpenLocalPathResult } from "../local-path";
 import { previewFileName } from "../print-preview";
 
 const SERVER = "http://127.0.0.1:3001";
@@ -18,17 +18,17 @@ const productionFiles = () =>
 
 function setup(serverUrl: () => string | undefined = () => SERVER) {
   let invoke!: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<OpenLocalPathResult>;
-  const isDirectory = vi.fn(() => true);
+  const kindOf = vi.fn((): "folder" | "file" | null => "folder");
   const openPath = vi.fn<(folder: string) => Promise<string>>(async () => "");
   registerLocalPathIpc({
     handle: (_channel, handler) => {
       invoke = handler;
     },
     serverUrl,
-    isDirectory,
+    kindOf,
     openPath,
   });
-  return { invoke, isDirectory, openPath };
+  return { invoke, kindOf, openPath };
 }
 
 function eventFrom(url: string | null, opts: { mainFrame?: boolean } = {}): IpcMainInvokeEvent {
@@ -60,7 +60,7 @@ describe("the sender gate of the folder-open IPC", () => {
     for (const url of hostile) {
       const s = setup();
       await expect(s.invoke(eventFrom(url), FOLDER)).rejects.toThrow();
-      expect(s.isDirectory).not.toHaveBeenCalled();
+      expect(s.kindOf).not.toHaveBeenCalled();
       expect(s.openPath).not.toHaveBeenCalled();
     }
   });
@@ -146,13 +146,13 @@ describe("what reaches the shell", () => {
 
   it("refuses every shape that could reach another host or a program before touching the disk", async () => {
     for (const input of refused) {
-      const isDirectory = vi.fn(() => true);
+      const kindOf = vi.fn((): "folder" | "file" | null => "folder");
       const openPath = vi.fn(async () => "");
-      await expect(openLocalFolder(input, { isDirectory, openPath })).resolves.toEqual({
+      await expect(openLocalTarget(input, { kindOf, openPath })).resolves.toEqual({
         ok: false,
         reason: "refused",
       });
-      expect(isDirectory).not.toHaveBeenCalled();
+      expect(kindOf).not.toHaveBeenCalled();
       expect(openPath).not.toHaveBeenCalled();
     }
   });
@@ -167,13 +167,13 @@ describe("what reaches the shell", () => {
       { toString: () => FOLDER },
       Symbol.iterator,
     ]) {
-      const isDirectory = vi.fn(() => true);
+      const kindOf = vi.fn((): "folder" | "file" | null => "folder");
       const openPath = vi.fn(async () => "");
-      await expect(openLocalFolder(input, { isDirectory, openPath })).resolves.toEqual({
+      await expect(openLocalTarget(input, { kindOf, openPath })).resolves.toEqual({
         ok: false,
         reason: "refused",
       });
-      expect(isDirectory).not.toHaveBeenCalled();
+      expect(kindOf).not.toHaveBeenCalled();
     }
   });
 
@@ -189,9 +189,9 @@ describe("what reaches the shell", () => {
       "c:/",
     ];
     for (const input of accepted) {
-      const isDirectory = vi.fn<(folder: string) => boolean>(() => true);
+      const kindOf = vi.fn<(target: string) => "folder" | "file" | null>(() => "folder");
       const openPath = vi.fn<(folder: string) => Promise<string>>(async () => "");
-      await expect(openLocalFolder(input, { isDirectory, openPath })).resolves.toEqual({
+      await expect(openLocalTarget(input, { kindOf, openPath })).resolves.toEqual({
         ok: true,
       });
       const opened = openPath.mock.calls[0]![0];
@@ -200,25 +200,47 @@ describe("what reaches the shell", () => {
       expect(opened).not.toMatch(/\\\\/);
       expect(opened.endsWith("\\")).toBe(true);
       expect(opened.split("\\").filter((s) => s === ".." || s === ".")).toEqual([]);
-      expect(isDirectory.mock.calls[0]![0]).toMatch(/^[A-Za-z]:\\(?!\\)/);
+      expect(kindOf.mock.calls[0]![0]).toMatch(/^[A-Za-z]:\\(?!\\)/);
     }
   });
 
-  it("never opens a file, even one with a harmless name, and never a name that looks like a program beside a folder", async () => {
+  it("opens a file as itself, and a folder with a separator so a program beside it never runs", async () => {
     const openPath = vi.fn(async () => "");
     await expect(
-      openLocalFolder(String.raw`C:\Tools\setup`, { isDirectory: () => false, openPath }),
-    ).resolves.toEqual({ ok: false, reason: "notFound" });
-    await expect(
-      openLocalFolder(String.raw`C:\Tools\report.docx`, { isDirectory: () => false, openPath }),
-    ).resolves.toEqual({ ok: false, reason: "notFound" });
-    expect(openPath).not.toHaveBeenCalled();
+      openLocalTarget(String.raw`C:\Tools\report.docx`, { kindOf: () => "file", openPath }),
+    ).resolves.toEqual({ ok: true });
+    expect(openPath).toHaveBeenCalledWith(String.raw`C:\Tools\report.docx`);
     const folderOnly = vi.fn(async () => "");
-    await openLocalFolder(String.raw`C:\Tools\setup`, {
-      isDirectory: () => true,
+    await openLocalTarget(String.raw`C:\Tools\setup`, {
+      kindOf: () => "folder",
       openPath: folderOnly,
     });
     expect(folderOnly).toHaveBeenCalledWith("C:\\Tools\\setup\\");
+  });
+
+  it("says not found when nothing is at the path", async () => {
+    const openPath = vi.fn(async () => "");
+    await expect(
+      openLocalTarget(String.raw`C:\Tools\setup`, { kindOf: () => null, openPath }),
+    ).resolves.toEqual({ ok: false, reason: "notFound" });
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a program, a script or a macro document before anything is touched", async () => {
+    for (const input of [
+      String.raw`C:\Tools\setup.exe`,
+      String.raw`C:\Tools\run.ps1`,
+      String.raw`C:\a\macro.docm`,
+    ]) {
+      const openPath = vi.fn(async () => "");
+      const kindOf = vi.fn((): "folder" | "file" | null => "file");
+      await expect(openLocalTarget(input, { kindOf, openPath })).resolves.toEqual({
+        ok: false,
+        reason: "refused",
+      });
+      expect(kindOf).not.toHaveBeenCalled();
+      expect(openPath).not.toHaveBeenCalled();
+    }
   });
 
   it("accepts nothing that normalises to a network path, a relative path or a parent step (exhaustive over short strings)", () => {
@@ -253,7 +275,7 @@ describe("what reaches the shell", () => {
 
 describe("structure of the desktop shell (source guardrails)", () => {
   it("does not stat the folder on the main thread", () => {
-    expect(/isDirectory:[^\n]*statSync/.test(source("main.ts"))).toBe(false);
+    expect(/kindOf:[^\n]*statSync/.test(source("main.ts"))).toBe(false);
   });
 
   it("every web preference block is sandboxed, isolated and without node", () => {
@@ -293,6 +315,7 @@ describe("structure of the desktop shell (source guardrails)", () => {
       [
         "database-ipc.ts:DATABASE_READY_CHANNEL",
         "local-path.ts:OPEN_LOCAL_PATH_CHANNEL",
+        "local-path.ts:PICK_LOCAL_PATH_CHANNEL",
         "main.ts:PRINT_PREVIEW_CHANNEL",
         "main.ts:channel",
         `${path.join("licence", "ipc.ts")}:channel`,

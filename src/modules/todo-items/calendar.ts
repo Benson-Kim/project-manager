@@ -1,3 +1,4 @@
+import { isCalendarDay, isCalendarMonth } from "@/lib/day-input";
 import { nextDayWorked } from "./non-working-days";
 import { expandOccurrences, type CalendarWindow, type Occurrence } from "./recurrence";
 import { isClosedStatus } from "./schemas/todo-item";
@@ -143,9 +144,17 @@ export function entryHasAlert(entry: CalendarEntry): boolean {
   return alertDay !== null && (entry.occurrence === null || alertDay === entry.day);
 }
 
-/** How many of a day's entries sit past the first `limit`, hidden behind its "+N more" row, with an alert. */
+/** The to-dos with an alert that sit past the first `limit`, hidden behind a day's "+N more" row. */
+export function hiddenAlerted(entries: readonly CalendarEntry[], limit: number): number[] {
+  return entries
+    .slice(limit)
+    .filter(entryHasAlert)
+    .map((entry) => entry.todo.todoItemId);
+}
+
+/** How many of a day's entries are hidden behind its "+N more" row with an alert. */
 export function hiddenAlertCount(entries: readonly CalendarEntry[], limit: number): number {
-  return entries.slice(limit).filter(entryHasAlert).length;
+  return hiddenAlerted(entries, limit).length;
 }
 
 function movedDue(o: Occurrence, day: string): string | null {
@@ -153,19 +162,31 @@ function movedDue(o: Occurrence, day: string): string | null {
   return ymdOf(dayOf(o.dueDate) + dayOf(day) - dayOf(o.occursAt.slice(0, 10)));
 }
 
-const MONTH = /^(19\d{2}|2\d{3})-(0[1-9]|1[0-2])$/;
+/** The last month whose six weeks still end inside the range a date can be stored in. */
+const LAST_MONTH = "9999-11";
 
-/** The month to show, "YYYY-MM": `?month=` when it is well formed, else the one `today` is in. */
+/** UTC midnight: Date.UTC on its own reads a year of 0 to 99 as 1900 to 1999. */
+function utcDay(year: number, month: number, day: number): number {
+  const ms = Date.UTC(year, month, day);
+  if (year < 0 || year > 99) return ms;
+  const date = new Date(ms);
+  date.setUTCFullYear(year);
+  return date.getTime();
+}
+
+/**
+ * The month to show, "YYYY-MM": `?month=` when it names a real month, else the one `today` is in.
+ * Any month a date can be stored in is reachable, so a to-do or a day off years ahead needs no
+ * stepping through every month between.
+ */
 export function calendarMonth(value: string | undefined, today: string): string {
-  return value !== undefined && MONTH.test(value) ? value : today.slice(0, 7);
+  if (value === undefined || !isCalendarMonth(value)) return today.slice(0, 7);
+  return value > LAST_MONTH ? LAST_MONTH : value;
 }
 
 /** The day `?day=` names for a new to-do, or null when it is not a real "YYYY-MM-DD" date. */
 export function calendarDay(value: string | undefined): string | null {
-  if (value === undefined || !MONTH.test(value.slice(0, 7)) || !/^\d{4}-\d{2}-\d{2}$/.test(value))
-    return null;
-  const ms = dayOf(value);
-  return Number.isNaN(ms) || ymdOf(ms) !== value ? null : value;
+  return value !== undefined && isCalendarDay(value) ? value : null;
 }
 
 export interface MonthGrid {
@@ -179,11 +200,11 @@ export interface MonthGrid {
 
 export function monthGrid(month: string): MonthGrid {
   const [year, monthNumber] = month.split("-").map(Number);
-  const first = Date.UTC(year, monthNumber - 1, 1);
+  const first = utcDay(year, monthNumber - 1, 1);
   const lead = (new Date(first).getUTCDay() + 6) % 7;
   const start = first - lead * DAY_MS;
   const days = Array.from({ length: 42 }, (_, i) => ymdOf(start + i * DAY_MS));
-  const shift = (n: number) => ymdOf(Date.UTC(year, monthNumber - 1 + n, 1)).slice(0, 7);
+  const shift = (n: number) => ymdOf(utcDay(year, monthNumber - 1 + n, 1)).slice(0, 7);
   return {
     days,
     window: { from: ymdOf(start), to: ymdOf(start + 41 * DAY_MS) },

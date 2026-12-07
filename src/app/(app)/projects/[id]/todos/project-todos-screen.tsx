@@ -150,6 +150,7 @@ export async function ProjectTodosScreen({
               canAdd={canCreate}
               canEdit={canEdit}
               canDelete={canDelete}
+              canSetHoliday={session.role === "Admin"}
               switchable={!calendarOnly}
             />
           ) : calendar ? (
@@ -162,6 +163,7 @@ export async function ProjectTodosScreen({
           ) : (
             <TodoView
               projectId={projectId}
+              columnSpace={{ projectId }}
               labels={labels}
               addedColumns={addedColumns}
               canManageColumns={{ create: canCreate, update: canEdit, delete: canDelete }}

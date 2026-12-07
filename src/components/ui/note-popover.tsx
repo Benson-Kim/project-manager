@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { messages } from "@/lib/messages";
+import { STICKY_COLOR_STYLES } from "@/lib/sticky/palette";
 import { SaveDot } from "./save-dot";
 import { AnchoredPanel } from "./dialog";
 import { panelPosition, type PanelPosition } from "./data-view/datasheet";
@@ -12,8 +13,9 @@ const AUTOSAVE_MS = 800;
 const NOTE_SIZE = { minWidth: 320, minBelow: 220 };
 
 /**
- * A yellow sticky note behind a button. Typing saves on its own after a pause and on
- * close; one save runs at a time and the latest text always wins. A refused save keeps
+ * A sticky note behind a button, on the app's own note paper. It is clipped to the thing it
+ * belongs to rather than placed on the page, so it travels with that thing. Typing saves on its
+ * own after a pause and on close; one save runs at a time and the latest text always wins. A refused save keeps
  * the text in the note with a retry, so nothing typed is lost.
  * `onSave` resolves true once the text is stored. `readOnly` shows the note without editing it.
  */
@@ -148,7 +150,7 @@ export function NotePopover({
             onChange={(event) => edit(event.target.value)}
             rows={8}
             autoFocus
-            className="w-full resize-y rounded-md border border-tone-yellow-ink/30 bg-tone-yellow-soft p-3 text-sm text-ink focus-visible:outline-2 focus-visible:outline-coral"
+            className={`w-full resize-y rounded-md border p-3 text-sm focus-visible:outline-2 focus-visible:outline-coral ${STICKY_COLOR_STYLES.yellow.paperClass}`}
           />
           <p className="flex min-h-6 items-center gap-2 text-xs text-ink-muted">
             <SaveDot

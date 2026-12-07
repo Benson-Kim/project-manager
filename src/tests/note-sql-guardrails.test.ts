@@ -1,7 +1,13 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NOTE_PAGES_MAX, NOTE_REORDER_MAX } from "@/modules/notes/schemas/note";
+import {
+  NOTE_PAGES_MAX,
+  NOTE_REORDER_MAX,
+  noteRowSchema,
+  noteSectionRowSchema,
+  noteTabRowSchema,
+} from "@/modules/notes/schemas/note";
 
 const FOLDERS = ["note", "note-tab", "note-section"];
 
@@ -52,6 +58,7 @@ describe("note SQL guardrails", () => {
         "usp_Note_GetWithTabs",
         "usp_Note_List",
         "usp_Note_ListFiles",
+        "usp_Note_MoveToNotebook",
         "usp_Note_RemoveFile",
         "usp_Note_RenameFile",
         "usp_Note_Update",
@@ -165,6 +172,52 @@ describe("note SQL guardrails", () => {
     expect(migration).not.toMatch(/\bON\s+(?:DELETE|UPDATE)\b/i);
   });
 
+  /**
+   * Every proc that hands a row back must hand back every column its reader parses, or the read
+   * fails at run time where no type check can see it (a page reorder once came back without the
+   * page's layout).
+   */
+  it("hands back every column its reader parses", () => {
+    const columns = (shape: Record<string, unknown>) => Object.keys(shape);
+    const expectations: Array<[string[], string[]]> = [
+      [
+        [
+          "usp_Note_Create",
+          "usp_Note_GetById",
+          "usp_Note_GetWithTabs",
+          "usp_Note_List",
+          "usp_Note_Update",
+          "usp_Note_MoveToNotebook",
+        ],
+        columns(noteRowSchema.shape),
+      ],
+      [
+        [
+          "usp_NoteTab_Create",
+          "usp_NoteTab_GetById",
+          "usp_NoteTab_List",
+          "usp_NoteTab_Move",
+          "usp_NoteTab_Reorder",
+          "usp_NoteTab_Update",
+          "usp_Note_GetWithTabs",
+        ],
+        columns(noteTabRowSchema.shape),
+      ],
+      [
+        ["usp_NoteSection_Create", "usp_NoteSection_Reorder", "usp_NoteSection_Update"],
+        columns(noteSectionRowSchema.shape),
+      ],
+    ];
+    for (const [procs, wanted] of expectations) {
+      for (const name of procs) {
+        const text = sql(name);
+        for (const column of wanted) {
+          expect(text.includes(column), `${name}: ${column}`).toBe(true);
+        }
+      }
+    }
+  });
+
   it("reads need Viewer, writes Contributor with their permission, deletes Manager", () => {
     for (const name of [
       "usp_Note_GetById",
@@ -180,6 +233,7 @@ describe("note SQL guardrails", () => {
     for (const name of [
       "usp_Note_Create",
       "usp_Note_Update",
+      "usp_Note_MoveToNotebook",
       "usp_Note_CanAddFile",
       "usp_Note_AddFile",
       "usp_Note_RenameFile",

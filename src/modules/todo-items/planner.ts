@@ -165,6 +165,40 @@ export function layoutDay<T extends Slot>(entries: readonly T[], day: string): P
   return placed;
 }
 
+/**
+ * How near a block's bottom edge a press still counts as reaching for it, rather than for the grid:
+ * as far below the edge as the strip that stretches it reaches above it.
+ */
+export const GRAB_PX = 12;
+
+/** How tall the strip a block is stretched by is at most. */
+export const GRIP_PX = 12;
+
+/**
+ * The stretch strip at the bottom of a block that tall: wide enough to aim at, and never more
+ * than a third of a short block, so there is always room left to take hold of it and move it.
+ */
+export function gripHeight(blockPx: number): number {
+  return Math.max(4, Math.min(GRIP_PX, blockPx / 3));
+}
+
+/**
+ * The block whose bottom edge a press is reaching for: the nearest one it has just missed,
+ * so a press a few pixels low stretches that block instead of drawing a new one under it.
+ */
+export function edgeGrabbed<T extends Slot>(
+  entries: readonly T[],
+  day: string,
+  minutes: number,
+): T | undefined {
+  const reach = pxToMinutes(GRAB_PX);
+  return entries
+    .filter((entry) => entry.start.slice(0, 10) === day)
+    .map((entry) => ({ entry, past: minutes - toMinutes(entry.end, day) }))
+    .filter(({ past }) => past >= 0 && past <= reach)
+    .sort((a, b) => a.past - b.past)[0]?.entry;
+}
+
 /** A to-do's planner slot from the wall-clock dates a list row carries; null until it is placed. */
 export function slotOf(start: Date | null, end: Date | null): Slot | null {
   if (!start || !end) return null;
@@ -183,8 +217,10 @@ export interface HeldEntry<T> {
 }
 
 /**
- * The planner's entries plus each dragged to-do where it was dropped, until the server's entries
- * carry it: while its booking is unconfirmed, and after that until the to-do list catches up.
+ * The planner's entries plus every block the grid is holding — one dragged onto a time, one just
+ * typed into a slot — until the server's entries carry it, so a block never blinks out between
+ * the save and the refresh. A confirmed block is let go sooner when the to-do list comes back
+ * with it already at that version: the refresh has landed and the grid is not going to show it.
  */
 export function withHeld<T extends { todoItemId: number }>(
   entries: readonly T[],
@@ -196,7 +232,7 @@ export function withHeld<T extends { todoItemId: number }>(
     if (placed.has(entry.todoItemId)) return false;
     if (until === undefined) return true;
     const todo = unplaced.find((item) => item.todoItemId === entry.todoItemId);
-    return todo !== undefined && todo.rowVer < until;
+    return todo === undefined || todo.rowVer < until;
   });
   return [...entries, ...waiting.map(({ entry }) => entry)];
 }

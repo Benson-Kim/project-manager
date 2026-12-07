@@ -20,6 +20,7 @@ test("sidebar renders the specified items in order with Settings and Logout pinn
     "Daily activities",
     "To-do lists",
     "Notes",
+    messages.nav.whiteboard,
     messages.nav.boards,
     "Reports",
   ]);

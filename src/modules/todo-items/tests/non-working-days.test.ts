@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  daysThatMoveWork,
   markerFor,
   nextDayWorked,
-  nonWorkingDaySet,
   nonWorkingDaysByDay,
 } from "../non-working-days";
+import { calendarEntries } from "../calendar";
 import type { NonWorkingDay, NonWorkingDayKind } from "../schemas/non-working-day";
+import type { CalendarTodo } from "../schemas/todo-recurrence";
 
 const day = (
   nonWorkingDayId: number,
@@ -77,14 +79,14 @@ describe("markerFor", () => {
   });
 });
 
-describe("nonWorkingDaySet", () => {
-  it("holds one entry per date, however many marks that date carries", () => {
-    const set = nonWorkingDaySet([
+describe("daysThatMoveWork", () => {
+  it("moves nothing off a vacation day, a day off or a statutory holiday", () => {
+    const set = daysThatMoveWork([
       day(1, "2026-12-25", "holiday"),
       day(2, "2026-12-25", "vacation"),
       day(3, "2026-12-28", "off"),
     ]);
-    expect([...set].sort()).toEqual(["2026-12-25", "2026-12-28"]);
+    expect([...set]).toEqual([]);
   });
 });
 
@@ -107,5 +109,37 @@ describe("nextDayWorked", () => {
       ),
     );
     expect(nextDayWorked("2026-01-01", everyDay)).toBe("2026-01-01");
+  });
+});
+
+describe("a calendar built from the marks the app holds", () => {
+  const todo: CalendarTodo = {
+    todoItemId: 5,
+    projectId: 2,
+    projectName: "Bridge",
+    title: "Inspect",
+    startDate: "2026-12-25",
+    dueDate: null,
+    priority: null,
+    status: "Not Started",
+    assignee: null,
+    noteLine: null,
+    slot: null,
+    rowVer: 9,
+    actorAccess: "Manager",
+    alertDay: null,
+    rule: null,
+  };
+
+  it("leaves a to-do on the vacation day it was given", () => {
+    const marks = [day(1, "2026-12-25", "vacation"), day(2, "2026-12-26", "holiday")];
+    const { entries } = calendarEntries(
+      [todo],
+      [],
+      { from: "2026-12-21", to: "2026-12-27" },
+      "2026-12-21",
+      daysThatMoveWork(marks),
+    );
+    expect(entries.map((entry) => [entry.day, entry.pushedFrom])).toEqual([["2026-12-25", null]]);
   });
 });

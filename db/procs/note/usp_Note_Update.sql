@@ -1,12 +1,18 @@
--- usp_Note_Update — rename a notebook, with rowversion concurrency (50002 CONFLICT) + in-transaction audit.
+-- usp_Note_Update — rename a notebook and set what the document panel keeps about it (owner,
+-- status, target date and tags, ADR-0084), with rowversion concurrency (50002 CONFLICT) +
+-- in-transaction audit.
 -- Access: Contributor on the notebook's project, or a per-person grant (notes:update, ADR-0024).
--- VALIDATION 50004: a blank title.
+-- VALIDATION 50004: a blank title; an unknown status; tags that are not a JSON array.
 -- Entity app.Note (source: tblNotes). Module: notes (#14).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Note_Update
     @NoteId      INT,
     @Title       NVARCHAR(255) = NULL,
+    @OwnerName   NVARCHAR(120) = NULL,
+    @StatusKey   NVARCHAR(24)  = NULL,
+    @TargetDate  DATE          = NULL,
+    @TagsJson    NVARCHAR(1000) = NULL,
     @RowVer      BIGINT,
     @ActorUserId INT
 AS
@@ -27,15 +33,29 @@ BEGIN
     IF @Title IS NULL
         THROW 50004, N'VALIDATION:Title is required', 1;
 
+    SET @OwnerName = NULLIF(TRIM(@OwnerName), N'');
+    SET @StatusKey = NULLIF(TRIM(@StatusKey), N'');
+    IF @StatusKey IS NOT NULL
+       AND @StatusKey NOT IN (N'draft', N'in-review', N'approved', N'archived')
+        THROW 50004, N'VALIDATION:Unknown note status', 1;
+
+    SET @TagsJson = NULLIF(TRIM(@TagsJson), N'');
+    IF @TagsJson IS NOT NULL AND ISJSON(@TagsJson) = 0
+        THROW 50004, N'VALIDATION:Tags are not valid JSON', 1;
+
     BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT NoteId, [ProjectId], [Title]
+        (SELECT NoteId, [ProjectId], [Title], OwnerName, StatusKey, TargetDate, TagsJson
          FROM app.Note WHERE NoteId = @NoteId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
     UPDATE app.Note SET
         [Title]      = @Title,
+        OwnerName    = @OwnerName,
+        StatusKey    = @StatusKey,
+        TargetDate   = @TargetDate,
+        TagsJson     = @TagsJson,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE NoteId = @NoteId AND IsDeleted = 0
@@ -49,7 +69,7 @@ BEGIN
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.Note', CAST(@NoteId AS NVARCHAR(64)), @Before,
-            (SELECT NoteId, [ProjectId], [Title]
+            (SELECT NoteId, [ProjectId], [Title], OwnerName, StatusKey, TargetDate, TagsJson
              FROM app.Note WHERE NoteId = @NoteId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -57,7 +77,12 @@ BEGIN
 
     SELECT NoteId,
            [ProjectId],
+           NotebookId,
            [Title],
+           OwnerName,
+           StatusKey,
+           TargetDate,
+           TagsJson,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

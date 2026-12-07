@@ -1,9 +1,12 @@
 -- usp_Whiteboard_Create — a new, empty whiteboard (migration 086).
+-- @ProjectId NULL makes a whiteboard in the shared space, belonging to no project (migration 109).
 -- Access: Contributor + whiteboard:create. Answers with the same columns as usp_Whiteboard_List.
+-- Two creates in one space cannot pass the name check together: the name lock is taken on the space,
+--   so it holds for the shared space, which has no project row to lock.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Whiteboard_Create
-    @ProjectId   INT,
+    @ProjectId   INT = NULL,
     @Name        NVARCHAR(200),
     @ActorUserId INT
 AS
@@ -13,14 +16,13 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'whiteboard:create', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'whiteboard:create', @AllowProjectless = 1;
 
     SET @Name = TRIM(@Name);
 
     BEGIN TRAN;
 
-    DECLARE @Locked INT;
-    SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @ProjectId;
+    EXEC dbo.usp_Whiteboard_LockSpace @ProjectId = @ProjectId;
 
     EXEC dbo.usp_Whiteboard_AssertName @ProjectId = @ProjectId, @Name = @Name;
 

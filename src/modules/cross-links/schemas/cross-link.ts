@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STICKY_POS_MAX } from "@/lib/sticky/palette";
 import {
   CROSS_LINK_ANCHOR_KINDS,
   CROSS_LINK_MODULES,
@@ -56,10 +57,29 @@ export const endpointWithLabelSchema = locationAnchorSchema.extend({
 
 export type EndpointWithLabel = z.infer<typeof endpointWithLabelSchema>;
 
+/**
+ * Where a sticky note sits on the screen it belongs to: pixels from the top left of that page's
+ * own area. A sticky saved before anyone placed it starts at the top left and is seated by the
+ * page that shows it.
+ */
+export const stickyPlace = z.coerce.number().int().min(0).max(STICKY_POS_MAX).default(0);
+
+/** An end of a link, with the place on its own screen where it was dropped. */
+export const placedEndpointSchema = endpointWithLabelSchema.extend({
+  posX: stickyPlace,
+  posY: stickyPlace,
+});
+
+export type PlacedEndpoint = z.infer<typeof placedEndpointSchema>;
+
+export const crossLinkSideSchema = z.enum(["A", "B"]);
+
+export type CrossLinkSide = z.infer<typeof crossLinkSideSchema>;
+
 export const createCrossLinkInput = z
   .object({
-    endA: endpointWithLabelSchema,
-    endB: endpointWithLabelSchema,
+    endA: placedEndpointSchema,
+    endB: placedEndpointSchema,
     linkTitle: plainTextRequired(MAX_LINK_TITLE_LEN, false),
     noteText: plainTextOptional(MAX_LINK_NOTE_LEN, true),
     color: z.enum(STICKY_COLORS).default("yellow"),
@@ -81,6 +101,9 @@ export const updateCrossLinkInput = z.object({
   linkTitle: plainTextRequired(MAX_LINK_TITLE_LEN, false),
   noteText: plainTextOptional(MAX_LINK_NOTE_LEN, true),
   color: z.enum(STICKY_COLORS).default("yellow"),
+  side: crossLinkSideSchema.optional(),
+  posX: stickyPlace.optional(),
+  posY: stickyPlace.optional(),
   rowVer: z.coerce.number().int().positive(),
 });
 
@@ -128,6 +151,10 @@ export const crossLinkDbRowSchema = z.object({
   EndBAnchorKind: z.enum(CROSS_LINK_ANCHOR_KINDS),
   EndBAnchorKey: z.string().nullable(),
   EndBLabel: z.string(),
+  EndAPosX: z.coerce.number().int(),
+  EndAPosY: z.coerce.number().int(),
+  EndBPosX: z.coerce.number().int(),
+  EndBPosY: z.coerce.number().int(),
   LinkTitle: z.string(),
   NoteText: z.string().nullable(),
   Color: z.enum(STICKY_COLORS),
@@ -140,11 +167,13 @@ export const crossLinkDbRowSchema = z.object({
 export interface CrossLinkEndpointDto extends LocationAnchor {
   label: string;
   href: string;
+  posX: number;
+  posY: number;
 }
 
 export interface CrossLinkItem {
   crossLinkId: number;
-  side: "A" | "B";
+  side: CrossLinkSide;
   here: CrossLinkEndpointDto;
   there: CrossLinkEndpointDto;
   endA: CrossLinkEndpointDto;
@@ -175,6 +204,10 @@ export type CrossLinkDbRow = {
   EndBAnchorKind: CrossLinkAnchorKind;
   EndBAnchorKey: string | null;
   EndBLabel: string;
+  EndAPosX: number;
+  EndAPosY: number;
+  EndBPosX: number;
+  EndBPosY: number;
   LinkTitle: string;
   NoteText: string | null;
   Color: StickyColor;

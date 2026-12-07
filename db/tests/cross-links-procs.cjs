@@ -282,10 +282,85 @@ const createProject = (name, actor = PM) =>
       LinkTitle: `${stamp} Link 1-2`,
       NoteText: "x < y is valid plain text",
       Color: "sky",
+      EndAPosX: 140,
+      EndAPosY: 90,
+      EndBPosX: 320,
+      EndBPosY: 12,
       ActorUserId: CONTRIB,
     });
     cleanupCrossLinks.push(link12);
     ok(Boolean(link12 && link12.CrossLinkId > 0), "Contributor on P1+P2 creates cross-link");
+
+    // A sticky stays where it was put: each end keeps its own place, and one end moves alone.
+    ok(
+      Number(link12.EndAPosX) === 140 &&
+        Number(link12.EndAPosY) === 90 &&
+        Number(link12.EndBPosX) === 320 &&
+        Number(link12.EndBPosY) === 12,
+      "a new link keeps the place each end was dropped at",
+    );
+
+    const movedB = await one("usp_CrossLink_Update", {
+      CrossLinkId: link12.CrossLinkId,
+      LinkTitle: `${stamp} Link 1-2`,
+      NoteText: "x < y is valid plain text",
+      Color: "sky",
+      Side: "B",
+      PosX: 400,
+      PosY: 260,
+      RowVer: link12.RowVer,
+      ActorUserId: CONTRIB,
+    });
+    ok(
+      Number(movedB.EndBPosX) === 400 &&
+        Number(movedB.EndBPosY) === 260 &&
+        Number(movedB.EndAPosX) === 140 &&
+        Number(movedB.EndAPosY) === 90,
+      "moving one end leaves the other where it was",
+    );
+
+    const keptPlace = await one("usp_CrossLink_Update", {
+      CrossLinkId: link12.CrossLinkId,
+      LinkTitle: `${stamp} Link 1-2`,
+      NoteText: "x < y is valid plain text",
+      Color: "teal",
+      RowVer: movedB.RowVer,
+      ActorUserId: CONTRIB,
+    });
+    ok(
+      Number(keptPlace.EndBPosX) === 400 && Number(keptPlace.EndAPosX) === 140,
+      "an edit that says nothing about the place leaves both ends where they are",
+    );
+
+    await expectCode(50004, "a place off the page is refused", () =>
+      one("usp_CrossLink_Update", {
+        CrossLinkId: link12.CrossLinkId,
+        LinkTitle: `${stamp} Link 1-2`,
+        NoteText: null,
+        Color: "teal",
+        Side: "B",
+        PosX: 999999,
+        PosY: 10,
+        RowVer: keptPlace.RowVer,
+        ActorUserId: CONTRIB,
+      }),
+    );
+
+    await expectCode(50004, "an unknown side is refused", () =>
+      one("usp_CrossLink_Update", {
+        CrossLinkId: link12.CrossLinkId,
+        LinkTitle: `${stamp} Link 1-2`,
+        NoteText: null,
+        Color: "teal",
+        Side: "C",
+        PosX: 10,
+        PosY: 10,
+        RowVer: keptPlace.RowVer,
+        ActorUserId: CONTRIB,
+      }),
+    );
+
+    link12.RowVer = keptPlace.RowVer;
 
     // Same-page link returns both Side A and Side B entries.
     const samePageLink = await one("usp_CrossLink_Create", {

@@ -48,7 +48,12 @@ function noteRow(overrides: Record<string, unknown> = {}) {
   return {
     NoteId: 4,
     ProjectId: 2,
+    NotebookId: null,
     Title: "Kickoff notes",
+    OwnerName: null,
+    StatusKey: null,
+    TargetDate: null,
+    TagsJson: null,
     CreatedAtUtc: new Date("2026-01-01T00:00:00Z"),
     UpdatedAtUtc: null,
     RowVer: "42",
@@ -64,6 +69,8 @@ function tabRow(overrides: Record<string, unknown> = {}) {
     ProjectId: 2,
     Title: "Page one",
     Content: null,
+    LayoutJson: null,
+    StatusKey: null,
     SortOrder: 1,
     CreatedAtUtc: new Date("2026-01-01T00:00:00Z"),
     UpdatedAtUtc: null,
@@ -73,7 +80,25 @@ function tabRow(overrides: Record<string, unknown> = {}) {
 }
 
 function sectionRow(overrides: Record<string, unknown> = {}) {
-  return { NoteSectionId: 3, NoteId: 4, Title: "Design", SortOrder: 1, RowVer: "5", ...overrides };
+  return {
+    NoteSectionId: 3,
+    NoteId: 4,
+    Title: "Design",
+    PageNumberStyle: null,
+    SortOrder: 1,
+    RowVer: "5",
+    ...overrides,
+  };
+}
+
+/** One flow block of page text, as the workspace saves a page (ADR-0084). */
+function layout(html: string) {
+  return {
+    fontFamily: "font-sans" as const,
+    fontSize: "16px" as const,
+    blocks: [{ type: "flow" as const, id: "b1", image: null, html }],
+    stickyNotes: [],
+  };
 }
 
 function form(fields: Record<string, string>) {
@@ -137,11 +162,23 @@ describe("notes actions", () => {
 
   it("update forwards the rename with rowVer", async () => {
     execProc.mockResolvedValue([noteRow({ Title: "Renamed" })]);
-    const result = await updateNoteAction(form({ noteId: "4", title: "Renamed", rowVer: "42" }));
+    const result = await updateNoteAction({
+      noteId: 4,
+      title: "Renamed",
+      ownerName: null,
+      status: null,
+      targetDate: null,
+      tags: [],
+      rowVer: 42,
+    });
     expect(result.ok).toBe(true);
     expect(execProc).toHaveBeenCalledWith("usp_Note_Update", {
       NoteId: 4,
       Title: "Renamed",
+      OwnerName: null,
+      StatusKey: null,
+      TargetDate: null,
+      TagsJson: null,
       RowVer: 42,
       ActorUserId: 7,
     });
@@ -149,7 +186,15 @@ describe("notes actions", () => {
 
   it("update maps a rowversion mismatch to CONFLICT", async () => {
     execProc.mockRejectedValue(new AppError("CONFLICT", "Note was modified by someone else"));
-    const result = await updateNoteAction(form({ noteId: "4", title: "Renamed", rowVer: "1" }));
+    const result = await updateNoteAction({
+      noteId: 4,
+      title: "Renamed",
+      ownerName: null,
+      status: null,
+      targetDate: null,
+      tags: [],
+      rowVer: 1,
+    });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("CONFLICT");
   });
@@ -187,16 +232,15 @@ describe("notes actions", () => {
     expect(execProc).not.toHaveBeenCalled();
   });
 
-  it("updateNoteTab sanitises content before it reaches the proc", async () => {
+  it("updateNoteTab sanitises the page's text before it reaches the proc", async () => {
     execProc.mockResolvedValue([tabRow()]);
-    const result = await updateNoteTabAction(
-      form({
-        noteTabId: "9",
-        title: "Page one",
-        content: "<p>Hi</p><script>alert(1)</script>",
-        rowVer: "7",
-      }),
-    );
+    const result = await updateNoteTabAction({
+      noteTabId: 9,
+      title: "Page one",
+      layout: layout("<p>Hi</p><script>alert(1)</script>"),
+      status: "draft",
+      rowVer: 7,
+    });
     expect(result.ok).toBe(true);
     const [proc, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
     expect(proc).toBe("usp_NoteTab_Update");
@@ -204,11 +248,15 @@ describe("notes actions", () => {
     expect(params.SearchText).toBe("Hi");
   });
 
-  it("updateNoteTab accepts empty content as null", async () => {
+  it("updateNoteTab accepts a page with no words as null content", async () => {
     execProc.mockResolvedValue([tabRow()]);
-    const result = await updateNoteTabAction(
-      form({ noteTabId: "9", title: "Page one", content: "", rowVer: "7" }),
-    );
+    const result = await updateNoteTabAction({
+      noteTabId: 9,
+      title: "Page one",
+      layout: layout(""),
+      status: null,
+      rowVer: 7,
+    });
     expect(result.ok).toBe(true);
     const [, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
     expect(params.Content).toBeNull();

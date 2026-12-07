@@ -39,7 +39,7 @@ export function customColumnRepository(
   const columns = (rows: unknown[]) => rows.map((row) => columnSchema.parse(row));
 
   return {
-    async listLabels(projectId: number, actorUserId: number): Promise<ColumnLabel[]> {
+    async listLabels(projectId: number | null, actorUserId: number): Promise<ColumnLabel[]> {
       const rows = await run("Label_List", { ProjectId: projectId, ActorUserId: actorUserId });
       return rows.map((row) => columnLabelSchema.parse(row));
     },
@@ -62,7 +62,7 @@ export function customColumnRepository(
         ActorUserId: actorUserId,
       });
     },
-    async listColumns(projectId: number, actorUserId: number): Promise<RegisterColumn[]> {
+    async listColumns(projectId: number | null, actorUserId: number): Promise<RegisterColumn[]> {
       return columns(await run("Column_List", { ProjectId: projectId, ActorUserId: actorUserId }));
     },
     async createColumn(input: CreateRegisterColumnInput, actorUserId: number) {

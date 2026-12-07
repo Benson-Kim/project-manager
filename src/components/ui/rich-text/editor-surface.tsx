@@ -1,6 +1,6 @@
 "use client";
 
-import { Extension } from "@tiptap/core";
+import { Extension, getMarkRange } from "@tiptap/core";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -364,7 +364,7 @@ export function EditorSurface({
         ...(invalid ? { "aria-invalid": "true" } : {}),
         ...(editable ? {} : { "aria-readonly": "true" }),
         spellcheck: "true",
-        class: `rich-text ${HEIGHTS[height]} px-3 py-2`,
+        class: `rich-text ${HEIGHTS[height]} ${height === "page" ? "nb-page-body" : "px-3 py-2"}`,
       },
       handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
         const find = canFind ? findShortcut(event) : null;
@@ -515,7 +515,11 @@ export function EditorSurface({
     return (
       <div
         aria-hidden="true"
-        className="min-h-[14.75rem] rounded-md border border-line bg-surface"
+        className={
+          height === "page"
+            ? "min-h-[14.75rem]"
+            : "min-h-[14.75rem] rounded-md border border-line bg-surface"
+        }
       />
     );
   }
@@ -526,11 +530,33 @@ export function EditorSurface({
     "";
   const caretOutsideLinks = () =>
     editor.state.selection.empty && !editor.isActive("link") && !editor.isActive("localPath");
+  /**
+   * A link that shows the address it points at — the shape a pasted path or an autolinked
+   * address makes. Changing the address in the dialog has to move its text too, or the two
+   * would disagree and the line would still open the old target.
+   */
+  const shownAddressRange = () => {
+    const { $from, empty } = editor.state.selection;
+    if (!empty) return null;
+    const { localPath, link } = editor.state.schema.marks;
+    const range =
+      (localPath ? getMarkRange($from, localPath) : null) ??
+      (link ? getMarkRange($from, link) : null);
+    if (!range) return null;
+    const shown = editor.state.doc.textBetween(range.from, range.to);
+    return shown.trim() === currentHref.trim() ? range : null;
+  };
 
   return (
     <div
       ref={containerRef}
-      className={`relative rounded-md border ${invalid ? "border-danger" : "border-line"} ${editable ? "bg-surface" : "bg-surface-sunken"}`}
+      className={
+        // A page body sits on the page sheet itself, so it carries no frame of
+        // its own; only a failed check draws one.
+        height === "page"
+          ? `relative ${invalid ? "rounded-md border border-danger" : ""}`
+          : `relative rounded-md border ${invalid ? "border-danger" : "border-line"} ${editable ? "bg-surface" : "bg-surface-sunken"}`
+      }
     >
       {editable && !shared ? (
         // Every control lives in this one strip at the top, and it stays there as a
@@ -564,7 +590,17 @@ export function EditorSurface({
         // focus to its opener (the text for Ctrl+K and mouse use).
         onApply={(href) => {
           setLinkOpen(false);
-          if (caretOutsideLinks()) {
+          const shown = shownAddressRange();
+          if (shown) {
+            editor
+              .chain()
+              .insertContentAt(shown, {
+                type: "text",
+                text: href,
+                marks: [{ type: "link", attrs: { href } }],
+              })
+              .run();
+          } else if (caretOutsideLinks()) {
             editor
               .chain()
               .insertContent({
@@ -585,7 +621,17 @@ export function EditorSurface({
         }}
         onApplyLocalPath={(path) => {
           setLinkOpen(false);
-          if (caretOutsideLinks()) {
+          const shown = shownAddressRange();
+          if (shown) {
+            editor
+              .chain()
+              .insertContentAt(shown, {
+                type: "text",
+                text: path,
+                marks: [{ type: "localPath", attrs: { path } }],
+              })
+              .run();
+          } else if (caretOutsideLinks()) {
             editor
               .chain()
               .insertContent({

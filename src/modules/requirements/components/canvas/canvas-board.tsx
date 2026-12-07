@@ -47,7 +47,7 @@ import {
 } from "../../canvas/board-model";
 import { plainPoints, type LinkLook } from "../../canvas/link-layout";
 import { nearestAt, type Rect } from "@/lib/connector-route";
-import type { LaneBand } from "../../canvas/lane-bands";
+import { bandsInView, type LaneBand } from "../../canvas/lane-bands";
 import { headerStrips, LANE_HEADER_BLOCK } from "../../canvas/lane-layout";
 import { LinkMenu } from "./link-menu";
 import { LinkStylePanel } from "./link-style-panel";
@@ -354,6 +354,14 @@ function Board(props: BoardProps) {
   const [nodes, setNodes] = useState(wanted);
   const [seen, setSeen] = useState(wanted);
   const [moved, setMoved] = useState<ReadonlySet<string>>(new Set());
+  const drawnLanes = useMemo(
+    () =>
+      bandsInView(
+        props.lanes,
+        nodes.flatMap((node) => (node.hidden ? [] : [node.position])),
+      ),
+    [props.lanes, nodes],
+  );
   /** Keeps the places the board set itself, so the flow reporting them back is not a new move. */
   const place = (merged: ItemNode[], from: readonly ItemNode[]) => {
     for (const [id, at] of echoedPlaces(from, merged)) echoes.set(id, at);
@@ -631,7 +639,7 @@ function Board(props: BoardProps) {
         >
           <Background />
           <ViewportPortal>
-            <SwimLaneLayer lanes={props.lanes} canEdit={canEdit} onRename={props.onRenameLane} />
+            <SwimLaneLayer lanes={drawnLanes} canEdit={canEdit} onRename={props.onRenameLane} />
             {(props.lanes.length > 0 ? [] : labels).map((label) => (
               <p
                 key={label.key}
@@ -696,6 +704,11 @@ function Board(props: BoardProps) {
             onInspect={props.onInspect}
             onStartLink={(fromDownstream) => setPicking({ key: menu.key, fromDownstream })}
             onFocus={() => focusOn({ key: menu.key, depth: 1 })}
+            onWholeTrace={
+              focus?.key === menu.key && focus.depth === Infinity
+                ? undefined
+                : () => focusOn({ key: menu.key, depth: Infinity })
+            }
             onShowAll={focus ? () => focusOn(null) : undefined}
             onHide={onHide}
           />
@@ -731,6 +744,14 @@ function Board(props: BoardProps) {
             label={M.paneMenu}
             onClose={() => setMenu(null)}
           >
+            {focus.depth !== Infinity ? (
+              <MenuButton
+                testId="canvas-menu-whole-trace"
+                onClick={() => focusOn({ key: focus.key, depth: Infinity })}
+              >
+                {M.wholeTrace}
+              </MenuButton>
+            ) : null}
             <MenuButton testId="canvas-menu-show-all-links" onClick={() => focusOn(null)}>
               {M.showAllLinks}
             </MenuButton>

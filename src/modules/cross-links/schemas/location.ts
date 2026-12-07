@@ -45,19 +45,8 @@ export type CrossLinkModuleKey = (typeof CROSS_LINK_MODULES)[number];
 export const CROSS_LINK_ANCHOR_KINDS = ["page", "section", "record", "subrecord"] as const;
 export type CrossLinkAnchorKind = (typeof CROSS_LINK_ANCHOR_KINDS)[number];
 
-export const STICKY_COLORS = [
-  "teal",
-  "yellow",
-  "orange",
-  "purple",
-  "sky",
-  "red",
-  "pink",
-  "green",
-  "forest",
-  "gray",
-] as const;
-export type StickyColor = (typeof STICKY_COLORS)[number];
+export { STICKY_COLORS } from "@/lib/sticky/palette";
+export type { StickyColor } from "@/lib/sticky/palette";
 
 export const CROSS_LINK_MAX_PER_LOCATION = 25;
 export const CROSS_LINK_MAX_PER_PROJECT = 500;
@@ -531,4 +520,18 @@ export function locationScopeKey(
   loc: Pick<LocationAnchor, "moduleKey" | "projectId" | "entityId">,
 ): string {
   return `${loc.moduleKey}:${loc.projectId ?? "none"}:${loc.entityId ?? "none"}`;
+}
+
+/**
+ * Splits a relative address into its path and its query, the query written the one way
+ * URLSearchParams writes it, so a page built on the server and the same page in the browser
+ * always name their screen alike.
+ */
+export function splitHref(href: string): { pathname: string; search: string } {
+  const cut = href.indexOf("?");
+  if (cut === -1) return { pathname: href, search: "" };
+  return {
+    pathname: href.slice(0, cut),
+    search: new URLSearchParams(href.slice(cut + 1)).toString(),
+  };
 }
