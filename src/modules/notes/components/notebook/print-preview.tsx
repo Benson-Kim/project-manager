@@ -6,7 +6,7 @@ import { notePrintHref } from "../../note-links";
 import type { NoteRow, NoteSectionRow, NoteTabRow } from "../../schemas/note";
 import type { NotebookWithNotes } from "../../schemas/notebook";
 import { parsePageLayout } from "../../schemas/page-layout";
-import { formatPageNumber } from "../../spatial/page-model";
+import { formatPageNumber } from "../../notebook/page-model";
 import type { PageBlockViews } from "./block-views";
 import { PrintedBlocks } from "./printed-blocks";
 
@@ -41,7 +41,7 @@ export function PrintPreview({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nsw-pop flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-2xl dark:border-slate-800 dark:bg-slate-950"
+        className="nb-pop flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-2xl dark:border-slate-800 dark:bg-slate-950"
       >
         <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900">
           <div>

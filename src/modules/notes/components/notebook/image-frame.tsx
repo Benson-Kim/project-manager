@@ -3,7 +3,7 @@
 import type { CSSProperties, PointerEvent as ReactPointerEvent, WheelEvent } from "react";
 import { messages } from "@/lib/messages";
 import type { PageImage } from "../../schemas/page-layout";
-import { filterStyle, shadowStyle, shapeClass } from "../../spatial/page-model";
+import { filterStyle, shadowStyle, shapeClass } from "../../notebook/page-model";
 
 /**
  * One picture on the page (ADR-0084): its frame, its shape and shadow, its optics, and — when it
@@ -59,16 +59,16 @@ export function ImageFrame({
   const shape = shapeClass(image.shape);
   return (
     <figure
-      id={`nsw-frame-${image.id}`}
+      id={`nb-frame-${image.id}`}
       data-img-id={image.id}
       data-standalone={!inBento}
       onClick={onSelect}
       onDoubleClick={onCrop}
       className={[
-        "nsw-frame group cursor-pointer select-none",
+        "nb-frame group cursor-pointer select-none",
         shape,
         selected ? "is-selected" : "",
-        dimmed ? "nsw-dim" : "",
+        dimmed ? "nb-dim" : "",
         inBento ? "relative h-full min-w-[100px]" : "",
         className ?? "",
       ]
@@ -77,7 +77,7 @@ export function ImageFrame({
       style={style}
     >
       {beamSide ? (
-        <span className="nsw-beam" style={beamSide === "left" ? { left: -4 } : { right: -4 }} />
+        <span className="nb-beam" style={beamSide === "left" ? { left: -4 } : { right: -4 }} />
       ) : null}
 
       {!cropping && !inBento && !readOnly ? (
@@ -95,7 +95,7 @@ export function ImageFrame({
           "relative flex w-full flex-col overflow-hidden",
           inBento ? "h-full" : "",
           shape,
-          image.frame === "glass-rim" ? "nsw-glass-rim" : "",
+          image.frame === "glass-rim" ? "nb-glass-rim" : "",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -158,7 +158,7 @@ export function ImageFrame({
               </div>
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="nsw-glass absolute bottom-2.5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-xl px-2.5 py-1 text-[11px]"
+                className="nb-glass absolute bottom-2.5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-xl px-2.5 py-1 text-[11px]"
               >
                 <button
                   type="button"
@@ -192,16 +192,13 @@ export function ImageFrame({
 
       {!cropping && !inBento && !readOnly ? (
         <>
+          <div className="nb-pill nb-pill-left" onPointerDown={(e) => onResizeStart?.(e, "left")} />
           <div
-            className="nsw-pill nsw-pill-left"
-            onPointerDown={(e) => onResizeStart?.(e, "left")}
-          />
-          <div
-            className="nsw-pill nsw-pill-right"
+            className="nb-pill nb-pill-right"
             onPointerDown={(e) => onResizeStart?.(e, "right")}
           />
-          <div className="nsw-arc nsw-arc-bl" onPointerDown={(e) => onResizeStart?.(e, "bl")} />
-          <div className="nsw-arc nsw-arc-br" onPointerDown={(e) => onResizeStart?.(e, "br")} />
+          <div className="nb-arc nb-arc-bl" onPointerDown={(e) => onResizeStart?.(e, "bl")} />
+          <div className="nb-arc nb-arc-br" onPointerDown={(e) => onResizeStart?.(e, "br")} />
         </>
       ) : null}
     </figure>

@@ -20,7 +20,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
     id: "tpl-arch",
     name: "Architecture Brief",
     description: "Executive objective, visual hero, and numbered deliverables.",
-    title: "Spatial Architecture Brief",
+    title: "Architecture Brief",
     fontFamily: "font-sans",
     fontSize: "15px",
     html:

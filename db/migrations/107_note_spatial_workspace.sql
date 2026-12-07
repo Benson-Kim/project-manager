@@ -1,10 +1,10 @@
 -- 107_note_spatial_workspace.sql — the notes workspace gains the level above a note, the page's
--- spatial layout and page review comments (ADR-0084).
+-- layout and page review comments (ADR-0084).
 --   app.Notebook: the shelf a note sits on. Project-scoped like a note, or project-less for the
 --     shared space. Notes keep working without one: app.Note.NotebookId NULL reads as "ungrouped".
 --   app.Note.NotebookId -> app.Notebook. FK_Note_Notebook is plain (a notebook and its notes may
 --     sit in different projects only by a later move, which the procs refuse).
---   app.NoteTab.LayoutJson: the page's spatial document — block order, image placement and optics,
+--   app.NoteTab.LayoutJson: the page's layout document — block order, image placement and optics,
 --     paired (bento) blocks, sticky notes and the page's typography. The HTML stays in Content, so
 --     search, print and sanitising are unchanged. Same shape of decision as app.Whiteboard.BoardJson.
 --   app.NoteTab.StatusKey: the page's review status chip.

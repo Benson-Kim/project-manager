@@ -142,7 +142,7 @@ const optionalId = z.preprocess((v) => (v === undefined || v === "" ? null : v),
 
 export const createNoteTabSchema = z.object({ noteId: id, title, sectionId: optionalId });
 /**
- * Saving a page saves its whole spatial document (ADR-0084): the blocks, their pictures and the
+ * Saving a page saves its whole layout document (ADR-0084): the blocks, their pictures and the
  * sticky notes, plus the review status. The HTML the rest of the app reads — search, print, the
  * list previews — is the page's flow blocks joined, so it is derived here and never sent twice.
  */

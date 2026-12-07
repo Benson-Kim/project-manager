@@ -1,4 +1,4 @@
-# ADR-0084: The Spatial Notes Workspace
+# ADR-0084: The Notebook Workspace
 
 - Status: Accepted
 - Date: 2026-12-05
@@ -46,7 +46,7 @@ it never removes anything anybody wrote.
 `usp_Note_MoveToNotebook` refuses a shelf in another project, so a note and its shelf never
 disagree about which project they belong to.
 
-### 2.2 The page's spatial document is one JSON column
+### 2.2 The page's layout document is one JSON column
 
 `app.NoteTab.LayoutJson NVARCHAR(MAX)` (`CHECK (ISJSON = 1)`) holds the page's blocks in order:
 a flow block (HTML, with an optional picture set into it) or a bento block (two pictures paired),

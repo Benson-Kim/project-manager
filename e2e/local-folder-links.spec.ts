@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 
 /**
- * Links to folders on the user's PC. The web build cannot open a folder, so a
- * click shows the path to copy. Runs as e2e-pm, a Manager on project 2.
+ * Links to folders on the user's PC. A click opens them, which only the desktop
+ * build can do; the web build says so. Runs as e2e-pm, a Manager on project 2.
  */
 
 const R = messages.richText;
@@ -73,27 +73,57 @@ test("a program cannot be linked: the dialog says to link the folder instead", a
   await expect(editor(page).locator("a[data-local-path]")).toHaveCount(0);
 });
 
-test("in the web build a folder link shows its path to copy instead of opening", async ({
+test("in the web build a folder link says where it opens, and asks nothing of the reader", async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/projects/2/notes");
   await showInReadOnlyText(page, FOLDER);
 
-  const dialog = page.getByRole("dialog", { name: R.localPathTitle });
-  await expect(dialog.getByTestId("local-path-value")).toHaveText(FOLDER);
-  await dialog.getByRole("button", { name: R.localPathCopy }).click();
-  await expect(page.getByTestId("toast-success").first()).toBeVisible();
-  await expect(dialog).toHaveCount(0);
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(FOLDER);
+  await expect(page.getByTestId("toast-error").first()).toContainText(R.localPathWebOnly);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+/**
+ * X3: a note is only ever read in its editor, so a folder link that answers only
+ * outside one looks broken. The client clicked his pasted path and nothing happened.
+ */
+test("a folder link opens from inside the editor, and the text stays editable", async ({
+  page,
+}) => {
+  await newNotebookWithText(page, "Pilot files");
+  await linkSelection(page, FOLDER);
+  const link = editor(page).locator("a[data-local-path]");
+  await expect(link).toHaveAttribute("data-local-path", FOLDER);
+
+  // Stand in for the desktop bridge: only the desktop build can reach the disk.
+  await page.evaluate(() => {
+    const opened: string[] = [];
+    (window as unknown as { opened: string[] }).opened = opened;
+    (window as unknown as { desktop: unknown }).desktop = {
+      openLocalPath: async (path: string) => {
+        opened.push(path);
+        return { ok: true };
+      },
+    };
+  });
+
+  await link.click();
+  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([
+    FOLDER,
+  ]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByTestId("toast-error")).toHaveCount(0);
+
+  // The click placed the caret as well, so the link text can still be typed into.
+  await page.keyboard.type("!");
+  await expect(editor(page)).toContainText("!");
 });
 
 test("a folder link to a program is refused when clicked", async ({ page }) => {
   await page.goto("/projects/2/notes");
   await showInReadOnlyText(page, String.raw`C:\Tools\setup.exe`);
-  await expect(page.getByTestId("toast-error").first()).toBeVisible();
-  await expect(page.getByRole("dialog", { name: R.localPathTitle })).toHaveCount(0);
+  await expect(page.getByTestId("toast-error").first()).toContainText(R.localPathRefused);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("a folder path pasted into a note becomes a folder link, a program does not", async ({

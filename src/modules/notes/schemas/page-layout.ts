@@ -2,7 +2,7 @@ import { z } from "zod";
 import { richTextSchema } from "@/lib/rich-text/schema";
 
 /**
- * The spatial page document (ADR-0084). A page is an ordered list of blocks: a flow block
+ * The page layout document (ADR-0084). A page is an ordered list of blocks: a flow block
  * (rich text with an optional picture set into it) or a bento block (two pictures paired
  * side by side). Pictures carry their own placement and optics; sticky notes float over the
  * sheet. The whole document is stored as JSON on app.NoteTab.LayoutJson, alongside the page's

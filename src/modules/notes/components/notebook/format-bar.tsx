@@ -19,9 +19,9 @@ import {
   type PageNumberStyle,
 } from "../../schemas/page-layout";
 
-import { newImage } from "../../spatial/page-model";
-import { PAGE_TEMPLATES, type PageTemplate } from "../../spatial/templates";
-import { uploadNoteImage } from "../../spatial/upload-image";
+import { newImage } from "../../notebook/page-model";
+import { PAGE_TEMPLATES, type PageTemplate } from "../../notebook/templates";
+import { uploadNoteImage } from "../../notebook/upload-image";
 import { InlineRename } from "./inline-rename";
 import { useDismiss } from "./use-dismiss";
 
@@ -119,7 +119,7 @@ export function FormatBar(props: FormatBarProps) {
     <div
       data-testid="note-format-bar"
       onClick={(e) => e.stopPropagation()}
-      className="nsw-no-print z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 bg-[#FAFAFB]/95 px-4 py-1.5 text-xs backdrop-blur-sm sm:px-6 dark:border-slate-800/60 dark:bg-[#0B0F19]/95"
+      className="nb-no-print z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 bg-[#FAFAFB]/95 px-4 py-1.5 text-xs backdrop-blur-sm sm:px-6 dark:border-slate-800/60 dark:bg-[#0B0F19]/95"
     >
       <Tabs {...props} />
       <Controls {...props} popover={popover} onOpen={open} />
@@ -402,7 +402,7 @@ function Controls({
         {popover === "font" ? (
           <Popover
             side="left"
-            className="nsw-glass nsw-pop absolute top-9 z-50 w-60 space-y-3 rounded-2xl p-3"
+            className="nb-glass nb-pop absolute top-9 z-50 w-60 space-y-3 rounded-2xl p-3"
           >
             <div className="space-y-1.5">
               <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
@@ -528,7 +528,7 @@ function Controls({
         {popover === "insert" ? (
           <Popover
             side="right"
-            className="nsw-glass nsw-pop absolute top-9 z-50 w-72 space-y-3 rounded-2xl p-3.5"
+            className="nb-glass nb-pop absolute top-9 z-50 w-72 space-y-3 rounded-2xl p-3.5"
           >
             <div className="grid grid-cols-2 gap-1.5">
               <button
@@ -587,7 +587,7 @@ function TemplatesButton({
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="nsw-pop w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+                className="nb-pop w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
               >
                 <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
                   <h3 className="text-sm font-semibold">{M.templates}</h3>
@@ -735,7 +735,7 @@ function Pages({
       {popover === "pages" ? (
         <Popover
           side="right"
-          className="nsw-glass nsw-pop absolute top-9 z-50 w-64 space-y-3 rounded-2xl p-3 text-xs"
+          className="nb-glass nb-pop absolute top-9 z-50 w-64 space-y-3 rounded-2xl p-3 text-xs"
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">

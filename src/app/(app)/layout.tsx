@@ -1,6 +1,6 @@
 import { AppShell } from "@/components/shell/app-shell";
 import type { ShellAlert } from "@/components/shell/header-actions";
-import { LocalPathLinkHandler } from "@/components/ui/rich-text/local-path-view";
+import { RichTextLinkHandler } from "@/components/ui/rich-text/local-path-view";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES } from "@/lib/auth/idle-timeout";
 import { auth } from "@/lib/auth/provider";
 import { can } from "@/lib/auth/rbac";
@@ -54,7 +54,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <ViewerTimeZone />
       {session ? <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} /> : null}
       {children}
-      <LocalPathLinkHandler />
+      <RichTextLinkHandler />
     </AppShell>
   );
 }

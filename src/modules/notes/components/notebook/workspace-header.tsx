@@ -154,7 +154,7 @@ export function WorkspaceHeader({
   const dotClass = saving ? "bg-amber-400" : dirty ? "bg-amber-500/80" : "bg-emerald-500/80";
 
   return (
-    <header className="nsw-no-print z-30 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-slate-200/60 bg-white/95 px-4 py-2.5 backdrop-blur-md sm:px-6 dark:border-slate-800/70 dark:bg-[#0F1420]/95">
+    <header className="nb-no-print z-30 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-slate-200/60 bg-white/95 px-4 py-2.5 backdrop-blur-md sm:px-6 dark:border-slate-800/70 dark:bg-[#0F1420]/95">
       <div className="flex min-w-0 items-center gap-2">
         <Link
           href={notesListHref(note.ProjectId)}
@@ -213,7 +213,7 @@ export function WorkspaceHeader({
           {showing ? (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="nsw-glass nsw-pop absolute top-9 left-0 z-50 w-72 space-y-2.5 rounded-2xl p-3 text-xs"
+              className="nb-glass nb-pop absolute top-9 left-0 z-50 w-72 space-y-2.5 rounded-2xl p-3 text-xs"
             >
               <div className="px-1">
                 <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
@@ -396,7 +396,7 @@ export function WorkspaceHeader({
           placeholder={M.untitled}
           aria-label={M.notebookTitle}
           data-testid="note-title"
-          className="nsw-plain-focus -ml-1 w-40 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-xs font-semibold text-slate-800 transition-colors placeholder:font-normal placeholder:text-slate-300 hover:border-slate-200 focus:border-brand-500 focus:outline-none sm:w-64 sm:text-[13px] dark:text-slate-100 dark:placeholder:text-slate-700 dark:hover:border-slate-800"
+          className="nb-plain-focus -ml-1 w-40 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-xs font-semibold text-slate-800 transition-colors placeholder:font-normal placeholder:text-slate-300 hover:border-slate-200 focus:border-brand-500 focus:outline-none sm:w-64 sm:text-[13px] dark:text-slate-100 dark:placeholder:text-slate-700 dark:hover:border-slate-800"
         />
       </div>
 

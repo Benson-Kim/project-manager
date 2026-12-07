@@ -14,7 +14,7 @@ import {
   type ImageShape,
   type PageImage,
 } from "../../schemas/page-layout";
-import { OPTICAL_PRESETS } from "../../spatial/page-model";
+import { OPTICAL_PRESETS } from "../../notebook/page-model";
 
 const M = messages.notes;
 
@@ -144,10 +144,10 @@ export function ImageDock({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="nsw-no-print fixed z-40 transition-opacity duration-150"
+      className="nb-no-print fixed z-40 transition-opacity duration-150"
       style={{ left: at.left, top: at.top }}
     >
-      <div className="nsw-glass flex items-center gap-0.5 rounded-2xl p-1 text-xs">
+      <div className="nb-glass flex items-center gap-0.5 rounded-2xl p-1 text-xs">
         <div className="flex items-center gap-0.5 border-r border-slate-200/70 pr-1 dark:border-slate-700/70">
           {IMAGE_ALIGNS.map((align) => (
             <button
@@ -243,7 +243,7 @@ export function ImageDock({
       </div>
 
       {inspectorOpen ? (
-        <div className="nsw-glass nsw-pop mt-2 max-h-[65vh] w-80 space-y-3.5 overflow-y-auto rounded-2xl p-4 text-xs">
+        <div className="nb-glass nb-pop mt-2 max-h-[65vh] w-80 space-y-3.5 overflow-y-auto rounded-2xl p-4 text-xs">
           {!inBento && (image.align === "float-left" || image.align === "float-right") ? (
             <div className="space-y-1 border-b border-slate-200/70 pb-2.5 dark:border-slate-700/70">
               <div className="flex justify-between font-medium">

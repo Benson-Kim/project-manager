@@ -24,10 +24,10 @@ import {
   toRoman,
   unpairBento,
   widthForAlign,
-} from "../spatial/page-model";
+} from "../notebook/page-model";
 
 /**
- * The page's spatial rules (ADR-0084): what a resize settles on, where a picture may sit, how a
+ * The page's layout rules (ADR-0084): what a resize settles on, where a picture may sit, how a
  * pair is made and taken apart, and what the footer and header read.
  */
 
