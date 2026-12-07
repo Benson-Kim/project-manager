@@ -62,6 +62,8 @@ const P = messages.todoItems.planner;
 const DRAG_TYPE = "application/x-planner-todo";
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const HOURS = Array.from({ length: 23 }, (_, i) => i + 1);
+/** How long after a block opens a press on the grid still counts as part of opening it. */
+const OPENING_PRESS_MS = 400;
 const QUARTERS = Array.from({ length: DAY_MINUTES / SLOT_MINUTES }, (_, i) => i);
 const navButton =
   "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-line px-3 text-sm text-ink hover:bg-surface-raised disabled:opacity-50";
@@ -105,7 +107,7 @@ function draftAt(day: string, minutes: number): Draft {
   return { day, start: hhmm(day, minutes), end: hhmm(day, Math.min(minutes + 60, DAY_MINUTES)) };
 }
 
-type Pointer = { clientX: number; clientY: number };
+type Pointer = { clientX: number; clientY: number; timeStamp: number };
 type Live = { move: (e: Pointer) => void; up: (e: Pointer) => void; cancel: () => void };
 
 function draftOf(entry: PlannerEntry): Edit {
@@ -258,7 +260,7 @@ export function TodoPlanner({
   const titleField = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLFormElement>(null);
   const opening = useRef(false);
-  const openedAt = useRef(0);
+  const openedAt = useRef<number | null>(null);
   const marks = useRef(0);
   const columns = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -449,7 +451,21 @@ export function TodoPlanner({
     setSelectedId(entry.todoItemId);
     setSelectedDraft(draftOf(entry));
     opening.current = true;
-    openedAt.current = Date.now();
+  }
+
+  /**
+   * Opens a block from a press, remembering when. The block's form pushes the grid down, so the
+   * second press of a double click lands on the grid; this is how the grid knows that press
+   * belongs to the block above it and not to a new block being drawn.
+   */
+  function openFrom(e: { timeStamp: number }, entry: PlannerEntry) {
+    openedAt.current = e.timeStamp;
+    select(entry);
+  }
+
+  /** True while a press still belongs to the block just opened, not to the grid under it. */
+  function partOfOpening(e: { timeStamp: number }): boolean {
+    return openedAt.current !== null && e.timeStamp - openedAt.current < OPENING_PRESS_MS;
   }
 
   function dayAt(x: number, fallback: string): string {
@@ -472,7 +488,7 @@ export function TodoPlanner({
     if (e.button !== 0) return;
     e.stopPropagation();
     if (!editable(entry)) {
-      select(entry);
+      openFrom(e, entry);
       return;
     }
     beginGesture(e, entry, mode);
@@ -514,7 +530,7 @@ export function TodoPlanner({
     setPreview(null);
     if (!g) return;
     if (!g.moved) {
-      select(g.entry);
+      openFrom(e, g.entry);
       return;
     }
     const slot = gestureSlot(g, e);
@@ -534,9 +550,7 @@ export function TodoPlanner({
 
   function onSweepStart(e: ReactPointerEvent<HTMLDivElement>, day: string) {
     if (e.button !== 0 || e.target !== e.currentTarget) return;
-    // Opening a block's form moves the grid down, so the second press of a double click lands
-    // on the grid. It belongs to the block, not to a new one being drawn here.
-    if (Date.now() - openedAt.current < 400) return;
+    if (partOfOpening(e)) return;
     const column = e.currentTarget.getBoundingClientRect();
     const grabbed = edgeGrabbed(shown, day, pxToMinutes(e.clientY - column.top));
     if (grabbed && editable(grabbed)) {
@@ -904,6 +918,11 @@ export function TodoPlanner({
               tabIndex={0}
               data-testid="planner-scroll"
               className="h-[32rem] overflow-y-auto"
+              onMouseDown={(e) => {
+                // Keep the cursor in the open block's title: this press is the rest of the
+                // double click that opened it, and the grid only came under it meanwhile.
+                if (partOfOpening(e)) e.preventDefault();
+              }}
             >
               <div className={columnsClass} style={{ height: minutesToPx(DAY_MINUTES) }}>
                 <div className="relative">
@@ -997,7 +1016,7 @@ export function TodoPlanner({
                         }}
                         onPointerDown={(e) => onPointerDown(e, entry, "move")}
                         onPointerCancel={cancelGesture}
-                        onDoubleClick={() => select(entry)}
+                        onDoubleClick={(e) => openFrom(e, entry)}
                         onKeyDown={(e) => {
                           if (e.key !== "Enter" && e.key !== " ") return;
                           e.preventDefault();
