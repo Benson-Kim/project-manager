@@ -30,7 +30,7 @@ export function WhiteboardMenu({
   rowVer,
   withRowVer,
 }: {
-  projectId: number;
+  projectId: number | null;
   boards: readonly WhiteboardSummary[];
   current: { WhiteboardId: number; Name: string };
   can: { create: boolean; update: boolean; delete: boolean };

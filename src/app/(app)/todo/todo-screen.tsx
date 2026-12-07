@@ -32,6 +32,7 @@ import { TODO_ITEM_LISTS, TODO_ITEM_SORT } from "@/modules/todo-items/schemas/to
 import {
   canAddWith,
   filteredProjectId,
+  filteredSpace,
   parseProjectFilter,
   projectPicker,
 } from "@/modules/projects/project-options";
@@ -130,7 +131,7 @@ export async function TodoScreen({
         )
       : null,
     loadProjectColumns(
-      isCalendar ? null : filteredProjectId(projectFilter),
+      isCalendar ? null : filteredSpace(projectFilter),
       {
         columns: todoColumns,
         permissions: getProjectPermissions,

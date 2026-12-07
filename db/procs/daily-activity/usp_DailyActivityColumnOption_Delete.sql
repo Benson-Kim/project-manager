@@ -13,16 +13,16 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @ColumnId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @ColumnId = DailyActivityColumnId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @Found BIT = 0, @ProjectId INT, @ColumnId INT, @CurrentVer BIGINT;
+    SELECT @Found = 1, @ProjectId = ProjectId, @ColumnId = DailyActivityColumnId, @CurrentVer = CAST(RowVer AS BIGINT)
     FROM app.DailyActivityColumnOption
     WHERE DailyActivityColumnOptionId = @DailyActivityColumnOptionId AND IsDeleted = 0;
-    IF @ProjectId IS NULL
+    IF @Found = 0
         THROW 50001, N'NOT_FOUND:Choice not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Manager', @Permission = N'daily-activities:delete', @AllowProjectless = 0;
+         @MinLevel = N'Manager', @Permission = N'daily-activities:delete', @AllowProjectless = 1;
 
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Someone else changed this choice', 1;

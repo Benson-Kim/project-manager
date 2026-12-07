@@ -1,6 +1,7 @@
 -- usp_Whiteboard_Update — save a whiteboard's drawing, whole (migration 086).
--- Access: Contributor + whiteboard:update. The project comes from the row. A stale @RowVer answers
---   409, so a second editor never overwrites the first. The app validates the scene's shape; this
+-- Access: Contributor + whiteboard:update. The space comes from the row, and a row with no project
+--   is in the shared space (migration 109). A stale @RowVer answers 409, so a second editor never
+--   overwrites the first. The app validates the scene's shape; this
 --   proc refuses anything that is not version 1 JSON of at most 800,000 characters with an elements
 --   list. The audit row keeps the element count, not the drawing, so a save does not copy the scene
 --   into the log. Answers with the new RowVer and the row's ProjectId.
@@ -16,16 +17,16 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @CurrentVer BIGINT, @OldJson NVARCHAR(MAX);
-    SELECT @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldJson = BoardJson
+    DECLARE @Found BIT = 0, @RowProjectId INT, @CurrentVer BIGINT, @OldJson NVARCHAR(MAX);
+    SELECT @Found = 1, @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldJson = BoardJson
     FROM app.Whiteboard
     WHERE WhiteboardId = @WhiteboardId AND IsDeleted = 0;
-    IF @RowProjectId IS NULL
+    IF @Found = 0
         THROW 50001, N'NOT_FOUND:Whiteboard not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'whiteboard:update', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'whiteboard:update', @AllowProjectless = 1;
 
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Whiteboard was modified by someone else', 1;

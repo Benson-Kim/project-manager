@@ -31,18 +31,16 @@ export function buildNewEntityHref(
 
 /**
  * Cross-project leak guard: returns the entity only when it belongs to the
- * current project; otherwise null. Deep links to another project's records
+ * current space; otherwise null. Deep links to another project's records
  * are treated as not found.
  *
- * The constraint accepts `number | null` to match existing row schemas that
- * type the FK column as nullable (z.number().nullable()). An entity with a
- * null ProjectId will never match a valid projectId and is correctly excluded.
- * When those row schemas are tightened to `number`, this constraint can be
- * narrowed accordingly.
+ * A null `projectId` is the shared space, where rows belong to no project: the
+ * same comparison then admits only the rows whose own ProjectId is null, so a
+ * project's record never shows on an app-wide page.
  */
 export function guardProjectScope<T extends { ProjectId: number | null }>(
   entity: T | null | undefined,
-  projectId: number,
+  projectId: number | null,
 ): T | null {
   return entity != null && entity.ProjectId === projectId ? entity : null;
 }

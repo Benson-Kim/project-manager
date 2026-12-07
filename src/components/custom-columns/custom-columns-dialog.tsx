@@ -122,7 +122,8 @@ export function CustomColumnsButton({
   actions,
   title = M.title,
 }: {
-  projectId: number;
+  /** The space these columns belong to; null is the shared space of the records with no project. */
+  projectId: number | null;
   labels: readonly ColumnLabel[];
   columns: readonly RegisterColumn[];
   can: { create: boolean; update: boolean; delete: boolean };
@@ -170,7 +171,13 @@ export function CustomColumnsButton({
       >
         {M.open}
       </button>
-      <Dialog open={open} onOpenChange={setOpen} title={title} description={M.hint} wide>
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title={title}
+        description={projectId === null ? M.hintShared : M.hint}
+        wide
+      >
         <div
           className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto"
           data-testid="register-columns-dialog"

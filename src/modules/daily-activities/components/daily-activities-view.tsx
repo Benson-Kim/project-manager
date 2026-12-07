@@ -186,7 +186,7 @@ export function DailyActivitiesView({
   projectFilterOptions,
   canCreate,
   newActivityAction,
-  projectId,
+  columnSpace,
   labels = [],
   addedColumns = [],
   canManageColumns = NO_COLUMNS,
@@ -204,8 +204,8 @@ export function DailyActivitiesView({
   projectFilterOptions?: readonly { id: number; name: string }[];
   canCreate: boolean;
   newActivityAction?: React.ReactNode;
-  /** The project whose columns these are; the cross-project page has none to change. */
-  projectId?: number;
+  /** Whose columns the toolbar manages, when the list is narrowed to one space. */
+  columnSpace?: { projectId: number | null };
   labels?: readonly ColumnLabel[];
   addedColumns?: readonly RegisterColumn[];
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
@@ -270,9 +270,9 @@ export function DailyActivitiesView({
       }}
       renderToolbar={(viewToggle) => (
         <DailyActivitiesToolbar projectFilterOptions={projectFilterOptions} sortNote={sortNote}>
-          {projectId !== undefined ? (
+          {columnSpace ? (
             <CustomColumnsButton
-              projectId={projectId}
+              projectId={columnSpace.projectId}
               labels={labels}
               columns={addedColumns}
               can={canManageColumns}

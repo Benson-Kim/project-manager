@@ -11,6 +11,8 @@ import {
 export const WHITEBOARD_NAME_MAX = 120;
 
 export const whiteboardIdSchema = z.coerce.number().int().positive();
+/** The space a whiteboard lives in: one project, or null for the shared space (migration 109). */
+export const whiteboardSpaceSchema = whiteboardIdSchema.nullable();
 export const whiteboardNameSchema = z.string().trim().min(1).max(WHITEBOARD_NAME_MAX);
 
 const elementSchema = z
@@ -60,20 +62,20 @@ export type WhiteboardSummary = z.infer<typeof whiteboardSummarySchema>;
 
 /** usp_Whiteboard_GetById: the board stays text here; readBoardScene reads it. */
 export const whiteboardRowSchema = whiteboardSummarySchema.extend({
-  ProjectId: z.number().int(),
+  ProjectId: z.number().int().nullable(),
   BoardJson: z.string(),
 });
 export type WhiteboardRow = z.infer<typeof whiteboardRowSchema>;
 
 export const savedWhiteboardSchema = z.object({
   WhiteboardId: z.number().int(),
-  ProjectId: z.number().int(),
+  ProjectId: z.number().int().nullable(),
   RowVer: rowVerSchema,
 });
 export type SavedWhiteboard = z.infer<typeof savedWhiteboardSchema>;
 
 export const createWhiteboardInput = z.strictObject({
-  projectId: whiteboardIdSchema,
+  projectId: whiteboardSpaceSchema,
   name: whiteboardNameSchema,
 });
 export type CreateWhiteboardInput = z.infer<typeof createWhiteboardInput>;

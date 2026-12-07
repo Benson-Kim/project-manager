@@ -7,7 +7,7 @@ const columns = customColumnActions({
   entity: "TodoItem",
   builtIns: TODO_ITEM_BUILT_IN_COLUMNS,
   resource: "todo-items",
-  page: ["/projects/[id]/todos"],
+  page: ["/projects/[id]/todos", "/todo"],
 });
 
 export const setTodoColumnLabelAction = columns.setLabel;
