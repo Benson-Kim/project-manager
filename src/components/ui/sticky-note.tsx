@@ -110,7 +110,7 @@ export function StickyNote({
         }`}
       >
         {onColor ? (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center">
             {STICKY_COLORS.map((swatch) => (
               <button
                 key={swatch}
@@ -125,11 +125,16 @@ export function StickyNote({
                 }}
                 aria-label={STICKY_COLOR_STYLES[swatch].label}
                 title={STICKY_COLOR_STYLES[swatch].label}
-                style={{ background: STICKY_COLOR_STYLES[swatch].swatchColor }}
-                className={`nb-plain-focus size-2.5 rounded-full ring-current ${
-                  color === swatch ? "ring-2" : ""
-                }`}
-              />
+                className="nb-plain-focus inline-flex size-6 items-center justify-center rounded-full"
+              >
+                <span
+                  aria-hidden="true"
+                  style={{ background: STICKY_COLOR_STYLES[swatch].swatchColor }}
+                  className={`size-2.5 rounded-full ring-current ${
+                    color === swatch ? "ring-2" : ""
+                  }`}
+                />
+              </button>
             ))}
           </div>
         ) : (
@@ -140,7 +145,7 @@ export function StickyNote({
             type="button"
             onClick={onRemove}
             aria-label={M.remove}
-            className="nb-plain-focus shrink-0 text-xs leading-none opacity-50 hover:opacity-100"
+            className="nb-plain-focus inline-flex size-6 shrink-0 items-center justify-center rounded-md text-xs leading-none opacity-50 hover:opacity-100"
           >
             ×
           </button>
