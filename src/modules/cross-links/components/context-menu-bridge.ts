@@ -22,8 +22,6 @@ export interface CrossLinkMenuContextValue {
   cancelPendingCrossLink: () => void;
   openEditCrossLink: (link: CrossLinkItem) => void;
   openDeleteCrossLink: (link: CrossLinkItem) => void;
-  openEditPageNote: (note: PageNoteItem) => void;
-  openDeletePageNote: (note: PageNoteItem) => void;
   refresh: () => void;
 }
 

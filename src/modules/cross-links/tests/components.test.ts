@@ -16,9 +16,9 @@ import {
   CrossLinkMenuContext,
   type CrossLinkMenuContextValue,
 } from "../components/context-menu-bridge";
+import { ArrivalReturn } from "../components/arrival-return";
+import { crossLinkPlace, crossLinksOnBoard } from "../components/board-stickies";
 import { CrossLinkDialog } from "../components/cross-link-dialog";
-import { PageNoteDialog } from "../components/page-note-dialog";
-import { PageStickiesStrip } from "../components/page-stickies-strip";
 import {
   clearPendingCrossLink,
   readPendingCrossLink,
@@ -93,8 +93,6 @@ function makeCtx(overrides: Partial<CrossLinkMenuContextValue> = {}): CrossLinkM
     cancelPendingCrossLink: vi.fn(),
     openEditCrossLink: vi.fn(),
     openDeleteCrossLink: vi.fn(),
-    openEditPageNote: vi.fn(),
-    openDeletePageNote: vi.fn(),
     refresh: vi.fn(),
     ...overrides,
   };
@@ -112,6 +110,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     anchorKey: "row:12",
     label: "Approve vendor",
     href: "/projects/2/decisions?id=12#cl-row:12",
+    posX: 120,
+    posY: 80,
   },
   there: {
     moduleKey: "risks-issues",
@@ -122,6 +122,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     anchorKey: "row:88",
     label: "SLA delay",
     href: "/projects/5/risks-issues?id=88#cl-row:88",
+    posX: 240,
+    posY: 160,
   },
   endA: {
     moduleKey: "decisions",
@@ -132,6 +134,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     anchorKey: "row:12",
     label: "Approve vendor",
     href: "/projects/2/decisions?id=12#cl-row:12",
+    posX: 120,
+    posY: 80,
   },
   endB: {
     moduleKey: "risks-issues",
@@ -142,6 +146,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     anchorKey: "row:88",
     label: "SLA delay",
     href: "/projects/5/risks-issues?id=88#cl-row:88",
+    posX: 240,
+    posY: 160,
   },
   linkTitle: "Linked mitigation",
   noteText: "Wait for Q3 SLA review",
@@ -163,6 +169,8 @@ const SAMPLE_NOTE: PageNoteItem = {
   anchorLabel: "Approve vendor",
   body: "Check sign-off before Friday",
   color: "yellow",
+  posX: 24,
+  posY: 24,
   href: "/projects/2/decisions?id=12#cl-row:12",
   createdBy: 4,
   createdAtUtc: "2026-11-27T09:00:00.000Z",
@@ -185,15 +193,18 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     const received: Array<ReturnType<typeof readPendingCrossLink>> = [];
     const unsub = subscribePendingCrossLink((next) => received.push(next));
 
-    const saved = setPendingCrossLink({
-      moduleKey: "risks-issues",
-      projectId: 2,
-      entityId: 9,
-      subEntityId: null,
-      anchorKind: "record",
-      anchorKey: "row:9",
-      label: "Vendor bottleneck",
-    });
+    const saved = setPendingCrossLink(
+      {
+        moduleKey: "risks-issues",
+        projectId: 2,
+        entityId: 9,
+        subEntityId: null,
+        anchorKind: "record",
+        anchorKey: "row:9",
+        label: "Vendor bottleneck",
+      },
+      { x: 40, y: 24 },
+    );
 
     expect(readPendingCrossLink()?.label).toBe("Vendor bottleneck");
     expect(received.at(-1)?.entityId).toBe(9);
@@ -285,7 +296,7 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     writeElectronContextMenuHint({
       location: endpoint,
       endpoint,
-      pending: { ...endpoint, startedAtIso: "2026-11-27T00:00:00Z" },
+      pending: { ...endpoint, startedAtIso: "2026-11-27T00:00:00Z", posX: 0, posY: 0 },
     });
 
     const sameHint = JSON.parse(dataset.pmContextMenu);
@@ -293,46 +304,7 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     expect(sameHint.pendingLabel.length).toBe(40);
   });
 
-  it("matches a checklist row sticky stored as a subentity of the checklist", () => {
-    // `checklists` has rowsAreSubEntities, so capture stores the checklist in EntityId and the
-    // row in SubEntityId. A slot given the row id must ask for that same identity, or the
-    // sticky never matches and PageStickiesStrip hides it as already mounted.
-    const rowNote: PageNoteItem = {
-      ...SAMPLE_NOTE,
-      moduleKey: "checklists",
-      entityId: 7,
-      subEntityId: 12,
-      anchorKind: "subrecord",
-    };
-    const ctx = makeCtx({
-      location: {
-        moduleKey: "checklists",
-        projectId: 2,
-        entityId: 7,
-        subEntityId: null,
-        anchorKind: "page",
-        anchorKey: null,
-      },
-      notes: [rowNote],
-    });
-
-    const html = renderToStaticMarkup(
-      React.createElement(
-        CrossLinkMenuContext.Provider,
-        { value: ctx },
-        React.createElement(AnchorSlot, {
-          anchorKind: "record",
-          anchorKey: "row:12",
-          entityId: 12,
-        }),
-      ),
-    );
-
-    expect(html).toContain(`page-note-chip-${rowNote.pageNoteId}`);
-    expect(html).not.toContain('class="hidden"');
-  });
-
-  it("renders inline AnchorSlot badges with allowlisted hrefs and promotes off-page items to PageStickiesStrip", () => {
+  it("renders inline AnchorSlot badges with allowlisted hrefs and leaves the rest to the board", () => {
     const emptySlot = renderToStaticMarkup(
       React.createElement(
         CrossLinkMenuContext.Provider,
@@ -360,39 +332,32 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     );
     expect(slotHtml).toContain('href="/projects/5/risks-issues?id=88#cl-row:88"');
     expect(slotHtml).toContain("Linked mitigation");
-    expect(slotHtml).toContain("Check sign-off before Friday");
     expect(slotHtml).toContain("print:hidden");
+    // A note is a sticky placed on the page now, so it is never a mark on a row.
+    expect(slotHtml).not.toContain("Check sign-off before Friday");
 
-    const mountedStrip = renderToStaticMarkup(
-      React.createElement(
-        CrossLinkMenuContext.Provider,
-        { value: makeCtx({ links: [SAMPLE_LINK], notes: [SAMPLE_NOTE] }) },
-        React.createElement(PageStickiesStrip, {
-          mountedAnchorKeys: new Set(["row:12"]),
-          arrivalReturn: null,
-          onDismissArrivalReturn: vi.fn(),
-        }),
-      ),
-    );
-    expect(mountedStrip).toBe("");
-
-    const promotedStrip = renderToStaticMarkup(
-      React.createElement(
-        CrossLinkMenuContext.Provider,
-        { value: makeCtx({ links: [SAMPLE_LINK], notes: [SAMPLE_NOTE] }) },
-        React.createElement(PageStickiesStrip, {
-          mountedAnchorKeys: new Set<string>(),
-          arrivalReturn: null,
-          onDismissArrivalReturn: vi.fn(),
-        }),
-      ),
-    );
-    expect(promotedStrip).toContain("On Approve vendor");
-    expect(promotedStrip).toContain("print:hidden");
-    expect(promotedStrip).not.toContain("Only you");
+    // A link marked beside its own row is not drawn twice; the rest are stickies on the board.
+    expect(crossLinksOnBoard([SAMPLE_LINK], new Set(["row:12"]))).toEqual([]);
+    expect(crossLinksOnBoard([SAMPLE_LINK], new Set<string>())).toEqual([SAMPLE_LINK]);
+    expect(crossLinkPlace(SAMPLE_LINK, 3)).toEqual({ x: 120, y: 80 });
   });
 
-  it("marks global personal page notes as Only you and renders PendingPortalDock cleanly", () => {
+  it("seats a link made before its end carried a place, and keeps one it was given", () => {
+    const unplaced = { ...SAMPLE_LINK, here: { ...SAMPLE_LINK.here, posX: 0, posY: 0 } };
+    expect(crossLinkPlace(unplaced, 0)).toEqual({ x: 24, y: 24 });
+    expect(crossLinkPlace(unplaced, 5)).toEqual({ x: 232, y: 172 });
+  });
+
+  it("draws a link with both ends on this screen once", () => {
+    const sameScreen: CrossLinkItem = {
+      ...SAMPLE_LINK,
+      endB: { ...SAMPLE_LINK.endA, anchorKey: "row:13", label: "Approve terms" },
+      there: { ...SAMPLE_LINK.endA, anchorKey: "row:13", label: "Approve terms" },
+    };
+    expect(crossLinksOnBoard([sameScreen, sameScreen], new Set<string>())).toHaveLength(1);
+  });
+
+  it("offers the way back on arrival and renders PendingPortalDock cleanly", () => {
     const personalNote: PageNoteItem = {
       ...SAMPLE_NOTE,
       moduleKey: "dashboard",
@@ -408,15 +373,19 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
       React.createElement(
         CrossLinkMenuContext.Provider,
         { value: makeCtx({ notes: [personalNote] }) },
-        React.createElement(PageStickiesStrip, {
-          mountedAnchorKeys: new Set<string>(),
+        React.createElement(ArrivalReturn, {
           arrivalReturn: { returnHref: "/projects/2/decisions", returnLabel: "Decisions" },
-          onDismissArrivalReturn: vi.fn(),
+          onDismiss: vi.fn(),
         }),
       ),
     );
-    expect(html).toContain("Only you");
+    expect(html).not.toContain("Check sign-off before Friday");
     expect(html).toContain("Back to Decisions");
+    expect(
+      renderToStaticMarkup(
+        React.createElement(ArrivalReturn, { arrivalReturn: null, onDismiss: vi.fn() }),
+      ),
+    ).toBe("");
 
     const dockHtml = renderToStaticMarkup(
       React.createElement(PendingPortalDock, {
@@ -429,6 +398,8 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
           anchorKey: "row:12",
           label: "Decision 12",
           startedAtIso: "2026-11-27T09:00:00Z",
+          posX: 0,
+          posY: 0,
         },
         currentLocationEndpoint: {
           moduleKey: "risks-issues",
@@ -453,13 +424,6 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
       React.createElement(
         React.Fragment,
         null,
-        React.createElement(PageNoteDialog, {
-          open: false,
-          mode: "create",
-          anchorLabel: "Home",
-          onOpenChange: vi.fn(),
-          onSubmit: vi.fn(),
-        }),
         React.createElement(CrossLinkDialog, {
           open: false,
           mode: "create",

@@ -38,6 +38,8 @@ BEGIN
            AnchorLabel,
            Body,
            Color,
+           PosX,
+           PosY,
            CreatedBy,
            CreatedAtUtc,
            UpdatedAtUtc,

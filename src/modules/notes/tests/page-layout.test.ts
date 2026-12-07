@@ -61,15 +61,20 @@ describe("page layout", () => {
       blocks: [
         { ...flow("b1", "<p>One</p>"), image: { ...image, widthPct: 900, align: "sideways" } },
       ],
-      stickyNotes: [{ id: "s1", colour: "neon", x: -40, y: 10, text: "" }],
+      stickyNotes: [
+        { id: "s1", colour: "neon", x: -40, y: 10, text: "" },
+        { id: "s2", colour: "amber", x: 20, y: 10, text: "" },
+      ],
     });
     expect(parsed.fontFamily).toBe("font-sans");
     expect(parsed.fontSize).toBe("15px");
     const block = parsed.blocks[0]!;
     expect(block.type === "flow" && block.image?.widthPct).toBe(100);
     expect(block.type === "flow" && block.image?.align).toBe("center");
-    expect(parsed.stickyNotes[0]!.colour).toBe("amber");
+    expect(parsed.stickyNotes[0]!.colour).toBe("yellow");
     expect(parsed.stickyNotes[0]!.x).toBe(8);
+    // A note written before the palette was shared keeps the paper it was given.
+    expect(parsed.stickyNotes[1]!.colour).toBe("yellow");
   });
 
   it("sanitises the text of every block", () => {

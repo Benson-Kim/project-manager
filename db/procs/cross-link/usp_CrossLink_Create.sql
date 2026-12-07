@@ -22,6 +22,10 @@ CREATE OR ALTER PROCEDURE dbo.usp_CrossLink_Create
     @LinkTitle       NVARCHAR(120),
     @NoteText        NVARCHAR(500) = NULL,
     @Color           NVARCHAR(20)  = N'yellow',
+    @EndAPosX        INT           = 0,
+    @EndAPosY        INT           = 0,
+    @EndBPosX        INT           = 0,
+    @EndBPosY        INT           = 0,
     @ActorUserId     INT
 AS
 BEGIN
@@ -65,6 +69,15 @@ BEGIN
 
     IF @Color NOT IN (N'teal', N'yellow', N'orange', N'purple', N'sky', N'red', N'pink', N'green', N'forest', N'gray')
         THROW 50004, N'VALIDATION:Unknown colour', 1;
+
+    -- Each end is left where it was dropped; a link made without a place takes the top left.
+    SET @EndAPosX = ISNULL(@EndAPosX, 0);
+    SET @EndAPosY = ISNULL(@EndAPosY, 0);
+    SET @EndBPosX = ISNULL(@EndBPosX, 0);
+    SET @EndBPosY = ISNULL(@EndBPosY, 0);
+    IF @EndAPosX NOT BETWEEN 0 AND 20000 OR @EndAPosY NOT BETWEEN 0 AND 20000
+       OR @EndBPosX NOT BETWEEN 0 AND 20000 OR @EndBPosY NOT BETWEEN 0 AND 20000
+        THROW 50004, N'VALIDATION:That place is off the page', 1;
 
     -- Plain-text invariant: refuse HTML tags in any text column.
     IF @EndALabel COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
@@ -244,12 +257,12 @@ BEGIN
     INSERT INTO app.CrossLink (
         EndAModule, EndAProjectId, EndAEntityId, EndASubEntityId, EndAAnchorKind, EndAAnchorKey, EndALabel,
         EndBModule, EndBProjectId, EndBEntityId, EndBSubEntityId, EndBAnchorKind, EndBAnchorKey, EndBLabel,
-        LinkTitle, NoteText, Color, CreatedBy
+        LinkTitle, NoteText, Color, EndAPosX, EndAPosY, EndBPosX, EndBPosY, CreatedBy
     )
     VALUES (
         @EndAModule, @LiveProjectA, @EndAEntityId, @EndASubEntityId, @EndAAnchorKind, @EndAAnchorKey, @EndALabel,
         @EndBModule, @LiveProjectB, @EndBEntityId, @EndBSubEntityId, @EndBAnchorKind, @EndBAnchorKey, @EndBLabel,
-        @LinkTitle, @NoteText, @Color, @ActorUserId
+        @LinkTitle, @NoteText, @Color, @EndAPosX, @EndAPosY, @EndBPosX, @EndBPosY, @ActorUserId
     );
 
     DECLARE @Id INT = SCOPE_IDENTITY();
@@ -281,6 +294,10 @@ BEGIN
            EndBAnchorKind,
            EndBAnchorKey,
            EndBLabel,
+           EndAPosX,
+           EndAPosY,
+           EndBPosX,
+           EndBPosY,
            LinkTitle,
            NoteText,
            Color,

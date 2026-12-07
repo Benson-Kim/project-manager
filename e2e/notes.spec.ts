@@ -11,6 +11,7 @@ import { caretAt } from "./support/editor";
  */
 
 const M = messages.notes;
+const S = messages.sticky;
 
 async function axeClean(page: Page) {
   const results = await new AxeBuilder({ page }).analyze();
@@ -173,7 +174,7 @@ test("a sticky note is placed, written on and kept on reload", async ({ page }) 
 
   await page.getByTestId("note-insert").click();
   await page.getByRole("button", { name: M.stickyNote }).click();
-  const sticky = page.locator(`[data-placeholder="${M.stickyPlaceholder}"]`).first();
+  const sticky = page.locator(`[data-placeholder="${S.placeholder}"]`).first();
   await expect(sticky).toBeVisible();
   await sticky.click();
   await page.keyboard.type("Ask about the budget");
@@ -182,7 +183,7 @@ test("a sticky note is placed, written on and kept on reload", async ({ page }) 
   await savePage(page, "With a sticky note");
 
   await page.reload();
-  await expect(page.locator(`[data-placeholder="${M.stickyPlaceholder}"]`).first()).toHaveText(
+  await expect(page.locator(`[data-placeholder="${S.placeholder}"]`).first()).toHaveText(
     "Ask about the budget",
     { timeout: 15_000 },
   );

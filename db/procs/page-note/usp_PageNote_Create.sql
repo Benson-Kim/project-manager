@@ -14,6 +14,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_PageNote_Create
     @AnchorLabel NVARCHAR(120)  = NULL,
     @Body        NVARCHAR(1000),
     @Color       NVARCHAR(20)   = N'yellow',
+    @PosX        INT            = 0,
+    @PosY        INT            = 0,
     @ActorUserId INT
 AS
 BEGIN
@@ -31,6 +33,8 @@ BEGIN
     SET @AnchorLabel = NULLIF(LTRIM(RTRIM(@AnchorLabel)), N'');
     SET @AnchorKey = NULLIF(LTRIM(RTRIM(@AnchorKey)), N'');
     SET @Color = ISNULL(NULLIF(LTRIM(RTRIM(@Color)), N''), N'yellow');
+    SET @PosX = CASE WHEN ISNULL(@PosX, 0) < 0 THEN 0 WHEN @PosX > 20000 THEN 20000 ELSE @PosX END;
+    SET @PosY = CASE WHEN ISNULL(@PosY, 0) < 0 THEN 0 WHEN @PosY > 20000 THEN 20000 ELSE @PosY END;
 
     IF @Body IS NULL OR LEN(@Body) > 1000 OR (@AnchorLabel IS NOT NULL AND LEN(@AnchorLabel) > 120)
         THROW 50004, N'VALIDATION:Check the note length', 1;
@@ -122,11 +126,11 @@ BEGIN
 
     INSERT INTO app.PageNote (
         ModuleKey, ProjectId, EntityId, SubEntityId, AnchorKind, AnchorKey, AnchorLabel,
-        Body, Color, CreatedBy
+        Body, Color, PosX, PosY, CreatedBy
     )
     VALUES (
         @ModuleKey, @LiveProjectId, @EntityId, @SubEntityId, @AnchorKind, @AnchorKey, @AnchorLabel,
-        @Body, @Color, @ActorUserId
+        @Body, @Color, @PosX, @PosY, @ActorUserId
     );
 
     DECLARE @Id INT = SCOPE_IDENTITY();
@@ -134,7 +138,7 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (
         @ActorUserId, N'Create', N'app.PageNote', CAST(@Id AS NVARCHAR(64)),
-        (SELECT PageNoteId, ModuleKey, ProjectId, EntityId, SubEntityId, AnchorKind, AnchorKey, AnchorLabel, Body, Color
+        (SELECT PageNoteId, ModuleKey, ProjectId, EntityId, SubEntityId, AnchorKind, AnchorKey, AnchorLabel, Body, Color, PosX, PosY
          FROM app.PageNote WHERE PageNoteId = @Id
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
     );
@@ -151,6 +155,8 @@ BEGIN
            AnchorLabel,
            Body,
            Color,
+           PosX,
+           PosY,
            CreatedBy,
            CreatedAtUtc,
            UpdatedAtUtc,

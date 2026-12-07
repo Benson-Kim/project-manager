@@ -1,7 +1,6 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { messages } from "@/lib/messages";
 import { AnchorSlot } from "../components/anchor-slot";
 import {
   CrossLinkMenuContext,
@@ -30,6 +29,8 @@ function note(pageNoteId: number, body: string): PageNoteItem {
     anchorLabel: "Approve vendor",
     body,
     color: "teal",
+    posX: 24,
+    posY: 24,
     href: "/projects/2/decisions?id=12#cl-row:12",
     createdBy: 4,
     createdAtUtc: "2026-11-27T09:00:00.000Z",
@@ -60,8 +61,6 @@ function context(notes: PageNoteItem[]): CrossLinkMenuContextValue {
     cancelPendingCrossLink: vi.fn(),
     openEditCrossLink: vi.fn(),
     openDeleteCrossLink: vi.fn(),
-    openEditPageNote: vi.fn(),
-    openDeletePageNote: vi.fn(),
     refresh: vi.fn(),
   };
 }
@@ -106,7 +105,7 @@ describe("sticky mark model", () => {
 
 describe("sticky mark", () => {
   it.each([...STICKY_COLORS])("paints a %s mark with its own colour and ink", (color) => {
-    const html = render(React.createElement(StickyMark, { kind: "note", color }));
+    const html = render(React.createElement(StickyMark, { kind: "more", color }));
     expect(html).toContain(`data-sticky-color="${color}"`);
     expect(html).toContain(`bg-(--sticky-${color})`);
     expect(html).toContain(`var(--sticky-${color}-ink)`);
@@ -117,8 +116,8 @@ describe("sticky mark", () => {
     expect(html).toContain('aria-hidden="true"');
   });
 
-  it("folds the corner of a linked pair and of a page note", () => {
-    for (const kind of ["linked", "note"] as const) {
+  it("folds the corner of a linked pair and of the hidden count", () => {
+    for (const kind of ["linked", "more"] as const) {
       const html = render(React.createElement(StickyMark, { kind, color: "pink" }));
       expect(html).toContain(`data-sticky-mark="${kind}"`);
       expect(html).toContain("color-mix(in srgb, var(--sticky-pink), black 28%)");
@@ -128,7 +127,7 @@ describe("sticky mark", () => {
 
   it("marks only the linked pair with a dot", () => {
     const linked = render(React.createElement(StickyMark, { kind: "linked", color: "teal" }));
-    const plain = render(React.createElement(StickyMark, { kind: "note", color: "teal" }));
+    const plain = render(React.createElement(StickyMark, { kind: "more", color: "teal" }));
     expect(linked).toContain("rounded-full");
     expect(plain).not.toContain("rounded-full");
   });
@@ -143,19 +142,19 @@ describe("sticky mark", () => {
 
   it("sizes the mark for the line, the strip and the dock", () => {
     const sizeOf = (size: "inline" | "strip" | "dock") =>
-      render(React.createElement(StickyMark, { kind: "note", color: "gray", size }));
+      render(React.createElement(StickyMark, { kind: "more", color: "gray", size }));
     expect(sizeOf("inline")).toContain("size-5");
     expect(sizeOf("strip")).toContain("size-7");
     expect(sizeOf("dock")).toContain("size-9");
   });
 
   it("shows the count on the grouping mark", () => {
-    const html = render(React.createElement(StickyMark, { kind: "note", color: "gray", count: 2 }));
+    const html = render(React.createElement(StickyMark, { kind: "more", color: "gray", count: 2 }));
     expect(html).toContain("+2");
   });
 
   it("lifts only when motion is allowed", () => {
-    const html = render(React.createElement(StickyMark, { kind: "note", color: "green" }));
+    const html = render(React.createElement(StickyMark, { kind: "more", color: "green" }));
     expect(html).toContain("motion-reduce:transition-none");
     expect(html).toContain("group-hover:rotate-0");
   });
@@ -176,22 +175,10 @@ describe("sticky marks in a row of a table", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps up to four notes as marks that carry their text for assistive technology", () => {
-    const notes = [1, 2, 3, 4].map((id) => note(id, `Note number ${id}`));
-    const html = slot(notes);
-    for (const each of notes) {
-      expect(html).toContain(`page-note-chip-${each.pageNoteId}`);
-      expect(html).toContain(each.body);
-    }
-    expect(html).not.toContain("cross-link-more-marks");
-  });
-
-  it("shows three marks and a button for the other two when five notes share a row", () => {
-    const notes = [1, 2, 3, 4, 5].map((id) => note(id, `Note number ${id}`));
-    const html = slot(notes);
-    expect(html.match(/data-testid="page-note-chip-\d+"/g)).toHaveLength(3);
-    expect(html).toContain('data-testid="cross-link-more-marks"');
-    expect(html).toContain(messages.crossLinks.moreMarks(2));
-    expect(html).not.toContain("Note number 4");
+  it("leaves notes off the row: a note is a sticky placed on the page, not a mark", () => {
+    const html = slot([1, 2, 3, 4].map((id) => note(id, `Note number ${id}`)));
+    expect(html).toContain('data-cl-slot-key="row:12"');
+    expect(html).toContain('class="hidden"');
+    expect(html).not.toContain("Note number 1");
   });
 });

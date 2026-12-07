@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { richTextSchema } from "@/lib/rich-text/schema";
+import { readStickyColor } from "@/lib/sticky/palette";
 
 /**
  * The page layout document (ADR-0084). A page is an ordered list of blocks: a flow block
@@ -28,7 +29,6 @@ export const IMAGE_SHAPES = [
 ] as const;
 export const IMAGE_FRAMES = ["clean", "glass-rim", "browser", "editorial"] as const;
 export const IMAGE_PRESETS = ["original", "crisp", "mono", "duotone", "cyber"] as const;
-export const STICKY_COLOURS = ["amber", "indigo", "mint", "rose"] as const;
 export const PAGE_NUMBER_STYLES = ["page-x-of-y", "x-slash-y", "roman", "hidden"] as const;
 export const PAGE_STATUSES = ["draft", "in-review", "needs-revision", "approved"] as const;
 
@@ -39,7 +39,6 @@ export type ImageShadow = (typeof IMAGE_SHADOWS)[number];
 export type ImageShape = (typeof IMAGE_SHAPES)[number];
 export type ImageFrame = (typeof IMAGE_FRAMES)[number];
 export type ImagePreset = (typeof IMAGE_PRESETS)[number];
-export type StickyColour = (typeof STICKY_COLOURS)[number];
 export type PageNumberStyle = (typeof PAGE_NUMBER_STYLES)[number];
 export type PageStatus = (typeof PAGE_STATUSES)[number];
 
@@ -124,7 +123,7 @@ export type PageBlock = z.infer<typeof pageBlockSchema>;
 
 export const stickyNoteSchema = z.object({
   id: blockId,
-  colour: z.enum(STICKY_COLOURS).catch("amber"),
+  colour: z.unknown().transform(readStickyColor),
   x: pct.min(0).max(PAGE_SHEET_WIDTH).catch(8),
   y: pct.min(0).max(20_000).catch(8),
   text: z.string().max(STICKY_TEXT_MAX),

@@ -9,6 +9,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_CrossLink_Update
     @LinkTitle   NVARCHAR(120),
     @NoteText    NVARCHAR(500) = NULL,
     @Color       NVARCHAR(20)  = N'yellow',
+    @Side        NCHAR(1)      = NULL,
+    @PosX        INT           = NULL,
+    @PosY        INT           = NULL,
     @RowVer      BIGINT,
     @ActorUserId INT
 AS
@@ -24,6 +27,13 @@ BEGIN
         THROW 50004, N'VALIDATION:Check the title and note lengths', 1;
     IF @Color NOT IN (N'teal', N'yellow', N'orange', N'purple', N'sky', N'red', N'pink', N'green', N'forest', N'gray')
         THROW 50004, N'VALIDATION:Unknown colour', 1;
+    -- A drag is an edit like any other: the side being moved says which end takes the place.
+    IF @Side IS NOT NULL AND @Side NOT IN (N'A', N'B')
+        THROW 50004, N'VALIDATION:Unknown cross-link side', 1;
+    IF (@PosX IS NOT NULL AND @PosX NOT BETWEEN 0 AND 20000)
+       OR (@PosY IS NOT NULL AND @PosY NOT BETWEEN 0 AND 20000)
+        THROW 50004, N'VALIDATION:That place is off the page', 1;
+
     IF @LinkTitle COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
        OR (@NoteText IS NOT NULL AND @NoteText COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%')
         THROW 50004, N'VALIDATION:HTML is not allowed in cross-link text', 1;
@@ -97,6 +107,10 @@ BEGIN
         LinkTitle     = @LinkTitle,
         NoteText      = @NoteText,
         Color         = @Color,
+        EndAPosX      = CASE WHEN @Side = N'A' AND @PosX IS NOT NULL THEN @PosX ELSE EndAPosX END,
+        EndAPosY      = CASE WHEN @Side = N'A' AND @PosY IS NOT NULL THEN @PosY ELSE EndAPosY END,
+        EndBPosX      = CASE WHEN @Side = N'B' AND @PosX IS NOT NULL THEN @PosX ELSE EndBPosX END,
+        EndBPosY      = CASE WHEN @Side = N'B' AND @PosY IS NOT NULL THEN @PosY ELSE EndBPosY END,
         UpdatedAtUtc  = SYSUTCDATETIME(),
         UpdatedBy     = @ActorUserId
     WHERE CrossLinkId = @CrossLinkId
@@ -130,6 +144,10 @@ BEGIN
            EndBAnchorKind,
            EndBAnchorKey,
            EndBLabel,
+           EndAPosX,
+           EndAPosY,
+           EndBPosX,
+           EndBPosY,
            LinkTitle,
            NoteText,
            Color,
