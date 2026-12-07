@@ -37,7 +37,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const alerts: ShellAlert[] = upcoming.map((alert) => ({
     id: alert.id,
     title: alert.title ?? messages.app.untitled,
-    dueDate: formatDate(alert.dueDate),
+    dueDate: alert.dueDate === null ? null : formatDate(alert.dueDate),
+    alertDay: alert.alertDay === null ? null : formatDate(alert.alertDay),
   }));
 
   return (

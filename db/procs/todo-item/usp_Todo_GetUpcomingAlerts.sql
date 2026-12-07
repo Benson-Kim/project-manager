@@ -1,9 +1,14 @@
--- usp_Todo_GetUpcomingAlerts — port of Access qryUpcomingAlerts
--- (docs/source/analysis/access-database.md §5): to-dos that are overdue or due within
--- the user's "Due soon" window, excluding Completed/Cancelled. AlertType mirrors the original
--- IIf chain: Overdue (< today) / Approaching Deadline (due within the window) / Normal.
+-- usp_Todo_GetUpcomingAlerts — what the header bell lists. Two kinds of row, both scoped to the
+-- actor and to to-dos that are not Completed or Cancelled:
+--   1. An alert the actor has set and not yet dealt with (app.TodoAlert, the rule of
+--      usp_Todo_ListCalendar), wherever it was set from — the to-do sheet, the calendar, a
+--      checklist item or a board card all write the same row. Its own due date does not matter.
+--   2. Port of Access qryUpcomingAlerts (docs/source/analysis/access-database.md §5): the actor's
+--      own to-dos that are overdue or due within the "Due soon" window. AlertType mirrors the
+--      original IIf chain: Overdue (< today) / Approaching Deadline / Normal.
 -- The window is app.UserPreference.DueSoonDays (migration 059); no row = 2 days, as in Access.
--- Scoped to @ActorUserId (CreatedBy) so each user sees only their own alerts.
+-- Row-level access follows the to-do rule (dbo.ufn_TodoItem_AccessLevel, ADR-0021), so an alert
+-- addressed to the actor on a to-do they cannot read is not listed.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Todo_GetUpcomingAlerts
@@ -16,12 +21,17 @@ BEGIN
     DECLARE @DueSoonDays INT = COALESCE(
         (SELECT DueSoonDays FROM app.UserPreference WHERE UserId = @ActorUserId), 2);
 
+    -- The actor's role is read from auth.User, never trusted from the caller.
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
     SELECT t.TodoItemId,
            t.[TodoItem],
            t.[DueDate],
            t.[Priority],
            t.[Status],
            CASE
+               WHEN t.[DueDate] IS NULL THEN N'Normal'
                WHEN t.[DueDate] < @Today THEN N'Overdue'
                WHEN DATEADD(DAY, -@DueSoonDays, t.[DueDate]) <= @Today THEN N'Approaching Deadline'
                ELSE N'Normal'
@@ -34,12 +44,24 @@ BEGIN
            a.[IsDismissed],
            CAST(t.RowVer AS BIGINT) AS RowVer
     FROM app.TodoItem AS t
+    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
     LEFT JOIN app.TodoAlert AS a
-        ON a.TodoItemId = t.TodoItemId AND a.IsDeleted = 0
+        ON a.TodoItemId = t.TodoItemId
+       AND a.IsDeleted = 0
+       AND a.IsDismissed = 0
+       AND a.[AlertDay] IS NOT NULL
+       AND (a.RecipientUserId = @ActorUserId
+            OR (a.RecipientUserId IS NULL
+                AND (a.CreatedBy = @ActorUserId OR t.CreatedBy = @ActorUserId)))
     WHERE t.IsDeleted = 0
-      AND t.CreatedBy = @ActorUserId
-      AND t.[Status] NOT IN (N'Completed', N'Cancelled')
-      AND (t.[DueDate] < @Today OR DATEADD(DAY, -@DueSoonDays, t.[DueDate]) <= @Today)
-    ORDER BY t.[DueDate] ASC, t.TodoItemId ASC;
+      AND acc.AccessLevel IS NOT NULL
+      AND (t.[Status] IS NULL OR t.[Status] NOT IN (N'Completed', N'Cancelled'))
+      AND (a.TodoAlertId IS NOT NULL
+           OR (t.CreatedBy = @ActorUserId
+               AND (t.[DueDate] < @Today
+                    OR DATEADD(DAY, -@DueSoonDays, t.[DueDate]) <= @Today)))
+    ORDER BY COALESCE(CAST(t.[DueDate] AS DATE), a.[AlertDay]) ASC,
+             t.TodoItemId ASC,
+             a.[AlertDay] ASC;
 END;
 GO

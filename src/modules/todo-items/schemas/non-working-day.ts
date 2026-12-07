@@ -3,7 +3,8 @@ import { z } from "zod";
 /**
  * Days the calendar marks as not worked. A statutory holiday is set once for the whole app and
  * shows on every project; a vacation day or a day off belongs to one person and only that person
- * sees it. A to-do landing on one of these days reads as due on the next day worked.
+ * sees it. A to-do landing on one of these days stays on it: the mark says the day is not worked
+ * and moves nothing.
  */
 export const NON_WORKING_DAY_KINDS = ["vacation", "holiday", "off"] as const;
 

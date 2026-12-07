@@ -34,9 +34,24 @@ export function markerFor(
 
 const DAY_MS = 86_400_000;
 
-/** Just the days, for the callers that only ask whether a date is worked. */
-export const nonWorkingDaySet = (days: readonly NonWorkingDay[]): Set<string> =>
-  new Set(days.map((day) => day.day));
+/**
+ * Whether a day of this kind carries work over to the next day worked. The client asked for the
+ * marks to be marks and nothing more: a to-do due on a vacation day, a day off or a statutory
+ * holiday stays on the day it was given. This is the only place that decides it, so changing a
+ * kind's mind is one word here and every screen follows.
+ */
+const MOVES_WORK: Record<NonWorkingDayKind, boolean> = {
+  vacation: false,
+  holiday: false,
+  off: false,
+};
+
+/**
+ * The days that move the work landing on them, for the callers that only ask whether a date
+ * carries its to-dos over. A date marked more than once moves if any of its marks does.
+ */
+export const daysThatMoveWork = (days: readonly NonWorkingDay[]): Set<string> =>
+  new Set(days.filter((day) => MOVES_WORK[day.kind]).map((day) => day.day));
 
 /**
  * The first day from `day` onwards that is worked. A run longer than a year is left alone rather

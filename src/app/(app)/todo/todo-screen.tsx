@@ -231,6 +231,7 @@ export async function TodoScreen({
               canAdd={canCreate}
               canEdit={canEdit}
               canDelete={canDelete}
+              canSetHoliday={session.role === "Admin"}
               switchable={!calendarOnly}
               filter={<ProjectFilter options={projectOptions} />}
             />

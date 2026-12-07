@@ -82,6 +82,13 @@ export type ScheduleTodoItemInput = z.input<typeof scheduleTodoItemInput>;
 export const unscheduleTodoItemInput = z.strictObject({ todoItemId: id, rowVer: rowVerSchema });
 export type UnscheduleTodoItemInput = z.input<typeof unscheduleTodoItemInput>;
 
+export const renameTodoItemInput = z.strictObject({
+  todoItemId: id,
+  title: z.string().trim().min(1, t.titleRequired).max(255),
+  rowVer: rowVerSchema,
+});
+export type RenameTodoItemInput = z.input<typeof renameTodoItemInput>;
+
 export const createPlannerEntryInput = z
   .strictObject({
     title: z.string().trim().min(1, t.titleRequired).max(255),
@@ -104,6 +111,11 @@ const dateOnly = z
   .date()
   .nullable()
   .transform((d) => (d ? d.toISOString().slice(0, 10) : null));
+
+export const renamedTodoRowSchema = z
+  .object({ TodoItemId: z.number(), TodoItem: z.string(), RowVer: rowVerSchema })
+  .transform((r) => ({ todoItemId: r.TodoItemId, title: r.TodoItem, rowVer: r.RowVer }));
+export type RenamedTodo = z.output<typeof renamedTodoRowSchema>;
 
 export const scheduledSlotRowSchema = z
   .object({

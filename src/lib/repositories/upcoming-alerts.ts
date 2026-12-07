@@ -4,22 +4,24 @@ import { execProc } from "../db";
 const rowSchema = z.object({
   TodoItemId: z.number().int(),
   TodoItem: z.string().nullable(),
-  DueDate: z.coerce.date(),
+  DueDate: z.coerce.date().nullish(),
+  AlertDay: z.coerce.date().nullish(),
   AlertType: z.string(),
 });
 
 export interface UpcomingAlert {
   id: number;
   title: string | null;
-  dueDate: Date;
+  dueDate: Date | null;
+  alertDay: Date | null;
   alertType: string;
 }
 
 /**
- * Upcoming/overdue to-do alerts for the header bell (shell spec, issue #28)
- * via usp_Todo_GetUpcomingAlerts (port of qryUpcomingAlerts, owned by module
- * #20). The proc joins TodoAlert rows, so de-duplicate per to-do item. Known
- * gap: the proc has no per-user scoping — the list is global (tracked in #20).
+ * What the header bell lists for one user, via usp_Todo_GetUpcomingAlerts: the
+ * alerts they have set and not yet dealt with — wherever they were set from —
+ * and their own to-dos that are overdue or due soon. The proc returns one row
+ * per alert, so keep the first (earliest) row of each to-do item.
  */
 export async function getUpcomingAlerts(actorUserId: number): Promise<UpcomingAlert[]> {
   const rows = await execProc("usp_Todo_GetUpcomingAlerts", { ActorUserId: actorUserId });
@@ -32,7 +34,8 @@ export async function getUpcomingAlerts(actorUserId: number): Promise<UpcomingAl
     alerts.push({
       id: row.TodoItemId,
       title: row.TodoItem,
-      dueDate: row.DueDate,
+      dueDate: row.DueDate ?? null,
+      alertDay: row.AlertDay ?? null,
       alertType: row.AlertType,
     });
   }

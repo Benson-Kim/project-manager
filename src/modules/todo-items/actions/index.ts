@@ -36,6 +36,7 @@ import {
 import {
   createPlannerEntry,
   listTodoSchedule,
+  renameTodoItem,
   scheduleTodoItem,
   unscheduleTodoItem,
 } from "../repository/todo-schedule";
@@ -43,6 +44,7 @@ import { assertPastDatesAreStored, assertPastSlotIsStored } from "../stored-date
 import { findConflict, scheduleConflictInput } from "../schemas/calendar-slot";
 import {
   createPlannerEntryInput,
+  renameTodoItemInput,
   scheduleTodoItemInput,
   unscheduleTodoItemInput,
 } from "../schemas/todo-schedule";
@@ -285,6 +287,14 @@ export const findScheduleConflictAction = action({
     const clash = findConflict(input, entries, input.todoItemId);
     return { conflict: clash ? { title: clash.title, start: clash.start, end: clash.end } : null };
   },
+});
+
+/** Retitle a to-do from the block that shows it (Contributor on the to-do, checked in-proc). */
+export const renameTodoItemAction = action({
+  name: "todo-items.rename",
+  schema: renameTodoItemInput,
+  permission: "todo-items:update",
+  handler: (input, ctx) => renameTodoItem(input, ctx.session.userId),
 });
 
 /** Take a to-do off the planner; the to-do stays. */

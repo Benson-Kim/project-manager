@@ -150,6 +150,7 @@ export async function ProjectTodosScreen({
               canAdd={canCreate}
               canEdit={canEdit}
               canDelete={canDelete}
+              canSetHoliday={session.role === "Admin"}
               switchable={!calendarOnly}
             />
           ) : calendar ? (
