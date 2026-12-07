@@ -399,6 +399,7 @@ test("a link's style is saved, undoes in one step, and is kept after a reload", 
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const settled = savesSettled(page);
   const projectId = await createProject(page);
   const stamp = Date.now();
   const business = `E2E styled business ${stamp}`;
@@ -428,7 +429,7 @@ test("a link's style is saved, undoes in one step, and is kept after a reload", 
   await expect(field("weight")).toHaveValue("");
   await field("weight").selectOption("3");
   await expect(line).toHaveCSS("stroke-width", "3px");
-  await page.waitForTimeout(800);
+  await settled();
 
   await page.reload();
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
@@ -452,6 +453,7 @@ test("a styled link's end follows its card when the card moves, and after a relo
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const settled = savesSettled(page);
   const projectId = await createProject(page);
   const stamp = Date.now();
   const business = `E2E moving business ${stamp}`;
@@ -479,7 +481,7 @@ test("a styled link's end follows its card when the card moves, and after a relo
   await dragBy(page, card, 120, 140);
   await expect.poll(async () => (await lineEnds(edge)).end.y).toBeGreaterThan(before.y + 40);
   await expect.poll(endsOnCard).toBe(true);
-  await page.waitForTimeout(800);
+  await settled();
 
   await page.reload();
   await expect(page.locator(".react-flow__edge")).toHaveCount(1);
@@ -493,6 +495,7 @@ test("a branch picked from a line's label starts on that line and stays there af
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const settled = savesSettled(page);
   const projectId = await createProject(page);
   const stamp = Date.now();
   const business = `E2E branch business ${stamp}`;
@@ -536,7 +539,7 @@ test("a branch picked from a line's label starts on that line and stays there af
   };
   await expect.poll(async () => (await startsOnParent()).nearest).toBeLessThan(3);
   expect((await startsOnParent()).fromStart).toBeGreaterThan(20);
-  await page.waitForTimeout(800);
+  await settled();
 
   await page.reload();
   await expect(edges).toHaveCount(2);
@@ -625,8 +628,12 @@ test("a focus hides every link off its trace, leaves Undo uncovered, and Escape 
   await redo.click();
   await expect(edges).toHaveCount(2, { timeout: 15_000 });
 
-  await page.getByTestId("canvas-focus-trace").click();
+  await nodes.filter({ hasText: first }).click({ button: "right" });
+  await page.getByTestId("canvas-menu-whole-trace").click();
   await expect(page.getByTestId("canvas-focus-trace")).toBeHidden();
+  await nodes.filter({ hasText: first }).click({ button: "right" });
+  await expect(page.getByTestId("canvas-menu-whole-trace")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(nodes.filter({ hasText: second })).toBeHidden();
   await expect(edges).toHaveCount(3);
   await expectUncovered(undo);
@@ -697,6 +704,7 @@ test("Auto layout sets every card apart again after one was dropped on another",
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const settled = savesSettled(page);
   const projectId = await createProject(page);
   const stamp = Date.now();
   const parent = `E2E layout parent ${stamp}`;
@@ -743,7 +751,7 @@ test("Auto layout sets every card apart again after one was dropped on another",
   await page.getByRole("button", { name: M.autoLayout, exact: true }).click();
   await page.getByRole("button", { name: M.autoLayout, exact: true }).last().click();
   await expect.poll(overlapping).toBe(0);
-  await page.waitForTimeout(800);
+  await settled();
   expect(await overlapping()).toBe(0);
 
   await page.reload();
@@ -820,6 +828,7 @@ test("Redo makes an undone move and link again, and a new change leaves it nothi
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const projectId = await createProject(page);
+  const settled = savesSettled(page);
   const stamp = Date.now();
   const business = `E2E redo business ${stamp}`;
   const stakeholder = `E2E redo stakeholder ${stamp}`;
@@ -876,6 +885,7 @@ test("Redo makes an undone move and link again, and a new change leaves it nothi
   await expect.poll(actions, { timeout: 5_000 }).toBe(saved + 1);
   await expect(redo).toBeDisabled();
 
+  await settled();
   await page.reload();
   await expect(nodes).toHaveCount(2);
   await expect(edges).toHaveCount(0);
@@ -962,7 +972,7 @@ test("New requirement in the repository pane opens the form over the full-page b
   });
 });
 
-test("swim lanes put each card in a lane of its own, rename one in a single undo step, and leave and return as one step each", async ({
+test("swim lanes gather the cards that link to nothing into one lane, rename it in a single undo step, and leave and return as one step each", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -989,7 +999,8 @@ test("swim lanes put each card in a lane of its own, rename one in a single undo
     .first()
     .click();
   await expect(page.getByTestId("canvas-on-count")).toHaveText(M.onCanvasCount(2));
-  await expect(lanes).toHaveCount(2);
+  await expect(page.locator(".react-flow__node")).toHaveCount(2);
+  await expect(lanes).toHaveCount(1);
 
   const rename = async () => {
     await names.first().click();
@@ -1003,20 +1014,23 @@ test("swim lanes put each card in a lane of its own, rename one in a single undo
   await rename();
   await settled();
   await page.reload();
-  await expect(lanes).toHaveCount(2);
+  await expect(lanes).toHaveCount(1);
   await expect(names.first()).toHaveText("Renamed lane");
 
   await toggle.click();
   await expect(lanes).toHaveCount(0);
   await undo.click();
-  await expect(lanes).toHaveCount(2);
+  await expect(lanes).toHaveCount(1);
   await settled();
   await page.reload();
-  await expect(lanes).toHaveCount(2);
+  await expect(lanes).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
-/** Two requirements in two lanes, then the first card dropped onto the second, which leaves one lane. */
+/**
+ * A linked pair in one lane and a third card in the lane of those that link to nothing, then that
+ * third card dropped onto the pair's lane, which empties the one it left and leaves a single lane.
+ */
 async function dropCardOntoOtherLane(page: Page, label: string) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -1025,22 +1039,21 @@ async function dropCardOntoOtherLane(page: Page, label: string) {
   const stamp = Date.now();
   const first = `E2E lane ${label} first ${stamp}`;
   const second = `E2E lane ${label} second ${stamp}`;
+  const third = `E2E lane ${label} third ${stamp}`;
   await addRequirement(page, projectId, "BR", first);
   await addRequirement(page, projectId, "SR", second);
-  await canvasWithAll(page, projectId, 1);
+  await addRequirement(page, projectId, "BR", third);
+  await canvasWithAll(page, projectId, 3);
 
   const lanes = page.getByTestId("swim-lane");
   const card = (title: string) => page.locator(".react-flow__node", { hasText: title });
+  await linkDown(page, first, second, 1);
   await page.getByTestId("canvas-swimlanes").click();
-  await page
-    .getByRole("button", { name: /^Add .+ to the canvas$/ })
-    .first()
-    .click();
   await expect(lanes).toHaveCount(2);
 
-  const from = (await card(first).boundingBox())!;
-  const onto = (await card(second).boundingBox())!;
-  await dragBy(page, card(first), 0, onto.y - from.y);
+  const from = (await card(third).boundingBox())!;
+  const onto = (await card(first).boundingBox())!;
+  await dragBy(page, card(third), 0, onto.y - from.y);
   await expect(lanes).toHaveCount(1);
   return { errors, lanes, settled };
 }
@@ -1094,20 +1107,13 @@ test("swim lanes print on the same number of pages as the preview shows, each ca
   page.on("pageerror", (error) => errors.push(error.message));
   const projectId = await createProject(page);
   const stamp = Date.now();
-  const titles = [1, 2, 3, 4].map((n) => `E2E lane sheet ${n} ${stamp}`);
+  const titles = [1, 2, 3, 4, 5].map((n) => `E2E lane sheet ${n} ${stamp}`);
   for (const title of titles) await addRequirement(page, projectId, "BR", title);
-  await canvasWithAll(page, projectId, 1);
+  await canvasWithAll(page, projectId, titles.length);
 
   const lanes = page.getByTestId("swim-lane");
   await page.getByTestId("canvas-swimlanes").click();
-  for (let placed = 2; placed <= titles.length; placed += 1) {
-    await page
-      .getByRole("button", { name: /^Add .+ to the canvas$/ })
-      .first()
-      .click();
-    await expect(page.getByTestId("canvas-on-count")).toHaveText(M.onCanvasCount(placed));
-  }
-  await expect(lanes).toHaveCount(titles.length);
+  await expect(lanes).toHaveCount(1);
 
   await page.getByTestId("canvas-preview").click();
   const sheets = page.getByTestId("canvas-print-page");
@@ -1116,7 +1122,7 @@ test("swim lanes print on the same number of pages as the preview shows, each ca
   expect(count).toBeGreaterThan(1);
   const box = await sheets.first().boundingBox();
   expect(box && [Math.round(box.width), Math.round(box.height)]).toEqual([1040, 712]);
-  await expect(page.getByTestId("canvas-print-lane")).toHaveCount(titles.length);
+  await expect(page.getByTestId("canvas-print-lane")).toHaveCount(count);
   await expect(page.getByTestId("canvas-print-card")).toHaveCount(titles.length);
   for (const title of titles) {
     await expect(page.getByTestId("canvas-print-card").filter({ hasText: title })).toHaveCount(1);
