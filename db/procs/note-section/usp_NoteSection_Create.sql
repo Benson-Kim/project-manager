@@ -102,6 +102,7 @@ BEGIN
            [NoteId],
            @RowProjectId AS ProjectId,
            [Title],
+           PageNumberStyle,
            [SortOrder],
            CAST(RowVer AS BIGINT) AS RowVer,
            @FirstPageId AS FirstPageId

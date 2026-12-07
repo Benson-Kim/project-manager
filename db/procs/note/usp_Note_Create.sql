@@ -46,7 +46,12 @@ BEGIN
 
     SELECT NoteId,
            [ProjectId],
+           NotebookId,
            [Title],
+           OwnerName,
+           StatusKey,
+           TargetDate,
+           TagsJson,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

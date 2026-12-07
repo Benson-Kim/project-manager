@@ -30,7 +30,13 @@ function noteRow(overrides: Record<string, unknown> = {}) {
   return {
     NoteId: 4,
     ProjectId: 2,
+    NotebookId: null,
+    NotebookName: null,
     Title: "Kickoff notes",
+    OwnerName: null,
+    StatusKey: null,
+    TargetDate: null,
+    TagsJson: null,
     CreatedAtUtc: new Date("2026-01-01T00:00:00Z"),
     UpdatedAtUtc: null,
     RowVer: "42",
@@ -46,6 +52,8 @@ function tabRow(overrides: Record<string, unknown> = {}) {
     ProjectId: 2,
     Title: "Page one",
     Content: "<p>Hello</p>",
+    LayoutJson: null,
+    StatusKey: null,
     SortOrder: 1,
     CreatedAtUtc: new Date("2026-01-01T00:00:00Z"),
     UpdatedAtUtc: null,
@@ -55,7 +63,25 @@ function tabRow(overrides: Record<string, unknown> = {}) {
 }
 
 function sectionRow(overrides: Record<string, unknown> = {}) {
-  return { NoteSectionId: 3, NoteId: 4, Title: "Design", SortOrder: 1, RowVer: "5", ...overrides };
+  return {
+    NoteSectionId: 3,
+    NoteId: 4,
+    Title: "Design",
+    PageNumberStyle: null,
+    SortOrder: 1,
+    RowVer: "5",
+    ...overrides,
+  };
+}
+
+/** One flow block of page text, as the workspace saves it (ADR-0084). */
+function layout(html: string) {
+  return {
+    fontFamily: "font-sans" as const,
+    fontSize: "16px" as const,
+    blocks: [{ type: "flow" as const, id: "b1", image: null, html }],
+    stickyNotes: [],
+  };
 }
 
 function lastCall() {
@@ -87,6 +113,8 @@ describe("notes repository", () => {
       Page: 2,
       PageSize: 25,
       WithoutProject: false,
+      NotebookId: null,
+      WithoutNotebook: false,
     });
   });
 
@@ -191,10 +219,25 @@ describe("notes repository", () => {
 
   it("update carries rowVer for optimistic concurrency", async () => {
     execProc.mockResolvedValue([noteRow({ Title: "Renamed" })]);
-    await updateNote({ noteId: 4, title: "Renamed", rowVer: 42 }, 1);
+    await updateNote(
+      {
+        noteId: 4,
+        title: "Renamed",
+        ownerName: "Amina",
+        status: "in-review",
+        targetDate: "2026-03-01",
+        tags: ["design"],
+        rowVer: 42,
+      },
+      1,
+    );
     expect(execProc).toHaveBeenCalledWith("usp_Note_Update", {
       NoteId: 4,
       Title: "Renamed",
+      OwnerName: "Amina",
+      StatusKey: "in-review",
+      TargetDate: "2026-03-01",
+      TagsJson: '["design"]',
       RowVer: 42,
       ActorUserId: 1,
     });
@@ -280,12 +323,23 @@ describe("notes repository", () => {
 
   it("update, delete, reorder and remove of tabs forward their ids and RowVers", async () => {
     execProc.mockResolvedValue([sectionRow({ Title: "Build" })]);
-    expect((await updateNoteSection({ sectionId: 3, title: "Build", rowVer: 5 }, 1)).Title).toBe(
-      "Build",
-    );
+    expect(
+      (
+        await updateNoteSection(
+          { sectionId: 3, title: "Build", pageNumberStyle: "roman", rowVer: 5 },
+          1,
+        )
+      ).Title,
+    ).toBe("Build");
     expect(lastCall()).toEqual([
       "usp_NoteSection_Update",
-      { NoteSectionId: 3, Title: "Build", RowVer: 5, ActorUserId: 1 },
+      {
+        NoteSectionId: 3,
+        Title: "Build",
+        PageNumberStyle: "roman",
+        RowVer: 5,
+        ActorUserId: 1,
+      },
     ]);
 
     execProc.mockReset();
@@ -314,13 +368,14 @@ describe("notes repository", () => {
     expect(JSON.parse(lastCall()[1].OrderJson as string)).toEqual(order);
   });
 
-  it("updateNoteTab sanitises the content and stores its plain text for search", async () => {
+  it("updateNoteTab sanitises the page's blocks and stores their plain text for search", async () => {
     execProc.mockResolvedValue([tabRow()]);
     await updateNoteTab(
       {
         noteTabId: 9,
         title: "Page one",
-        content: "<p>Hello <strong>world</strong></p><script>alert(1)</script>",
+        layout: layout("<p>Hello <strong>world</strong></p><script>alert(1)</script>"),
+        status: "draft",
         rowVer: 7,
       },
       1,
@@ -336,11 +391,16 @@ describe("notes repository", () => {
     expect(String(params.SearchText)).toContain("Hello world");
     expect(String(params.SearchText)).not.toContain("<");
     expect(String(params.SearchText)).not.toContain("alert");
+    expect(params.StatusKey).toBe("draft");
+    expect(String(params.LayoutJson)).toContain('"blocks"');
   });
 
-  it("updateNoteTab sends null content and search text when empty", async () => {
+  it("updateNoteTab sends null content and search text when the page has no words", async () => {
     execProc.mockResolvedValue([tabRow({ Content: null })]);
-    await updateNoteTab({ noteTabId: 9, title: "Page one", content: null, rowVer: 7 }, 1);
+    await updateNoteTab(
+      { noteTabId: 9, title: "Page one", layout: layout(""), status: null, rowVer: 7 },
+      1,
+    );
     const [, params] = lastCall();
     expect(params.Content).toBeNull();
     expect(params.SearchText).toBeNull();

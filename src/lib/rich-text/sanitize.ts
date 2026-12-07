@@ -198,6 +198,8 @@ const OPTIONS: sanitizeHtml.IOptions = {
     "li",
     ...HEADINGS,
     "blockquote",
+    // Inline code carries no attributes and no behaviour of its own (ADR-0084 §2.6).
+    "code",
     "table",
     "thead",
     "tbody",

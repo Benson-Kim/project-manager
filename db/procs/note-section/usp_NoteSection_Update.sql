@@ -1,13 +1,15 @@
--- usp_NoteSection_Update — rename a tab (ADR-0053); RowVer-guarded (CONFLICT 50002 when stale);
--- audits in-transaction; returns the row. The project is the tab's note's.
+-- usp_NoteSection_Update — rename a tab and set how its pages are numbered (ADR-0053, ADR-0084);
+-- RowVer-guarded (CONFLICT 50002 when stale); audits in-transaction; returns the row.
+-- The project is the tab's note's.
 -- Access: Contributor on the note's project, or a per-person grant (notes:update, ADR-0024).
--- VALIDATION 50004: a blank title.
+-- VALIDATION 50004: a blank title; an unknown page-number style.
 -- Entity app.NoteSection (tabs of pages). Module: notes (#14).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_NoteSection_Update
-    @NoteSectionId INT,
-    @Title         NVARCHAR(255) = NULL,
+    @NoteSectionId   INT,
+    @Title           NVARCHAR(255) = NULL,
+    @PageNumberStyle NVARCHAR(24)  = NULL,
     @RowVer        BIGINT,
     @ActorUserId   INT
 AS
@@ -31,15 +33,21 @@ BEGIN
     IF @Title IS NULL
         THROW 50004, N'VALIDATION:Title is required', 1;
 
+    SET @PageNumberStyle = NULLIF(TRIM(@PageNumberStyle), N'');
+    IF @PageNumberStyle IS NOT NULL
+       AND @PageNumberStyle NOT IN (N'page-x-of-y', N'x-slash-y', N'roman', N'hidden')
+        THROW 50004, N'VALIDATION:Unknown page-number style', 1;
+
     BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT NoteSectionId, [NoteId], [Title], [SortOrder]
+        (SELECT NoteSectionId, [NoteId], [Title], PageNumberStyle, [SortOrder]
          FROM app.NoteSection WHERE NoteSectionId = @NoteSectionId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
     UPDATE app.NoteSection SET
-        [Title]      = @Title,
+        [Title]         = @Title,
+        PageNumberStyle = @PageNumberStyle,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE NoteSectionId = @NoteSectionId AND IsDeleted = 0
@@ -53,7 +61,7 @@ BEGIN
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.NoteSection', CAST(@NoteSectionId AS NVARCHAR(64)), @Before,
-            (SELECT NoteSectionId, [NoteId], [Title], [SortOrder]
+            (SELECT NoteSectionId, [NoteId], [Title], PageNumberStyle, [SortOrder]
              FROM app.NoteSection WHERE NoteSectionId = @NoteSectionId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -63,6 +71,7 @@ BEGIN
            [NoteId],
            @RowProjectId AS ProjectId,
            [Title],
+           PageNumberStyle,
            [SortOrder],
            CAST(RowVer AS BIGINT) AS RowVer
     FROM app.NoteSection
