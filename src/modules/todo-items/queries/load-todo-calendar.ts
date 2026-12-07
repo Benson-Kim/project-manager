@@ -5,7 +5,7 @@ import {
   type CalendarEntry,
   type MonthGrid,
 } from "../calendar";
-import { nonWorkingDaySet } from "../non-working-days";
+import { daysThatMoveWork } from "../non-working-days";
 import { listNonWorkingDays } from "../repository/non-working-days";
 import { listTodoCalendar } from "../repository/todo-recurrence";
 import type { NonWorkingDay } from "../schemas/non-working-day";
@@ -42,7 +42,7 @@ export async function loadTodoCalendar(
     occurrences,
     grid.window,
     today,
-    nonWorkingDaySet(nonWorkingDays),
+    daysThatMoveWork(nonWorkingDays),
   );
   return { month, grid, today, entries, cut, nonWorkingDays };
 }

@@ -6,6 +6,8 @@ import { messages } from "@/lib/messages";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { NewNoteButton } from "@/modules/notes/components/new-note-button";
 import { NotesView } from "@/modules/notes/components/notes-view";
+import { parseNotebookFilter } from "@/modules/notes/notebook-filter-params";
+import { listNotebooks } from "@/modules/notes/repository/notebooks";
 import { listNotes } from "@/modules/notes/repository/notes";
 import { NOTE_SORT } from "@/modules/notes/schemas/note";
 import { filteredProjectId, parseProjectFilter } from "@/modules/projects/project-options";
@@ -35,10 +37,15 @@ export default async function GlobalNotesPage({
   const projectFilter = parseProjectFilter(flattenSearchParams(raw).project, projectOptions);
   const targetProjectId = filteredProjectId(projectFilter);
 
+  const notebooks = await listNotebooks(session.userId, targetProjectId);
+  const notebookFilter = parseNotebookFilter(flattenSearchParams(raw).notebook, notebooks);
+
   const [rows, preference, allows] = await Promise.all([
     listForView(listParams, (p, size) =>
       listNotes(p, session.userId, targetProjectId, size, {
         withoutProject: projectFilter.kind === "none",
+        notebookId: notebookFilter.notebookId,
+        withoutNotebook: notebookFilter.withoutNotebook,
       }),
     ),
     getListPreference(session.userId, "notes").catch(() => null),
@@ -61,8 +68,11 @@ export default async function GlobalNotesPage({
           page={listParams.page}
           initialView={initialViewOf(listParams.view, preference?.viewMode)}
           layout={preference?.layout}
-          filtersActive={Boolean(listParams.q) || projectFilter.kind !== "all"}
+          filtersActive={
+            Boolean(listParams.q) || projectFilter.kind !== "all" || notebookFilter.active
+          }
           projectFilterOptions={projectOptions}
+          notebookOptions={notebooks}
           emptyBody={messages.notes.emptyBodyAll}
           newItemAction={newNote}
         />

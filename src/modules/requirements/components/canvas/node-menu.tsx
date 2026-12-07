@@ -22,6 +22,7 @@ export function NodeMenu({
   onInspect,
   onStartLink,
   onFocus,
+  onWholeTrace,
   onShowAll,
   onHide,
 }: {
@@ -32,6 +33,7 @@ export function NodeMenu({
   onInspect: (requirementId: number) => void;
   onStartLink: (fromDownstream: boolean) => void;
   onFocus: () => void;
+  onWholeTrace?: () => void;
   onShowAll?: () => void;
   onHide: (item: CanvasItem) => void;
 }) {
@@ -61,6 +63,11 @@ export function NodeMenu({
       <MenuButton testId="canvas-menu-focus" onClick={onFocus}>
         {M.focus}
       </MenuButton>
+      {onWholeTrace ? (
+        <MenuButton testId="canvas-menu-whole-trace" onClick={onWholeTrace}>
+          {M.wholeTrace}
+        </MenuButton>
+      ) : null}
       {onShowAll ? (
         <MenuButton testId="canvas-menu-show-all-links" onClick={onShowAll}>
           {M.showAllLinks}

@@ -50,16 +50,28 @@ export function SharedToolbarScope({ children }: { children: ReactNode }) {
   return <SharedToolbarContext.Provider value={value}>{children}</SharedToolbarContext.Provider>;
 }
 
-/** The strip itself: put it once, above the boxes it serves. */
-export function SharedEditorToolbar() {
+/**
+ * The strip itself: put it once, above the boxes it serves. `inline` is for a
+ * page that already has a bar of its own: the controls join that bar instead of
+ * sitting in a box of their own under it.
+ */
+export function SharedEditorToolbar({ inline = false }: { inline?: boolean } = {}) {
   const shared = useSharedToolbar();
   if (!shared?.active) return null;
   return (
     <div
-      className="sticky top-[var(--editor-toolbar-top,0px)] z-20 rounded-md border border-line bg-surface print:hidden"
+      className={
+        inline
+          ? "contents print:hidden"
+          : "sticky top-[var(--editor-toolbar-top,0px)] z-20 rounded-md border border-line bg-surface print:hidden"
+      }
       data-testid="shared-toolbar"
     >
-      <EditorToolbar editor={shared.active.editor} onOpenLink={shared.active.openLink} />
+      <EditorToolbar
+        editor={shared.active.editor}
+        onOpenLink={shared.active.openLink}
+        inline={inline}
+      />
     </div>
   );
 }

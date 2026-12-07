@@ -54,7 +54,7 @@ BEGIN
               AND d.AlertDate = @NowDate
           )
       AND a.IsDismissed = 0
-      AND t.[Status] NOT IN (N'Completed', N'Cancelled')
+      AND (t.[Status] IS NULL OR t.[Status] NOT IN (N'Completed', N'Cancelled'))
       AND a.AlertDay IS NOT NULL
       AND (
             CAST(a.AlertDay AS DATE) < @NowDate

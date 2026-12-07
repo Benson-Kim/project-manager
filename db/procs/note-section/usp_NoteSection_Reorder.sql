@@ -81,6 +81,7 @@ BEGIN
            [NoteId],
            @RowProjectId AS ProjectId,
            [Title],
+           PageNumberStyle,
            [SortOrder],
            CAST(RowVer AS BIGINT) AS RowVer
     FROM app.NoteSection

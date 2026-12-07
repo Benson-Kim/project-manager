@@ -1,7 +1,7 @@
 import { action } from "@/lib/action";
 import {
   createChoiceInput,
-  createRegisterColumnInput,
+  createColumnInputFor,
   deleteChoiceInput,
   deleteRegisterColumnInput,
   labelInputsFor,
@@ -27,7 +27,8 @@ export function customColumnActions<const T extends readonly BuiltInColumn[]>(co
   page: string[];
 }) {
   const repo = customColumnRepository(config.entity, config.builtIns);
-  const labels = labelInputsFor(config.builtIns);
+  const labels = labelInputsFor(config.builtIns, config.entity);
+  const createColumn = createColumnInputFor(config.entity);
   const { resource, page } = config;
   const create = `${resource}:create` as const;
   const update = `${resource}:update` as const;
@@ -50,7 +51,7 @@ export function customColumnActions<const T extends readonly BuiltInColumn[]>(co
     }),
     createColumn: action({
       name: `${resource}.column.create`,
-      schema: createRegisterColumnInput,
+      schema: createColumn,
       permission: create,
       revalidate: page,
       handler: (input, ctx) => repo.createColumn(input, ctx.session.userId),

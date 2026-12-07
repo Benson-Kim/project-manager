@@ -3,12 +3,16 @@ import {
   createPlannerEntryInput,
   plannerEntryRowSchema,
   plannerWindowInput,
+  renamedTodoRowSchema,
+  renameTodoItemInput,
   scheduledSlotRowSchema,
   scheduleTodoItemInput,
   unscheduleTodoItemInput,
   wallClockDate,
   type CreatePlannerEntryInput,
   type PlannerEntry,
+  type RenamedTodo,
+  type RenameTodoItemInput,
   type ScheduledSlot,
   type ScheduleTodoItemInput,
   type UnscheduleTodoItemInput,
@@ -46,11 +50,26 @@ export async function unscheduleTodoItem(
   return scheduledSlotRowSchema.parse(rows[0]);
 }
 
+/** Retitle a to-do; its slot, its dates and every other field stay as they are. */
+export async function renameTodoItem(
+  input: RenameTodoItemInput,
+  actorUserId: number,
+): Promise<RenamedTodo> {
+  const parsed = renameTodoItemInput.parse(input);
+  const rows = await execProc("usp_TodoItem_Rename", {
+    TodoItemId: parsed.todoItemId,
+    TodoItem: parsed.title,
+    RowVer: parsed.rowVer,
+    ActorUserId: actorUserId,
+  });
+  return renamedTodoRowSchema.parse(rows[0]);
+}
+
 /** A to-do typed into a planner slot: it starts that day and holds the slot. */
 export async function createPlannerEntry(
   input: CreatePlannerEntryInput,
   actorUserId: number,
-): Promise<ScheduledSlot> {
+): Promise<PlannerEntry> {
   const parsed = createPlannerEntryInput.parse(input);
   const rows = await execProc("usp_TodoItem_Create", {
     ProjectId: parsed.projectId ?? null,
@@ -60,7 +79,7 @@ export async function createPlannerEntry(
     ScheduledEnd: wallClockDate(parsed.end),
     ActorUserId: actorUserId,
   });
-  return scheduledSlotRowSchema.parse(rows[0]);
+  return plannerEntryRowSchema.parse(rows[0]);
 }
 
 /** The to-dos placed in a window of days (at most 31), oldest slot first. */

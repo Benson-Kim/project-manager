@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { PrintButton } from "@/components/ui/print-button";
-import { RichTextView } from "@/components/ui/rich-text/rich-text-view";
 import { messages } from "@/lib/messages";
 import { noteHref } from "../note-links";
 import { groupPages } from "../notebook-model";
 import type { NoteWorkspace } from "../schemas/note";
+import { parsePageLayout } from "../schemas/page-layout";
+import { formatPageNumber } from "../notebook/page-model";
+import { blockViews } from "./notebook/block-views";
+import { PrintedBlocks } from "./notebook/printed-blocks";
 
 const M = messages.notes;
 
@@ -69,18 +72,36 @@ export function NotebookPrint({ workspace }: { workspace: NoteWorkspace }) {
                   {section.Title}
                 </h2>
               ) : null}
-              {pages.map((page) => (
-                <section
-                  key={page.NoteTabId}
-                  data-testid="print-note-page"
-                  className="flex flex-col gap-2"
-                >
-                  <PageHeading className="text-xl font-semibold wrap-anywhere">
-                    {page.Title ?? M.page}
-                  </PageHeading>
-                  <RichTextView html={page.Content} />
-                </section>
-              ))}
+              {pages.map((page, index) => {
+                const layout = parsePageLayout(page.LayoutJson, page.Content);
+                const number = formatPageNumber(
+                  section?.PageNumberStyle ?? null,
+                  index,
+                  pages.length,
+                  { pageOf: M.pageOf },
+                );
+                return (
+                  <section
+                    key={page.NoteTabId}
+                    data-testid="print-note-page"
+                    className={`flex flex-col gap-2 ${layout.fontFamily}`}
+                    style={{ fontSize: layout.fontSize }}
+                  >
+                    <div className="flex items-baseline justify-between gap-3">
+                      <PageHeading className="text-xl font-semibold wrap-anywhere">
+                        {page.Title ?? M.page}
+                      </PageHeading>
+                      {number ? (
+                        <span className="shrink-0 font-mono text-xs text-ink-muted">{number}</span>
+                      ) : null}
+                    </div>
+                    <PrintedBlocks
+                      blocks={layout.blocks}
+                      views={blockViews([page])[page.NoteTabId] ?? {}}
+                    />
+                  </section>
+                );
+              })}
             </section>
           ))
         )}

@@ -16,6 +16,8 @@ import { messages } from "@/lib/messages";
 import { noteHref } from "../note-links";
 import type { NoteListRow } from "../schemas/note";
 import { NOTE_SORT } from "../schemas/note";
+import type { NotebookRow } from "../schemas/notebook";
+import { NotebookFilter } from "./notebook-filter";
 
 const M = messages.notes;
 
@@ -31,6 +33,7 @@ export function NotesView({
   layout,
   filtersActive,
   projectFilterOptions,
+  notebookOptions,
   emptyBody = M.emptyBody,
   newItemAction,
 }: {
@@ -42,6 +45,8 @@ export function NotesView({
   filtersActive: boolean;
   /** The projects of the cross-project page's filter; omitted on a project page. */
   projectFilterOptions?: readonly { id: number; name: string }[];
+  /** The shelves this list may be narrowed to (ADR-0084). */
+  notebookOptions?: readonly NotebookRow[];
   emptyBody?: string;
   newItemAction?: React.ReactNode;
 }) {
@@ -75,6 +80,12 @@ export function NotesView({
           },
         ]
       : []),
+    {
+      key: "NotebookName",
+      header: M.notebook,
+      priority: 2,
+      render: (r) => r.NotebookName ?? M.ungrouped,
+    },
     { key: "TabCount", header: M.pageCount, priority: 2, render: (r) => r.TabCount },
     {
       key: "LastEditedAtUtc",
@@ -107,7 +118,7 @@ export function NotesView({
             </p>
           ) : null}
           <p className="text-sm text-ink-muted">
-            {`${row.TabCount} ${M.pageCount.toLowerCase()} · ${formatDate(row.LastEditedAtUtc)}`}
+            {`${row.NotebookName ?? M.ungrouped} · ${row.TabCount} ${M.pageCount.toLowerCase()} · ${formatDate(row.LastEditedAtUtc)}`}
           </p>
         </div>
       )}
@@ -117,6 +128,9 @@ export function NotesView({
         <Toolbar>
           <SearchInput testId="notes-search" />
           {projectFilterOptions ? <ProjectFilter options={projectFilterOptions} /> : null}
+          {notebookOptions && notebookOptions.length > 0 ? (
+            <NotebookFilter options={notebookOptions} />
+          ) : null}
           {viewToggle}
         </Toolbar>
       )}

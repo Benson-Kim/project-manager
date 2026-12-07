@@ -71,3 +71,20 @@ export class DatabaseUnavailableError extends AppError {
 export function isDatabaseUnavailable(err: unknown): err is DatabaseUnavailableError {
   return err instanceof DatabaseUnavailableError;
 }
+
+/**
+ * The app stopped waiting on a server that is still working: one statement ran longer
+ * than it was given to answer, or no connection came free for it in time. Nothing is
+ * restarted and nothing is repeated — the statement may still be running, and the work
+ * it was asked to do, or the number of them at once, is the problem.
+ */
+export class DatabaseTimeoutError extends AppError {
+  constructor() {
+    super("INTERNAL", "Database timed out");
+    this.name = "DatabaseTimeoutError";
+  }
+}
+
+export function isDatabaseTimeout(err: unknown): err is DatabaseTimeoutError {
+  return err instanceof DatabaseTimeoutError;
+}

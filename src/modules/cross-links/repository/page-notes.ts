@@ -34,6 +34,8 @@ export function mapPageNoteRow(raw: unknown): PageNoteItem {
     anchorLabel: row.AnchorLabel,
     body: row.Body,
     color: row.Color,
+    posX: row.PosX,
+    posY: row.PosY,
     href: buildLocationHref(loc, row.ProjectId),
     createdBy: row.CreatedBy,
     createdAtUtc: row.CreatedAtUtc,
@@ -88,6 +90,8 @@ export async function createPageNote(
     AnchorLabel: parsed.anchorLabel,
     Body: parsed.body,
     Color: parsed.color,
+    PosX: parsed.posX,
+    PosY: parsed.posY,
     ActorUserId: actorUserId,
   });
   if (!rows[0]) throw new AppError("NOT_FOUND", "Page note not found");
@@ -103,6 +107,8 @@ export async function updatePageNote(
     PageNoteId: parsed.pageNoteId,
     Body: parsed.body,
     Color: parsed.color,
+    PosX: parsed.posX,
+    PosY: parsed.posY,
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
   });

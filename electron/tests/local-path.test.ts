@@ -2,14 +2,19 @@ import { readFileSync } from "node:fs";
 import type { IpcMainInvokeEvent } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import { OPEN_LOCAL_PATH_CHANNEL } from "../ipc-channels";
-import { openLocalFolder, registerLocalPathIpc, type OpenLocalPathResult } from "../local-path";
+import {
+  openLocalTarget,
+  registerLocalPathIpc,
+  type LocalTargetKind,
+  type OpenLocalPathResult,
+} from "../local-path";
 
 const FOLDER = String.raw`C:\Users\maina\Documents\CIUSS Pilot 2025`;
 
-function deps(isDirectory: (folder: string) => boolean = () => true) {
+function deps(kindOf: (target: string) => LocalTargetKind | null = () => "folder") {
   return {
-    isDirectory: vi.fn(isDirectory),
-    openPath: vi.fn<(folder: string) => Promise<string>>(async () => ""),
+    kindOf: vi.fn(kindOf),
+    openPath: vi.fn<(target: string) => Promise<string>>(async () => ""),
   };
 }
 
@@ -39,20 +44,28 @@ describe("opening a folder link", () => {
   it("opens an existing folder, normalised, and nothing else", async () => {
     const d = deps();
     await expect(
-      openLocalFolder("  C:/Users/maina/Documents/CIUSS Pilot 2025/ ", d),
+      openLocalTarget("  C:/Users/maina/Documents/CIUSS Pilot 2025/ ", d),
     ).resolves.toEqual({ ok: true });
     expect(d.openPath).toHaveBeenCalledWith(`${FOLDER}\\`);
   });
 
-  it("says not found for a missing path, a file, or a folder it cannot read", async () => {
-    for (const isDirectory of [
-      () => false,
+  // What the user asked for: a link to a file opens the file, not a path to copy.
+  it("opens a file as it stands, with no trailing separator", async () => {
+    const file = String.raw`C:\Users\maina\Documents\Plan.pdf`;
+    const d = deps(() => "file");
+    await expect(openLocalTarget(file, d)).resolves.toEqual({ ok: true });
+    expect(d.openPath).toHaveBeenCalledWith(file);
+  });
+
+  it("says not found when nothing is there, or the path cannot be read", async () => {
+    for (const kindOf of [
+      () => null,
       () => {
         throw new Error("EACCES");
       },
     ]) {
-      const d = deps(isDirectory);
-      await expect(openLocalFolder(FOLDER, d)).resolves.toEqual({ ok: false, reason: "notFound" });
+      const d = deps(kindOf as () => LocalTargetKind | null);
+      await expect(openLocalTarget(FOLDER, d)).resolves.toEqual({ ok: false, reason: "notFound" });
       expect(d.openPath).not.toHaveBeenCalled();
     }
   });
@@ -74,8 +87,8 @@ describe("opening a folder link", () => {
       { path: FOLDER },
     ]) {
       const d = deps();
-      await expect(openLocalFolder(input, d)).resolves.toEqual({ ok: false, reason: "refused" });
-      expect(d.isDirectory).not.toHaveBeenCalled();
+      await expect(openLocalTarget(input, d)).resolves.toEqual({ ok: false, reason: "refused" });
+      expect(d.kindOf).not.toHaveBeenCalled();
       expect(d.openPath).not.toHaveBeenCalled();
     }
   });
@@ -83,13 +96,13 @@ describe("opening a folder link", () => {
   it("reports a refusal when Windows will not open the folder", async () => {
     const d = deps();
     d.openPath.mockResolvedValueOnce("Access is denied.");
-    await expect(openLocalFolder(FOLDER, d)).resolves.toEqual({ ok: false, reason: "refused" });
+    await expect(openLocalTarget(FOLDER, d)).resolves.toEqual({ ok: false, reason: "refused" });
   });
 
   it("reports a refusal when the shell call itself fails", async () => {
     const d = deps();
     d.openPath.mockRejectedValueOnce(new Error("shell unavailable"));
-    await expect(openLocalFolder(FOLDER, d)).resolves.toEqual({ ok: false, reason: "refused" });
+    await expect(openLocalTarget(FOLDER, d)).resolves.toEqual({ ok: false, reason: "refused" });
   });
 });
 
@@ -108,7 +121,7 @@ describe("folder link IPC", () => {
       ["C:\\", "C:\\"],
     ]) {
       const d = deps();
-      await openLocalFolder(input, d);
+      await openLocalTarget(input, d);
       expect(d.openPath).toHaveBeenCalledWith(opened);
     }
   });
@@ -138,27 +151,27 @@ describe("a folder that resolves to somewhere else", () => {
 
   it("opens the resolved local folder, not the path that was typed", async () => {
     const d = resolving(String.raw`D:\Real\Share`);
-    await expect(openLocalFolder(FOLDER, d)).resolves.toEqual({ ok: true });
+    await expect(openLocalTarget(FOLDER, d)).resolves.toEqual({ ok: true });
     expect(d.openPath).toHaveBeenCalledWith("D:\\Real\\Share\\");
   });
 
   it("refuses a mapped drive or link that lands on a network share", async () => {
     for (const unc of ["\\\\server\\share\\docs", "\\\\?\\UNC\\server\\share\\docs"]) {
       const d = resolving(unc);
-      await expect(openLocalFolder(FOLDER, d)).resolves.toEqual(refused);
+      await expect(openLocalTarget(FOLDER, d)).resolves.toEqual(refused);
       expect(d.openPath).not.toHaveBeenCalled();
     }
   });
 
   it("accepts the extended prefix on a local drive", async () => {
     const d = resolving("\\\\?\\C:\\Users\\maina\\Documents");
-    await expect(openLocalFolder(FOLDER, d)).resolves.toEqual({ ok: true });
+    await expect(openLocalTarget(FOLDER, d)).resolves.toEqual({ ok: true });
     expect(d.openPath).toHaveBeenCalledWith("C:\\Users\\maina\\Documents\\");
   });
 
   it("checks the resolved path again, so a link to a folder named like a program is refused", async () => {
     const d = resolving(String.raw`C:\Tools\setup.exe`);
-    await expect(openLocalFolder(FOLDER, d)).resolves.toEqual(refused);
+    await expect(openLocalTarget(FOLDER, d)).resolves.toEqual(refused);
     expect(d.openPath).not.toHaveBeenCalled();
     expect(d.refuse).toHaveBeenCalledOnce();
   });
@@ -171,7 +184,7 @@ describe("a folder that resolves to somewhere else", () => {
     ]) {
       vi.useFakeTimers();
       const d = resolving(make);
-      const result = openLocalFolder(FOLDER, d);
+      const result = openLocalTarget(FOLDER, d);
       await vi.advanceTimersByTimeAsync(5_000);
       await expect(result).resolves.toEqual(refused);
       expect(d.openPath).not.toHaveBeenCalled();
@@ -182,7 +195,7 @@ describe("a folder that resolves to somewhere else", () => {
   it("is wired to the real file system in the app", () => {
     const main = readFileSync("electron/main.ts", "utf8");
     expect(main).toMatch(
-      /realPath:\s*async\s*\(folder\)\s*=>\s*fs\.realpathSync\.native\(folder\)/,
+      /realPath:\s*async\s*\(target\)\s*=>\s*fs\.realpathSync\.native\(target\)/,
     );
   });
 });

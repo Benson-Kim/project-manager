@@ -21,7 +21,7 @@ export function WhiteboardForm({
   rename,
   onDone,
 }: {
-  projectId: number;
+  projectId: number | null;
   rename?: { whiteboardId: number; name: string; withRowVer: WithRowVer };
   /** Closes the dialog the form sits in; given, the form also shows Cancel. */
   onDone?: () => void;

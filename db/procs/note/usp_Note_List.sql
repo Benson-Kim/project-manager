@@ -8,6 +8,8 @@
 --   FORBIDDEN_ROW 50003); cross-project reads (@ProjectId NULL) return only rows the actor has a
 --   level on: assigned projects plus the project-less shared space (Admin sees all).
 -- ProjectName: the cross-project list's Project column (NULL for a project-less notebook).
+-- NotebookName: the shelf the notebook sits on (ADR-0084), NULL when it sits on none;
+--   @NotebookId filters to one shelf; @WithoutNotebook = 1 keeps only the ungrouped notes.
 -- ActorAccess / ActorGrants / ActorRevokes (ADR-0023, ADR-0024) as in the other list procs.
 -- Entity app.Note (source: tblNotes). Module: notes (#14).
 USE ProjectManager;
@@ -20,7 +22,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_Note_List
     @SortDir     VARCHAR(4)    = 'asc',
     @Page        INT           = 1,
     @PageSize    INT           = 25,
-    @WithoutProject BIT        = 0
+    @WithoutProject BIT        = 0,
+    @NotebookId  INT           = NULL,
+    @WithoutNotebook BIT       = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -42,7 +46,13 @@ BEGIN
     SELECT n.NoteId,
            n.[ProjectId],
            p.ProjectName,
+           n.NotebookId,
+           nb.[Title] AS NotebookName,
            n.[Title],
+           n.OwnerName,
+           n.StatusKey,
+           n.TargetDate,
+           n.TagsJson,
            n.CreatedAtUtc,
            n.UpdatedAtUtc,
            CAST(n.RowVer AS BIGINT) AS RowVer,
@@ -54,6 +64,7 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.Note AS n
     LEFT JOIN app.Project AS p ON p.ProjectId = n.ProjectId
+    LEFT JOIN app.Notebook AS nb ON nb.NotebookId = n.NotebookId AND nb.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, n.ProjectId, 1) acc
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, n.ProjectId, N'notes') ov
     CROSS APPLY (SELECT COUNT(*) AS TabCount,
@@ -67,6 +78,8 @@ BEGIN
       AND (@ProjectId IS NULL OR n.ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
       AND (@WithoutProject = 0 OR n.ProjectId IS NULL)
+      AND (@NotebookId IS NULL OR n.NotebookId = @NotebookId)
+      AND (@WithoutNotebook = 0 OR n.NotebookId IS NULL)
       AND (@Search IS NULL
            OR n.[Title] LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR EXISTS (SELECT 1 FROM app.NoteTab AS s
@@ -78,6 +91,8 @@ BEGIN
         CASE WHEN @SortBy = N'Title'           AND @SortDir = 'desc' THEN n.[Title] END DESC,
         CASE WHEN @SortBy = N'ProjectName'     AND @SortDir = 'asc'  THEN p.ProjectName END ASC,
         CASE WHEN @SortBy = N'ProjectName'     AND @SortDir = 'desc' THEN p.ProjectName END DESC,
+        CASE WHEN @SortBy = N'NotebookName'    AND @SortDir = 'asc'  THEN nb.[Title] END ASC,
+        CASE WHEN @SortBy = N'NotebookName'    AND @SortDir = 'desc' THEN nb.[Title] END DESC,
         CASE WHEN @SortBy = N'TabCount'        AND @SortDir = 'asc'  THEN tabs.TabCount END ASC,
         CASE WHEN @SortBy = N'TabCount'        AND @SortDir = 'desc' THEN tabs.TabCount END DESC,
         CASE WHEN @SortBy = N'LastEditedAtUtc' AND @SortDir = 'asc'  THEN e.LastEditedAtUtc END ASC,

@@ -5,7 +5,7 @@ import { auth } from "./auth/provider";
 import { can } from "./auth/rbac";
 import { takeUserSlot } from "./rate-limit";
 import type { Permission, Session } from "./auth/types";
-import { AppError, type AppErrorCode } from "./errors";
+import { AppError, type AppErrorCode, isDatabaseTimeout, isDatabaseUnavailable } from "./errors";
 import { licenceMessages } from "./licence/messages";
 import { refuseIfReadOnly } from "./licence/write-check";
 import { messages } from "./messages";
@@ -101,6 +101,20 @@ function failureMessage(code: ActionErrorCode, reference: string): string {
   return copy ?? messages.errors.internalWithReference(reference);
 }
 
+/**
+ * An INTERNAL failure carries a reference because an application failure is the one kind
+ * the user has to report. A database that is not answering is not that kind: the reference
+ * leads to nothing the user did, and "try again" is the wrong instruction — the next
+ * attempt fails the same way, and after a statement has timed out it costs another half a
+ * minute to find that out. Sign-in says this in its own words already (auth/actions);
+ * these are for every other action, which until now said only that something went wrong.
+ */
+function databaseFailureMessage(err: unknown): string | undefined {
+  if (isDatabaseUnavailable(err)) return messages.errors.databaseUnavailable;
+  if (isDatabaseTimeout(err)) return messages.errors.databaseTimeout;
+  return undefined;
+}
+
 export function action<TSchema extends z.ZodType, TOutput>(
   options: ActionOptions<TSchema, TOutput>,
 ): (rawInput: unknown) => Promise<ActionResult<TOutput>> {
@@ -122,7 +136,11 @@ export function action<TSchema extends z.ZodType, TOutput>(
     // Failures are logged, except a schema failure: the form already shows it
     // per field.
     let userId: number | undefined;
-    const fail = (code: ActionErrorCode, detail: FailureDetail = {}): ActionResult<TOutput> => {
+    const fail = (
+      code: ActionErrorCode,
+      detail: FailureDetail = {},
+      copy?: string,
+    ): ActionResult<TOutput> => {
       const reference = newReference();
       console.error("[action] failed:", {
         action: options.name,
@@ -131,7 +149,7 @@ export function action<TSchema extends z.ZodType, TOutput>(
         userId,
         ...detail,
       });
-      return { ok: false, error: { code, message: failureMessage(code, reference) } };
+      return { ok: false, error: { code, message: copy ?? failureMessage(code, reference) } };
     };
 
     try {
@@ -184,7 +202,11 @@ export function action<TSchema extends z.ZodType, TOutput>(
       return { ok: true, data };
     } catch (err) {
       if (isRedirectLike(err)) throw err;
-      return fail(err instanceof AppError ? err.code : "INTERNAL", detailOf(err));
+      return fail(
+        err instanceof AppError ? err.code : "INTERNAL",
+        detailOf(err),
+        databaseFailureMessage(err),
+      );
     }
   };
 }

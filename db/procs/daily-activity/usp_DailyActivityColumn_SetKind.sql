@@ -16,15 +16,15 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT, @OldKind VARCHAR(20);
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldKind = Kind
+    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT, @OldKind VARCHAR(20);
+    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldKind = Kind
     FROM app.DailyActivityColumn WHERE DailyActivityColumnId = @DailyActivityColumnId AND IsDeleted = 0;
-    IF @ProjectId IS NULL
+    IF @Found = 0
         THROW 50001, N'NOT_FOUND:Column not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'daily-activities:update', @AllowProjectless = 0;
+         @MinLevel = N'Contributor', @Permission = N'daily-activities:update', @AllowProjectless = 1;
 
     IF @Kind IS NULL OR @Kind NOT IN ('date', 'text', 'document', 'choice')
         THROW 50004, N'VALIDATION:Pick what the column holds', 1;

@@ -18,10 +18,12 @@ export function isAllowedLinkHref(href: string): boolean {
 }
 
 /**
- * Local folder links (ADR-0075). Stored as data-local-path on an <a> with no
- * href, never a file: URL. Only drive paths ("C:\Users\...\CIUSS Pilot 2025");
- * UNC shares are refused because opening one sends Windows credentials to that
- * host. The desktop main process repeats this check before it opens anything.
+ * Links to this PC (ADR-0075): a folder to show in Explorer, or a document to open
+ * in whatever opens it. Stored as data-local-path on an <a> with no href, never a
+ * file: URL. Only drive paths ("C:\Users\...\CIUSS Pilot 2025"); UNC shares are
+ * refused because opening one sends Windows credentials to that host. Programs,
+ * scripts and macro documents are refused by extension, so following a link can
+ * start no code. The desktop main process repeats every check before it opens.
  */
 export const BLOCKED_LOCAL_EXTENSIONS: readonly string[] = [
   "exe",

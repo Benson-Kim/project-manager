@@ -3,19 +3,20 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { BELL_TONES, BellIcon, useBellTone } from "@/components/ui/alert-bell";
 import { Menu, MenuButton, MenuLink } from "@/components/ui/menu";
 import { messages } from "@/lib/messages";
 import { SEARCH_MAX_LENGTH } from "@/modules/search/schemas/search";
 import { useTheme } from "../theme/theme-provider";
 import { initialsFrom } from "./initials";
-import { bellLook } from "./bell-look";
 import { SignOutForm } from "./sign-out-form";
-import { BellIcon, MoonIcon, NewWindowIcon, SunIcon } from "./shell-icons";
+import { MoonIcon, NewWindowIcon, SunIcon } from "./shell-icons";
 
 export interface ShellAlert {
   id: number;
   title: string;
-  dueDate: string;
+  dueDate: string | null;
+  alertDay: string | null;
 }
 
 const iconButtonBase =
@@ -238,8 +239,9 @@ export interface ShellAlarm {
 }
 
 /**
- * Notifications bell (shell spec, issue #28): filled icon + red dot when
- * there are alerts, outline when none. Disclosure pattern: aria-expanded +
+ * Notifications bell (shell spec, issue #28): outline and muted when nothing is
+ * listed, the brand blue once an alert is set, red once an alarm is due.
+ * Disclosure pattern: aria-expanded +
  * controlled panel, Escape closes and returns focus, outside click closes.
  * Due to-do alarms come first ("Due now", each opens its to-do); while desktop
  * notifications are not decided yet, the panel offers to turn them on (the
@@ -257,8 +259,12 @@ export function NotificationsBell({
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const { state, ringing, count } = bellLook(alerts.length, alarms.length);
-  const hasAlerts = state === "filled";
+  const count = alerts.length + alarms.length;
+  const tone = useBellTone(
+    alerts.map((alert) => alert.id),
+    alarms.length > 0,
+  );
+  const hasAlerts = tone !== "idle";
 
   // Notification.permission exists only in the browser: read it after mount (no hydration mismatch).
   useEffect(() => {
@@ -302,9 +308,9 @@ export function NotificationsBell({
           hasAlerts ? messages.app.notificationsWithCount(count) : messages.app.notifications
         }
         data-testid="notifications-bell"
-        data-state={state}
-        data-ringing={ringing}
-        className={`${iconButtonBase} ${ringing ? "text-danger" : "text-ink-muted"}`}
+        data-state={hasAlerts ? "filled" : "outline"}
+        data-ringing={tone === "missed"}
+        className={`${iconButtonBase} ${BELL_TONES[tone].ink}`}
         onClick={() => setOpen((current) => !current)}
       >
         <BellIcon filled={hasAlerts} />
@@ -312,7 +318,7 @@ export function NotificationsBell({
           <span
             aria-hidden="true"
             data-testid="notifications-dot"
-            className="absolute top-1 right-1 size-2 rounded-full bg-danger"
+            className={`absolute top-1 right-1 size-2 rounded-full ${BELL_TONES[tone].dot}`}
           />
         ) : null}
       </button>
@@ -360,7 +366,17 @@ export function NotificationsBell({
                 className="flex min-h-10 flex-col justify-center px-6 py-1.5 text-sm"
               >
                 <span className="truncate font-medium text-ink">{alert.title}</span>
-                <span className="text-xs text-ink-muted">{alert.dueDate}</span>
+                {alert.alertDay !== null ? (
+                  <span
+                    data-testid="notification-alert"
+                    className={`text-xs ${BELL_TONES.set.ink}`}
+                  >
+                    {messages.todoItems.alertAt(alert.alertDay, null)}
+                  </span>
+                ) : null}
+                {alert.dueDate !== null ? (
+                  <span className="text-xs text-ink-muted">{alert.dueDate}</span>
+                ) : null}
               </li>
             ))}
           </ul>

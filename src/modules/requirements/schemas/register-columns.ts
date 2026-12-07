@@ -59,8 +59,10 @@ export const REGISTER_BUILT_IN_COLUMNS = [
 
 export type BuiltInColumnKey = (typeof REGISTER_BUILT_IN_COLUMNS)[number]["key"];
 
-export const { set: setLabelInput, clear: clearLabelInput } =
-  labelInputsFor(REGISTER_BUILT_IN_COLUMNS);
+export const { set: setLabelInput, clear: clearLabelInput } = labelInputsFor(
+  REGISTER_BUILT_IN_COLUMNS,
+  "Requirement",
+);
 
 export const registerColumnSchema = columnSchemaFor("Requirement");
 

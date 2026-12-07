@@ -23,7 +23,12 @@ BEGIN
 
     SELECT n.NoteId,
            n.[ProjectId],
+           n.NotebookId,
            n.[Title],
+           n.OwnerName,
+           n.StatusKey,
+           n.TargetDate,
+           n.TagsJson,
            n.CreatedAtUtc,
            n.UpdatedAtUtc,
            CAST(n.RowVer AS BIGINT) AS RowVer,
@@ -33,6 +38,8 @@ BEGIN
                    n.[ProjectId] AS ProjectId,
                    t.[Title],
                    t.[Content],
+                   t.LayoutJson,
+                   t.StatusKey,
                    t.[SortOrder],
                    t.CreatedAtUtc,
                    t.UpdatedAtUtc,
@@ -44,6 +51,7 @@ BEGIN
            (SELECT s.NoteSectionId,
                    s.[NoteId],
                    s.[Title],
+                   s.PageNumberStyle,
                    s.[SortOrder],
                    CAST(s.RowVer AS BIGINT) AS RowVer
             FROM app.NoteSection AS s

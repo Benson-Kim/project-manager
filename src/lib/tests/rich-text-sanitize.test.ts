@@ -164,7 +164,9 @@ describe("sanitizeRichText — XSS corpus", () => {
   it("drops script and style text, keeps the text of other stripped wrappers", () => {
     expect(sanitizeRichText("<p>a<script>alert(1)</script>b</p>")).toBe("<p>ab</p>");
     expect(sanitizeRichText("<p>a<style>p{}</style>b</p>")).toBe("<p>ab</p>");
-    expect(sanitizeRichText("<p><code>x</code> <kbd>y</kbd></p>")).toBe("<p>x y</p>");
+    // <code> is the editor's own inline-code mark, so it stays; <kbd> is not, so only its text does.
+    expect(sanitizeRichText("<p><code>x</code> <kbd>y</kbd></p>")).toBe("<p><code>x</code> y</p>");
+    expect(sanitizeRichText('<code class="x" onclick="alert(1)">y</code>')).toBe("<code>y</code>");
   });
 
   it("escapes text that looks like markup", () => {

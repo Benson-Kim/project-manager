@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { messages } from "@/lib/messages";
 import type { CrossLinkEndpointDto, CrossLinkItem } from "../schemas/cross-link";
-import type { PageNoteItem } from "../schemas/page-note";
 import { rowAnchorIdentity, type CrossLinkAnchorKind } from "../schemas/location";
 import { useCrossLinkMenu } from "./context-menu-bridge";
 import { StickyMark, STICKY_MARK_TRIGGER } from "./sticky-mark";
@@ -110,13 +109,6 @@ export function AnchorSlot({
     return true;
   });
 
-  const matchingNotes = ctx.notes.filter((note) => {
-    if (note.anchorKey !== anchorKey) return false;
-    if (wanted.entityId !== null && note.entityId !== wanted.entityId) return false;
-    if (wanted.subEntityId !== null && note.subEntityId !== wanted.subEntityId) return false;
-    return true;
-  });
-
   const pending = ctx.pendingSource;
   const waitingHere =
     pending !== null &&
@@ -126,10 +118,7 @@ export function AnchorSlot({
     (wanted.entityId === null || pending.entityId === wanted.entityId) &&
     (wanted.subEntityId === null || pending.subEntityId === wanted.subEntityId);
 
-  const marks: SlotMark[] = [
-    ...matchingLinks.map((link): SlotMark => ({ kind: "link", link })),
-    ...matchingNotes.map((note): SlotMark => ({ kind: "note", note })),
-  ];
+  const marks: SlotMark[] = matchingLinks.map((link): SlotMark => ({ kind: "link", link }));
   const { shown, hidden } = splitMarks(marks);
   const visible = expanded ? marks : shown;
   const empty = marks.length === 0 && !waitingHere;
@@ -156,21 +145,13 @@ export function AnchorSlot({
           <StickyMark kind="waiting" color="yellow" />
         </span>
       ) : null}
-      {visible.map((mark) =>
-        mark.kind === "link" ? (
-          <LinkMark
-            key={`cl-${mark.link.crossLinkId}-${mark.link.side}`}
-            link={mark.link}
-            onEdit={ctx.openEditCrossLink}
-          />
-        ) : (
-          <NoteMark
-            key={`pn-${mark.note.pageNoteId}`}
-            note={mark.note}
-            onEdit={ctx.openEditPageNote}
-          />
-        ),
-      )}
+      {visible.map((mark) => (
+        <LinkMark
+          key={`cl-${mark.link.crossLinkId}-${mark.link.side}`}
+          link={mark.link}
+          onEdit={ctx.openEditCrossLink}
+        />
+      ))}
       {!expanded && hidden.length > 0 ? (
         <button
           type="button"
@@ -180,14 +161,14 @@ export function AnchorSlot({
           onClick={() => setExpanded(true)}
           className={STICKY_MARK_TRIGGER}
         >
-          <StickyMark kind="note" color="gray" count={hidden.length} />
+          <StickyMark kind="more" color="gray" count={hidden.length} />
         </button>
       ) : null}
     </span>
   );
 }
 
-type SlotMark = { kind: "link"; link: CrossLinkItem } | { kind: "note"; note: PageNoteItem };
+type SlotMark = { kind: "link"; link: CrossLinkItem };
 
 function LinkMark({
   link,
@@ -224,21 +205,5 @@ function LinkMark({
         ···
       </button>
     </span>
-  );
-}
-
-function NoteMark({ note, onEdit }: { note: PageNoteItem; onEdit: (note: PageNoteItem) => void }) {
-  const name = stickyMarkName({ note: note.body }, messages.crossLinks.noteBadgeLabel);
-  return (
-    <button
-      type="button"
-      data-testid={`page-note-chip-${note.pageNoteId}`}
-      onClick={() => onEdit(note)}
-      className={STICKY_MARK_TRIGGER}
-      title={note.body}
-    >
-      <StickyMark kind="note" color={note.color} />
-      <span className="sr-only">{name}</span>
-    </button>
   );
 }

@@ -39,7 +39,7 @@ describe("keyword and supplier added columns", () => {
   });
 
   it("renames only the list's own columns", () => {
-    const keyword = labelInputsFor(KEYWORD_BUILT_IN_COLUMNS).set;
+    const keyword = labelInputsFor(KEYWORD_BUILT_IN_COLUMNS, "Keyword").set;
     expect(
       keyword.safeParse({ projectId: 2, columnKey: "Definition", label: "Meaning", rowVer: null })
         .success,
@@ -48,7 +48,7 @@ describe("keyword and supplier added columns", () => {
       keyword.safeParse({ projectId: 2, columnKey: "SupplierName", label: "x", rowVer: null })
         .success,
     ).toBe(false);
-    const supplier = labelInputsFor(SUPPLIER_BUILT_IN_COLUMNS).set;
+    const supplier = labelInputsFor(SUPPLIER_BUILT_IN_COLUMNS, "Supplier").set;
     expect(
       supplier.safeParse({ projectId: 2, columnKey: "Rating", label: "Score", rowVer: null })
         .success,

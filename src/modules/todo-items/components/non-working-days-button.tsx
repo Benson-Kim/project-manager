@@ -1,0 +1,66 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { messages } from "@/lib/messages";
+import { listNonWorkingDaysAction } from "../actions/non-working-days";
+import { monthGrid } from "../calendar";
+import type { NonWorkingDay } from "../schemas/non-working-day";
+import { NonWorkingDaysDialog } from "./non-working-days-dialog";
+
+const N = messages.todoItems.nonWorkingDays;
+
+/**
+ * The one way in to marking vacation, days off and statutory holidays. Any view that shows dates
+ * offers it with a single line: a view already holding the month's marks hands them over, and one
+ * that does not leaves `days` out, so this reads them itself when the dialog opens.
+ */
+export function NonWorkingDaysButton({
+  month,
+  canSetHoliday,
+  days,
+  className,
+  testId,
+}: {
+  /** "YYYY-MM": the month the dialog opens on. */
+  month: string;
+  canSetHoliday: boolean;
+  /** The marks the view already holds; left out, the dialog reads the month's own. */
+  days?: readonly NonWorkingDay[];
+  className?: string;
+  testId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [read, setRead] = useState<readonly NonWorkingDay[]>([]);
+
+  useEffect(() => {
+    if (!open || days !== undefined) return;
+    let live = true;
+    const { from, to } = monthGrid(month).window;
+    void listNonWorkingDaysAction({ from, to }).then((result) => {
+      if (live && result.ok) setRead(result.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, days, month]);
+
+  return (
+    <>
+      <button
+        type="button"
+        data-testid={testId}
+        className={className}
+        onClick={() => setOpen(true)}
+      >
+        {N.open}
+      </button>
+      <NonWorkingDaysDialog
+        open={open}
+        onOpenChange={setOpen}
+        month={month}
+        canSetHoliday={canSetHoliday}
+        days={days ?? read}
+      />
+    </>
+  );
+}

@@ -1,0 +1,37 @@
+"use client";
+
+import { Select } from "@/components/ui/form/inputs";
+import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
+import { messages } from "@/lib/messages";
+import type { NotebookRow } from "../schemas/notebook";
+
+const M = messages.notes;
+
+/**
+ * The shelf filter of a notes list (ADR-0084): every notebook, the ungrouped notes, or one
+ * shelf. Kept in the URL (`?notebook=<id>|none`); the page checks it against the same shelves
+ * before it reaches the list proc.
+ */
+export function NotebookFilter({ options }: { options: readonly NotebookRow[] }) {
+  const { searchParams, update } = useListUrlState();
+  return (
+    <label>
+      <span className="sr-only">{M.notebooksAndNotes}</span>
+      <Select
+        name="notebook"
+        data-testid="filter-notebook"
+        value={searchParams.get("notebook") ?? ""}
+        onChange={(e) => update({ notebook: e.target.value || null, page: null })}
+        className="w-auto max-w-56"
+      >
+        <option value="">{M.allNotebooks}</option>
+        <option value="none">{M.ungrouped}</option>
+        {options.map((option) => (
+          <option key={option.NotebookId} value={option.NotebookId}>
+            {option.Title}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+}

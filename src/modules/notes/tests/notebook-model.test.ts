@@ -3,7 +3,14 @@ import { firstPageWith, groupPages, stripKeyTarget, swapInOrder } from "../noteb
 import type { NoteSectionRow, NoteTabRow } from "../schemas/note";
 
 function section(id: number, sortOrder: number): NoteSectionRow {
-  return { NoteSectionId: id, NoteId: 4, Title: `Tab ${id}`, SortOrder: sortOrder, RowVer: id };
+  return {
+    NoteSectionId: id,
+    NoteId: 4,
+    Title: `Tab ${id}`,
+    PageNumberStyle: null,
+    SortOrder: sortOrder,
+    RowVer: id,
+  };
 }
 
 function page(id: number, sectionId: number | null): NoteTabRow {
@@ -14,6 +21,8 @@ function page(id: number, sectionId: number | null): NoteTabRow {
     ProjectId: 2,
     Title: `Page ${id}`,
     Content: null,
+    LayoutJson: null,
+    StatusKey: null,
     SortOrder: id,
     CreatedAtUtc: new Date("2026-01-01T00:00:00Z"),
     UpdatedAtUtc: null,

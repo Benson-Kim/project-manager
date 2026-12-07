@@ -140,7 +140,7 @@ export default async function DailyActivitiesPage({
               projectId,
             )}
             canCreate={canCreate}
-            projectId={projectId}
+            columnSpace={{ projectId }}
             labels={labels}
             addedColumns={addedColumns}
             canManageColumns={{ create: canCreate, update: canEdit, delete: canDelete }}

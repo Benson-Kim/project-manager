@@ -1,4 +1,4 @@
--- usp_PageNote_Update — updates a page note's plain text and colour with RowVer (50002),
+-- usp_PageNote_Update — updates a page note's plain text, colour and place with RowVer (50002),
 -- live-project healing, and in-transaction AuditLog.
 USE ProjectManager;
 GO
@@ -6,6 +6,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_PageNote_Update
     @PageNoteId  INT,
     @Body        NVARCHAR(1000),
     @Color       NVARCHAR(20) = N'yellow',
+    @PosX        INT          = 0,
+    @PosY        INT          = 0,
     @RowVer      BIGINT,
     @ActorUserId INT
 AS
@@ -15,6 +17,8 @@ BEGIN
 
     SET @Body = NULLIF(LTRIM(RTRIM(@Body)), N'');
     SET @Color = ISNULL(NULLIF(LTRIM(RTRIM(@Color)), N''), N'yellow');
+    SET @PosX = CASE WHEN ISNULL(@PosX, 0) < 0 THEN 0 WHEN @PosX > 20000 THEN 20000 ELSE @PosX END;
+    SET @PosY = CASE WHEN ISNULL(@PosY, 0) < 0 THEN 0 WHEN @PosY > 20000 THEN 20000 ELSE @PosY END;
 
     IF @Body IS NULL OR LEN(@Body) > 1000
         THROW 50004, N'VALIDATION:Check the note length', 1;
@@ -50,7 +54,7 @@ BEGIN
         THROW 50002, N'CONFLICT:Page note was modified by someone else', 1;
 
     DECLARE @Before NVARCHAR(MAX) = (
-        SELECT PageNoteId, ProjectId, Body, Color
+        SELECT PageNoteId, ProjectId, Body, Color, PosX, PosY
         FROM app.PageNote WHERE PageNoteId = @PageNoteId
         FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES
     );
@@ -59,6 +63,8 @@ BEGIN
         ProjectId    = @LiveProjectId,
         Body         = @Body,
         Color        = @Color,
+        PosX         = @PosX,
+        PosY         = @PosY,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE PageNoteId = @PageNoteId
@@ -70,7 +76,7 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (
         @ActorUserId, N'Update', N'app.PageNote', CAST(@PageNoteId AS NVARCHAR(64)), @Before,
-        (SELECT PageNoteId, ProjectId, Body, Color
+        (SELECT PageNoteId, ProjectId, Body, Color, PosX, PosY
          FROM app.PageNote WHERE PageNoteId = @PageNoteId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
     );
@@ -87,6 +93,8 @@ BEGIN
            AnchorLabel,
            Body,
            Color,
+           PosX,
+           PosY,
            CreatedBy,
            CreatedAtUtc,
            UpdatedAtUtc,

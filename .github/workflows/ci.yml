@@ -294,6 +294,7 @@ jobs:
           node db/tests/whiteboard-procs.cjs
           node db/tests/checklist-procs.cjs
           node db/tests/register-columns-procs.cjs
+          node db/tests/projectless-space-procs.cjs
           node db/tests/notes-procs.cjs
           node db/tests/notes-race.cjs
           node db/tests/key-deliverable-assignees.cjs

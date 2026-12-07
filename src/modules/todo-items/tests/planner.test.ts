@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  edgeGrabbed,
   fromMinutes,
+  gripHeight,
   layoutDay,
   minutesToPx,
   moveSlot,
@@ -138,6 +140,53 @@ describe("layoutDay", () => {
 
   it("places an entry ending at midnight", () => {
     expect(layoutDay([e(1, "23:00", "00:00")], "2026-11-18")[0].bottom).toBe(1440);
+  });
+});
+
+describe("edgeGrabbed", () => {
+  const day = "2026-11-18";
+  const block = (id: number, start: string, end: string) => ({
+    id,
+    start: `${day}T${start}`,
+    end: `${day}T${end}`,
+  });
+  const blocks = [block(1, "09:00", "10:00"), block(2, "11:00", "11:30")];
+
+  it("grabs the block a press has just missed below its edge", () => {
+    expect(edgeGrabbed(blocks, day, 605)?.id).toBe(1);
+  });
+
+  it("leaves a press inside a block to the block itself", () => {
+    expect(edgeGrabbed(blocks, day, 595)).toBeUndefined();
+  });
+
+  it("leaves the open grid alone", () => {
+    expect(edgeGrabbed(blocks, day, 630)).toBeUndefined();
+  });
+
+  it("grabs the nearer edge where two blocks end together", () => {
+    const pair = [block(1, "09:00", "10:00"), block(2, "09:30", "10:05")];
+    expect(edgeGrabbed(pair, day, 606)?.id).toBe(2);
+  });
+
+  it("ignores a block on another day", () => {
+    expect(
+      edgeGrabbed([{ id: 1, start: "2026-11-19T09:00", end: "2026-11-19T10:00" }], day, 605),
+    ).toBeUndefined();
+  });
+});
+
+describe("gripHeight", () => {
+  it("gives a tall enough block a strip worth aiming at", () => {
+    expect(gripHeight(120)).toBe(12);
+  });
+
+  it("never takes more than a third of a short block", () => {
+    expect(gripHeight(18)).toBe(6);
+  });
+
+  it("keeps a strip on the shortest block there is", () => {
+    expect(gripHeight(9)).toBe(4);
   });
 });
 
@@ -376,10 +425,13 @@ describe("withHeld", () => {
     expect(withHeld(entries, [], [{ entry: moved }])).toEqual([block(1)]);
   });
 
-  it("keeps a confirmed booking only until the to-do list catches up", () => {
+  it("lets a confirmed booking go once the to-do list has caught up", () => {
     const held = [{ entry: block(2), until: 5 }];
     expect(withHeld(entries, [{ todoItemId: 2, rowVer: 4 }], held)).toEqual([block(1), block(2)]);
     expect(withHeld(entries, [{ todoItemId: 2, rowVer: 5 }], held)).toEqual([block(1)]);
-    expect(withHeld(entries, [], held)).toEqual([block(1)]);
+  });
+
+  it("keeps a block typed straight into a slot, which the to-do list never offered", () => {
+    expect(withHeld(entries, [], [{ entry: block(2), until: 5 }])).toEqual([block(1), block(2)]);
   });
 });

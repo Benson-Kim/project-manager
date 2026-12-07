@@ -2,8 +2,13 @@ import { z } from "zod";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { messages } from "@/lib/messages";
-import { richTextSchema } from "@/lib/rich-text/schema";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
+import {
+  PAGE_LAYOUT_MAX,
+  PAGE_NUMBER_STYLES,
+  PAGE_STATUSES,
+  pageLayoutSchema,
+} from "./page-layout";
 
 /**
  * Notes — zod contracts (ADR-0035). A Note is a notebook; its pages are NoteTabs.
@@ -27,10 +32,21 @@ const title = z
   .min(1, messages.errors.VALIDATION)
   .max(NOTE_TITLE_MAX, messages.errors.VALIDATION);
 
+/** The note's own details, as the document panel keeps them (ADR-0084). */
+export const NOTE_STATUSES = ["draft", "in-review", "approved", "archived"] as const;
+export type NoteStatus = (typeof NOTE_STATUSES)[number];
+export const NOTE_TAGS_MAX = 20;
+export const NOTE_TAG_MAX = 40;
+
 export const noteRowSchema = z.object({
   NoteId: z.number().int(),
   ProjectId: z.number().int().nullable(),
+  NotebookId: z.number().int().nullable(),
   Title: z.string().nullable(),
+  OwnerName: z.string().nullable(),
+  StatusKey: z.enum(NOTE_STATUSES).nullable(),
+  TargetDate: z.coerce.date().nullable(),
+  TagsJson: z.string().nullable(),
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
@@ -40,6 +56,7 @@ export type NoteRow = z.infer<typeof noteRowSchema>;
 
 export const noteListRowSchema = noteRowSchema.extend({
   ProjectName: z.string().nullable(),
+  NotebookName: z.string().nullable(),
   TabCount: z.number().int(),
   LastEditedAtUtc: z.date(),
   TotalCount: z.number().int(),
@@ -55,6 +72,8 @@ export const noteTabRowSchema = z.object({
   ProjectId: z.number().int().nullable(),
   Title: z.string().nullable(),
   Content: z.string().nullable(),
+  LayoutJson: z.string().nullable(),
+  StatusKey: z.enum(PAGE_STATUSES).nullable(),
   SortOrder: z.number().int(),
   CreatedAtUtc: z.coerce.date(),
   UpdatedAtUtc: z.coerce.date().nullable(),
@@ -67,6 +86,7 @@ export const noteSectionRowSchema = z.object({
   NoteSectionId: z.number().int(),
   NoteId: z.number().int(),
   Title: z.string(),
+  PageNumberStyle: z.enum(PAGE_NUMBER_STYLES).nullable(),
   SortOrder: z.number().int(),
   RowVer: rowVerSchema,
 });
@@ -88,18 +108,62 @@ export const createNoteSchema = z.object({
   projectId: z.preprocess((v) => (v === undefined || v === "" ? null : v), id.nullable()),
   title,
 });
-export const updateNoteSchema = z.object({ noteId: id, title, rowVer: rowVerSchema });
+const tags = z
+  .array(z.string().trim().min(1).max(NOTE_TAG_MAX))
+  .max(NOTE_TAGS_MAX)
+  .nullish()
+  .transform((v) => v ?? []);
+
+export const updateNoteSchema = z.object({
+  noteId: id,
+  title,
+  ownerName: z
+    .string()
+    .trim()
+    .max(120)
+    .nullish()
+    .transform((v) => v || null),
+  status: z
+    .enum(NOTE_STATUSES)
+    .nullish()
+    .transform((v) => v ?? null),
+  targetDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullish()
+    .transform((v) => v || null),
+  tags,
+  rowVer: rowVerSchema,
+});
 export const deleteNoteSchema = z.object({ noteId: id, rowVer: rowVerSchema });
 
 const optionalId = z.preprocess((v) => (v === undefined || v === "" ? null : v), id.nullable());
 
 export const createNoteTabSchema = z.object({ noteId: id, title, sectionId: optionalId });
+/**
+ * Saving a page saves its whole layout document (ADR-0084): the blocks, their pictures and the
+ * sticky notes, plus the review status. The HTML the rest of the app reads — search, print, the
+ * list previews — is the page's flow blocks joined, so it is derived here and never sent twice.
+ */
 export const updateNoteTabSchema = z.object({
   noteTabId: id,
   title,
-  content: richTextSchema({ max: NOTE_RICH_TEXT_MAX }),
+  layout: pageLayoutSchema.refine(
+    (l) =>
+      l.blocks.reduce((n, b) => n + (b.type === "flow" ? b.html.length : 0), 0) <=
+      NOTE_RICH_TEXT_MAX,
+    messages.richText.tooLong,
+  ),
+  status: z
+    .enum(PAGE_STATUSES)
+    .nullish()
+    .transform((v) => v ?? null),
   rowVer: rowVerSchema,
 });
+
+/** The layout as it travels to the database: at most PAGE_LAYOUT_MAX of JSON. */
+export const pageLayoutJsonSchema = z.string().max(PAGE_LAYOUT_MAX, messages.richText.tooLong);
 export const deleteNoteTabSchema = z.object({ noteTabId: id, rowVer: rowVerSchema });
 
 const order = z
@@ -112,9 +176,22 @@ const order = z
 
 export const reorderNoteTabsSchema = z.object({ noteId: id, order });
 export const moveNoteTabSchema = z.object({ noteTabId: id, sectionId: id, rowVer: rowVerSchema });
+export const moveNoteToNotebookSchema = z.object({
+  noteId: id,
+  notebookId: optionalId,
+  rowVer: rowVerSchema,
+});
 
 export const createNoteSectionSchema = z.object({ noteId: id, title, pageTitle: title });
-export const updateNoteSectionSchema = z.object({ sectionId: id, title, rowVer: rowVerSchema });
+export const updateNoteSectionSchema = z.object({
+  sectionId: id,
+  title,
+  pageNumberStyle: z
+    .enum(PAGE_NUMBER_STYLES)
+    .nullish()
+    .transform((v) => v ?? null),
+  rowVer: rowVerSchema,
+});
 export const deleteNoteSectionSchema = z.object({ sectionId: id, rowVer: rowVerSchema });
 export const reorderNoteSectionsSchema = z.object({ noteId: id, order });
 export const ungroupNoteSectionsSchema = z.object({ noteId: id, order: order.min(1) });
@@ -125,6 +202,7 @@ export type CreateNoteTabValues = z.output<typeof createNoteTabSchema>;
 export type UpdateNoteTabValues = z.output<typeof updateNoteTabSchema>;
 export type ReorderNoteTabsValues = z.output<typeof reorderNoteTabsSchema>;
 export type MoveNoteTabValues = z.output<typeof moveNoteTabSchema>;
+export type MoveNoteToNotebookValues = z.output<typeof moveNoteToNotebookSchema>;
 export type CreateNoteSectionValues = z.output<typeof createNoteSectionSchema>;
 export type UpdateNoteSectionValues = z.output<typeof updateNoteSectionSchema>;
 
@@ -133,6 +211,6 @@ export type UpdateNoteSectionValues = z.output<typeof updateNoteSectionSchema>;
  * falls back to NoteId, the order the notebooks were made in.
  */
 export const NOTE_SORT: ListSort = {
-  columns: ["Title", "ProjectName", "TabCount", "LastEditedAtUtc"],
+  columns: ["Title", "ProjectName", "NotebookName", "TabCount", "LastEditedAtUtc"],
   default: null,
 };

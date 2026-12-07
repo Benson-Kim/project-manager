@@ -61,7 +61,8 @@ function failingRequest(error: Error) {
   });
 }
 
-const connectionErrors = ["ETIMEOUT", "ESOCKET", "ELOGIN", "ECONNCLOSED", "ENOTOPEN"];
+// ELOGIN was here until 2026-12-04; it is the one code the two read differently now.
+const connectionErrors = ["ETIMEOUT", "ESOCKET", "ECONNCLOSED", "ENOTOPEN"];
 
 describe("the desktop probe and the web probe agree on what is silence", () => {
   beforeEach(() => {
@@ -72,6 +73,20 @@ describe("the desktop probe and the web probe agree on what is silence", () => {
     const error = new driver.ConnectionError("connection failed", code);
     failingConnect(error);
     expect(await servesRequests(target)).toBe(!isUnreachable(error));
+  });
+
+  /**
+   * A server that refuses the app's credentials is not serving it, so the probe must still
+   * call it not ready. But it is answering, so the request path must not call it an outage:
+   * doing so started a recovery that retried the same rejected login until its deadline and
+   * then reported the database down, with the real cause never surfacing.
+   */
+  it("parts company over a refused login, on purpose", async () => {
+    const error = new driver.ConnectionError("Login failed.", "ELOGIN");
+    failingConnect(error);
+
+    expect(await servesRequests(target)).toBe(false);
+    expect(isUnreachable(error)).toBe(false);
   });
 
   it.each(["ETIMEOUT", "ESOCKET", "ECONNCLOSED", "ENOTOPEN", "EREQUEST"])(

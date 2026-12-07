@@ -15,6 +15,7 @@ import {
 import { CheckList, CheckListItem } from "./checklist-extensions";
 import { Mention } from "./mention-extensions";
 import { NamedHighlight, PageBreak, RichTextFormats, TextColorMark } from "./format-extensions";
+import { TypedLinks } from "./typed-links";
 
 /** Word's Ctrl+Shift+X strikethrough, next to Tiptap's own Ctrl+Shift+S. */
 const WordShortcuts = Extension.create({
@@ -115,7 +116,8 @@ export const richTextExtensions = [
   CheckListItem,
   Mention,
   StarterKit.configure({
-    code: false,
+    // Inline code is a format a page may need; a code block is a whole surface this app does not
+    // keep (ADR-0084 §2.6).
     codeBlock: false,
     heading: { levels: [...HEADING_LEVELS] },
     link: {
@@ -149,4 +151,5 @@ export const richTextExtensions = [
   RichTextFormats,
   WordShortcuts,
   PictureResizeKeys,
+  TypedLinks,
 ];

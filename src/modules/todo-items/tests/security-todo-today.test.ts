@@ -86,15 +86,7 @@ describe("the loaders that take the viewer's day", () => {
   });
 
   it("falls back to the viewer's month for a `?month=` that is not a real month", async () => {
-    for (const hostile of [
-      "2026-13",
-      "2026-00",
-      "abcd-ef",
-      "2026-1",
-      "' OR 1=1",
-      "0999-12",
-      "3000-01",
-    ]) {
+    for (const hostile of ["2026-13", "2026-00", "abcd-ef", "2026-1", "' OR 1=1", "0000-01"]) {
       const data = await loadTodoCalendar({ month: hostile, projectId: null }, ACTOR, TODAY);
       expect(data.month, hostile).toBe("2026-12");
     }
@@ -102,10 +94,13 @@ describe("the loaders that take the viewer's day", () => {
 
   it("still renders at the edges of what `?month=` and `?days=` accept", async () => {
     await expect(
-      loadTodoCalendar({ month: "2999-12", projectId: null }, ACTOR, TODAY),
+      loadTodoCalendar({ month: "9999-11", projectId: null }, ACTOR, TODAY),
     ).resolves.toBeTruthy();
     await expect(
-      loadTodoCalendar({ month: "1900-01", projectId: null }, ACTOR, TODAY),
+      loadTodoCalendar({ month: "0001-01", projectId: null }, ACTOR, TODAY),
+    ).resolves.toBeTruthy();
+    await expect(
+      loadTodoCalendar({ month: "2036-07", projectId: null }, ACTOR, TODAY),
     ).resolves.toBeTruthy();
     await expect(
       loadTodoPlanner({ days: "0000-01-01", projectId: null }, ACTOR, TODAY),

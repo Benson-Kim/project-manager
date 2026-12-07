@@ -146,6 +146,9 @@ test("planner — three days at a time, opens at 08:00, switches with Month", as
   await expect(page.getByTestId("planner-sweep")).toBeVisible();
   await page.mouse.up();
   await expect(page.getByTestId("planner-sweep")).toHaveCount(0);
+  const drawn = page.getByTestId("planner-pending");
+  await expect(drawn).toBeVisible();
+  await expect(drawn).toContainText("10:00-11:30");
   const form = page.getByTestId("planner-entry-form");
   await expect(form).toBeVisible();
   const values = await form
@@ -182,10 +185,14 @@ test("planner — type 14:00-15:00, set 08:30-08:42, see the list marker, take i
   await expect(form).toHaveCount(0, { timeout: 15_000 });
   const entry = plannerEntry(page, day, title);
   await expect(entry).toContainText("14:00-15:00");
+  // The block stays where it was drawn, and selected, without waiting for the planner to reload.
+  await expect(
+    page.getByTestId("planner-selected").getByLabel(P.title, { exact: true }),
+  ).toHaveValue(title);
 
   await entry.click();
   const selected = page.getByTestId("planner-selected");
-  await expect(selected).toContainText(title);
+  await expect(selected.getByLabel(P.title, { exact: true })).toHaveValue(title);
   await selected.getByLabel(P.start, { exact: true }).fill("08:30");
   await selected.getByLabel(P.end, { exact: true }).fill("08:42");
   await selected.getByRole("button", { name: P.save }).click();
@@ -237,7 +244,28 @@ test("planner — drag a to-do onto 14:00, stretch to 15:30, move an hour, delet
   await drag(page, { x: body.x + body.width / 2, y: body.y + 10 }, HOUR_PX);
   await expect(entry).toContainText("15:00-16:30", { timeout: 15_000 });
 
-  await entry.click();
+  // A press that lands just under the block still reaches its edge: it stretches, and the
+  // grid does not take the miss for someone drawing a new block.
+  const missed = (await entry.boundingBox())!;
+  await drag(
+    page,
+    { x: missed.x + missed.width / 2, y: missed.y + missed.height + 3 },
+    HOUR_PX / 2,
+  );
+  await expect(entry).toContainText("15:00-17:00", { timeout: 15_000 });
+  await expect(page.getByTestId("planner-entry-form")).toHaveCount(0);
+
+  // A double click opens the block for editing, at its title.
+  await entry.dblclick();
+  const renamed = `${title} renamed`;
+  const panel = page.getByTestId("planner-selected");
+  await expect(panel.getByLabel(P.title, { exact: true })).toBeFocused();
+  await panel.getByLabel(P.title, { exact: true }).fill(renamed);
+  await panel.getByRole("button", { name: P.save }).click();
+  const block = plannerEntry(page, day, renamed);
+  await expect(block).toContainText("15:00-17:00", { timeout: 15_000 });
+
+  await block.click();
   await page
     .getByTestId("planner-selected")
     .getByRole("button", { name: messages.actions.delete })

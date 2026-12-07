@@ -79,7 +79,7 @@ BEGIN
           AND al.IsDeleted = 0
           AND al.IsDismissed = 0
           AND al.AlertDay IS NOT NULL
-          AND t.[Status] NOT IN (N'Completed', N'Cancelled')
+          AND (t.[Status] IS NULL OR t.[Status] NOT IN (N'Completed', N'Cancelled'))
           AND (al.RecipientUserId = @ActorUserId
                OR (al.RecipientUserId IS NULL
                    AND (al.CreatedBy = @ActorUserId OR t.CreatedBy = @ActorUserId)))

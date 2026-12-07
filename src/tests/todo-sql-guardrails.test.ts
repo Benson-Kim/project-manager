@@ -63,6 +63,37 @@ describe("to-do SQL guardrails", () => {
     }
   });
 
+  /**
+   * A to-do typed into a planner slot is parsed as a planner row, because the planner keeps the
+   * block it has just drawn on the grid until its own list comes back carrying it. So the create
+   * answers with the two columns the to-do row itself does not hold.
+   */
+  it("the create answers with everything a planner block draws", () => {
+    const text = sql("usp_TodoItem_Create");
+    expect(text).toContain("AS ProjectName");
+    expect(text).toContain("AS ActorAccess");
+  });
+
+  /**
+   * Retitling a block on the planner must leave the booking under it alone, so the rename
+   * writes the title and nothing else, and the slot proc writes the slot and nothing else.
+   */
+  it("the rename and the schedule each write their own column", () => {
+    const columns = (name: string) =>
+      sql(name)
+        .split("UPDATE app.TodoItem SET")[1]
+        .split("WHERE")[0]
+        .split(",")
+        .map((part) => part.split("=")[0].trim().split("[").join("").split("]").join(""));
+    expect(columns("usp_TodoItem_Rename")).toEqual(["TodoItem", "UpdatedAtUtc", "UpdatedBy"]);
+    expect(columns("usp_TodoItem_Schedule")).toEqual([
+      "ScheduledStart",
+      "ScheduledEnd",
+      "UpdatedAtUtc",
+      "UpdatedBy",
+    ]);
+  });
+
   it("the delete snapshots the same columns it is deleting", () => {
     const text = sql("usp_TodoItem_Delete");
     for (const column of REQUIRED) {

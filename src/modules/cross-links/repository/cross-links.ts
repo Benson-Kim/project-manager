@@ -21,11 +21,17 @@ import {
  * and live SQL-resolved ProjectIds; raw URLs are never stored or returned.
  */
 
-function toEndpointDto(loc: LocationAnchor, label: string): CrossLinkEndpointDto {
+function toEndpointDto(
+  loc: LocationAnchor,
+  label: string,
+  place: { posX: number; posY: number },
+): CrossLinkEndpointDto {
   return {
     ...loc,
     label,
     href: buildLocationHref(loc, loc.projectId),
+    posX: place.posX,
+    posY: place.posY,
   };
 }
 
@@ -41,6 +47,7 @@ export function mapCrossLinkRow(raw: unknown): CrossLinkItem {
       anchorKey: row.EndAAnchorKey,
     },
     row.EndALabel,
+    { posX: row.EndAPosX, posY: row.EndAPosY },
   );
   const endB = toEndpointDto(
     {
@@ -52,6 +59,7 @@ export function mapCrossLinkRow(raw: unknown): CrossLinkItem {
       anchorKey: row.EndBAnchorKey,
     },
     row.EndBLabel,
+    { posX: row.EndBPosX, posY: row.EndBPosY },
   );
   const side: "A" | "B" = row.Side ?? "A";
   const here = side === "B" ? endB : endA;
@@ -128,6 +136,10 @@ export async function createCrossLink(
     LinkTitle: parsed.linkTitle,
     NoteText: parsed.noteText,
     Color: parsed.color,
+    EndAPosX: parsed.endA.posX,
+    EndAPosY: parsed.endA.posY,
+    EndBPosX: parsed.endB.posX,
+    EndBPosY: parsed.endB.posY,
     ActorUserId: actorUserId,
   });
   if (!rows[0]) throw new AppError("NOT_FOUND", "Cross-link not found");
@@ -144,6 +156,9 @@ export async function updateCrossLink(
     LinkTitle: parsed.linkTitle,
     NoteText: parsed.noteText,
     Color: parsed.color,
+    Side: parsed.side ?? null,
+    PosX: parsed.posX ?? null,
+    PosY: parsed.posY ?? null,
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
   });

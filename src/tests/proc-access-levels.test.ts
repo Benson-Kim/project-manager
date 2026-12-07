@@ -41,6 +41,8 @@ const MODULES: Record<string, string> = {
   note: "notes",
   "note-tab": "notes",
   "note-section": "notes",
+  notebook: "notes",
+  "note-page-comment": "notes",
   "assumption-constraint": "assumptions-constraints",
   "todo-item": "todo-items",
   "todo-alert": "todo-alerts",
@@ -158,8 +160,12 @@ const EXEMPT: Record<string, string> = {
     "internal: runs inside the register label and column write procs, after their access check",
   usp_DailyActivityColumn_AssertName:
     "internal: runs inside the daily activity label and column write procs, after their access check",
+  usp_DailyActivityColumn_LockSpace:
+    "internal: holds one space's daily activity column names inside those same write procs",
   usp_TodoItemColumn_AssertName:
     "internal: runs inside the to-do label and column write procs, after their access check",
+  usp_TodoItemColumn_LockSpace:
+    "internal: holds one space's to-do column names inside those same write procs",
   usp_KeywordColumn_AssertName:
     "internal: runs inside the keyword label and column write procs, after their access check",
   usp_SupplierColumn_AssertName:
@@ -170,6 +176,8 @@ const EXEMPT: Record<string, string> = {
     "internal: runs inside the diagram create and rename procs, after their access check",
   usp_Whiteboard_AssertName:
     "internal: runs inside the whiteboard create and rename procs, after their access check",
+  usp_Whiteboard_LockSpace:
+    "internal: holds one space's whiteboard names inside the create and rename procs, after their access check",
   usp_RequirementCanvas_AssertDetails:
     "internal: runs inside the canvas write procs, after their access check",
   usp_Todo_FollowBoardCards:
@@ -376,6 +384,11 @@ const entityOf = (folder: string) =>
  * or removing one edits that requirement, as saving its links through usp_Requirement_Update does.
  */
 const VERB_BY_PROC: Record<string, string> = {
+  // A note joins or leaves a shelf: the note itself is changed, nothing is made or removed.
+  usp_Note_MoveToNotebook: "update",
+  // Raising a comment on a page, or replying to one, changes the page it hangs on.
+  usp_NotePageComment_Create: "update",
+  usp_NotePageCommentReply_Create: "update",
   usp_MeetingActionItem_SetLogLinks: "update",
   usp_MeetingMinutesSection_Save: "update",
   usp_MeetingActionItem_SetWbsLinks: "update",

@@ -87,6 +87,8 @@ BEGIN
            @RowProjectId AS ProjectId,
            [Title],
            [Content],
+           LayoutJson,
+           StatusKey,
            [SortOrder],
            CreatedAtUtc,
            UpdatedAtUtc,

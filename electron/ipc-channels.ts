@@ -5,6 +5,7 @@ export const PAGE_NOTE_OPEN_CHANNEL = "page:add-page-note";
 export const CROSS_LINK_START_CHANNEL = "page:add-cross-link";
 export const CROSS_LINK_COMPLETE_CHANNEL = "page:complete-cross-link";
 export const OPEN_LOCAL_PATH_CHANNEL = "page:open-local-path";
+export const PICK_LOCAL_PATH_CHANNEL = "page:pick-local-path";
 
 export const LICENCE_CHANNELS = {
   state: "licence:state",

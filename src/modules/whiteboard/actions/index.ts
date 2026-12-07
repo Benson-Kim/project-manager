@@ -18,7 +18,7 @@ import {
  * Project level is checked in-proc and the procs write the audit row. A save answers with the new
  * version and revalidates nothing: the canvas already holds what it saved.
  */
-const PAGE = ["/projects/[id]/whiteboard"];
+const PAGE = ["/projects/[id]/whiteboard", "/whiteboard"];
 
 export const createWhiteboardAction = action({
   name: "whiteboard.create",

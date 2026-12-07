@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { LocalPathMark } from "@/components/ui/rich-text/extensions";
-import { activateLocalPathLink } from "@/components/ui/rich-text/local-path-view";
+import { activateRichTextLink } from "@/components/ui/rich-text/local-path-view";
+import { messages } from "@/lib/messages";
 import {
   BLOCKED_LOCAL_EXTENSIONS,
   isAllowedLinkHref,
@@ -146,36 +147,109 @@ describe("sanitizer keeps local folder links only as data-local-path", () => {
   });
 });
 
-describe("activating a folder link", () => {
-  const press = (type: string, init: object, inEditor = false) => {
+describe("activating a rich-text link", () => {
+  const press = (
+    type: string,
+    init: object,
+    { inEditor = false, attrs = { "data-local-path": FOLDER } as Record<string, string> } = {},
+  ) => {
     const anchor = {
       closest: (selector: string): unknown =>
-        selector.startsWith("a[") ? anchor : inEditor ? {} : null,
-      getAttribute: () => FOLDER,
-      hasAttribute: () => false,
+        selector.startsWith("a[") || selector.includes("a[href]") ? anchor : inEditor ? {} : null,
+      getAttribute: (name: string) => attrs[name] ?? null,
     };
     const event = { type, ...init, target: anchor, preventDefault: vi.fn() };
     const open = vi.fn(async () => ({ ok: true as const }));
-    activateLocalPathLink(event as unknown as Event, { open, showPath: vi.fn(), fail: vi.fn() });
-    return { open, preventDefault: event.preventDefault };
+    const openUrl = vi.fn();
+    const openMail = vi.fn();
+    const fail = vi.fn();
+    activateRichTextLink(event as unknown as Event, { open, openUrl, openMail, fail });
+    return { open, openUrl, openMail, fail, preventDefault: event.preventDefault };
   };
 
   it.each([
     ["click", { button: 0 }],
     ["keydown", { key: "Enter" }],
-  ])("opens the folder on %s", (type, init) => {
+  ])("opens the folder on %s outside an editor", (type, init) => {
     const { open, preventDefault } = press(type, init);
     expect(open).toHaveBeenCalledWith(FOLDER);
     expect(preventDefault).toHaveBeenCalled();
   });
 
+  // X3: in a note the text is inside an editor, which is where the client clicked.
   it.each([
-    ["Enter inside the editor", "keydown", { key: "Enter" }, true],
+    ["a plain click", "click", { button: 0 }],
+    ["Ctrl+click", "click", { button: 0, ctrlKey: true }],
+    ["Cmd+click", "click", { button: 0, metaKey: true }],
+  ])("opens the folder on %s inside an editor", (_name, type, init) => {
+    const { open, preventDefault } = press(type, init, { inEditor: true });
+    expect(open).toHaveBeenCalledWith(FOLDER);
+    expect(preventDefault).toHaveBeenCalled();
+  });
+
+  it("opens a web address inside an editor in a new tab", () => {
+    const { openUrl, open } = press(
+      "click",
+      { button: 0 },
+      { inEditor: true, attrs: { href: "https://example.com/page" } },
+    );
+    expect(openUrl).toHaveBeenCalledWith("https://example.com/page");
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("hands an e-mail address to the mail app, not to a new tab", () => {
+    const { openMail, openUrl } = press(
+      "click",
+      { button: 0 },
+      { inEditor: true, attrs: { href: "mailto:a@b.co" } },
+    );
+    expect(openMail).toHaveBeenCalledWith("mailto:a@b.co");
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("refuses an address the sanitiser would never keep", () => {
+    const { openUrl, fail } = press(
+      "click",
+      { button: 0 },
+      { inEditor: true, attrs: { href: "javascript:alert(1)" } },
+    );
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(fail).toHaveBeenCalled();
+  });
+
+  it("says where a folder opens when there is no desktop app to open it", () => {
+    const anchor = {
+      closest: (selector: string): unknown => (selector.startsWith("a[") ? anchor : null),
+      getAttribute: (name: string) => (name === "data-local-path" ? FOLDER : null),
+    };
+    const fail = vi.fn();
+    activateRichTextLink(
+      { type: "click", button: 0, target: anchor, preventDefault: vi.fn() } as unknown as Event,
+      { open: undefined, openUrl: vi.fn(), openMail: vi.fn(), fail },
+    );
+    expect(fail).toHaveBeenCalledWith(messages.richText.localPathWebOnly);
+  });
+
+  it("refuses an anchor that carries both a path and an address", () => {
+    const { open, openUrl, fail } = press(
+      "click",
+      { button: 0 },
+      { attrs: { "data-local-path": FOLDER, href: "https://example.com" } },
+    );
+    expect(open).not.toHaveBeenCalled();
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(fail).toHaveBeenCalled();
+  });
+
+  it.each([
+    // Enter writes a new line inside an editor; Ctrl+Enter is its line break.
+    ["a plain Enter inside the editor", "keydown", { key: "Enter" }, true],
+    ["Ctrl+Enter inside the editor", "keydown", { key: "Enter", ctrlKey: true }, true],
     ["a held Enter", "keydown", { key: "Enter", repeat: true }, false],
     ["another key", "keydown", { key: " " }, false],
     ["a right click", "click", { button: 2 }, false],
   ])("ignores %s", (_name, type, init, inEditor) => {
-    const { open, preventDefault } = press(type, init, inEditor);
+    const { open, preventDefault } = press(type, init, { inEditor });
     expect(open).not.toHaveBeenCalled();
     expect(preventDefault).not.toHaveBeenCalled();
   });

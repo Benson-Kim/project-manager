@@ -7,7 +7,7 @@ const columns = customColumnActions({
   entity: "DailyActivity",
   builtIns: DAILY_ACTIVITY_BUILT_IN_COLUMNS,
   resource: "daily-activities",
-  page: ["/projects/[id]/daily-activities"],
+  page: ["/projects/[id]/daily-activities", "/daily-activities"],
 });
 
 export const setActivityColumnLabelAction = columns.setLabel;

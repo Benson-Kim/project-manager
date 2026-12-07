@@ -10,6 +10,7 @@ describe("nav registry (shell spec, issue #28)", () => {
       messages.nav.dailyActivities,
       messages.nav.todoLists,
       messages.nav.notes,
+      messages.nav.whiteboard,
       messages.nav.boards,
       messages.nav.reports,
     ]);

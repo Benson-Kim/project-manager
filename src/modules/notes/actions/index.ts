@@ -9,6 +9,7 @@ import {
   deleteNoteSection,
   deleteNoteTab,
   moveNoteTab,
+  moveNoteToNotebook,
   reorderNoteSections,
   reorderNoteTabs,
   ungroupNoteSections,
@@ -24,6 +25,7 @@ import {
   deleteNoteSectionSchema,
   deleteNoteTabSchema,
   moveNoteTabSchema,
+  moveNoteToNotebookSchema,
   reorderNoteSectionsSchema,
   reorderNoteTabsSchema,
   ungroupNoteSectionsSchema,
@@ -31,6 +33,24 @@ import {
   updateNoteSectionSchema,
   updateNoteTabSchema,
 } from "../schemas/note";
+import { createNotebook, deleteNotebook, updateNotebook } from "../repository/notebooks";
+import {
+  createNotebookSchema,
+  deleteNotebookSchema,
+  updateNotebookSchema,
+} from "../schemas/notebook";
+import {
+  createPageComment,
+  deletePageComment,
+  replyToPageComment,
+  setPageCommentStatus,
+} from "../repository/page-comments";
+import {
+  createPageCommentSchema,
+  deletePageCommentSchema,
+  replyToPageCommentSchema,
+  setPageCommentStatusSchema,
+} from "../schemas/page-comment";
 
 /**
  * Notes actions (ADR-0035). The project level is checked in-proc (ADR-0021) and every
@@ -98,6 +118,71 @@ export const moveNoteTabAction = action({
   schema: moveNoteTabSchema,
   permission: "notes:update",
   handler: (input, ctx) => moveNoteTab(input, ctx.session.userId),
+});
+
+export const moveNoteToNotebookAction = action({
+  name: "notes.shelve",
+  schema: moveNoteToNotebookSchema,
+  permission: "notes:update",
+  handler: (input, ctx) => moveNoteToNotebook(input, ctx.session.userId),
+});
+
+export const createNotebookAction = action({
+  name: "notes.notebook-create",
+  schema: createNotebookSchema,
+  permission: "notes:create",
+  handler: (input, ctx) => createNotebook(input, ctx.session.userId),
+});
+
+export const updateNotebookAction = action({
+  name: "notes.notebook-update",
+  schema: updateNotebookSchema,
+  permission: "notes:update",
+  handler: (input, ctx) => updateNotebook(input, ctx.session.userId),
+});
+
+export const deleteNotebookAction = action({
+  name: "notes.notebook-delete",
+  schema: deleteNotebookSchema,
+  permission: "notes:delete",
+  handler: async (input, ctx) => {
+    await deleteNotebook(input.notebookId, input.rowVer, ctx.session.userId);
+    return { notebookId: input.notebookId };
+  },
+});
+
+export const createPageCommentAction = action({
+  name: "notes.comment-create",
+  schema: createPageCommentSchema,
+  permission: "notes:update",
+  handler: (input, ctx) => createPageComment(input, ctx.session.userId),
+});
+
+export const setPageCommentStatusAction = action({
+  name: "notes.comment-status",
+  schema: setPageCommentStatusSchema,
+  permission: "notes:update",
+  handler: async (input, ctx) => {
+    await setPageCommentStatus(input.commentId, input.status, input.rowVer, ctx.session.userId);
+    return { commentId: input.commentId, status: input.status };
+  },
+});
+
+export const deletePageCommentAction = action({
+  name: "notes.comment-delete",
+  schema: deletePageCommentSchema,
+  permission: "notes:delete",
+  handler: async (input, ctx) => {
+    await deletePageComment(input.commentId, input.rowVer, ctx.session.userId);
+    return { commentId: input.commentId };
+  },
+});
+
+export const replyToPageCommentAction = action({
+  name: "notes.comment-reply",
+  schema: replyToPageCommentSchema,
+  permission: "notes:update",
+  handler: (input, ctx) => replyToPageComment(input, ctx.session.userId),
 });
 
 export const createNoteSectionAction = action({

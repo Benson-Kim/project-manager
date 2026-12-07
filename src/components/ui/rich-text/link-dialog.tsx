@@ -1,12 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { parseLinkInput } from "@/lib/rich-text/links";
 import { messages } from "@/lib/messages";
+
+/** What the desktop app lends this dialog: Windows' own folder and file picker. */
+export type LocalTargetKind = "folder" | "file";
+export type PickLocalPathResult =
+  { ok: true; path: string } | { ok: false; reason: "cancelled" | "refused" };
+type DesktopBridge = { pickLocalPath?: (kind: LocalTargetKind) => Promise<PickLocalPathResult> };
+
+function desktopPicker() {
+  return (window as Window & { desktop?: DesktopBridge }).desktop?.pickLocalPath;
+}
+
+/** The bridge is there or it is not, for as long as the page lives: nothing to subscribe to. */
+const noChange = () => () => {};
+
+/** Only the desktop build can show a Windows picker, and only it can open what is picked. */
+function useDesktopPicker(): boolean {
+  return useSyncExternalStore(
+    noChange,
+    () => desktopPicker() !== undefined,
+    () => false,
+  );
+}
 
 /**
  * Link address dialog (Ctrl+K or the toolbar's Link button). No <form>: the
@@ -60,6 +82,7 @@ function LinkFields({
 }) {
   const [address, setAddress] = useState(initialHref);
   const [error, setError] = useState<string | null>(null);
+  const canPick = useDesktopPicker() && onApplyLocalPath !== undefined;
 
   const apply = () => {
     const target = parseLinkInput(address);
@@ -70,8 +93,22 @@ function LinkFields({
     else setError(messages.richText.linkInvalid);
   };
 
+  /** The picked path lands in the box rather than applying itself, so it can still be read or changed. */
+  const choose = (kind: LocalTargetKind) => {
+    const pick = desktopPicker();
+    if (!pick) return;
+    pick(kind).then((result) => {
+      if (result.ok) {
+        setAddress(result.path);
+        setError(null);
+      } else if (result.reason === "refused") {
+        setError(messages.richText.localPathBlocked);
+      }
+    }, undefined);
+  };
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <Field
         label={messages.richText.linkAddress}
         name="rich-text-link"
@@ -95,13 +132,25 @@ function LinkFields({
           }}
         />
       </Field>
-      <DialogActions onCancel={onCancel}>
+      {canPick ? (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="compact" onClick={() => choose("folder")}>
+            {messages.richText.chooseFolder}
+          </Button>
+          <Button variant="secondary" size="compact" onClick={() => choose("file")}>
+            {messages.richText.chooseFile}
+          </Button>
+        </div>
+      ) : null}
+      <DialogActions onCancel={onCancel} size="compact">
         {initialHref ? (
-          <Button variant="secondary" onClick={onRemove}>
+          <Button variant="secondary" size="compact" onClick={onRemove}>
             {messages.richText.removeLink}
           </Button>
         ) : null}
-        <Button onClick={apply}>{messages.richText.applyLink}</Button>
+        <Button size="compact" onClick={apply}>
+          {messages.richText.applyLink}
+        </Button>
       </DialogActions>
     </div>
   );

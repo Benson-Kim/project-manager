@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { messages } from "@/lib/messages";
 import {
   addCard,
   computeLanes,
@@ -8,6 +9,7 @@ import {
   removeCard,
   renameLane,
   startLane,
+  UNLINKED_LANE,
 } from "../canvas/swimlanes";
 import { laneBands, placeNewCards } from "../canvas/lane-bands";
 import { LANE_HEADER_BLOCK, layoutLanes } from "../canvas/lane-layout";
@@ -40,15 +42,24 @@ const link = (up: number, down: number, kind: CanvasLink["UpstreamKind"] = "Requ
     RowVer: 0,
   }) as CanvasLink;
 
+const shared = messages.requirements.canvas.swimLanes.unlinked;
+
 const key = (id: number, kind = "Requirement") => `${kind}:${id}`;
 const sizes = (state: ReturnType<typeof computeLanes>) =>
   state.lanes.map((lane) => Object.values(state.assignment).filter((id) => id === lane.id).length);
 
 describe("computeLanes", () => {
-  it("gives a card with no links a lane of its own, named after it", () => {
+  it("gathers the cards that link to nothing into one lane", () => {
     const state = computeLanes([item(1), item(2)], []);
-    expect(state.lanes.map((lane) => lane.name)).toEqual(["FR-1 Item 1", "FR-2 Item 2"]);
-    expect(state.assignment[key(1)]).not.toBe(state.assignment[key(2)]);
+    expect(state.lanes.map((lane) => lane.name)).toEqual([shared]);
+    expect(state.assignment[key(1)]).toBe(UNLINKED_LANE);
+    expect(state.assignment[key(2)]).toBe(UNLINKED_LANE);
+  });
+
+  it("keeps the shared lane last, after every lane of linked cards", () => {
+    const state = computeLanes([item(1), item(2), item(7, "WBS"), item(5)], [link(1, 2)]);
+    expect(state.lanes.map((lane) => lane.name)).toEqual(["FR-1 Item 1", shared]);
+    expect(state.assignment[key(5)]).toBe(state.assignment[key(7, "Wbs")]);
   });
 
   it("puts everything linked together in one lane, however the links run", () => {
@@ -71,12 +82,9 @@ describe("computeLanes", () => {
 
   it("names a lane after its WBS item and puts those lanes first", () => {
     const state = computeLanes([item(1), item(2), item(7, "WBS"), item(5)], [link(7, 2, "Wbs")]);
-    expect(state.lanes.map((lane) => lane.name)).toEqual([
-      "WBS-7 Item 7",
-      "FR-1 Item 1",
-      "FR-5 Item 5",
-    ]);
+    expect(state.lanes.map((lane) => lane.name)).toEqual(["WBS-7 Item 7", shared]);
     expect(state.assignment[key(2)]).toBe(state.assignment[key(7, "Wbs")]);
+    expect(state.assignment[key(1)]).not.toBe(state.assignment[key(2)]);
   });
 
   it("does not let a WBS item draw two unlinked requirements into one lane", () => {
@@ -108,13 +116,13 @@ describe("computeLanes", () => {
     }
   });
 
-  it("gives a WBS item with no requirement on the canvas a lane of its own", () => {
+  it("gathers WBS items with no requirement on the canvas into the shared lane", () => {
     const state = computeLanes(
       [item(1, "FR", { OnCanvas: false }), item(7, "WBS"), item(8, "WBS")],
       [link(7, 1, "Wbs")],
     );
-    expect(state.lanes.map((lane) => lane.name)).toEqual(["WBS-7 Item 7", "WBS-8 Item 8"]);
-    expect(sizes(state)).toEqual([1, 1]);
+    expect(state.lanes.map((lane) => lane.name)).toEqual([shared]);
+    expect(sizes(state)).toEqual([2]);
   });
 
   it("orders lanes the same way for the same cards in any order", () => {
@@ -156,10 +164,21 @@ describe("lane edits", () => {
   });
 
   it("never gives a new lane the id of one that was dropped", () => {
-    const moved = moveCard(start, key(3), start.assignment[key(1)]);
-    const added = addCard(moved, item(4), []);
-    expect(new Set(added.lanes.map((lane) => lane.id)).size).toBe(added.lanes.length);
-    expect(added.assignment[key(4)]).not.toBe(start.assignment[key(3)]);
+    const split = startLane(start, item(2));
+    const dropped = split.lanes.at(-1)?.id;
+    const emptied = moveCard(split, key(2), split.assignment[key(1)]);
+    expect(emptied.lanes.map((lane) => lane.id)).not.toContain(dropped);
+    const again = startLane(emptied, item(1));
+    expect(again.lanes.at(-1)?.id).not.toBe(dropped);
+    expect(new Set(again.lanes.map((lane) => lane.id)).size).toBe(again.lanes.length);
+  });
+
+  it("opens the shared lane again for a card that arrives linked to nothing", () => {
+    const emptied = moveCard(start, key(3), start.assignment[key(1)]);
+    expect(emptied.lanes).toHaveLength(1);
+    const added = addCard(emptied, item(4), []);
+    expect(added.lanes.map((lane) => lane.name)).toEqual(["FR-1 Item 1", shared]);
+    expect(added.assignment[key(4)]).toBe(UNLINKED_LANE);
   });
 
   it("puts a new WBS item in the lane of a requirement it links to, never the reverse", () => {
@@ -167,7 +186,8 @@ describe("lane edits", () => {
     expect(withWbs.assignment[key(7, "Wbs")]).toBe(start.assignment[key(2)]);
     const loner = addCard(withWbs, item(4), [link(7, 4, "Wbs")]);
     expect(loner.assignment[key(4)]).not.toBe(start.assignment[key(2)]);
-    expect(loner.lanes).toHaveLength(start.lanes.length + 1);
+    expect(loner.assignment[key(4)]).toBe(start.assignment[key(3)]);
+    expect(loner.lanes).toHaveLength(start.lanes.length);
   });
 
   it("removes a card and its lane when it was the last one", () => {
@@ -191,10 +211,11 @@ describe("reconcile", () => {
     expect(next.lanes.map((lane) => lane.name)).toEqual(["Mine"]);
   });
 
-  it("puts a new linked card in its neighbour's lane and a new loner in a lane of its own", () => {
+  it("puts a new linked card in its neighbour's lane and a new loner in the shared one", () => {
     const next = reconcile(state, [...items, item(4), item(5)], [link(1, 2), link(2, 4)]);
     expect(next.assignment[key(4)]).toBe(state.assignment[key(1)]);
-    expect(next.lanes).toHaveLength(3);
+    expect(next.assignment[key(5)]).toBe(state.assignment[key(3)]);
+    expect(next.lanes).toHaveLength(2);
   });
 });
 
@@ -259,14 +280,14 @@ describe("placeNewCards", () => {
     expect(points.get(key(4))?.x).toBeGreaterThanOrEqual(300 + NODE_WIDTH);
   });
 
-  it("puts a new loner in a band of its own under the last lane, clear of its header", () => {
+  it("puts a new loner beside the cards of the shared lane, not in a band of its own", () => {
     const all = [...placed, item(5, "FR", unplaced)];
     const state = reconcile(start, all, links);
     const point = placeNewCards(state, all).get(key(5));
-    expect(point?.y).toBeGreaterThanOrEqual(300 + NODE_HEIGHT + LANE_HEADER_BLOCK);
+    expect(point?.y).toBe(300);
+    expect(point?.x).toBeGreaterThanOrEqual(NODE_WIDTH);
     const bands = laneBands(state, apply(all, placeNewCards(state, all)));
-    expect(bands).toHaveLength(3);
-    expect(bands[2].top - LANE_HEADER_BLOCK).toBeGreaterThan(bands[1].bottom);
+    expect(bands).toHaveLength(2);
   });
 
   it("leaves every card that has a place where it is", () => {
@@ -285,9 +306,9 @@ describe("placeNewCards", () => {
   });
 
   it("starts the first band below its header when nothing has a place yet", () => {
-    const all = [item(1, "FR", unplaced), item(2, "FR", unplaced)];
-    const points = placeNewCards(computeLanes(all, []), all);
-    const ys = [key(1), key(2)].map((each) => points.get(each)?.y ?? Number.NaN);
+    const all = [item(1, "FR", unplaced), item(2, "FR", unplaced), item(3, "FR", unplaced)];
+    const points = placeNewCards(computeLanes(all, links), all);
+    const ys = [key(1), key(3)].map((each) => points.get(each)?.y ?? Number.NaN);
     expect(ys[0]).toBe(LANE_HEADER_BLOCK);
     expect(ys[1]).toBeGreaterThan(ys[0] + NODE_HEIGHT + LANE_HEADER_BLOCK);
   });

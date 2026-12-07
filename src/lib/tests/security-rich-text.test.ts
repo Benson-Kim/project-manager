@@ -8,8 +8,8 @@ import {
   dropsImages,
   prefersClipboardHtml,
 } from "@/components/ui/rich-text/clipboard-images";
-import { activateLocalPathLink } from "@/components/ui/rich-text/local-path-view";
-import { openLocalFolder, registerLocalPathIpc } from "../../../electron/local-path";
+import { activateRichTextLink } from "@/components/ui/rich-text/local-path-view";
+import { openLocalTarget, registerLocalPathIpc } from "../../../electron/local-path";
 import { isAllowedImageSrc, imagePixels } from "../rich-text/images";
 import {
   isAllowedLinkHref,
@@ -654,18 +654,25 @@ describe("a local folder path", () => {
   });
 });
 
-describe("the desktop main process opens a folder link", () => {
+describe("the desktop main process opens a link to this PC", () => {
   const folder = String.raw`C:\Users\kim\Plans`;
 
-  it("only when the path is an existing directory, and always with a trailing separator", async () => {
+  it("a folder with a trailing separator, a file as it stands", async () => {
     const openPath = vi.fn().mockResolvedValue("");
-    const result = await openLocalFolder(folder, { isDirectory: () => true, openPath });
+    const result = await openLocalTarget(folder, { kindOf: () => "folder", openPath });
     expect(result).toEqual({ ok: true });
     expect(openPath).toHaveBeenCalledTimes(1);
     expect(openPath.mock.calls[0][0]).toBe(`${folder}\\`);
+
+    const file = vi.fn().mockResolvedValue("");
+    const doc = String.raw`C:\Users\kim\Plans\brief.pdf`;
+    expect(await openLocalTarget(doc, { kindOf: () => "file", openPath: file })).toEqual({
+      ok: true,
+    });
+    expect(file.mock.calls[0][0]).toBe(doc);
   });
 
-  it("never reaches openPath for a file, a missing path, an error or a hostile input", async () => {
+  it("never reaches openPath for a missing path, an error or a hostile input", async () => {
     const openPath = vi.fn().mockResolvedValue("");
     const hostile: unknown[] = [
       String.raw`C:\Tools\run.exe`,
@@ -684,16 +691,16 @@ describe("the desktop main process opens a folder link", () => {
       { toString: () => "C:\\x" },
     ];
     for (const input of hostile) {
-      const result = await openLocalFolder(input, { isDirectory: () => true, openPath });
+      const result = await openLocalTarget(input, { kindOf: () => "folder", openPath });
       expect(result).toEqual({ ok: false, reason: "refused" });
     }
-    expect(await openLocalFolder(folder, { isDirectory: () => false, openPath })).toEqual({
+    expect(await openLocalTarget(folder, { kindOf: () => null, openPath })).toEqual({
       ok: false,
       reason: "notFound",
     });
     expect(
-      await openLocalFolder(folder, {
-        isDirectory: () => {
+      await openLocalTarget(folder, {
+        kindOf: () => {
           throw new Error("EACCES");
         },
         openPath,
@@ -704,14 +711,14 @@ describe("the desktop main process opens a folder link", () => {
 
   it("reports a refusal when the shell fails or rejects", async () => {
     expect(
-      await openLocalFolder(folder, {
-        isDirectory: () => true,
+      await openLocalTarget(folder, {
+        kindOf: () => "folder",
         openPath: async () => "no handler",
       }),
     ).toEqual({ ok: false, reason: "refused" });
     expect(
-      await openLocalFolder(folder, {
-        isDirectory: () => true,
+      await openLocalTarget(folder, {
+        kindOf: () => "folder",
         openPath: () => Promise.reject(new Error("boom")),
       }),
     ).toEqual({ ok: false, reason: "refused" });
@@ -725,7 +732,7 @@ describe("the desktop main process opens a folder link", () => {
         handler = h as typeof handler;
       },
       serverUrl: () => "http://127.0.0.1:4010",
-      isDirectory: () => true,
+      kindOf: () => "folder",
       openPath,
     });
     const mainFrame = { url: "http://127.0.0.1:4010/notes" };
@@ -764,19 +771,20 @@ describe("a click on a folder link in read-only text", () => {
       type: "click",
       button: 0,
       preventDefault: vi.fn(),
-      target: { closest: (s: string) => (s === "a[data-local-path]" ? el : null) },
+      target: { closest: (s: string) => (s.includes("a[data-local-path]") ? el : null) },
     };
     return event;
   };
   const actions = () => ({
     open: vi.fn().mockResolvedValue({ ok: true }),
-    showPath: vi.fn(),
+    openUrl: vi.fn(),
+    openMail: vi.fn(),
     fail: vi.fn(),
   });
 
   it("opens a good path once", () => {
     const a = actions();
-    activateLocalPathLink(
+    activateRichTextLink(
       click(anchor({ "data-local-path": String.raw`C:\Users\kim\Plans` })) as never,
       a,
     );
@@ -792,22 +800,28 @@ describe("a click on a folder link in read-only text", () => {
     ];
     for (const attrs of hostile) {
       const a = actions();
-      activateLocalPathLink(click(anchor(attrs)) as never, a);
+      activateRichTextLink(click(anchor(attrs)) as never, a);
       expect(a.open).not.toHaveBeenCalled();
-      expect(a.showPath).not.toHaveBeenCalled();
+      expect(a.openUrl).not.toHaveBeenCalled();
       expect(a.fail).toHaveBeenCalledTimes(1);
     }
   });
 
-  it("does nothing inside an editor, for a right click or for a repeated key", () => {
+  it("checks the path the same way inside an editor", () => {
     const a = actions();
-    activateLocalPathLink(
-      click(anchor({ "data-local-path": String.raw`C:\Users\kim` }, true)) as never,
+    activateRichTextLink(
+      click(anchor({ "data-local-path": String.raw`C:\a\run.exe` }, true)) as never,
       a,
     );
+    expect(a.open).not.toHaveBeenCalled();
+    expect(a.fail).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing for a right click or for a repeated key", () => {
+    const a = actions();
     const right = click(anchor({ "data-local-path": String.raw`C:\Users\kim` }));
     right.button = 2;
-    activateLocalPathLink(right as never, a);
+    activateRichTextLink(right as never, a);
     const repeat = {
       type: "keydown",
       key: "Enter",
@@ -815,7 +829,7 @@ describe("a click on a folder link in read-only text", () => {
       preventDefault: vi.fn(),
       target: right.target,
     };
-    activateLocalPathLink(repeat as never, a);
+    activateRichTextLink(repeat as never, a);
     expect(a.open).not.toHaveBeenCalled();
     expect(a.fail).not.toHaveBeenCalled();
   });

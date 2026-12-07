@@ -12,10 +12,13 @@ import {
   type WhiteboardSummary,
 } from "../schemas/whiteboard";
 
-/** Every proc takes its project from the row and checks access itself. */
+/**
+ * Every proc takes its space from the row and checks access itself. A null projectId is the shared
+ * space: the whiteboards that belong to no project (migration 109).
+ */
 
 export async function listWhiteboards(
-  projectId: number,
+  projectId: number | null,
   actorUserId: number,
 ): Promise<WhiteboardSummary[]> {
   const rows = await execProc("usp_Whiteboard_List", {

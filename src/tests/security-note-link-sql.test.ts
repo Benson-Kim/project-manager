@@ -142,7 +142,7 @@ describe("note and link SQL: actor, role and ownership never come from the calle
     expect(linkCreate.match(/@RequireMatch\s*=\s*1/g)).toHaveLength(4);
     expect(noteCreate).toMatch(/\)\s*VALUES\s*\([\s\S]*?@ActorUserId\s*\)/);
     expect(linkCreate).toMatch(
-      /LinkTitle, NoteText, Color, CreatedBy\s*\)\s*VALUES[\s\S]*?@ActorUserId\s*\)/,
+      /LinkTitle, NoteText, Color,[\s\S]*?CreatedBy\s*\)\s*VALUES[\s\S]*?@ActorUserId\s*\)/,
     );
   });
 
