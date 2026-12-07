@@ -84,6 +84,18 @@ export function placeNewCards(
   return points;
 }
 
+/**
+ * The lanes worth drawing: those still holding one of these cards. A focus hides most cards, and a
+ * lane box with nothing left in it says nothing. Geometry is untouched, so drops read the same bands.
+ */
+export function bandsInView(
+  bands: readonly LaneBand[],
+  shown: readonly Point[],
+): readonly LaneBand[] {
+  const live = new Set(shown.map((point) => laneAt(bands, point.y)));
+  return bands.filter((band) => live.has(band.cluster));
+}
+
 /** The lane a card dropped at this height is in, header included; null between lanes. */
 export function laneAt(bands: readonly LaneBand[], y: number): string | null {
   const band = bands.find(
