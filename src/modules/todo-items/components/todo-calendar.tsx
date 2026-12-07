@@ -1,15 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import { BELL_TONES, BellIcon, useBellTone } from "@/components/ui/alert-bell";
 import { ProjectFilter } from "@/components/ui/data-view/project-filter";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { Dialog } from "@/components/ui/dialog";
 import { useListValueClass } from "@/components/ui/lookup-lists";
 import { Toolbar } from "@/components/ui/toolbar";
 import { canInProject } from "@/lib/auth/rbac";
+import { isCalendarMonth } from "@/lib/day-input";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
-import { entryHasAlert, hiddenAlertCount, type CalendarEntry, type MonthGrid } from "../calendar";
+import { entryHasAlert, hiddenAlerted, type CalendarEntry, type MonthGrid } from "../calendar";
 import { nonWorkingDaysByDay } from "../non-working-days";
 import { plannerStartFor } from "../planner";
 import type { NonWorkingDay } from "../schemas/non-working-day";
@@ -25,7 +27,7 @@ import {
 } from "./calendar-find";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
 import { NonWorkingDayMark } from "./non-working-day-mark";
-import { NonWorkingDaysDialog } from "./non-working-days-dialog";
+import { NonWorkingDaysButton } from "./non-working-days-button";
 import { TodoOccurrenceDialog } from "./todo-occurrence-dialog";
 
 const C = messages.todoItems.calendar;
@@ -35,6 +37,8 @@ const SHOWN_PER_DAY = 3;
 
 const navButton =
   "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-line px-3 text-sm text-ink hover:bg-surface-raised";
+const monthField =
+  "min-h-11 rounded-md border border-line bg-surface px-2 text-center text-sm font-semibold tabular-nums text-ink";
 
 /** Switches a to-do page between its list and the calendar; leaving restores the saved view. */
 export function CalendarSwitch({ on }: { on: boolean }) {
@@ -102,7 +106,6 @@ function AddOnDay({ day, onAdd }: { day: string; onAdd: (day: string) => void })
 const iconButtonShape =
   "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded hover:bg-surface-raised md:min-h-6 md:min-w-6";
 const iconButton = `${iconButtonShape} text-ink-muted hover:text-ink`;
-const iconButtonAlertSet = `${iconButtonShape} text-danger`;
 
 function PlanOnDay({ day, onPlan }: { day: string; onPlan: (day: string) => void }) {
   return (
@@ -130,25 +133,6 @@ function PlanOnDay({ day, onPlan }: { day: string; onPlan: (day: string) => void
   );
 }
 
-function BellIcon({ filled = false }: { filled?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      className="size-3.5"
-      fill={filled ? "currentColor" : "none"}
-      stroke="currentColor"
-      strokeWidth="1.5"
-      aria-hidden="true"
-    >
-      <path
-        d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3l1-1ZM6.5 14a1.5 1.5 0 0 0 3 0"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function AlertOnEntry({
   entry,
   onAlert,
@@ -157,8 +141,12 @@ function AlertOnEntry({
   onAlert: (entry: CalendarEntry) => void;
 }) {
   const alertSet = entryHasAlert(entry);
+  const tone = useBellTone(alertSet ? [entry.todo.todoItemId] : []);
   const title = entry.todo.title ?? messages.app.untitled;
-  const label = (alertSet ? C.alertSet : C.alertOn)(title, formatDate(entry.day));
+  const label = (tone === "missed" ? C.alertMissed : tone === "set" ? C.alertSet : C.alertOn)(
+    title,
+    formatDate(entry.day),
+  );
   return (
     <button
       type="button"
@@ -167,10 +155,11 @@ function AlertOnEntry({
       data-testid="calendar-alert"
       data-key={entry.key}
       data-alert-set={alertSet || undefined}
+      data-tone={tone}
       onClick={() => onAlert(entry)}
-      className={alertSet ? iconButtonAlertSet : iconButton}
+      className={`${iconButtonShape} ${BELL_TONES[tone].ink} ${tone === "idle" ? "hover:text-ink" : ""}`}
     >
-      <BellIcon filled={alertSet} />
+      <BellIcon filled={alertSet} className="size-3.5" />
     </button>
   );
 }
@@ -232,10 +221,12 @@ function DayEntries({
 }) {
   const marks = useCalendarFindMarks();
   const all = byDay.get(day) ?? [];
+  const hidden = hiddenAlerted(all, limit);
+  const hiddenTone = useBellTone(hidden);
   if (all.length === 0) return null;
   const shown = all.slice(0, limit);
   const hiddenCount = all.length - shown.length;
-  const hiddenAlerts = hiddenAlertCount(all, limit);
+  const hiddenAlerts = hidden.length;
   return (
     <ul className="mt-1 flex flex-col gap-0.5">
       {shown.map((entry) => (
@@ -271,8 +262,8 @@ function DayEntries({
               <>
                 <span aria-hidden="true" className="inline-flex items-center gap-1">
                   {C.more(hiddenCount)}
-                  <span className="text-danger">
-                    <BellIcon filled />
+                  <span className={BELL_TONES[hiddenTone].ink} data-tone={hiddenTone}>
+                    <BellIcon filled className="size-3.5" />
                   </span>
                 </span>
                 <span className="sr-only">{C.moreWithAlerts(hiddenCount, hiddenAlerts)}</span>
@@ -333,7 +324,6 @@ export function TodoCalendar({
     onShowDay: setOpenDay,
   });
   const [occurrence, setOccurrence] = useState<CalendarEntry | null>(null);
-  const [markingDays, setMarkingDays] = useState(false);
   const byDay = groupByDay(entries);
   const notWorked = nonWorkingDaysByDay(nonWorkingDays, grid.window);
   const inMonth = (day: string) => day.startsWith(month);
@@ -374,11 +364,19 @@ export function TodoCalendar({
             >
               <span aria-hidden="true">‹</span>
             </button>
-            <span
-              aria-live="polite"
+            <input
+              type="month"
+              aria-label={C.goToMonth}
               data-testid="calendar-month"
-              className="min-w-20 text-center text-sm font-semibold tabular-nums text-ink"
-            >
+              key={month}
+              defaultValue={month}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (isCalendarMonth(next)) update({ month: next });
+              }}
+              className={monthField}
+            />
+            <span aria-live="polite" className="sr-only">
               {month}
             </span>
             <button
@@ -402,14 +400,13 @@ export function TodoCalendar({
           <CalendarModeSwitch mode="month" day={plannerStartFor(month, today)} />
           <div className="ml-auto flex items-center gap-2">
             {canAdd ? (
-              <button
-                type="button"
-                data-testid="calendar-days-off"
-                onClick={() => setMarkingDays(true)}
+              <NonWorkingDaysButton
+                testId="calendar-days-off"
+                month={month}
+                canSetHoliday={canSetHoliday}
+                days={nonWorkingDays}
                 className={navButton}
-              >
-                {messages.todoItems.nonWorkingDays.open}
-              </button>
+              />
             ) : null}
             {canAdd ? (
               <button
@@ -550,13 +547,6 @@ export function TodoCalendar({
           entry={occurrence}
           onClose={() => setOccurrence(null)}
           onSeries={openSeries}
-        />
-        <NonWorkingDaysDialog
-          open={markingDays}
-          onOpenChange={setMarkingDays}
-          month={month}
-          canSetHoliday={canSetHoliday}
-          days={nonWorkingDays}
         />
       </div>
     </CalendarFindMarksProvider>

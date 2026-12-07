@@ -66,24 +66,34 @@ BEGIN
 
     COMMIT;
 
-    SELECT TodoItemId,
-           [ProjectId],
-           [DailyActivityId],
-           [ProjectOrActivity],
-           [TodoItem],
-           [StartDate],
-           [DueDate],
-           [Priority],
-           [Status],
-           [Assignee],
-           [Notes],
-           ScheduledStart,
-           ScheduledEnd,
-           [SortKey],
-           CreatedAtUtc,
-           UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
-    FROM app.TodoItem
-    WHERE TodoItemId = @Id;
+    -- The row answers with the two columns a planner block needs beyond the to-do itself: its
+    -- project name, and the actor's access to it by the shared to-do rule
+    -- (dbo.ufn_TodoItem_AccessLevel), so the planner can keep a block it has just drawn on the
+    -- grid until its own list comes back carrying it.
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
+    SELECT t.TodoItemId,
+           t.[ProjectId],
+           (SELECT p.ProjectName FROM app.Project p WHERE p.ProjectId = t.ProjectId) AS ProjectName,
+           t.[DailyActivityId],
+           t.[ProjectOrActivity],
+           t.[TodoItem],
+           t.[StartDate],
+           t.[DueDate],
+           t.[Priority],
+           t.[Status],
+           t.[Assignee],
+           t.[Notes],
+           t.ScheduledStart,
+           t.ScheduledEnd,
+           t.[SortKey],
+           t.CreatedAtUtc,
+           t.UpdatedAtUtc,
+           CAST(t.RowVer AS BIGINT) AS RowVer,
+           acc.AccessLevel AS ActorAccess
+    FROM app.TodoItem AS t
+    OUTER APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    WHERE t.TodoItemId = @Id;
 END;
 GO

@@ -355,7 +355,15 @@ describe("calendarMonth", () => {
     expect(calendarMonth("2027-02", TODAY)).toBe("2027-02");
   });
 
-  it.each([undefined, "", "2026-13", "2026-00", "26-11", "2026-1", "2026-11-01", "1800-01"])(
+  it.each(["2036-07", "1912-04", "0099-03"])("goes straight to %j", (value) => {
+    expect(calendarMonth(value, TODAY)).toBe(value);
+  });
+
+  it("stops at the last month a whole grid fits in", () => {
+    expect(calendarMonth("9999-12", TODAY)).toBe("9999-11");
+  });
+
+  it.each([undefined, "", "2026-13", "2026-00", "26-11", "2026-1", "2026-11-01", "0000-01"])(
     "falls back to today's month for %j",
     (value) => {
       expect(calendarMonth(value, TODAY)).toBe("2026-11");
@@ -364,9 +372,12 @@ describe("calendarMonth", () => {
 });
 
 describe("calendarDay", () => {
-  it.each(["2026-11-10", "2028-02-29", "2026-12-31"])("takes the real day %j", (value) => {
-    expect(calendarDay(value)).toBe(value);
-  });
+  it.each(["2026-11-10", "2028-02-29", "2026-12-31", "2036-07-15"])(
+    "takes the real day %j",
+    (value) => {
+      expect(calendarDay(value)).toBe(value);
+    },
+  );
 
   it.each([
     undefined,
@@ -376,7 +387,7 @@ describe("calendarDay", () => {
     "2027-02-29",
     "2026-13-01",
     "2026-11-1",
-    "1800-01-01",
+    "0000-01-01",
     "2026-11-10T00:00",
     "x2026-11-10",
   ])("ignores %j", (value) => {
@@ -397,6 +408,12 @@ describe("monthGrid", () => {
 
   it("starts on the 1st when the month starts on a Monday", () => {
     expect(monthGrid("2026-06").days[0]).toBe("2026-06-01");
+  });
+
+  it("keeps an early year as written", () => {
+    const grid = monthGrid("0099-03");
+    expect(grid.days[6]).toBe("0099-03-01");
+    expect([grid.previous, grid.next]).toEqual(["0099-02", "0099-04"]);
   });
 
   it("crosses the year both ways", () => {

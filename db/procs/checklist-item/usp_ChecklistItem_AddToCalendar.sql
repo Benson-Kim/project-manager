@@ -70,7 +70,8 @@ BEGIN
         FROM @Ids x
         JOIN app.ChecklistItem i ON i.ChecklistItemId = x.ChecklistItemId AND i.IsDeleted = 0
         LEFT JOIN app.TodoItem t ON t.TodoItemId = i.TodoItemId AND t.IsDeleted = 0
-                                AND t.[Status] NOT IN (N'Completed', N'Cancelled')
+                                AND (t.[Status] IS NULL
+                                     OR t.[Status] NOT IN (N'Completed', N'Cancelled'))
         WHERE x.Seq = @Seq;
         IF @ItemId IS NULL
             THROW 50001, N'NOT_FOUND:Item not found', 1;

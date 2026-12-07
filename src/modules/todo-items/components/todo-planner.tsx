@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type PointerEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -18,17 +19,21 @@ import { useListValueClass } from "@/components/ui/lookup-lists";
 import { Toolbar } from "@/components/ui/toolbar";
 import { canInProject } from "@/lib/auth/rbac";
 import { notifySaved } from "@/lib/cross-window";
+import { isCalendarDay } from "@/lib/day-input";
 import { localWallClock } from "@/lib/local-time";
 import { messages } from "@/lib/messages";
 import { userNow } from "@/lib/not-past";
 import {
   createPlannerEntryAction,
   deleteTodoItemAction,
+  renameTodoItemAction,
   scheduleTodoItemAction,
   unscheduleTodoItemAction,
 } from "../actions";
 import {
   DAY_MINUTES,
+  edgeGrabbed,
+  gripHeight,
   HOUR_PX,
   OPEN_AT_MINUTES,
   SLOT_MINUTES,
@@ -46,10 +51,11 @@ import {
   type HeldEntry,
   type Slot,
 } from "../planner";
-import type { TodoPlannerData, UnplacedTodo } from "../queries/load-todo-planner";
+import type { TodoPlannerData } from "../queries/load-todo-planner";
 import { slotProblem } from "../schemas/todo-schedule";
 import type { PlannerBlock as PlannerEntry } from "../planner";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
+import { NonWorkingDaysButton } from "./non-working-days-button";
 import { CalendarSwitch } from "./todo-calendar";
 
 const P = messages.todoItems.planner;
@@ -65,12 +71,22 @@ const field = "min-h-11 rounded-md border border-line bg-surface px-2 text-sm te
 const labelClass = "flex flex-col gap-1 text-xs text-ink-muted";
 const columnsClass = "grid grid-cols-[3.5rem_repeat(3,minmax(0,1fr))]";
 
-type Outcome = { ok: true } | { ok: false; error: { code: string; message: string } };
+type Outcome<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
 interface Draft {
   day: string;
   start: string;
   end: string;
+}
+
+/** A block as the forms hold it: its slot typed as a day and two times, and its title. */
+type Edit = Draft & { title: string };
+
+/** An edit a block keeps showing until the data carries it; `until` is the version that does. */
+interface Pending {
+  edit: Partial<PlannerEntry>;
+  until?: number;
+  seq: number;
 }
 
 interface Gesture {
@@ -92,12 +108,22 @@ function draftAt(day: string, minutes: number): Draft {
 type Pointer = { clientX: number; clientY: number };
 type Live = { move: (e: Pointer) => void; up: (e: Pointer) => void; cancel: () => void };
 
-function draftOf(slot: Slot): Draft {
+function draftOf(entry: PlannerEntry): Edit {
   return {
-    day: slot.start.slice(0, 10),
-    start: slot.start.slice(11, 16),
-    end: slot.end.slice(11, 16),
+    title: entry.title,
+    day: entry.start.slice(0, 10),
+    start: entry.start.slice(11, 16),
+    end: entry.end.slice(11, 16),
   };
+}
+
+/** Where a draft sits on the grid, so a slot being typed shows in the day it belongs to. */
+function draftSpan(draft: Draft): { top: number; bottom: number } | null {
+  if (!TIME.test(draft.start) || !TIME.test(draft.end)) return null;
+  const slot = typedSlot(draft.day, draft.start, draft.end);
+  const top = toMinutes(slot.start, draft.day);
+  const bottom = toMinutes(slot.end, draft.day);
+  return bottom > top ? { top, bottom } : null;
 }
 
 function readDraft(draft: Draft, startWas?: string): { slot: Slot } | { problem: string } {
@@ -110,6 +136,32 @@ function minuteAt(clientY: number, column: HTMLElement): number {
   const minutes = pxToMinutes(clientY - column.getBoundingClientRect().top);
   const slot = Math.floor(minutes / SLOT_MINUTES) * SLOT_MINUTES;
   return Math.min(Math.max(slot, 0), DAY_MINUTES - SLOT_MINUTES);
+}
+
+function TitleField({
+  value,
+  onChange,
+  disabled,
+  inputRef,
+}: {
+  value: string;
+  onChange: (title: string) => void;
+  disabled?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
+}) {
+  return (
+    <label className={`${labelClass} min-w-48 flex-1`}>
+      {P.title}
+      <input
+        ref={inputRef}
+        className={field}
+        value={value}
+        maxLength={255}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
 }
 
 function SlotFields({
@@ -166,6 +218,7 @@ export function TodoPlanner({
   canAdd = false,
   canEdit = false,
   canDelete = false,
+  canSetHoliday = false,
   switchable = true,
   filter,
 }: {
@@ -174,6 +227,7 @@ export function TodoPlanner({
   canAdd?: boolean;
   canEdit?: boolean;
   canDelete?: boolean;
+  canSetHoliday?: boolean;
   switchable?: boolean;
   filter?: ReactNode;
 }) {
@@ -184,16 +238,16 @@ export function TodoPlanner({
   const firstDay = days.includes(data.today) ? data.today : days[0];
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [newEntry, setNewEntry] = useState<(Draft & { title: string }) | null>(null);
+  const [newEntry, setNewEntry] = useState<Edit | null>(null);
   const [sweep, setSweep] = useState<{ day: string; from: number; to: number } | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [selectedDraft, setSelectedDraft] = useState<Draft | null>(null);
+  const [selectedDraft, setSelectedDraft] = useState<Edit | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [placeId, setPlaceId] = useState("");
   const placeSelectId = useId();
   const [placeDraft, setPlaceDraft] = useState<Draft>(() => draftAt(firstDay, 9 * 60));
-  const [saved, setSaved] = useState<Record<number, Slot & { until?: number }>>({});
+  const [saved, setSaved] = useState<Record<number, Pending>>({});
   const [preview, setPreview] = useState<{ id: number; slot: Slot } | null>(null);
   const [held, setHeld] = useState<Record<number, HeldEntry<PlannerEntry>>>({});
   const versions = useRef(new Map<number, number>());
@@ -201,21 +255,42 @@ export function TodoPlanner({
   const gesture = useRef<Gesture | null>(null);
   const live = useRef<Live | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const editor = useRef<HTMLFormElement>(null);
+  const opening = useRef(false);
+  const marks = useRef(0);
   const columns = useRef<(HTMLDivElement | null)[]>([]);
+
+  /** A block is being drawn, so its small form is brought into view the moment it opens. */
+  const drawing = newEntry !== null;
 
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = minutesToPx(OPEN_AT_MINUTES);
   }, []);
 
+  /** A double click opened a block: bring its small form into view and wait in its title. */
+  useEffect(() => {
+    if (!opening.current) return;
+    opening.current = false;
+    editor.current?.scrollIntoView({ block: "center" });
+    titleField.current?.focus();
+    titleField.current?.select();
+  });
+
+  useEffect(() => {
+    if (drawing) editor.current?.scrollIntoView({ block: "center" });
+  }, [drawing]);
+
   const shown = withHeld(data.entries, data.unplaced, Object.values(held)).map((entry) => {
     if (entry.occursAt) return entry;
     if (preview?.id === entry.todoItemId) return { ...entry, ...preview.slot };
-    const slot = saved[entry.todoItemId];
-    return slot && (slot.until === undefined || entry.rowVer < slot.until)
-      ? { ...entry, start: slot.start, end: slot.end }
+    const mark = saved[entry.todoItemId];
+    return mark && (mark.until === undefined || entry.rowVer < mark.until)
+      ? { ...entry, ...mark.edit }
       : entry;
   });
   const selected = shown.find((entry) => entry.todoItemId === selectedId) ?? null;
+  const drawn = newEntry ? draftSpan(newEntry) : null;
   const editable = (entry: PlannerEntry) =>
     !entry.occursAt && canEdit && canInProject(entry.actorAccess, "todo-items:update");
   const deletable = (entry: PlannerEntry) =>
@@ -225,9 +300,9 @@ export function TodoPlanner({
     held[todoItemId].until === undefined &&
     !data.entries.some((entry) => entry.todoItemId === todoItemId);
 
-  function hold(todo: UnplacedTodo, slot: Slot): PlannerEntry {
-    const entry = { ...todo, start: slot.start, end: slot.end };
-    setHeld((all) => ({ ...all, [todo.todoItemId]: { entry } }));
+  /** Keep a block on the grid until the server's entries carry it; `until` is its saved version. */
+  function hold(entry: PlannerEntry, until?: number): PlannerEntry {
+    setHeld((all) => ({ ...all, [entry.todoItemId]: { entry, until } }));
     return entry;
   }
 
@@ -240,12 +315,12 @@ export function TodoPlanner({
     });
   }
 
-  function run(work: () => Promise<Outcome>, undo?: () => void, done?: () => void) {
+  function run<T>(work: () => Promise<Outcome<T>>, undo?: () => void, done?: (data: T) => void) {
     startTransition(async () => {
       const result = await work();
       if (result.ok) {
         setError(null);
-        done?.();
+        done?.(result.data);
         notifySaved();
         router.refresh();
         return;
@@ -258,6 +333,33 @@ export function TodoPlanner({
 
   function latest(todoItemId: number, rowVer: number) {
     return Math.max(rowVer, versions.current.get(todoItemId) ?? 0);
+  }
+
+  /** Show an edit on its block from the moment it is sent, and say which save it belongs to. */
+  function show(todoItemId: number, edit: Partial<PlannerEntry>): number {
+    const seq = (marks.current += 1);
+    setSaved((all) => ({
+      ...all,
+      [todoItemId]: { edit: { ...all[todoItemId]?.edit, ...edit }, seq },
+    }));
+    return seq;
+  }
+
+  /** The save landed: the block keeps showing the edit until the data reaches that version. */
+  function carried(todoItemId: number, until: number) {
+    setSaved((all) =>
+      all[todoItemId] ? { ...all, [todoItemId]: { ...all[todoItemId], until } } : all,
+    );
+  }
+
+  /** Drop an edit the server refused, unless a later one has already taken its place. */
+  function forget(todoItemId: number, seq: number) {
+    setSaved((all) => {
+      if (all[todoItemId]?.seq !== seq) return all;
+      const next = { ...all };
+      delete next[todoItemId];
+      return next;
+    });
   }
 
   function schedule(
@@ -273,8 +375,8 @@ export function TodoPlanner({
       setError(P[problem]);
       return false;
     }
-    const mark: Slot & { until?: number } = { start: slot.start, end: slot.end };
-    setSaved((all) => ({ ...all, [todoItemId]: mark }));
+    const mark: Slot = { start: slot.start, end: slot.end };
+    const seq = show(todoItemId, mark);
     setHeld((all) =>
       all[todoItemId]
         ? { ...all, [todoItemId]: { entry: { ...all[todoItemId].entry, ...mark } } }
@@ -291,11 +393,7 @@ export function TodoPlanner({
       });
       if (result.ok) {
         versions.current.set(todoItemId, result.data.rowVer);
-        setSaved((all) =>
-          all[todoItemId] === mark
-            ? { ...all, [todoItemId]: { ...mark, until: result.data.rowVer } }
-            : all,
-        );
+        carried(todoItemId, result.data.rowVer);
         setHeld((all) =>
           all[todoItemId] && all[todoItemId].until === undefined
             ? { ...all, [todoItemId]: { ...all[todoItemId], until: result.data.rowVer } }
@@ -311,17 +409,38 @@ export function TodoPlanner({
     run(
       () => save,
       () => {
-        setSaved((all) => {
-          if (all[todoItemId] !== mark) return all;
-          const next = { ...all };
-          delete next[todoItemId];
-          return next;
-        });
+        forget(todoItemId, seq);
         refused?.();
       },
       done,
     );
     return true;
+  }
+
+  /** Retitle the to-do a block stands for; the block shows the new title straight away. */
+  function rename(entry: PlannerEntry, title: string) {
+    const { todoItemId } = entry;
+    const seq = show(todoItemId, { title });
+    const save = (saving.current.get(todoItemId) ?? Promise.resolve()).then(async () => {
+      const result = await renameTodoItemAction({
+        todoItemId,
+        title,
+        rowVer: latest(todoItemId, entry.rowVer),
+      });
+      if (result.ok) {
+        versions.current.set(todoItemId, result.data.rowVer);
+        carried(todoItemId, result.data.rowVer);
+      }
+      return result;
+    });
+    saving.current.set(
+      todoItemId,
+      save.catch(() => undefined),
+    );
+    run(
+      () => save,
+      () => forget(todoItemId, seq),
+    );
   }
 
   function select(entry: PlannerEntry) {
@@ -353,6 +472,10 @@ export function TodoPlanner({
       select(entry);
       return;
     }
+    beginGesture(e, entry, mode);
+  }
+
+  function beginGesture(e: PointerEvent<HTMLElement>, entry: PlannerEntry, mode: Gesture["mode"]) {
     e.currentTarget.setPointerCapture(e.pointerId);
     gesture.current = { entry, mode, x: e.clientX, y: e.clientY, moved: false };
     const move = (ev: Pointer) => live.current?.move(ev);
@@ -407,7 +530,14 @@ export function TodoPlanner({
   });
 
   function onSweepStart(e: ReactPointerEvent<HTMLDivElement>, day: string) {
-    if (!canAdd || e.button !== 0 || e.target !== e.currentTarget) return;
+    if (e.button !== 0 || e.target !== e.currentTarget) return;
+    const column = e.currentTarget.getBoundingClientRect();
+    const grabbed = edgeGrabbed(shown, day, pxToMinutes(e.clientY - column.top));
+    if (grabbed && editable(grabbed)) {
+      beginGesture(e, grabbed, "resize");
+      return;
+    }
+    if (!canAdd) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const at = minuteAt(e.clientY, e.currentTarget);
     setSweep({ day, from: at, to: at });
@@ -451,7 +581,7 @@ export function TodoPlanner({
       start: fromMinutes(day, start),
       end: fromMinutes(day, Math.min(start + 60, DAY_MINUTES)),
     };
-    const entry = hold(todo, slot);
+    const entry = hold({ ...todo, start: slot.start, end: slot.end });
     if (!schedule(todo, slot, undefined, () => select(entry))) select(entry);
   }
 
@@ -476,7 +606,7 @@ export function TodoPlanner({
     run(
       () => createPlannerEntryAction(input),
       undefined,
-      () => setNewEntry(null),
+      (created) => select(hold(created, created.rowVer)),
     );
   }
 
@@ -487,7 +617,16 @@ export function TodoPlanner({
       setError(read.problem);
       return;
     }
-    schedule(selected, read.slot);
+    const title = selectedDraft.title.trim();
+    if (!title) {
+      setError(P.titleRequired);
+      return;
+    }
+    const retitled = title !== selected.title;
+    const moved = read.slot.start !== selected.start || read.slot.end !== selected.end;
+    if (retitled) rename(selected, title);
+    if (moved) schedule(selected, read.slot);
+    if (!retitled && !moved) setError(null);
   }
 
   function place() {
@@ -498,7 +637,7 @@ export function TodoPlanner({
       setError(read.problem);
       return;
     }
-    hold(todo, read.slot);
+    hold({ ...todo, start: read.slot.start, end: read.slot.end });
     schedule(
       todo,
       read.slot,
@@ -559,11 +698,31 @@ export function TodoPlanner({
           >
             ‹
           </button>
-          <span
-            aria-live="polite"
-            data-testid="planner-range"
-            className="min-w-20 text-center text-sm font-semibold tabular-nums text-ink"
-          >
+          <input
+            type="date"
+            aria-label={P.goToDay}
+            data-testid="planner-from"
+            key={data.window.from}
+            defaultValue={data.window.from}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (isCalendarDay(next)) update({ days: next });
+            }}
+            className={`${field} text-center font-semibold tabular-nums`}
+          />
+          <span aria-hidden className="text-sm text-ink-muted">
+            –
+          </span>
+          <input
+            type="date"
+            aria-label={P.lastDay}
+            data-testid="planner-to"
+            key={data.window.to}
+            defaultValue={data.window.to}
+            disabled
+            className={field + " text-center tabular-nums text-ink-muted"}
+          />
+          <span aria-live="polite" data-testid="planner-range" className="sr-only">
             {data.window.from} – {data.window.to}
           </span>
           <button
@@ -586,6 +745,14 @@ export function TodoPlanner({
         </button>
         <CalendarModeSwitch mode="planner" day={data.window.from} />
         {switchable ? <CalendarSwitch on /> : null}
+        {canAdd ? (
+          <NonWorkingDaysButton
+            testId="planner-days-off"
+            month={firstDay.slice(0, 7)}
+            canSetHoliday={canSetHoliday}
+            className={navButton}
+          />
+        ) : null}
         {canAdd ? (
           <button
             type="button"
@@ -619,6 +786,7 @@ export function TodoPlanner({
 
       {newEntry ? (
         <form
+          ref={editor}
           data-testid="planner-entry-form"
           className="flex flex-wrap items-end gap-2 rounded-md border border-line p-3"
           onSubmit={(e) => {
@@ -626,15 +794,10 @@ export function TodoPlanner({
             saveNewEntry();
           }}
         >
-          <label className={`${labelClass} min-w-48 flex-1`}>
-            {P.title}
-            <input
-              className={field}
-              value={newEntry.title}
-              maxLength={255}
-              onChange={(e) => setNewEntry({ ...newEntry, title: e.target.value })}
-            />
-          </label>
+          <TitleField
+            value={newEntry.title}
+            onChange={(title) => setNewEntry({ ...newEntry, title })}
+          />
           <SlotFields
             days={days}
             draft={newEntry}
@@ -651,6 +814,7 @@ export function TodoPlanner({
 
       {selected && selectedDraft ? (
         <form
+          ref={editor}
           data-testid="planner-selected"
           className="flex flex-wrap items-end gap-2 rounded-md border border-line p-3"
           onSubmit={(e) => {
@@ -658,13 +822,22 @@ export function TodoPlanner({
             saveSelected();
           }}
         >
-          <p className="w-full truncate text-sm font-medium text-ink">{selected.title}</p>
+          <TitleField
+            value={selectedDraft.title}
+            onChange={(title) => setSelectedDraft({ ...selectedDraft, title })}
+            disabled={!editable(selected)}
+            inputRef={titleField}
+          />
           {waiting(selected) ? (
             <p data-testid="planner-held-hint" className="w-full text-xs text-ink-muted">
               {P.heldHint}
             </p>
           ) : null}
-          <SlotFields days={days} draft={selectedDraft} onChange={setSelectedDraft} />
+          <SlotFields
+            days={days}
+            draft={selectedDraft}
+            onChange={(d) => setSelectedDraft({ ...selectedDraft, ...d })}
+          />
           <button type="submit" className={accentButton} disabled={pending || !editable(selected)}>
             {P.save}
           </button>
@@ -764,6 +937,24 @@ export function TodoPlanner({
                         }}
                       />
                     ) : null}
+                    {newEntry?.day === day && drawn ? (
+                      <div
+                        aria-hidden
+                        data-testid="planner-pending"
+                        className="pointer-events-none absolute inset-x-1 z-10 overflow-hidden rounded-md border border-dashed border-accent bg-accent-soft/70 px-1.5 py-0.5 text-xs text-accent-strong"
+                        style={{
+                          top: minutesToPx(drawn.top),
+                          height: Math.max(minutesToPx(drawn.bottom - drawn.top), 16),
+                        }}
+                      >
+                        <span className="block truncate font-medium">
+                          {newEntry.title.trim() || P.newEntry}
+                        </span>
+                        <span className="block tabular-nums">
+                          {newEntry.start}-{newEntry.end}
+                        </span>
+                      </div>
+                    ) : null}
                     {QUARTERS.map((quarter) => (
                       <div
                         key={quarter}
@@ -800,6 +991,10 @@ export function TodoPlanner({
                         }}
                         onPointerDown={(e) => onPointerDown(e, entry, "move")}
                         onPointerCancel={cancelGesture}
+                        onDoubleClick={() => {
+                          select(entry);
+                          opening.current = true;
+                        }}
                         onKeyDown={(e) => {
                           if (e.key !== "Enter" && e.key !== " ") return;
                           e.preventDefault();
@@ -813,7 +1008,8 @@ export function TodoPlanner({
                             aria-hidden
                             title={P.resize}
                             data-testid="planner-entry-resize"
-                            className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize"
+                            className="absolute inset-x-0 bottom-0 cursor-ns-resize rounded-b-md hover:bg-ink/15"
+                            style={{ height: gripHeight(Math.max(minutesToPx(bottom - top), 16)) }}
                             onPointerDown={(e) => onPointerDown(e, entry, "resize")}
                           />
                         ) : null}
