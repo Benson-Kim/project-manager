@@ -70,7 +70,14 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   await page.mouse.move(grabX, before.y + 14);
   await page.mouse.down();
   await page.mouse.move(target.x + (grabX - before.x), target.y + 14, { steps: 12 });
+  const saveMove = page.waitForResponse(
+    (res) =>
+      res.request().method() === "POST" &&
+      Boolean(res.request().headers()["next-action"]) &&
+      (res.request().postData() ?? "").includes('"posX"'),
+  );
   await page.mouse.up();
+  await saveMove;
   const moved = (await kept.boundingBox())!;
   expect(Math.abs(moved.x - target.x)).toBeLessThan(4);
   expect(Math.abs(moved.y - target.y)).toBeLessThan(4);
