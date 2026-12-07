@@ -543,6 +543,8 @@ button:focus-visible {
 .rich-text a {
   color: var(--accent-strong);
   text-decoration: underline;
+  /* Folder links carry no href, so without this they read as plain text. */
+  cursor: pointer;
 }
 
 .rich-text table {
@@ -1258,13 +1260,13 @@ button:focus-visible {
 }
 
 /* ---------------------------------------------------------------------------
-   The spatial notes workspace (ADR-0084). Glass surfaces, the page sheet's
+   The notebook workspace (ADR-0084). Glass surfaces, the page sheet's
    editorial typography, the picture frame with its resize pills and arcs, the
    magnetic snap guides, the bento drop beam and the crop viewfinder's dimming.
-   Prefixed nsw- so nothing here reaches the rest of the app.
+   Prefixed nb- so nothing here reaches the rest of the app.
 --------------------------------------------------------------------------- */
 
-.nsw-glass {
+.nb-glass {
   background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -1272,93 +1274,93 @@ button:focus-visible {
     0 10px 30px -10px rgba(15, 23, 42, 0.12),
     0 0 0 1px rgba(148, 163, 184, 0.22);
 }
-[data-theme="dark"] .nsw-glass {
+[data-theme="dark"] .nb-glass {
   background: rgba(15, 23, 42, 0.84);
   box-shadow:
     0 14px 36px -10px rgba(0, 0, 0, 0.55),
     0 0 0 1px rgba(148, 163, 184, 0.16);
 }
 
-.nsw-rich h1 {
+.nb-rich h1 {
   font-size: 1.65em;
   font-weight: 700;
   line-height: 1.25;
   margin: 1em 0 0.4em;
   letter-spacing: -0.02em;
 }
-.nsw-rich h2 {
+.nb-rich h2 {
   font-size: 1.3em;
   font-weight: 600;
   line-height: 1.32;
   margin: 1.1em 0 0.35em;
   letter-spacing: -0.015em;
 }
-.nsw-rich h3 {
+.nb-rich h3 {
   font-size: 1.08em;
   font-weight: 600;
   line-height: 1.4;
   margin: 0.9em 0 0.3em;
 }
-.nsw-rich p {
+.nb-rich p {
   margin-bottom: 0.9em;
   line-height: 1.8;
 }
 /* A strip of pills that may overrun its panel: it still scrolls, without a bar
    cutting across the panel. */
-.nsw-quiet-scroll {
+.nb-quiet-scroll {
   scrollbar-width: none;
 }
-.nsw-quiet-scroll::-webkit-scrollbar {
+.nb-quiet-scroll::-webkit-scrollbar {
   display: none;
 }
 /* Writing set straight onto the sheet — a title, a status, a sticky note: a click
    leaves no box around it, the way a page of writing behaves. Tab still rings it. */
-[data-pointer-focus] .nsw-plain-focus:focus-visible {
+[data-pointer-focus] .nb-plain-focus:focus-visible {
   outline: none;
 }
 /* The page body writes straight onto the sheet, so its focus ring stands off
    the text instead of boxing it in. */
-.nsw-page-body:focus-visible {
+.nb-page-body:focus-visible {
   outline-offset: 0.6rem;
   border-radius: 0.5rem;
 }
-.nsw-rich ul {
+.nb-rich ul {
   list-style-type: disc;
   padding-left: 1.4em;
   margin: 0.6em 0 1em;
 }
-.nsw-rich ol {
+.nb-rich ol {
   list-style-type: decimal;
   padding-left: 1.4em;
   margin: 0.6em 0 1em;
 }
-.nsw-rich li {
+.nb-rich li {
   margin-bottom: 0.35em;
   line-height: 1.7;
 }
-.nsw-rich blockquote {
+.nb-rich blockquote {
   border-left: 2.5px solid #6366f1;
   padding: 0.45em 1.1em;
   margin: 1em 0;
   color: #475569;
   font-style: italic;
 }
-[data-theme="dark"] .nsw-rich blockquote {
+[data-theme="dark"] .nb-rich blockquote {
   color: #94a3b8;
 }
-.nsw-rich a {
+.nb-rich a {
   color: #4f46e5;
   text-decoration: underline;
   text-decoration-color: rgba(79, 70, 229, 0.35);
   text-underline-offset: 3px;
 }
-.nsw-rich a:hover {
+.nb-rich a:hover {
   text-decoration-color: #4f46e5;
 }
-[data-theme="dark"] .nsw-rich a {
+[data-theme="dark"] .nb-rich a {
   color: #818cf8;
 }
-.nsw-rich code {
+.nb-rich code {
   font-family: var(--font-mono, ui-monospace), monospace;
   font-size: 0.85em;
   padding: 0.12em 0.38em;
@@ -1366,12 +1368,12 @@ button:focus-visible {
   background: rgba(15, 23, 42, 0.05);
   color: #334155;
 }
-[data-theme="dark"] .nsw-rich code {
+[data-theme="dark"] .nb-rich code {
   background: rgba(255, 255, 255, 0.08);
   color: #cbd5e1;
 }
 
-.nsw-frame {
+.nb-frame {
   position: relative;
   transition:
     width 0.22s cubic-bezier(0.16, 1, 0.3, 1),
@@ -1379,10 +1381,10 @@ button:focus-visible {
     box-shadow 0.25s ease,
     border-radius 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.nsw-frame.is-resizing {
+.nb-frame.is-resizing {
   transition: none !important;
 }
-.nsw-frame.is-selected::after {
+.nb-frame.is-selected::after {
   content: "";
   position: absolute;
   inset: -2px;
@@ -1399,7 +1401,7 @@ button:focus-visible {
   box-shadow: 0 0 18px -4px rgba(99, 102, 241, 0.45);
 }
 
-.nsw-pill {
+.nb-pill {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
@@ -1417,23 +1419,23 @@ button:focus-visible {
     opacity 0.16s ease,
     transform 0.16s ease;
 }
-[data-theme="dark"] .nsw-pill {
+[data-theme="dark"] .nb-pill {
   box-shadow:
     0 0 12px rgba(6, 182, 212, 0.65),
     0 0 0 2px rgba(15, 23, 42, 0.95);
 }
-.nsw-frame.is-selected .nsw-pill,
-.nsw-frame:hover .nsw-pill {
+.nb-frame.is-selected .nb-pill,
+.nb-frame:hover .nb-pill {
   opacity: 1;
 }
-.nsw-pill-left {
+.nb-pill-left {
   left: -3px;
 }
-.nsw-pill-right {
+.nb-pill-right {
   right: -3px;
 }
 
-.nsw-arc {
+.nb-arc {
   position: absolute;
   width: 18px;
   height: 18px;
@@ -1443,10 +1445,10 @@ button:focus-visible {
     opacity 0.16s ease,
     transform 0.16s ease;
 }
-.nsw-frame.is-selected .nsw-arc {
+.nb-frame.is-selected .nb-arc {
   opacity: 1;
 }
-.nsw-arc-br {
+.nb-arc-br {
   right: -4px;
   bottom: -4px;
   border-right: 2.5px solid #06b6d4;
@@ -1454,7 +1456,7 @@ button:focus-visible {
   border-bottom-right-radius: 10px;
   cursor: nwse-resize;
 }
-.nsw-arc-bl {
+.nb-arc-bl {
   left: -4px;
   bottom: -4px;
   border-left: 2.5px solid #6366f1;
@@ -1463,11 +1465,11 @@ button:focus-visible {
   cursor: nesw-resize;
 }
 
-.nsw-mask-fade {
+.nb-mask-fade {
   -webkit-mask-image: radial-gradient(ellipse 84% 82% at 50% 50%, black 58%, transparent 100%);
   mask-image: radial-gradient(ellipse 84% 82% at 50% 50%, black 58%, transparent 100%);
 }
-.nsw-glass-rim::before {
+.nb-glass-rim::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1478,7 +1480,7 @@ button:focus-visible {
   z-index: 15;
 }
 
-.nsw-beam {
+.nb-beam {
   position: absolute;
   top: 6px;
   bottom: 6px;
@@ -1489,7 +1491,7 @@ button:focus-visible {
   z-index: 40;
   pointer-events: none;
 }
-.nsw-guide {
+.nb-guide {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -1502,13 +1504,13 @@ button:focus-visible {
     transparent
   );
 }
-.nsw-guide.is-active {
+.nb-guide.is-active {
   width: 2px;
   background: linear-gradient(180deg, #6366f1, #06b6d4);
   box-shadow: 0 0 10px rgba(6, 182, 212, 0.8);
 }
 
-body.nsw-cropping .nsw-dim {
+body.nb-cropping .nb-dim {
   opacity: 0.2;
   filter: blur(1.5px);
   transition:
@@ -1516,7 +1518,7 @@ body.nsw-cropping .nsw-dim {
     filter 0.25s ease;
 }
 
-@keyframes nswPopIn {
+@keyframes nbPopIn {
   from {
     opacity: 0;
     transform: translateY(5px) scale(0.98);
@@ -1526,34 +1528,34 @@ body.nsw-cropping .nsw-dim {
     transform: translateY(0) scale(1);
   }
 }
-.nsw-pop {
-  animation: nswPopIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.nb-pop {
+  animation: nbPopIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 /* A panel you read from stands on its own ground: frosted chrome is fine over a picture, but a
    list of notebook names must not have the toolbar behind it showing through the words. */
-.nsw-glass.nsw-pop {
+.nb-glass.nb-pop {
   background: rgba(255, 255, 255, 0.98);
 }
-[data-theme="dark"] .nsw-glass.nsw-pop {
+[data-theme="dark"] .nb-glass.nb-pop {
   background: rgba(15, 23, 42, 0.98);
 }
 
-.nsw-flow::after {
+.nb-flow::after {
   content: "";
   display: table;
   clear: both;
 }
 
 @media print {
-  .nsw-no-print {
+  .nb-no-print {
     display: none !important;
   }
-  .nsw-scroll {
+  .nb-scroll {
     overflow: visible !important;
     padding: 0 !important;
   }
-  .nsw-sheet {
+  .nb-sheet {
     box-shadow: none !important;
     border: none !important;
     max-width: 100% !important;

@@ -1,7 +1,7 @@
 -- usp_NoteTab_Update — save a page's title and content, with rowversion concurrency (50002 CONFLICT)
 -- + in-transaction audit (ADR-0035). @Content is HTML the app has sanitised (ADR-0025);
 -- @SearchText is its plain text, which usp_Note_List searches. The notebook is immutable.
--- @LayoutJson is the page's spatial document — block order, image placement and optics, paired
+-- @LayoutJson is the page's layout document — block order, image placement and optics, paired
 -- blocks, sticky notes and the page's typography (ADR-0084); it is saved with the HTML, in the
 -- same rowversion-guarded write, so a page is never half-new. @StatusKey is its review chip.
 -- Access: Contributor on the notebook's project, or a per-person grant (notes:update, ADR-0024).

@@ -13,7 +13,7 @@ import type { NoteRow, NoteStatus, NoteTabRow } from "../../schemas/note";
 import { NOTE_STATUSES } from "../../schemas/note";
 import type { NotebookWithNotes } from "../../schemas/notebook";
 import { COMMENT_STATUSES, type CommentStatus, type PageComment } from "../../schemas/page-comment";
-import { readingMinutes } from "../../spatial/page-model";
+import { readingMinutes } from "../../notebook/page-model";
 
 const M = messages.notes;
 
@@ -85,7 +85,7 @@ export function ReviewsDrawer({
   return (
     <aside
       onClick={(e) => e.stopPropagation()}
-      className="nsw-no-print nsw-pop z-20 flex h-full w-80 shrink-0 flex-col border-l border-slate-200/70 bg-white dark:border-slate-800/70 dark:bg-[#0F1420]"
+      className="nb-no-print nb-pop z-20 flex h-full w-80 shrink-0 flex-col border-l border-slate-200/70 bg-white dark:border-slate-800/70 dark:bg-[#0F1420]"
     >
       <div className="flex items-center justify-between border-b border-slate-200/70 px-4 pt-3.5 dark:border-slate-800/70">
         <div className="flex items-center gap-4">
@@ -177,7 +177,7 @@ function Reviews({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="nsw-quiet-scroll flex items-center gap-1 overflow-x-auto border-b border-slate-100 px-4 py-2.5 text-[11px] dark:border-slate-800/80">
+      <div className="nb-quiet-scroll flex items-center gap-1 overflow-x-auto border-b border-slate-100 px-4 py-2.5 text-[11px] dark:border-slate-800/80">
         {(["all", ...COMMENT_STATUSES] as const).map((key) => (
           <button
             key={key}

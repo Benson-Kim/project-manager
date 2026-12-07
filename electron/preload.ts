@@ -4,11 +4,12 @@ import {
   CROSS_LINK_START_CHANNEL,
   DATABASE_READY_CHANNEL,
   OPEN_LOCAL_PATH_CHANNEL,
+  PICK_LOCAL_PATH_CHANNEL,
   PAGE_NOTE_OPEN_CHANNEL,
   PRINT_PREVIEW_CHANNEL,
   SAVE_WORK_CHANNEL,
 } from "./ipc-channels";
-import type { OpenLocalPathResult } from "./local-path";
+import type { LocalTargetKind, OpenLocalPathResult, PickLocalPathResult } from "./local-path";
 
 function subscribe(channel: string, listener: () => void): () => void {
   const handler = () => listener();
@@ -28,4 +29,6 @@ contextBridge.exposeInMainWorld("desktop", {
   ensureDatabase: (): Promise<boolean> => ipcRenderer.invoke(DATABASE_READY_CHANNEL),
   openLocalPath: (folder: string): Promise<OpenLocalPathResult> =>
     ipcRenderer.invoke(OPEN_LOCAL_PATH_CHANNEL, folder),
+  pickLocalPath: (kind: LocalTargetKind): Promise<PickLocalPathResult> =>
+    ipcRenderer.invoke(PICK_LOCAL_PATH_CHANNEL, kind),
 });

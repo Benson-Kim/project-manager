@@ -156,7 +156,7 @@ describe("desktop shell trust boundary", () => {
     ]);
     expect(callArguments(main, /shell\.(?:openPath|showItemInFolder)/).sort()).toEqual(
       [
-        "folder",
+        "target",
         "path.dirname(log.file)",
         "path.dirname(log.file)",
         "settings.get().backupCopyDir",
@@ -168,7 +168,7 @@ describe("desktop shell trust boundary", () => {
     const handler = withoutComments(read("electron/local-path.ts"));
     expect(handler).toMatch(/localPathProblem\(/);
     expect(handler).toMatch(/mainFrameFromApp\(event,/);
-    expect(handler).toMatch(/isDirectory\(/);
+    expect(handler).toMatch(/kindOf\(/);
     const gate = withoutComments(read("electron/sender-gate.ts"));
     expect(gate).toMatch(/frame === event\.sender\.mainFrame/);
     expect(gate).toMatch(/new URL\(frame\.url\)\.origin === new URL\(serverUrl\)\.origin/);

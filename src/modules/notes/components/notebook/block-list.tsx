@@ -113,7 +113,7 @@ function FlowSection({
   const placement = image ? imageStyle(image) : null;
 
   return (
-    <section className="nsw-flow relative">
+    <section className="nb-flow relative">
       {image && placement ? (
         <ImageFrame
           image={image}
@@ -140,7 +140,7 @@ function FlowSection({
         />
       ) : null}
 
-      <div className="nsw-rich nsw-dim text-slate-700 dark:text-slate-300">
+      <div className="nb-rich nb-dim text-slate-700 dark:text-slate-300">
         {readOnly ? (
           (views[block.id] ?? null)
         ) : (
@@ -183,11 +183,11 @@ function BentoSection({
   const dimmed = Boolean(croppingImageId) && !bento.images.some((i) => i.id === croppingImageId);
 
   return (
-    <section className={`group/bento relative my-6 ${dimmed ? "nsw-dim" : ""}`}>
+    <section className={`group/bento relative my-6 ${dimmed ? "nb-dim" : ""}`}>
       {readOnly ? null : (
         <div
           onClick={(e) => e.stopPropagation()}
-          className={`nsw-no-print absolute -top-8 right-0 z-30 flex items-center gap-1 text-[11px] transition-opacity group-hover/bento:opacity-100 ${
+          className={`nb-no-print absolute -top-8 right-0 z-30 flex items-center gap-1 text-[11px] transition-opacity group-hover/bento:opacity-100 ${
             anySelected ? "opacity-100" : "opacity-0"
           }`}
         >
@@ -219,7 +219,7 @@ function BentoSection({
       )}
 
       <div
-        id={`nsw-strip-${bento.id}`}
+        id={`nb-strip-${bento.id}`}
         className="flex w-full items-stretch"
         style={{ height: `${bento.height}px` }}
       >

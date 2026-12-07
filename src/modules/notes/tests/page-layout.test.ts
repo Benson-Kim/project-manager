@@ -14,7 +14,7 @@ import {
 } from "../schemas/page-layout";
 
 /**
- * The spatial page document (ADR-0084): what a stored page may hold, what it falls back to when
+ * The page layout document (ADR-0084): what a stored page may hold, what it falls back to when
  * the stored JSON cannot be read, and the HTML the rest of the app keeps reading.
  */
 

@@ -85,10 +85,7 @@ describe("the editor surface bounds a field but not a page", () => {
   });
 
   it("is the height a notebook page asks for", () => {
-    const blocks = readFileSync(
-      "src/modules/notes/components/spatial/block-list.tsx",
-      "utf-8",
-    );
+    const blocks = readFileSync("src/modules/notes/components/notebook/block-list.tsx", "utf-8");
     expect(blocks).toMatch(/name={`note-block-\$\{block\.id\}`}[\s\S]*?height="page"/);
   });
 });

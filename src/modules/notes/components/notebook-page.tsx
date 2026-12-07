@@ -3,12 +3,12 @@ import type { ProjectPermissions } from "@/modules/projects/repository/project-a
 import { listNotebooks, listUngroupedNotes } from "../repository/notebooks";
 import { listPageComments } from "../repository/page-comments";
 import type { NoteWorkspace } from "../schemas/note";
-import { blockViews } from "./spatial/block-views";
-import { SpatialWorkspace } from "./spatial/spatial-workspace";
+import { blockViews } from "./notebook/block-views";
+import { NotebookWorkspace } from "./notebook/workspace";
 
 /**
  * The body of both notebook routes (/projects/[id]/notes/[noteId] and /notes/[noteId]): the
- * spatial workspace (ADR-0084), with the shelves the actor may open so the switcher can move
+ * notebook workspace (ADR-0084), with the shelves the actor may open so the switcher can move
  * between notes, and the review comments on this note's pages.
  * `allows` is bound to the notebook's project, or to the shared space.
  */
@@ -29,7 +29,7 @@ export async function NotebookPage({
 
   return (
     <div className="w-full">
-      <SpatialWorkspace
+      <NotebookWorkspace
         note={note}
         notebooks={notebooks}
         ungrouped={ungrouped}

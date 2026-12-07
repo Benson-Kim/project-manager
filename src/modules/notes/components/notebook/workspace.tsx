@@ -62,8 +62,8 @@ import {
   swapBento,
   unpairBento,
   widthForAlign,
-} from "../../spatial/page-model";
-import type { PageTemplate } from "../../spatial/templates";
+} from "../../notebook/page-model";
+import type { PageTemplate } from "../../notebook/templates";
 import { BlockList } from "./block-list";
 import { ImageDock } from "./image-dock";
 import type { PageBlockViews } from "./block-views";
@@ -77,7 +77,7 @@ import type { ResizeHandle } from "./image-frame";
 
 const M = messages.notes;
 
-export interface SpatialWorkspaceProps {
+export interface NotebookWorkspaceProps {
   note: NoteRow;
   notebooks: NotebookWithNotes[];
   /** The notes on no shelf, so the switcher can reach every note the actor may open. */
@@ -93,7 +93,7 @@ export interface SpatialWorkspaceProps {
 }
 
 /**
- * The spatial notes workspace (ADR-0084): the notebook switcher and note title above, the note's
+ * The notebook workspace (ADR-0084): the notebook switcher and note title above, the note's
  * tabs, the formatting strip and the page switcher below them, and the page sheet itself, where
  * text and pictures share the space. Pictures are selected, resized along magnetic guides,
  * cropped, graded and paired; sticky notes float over the sheet; the reviews drawer holds the
@@ -104,7 +104,7 @@ const NAME_THE_PAGE = "notes:name-the-page";
 /** Carried on the link that opens a new notebook's first note: the shelf waiting for its name. */
 const NAME_NOTEBOOK = "name";
 
-export function SpatialWorkspace({
+export function NotebookWorkspace({
   note,
   notebooks,
   ungrouped,
@@ -115,7 +115,7 @@ export function SpatialWorkspace({
   canCreate,
   canUpdate,
   canDelete,
-}: SpatialWorkspaceProps) {
+}: NotebookWorkspaceProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
@@ -330,7 +330,7 @@ export function SpatialWorkspace({
         0,
         (document.scrollingElement?.scrollHeight ?? 0) - (top + box.height),
       );
-      shell.style.setProperty("--nsw-top", `${top + below}px`);
+      shell.style.setProperty("--nb-top", `${top + below}px`);
     };
     fit();
     window.addEventListener("resize", fit);
@@ -357,8 +357,8 @@ export function SpatialWorkspace({
 
   // The crop viewfinder dims the rest of the page.
   useEffect(() => {
-    document.body.classList.toggle("nsw-cropping", Boolean(croppingImageId));
-    return () => document.body.classList.remove("nsw-cropping");
+    document.body.classList.toggle("nb-cropping", Boolean(croppingImageId));
+    return () => document.body.classList.remove("nb-cropping");
   }, [croppingImageId]);
 
   const placeDock = useCallback((imageId: string | null) => {
@@ -366,7 +366,7 @@ export function SpatialWorkspace({
       setDockAt(null);
       return;
     }
-    const frame = document.getElementById(`nsw-frame-${imageId}`);
+    const frame = document.getElementById(`nb-frame-${imageId}`);
     if (!frame) {
       setDockAt(null);
       return;
@@ -415,7 +415,7 @@ export function SpatialWorkspace({
     const startX = event.clientX;
     const startPct = found.image.widthPct;
     const grow = handle === "right" || handle === "br" ? 1 : -1;
-    const frame = document.getElementById(`nsw-frame-${imageId}`);
+    const frame = document.getElementById(`nb-frame-${imageId}`);
     frame?.classList.add("is-resizing");
 
     const onMove = (move: PointerEvent) => {
@@ -484,7 +484,7 @@ export function SpatialWorkspace({
 
   const startSplitDrag = (event: ReactPointerEvent, blockId: string) => {
     event.preventDefault();
-    const strip = document.getElementById(`nsw-strip-${blockId}`);
+    const strip = document.getElementById(`nb-strip-${blockId}`);
     if (!strip) return;
     const rect = strip.getBoundingClientRect();
     const onMove = (move: PointerEvent) => {
@@ -867,7 +867,7 @@ export function SpatialWorkspace({
     <SharedToolbarScope>
       <div
         ref={shellRef}
-        className="relative flex h-[max(36rem,calc(100dvh-var(--nsw-top,3.5rem)))] min-h-0 w-full flex-col overflow-hidden"
+        className="relative flex h-[max(36rem,calc(100dvh-var(--nb-top,3.5rem)))] min-h-0 w-full flex-col overflow-hidden"
         onClick={() => {
           setSelectedImageId(null);
           setInspectorOpen(false);
@@ -970,15 +970,15 @@ export function SpatialWorkspace({
         />
 
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <div className="nsw-scroll relative flex-1 overflow-x-hidden overflow-y-auto px-4 py-8 sm:px-10 sm:py-10 lg:px-16">
+          <div className="nb-scroll relative flex-1 overflow-x-hidden overflow-y-auto px-4 py-8 sm:px-10 sm:py-10 lg:px-16">
             {guideBox ? <SnapGuides box={guideBox} active={activeSnap} /> : null}
 
             <article
               ref={sheetRef}
-              className="nsw-sheet relative mx-auto flex min-h-[780px] max-w-[820px] flex-col justify-between rounded-2xl border border-slate-200/70 bg-white px-7 py-10 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.08)] transition-colors sm:px-14 sm:py-12 dark:border-slate-800/80 dark:bg-[#111726]"
+              className="nb-sheet relative mx-auto flex min-h-[780px] max-w-[820px] flex-col justify-between rounded-2xl border border-slate-200/70 bg-white px-7 py-10 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.08)] transition-colors sm:px-14 sm:py-12 dark:border-slate-800/80 dark:bg-[#111726]"
             >
               <div ref={columnRef} className="relative w-full">
-                <div className="nsw-dim mb-7 space-y-2.5 border-b border-slate-100 pb-5 dark:border-slate-800/80">
+                <div className="nb-dim mb-7 space-y-2.5 border-b border-slate-100 pb-5 dark:border-slate-800/80">
                   <input
                     ref={pageTitleRef}
                     type="text"
@@ -988,7 +988,7 @@ export function SpatialWorkspace({
                     placeholder={M.untitledPage}
                     aria-label={M.pageTitle}
                     data-testid="note-page-title"
-                    className="nsw-plain-focus w-full bg-transparent text-2xl font-bold tracking-tight text-slate-900 placeholder:text-slate-300 focus:outline-none sm:text-[28px] dark:text-white dark:placeholder:text-slate-700"
+                    className="nb-plain-focus w-full bg-transparent text-2xl font-bold tracking-tight text-slate-900 placeholder:text-slate-300 focus:outline-none sm:text-[28px] dark:text-white dark:placeholder:text-slate-700"
                   />
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
                     <select
@@ -996,7 +996,7 @@ export function SpatialWorkspace({
                       onChange={(e) => setStatus(e.target.value as typeof draft.status)}
                       disabled={!canUpdate}
                       aria-label={M.pageStatus}
-                      className="nsw-plain-focus cursor-pointer appearance-none rounded-full bg-slate-100 px-2 py-0.5 text-center font-medium text-slate-600 focus:outline-none dark:bg-slate-800 dark:text-slate-300"
+                      className="nb-plain-focus cursor-pointer appearance-none rounded-full bg-slate-100 px-2 py-0.5 text-center font-medium text-slate-600 focus:outline-none dark:bg-slate-800 dark:text-slate-300"
                     >
                       <option value="draft">{M.statusDraft}</option>
                       <option value="in-review">{M.statusInReview}</option>
@@ -1062,7 +1062,7 @@ export function SpatialWorkspace({
                 onRemove={removeSticky}
               />
 
-              <footer className="nsw-dim mt-14 flex items-center justify-between border-t border-slate-100 pt-4 text-[11px] text-slate-400 dark:border-slate-800/80">
+              <footer className="nb-dim mt-14 flex items-center justify-between border-t border-slate-100 pt-4 text-[11px] text-slate-400 dark:border-slate-800/80">
                 <span className="truncate">
                   {notebook ? `${notebook.Title} · ` : ""}
                   {note.Title ?? M.untitled}
@@ -1335,11 +1335,11 @@ function SnapGuides({
         return (
           <span key={harmonic}>
             <span
-              className={`nsw-guide ${active === harmonic ? "is-active" : ""}`}
+              className={`nb-guide ${active === harmonic ? "is-active" : ""}`}
               style={{ left: `${centre - half}px` }}
             />
             <span
-              className={`nsw-guide ${active === harmonic ? "is-active" : ""}`}
+              className={`nb-guide ${active === harmonic ? "is-active" : ""}`}
               style={{ left: `${centre + half}px` }}
             />
           </span>

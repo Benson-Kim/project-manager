@@ -47,7 +47,7 @@ export function StickyLayer({
         <div
           key={note.id}
           style={{ left: `${note.x}px`, top: `${note.y}px` }}
-          className={`nsw-pop pointer-events-auto absolute w-48 space-y-1.5 rounded-xl border p-2.5 shadow-md backdrop-blur-sm ${SURFACE[note.colour]}`}
+          className={`nb-pop pointer-events-auto absolute w-48 space-y-1.5 rounded-xl border p-2.5 shadow-md backdrop-blur-sm ${SURFACE[note.colour]}`}
         >
           <div
             onPointerDown={readOnly ? undefined : (event) => onDragStart(event, note.id)}
@@ -64,7 +64,7 @@ export function StickyLayer({
                     onColour(note.id, colour);
                   }}
                   aria-label={M.stickyColour}
-                  className={`nsw-plain-focus h-2.5 w-2.5 rounded-full ${DOT[colour]} ${
+                  className={`nb-plain-focus h-2.5 w-2.5 rounded-full ${DOT[colour]} ${
                     note.colour === colour ? "ring-1 ring-slate-700" : ""
                   }`}
                 />
@@ -75,7 +75,7 @@ export function StickyLayer({
                 type="button"
                 onClick={() => onRemove(note.id)}
                 aria-label={M.deleteSticky}
-                className="nsw-plain-focus text-xs leading-none opacity-50 hover:opacity-100"
+                className="nb-plain-focus text-xs leading-none opacity-50 hover:opacity-100"
               >
                 ×
               </button>
@@ -86,7 +86,7 @@ export function StickyLayer({
             suppressContentEditableWarning
             onBlur={(event) => onText(note.id, event.currentTarget.textContent?.trim() ?? "")}
             data-placeholder={M.stickyPlaceholder}
-            className="nsw-plain-focus min-h-[36px] text-xs leading-relaxed focus:outline-none"
+            className="nb-plain-focus min-h-[36px] text-xs leading-relaxed focus:outline-none"
           >
             {note.text}
           </div>

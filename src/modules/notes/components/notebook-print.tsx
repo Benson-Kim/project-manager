@@ -5,9 +5,9 @@ import { noteHref } from "../note-links";
 import { groupPages } from "../notebook-model";
 import type { NoteWorkspace } from "../schemas/note";
 import { parsePageLayout } from "../schemas/page-layout";
-import { formatPageNumber } from "../spatial/page-model";
-import { blockViews } from "./spatial/block-views";
-import { PrintedBlocks } from "./spatial/printed-blocks";
+import { formatPageNumber } from "../notebook/page-model";
+import { blockViews } from "./notebook/block-views";
+import { PrintedBlocks } from "./notebook/printed-blocks";
 
 const M = messages.notes;
 

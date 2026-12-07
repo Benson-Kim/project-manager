@@ -4,7 +4,7 @@ import { messages } from "../src/lib/messages";
 import { caretAt } from "./support/editor";
 
 /**
- * Notes — the spatial workspace (ADR-0084): a notebook of pages, each page a sheet where text,
+ * Notes — the notebook workspace (ADR-0084): a notebook of pages, each page a sheet where text,
  * pictures and sticky notes share the space. Runs as e2e-pm, a Manager on project 2 and a plain
  * User, so a Contributor in the project-less shared space at /notes. Every test makes its own
  * notebook, so parallel specs do not collide.
@@ -162,7 +162,7 @@ test("a page keeps the typeface, size and status it was given", async ({ page })
   await page.reload();
   await expect(editor(page)).toContainText("Set in serif", { timeout: 15_000 });
   await expect(page.getByLabel(M.pageStatus)).toHaveValue("in-review");
-  const sheet = page.locator(".nsw-sheet .font-serif").first();
+  const sheet = page.locator(".nb-sheet .font-serif").first();
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveCSS("font-size", "20px");
 });
@@ -455,10 +455,10 @@ test("a page is numbered in the style its tab is set to, on screen and on paper"
   await openPages(page);
   await page.getByLabel(M.pageNumbers).selectOption("roman");
   await page.keyboard.press("Escape");
-  await expect(page.locator(".nsw-sheet footer")).toContainText("I / II");
+  await expect(page.locator(".nb-sheet footer")).toContainText("I / II");
 
   await page.reload();
-  await expect(page.locator(".nsw-sheet footer")).toContainText("I / II", { timeout: 15_000 });
+  await expect(page.locator(".nb-sheet footer")).toContainText("I / II", { timeout: 15_000 });
 });
 
 test("the reviews drawer raises a comment on a page, replies to it and closes it", async ({
@@ -571,7 +571,7 @@ test("keeps the editor toolbar in view, under the header, while a long page scro
 
   const bar = page.getByTestId("note-format-bar");
   const before = (await bar.boundingBox())!;
-  await page.locator(".nsw-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.locator(".nb-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   const after = (await bar.boundingBox())!;
   // The sheet scrolls under the strip: the one toolbar never leaves the top of the workspace.
   expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);

@@ -15,6 +15,7 @@ import {
 import { CheckList, CheckListItem } from "./checklist-extensions";
 import { Mention } from "./mention-extensions";
 import { NamedHighlight, PageBreak, RichTextFormats, TextColorMark } from "./format-extensions";
+import { TypedLinks } from "./typed-links";
 
 /** Word's Ctrl+Shift+X strikethrough, next to Tiptap's own Ctrl+Shift+S. */
 const WordShortcuts = Extension.create({
@@ -150,4 +151,5 @@ export const richTextExtensions = [
   RichTextFormats,
   WordShortcuts,
   PictureResizeKeys,
+  TypedLinks,
 ];

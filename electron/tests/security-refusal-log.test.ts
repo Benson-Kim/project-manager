@@ -21,7 +21,7 @@ function folders(openPath = vi.fn().mockResolvedValue("")) {
   registerLocalPathIpc({
     handle: (_channel, handler) => (invoke = handler),
     serverUrl: () => APP,
-    isDirectory: () => true,
+    kindOf: () => "folder",
     openPath,
     now: () => clock,
     log: { warn },

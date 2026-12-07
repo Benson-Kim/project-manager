@@ -43,7 +43,7 @@ const utc = (v: unknown) => (typeof v === "string" && !/(Z|[+-]\d\d:\d\d)$/.test
 
 /**
  * Every page read leaves sanitised, so legacy Access markup reaches the editor converted
- * (ADR-0025). The spatial document carries HTML of its own, one piece per flow block
+ * (ADR-0025). The page layout carries HTML of its own, one piece per flow block
  * (ADR-0084), so each of those is sanitised on the way out too.
  */
 function toTab(raw: unknown): NoteTabRow {

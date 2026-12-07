@@ -50,7 +50,7 @@ import { canVerifyBackups } from "./backup-permission";
 import { createDbWatchdog } from "./db-watchdog";
 import { createDatabaseRecovery, type DatabaseRecovery } from "./db-recovery";
 import { registerDatabaseIpc } from "./database-ipc";
-import { registerLocalPathIpc } from "./local-path";
+import { registerLocalPathIpc, registerPickLocalPathIpc } from "./local-path";
 import { mainFrameFromApp } from "./sender-gate";
 import { contextMenuTemplate, type ContextMenuPageExtras } from "./context-menu";
 import { createExclusive } from "./exclusive";
@@ -1600,13 +1600,28 @@ if (wantsDatabaseDeploy(process.argv)) {
     handle: (channel, handler) => ipcMain.handle(channel, handler),
     serverUrl: () => server?.url,
     log,
-    isDirectory: (folder) =>
-      fs.promises.stat(folder).then(
-        (info) => info.isDirectory(),
-        () => false,
+    kindOf: (target) =>
+      fs.promises.stat(target).then(
+        (info) => (info.isDirectory() ? "folder" : info.isFile() ? "file" : null),
+        () => null,
       ),
-    realPath: async (folder) => fs.realpathSync.native(folder),
-    openPath: (folder) => shell.openPath(folder),
+    realPath: async (target) => fs.realpathSync.native(target),
+    openPath: (target) => shell.openPath(target),
+  });
+  registerPickLocalPathIpc({
+    handle: (channel, handler) => ipcMain.handle(channel, handler),
+    serverUrl: () => server?.url,
+    log,
+    choose: async (kind) => {
+      const options: Electron.OpenDialogOptions =
+        kind === "folder"
+          ? { title: "Choose a folder to link to", properties: ["openDirectory"] }
+          : { title: "Choose a file to link to", properties: ["openFile"] };
+      const picked = mainWindow
+        ? await dialog.showOpenDialog(mainWindow, options)
+        : await dialog.showOpenDialog(options);
+      return picked.canceled ? null : (picked.filePaths[0] ?? null);
+    },
   });
   app.whenReady().then(bootstrap);
 }

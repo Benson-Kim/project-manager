@@ -11,7 +11,7 @@ import {
 } from "../schemas/page-layout";
 
 /**
- * The page's spatial rules, kept out of the components so they can be tested on their own
+ * The page's layout rules, kept out of the components so they can be tested on their own
  * (ADR-0084): where a picture may sit, what a resize snaps to, how a pair is split, what the
  * footer numbers read, and what the page header counts.
  */
@@ -38,7 +38,7 @@ const SHAPE_CLASSES: Record<string, string> = {
   squircle: "rounded-[24px]",
   arch: "rounded-t-[120px] rounded-b-xl",
   capsule: "rounded-[999px]",
-  "soft-fade": "rounded-2xl nsw-mask-fade",
+  "soft-fade": "rounded-2xl nb-mask-fade",
 };
 
 export function shapeClass(shape: string): string {

@@ -1,5 +1,5 @@
 import type { PageBlock } from "../../schemas/page-layout";
-import { shapeClass } from "../../spatial/page-model";
+import { shapeClass } from "../../notebook/page-model";
 import type { BlockViews } from "./block-views";
 
 /**
@@ -40,7 +40,7 @@ export function PrintedBlocks({
                 className={`mx-auto my-3 w-2/3 ${shapeClass(block.image.shape)}`}
               />
             ) : null}
-            <div className="nsw-rich">{views[block.id] ?? null}</div>
+            <div className="nb-rich">{views[block.id] ?? null}</div>
           </div>
         ),
       )}

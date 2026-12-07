@@ -5,6 +5,7 @@ import { isToastInteraction } from "./toast";
 import { useCallback, useRef } from "react";
 import { messages } from "@/lib/messages";
 import { Button } from "./button";
+import type { ButtonSize } from "./button-styles";
 
 /**
  * The ONE overlay engine : Radix Dialog. Two skins —
@@ -95,15 +96,18 @@ function Header({
 /** A dialog's buttons at its bottom right: Cancel when `onCancel` is given, then the action. */
 export function DialogActions({
   onCancel,
+  size,
   children,
 }: {
   onCancel?: () => void;
+  /** Keeps Cancel the same size as the actions beside it in a dialog that runs small. */
+  size?: ButtonSize;
   children: React.ReactNode;
 }) {
   return (
     <div className="mt-4 flex flex-wrap justify-end gap-2">
       {onCancel ? (
-        <Button type="button" variant="secondary" onClick={onCancel}>
+        <Button type="button" variant="secondary" size={size} onClick={onCancel}>
           {messages.actions.cancel}
         </Button>
       ) : null}
