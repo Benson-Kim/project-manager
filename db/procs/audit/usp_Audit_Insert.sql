@@ -16,8 +16,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_Audit_Insert
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
 
-    IF @Action IS NULL OR @Action NOT IN (N'Login', N'LoginFailed', N'Logout', N'PasswordChanged', N'SessionRevoked')
+    IF @Action IS NULL OR @Action NOT IN (N'Login', N'LoginFailed', N'Logout', N'PasswordChanged', N'ChangePasswordFailed', N'SessionRevoked')
         THROW 50004, N'VALIDATION:Unsupported audit action', 1;
     IF @EntityName IS NULL OR @EntityName <> N'auth.User'
         THROW 50004, N'VALIDATION:Unsupported audit entity', 1;

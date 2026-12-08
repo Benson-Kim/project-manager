@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetRateLimits } from "@/lib/rate-limit";
 
 const mockGetSession = vi.hoisted(() => vi.fn());
 const mockGetDueAlerts = vi.hoisted(() => vi.fn());
@@ -25,10 +26,19 @@ const request = (query = "") =>
   }) as unknown as NextRequest;
 
 describe("GET /api/due-alerts", () => {
+  const configuredReads = process.env.RATE_LIMIT_READS_PER_MINUTE;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    resetRateLimits();
     mockGetSession.mockResolvedValue({ userId: 4, username: "contrib", role: "User" });
     mockGetDueAlerts.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    resetRateLimits();
+    process.env.RATE_LIMIT_READS_PER_MINUTE = configuredReads;
+    vi.restoreAllMocks();
   });
 
   it("answers 401 with no body data, reads nothing and logs one refusal", async () => {
@@ -66,7 +76,8 @@ describe("GET /api/due-alerts", () => {
     expect(mockLogRefusal).not.toHaveBeenCalled();
   });
 
-  it("answers an empty list, not an error, when the read fails", async () => {
+  it("answers an empty list, not an error, and logs sanitized reason when the read fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     mockGetDueAlerts.mockRejectedValue(new Error("db down"));
 
     const res = await GET(request());
@@ -74,5 +85,20 @@ describe("GET /api/due-alerts", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual([]);
     expect(mockLogRefusal).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[due-alerts] failed:",
+      expect.objectContaining({ reason: "db down", reference: expect.any(String) }),
+    );
+  });
+
+  it("answers 429 with Retry-After when the user exceeds the read rate limit", async () => {
+    process.env.RATE_LIMIT_READS_PER_MINUTE = "1";
+    expect((await GET(request())).status).toBe(200);
+
+    const limited = await GET(request());
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Cache-Control")).toBe("no-store");
+    expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    expect(mockLogRefusal).toHaveBeenCalledWith("due-alerts", "rate-limited");
   });
 });

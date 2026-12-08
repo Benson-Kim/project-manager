@@ -2,12 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/auth/types";
 
 let session: Session | null;
-let token: { appToken?: { mustChangePassword: boolean } } | null;
+let mustChangePassword = false;
+const getSessionSpy = vi.fn((opts?: { allowMustChangePassword?: boolean }) =>
+  Promise.resolve(mustChangePassword && !opts?.allowMustChangePassword ? null : session),
+);
 
 vi.mock("@/lib/auth/provider", () => ({
-  auth: { getSession: () => Promise.resolve(session) },
+  auth: {
+    getSession: (...args: [{ allowMustChangePassword?: boolean }?]) => getSessionSpy(...args),
+  },
 }));
-vi.mock("@/lib/auth/config", () => ({ auth: () => Promise.resolve(token) }));
 vi.mock("@/lib/db", () => ({ execProc: vi.fn() }));
 
 import { uploadsEnabled } from "@/lib/env";
@@ -21,11 +25,13 @@ import { failFromAppError } from "../handlers/upload";
 describe("getFileSession: the proxy's rules for routes outside it (ADR-0026 §3)", () => {
   beforeEach(() => {
     session = { userId: 7, username: "pm", role: "User" };
-    token = { appToken: { mustChangePassword: false } };
+    mustChangePassword = false;
+    getSessionSpy.mockClear();
   });
 
-  it("returns the session", async () => {
+  it("returns the session via auth.getSession() without opting into mustChangePassword", async () => {
     expect(await getFileSession()).toEqual(session);
+    expect(getSessionSpy).toHaveBeenCalledWith();
   });
 
   it("is null when signed out", async () => {
@@ -34,7 +40,7 @@ describe("getFileSession: the proxy's rules for routes outside it (ADR-0026 §3)
   });
 
   it("is null while the account must still change its password", async () => {
-    token = { appToken: { mustChangePassword: true } };
+    mustChangePassword = true;
     expect(await getFileSession()).toBeNull();
   });
 });
@@ -54,7 +60,8 @@ describe("fileRoute: the proxy's gate for every /api/files route (ADR-0026 §3)"
 
   beforeEach(() => {
     session = { userId: 7, username: "pm", role: "User" };
-    token = { appToken: { mustChangePassword: false } };
+    mustChangePassword = false;
+    getSessionSpy.mockClear();
     handler.mockClear();
   });
 
@@ -84,7 +91,7 @@ describe("fileRoute: the proxy's gate for every /api/files route (ADR-0026 §3)"
 
   it.each([
     ["signed out", () => (session = null)],
-    ["the password must still change", () => (token = { appToken: { mustChangePassword: true } })],
+    ["the password must still change", () => (mustChangePassword = true)],
   ])("answers 401 when %s, without running the handler", async (_l, arrange) => {
     arrange();
     const res = await route(request("GET"), { id: "5" });

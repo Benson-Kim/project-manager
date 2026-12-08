@@ -39,6 +39,8 @@ describe("getSessionStamp (ADR-0017 revocation stamp)", () => {
       sessionVersion: 3,
       isActive: true,
       mustChangePassword: false,
+      username: "pm",
+      role: "User",
     });
     expect(mockGetUserById).toHaveBeenCalledWith(7, 7);
   });
@@ -49,6 +51,8 @@ describe("getSessionStamp (ADR-0017 revocation stamp)", () => {
       sessionVersion: 3,
       isActive: false,
       mustChangePassword: true,
+      username: "pm",
+      role: "User",
     });
   });
 

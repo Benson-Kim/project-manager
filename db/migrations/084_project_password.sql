@@ -1,4 +1,7 @@
 -- 084_project_password.sql — per-person project passwords.
+--   NOTE: Unwired/dormant schema (no stored procedures, API routes, or UI
+--   reference these tables; active access control is enforced by auth.[User]
+--   and project permissions). Kept idempotent so migration history stays intact.
 --   ProjectLock: one person's own password on one project, stored as an argon2id hash made by the app.
 --     No row = that person sees the project as before. Other members are never affected.
 --   ProjectUnlock: that person's open unlock. It counts only while ExpiresAtUtc is ahead and its

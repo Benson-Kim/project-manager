@@ -44,8 +44,7 @@ export function consumeCrossLinkReturnHop(currentPathname: string): {
     };
     if (
       typeof parsed.returnHref !== "string" ||
-      !parsed.returnHref.startsWith("/") ||
-      parsed.returnHref.startsWith("//") ||
+      !/^\/(?![/\\])[^\r\n\0]*$/.test(parsed.returnHref) ||
       typeof parsed.returnLabel !== "string" ||
       typeof parsed.savedAtMs !== "number" ||
       Date.now() - parsed.savedAtMs > 10 * 60_000

@@ -16,6 +16,7 @@ import {
   createUserAction,
   deactivateUserAction,
   resetUserPasswordAction,
+  unlockUserAction,
   updateUserAction,
 } from "../actions/users";
 import {
@@ -34,6 +35,7 @@ export interface AdminUser {
   email: string | null;
   role: Role;
   isActive: boolean;
+  isLocked?: boolean;
   rowVer: number;
 }
 
@@ -138,10 +140,60 @@ function FormDialog({
   );
 }
 
+const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*-_";
+
+function generateTemporaryPassword(length = 18): string {
+  const random = new Uint32Array(length);
+  const alphabetLen = TEMP_PASSWORD_ALPHABET.length;
+  const maxValid = Math.floor(0x1_0000_0000 / alphabetLen) * alphabetLen;
+  let out = "";
+  while (out.length < length) {
+    window.crypto.getRandomValues(random);
+    for (let i = 0; i < random.length && out.length < length; i++) {
+      const v = random[i]!;
+      if (v < maxValid) out += TEMP_PASSWORD_ALPHABET[v % alphabetLen];
+    }
+  }
+  return out;
+}
+
 function TemporaryPasswordField({ errors }: { errors?: string[] }) {
+  const [value, setValue] = useState("");
+  const [visible, setVisible] = useState(false);
   return (
     <Field name="temporaryPassword" label={U.temporaryPassword} errors={errors}>
-      <Input name="temporaryPassword" type="password" autoComplete="new-password" />
+      <div className="flex flex-col gap-2">
+        <Input
+          name="temporaryPassword"
+          type={visible ? "text" : "password"}
+          autoComplete="new-password"
+          value={value}
+          onChange={(event) => setValue(event.currentTarget.value)}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="compact"
+            data-testid="generate-temporary-password"
+            onClick={() => {
+              setValue(generateTemporaryPassword());
+              setVisible(true);
+            }}
+          >
+            {U.generatePassword}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="compact"
+            aria-pressed={visible}
+            onClick={() => setVisible((current) => !current)}
+          >
+            {visible ? U.hidePassword : U.showPassword}
+          </Button>
+        </div>
+      </div>
     </Field>
   );
 }
@@ -263,6 +315,23 @@ export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean
       {!isSelf ? (
         <Button variant="secondary" size="compact" onClick={() => setOpen("reset")}>
           {U.resetPassword}
+        </Button>
+      ) : null}
+      {!isSelf && user.isLocked ? (
+        <Button
+          variant="secondary"
+          size="compact"
+          pending={busy}
+          data-testid="unlock-user"
+          onClick={() =>
+            toggleActive(
+              unlockUserAction,
+              { userId: user.userId, rowVer: user.rowVer },
+              U.unlockedToast,
+            )
+          }
+        >
+          {U.unlock}
         </Button>
       ) : null}
       {!isSelf && user.isActive ? (

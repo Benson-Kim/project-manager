@@ -429,14 +429,15 @@ describe("canvas history: sign-out clears it", () => {
 
   it("the sign-out form, the idle sign-out and the login page all drop it", () => {
     expect(read("src/components/shell/sign-out-form.tsx")).toMatch(
-      /const clearTabState = \(\) => \{[^}]*clearCanvasHistories\(\);/,
+      /const clearTabState = \(\) => \{[^}]*clearClientSessionState\(\);/,
     );
     const idle = read("src/modules/auth/components/idle-sign-out.tsx");
-    expect(idle.indexOf("clearCanvasHistories();")).toBeGreaterThan(-1);
+    expect(idle.indexOf("clearClientSessionState();")).toBeGreaterThan(-1);
     expect(idle.indexOf("idleSignOutAction()")).toBeGreaterThan(
-      idle.indexOf("clearCanvasHistories();"),
+      idle.indexOf("clearClientSessionState();"),
     );
-    expect(read("src/app/login/clear-pending-link.tsx")).toContain("clearCanvasHistories();");
+    expect(read("src/app/login/clear-pending-link.tsx")).toContain("clearClientSessionState();");
+    expect(read("src/lib/auth/client-storage.ts")).toContain("clearCanvasHistories();");
   });
 });
 

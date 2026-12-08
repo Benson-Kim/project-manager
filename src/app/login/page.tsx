@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth/config";
+import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { ClearPendingLink } from "./clear-pending-link";
 import { LoginForm } from "./login-form";
@@ -8,16 +8,17 @@ import { LoginForm } from "./login-form";
 export const metadata: Metadata = { title: `${messages.auth.loginTitle} — ${messages.app.name}` };
 
 /**
- * Full-route login page  form pattern; module #4). Mobile-first:
- * a single centred column that works from 360px up.
+ * Full-route login page form pattern; module #4. Mobile-first:
+ * a single centred column that works from 360px up. Uses the authoritative
+ * auth provider so revoked/deactivated sessions never redirect-loop to /.
  */
 export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{ reason?: string }>;
 }) {
-  const session = await auth();
-  if (session?.appToken) redirect("/");
+  const session = await auth.getSession({ allowMustChangePassword: true });
+  if (session) redirect(session.mustChangePassword ? "/change-password" : "/");
 
   const { reason } = await searchParams;
 

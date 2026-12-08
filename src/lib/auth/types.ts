@@ -1,7 +1,7 @@
 /**
- * Final auth contract ). Module #4 replaces the provider
- * implementation (src/lib/auth/provider.ts) with Auth.js — this file and all
- * call sites stay unchanged.
+ * Final auth contract. Module #4 implements the provider in
+ * src/lib/auth/provider.ts with Auth.js — this file defines the shared
+ * types and options across server callers.
  */
 
 /**
@@ -20,17 +20,26 @@ export const ACCESS_LEVELS = ["Viewer", "Contributor", "Manager"] as const;
 
 export type AccessLevel = (typeof ACCESS_LEVELS)[number];
 
+export interface SessionOptions {
+  /**
+   * Only /change-password and sign-out may proceed while MustChangePassword = 1;
+   * all other callers fail closed unless explicitly opted in.
+   */
+  allowMustChangePassword?: boolean;
+}
+
 export interface Session {
   userId: number;
   username: string;
   role: Role;
+  mustChangePassword?: boolean;
 }
 
 export interface AuthProvider {
-  /** Current session or null when not signed in. */
-  getSession(): Promise<Session | null>;
+  /** Current session or null when not signed in or blocked by MustChangePassword. */
+  getSession(opts?: SessionOptions): Promise<Session | null>;
   /** Current session; throws AppError("UNAUTHENTICATED") when absent. */
-  requireSession(): Promise<Session>;
+  requireSession(opts?: SessionOptions): Promise<Session>;
 }
 
 /**

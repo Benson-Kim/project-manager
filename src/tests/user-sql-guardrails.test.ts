@@ -41,7 +41,7 @@ describe("user procs check the actor's role themselves", () => {
     );
   });
 
-  it.each(["usp_User_Update", "usp_User_Deactivate"])(
+  it.each(["usp_User_Update", "usp_User_Deactivate", "usp_User_Unlock"])(
     "%s runs the admin-change rules inside its transaction, before it looks the user up or writes",
     (name) => {
       const source = proc(name);
@@ -55,6 +55,20 @@ describe("user procs check the actor's role themselves", () => {
       expect(update).toBeGreaterThan(assert);
     },
   );
+
+  it("usp_User_RecordLoginAttempt locks the row, checks active/lock on success, and decays stale failures", () => {
+    const source = proc("usp_User_RecordLoginAttempt");
+    expect(source).toContain("WITH (UPDLOCK, HOLDLOCK)");
+    expect(source).toContain("LastFailedLoginUtc");
+    expect(source).toMatch(/IsActive\s*=\s*1/);
+    expect(source).toContain("50004");
+  });
+
+  it("usp_User_SetPassword requires IsActive = 1 on self-service password change", () => {
+    const source = proc("usp_User_SetPassword");
+    expect(source).toMatch(/ELSE IF NOT EXISTS[\s\S]*IsActive\s*=\s*1/);
+    expect(source).toContain("(@UserId <> @ActorUserId OR IsActive = 1)");
+  });
 });
 
 describe("usp_User_AssertAdminChange", () => {

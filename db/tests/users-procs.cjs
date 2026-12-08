@@ -161,6 +161,43 @@ async function expectCode(code, label, fn, text) {
     ok(admins === 1, `race ${round}: exactly one of the two is still an Admin`);
   }
 
+  // Chain 3: BumpSessionVersion authorization, deactivated self-SetPassword, lockout TOCTOU & Unlock.
+  await expectCode(50003, "a User cannot bump another user's SessionVersion", () =>
+    exec("usp_User_BumpSessionVersion", { UserId: user, ActorUserId: other }));
+  await expectCode(50003, "a NULL actor cannot bump SessionVersion", () =>
+    exec("usp_User_BumpSessionVersion", { UserId: user, ActorUserId: null }));
+  const bumpedSelfBefore = (await get(user)).SessionVersion;
+  await exec("usp_User_BumpSessionVersion", { UserId: user, ActorUserId: user });
+  ok((await get(user)).SessionVersion > bumpedSelfBefore, "a User bumps their own SessionVersion");
+  const bumpedAdminBefore = (await get(user)).SessionVersion;
+  await exec("usp_User_BumpSessionVersion", { UserId: user, ActorUserId: admin });
+  ok((await get(user)).SessionVersion > bumpedAdminBefore, "an Admin bumps another user's SessionVersion");
+
+  await deactivate(other, admin);
+  await expectCode(50003, "a deactivated user cannot set their own password", () =>
+    setPassword(other, other));
+  await update(other, admin, { IsActive: true, RoleId: USER_ROLE });
+
+  for (let i = 0; i < 5; i++) {
+    await one("usp_User_RecordLoginAttempt", { UserId: other, Success: false, IpAddress: "127.0.0.1" });
+  }
+  const lockedState = await get(other);
+  ok(lockedState.FailedLoginCount === 5 && lockedState.LockedUntilUtc !== null, "5 failures lock the account");
+  await expectCode(50004, "locked account rejects @Success = 1 atomically", () =>
+    one("usp_User_RecordLoginAttempt", { UserId: other, Success: true, IpAddress: "127.0.0.1" }));
+  await expectCode(50003, "a User cannot unlock an account", () =>
+    exec("usp_User_Unlock", { UserId: other, RowVer: lockedState.RowVer, ActorUserId: user }));
+  await expectCode(50002, "usp_User_Unlock rejects a stale RowVer", () =>
+    exec("usp_User_Unlock", { UserId: other, RowVer: 0, ActorUserId: admin }));
+  const unlocked = await one("usp_User_Unlock", {
+    UserId: other, RowVer: lockedState.RowVer, ActorUserId: admin,
+  });
+  ok(unlocked.FailedLoginCount === 0 && unlocked.LockedUntilUtc === null, "Admin unlock resets lockout counters");
+  const loginAfterUnlock = await one("usp_User_RecordLoginAttempt", {
+    UserId: other, Success: true, IpAddress: "127.0.0.1",
+  });
+  ok(loginAfterUnlock.FailedLoginCount === 0, "account can sign in again after unlock");
+
   for (const id of created) await deactivate(id, ADMIN);
 
   console.log(`${passes} passed, ${failures} failed`);

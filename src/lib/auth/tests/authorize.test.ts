@@ -10,6 +10,7 @@ vi.mock("next-auth/providers/credentials", () => ({
   default: (config: unknown) => config,
 }));
 vi.mock("@/modules/auth/repository/users", () => ({
+  auditLockedLoginAttempt: vi.fn(),
   auditUnknownUsernameLoginFailure: vi.fn(),
   getUserByUsername: vi.fn(),
   recordIpLoginAttempt: vi.fn(),
@@ -27,15 +28,18 @@ vi.mock("@/lib/repositories/user-preference", () => ({
   getUserPreference: () => storedIdleTimeout(),
 }));
 vi.mock("@/lib/env", () => ({
+  getAuthUrl: vi.fn(() => null),
   getEnv: vi.fn(),
 }));
 
 import {
+  auditLockedLoginAttempt,
   auditUnknownUsernameLoginFailure,
   getUserByUsername,
   recordIpLoginAttempt,
   recordLoginAttempt,
 } from "@/modules/auth/repository/users";
+import { AppError } from "@/lib/errors";
 import { getEnv } from "@/lib/env";
 import {
   authorizeCredentials,
@@ -45,12 +49,14 @@ import {
   UNKNOWN_USER_HASH,
 } from "../config";
 import { verifyPassword } from "../password";
+import { issueReauthHandoff, resetReauthHandoffs } from "../reauth-handoff";
 
 const mockGetEnv = vi.mocked(getEnv);
 
 const mockGetUser = vi.mocked(getUserByUsername);
 const mockIpAttempt = vi.mocked(recordIpLoginAttempt);
 const mockUserAttempt = vi.mocked(recordLoginAttempt);
+const mockAuditLocked = vi.mocked(auditLockedLoginAttempt);
 const mockAuditUnknown = vi.mocked(auditUnknownUsernameLoginFailure);
 const mockVerify = vi.mocked(verifyPassword);
 
@@ -131,6 +137,8 @@ describe("authorizeCredentials (issue #4 required cases)", () => {
     mockGetEnv.mockReturnValue({ TRUSTED_PROXY_COUNT: 1 } as ReturnType<typeof getEnv>);
     mockIpAttempt.mockResolvedValue({ Allowed: true, AttemptCount: 1, RetryAfterSeconds: 0 });
     mockUserAttempt.mockResolvedValue({ FailedLoginCount: 0, LockedUntilUtc: null });
+    mockAuditLocked.mockResolvedValue(undefined);
+    mockAuditUnknown.mockResolvedValue(undefined);
     storedIdleTimeout = () => Promise.resolve({ dueSoonDays: 2, idleTimeoutMinutes: 30 });
   });
 
@@ -162,6 +170,7 @@ describe("authorizeCredentials (issue #4 required cases)", () => {
         mustChangePassword: false,
         idleTimeoutMinutes: 30,
         lastActiveAt: expect.any(Number),
+        loginAt: expect.any(Number),
       },
     });
     expect(mockUserAttempt).toHaveBeenCalledWith(7, true, "10.0.0.1");
@@ -182,13 +191,25 @@ describe("authorizeCredentials (issue #4 required cases)", () => {
     expect(mockVerify).toHaveBeenCalledWith(UNKNOWN_USER_HASH, credentials.password);
   });
 
-  it("locked account: null before any password verification", async () => {
+  it("locked account: runs dummy verification for constant timing and audits lock without password check", async () => {
     mockGetUser.mockResolvedValue({
       ...user,
       LockedUntilUtc: new Date(Date.now() + 60_000),
     });
     expect(await authorizeCredentials(credentials, proxyRequest)).toBeNull();
-    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockVerify).toHaveBeenCalledWith(UNKNOWN_USER_HASH, credentials.password);
+    expect(mockAuditLocked).toHaveBeenCalledWith(7, "10.0.0.1");
+  });
+
+  it("server-clock IsLocked flag locks even when app clock lags LockedUntilUtc", async () => {
+    mockGetUser.mockResolvedValue({
+      ...user,
+      IsLocked: true,
+      LockedUntilUtc: new Date(Date.now() - 10_000),
+    });
+    expect(await authorizeCredentials(credentials, proxyRequest)).toBeNull();
+    expect(mockVerify).toHaveBeenCalledWith(UNKNOWN_USER_HASH, credentials.password);
+    expect(mockAuditLocked).toHaveBeenCalledWith(7, "10.0.0.1");
   });
 
   it("expired lock: proceeds to verification", async () => {
@@ -200,6 +221,13 @@ describe("authorizeCredentials (issue #4 required cases)", () => {
     expect(await authorizeCredentials(credentials, proxyRequest)).not.toBeNull();
   });
 
+  it("concurrent lock or deactivation during recordLoginAttempt returns null cleanly", async () => {
+    mockGetUser.mockResolvedValue(user);
+    mockVerify.mockResolvedValue(true);
+    mockUserAttempt.mockRejectedValue(new AppError("VALIDATION", "locked mid-flight"));
+    expect(await authorizeCredentials(credentials, proxyRequest)).toBeNull();
+  });
+
   it("inactive account: null even with the right password", async () => {
     mockGetUser.mockResolvedValue({ ...user, IsActive: false });
     mockVerify.mockResolvedValue(true);
@@ -207,11 +235,27 @@ describe("authorizeCredentials (issue #4 required cases)", () => {
     expect(mockUserAttempt).toHaveBeenCalledWith(7, false, "10.0.0.1");
   });
 
-  it("must-change: login succeeds and the flag travels in the token", async () => {
+  it("must-change: login succeeds, flag travels in token, and idle timeout is capped at 15 min (never 0)", async () => {
+    storedIdleTimeout = async () => ({ dueSoonDays: 2, idleTimeoutMinutes: 0 });
     mockGetUser.mockResolvedValue({ ...user, MustChangePassword: true });
     mockVerify.mockResolvedValue(true);
     const result = await authorizeCredentials(credentials, proxyRequest);
     expect(result?.appToken.mustChangePassword).toBe(true);
+    expect(result?.appToken.idleTimeoutMinutes).toBe(15);
+  });
+
+  it("valid reauthToken skips IP login rate limit once while verifying credentials", async () => {
+    resetReauthHandoffs();
+    const reauthToken = issueReauthHandoff(7, "pm");
+    mockGetUser.mockResolvedValue(user);
+    mockVerify.mockResolvedValue(true);
+    const result = await authorizeCredentials({ ...credentials, reauthToken }, proxyRequest);
+    expect(result?.appToken.userId).toBe(7);
+    expect(mockIpAttempt).not.toHaveBeenCalled();
+
+    // Token is single-use: second call hits the IP limit normally.
+    await authorizeCredentials({ ...credentials, reauthToken }, proxyRequest);
+    expect(mockIpAttempt).toHaveBeenCalledTimes(1);
   });
 
   it("rate limited IP: null before lookup or verification", async () => {

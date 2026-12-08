@@ -102,6 +102,28 @@ export function getUploadsEnv(): UploadsEnv {
   });
 }
 
+const authUrlSchema = z
+  .string()
+  .trim()
+  .url("AUTH_URL must be a valid http or https URL")
+  .refine((raw) => {
+    const url = new URL(raw);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  }, "AUTH_URL must be an http or https origin without credentials, query, or hash");
+
+/** Validated AUTH_URL when configured, or null when unset. */
+export function getAuthUrl(): URL | null {
+  const raw = process.env.AUTH_URL?.trim();
+  if (!raw) return null;
+  return new URL(authUrlSchema.parse(raw));
+}
+
 /** Validated at first use (not at build time) so `next build` needs no secrets. */
 export function getEnv(): Env {
   return envSchema.parse({

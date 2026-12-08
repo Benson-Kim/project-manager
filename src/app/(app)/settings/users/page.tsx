@@ -35,6 +35,8 @@ export default async function UsersPage({
   if (session.role !== "Admin") notFound();
   const params = parseListParams(await searchParams, USER_SORT);
   const { rows: users, totalCount } = await listUsers(params, session.userId);
+  // eslint-disable-next-line react-hooks/purity -- async Server Component request timestamp
+  const now = Date.now();
 
   return (
     <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
@@ -88,7 +90,7 @@ export default async function UsersPage({
               </div>
               <div role="cell" className="justify-self-end">
                 <span className="sr-only">{U.status}</span>
-                <Badge value={statusOf(user)} />
+                <Badge value={statusOf(user, now)} />
               </div>
               <div role="cell" className="col-span-2 mt-1 border-t border-line pt-4">
                 {user.RoleName ? (
@@ -101,6 +103,7 @@ export default async function UsersPage({
                       email: user.Email,
                       role: user.RoleName,
                       isActive: user.IsActive,
+                      isLocked: Boolean(user.LockedUntilUtc && user.LockedUntilUtc.getTime() > now),
                       rowVer: user.RowVer,
                     }}
                   />
