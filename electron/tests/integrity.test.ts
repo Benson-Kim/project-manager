@@ -76,7 +76,53 @@ describe("verifyResourceIntegrity & readBakedUpdateConfig", () => {
       disabled: false,
       feed: { provider: "github", owner: "org", repo: "app" },
       publisherNames: ["CN=Example Ltd, O=Example Ltd, C=GB"],
+      unverified: false,
     });
+  });
+
+  it("reads an unsigned build's configuration, which carries no subject", () => {
+    const { manifestPath, writeManifest } = makePackagedFixture();
+    writeManifest({
+      update: {
+        disabled: false,
+        feed: { provider: "github", owner: "org", repo: "app" },
+        publisherNames: [],
+        unverified: true,
+      },
+    });
+    expect(readBakedUpdateConfig({ isPackaged: true, manifestPath })).toEqual({
+      disabled: false,
+      feed: { provider: "github", owner: "org", repo: "app" },
+      publisherNames: [],
+      unverified: true,
+    });
+  });
+
+  // An older manifest predates the mark. Absent means false, so such a build keeps asking for
+  // a signature instead of quietly dropping to the weaker check.
+  it("treats a missing unverified mark as false, so an old manifest cannot weaken the check", () => {
+    const { manifestPath, writeManifest } = makePackagedFixture();
+    writeManifest({
+      update: {
+        disabled: false,
+        feed: { provider: "github", owner: "org", repo: "app" },
+        publisherNames: [],
+      },
+    });
+    expect(() => readBakedUpdateConfig({ isPackaged: true, manifestPath })).toThrow(IntegrityError);
+  });
+
+  it("refuses a configuration that claims both a subject and no signature check", () => {
+    const { manifestPath, writeManifest } = makePackagedFixture();
+    writeManifest({
+      update: {
+        disabled: false,
+        feed: { provider: "github", owner: "org", repo: "app" },
+        publisherNames: ["CN=Example Ltd, O=Example Ltd, C=GB"],
+        unverified: true,
+      },
+    });
+    expect(() => readBakedUpdateConfig({ isPackaged: true, manifestPath })).toThrow(IntegrityError);
   });
 
   it("fails closed when a packaged file is modified", () => {

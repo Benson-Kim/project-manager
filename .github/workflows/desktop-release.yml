@@ -99,10 +99,10 @@ jobs:
         run: |
           if [ -z "$PM_AZURE_SIGN_ACCOUNT$PM_SIGN_CERT_SHA1$CSC_LINK" ]; then
             if [ "$PM_ALLOW_UNSIGNED_RELEASE" != "true" ]; then
-              echo "::error::No signing is configured in the desktop-release environment, so this release would be unsigned and installed apps would refuse it. Set up signing (docs/RELEASE-CHECKLIST.md), or set PM_ALLOW_UNSIGNED_RELEASE=true to ship unsigned on purpose."
+              echo "::error::No signing is configured in the desktop-release environment, so this release would be unsigned. Set up signing (docs/RELEASE-CHECKLIST.md), or set PM_ALLOW_UNSIGNED_RELEASE=true to ship unsigned on purpose."
               exit 1
             fi
-            echo "::warning::Unsigned installer shipped on purpose (PM_ALLOW_UNSIGNED_RELEASE): installed apps will not verify this release's signature."
+            echo "::warning::Unsigned installer shipped on purpose (PM_ALLOW_UNSIGNED_RELEASE): installed apps check each installer against the digest in latest.yml, not against a signature, so writing a release is enough to put code on a PC."
           fi
           node scripts/desktop/build.mjs --package-only
           node scripts/desktop/build.mjs --package-only --full
