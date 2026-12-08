@@ -98,18 +98,26 @@ describe("the sticky note itself", () => {
     expect(source).not.toContain("textContent");
   });
 
-  it("does not let the buttons on its header take hold of the note", () => {
-    // A press on a swatch that started a move put the note back where it already was, and that
-    // write reached the row first, so the colour just picked was refused and reverted.
-    const header = source.slice(
-      source.indexOf("onPointerDown={readOnly ? undefined : onDragStart}"),
+  it("is taken hold of by the strip across its top, not by the row of buttons", () => {
+    // Ten colours fill that row, so a press on it both moved the note and picked a colour, and
+    // the move — to where the note already was — reached the row first and undid the pick.
+    const grip = source.slice(source.indexOf('data-sticky-grip=""'));
+    expect(grip.slice(0, grip.indexOf(">"))).toContain(
+      "onPointerDown={readOnly ? undefined : onDragStart}",
     );
-    const buttons = header.split("<button").slice(1, 3);
+    const buttonRow = source.slice(
+      source.indexOf('<div className="flex items-start justify-between'),
+    );
+    expect(buttonRow.slice(0, buttonRow.indexOf("<button"))).not.toContain("onDragStart");
+  });
+
+  it("does not let its buttons take the writing focus", () => {
+    // The note is kept when the writing stops, so a press that moved the focus would file the
+    // note away a moment before it was coloured or taken away.
+    const row = source.slice(source.indexOf('<div className="flex items-start justify-between'));
+    const buttons = row.split("<button").slice(1, 3);
     expect(buttons).toHaveLength(2);
     for (const button of buttons) {
-      expect(button).toContain("onPointerDown={(event) => event.stopPropagation()}");
-      // Nor may they take the writing focus: the note is kept when the writing stops, so a
-      // press that moved the focus would file the note away a moment before it was taken away.
       expect(button).toContain("onMouseDown={(event) => event.preventDefault()}");
     }
   });

@@ -104,12 +104,24 @@ export function StickyNote({
         placed ? "pointer-events-auto absolute" : ""
       } ${className}`}
     >
+      {/*
+       * The note is taken hold of by the strip across its top. The colours fill the row below
+       * it, so a press anywhere there would otherwise both move the note and pick a colour, and
+       * the move — to where the note already was — would reach the row first and undo the pick.
+       */}
       <div
+        data-sticky-grip=""
+        aria-hidden="true"
         onPointerDown={readOnly ? undefined : onDragStart}
-        className={`flex items-start justify-between gap-1 select-none ${
+        className={`-mx-1 -mt-1 flex h-4 items-center justify-center ${
           onDragStart && !readOnly ? "cursor-grab" : ""
         }`}
       >
+        {onDragStart && !readOnly ? (
+          <span className="h-0.5 w-8 rounded-full bg-current opacity-20" />
+        ) : null}
+      </div>
+      <div className="flex items-start justify-between gap-1 select-none">
         {onColor ? (
           <div className="flex min-w-0 flex-1 flex-wrap items-center">
             {STICKY_COLORS.map((swatch) => (
@@ -120,9 +132,6 @@ export function StickyNote({
                 // Picking a colour must not take the writing focus: a note is kept when the
                 // writing stops, and losing focus here would file it away mid-choice.
                 onMouseDown={(event) => event.preventDefault()}
-                // Nor must it take hold of the note: a press that started a move would put the
-                // note back where it already is, and that write would beat the colour to the row.
-                onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();
                   onColor(swatch);
@@ -150,7 +159,6 @@ export function StickyNote({
             // Taking the note away must not take the writing focus first: the note is kept when
             // the writing stops, so it would be filed away a moment before it was taken away.
             onMouseDown={(event) => event.preventDefault()}
-            onPointerDown={(event) => event.stopPropagation()}
             onClick={onRemove}
             aria-label={M.remove}
             className="nb-plain-focus inline-flex size-6 shrink-0 items-center justify-center rounded-md text-xs leading-none opacity-50 hover:opacity-100"
