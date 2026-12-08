@@ -167,6 +167,42 @@ describe("setupAutoUpdater (fail-closed baked feed & pre-install TOCTOU check)",
     expect("publisherName" in call).toBe(false);
   });
 
+  // The mark that makes a release install itself comes from the same feed as the installer,
+  // so a build with no signature to check must never act on it by itself.
+  it("only offers a required update on an unsigned build, never installs it by itself", () => {
+    state.bakedConfig = {
+      disabled: false,
+      feed: { provider: "github", owner: "Benson-Kim", repo: "project-manager" },
+      publisherNames: [],
+      unverified: true,
+    };
+    setupAutoUpdater(log, settings, hooks, { autoUpdater: state.autoUpdater as never });
+    state.autoUpdater.autoInstallOnAppQuit = false;
+    state.autoUpdater.emit("update-downloaded", {
+      version: "1.0.2",
+      releaseDate: "2026-10-01T00:00:00Z",
+      minimumVersion: "1.0.2",
+      downloadedFile: "C:\\tmp\\Modulus-Setup-1.0.2.exe",
+      files: [{ url: "Modulus-Setup-1.0.2.exe", sha512: "abc" }],
+    });
+    expect(state.autoUpdater.autoInstallOnAppQuit).toBe(false);
+    expect(state.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    expect(hooks.prepareToQuit).not.toHaveBeenCalled();
+  });
+
+  it("still enforces a required update on a signed build", () => {
+    setupAutoUpdater(log, settings, hooks, { autoUpdater: state.autoUpdater as never });
+    state.autoUpdater.autoInstallOnAppQuit = false;
+    state.autoUpdater.emit("update-downloaded", {
+      version: "1.0.2",
+      releaseDate: "2026-10-01T00:00:00Z",
+      minimumVersion: "1.0.2",
+      downloadedFile: "C:\\tmp\\Modulus-Setup-1.0.2.exe",
+      files: [{ url: "Modulus-Setup-1.0.2.exe", sha512: "abc" }],
+    });
+    expect(state.autoUpdater.autoInstallOnAppQuit).toBe(true);
+  });
+
   it("checks an unsigned build's download by its digest instead of a signature", async () => {
     state.bakedConfig = {
       disabled: false,

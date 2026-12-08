@@ -368,8 +368,25 @@ export function setupAutoUpdater(
     if (response === 0) await install();
   };
 
-  const isRequired = (info: UpdateInfo) =>
-    isMandatory(app.getVersion(), info as UpdateInfo & { minimumVersion?: unknown });
+  /**
+   * A required release installs itself after a short warning, and what marks one comes from
+   * the same feed as the installer. A build that cannot check a signature has no way to tell
+   * that mark apart from one written by whoever reached the feed, so it would hand them an
+   * install nobody agreed to. An unsigned build therefore only ever offers: someone clicks.
+   */
+  const isRequired = (info: UpdateInfo): boolean => {
+    const required = isMandatory(
+      app.getVersion(),
+      info as UpdateInfo & { minimumVersion?: unknown },
+    );
+    if (required && unverified) {
+      log.warn(
+        `[updater] ${info.version} asks to install itself; on an unsigned build it is only offered`,
+      );
+      return false;
+    }
+    return required;
+  };
 
   // A newer release replaces one downloaded earlier: nobody installs the version it replaced.
   const dropReady = (): void => {
