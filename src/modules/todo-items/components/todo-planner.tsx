@@ -43,6 +43,7 @@ import {
   moveSlot,
   pxToMinutes,
   resizeSlot,
+  retireHeld,
   shiftWindow,
   slotTimes,
   toMinutes,
@@ -283,6 +284,16 @@ export function TodoPlanner({
   useEffect(() => {
     if (drawing) editor.current?.scrollIntoView({ block: "center" });
   }, [drawing]);
+
+  // A block is let go the moment the server's own lists come back carrying it. Held on past
+  // that, it would be put back on the grid the next time it was missing from both lists — which
+  // is what choosing another project looks like — and it would sit on a grid it does not
+  // belong to. The lists are read as they arrive, so nothing is drawn from the stale set first.
+  const [listsRead, setListsRead] = useState(data);
+  if (listsRead !== data) {
+    setListsRead(data);
+    setHeld((all) => retireHeld(data.entries, data.unplaced, all));
+  }
 
   const shown = withHeld(data.entries, data.unplaced, Object.values(held)).map((entry) => {
     if (entry.occursAt) return entry;

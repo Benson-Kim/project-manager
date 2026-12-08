@@ -237,6 +237,32 @@ export function withHeld<T extends { todoItemId: number }>(
   return [...entries, ...waiting.map(({ entry }) => entry)];
 }
 
+/**
+ * The blocks the grid is still holding, once the server's own lists have been read again. A block
+ * the entries now carry, or one the to-do list carries at the version its booking was saved at,
+ * has landed: the grid lets go of it there and then. Held on past that it would be reinstated the
+ * next time it was missing from both lists — which is what a change of project filter looks
+ * like — and the block would sit on a grid whose project it does not belong to.
+ */
+export function retireHeld<T extends { todoItemId: number }>(
+  entries: readonly T[],
+  unplaced: readonly { todoItemId: number; rowVer: number }[],
+  held: Readonly<Record<number, HeldEntry<T>>>,
+): Record<number, HeldEntry<T>> {
+  const placed = new Set(entries.map((entry) => entry.todoItemId));
+  const kept: Record<number, HeldEntry<T>> = {};
+  let letGo = false;
+  for (const [key, one] of Object.entries(held)) {
+    const todo = unplaced.find((item) => item.todoItemId === one.entry.todoItemId);
+    const carried =
+      placed.has(one.entry.todoItemId) ||
+      (one.until !== undefined && todo !== undefined && todo.rowVer >= one.until);
+    if (carried) letGo = true;
+    else kept[Number(key)] = one;
+  }
+  return letGo ? kept : (held as Record<number, HeldEntry<T>>);
+}
+
 const minutesBetween = (slot: Slot) =>
   (Date.parse(`${slot.end}:00Z`) - Date.parse(`${slot.start}:00Z`)) / 60_000;
 

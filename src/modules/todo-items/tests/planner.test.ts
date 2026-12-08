@@ -17,6 +17,7 @@ import {
   snapMinutes,
   toMinutes,
   typedSlot,
+  retireHeld,
   withHeld,
 } from "../planner";
 import {
@@ -433,5 +434,36 @@ describe("withHeld", () => {
 
   it("keeps a block typed straight into a slot, which the to-do list never offered", () => {
     expect(withHeld(entries, [], [{ entry: block(2), until: 5 }])).toEqual([block(1), block(2)]);
+  });
+});
+
+describe("retireHeld", () => {
+  const block = (todoItemId: number) => ({ todoItemId, start: "2026-11-18T09:00" });
+
+  it("lets go of a block the planner's own entries now carry", () => {
+    const held = { 2: { entry: block(2), until: 5 } };
+    expect(retireHeld([block(1), block(2)], [], held)).toEqual({});
+  });
+
+  it("lets go of a confirmed block once the to-do list carries it at that version", () => {
+    const held = { 2: { entry: block(2), until: 5 } };
+    expect(retireHeld([block(1)], [{ todoItemId: 2, rowVer: 5 }], held)).toEqual({});
+  });
+
+  it("keeps a confirmed block while the lists are still behind it", () => {
+    const held = { 2: { entry: block(2), until: 5 } };
+    expect(retireHeld([block(1)], [{ todoItemId: 2, rowVer: 4 }], held)).toBe(held);
+  });
+
+  it("keeps a block whose booking has not come back yet", () => {
+    const held = { 2: { entry: block(2) } };
+    expect(retireHeld([block(1)], [], held)).toBe(held);
+  });
+
+  it("does not put a block back on a grid that has moved to another project", () => {
+    // Choosing another project leaves the block out of both lists, which used to read as a
+    // refresh still in flight; the block was reinstated under a project it has nothing to do with.
+    const carried = retireHeld([block(1), block(2)], [], { 2: { entry: block(2), until: 5 } });
+    expect(withHeld([block(3)], [], Object.values(carried))).toEqual([block(3)]);
   });
 });

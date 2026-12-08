@@ -1,0 +1,90 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { readWrittenText, type WrittenNode } from "@/lib/sticky/editable-text";
+import { stickyTextParts } from "@/lib/sticky/text-links";
+
+/**
+ * Reading back a sticky note after it has been written on. The browser leaves its own markup
+ * behind where Enter was pressed; the plain text of the element drops it, which filed a note of
+ * several lines away as one run-together line and lost every folder path and address with it.
+ */
+
+const text = (value: string): WrittenNode => ({
+  nodeName: "#text",
+  nodeValue: value,
+  childNodes: [],
+});
+
+const el = (nodeName: string, ...childNodes: WrittenNode[]): WrittenNode => ({
+  nodeName,
+  nodeValue: null,
+  childNodes,
+});
+
+const surface = (...childNodes: WrittenNode[]) => el("DIV", ...childNodes);
+
+describe("reading back what was written on a sticky note", () => {
+  it("keeps a line break where one was typed", () => {
+    expect(readWrittenText(surface(text("first"), el("BR"), text("second")))).toBe("first\nsecond");
+  });
+
+  it("keeps the lines when the browser wraps each in its own block", () => {
+    expect(readWrittenText(surface(text("first"), el("DIV", text("second"))))).toBe(
+      "first\nsecond",
+    );
+    expect(readWrittenText(surface(el("DIV", text("first")), el("DIV", text("second"))))).toBe(
+      "first\nsecond",
+    );
+  });
+
+  it("keeps a blank line between two lines", () => {
+    expect(
+      readWrittenText(surface(text("first"), el("DIV", el("BR")), el("DIV", text("third")))),
+    ).toBe("first\n\nthird");
+    expect(readWrittenText(surface(text("first"), el("BR"), el("BR"), text("third")))).toBe(
+      "first\n\nthird",
+    );
+  });
+
+  it("leaves out the break the browser parks at the end of a line", () => {
+    expect(readWrittenText(surface(text("only"), el("BR")))).toBe("only");
+    expect(readWrittenText(surface(el("DIV", text("only"), el("BR"))))).toBe("only");
+  });
+
+  it("reads through the spans and links the note's own words are drawn with", () => {
+    expect(
+      readWrittenText(
+        surface(el("SPAN", text("see ")), el("A", text("here")), el("BR"), el("SPAN", text("x"))),
+      ),
+    ).toBe("see here\nx");
+  });
+
+  it("leaves a folder path on its own line a link to follow", () => {
+    const written = readWrittenText(
+      surface(text("plans"), el("DIV", text("C:\\Work\\Plans")), el("DIV", text("ask Ann"))),
+    );
+    expect(stickyTextParts(written).some((part) => part.kind === "path")).toBe(true);
+  });
+});
+
+describe("the sticky note itself", () => {
+  const source = readFileSync("src/components/ui/sticky-note.tsx", "utf8");
+
+  it("reads the words back a line at a time, never as plain text", () => {
+    expect(source).toContain("readWrittenText(event.currentTarget)");
+    expect(source).not.toContain("textContent");
+  });
+
+  it("does not let the buttons on its header take hold of the note", () => {
+    // A press on a swatch that started a move put the note back where it already was, and that
+    // write reached the row first, so the colour just picked was refused and reverted.
+    const header = source.slice(
+      source.indexOf("onPointerDown={readOnly ? undefined : onDragStart}"),
+    );
+    const buttons = header.split("<button").slice(1, 3);
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      expect(button).toContain("onPointerDown={(event) => event.stopPropagation()}");
+    }
+  });
+});

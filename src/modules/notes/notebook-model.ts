@@ -60,3 +60,19 @@ export function stripKeyTarget(key: string, index: number, length: number): numb
   if (key === "End") return length - 1;
   return null;
 }
+
+/**
+ * The project a note made on a shelf belongs to: the shelf's own, so the note lands where the
+ * people who may read that shelf can reach it. The switcher shows every shelf the reader may
+ * open, which in the shared space means shelves from projects of their own; a note made with
+ * the shared space's project on it would be refused the shelf and left ungrouped.
+ */
+export function spaceForNoteOnShelf(
+  shelves: readonly { NotebookId: number; ProjectId: number | null }[],
+  notebookId: number | null,
+  whereTheReaderIs: number | null,
+): number | null {
+  if (notebookId === null) return whereTheReaderIs;
+  const shelf = shelves.find((one) => one.NotebookId === notebookId);
+  return shelf ? shelf.ProjectId : whereTheReaderIs;
+}

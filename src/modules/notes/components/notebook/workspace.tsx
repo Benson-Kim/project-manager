@@ -30,7 +30,7 @@ import {
   updateNoteTabAction,
 } from "../../actions";
 import { noteHref, notesListHref } from "../../note-links";
-import { firstPageWith, groupPages, swapInOrder } from "../../notebook-model";
+import { firstPageWith, groupPages, spaceForNoteOnShelf, swapInOrder } from "../../notebook-model";
 import {
   NOTE_PAGES_MAX,
   type NoteRow,
@@ -716,7 +716,14 @@ export function NotebookWorkspace({
    */
   const newNoteIn = (notebookId: number | null, nameTheNotebook = false) =>
     run(
-      () => createNoteAction({ projectId: note.ProjectId, title: M.newNoteInNotebook }),
+      () =>
+        createNoteAction({
+          // The note is made in the shelf's own project, so it can be put on that shelf. From the
+          // shared space the switcher shows shelves from projects of their own, and a note made
+          // without one would be refused the shelf and left on no shelf at all.
+          projectId: spaceForNoteOnShelf(notebooks, notebookId, note.ProjectId),
+          title: M.newNoteInNotebook,
+        }),
       (created) => {
         const opens =
           nameTheNotebook && notebookId !== null
@@ -827,21 +834,32 @@ export function NotebookWorkspace({
     // author puts there.
     const blocks = [newFlowBlock(template.html, null)];
     if (mode === "new-page") {
+      // The layout is written onto the new page before it is opened. Laying it over the page
+      // being left instead would lose it the moment the new page arrived and was read back.
       run(
-        () =>
-          createNoteTabAction({
+        async () => {
+          const created = await createNoteTabAction({
             noteId: note.NoteId,
             title: template.title,
             sectionId: section?.NoteSectionId ?? null,
-          }),
-        (created) => {
-          setActivePageId(created.NoteTabId);
-          changeLayout(() => ({
-            fontFamily: template.fontFamily,
-            fontSize: template.fontSize,
-            blocks,
-            stickyNotes: [],
-          }));
+          });
+          if (!created.ok) return created;
+          return updateNoteTabAction({
+            noteTabId: created.data.NoteTabId,
+            title: template.title,
+            layout: {
+              fontFamily: template.fontFamily,
+              fontSize: template.fontSize,
+              blocks,
+              stickyNotes: [],
+            },
+            status: null,
+            rowVer: created.data.RowVer,
+          });
+        },
+        (written) => {
+          setActivePageId(written.NoteTabId);
+          setWrittenPages((pages) => ({ ...pages, [written.NoteTabId]: written.RowVer }));
         },
       );
       return;

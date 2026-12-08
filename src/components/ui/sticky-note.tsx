@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { messages } from "@/lib/messages";
+import { readWrittenText } from "@/lib/sticky/editable-text";
 import { STICKY_COLORS, STICKY_COLOR_STYLES, type StickyColor } from "@/lib/sticky/palette";
 import { stickyTextParts } from "@/lib/sticky/text-links";
 
@@ -119,6 +120,9 @@ export function StickyNote({
                 // Picking a colour must not take the writing focus: a note is kept when the
                 // writing stops, and losing focus here would file it away mid-choice.
                 onMouseDown={(event) => event.preventDefault()}
+                // Nor must it take hold of the note: a press that started a move would put the
+                // note back where it already is, and that write would beat the colour to the row.
+                onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();
                   onColor(swatch);
@@ -143,6 +147,7 @@ export function StickyNote({
         {onRemove && !readOnly ? (
           <button
             type="button"
+            onPointerDown={(event) => event.stopPropagation()}
             onClick={onRemove}
             aria-label={M.remove}
             className="nb-plain-focus inline-flex size-6 shrink-0 items-center justify-center rounded-md text-xs leading-none opacity-50 hover:opacity-100"
@@ -163,7 +168,9 @@ export function StickyNote({
         aria-multiline="true"
         aria-label={M.body}
         onBlur={(event) => {
-          const written = event.currentTarget.textContent?.trim() ?? "";
+          // The lines the writer made are kept: a note of several lines is filed away as it
+          // was written, and a path or an address on a line of its own is still a link.
+          const written = readWrittenText(event.currentTarget).trim();
           onText?.(maxLength ? written.slice(0, maxLength) : written);
         }}
         data-placeholder={placeholder}
