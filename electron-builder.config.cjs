@@ -195,7 +195,8 @@ module.exports = {
       feed,
       publisherNames: signing.publisherName ?? [],
       // Shipping unsigned is a deliberate choice (the release workflow refuses one without
-      // this), and it bakes the update configuration off rather than on but unusable.
+      // this). The app still updates itself; each installer is checked against the digest
+      // published with its release instead of against a signature.
       allowUnverified: process.env.PM_ALLOW_UNSIGNED_RELEASE === "true",
     });
   },
