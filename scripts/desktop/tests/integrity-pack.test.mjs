@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 const { buildUpdateConfig } = require("../integrity-pack.cjs");
 
 const FEED = [{ provider: "github", owner: "acme", repo: "pm", releaseType: "release" }];
-const OFF = { disabled: true, feed: null, publisherNames: [] };
+const OFF = { disabled: true, feed: null, publisherNames: [], unverified: false };
 
 describe("buildUpdateConfig", () => {
   it("bakes the feed and the subjects installed apps verify against", () => {
@@ -13,6 +13,7 @@ describe("buildUpdateConfig", () => {
       disabled: false,
       feed: FEED[0],
       publisherNames: ["CN=Acme Ltd, O=Acme Ltd, C=KE"],
+      unverified: false,
     });
   });
 
@@ -26,8 +27,9 @@ describe("buildUpdateConfig", () => {
     expect(buildUpdateConfig([], ["CN=Acme"])).toEqual(OFF);
   });
 
-  // The state 1.0.29 and 1.0.30 shipped in: a feed was baked with no subject, so every
-  // installed app refused its own updates and had to be replaced by hand on each PC.
+  // The state 1.0.29 and 1.0.30 shipped in: a feed was baked with no subject and nothing
+  // saying the signature check was meant to be skipped, so every installed app refused its
+  // own updates and had to be replaced by hand on each PC.
   it("refuses a feed with no publisher subject", () => {
     expect(() => buildUpdateConfig(FEED, [])).toThrow(/no publisher subject/);
     expect(() => buildUpdateConfig(FEED, undefined)).toThrow(/no publisher subject/);
@@ -40,12 +42,27 @@ describe("buildUpdateConfig", () => {
     expect(() => buildUpdateConfig(FEED, [])).toThrow(/PM_ALLOW_UNSIGNED_RELEASE=true/);
   });
 
-  it("bakes updates off, not on and unusable, when a release ships unsigned on purpose", () => {
-    expect(buildUpdateConfig(FEED, [], { allowUnverified: true })).toEqual(OFF);
+  it("keeps the feed and marks it unverified when a release ships unsigned on purpose", () => {
+    expect(buildUpdateConfig(FEED, [], { allowUnverified: true })).toEqual({
+      disabled: false,
+      feed: FEED[0],
+      publisherNames: [],
+      unverified: true,
+    });
   });
 
-  // What electron/updater.ts refuses to start on: enabled, with nothing to verify against.
-  it("never produces an enabled configuration with no subject", () => {
+  it("drops a subject that is only blank rather than half-verifying against it", () => {
+    expect(buildUpdateConfig(FEED, ["", "  "], { allowUnverified: true })).toEqual({
+      disabled: false,
+      feed: FEED[0],
+      publisherNames: [],
+      unverified: true,
+    });
+  });
+
+  // What electron/updater.ts refuses to start on: enabled, with nothing to check against and
+  // no word that the signature check was meant to be skipped.
+  it("never produces an enabled configuration with neither a subject nor the unverified mark", () => {
     const publishers = [undefined, null, [], [""], ["CN=Acme"]];
     for (const feed of [null, [], FEED]) {
       for (const names of publishers) {
@@ -56,7 +73,12 @@ describe("buildUpdateConfig", () => {
           } catch {
             continue; // refused outright, which is the stronger answer
           }
-          expect(config.disabled || config.publisherNames.length > 0).toBe(true);
+          expect(
+            config.disabled || config.publisherNames.length > 0 || config.unverified === true,
+          ).toBe(true);
+          // The two checks are exclusive: a subject means a signature, no subject means a digest.
+          expect(config.unverified === true && config.publisherNames.length > 0).toBe(false);
+          expect(config.disabled && config.unverified).toBe(false);
         }
       }
     }

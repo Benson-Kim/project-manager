@@ -174,3 +174,81 @@ describe("verifyInstallerIntegrity (fail-closed Authenticode & anti-downgrade)",
     expect(res).toMatch(/sha-512/i);
   });
 });
+
+describe("verifyInstallerIntegrity on a build that ships unsigned on purpose", () => {
+  const probeMustNotRun = async (): Promise<never> => {
+    throw new Error("the Authenticode probe ran on an unsigned build");
+  };
+
+  it("accepts an unsigned installer whose digest matches the one in the release", async () => {
+    const { filePath, sha512 } = createFakeInstaller();
+    const res = await verifyInstallerIntegrity({
+      filePath,
+      expectedVersion: "1.0.2",
+      currentVersion: "1.0.1",
+      publisherNames: [],
+      expectedSha512: sha512,
+      allowUnsigned: true,
+      runProbe: probeMustNotRun,
+    });
+    expect(res).toBeNull();
+  });
+
+  it("still refuses a file whose bytes are not the ones the release published", async () => {
+    const { filePath } = createFakeInstaller();
+    const other = crypto.createHash("sha512").update("something-else").digest("base64");
+    const res = await verifyInstallerIntegrity({
+      filePath,
+      expectedVersion: "1.0.2",
+      currentVersion: "1.0.1",
+      publisherNames: [],
+      expectedSha512: other,
+      allowUnsigned: true,
+      runProbe: probeMustNotRun,
+    });
+    expect(res).toMatch(/sha-512/i);
+  });
+
+  // Without a signature the digest is the only check left, so a release that publishes none
+  // leaves nothing to check and the installer is refused rather than run on trust.
+  it("refuses when the release publishes no digest", async () => {
+    const { filePath } = createFakeInstaller();
+    const res = await verifyInstallerIntegrity({
+      filePath,
+      expectedVersion: "1.0.2",
+      currentVersion: "1.0.1",
+      publisherNames: [],
+      allowUnsigned: true,
+      runProbe: probeMustNotRun,
+    });
+    expect(res).toMatch(/digest/i);
+  });
+
+  it("refuses a configuration that names a subject and skips the signature check at once", async () => {
+    const { filePath, sha512 } = createFakeInstaller();
+    const res = await verifyInstallerIntegrity({
+      filePath,
+      expectedVersion: "1.0.2",
+      currentVersion: "1.0.1",
+      publisherNames: [PUBLISHER],
+      expectedSha512: sha512,
+      allowUnsigned: true,
+      runProbe: probeMustNotRun,
+    });
+    expect(res).toMatch(/both/i);
+  });
+
+  it("still blocks a downgrade, digest or no digest", async () => {
+    const { filePath, sha512 } = createFakeInstaller();
+    const res = await verifyInstallerIntegrity({
+      filePath,
+      expectedVersion: "1.0.0",
+      currentVersion: "1.0.1",
+      publisherNames: [],
+      expectedSha512: sha512,
+      allowUnsigned: true,
+      runProbe: probeMustNotRun,
+    });
+    expect(res).toMatch(/refusing update version/i);
+  });
+});

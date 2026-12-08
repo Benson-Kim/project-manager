@@ -114,7 +114,8 @@ export function setupAutoUpdater(
     return null;
   }
   const publishers = baked.publisherNames;
-  if (publishers.length === 0) {
+  const unverified = baked.unverified;
+  if (publishers.length === 0 && !unverified) {
     log.error(
       "[updater] no baked publisher subject configured — refusing auto-updates (fail closed)",
     );
@@ -137,9 +138,13 @@ export function setupAutoUpdater(
   autoUpdater.disableWebInstaller = true; // we ship the full NSIS installer
   autoUpdater.setFeedURL({
     ...baked.feed,
-    publisherName: publishers,
+    ...(unverified ? {} : { publisherName: publishers }),
   } as Parameters<typeof autoUpdater.setFeedURL>[0]);
-  log.info(`[updater] installer signatures are verified against ${publishers.join(" | ")}`);
+  log.info(
+    unverified
+      ? "[updater] this build is unsigned: each installer is checked against the digest published with its release"
+      : `[updater] installer signatures are verified against ${publishers.join(" | ")}`,
+  );
 
   const feedFile = process.resourcesPath ? path.join(process.resourcesPath, "app-update.yml") : "";
   const diskFeed = feedFile && fs.existsSync(feedFile) ? fs.readFileSync(feedFile, "utf8") : "";
@@ -172,6 +177,7 @@ export function setupAutoUpdater(
       currentVersion: app.getVersion(),
       publisherNames: publishers,
       expectedSha512,
+      allowUnsigned: unverified,
     });
 
   // Fail closed: override both verifyUpdateCodeSignature and NsisUpdater.verifySignature so

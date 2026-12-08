@@ -60,11 +60,14 @@ function collectResourceHashes(resourcesDir) {
  * moves off the version it was installed with. That build cannot be repaired from the
  * feed afterwards — each PC needs an installer run by hand — so refuse to produce it.
  *
- * allowUnverified is for a release meant to ship without signing. The configuration is
- * then baked disabled, which is what the app does in that state anyway, and says so.
+ * allowUnverified is for a release meant to ship without signing. The feed is kept and the
+ * configuration is marked unverified: the app still updates itself, and checks each installer
+ * against the SHA-512 the release publishes in latest.yml rather than against a signature.
+ * The two can never both apply — an unverified configuration carries no subject at all — so
+ * the app cannot be talked into skipping a check a signed build would have made.
  */
 function buildUpdateConfig(feed, publisherNames, { allowUnverified = false } = {}) {
-  const off = { disabled: true, feed: null, publisherNames: [] };
+  const off = { disabled: true, feed: null, publisherNames: [], unverified: false };
   if (!feed || !Array.isArray(feed) || feed.length === 0) return off;
   const publishers = (Array.isArray(publisherNames) ? publisherNames : [])
     .map((name) => (typeof name === "string" ? name.trim() : ""))
@@ -76,12 +79,17 @@ function buildUpdateConfig(feed, publisherNames, { allowUnverified = false } = {
           "from it would refuse the update it downloads and stay on this version. " +
           "Configure signing (PM_PUBLISHER with a signing method, docs/RELEASE-CHECKLIST.md), " +
           "or build without a feed (PM_UPDATE_FEED=off), or set PM_ALLOW_UNSIGNED_RELEASE=true " +
-          "to ship with auto-update switched off on purpose.",
+          "to update without checking the installer's signature.",
       );
     }
-    return off;
+    return { disabled: false, feed: { ...feed[0] }, publisherNames: [], unverified: true };
   }
-  return { disabled: false, feed: { ...feed[0] }, publisherNames: [...publishers] };
+  return {
+    disabled: false,
+    feed: { ...feed[0] },
+    publisherNames: [...publishers],
+    unverified: false,
+  };
 }
 
 function replaceExeAsarIntegrity(executablePath, newAsarHeaderHash) {
