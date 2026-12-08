@@ -240,15 +240,23 @@ export function withHeld<T extends { todoItemId: number }>(
 /**
  * The blocks the grid is still holding, once the server's own lists have been read again. A block
  * the entries now carry, or one the to-do list carries at the version its booking was saved at,
- * has landed: the grid lets go of it there and then. Held on past that it would be reinstated the
- * next time it was missing from both lists — which is what a change of project filter looks
- * like — and the block would sit on a grid whose project it does not belong to.
+ * has landed: the grid lets go of it there and then.
+ *
+ * `scopeChanged` says the grid is now showing another project's work. Every block being held was
+ * put there under the project just left, so none of them belongs on this grid and all are let
+ * go. The lists cannot be asked instead: a block missing from both of them reads the same
+ * whether its booking has not come back yet or the project it belongs to is no longer shown.
  */
 export function retireHeld<T extends { todoItemId: number }>(
   entries: readonly T[],
   unplaced: readonly { todoItemId: number; rowVer: number }[],
   held: Readonly<Record<number, HeldEntry<T>>>,
+  { scopeChanged = false }: { scopeChanged?: boolean } = {},
 ): Record<number, HeldEntry<T>> {
+  if (scopeChanged) {
+    const none: Record<number, HeldEntry<T>> = {};
+    return Object.keys(held).length === 0 ? (held as Record<number, HeldEntry<T>>) : none;
+  }
   const placed = new Set(entries.map((entry) => entry.todoItemId));
   const kept: Record<number, HeldEntry<T>> = {};
   let letGo = false;

@@ -235,7 +235,7 @@ export function TodoPlanner({
   filter?: ReactNode;
 }) {
   const router = useRouter();
-  const { update } = useListUrlState();
+  const { searchParams, update } = useListUrlState();
   const statusClass = useListValueClass("todo-item.status");
   const { days } = data.window;
   const firstDay = days.includes(data.today) ? data.today : days[0];
@@ -285,14 +285,19 @@ export function TodoPlanner({
     if (drawing) editor.current?.scrollIntoView({ block: "center" });
   }, [drawing]);
 
-  // A block is let go the moment the server's own lists come back carrying it. Held on past
-  // that, it would be put back on the grid the next time it was missing from both lists — which
-  // is what choosing another project looks like — and it would sit on a grid it does not
-  // belong to. The lists are read as they arrive, so nothing is drawn from the stale set first.
+  // A block is let go the moment the server's own lists come back carrying it, and every block
+  // is let go when the grid moves to another project: each was put there under the project just
+  // left. Both are read as they arrive, so nothing is drawn from the stale set first.
+  // The whole filter makes the scope, not the project id alone: "every project" and "no project"
+  // are both a null id, and a block held under one does not belong on the other.
+  const scope = `${projectId ?? ""}|${searchParams.get("project") ?? ""}`;
   const [listsRead, setListsRead] = useState(data);
-  if (listsRead !== data) {
+  const [scopeRead, setScopeRead] = useState(scope);
+  if (listsRead !== data || scopeRead !== scope) {
+    const scopeChanged = scopeRead !== scope;
     setListsRead(data);
-    setHeld((all) => retireHeld(data.entries, data.unplaced, all));
+    setScopeRead(scope);
+    setHeld((all) => retireHeld(data.entries, data.unplaced, all, { scopeChanged }));
   }
 
   const shown = withHeld(data.entries, data.unplaced, Object.values(held)).map((entry) => {

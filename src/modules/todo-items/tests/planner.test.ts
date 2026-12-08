@@ -460,6 +460,21 @@ describe("retireHeld", () => {
     expect(retireHeld([block(1)], [], held)).toBe(held);
   });
 
+  it("lets every block go when the grid moves to another project", () => {
+    // Before the carrying refresh arrives, a block missing from both lists reads the same as one
+    // whose booking is still in flight, so waiting for the lists can never tell them apart: the
+    // block came back on a grid it does not belong to. The scope change has to say so.
+    const held = { 2: { entry: block(2), until: 5 } };
+    const kept = retireHeld([], [], held, { scopeChanged: true });
+    expect(kept).toEqual({});
+    expect(withHeld([block(3)], [], Object.values(kept))).toEqual([block(3)]);
+  });
+
+  it("keeps the same held blocks it was given when there are none to let go of", () => {
+    const held = {};
+    expect(retireHeld([], [], held, { scopeChanged: true })).toBe(held);
+  });
+
   it("does not put a block back on a grid that has moved to another project", () => {
     // Choosing another project leaves the block out of both lists, which used to read as a
     // refresh still in flight; the block was reinstated under a project it has nothing to do with.

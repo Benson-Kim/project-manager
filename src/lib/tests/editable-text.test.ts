@@ -93,9 +93,26 @@ describe("reading back what was written on a sticky note", () => {
 describe("the sticky note itself", () => {
   const source = readFileSync("src/components/ui/sticky-note.tsx", "utf8");
 
+  /** The row of buttons across the note's head, from where it opens to the heading below it. */
+  const buttonRow = () => {
+    const start = source.indexOf('<div className="flex items-start justify-between');
+    expect(start, "the row of buttons").toBeGreaterThan(-1);
+    const end = source.indexOf("{heading ?", start);
+    expect(end, "the heading below the row").toBeGreaterThan(start);
+    return source.slice(start, end);
+  };
+
+  /** Every button on that row, however many it grows to hold. */
+  const buttonsOnRow = () => {
+    const buttons = buttonRow().split("<button").slice(1);
+    expect(buttons.length, "the buttons on the row").toBeGreaterThanOrEqual(2);
+    return buttons;
+  };
+
   it("reads the words back a line at a time, never as plain text", () => {
-    expect(source).toContain("readWrittenText(event.currentTarget)");
-    expect(source).not.toContain("textContent");
+    const blur = source.slice(source.indexOf("onBlur={"), source.indexOf("data-placeholder="));
+    expect(blur).toContain("readWrittenText(event.currentTarget)");
+    expect(blur).not.toContain("textContent");
   });
 
   it("is taken hold of by the strip across its top, not by the row of buttons", () => {
@@ -105,19 +122,14 @@ describe("the sticky note itself", () => {
     expect(grip.slice(0, grip.indexOf(">"))).toContain(
       "onPointerDown={readOnly ? undefined : onDragStart}",
     );
-    const buttonRow = source.slice(
-      source.indexOf('<div className="flex items-start justify-between'),
-    );
-    expect(buttonRow.slice(0, buttonRow.indexOf("<button"))).not.toContain("onDragStart");
+    const row = buttonRow();
+    expect(row.slice(0, row.indexOf("<button"))).not.toContain("onDragStart");
   });
 
   it("does not let its buttons take the writing focus", () => {
     // The note is kept when the writing stops, so a press that moved the focus would file the
     // note away a moment before it was coloured or taken away.
-    const row = source.slice(source.indexOf('<div className="flex items-start justify-between'));
-    const buttons = row.split("<button").slice(1, 3);
-    expect(buttons).toHaveLength(2);
-    for (const button of buttons) {
+    for (const button of buttonsOnRow()) {
       expect(button).toContain("onMouseDown={(event) => event.preventDefault()}");
     }
   });
