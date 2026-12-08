@@ -45,35 +45,51 @@ const LINES = new Set([
 ]);
 
 /**
- * The words on a written-on surface, with every line the writer made kept as a newline. A lone
- * break at the end of a line's block is the browser's own marker for "there is room to type
- * here", not a line of its own, so it is left out.
+ * The words on a written-on surface, with every line the writer made kept as a newline.
+ *
+ * A line ends where a break is typed and where a block of markup begins or ends; those endings
+ * are counted, not written down, until there are words to put after them. One block nested
+ * inside another ends the same line twice, and a break followed by a block does too, so the
+ * count is only ever raised to one by a block, never added to — two blank lines on the screen
+ * come from two breaks, and nothing else. Endings with no words after them are the room a
+ * browser leaves to go on typing in, and are dropped.
  */
 export function readWrittenText(root: WrittenNode): string {
-  const out: string[] = [];
-  readInto(root, out);
-  return out.join("");
+  const reading: Reading = { words: "", endings: 0 };
+  readInto(root, reading);
+  return reading.words;
 }
 
-function readInto(node: WrittenNode, out: string[]): void {
-  const children = Array.from(node.childNodes);
-  const parentStartsLines = LINES.has(node.nodeName.toUpperCase());
-  children.forEach((child, index) => {
+/** The words read so far, and the line endings counted since the last of them. */
+interface Reading {
+  words: string;
+  endings: number;
+}
+
+function readInto(node: WrittenNode, reading: Reading): void {
+  for (const child of Array.from(node.childNodes)) {
     const name = child.nodeName.toUpperCase();
     if (name === "#TEXT") {
-      if (child.nodeValue) out.push(child.nodeValue);
-      return;
+      if (child.nodeValue) write(reading, child.nodeValue);
+      continue;
     }
     if (name === "BR") {
-      if (parentStartsLines && index === children.length - 1) return;
-      out.push("\n");
-      return;
+      reading.endings += 1;
+      continue;
     }
     if (LINES.has(name)) {
-      if (out.length > 0) out.push("\n");
-      readInto(child, out);
-      return;
+      reading.endings = Math.max(reading.endings, 1);
+      readInto(child, reading);
+      reading.endings = Math.max(reading.endings, 1);
+      continue;
     }
-    readInto(child, out);
-  });
+    readInto(child, reading);
+  }
+}
+
+/** Words land after the endings counted for them; endings before the first word are no line. */
+function write(reading: Reading, words: string): void {
+  if (reading.words !== "") reading.words += "\n".repeat(reading.endings);
+  reading.endings = 0;
+  reading.words += words;
 }

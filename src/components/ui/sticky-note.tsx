@@ -147,6 +147,9 @@ export function StickyNote({
         {onRemove && !readOnly ? (
           <button
             type="button"
+            // Taking the note away must not take the writing focus first: the note is kept when
+            // the writing stops, so it would be filed away a moment before it was taken away.
+            onMouseDown={(event) => event.preventDefault()}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={onRemove}
             aria-label={M.remove}

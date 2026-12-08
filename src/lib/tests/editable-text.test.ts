@@ -51,6 +51,29 @@ describe("reading back what was written on a sticky note", () => {
     expect(readWrittenText(surface(el("DIV", text("only"), el("BR"))))).toBe("only");
   });
 
+  it("ends a line once, however many blocks are wrapped around it", () => {
+    // Pasted words arrive in blocks within blocks. Each of them ended the same line again, and
+    // the note was filed away with blank lines through it that nobody had typed.
+    expect(
+      readWrittenText(surface(el("DIV", text("first")), el("DIV", el("DIV", text("second"))))),
+    ).toBe("first\nsecond");
+    expect(
+      readWrittenText(
+        surface(el("DIV", el("DIV", el("DIV", text("deep")))), el("P", text("after"))),
+      ),
+    ).toBe("deep\nafter");
+  });
+
+  it("ends a line once where a typed break meets a block", () => {
+    expect(readWrittenText(surface(text("first"), el("BR"), el("DIV", text("second"))))).toBe(
+      "first\nsecond",
+    );
+  });
+
+  it("starts the words at the first of them, however the surface opens", () => {
+    expect(readWrittenText(surface(el("DIV", el("BR")), el("DIV", text("first"))))).toBe("first");
+  });
+
   it("reads through the spans and links the note's own words are drawn with", () => {
     expect(
       readWrittenText(
@@ -85,6 +108,9 @@ describe("the sticky note itself", () => {
     expect(buttons).toHaveLength(2);
     for (const button of buttons) {
       expect(button).toContain("onPointerDown={(event) => event.stopPropagation()}");
+      // Nor may they take the writing focus: the note is kept when the writing stops, so a
+      // press that moved the focus would file the note away a moment before it was taken away.
+      expect(button).toContain("onMouseDown={(event) => event.preventDefault()}");
     }
   });
 });
