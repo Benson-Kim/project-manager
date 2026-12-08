@@ -66,6 +66,10 @@ export function stripKeyTarget(key: string, index: number, length: number): numb
  * people who may read that shelf can reach it. The switcher shows every shelf the reader may
  * open, which in the shared space means shelves from projects of their own; a note made with
  * the shared space's project on it would be refused the shelf and left ungrouped.
+ *
+ * A shelf the list does not hold falls back to where the reader is. The only caller that passes
+ * one is the flow that makes a shelf and its first note together, and it makes the shelf in the
+ * reader's own project, so the fallback names that very project.
  */
 export function spaceForNoteOnShelf(
   shelves: readonly { NotebookId: number; ProjectId: number | null }[],
