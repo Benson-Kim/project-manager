@@ -4,7 +4,7 @@ How the Windows installer gets signed, checked and published for the client and 
 testers. The rules behind it are in [ADR-0034](adr/ADR-0034-desktop-update-signing.md); the
 build itself is in [DESKTOP.md](DESKTOP.md).
 
-## Where this stands (2026-12-04)
+## Where this stands (2026-12-08)
 
 Signing is not set up. The `desktop-release` environment carries
 `PM_ALLOW_UNSIGNED_RELEASE=true` (set 2026-11-19), so the release job ships an unsigned
@@ -13,14 +13,22 @@ installer with a warning instead of refusing to build.
 Two consequences follow, both deliberate while that variable stands:
 
 - SmartScreen warns on a first install.
-- From 1.0.29 onward an installed app has no publisher subject baked in, so the updater
-  refuses to start (`electron/updater.ts`) and the app never offers an update. A PC that
-  installs one of these builds stays on it until someone runs a newer installer by hand.
-  Builds up to 1.0.28 predate that check, verify nothing, and still take whatever the feed
-  offers, so they move to the first signed release on their own.
+- An unsigned build has no publisher subject to verify against, so it checks each installer
+  it downloads against the SHA-512 the release publishes in `latest.yml` instead. The app
+  keeps updating itself, but writing a release is enough to put code on a PC: the digest
+  comes from the same release as the installer, so it proves the bytes were not changed in
+  transit and nothing about who made them. Such a build also ignores the mark that makes a
+  release install itself, so an update is always offered and never starts on its own.
 
-Setting signing up (below) clears both. Delete `PM_ALLOW_UNSIGNED_RELEASE` in the same
-change, or the job keeps shipping unsigned.
+1.0.29 to 1.0.32 are a different case and need fixing by hand. Those builds were made while
+an unsigned build baked no subject *and* said nothing about why, so their updater refuses to
+start and the app never offers an update at all. **A PC on 1.0.29–1.0.32 stays there until
+someone runs a newer installer on it once**; it needs no administrator rights. Builds up to
+1.0.28 predate the check, verify nothing, and take whatever the feed offers, so they move on
+their own.
+
+Setting signing up (below) restores authenticity and clears the SmartScreen warning. Delete
+`PM_ALLOW_UNSIGNED_RELEASE` in the same change, or the job keeps shipping unsigned.
 
 ## One-time set-up
 
