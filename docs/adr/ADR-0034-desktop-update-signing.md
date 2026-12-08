@@ -68,7 +68,11 @@ their machine store is exactly what makes careful people refuse to install. Find
    `latest.yml`, fetched over HTTPS, and refuses one whose digest is missing or does not match;
    the version and downgrade checks are unchanged. This is integrity without authenticity, which
    is what the design had before this ADR: whoever can write a release writes the digest too, so
-   it stops a changed download, not a bad release. It is the state until signing exists, and the
+   it stops a changed download, not a bad release. For that reason an unsigned build never acts
+   on `minimumVersion`: the mark that makes a release install itself after a short warning comes
+   from the same feed as the installer, so acting on it would hand whoever reached the feed an
+   install nobody agreed to. An unsigned build only offers, and someone clicks; a signed build
+   is unchanged. It is the state until signing exists, and the
    build refuses to produce it by accident — the error names `PM_PUBLISHER`, `PM_UPDATE_FEED=off`
    and this variable, and the two checks are exclusive, so an unverified configuration that also
    names a subject is refused at the point the sealed configuration is read.

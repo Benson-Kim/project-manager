@@ -17,7 +17,8 @@ Two consequences follow, both deliberate while that variable stands:
   it downloads against the SHA-512 the release publishes in `latest.yml` instead. The app
   keeps updating itself, but writing a release is enough to put code on a PC: the digest
   comes from the same release as the installer, so it proves the bytes were not changed in
-  transit and nothing about who made them.
+  transit and nothing about who made them. Such a build also ignores the mark that makes a
+  release install itself, so an update is always offered and never starts on its own.
 
 1.0.29 to 1.0.32 are a different case and need fixing by hand. Those builds were made while
 an unsigned build baked no subject *and* said nothing about why, so their updater refuses to
