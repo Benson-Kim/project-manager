@@ -18,6 +18,7 @@ const invoice: TransactionDto = {
   description: null,
   amount: "150.00",
   taxRate: "0.056879",
+  isForecast: false,
   rowVer: 9,
 };
 
@@ -30,6 +31,7 @@ describe("transactions datasheet cells (ADR-0029 amendment)", () => {
       reference: "F-1",
       description: "",
       amount: "150.00",
+      isForecast: "",
     });
     expect(transactionValues({ ...invoice, fiscalYear: 2024 }, APRIL).fiscalYear).toBe("2024");
   });
@@ -61,6 +63,7 @@ describe("transactions datasheet cells (ADR-0029 amendment)", () => {
       reference: "",
       description: "",
       amount: "80",
+      isForecast: "",
     });
   });
 });

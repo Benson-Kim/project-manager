@@ -131,6 +131,8 @@ const VERBS: Record<string, string> = {
   Complete: "update",
   // Status picked from the WBS or Gantt menu (ADR-0036).
   SetStatus: "update",
+  // Placing a budget line in a management stage, or taking it out of one, edits the line.
+  SetStage: "update",
   // Turning an item into a milestone, or back into a task, edits it (ADR-0046).
   SetMilestone: "update",
   // Planning (ADR-0052): a requirement's MoSCoW chip and its criteria, estimate and owner edit it;

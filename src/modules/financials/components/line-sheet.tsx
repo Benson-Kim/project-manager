@@ -10,7 +10,7 @@ import { Field } from "@/components/ui/form/field";
 import { Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
 import { NO_CURRENCY } from "@/lib/currency/currencies";
 import { messages } from "@/lib/messages";
-import { deleteLineAction, updateLineAction } from "../actions";
+import { deleteLineAction, setLineStageAction, updateLineAction } from "../actions";
 import { lineAmounts, rateOf, type Section } from "../calc/engine";
 import { fiscalYearLabel, horizonYears } from "../calc/fiscal";
 import { applyRate, formatMoney, formatMoneyField, parseFraction, parseMoney } from "../calc/money";
@@ -63,6 +63,9 @@ export function LineSheet({
     ) as Record<number, string>,
   }));
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The stage a line sits in is not part of its amounts, so it is saved on its own the moment it
+  // is picked, through its own procedure, rather than riding along with the rest of the form.
+  const [stageId, setStageId] = useState(line.stageId === null ? "" : String(line.stageId));
   const action = useFinancialAction();
   const change = (patch: Partial<typeof state>) => setState((s) => ({ ...s, ...patch }));
 
@@ -260,6 +263,33 @@ export function LineSheet({
             })}
           </fieldset>
 
+          {sheet.stages.length > 0 ? (
+            <Field label={M.lineStage} name="stageId" errors={err.stageId}>
+              <Select
+                value={stageId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setStageId(next);
+                  action.run(
+                    () =>
+                      setLineStageAction({
+                        lineId: line.id,
+                        stageId: next,
+                        rowVer: line.rowVer,
+                      }),
+                    { success: M.lineStageSaved },
+                  );
+                }}
+              >
+                <option value="">{M.lineStageNone}</option>
+                {sheet.stages.map((stage) => (
+                  <option key={stage.id} value={stage.id}>
+                    {stage.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
           <Field label={M.comments} name="comments" errors={err.comments}>
             <Textarea
               rows={2}

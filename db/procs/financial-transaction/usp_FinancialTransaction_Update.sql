@@ -15,6 +15,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_FinancialTransaction_Update
     @Reference              NVARCHAR(200)  = NULL,
     @Description            NVARCHAR(500)  = NULL,
     @Amount                 DECIMAL(19,2),
+    @IsForecast             BIT            = 0,
     @RowVer                 BIGINT,
     @ActorUserId            INT
 AS
@@ -78,6 +79,7 @@ BEGIN
         Reference       = @Reference,
         [Description]   = @Description,
         Amount          = @Amount,
+        IsForecast      = ISNULL(@IsForecast, 0),
         TaxRate         = CASE WHEN @FinancialLineId = @CurrentLineId AND @FiscalYear = @CurrentYear
                                THEN TaxRate ELSE @NewRate END,
         UpdatedAtUtc    = SYSUTCDATETIME(),
