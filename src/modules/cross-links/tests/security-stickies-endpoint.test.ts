@@ -396,6 +396,7 @@ describe("route inventory", () => {
       "internal/todo-alerts/dispatch/route.ts",
       "projects/[id]/governance/reports/[reportId]/docx/route.ts",
       "projects/[id]/governance/reports/[reportId]/pdf/route.ts",
+      "projects/[id]/transfer/[module]/route.ts",
     ]);
   });
 
