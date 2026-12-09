@@ -35,6 +35,8 @@ const MODULES: Record<string, string> = {
   "quality-record": "governance",
   "project-benefit": "governance",
   "follow-on-action": "governance",
+  // The lessons log and the cross-project lessons library (migration 120).
+  lesson: "governance",
   keyword: "keywords",
   objective: "objectives",
   "page-note": "page-notes",
@@ -215,6 +217,8 @@ const EXEMPT: Record<string, string> = {
   usp_Todo_GetUpcomingAlerts: "returns only the actor's own to-dos (CreatedBy)",
   usp_Mention_ListForMe:
     "returns only the actor's own mentions, filtered to projects they can read via ufn_AccessLevel_Resolve; enforced by mention-sql-guardrails.test.ts",
+  usp_Lesson_ListPortfolio:
+    "the cross-project lessons library: it takes no project, and returns only lessons of projects the actor can read via ufn_AccessLevel_Resolve",
   usp_KeyDeliverable_AssertPlacement:
     "checks a parent inside the write procs' transaction, after their own access check",
   usp_Financial_AssertLabelList: "checks a JSON list of labels; no data access",
