@@ -39,10 +39,20 @@ The menu had six other groups (Overview, Requirements, Planning, People & Resour
    stakeholder pages.
 7. The Financials views stay a labelled sub-list inside Strategy & Financials, so "Settings" still reads
    as the financial's settings.
+8. A page may be optional. `src/components/shell/project-sections.ts` carries a `requiresPrince2`
+   marker on a section, and a section wearing it belongs to the menu only for a project managed by
+   that method. The five entries marked so far are Stages & tolerances (`governance/stages`),
+   Quality register (`governance/quality`), Benefits (`governance/benefits`), Lessons
+   (`governance/lessons`) and Governance reports (`governance/reports`), all at the end of the
+   Governance group, after the Q&A entry the client's list ends with. The groups, their names and
+   their order are unchanged: an optional page is left out of its group, never given a group of its
+   own, and no group can become empty, since each already has pages that are always there.
 
 ## Consequences
 
 - Every group now has two or more pages, so each is a disclosure; the overview is one click further away
   (also reachable from the project switcher and breadcrumbs).
+- The optional entries of decision 8 were added with the governance suite (ADR-0085); the unit test
+  names them and their order as it names the rest.
 - A unit test checks every built page appears in exactly one group, the six names and orders, and the
   nested-route rule; e2e checks the group buttons, the Financials sub-list and the two new entries.
