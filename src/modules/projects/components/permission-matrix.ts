@@ -28,6 +28,7 @@ export const SECTION_LABELS: Record<OverridableModule, string> = {
   decisions: P.decisionsSection,
   "financial-tax-invoices": P.financialTaxInvoicesSection,
   financials: P.financialsSection,
+  governance: messages.governance.stages.section,
   "key-deliverables": P.deliverablesSection,
   keywords: P.keywordsSection,
   meetings: P.meetingsSection,

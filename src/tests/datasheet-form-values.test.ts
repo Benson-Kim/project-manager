@@ -424,6 +424,7 @@ describe("datasheet form values round-trip through each update form schema", () 
         ProjectScope: "<p>In: ordering. Out: payroll</p>",
         KeyDependencies: "<p>Waiting on the finance upgrade</p>",
         ObjectiveAlignment: ["Growth", "Sustainability"],
+        GovernanceMode: "Standard",
         ...audit,
       }),
     );
