@@ -236,6 +236,12 @@ BEGIN
         ELSE IF @ListKey = N'risk-issue.probability'
             UPDATE t SET [Probability] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
             FROM app.RiskIssue t JOIN @Renamed r ON t.[Probability] = r.OldLabel;
+        ELSE IF @ListKey = N'risk-issue.issue-type'
+            UPDATE t SET [IssueType] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+            FROM app.RiskIssue t JOIN @Renamed r ON t.[IssueType] = r.OldLabel;
+        ELSE IF @ListKey = N'risk-issue.severity'
+            UPDATE t SET [Severity] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+            FROM app.RiskIssue t JOIN @Renamed r ON t.[Severity] = r.OldLabel;
         ELSE IF @ListKey = N'decision.status'
             UPDATE t SET [Status] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
             FROM app.Decision t JOIN @Renamed r ON t.[Status] = r.OldLabel;

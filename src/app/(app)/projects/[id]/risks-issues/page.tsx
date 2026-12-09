@@ -15,6 +15,9 @@ import { RisksIssuesView } from "@/modules/risks-issues/components/risks-issues-
 import { getRiskIssueById, listRiskIssues } from "@/modules/risks-issues/repository/risk-issues";
 import { buildNewEntityHref, guardProjectScope } from "@/lib/project-page-helpers";
 import { parseProjectId } from "../project-id";
+import { getProjectCached } from "../get-project";
+import { listDeliverableOptions } from "@/modules/key-deliverables/repository/key-deliverables";
+import { listDecisionOptions } from "@/modules/decisions/repository/decisions";
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { RISK_ISSUE_LISTS, RISK_ISSUE_SORT } from "@/modules/risks-issues/schemas/risk-issue";
@@ -25,7 +28,8 @@ export const metadata: Metadata = {
 
 /**
  * Risks & issues register — project-scoped section under
- * /projects/[id]/risks-issues; DataView + search + category/status filters;
+ * /projects/[id]/risks-issues; DataView + search + category, status, issue type
+ * and severity filters;
  * detail/edit in the URL-synced Sheet (?id=<n> | ?id=new, ADR-0010).
  * Default sort: RiskIssueId asc (proc default) — the order they were raised in.
  */
@@ -56,7 +60,12 @@ export default async function RisksIssuesPage({
   const filters = {
     category: flat.category?.trim() || null,
     status: flat.status?.trim() || null,
+    issueType: flat.issueType?.trim() || null,
+    severity: flat.severity?.trim() || null,
   };
+
+  const project = await orNotFound(getProjectCached(projectId, session.userId));
+  const issueControl = project.GovernanceMode === "PRINCE2";
 
   const [rows, preference, selectedRaw, allows, lookup] = await Promise.all([
     orNotFound(
@@ -73,11 +82,23 @@ export default async function RisksIssuesPage({
   // Cross-project leak guard: deep links to another project's record yield not-found.
   const selected = guardProjectScope(selectedRaw, projectId);
 
+  // The issue-control pickers are only loaded for a record that shows them.
+  const showPickers =
+    (selected !== null && (issueControl || selected.Category === "Issue")) || (isNew && issueControl);
+  const [deliverables, decisions] = showPickers
+    ? await Promise.all([
+        listDeliverableOptions(projectId, session.userId),
+        listDecisionOptions(projectId, session.userId),
+      ])
+    : [[], []];
+
   const totalCount = rows[0]?.TotalCount ?? 0;
   const canCreate = allows("risks-issues:create");
   const canEdit = allows("risks-issues:update");
   const canDelete = allows("risks-issues:delete");
-  const filtersActive = Boolean(listParams.q || flat.category || flat.status);
+  const filtersActive = Boolean(
+    listParams.q || flat.category || flat.status || flat.issueType || flat.severity,
+  );
 
   const newItemLink = (
     <Link
@@ -112,6 +133,9 @@ export default async function RisksIssuesPage({
           projectId={projectId}
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
+          showIssueControl={issueControl}
+          deliverables={deliverables}
+          decisions={decisions}
         />
       </LookupListsScope>
     </>
