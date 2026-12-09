@@ -57,7 +57,10 @@ export async function sendTodoAlertPush(delivery: PushDeliveryRow): Promise<void
           title,
           body: "Your to-do alert is due. Click to open.",
         }),
-        Object.assign({ TTL: 3600, urgency: "normal" as const }, { timeout: PUSH_REQUEST_TIMEOUT_MS }),
+        Object.assign(
+          { TTL: 3600, urgency: "normal" as const },
+          { timeout: PUSH_REQUEST_TIMEOUT_MS },
+        ),
       ),
       timeout,
     ]);

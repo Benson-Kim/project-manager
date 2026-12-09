@@ -31,16 +31,27 @@ export function singleLine(input: unknown, maxLength = 500): string {
 export function redactSecrets(input: string): string {
   return input
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/gi, "$1 [REDACTED]")
-    .replace(
-      /\b([a-z][a-z0-9+.-]{1,15}:\/\/)([^:\s/@]+):([^\s/]+)@/gi,
-      "$1[REDACTED]:[REDACTED]@",
-    )
+    .replace(/\b([a-z][a-z0-9+.-]{1,15}:\/\/)([^:\s/@]+):([^\s/]+)@/gi, "$1[REDACTED]:[REDACTED]@")
     .replace(
       /\b(password|pwd|secret|token|apikey|api_key|auth_secret|privatekey|vapid_private_key|sa_password|db_password)\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^;\s,&]+)/gi,
       "$1$2[REDACTED]",
     )
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}\b/g, "[REDACTED_JWT]")
-    .replace(/\b(sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|re_[A-Za-z0-9_]{12,})\b/g, "[REDACTED_KEY]");
+    .replace(
+      /\b(sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|re_[A-Za-z0-9_]{12,})\b/g,
+      "[REDACTED_KEY]",
+    );
+}
+
+/**
+ * Redact secrets and strip ANSI CSI/OSC sequences and C0/C1 control characters
+ * from a stack trace while preserving `\n` line breaks.
+ */
+export function sanitizeStack(stack: string): string {
+  return redactSecrets(stack)
+    .replace(ANSI_OSC, "")
+    .replace(ANSI_CSI, "")
+    .replace(LINE_CONTROL, (ch) => (ch === "\n" ? "\n" : ""));
 }
 
 /** Strip credentials, query strings, and fragments before logging a URL. */

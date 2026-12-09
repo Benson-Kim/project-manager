@@ -33,8 +33,10 @@ foundation module.
   [SecLists](https://github.com/danielmiessler/SecLists) by Daniel Miessler
   and Jason Haddix, MIT licence
   (<https://github.com/danielmiessler/SecLists/blob/master/LICENSE>).
-- **JWT sessions** (encrypted, `AUTH_SECRET` ≥ 32 random bytes env-only, 8 h
-  maxAge, `SameSite=Lax`/`HttpOnly`/`Secure` Auth.js defaults) with a
+- **JWT sessions** (encrypted, `AUTH_SECRET` ≥ 32 random bytes env-only,
+  `MAX_SESSION_LIFETIME_SECONDS` = 30 days `maxAge` paired with an 8 h default
+  per-user idle timeout per [ADR-0057](adr/ADR-0057-idle-sign-out.md),
+  `SameSite=Lax`/`HttpOnly`/`Secure` Auth.js defaults) with a
   **SessionVersion revocation stamp**: `src/lib/auth/provider.ts` re-checks the
   DB value on every request, so password change / role change / deactivation /
   `usp_User_BumpSessionVersion` revoke all outstanding sessions immediately.
@@ -118,12 +120,18 @@ foundation module.
     stored paths are CHECK-constrained to the hash shape, so no row can point
     elsewhere. Names are display-only and cleaned of separators and control
     characters.
-- Every `/api/files` route is outside the proxy (so uploads can stream) and
+- Only `/api/files` and `/api/internal` sit outside `src/proxy.ts` (verified by
+  `src/tests/security-guardrails.test.ts`):
+  - Every `/api/files` route is outside the proxy (so uploads can stream) and
     is built with `fileRoute`. That applies the proxy's gate: same-origin
     (honouring the right-most `TRUSTED_PROXY_COUNT` hops for forwarded headers)
     for anything but GET/HEAD, a session (refused while a password change is
     pending), per-user sliding-window upload/download throttling, and the
     write-mode licence check. A guardrail test fails any route file there that is not.
+  - Every `/api/internal` route (e.g. `/api/internal/todo-alerts/dispatch`) is
+    outside the proxy so machine-to-machine schedulers can call it without a
+    session cookie; it enforces SHA-256 `timingSafeEqual` bearer-token
+    authentication, bad-token IP rate limiting, and single-flight locking.
   - Orphan file cleanup (`commitUploadTracked` / `removeStoredFile`) deletes newly
     committed bytes when metadata persistence fails, and `sweepOrphanFilesAction`
     enforces a single-flight lock + cooldown.
@@ -150,15 +158,64 @@ foundation module.
   DENY; nosniff; Referrer-Policy strict-origin-when-cross-origin;
   Permissions-Policy denies camera/microphone/geolocation.
 
+## Reverse proxy & edge hardening (Server edition — ADR-0032)
+
+Bind the Next.js container to `127.0.0.1:3000:3000`, set `AUTH_URL` to the public
+`https://` origin, and set `TRUSTED_PROXY_COUNT` to the exact hop count so
+`resolveTrustedIp()` (`addrs[addrs.length - TRUSTED_PROXY_COUNT]`) and
+`isSameOrigin()` ignore spoofed client prefixes:
+
+- **Nginx (`TRUSTED_PROXY_COUNT=1`):** terminate TLS on 443 and forward to
+  `http://127.0.0.1:3000` with:
+  ```nginx
+  proxy_set_header Host $http_host;
+  proxy_set_header X-Forwarded-Host $http_host;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  ```
+- **Caddy (`TRUSTED_PROXY_COUNT=1`):** Caddy terminates TLS and appends the
+  connecting peer IP to `X-Forwarded-For` (stripping untrusted client entries by
+  default):
+  ```caddyfile
+  app.example.com {
+    reverse_proxy 127.0.0.1:3000
+  }
+  ```
+- **AWS CloudFront → ALB (`TRUSTED_PROXY_COUNT=2`):** CloudFront appends the
+  viewer IP (hop 2) and the ALB appends the CloudFront edge IP (hop 1), so
+  `addrs[addrs.length - 2]` selects the real viewer IP:
+  - **Origin ingress lock:** restrict the ALB security group inbound `443`
+    exclusively to the AWS-managed CloudFront prefix list
+    `com.amazonaws.global.cloudfront.origin-facing`.
+  - **Origin secret header:** inject a rotated custom header at CloudFront
+    (e.g. `X-Origin-Verify` from Secrets Manager) and require an exact header
+    match on the ALB HTTPS listener rule (default action `403`).
+  - **Edge rate limits & DDoS:** attach an **AWS WAFv2** Web ACL (`CLOUDFRONT`
+    scope) with AWS Managed Rules (`AWSManagedRulesCommonRuleSet`,
+    `AWSManagedRulesKnownBadInputsRuleSet`,
+    `AWSManagedRulesAmazonIpReputationList`) and per-IP **rate-based rules**
+    protecting `/login`, `/api/auth/*`, and `/api/files*`, backed by **AWS
+    Shield Advanced** on the CloudFront distribution and ALB.
+  - **Encrypted telemetry & alarms:** send CloudFront, ALB, WAFv2, and
+    CloudTrail logs to S3 encrypted with **SSE-KMS**, scoping both bucket and
+    KMS key policies with `aws:SourceArn` and `aws:SourceAccount` conditions to
+    block confused-deputy log writes, and attach CloudWatch Metric Filters +
+    Alarms for WAF blocks, origin-verify `403`s, 5xx spikes, and KMS/S3 policy
+    changes.
+
 ## Audit logging
 
-- `audit.AuditLog` (actor, action, entity, entity id, before/after JSON, IP
-  via `@IpAddress`, UTC timestamp) written by **every mutating proc**
-  (including `usp_UserPreference_SetIdleTimeout`, `usp_ProjectAssignee_Set`,
-  and `usp_ProjectPermission_Set`), indexed for action, IP, actor, and time
-  filters in `Settings > Audit log` (migration 113). Backup runs, desktop
-  restores, and restore rehearsals are audited (`usp_Backup_RecordRun` /
-  `DesktopRestore`).
+- `audit.AuditLog` (actor, action, entity, entity id, before/after JSON, optional
+  IP via `@IpAddress`, UTC timestamp) is written by mutating domain procs;
+  `@IpAddress` is recorded across auth, user/role/admin, project
+  assignee/permission (`usp_ProjectAssignee_Set`, `usp_ProjectPermission_Set`),
+  idle-timeout (`usp_UserPreference_SetIdleTimeout`), and desktop
+  restore/admin-verification procs, indexed for action, IP, actor, and time
+  filters in `Settings > Audit log` (migration 113). Desktop backup runs and
+  copy status are persisted to `backup-status.json` (`electron/backup-status.ts`,
+  shown in `Settings > Backup status`), desktop restores are audited via
+  `DesktopRestore` (`usp_Audit_Insert`), and CI backup/restore rehearsals run
+  via `.github/workflows/backup.yml`.
 
 ## Secrets management
 

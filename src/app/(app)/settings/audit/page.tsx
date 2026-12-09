@@ -30,7 +30,12 @@ export default async function AuditLogPage({
   const rawSearchParams = await searchParams;
   const params = parseListParams(rawSearchParams, AUDIT_SORT);
   const filters = parseAuditFilters(rawSearchParams);
-  const { rows, totalCount } = await listAuditLog(params, session.userId, DEFAULT_PAGE_SIZE, filters);
+  const { rows, totalCount } = await listAuditLog(
+    params,
+    session.userId,
+    DEFAULT_PAGE_SIZE,
+    filters,
+  );
 
   return (
     <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
@@ -42,7 +47,7 @@ export default async function AuditLogPage({
         <SearchInput testId="audit-search" placeholder={A.search} />
         <form
           method="get"
-          className="grid gap-2.5 rounded-2xl border border-line bg-surface p-3.5 sm:grid-cols-2 lg:grid-cols-5 lg:items-end"
+          className="grid gap-2.5 rounded-2xl border border-line bg-surface p-3.5 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
         >
           {params.q ? <input type="hidden" name="q" value={params.q} /> : null}
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
@@ -62,6 +67,16 @@ export default async function AuditLogPage({
               name="ip"
               defaultValue={filters.ipAddress ?? ""}
               placeholder="192.0.2.1"
+              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium text-ink-muted">
+            <span>Entity ID</span>
+            <input
+              type="text"
+              name="entityId"
+              defaultValue={filters.entityId ?? ""}
+              placeholder="42"
               className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
             />
           </label>
@@ -110,11 +125,13 @@ export default async function AuditLogPage({
         <div data-testid="audit-table" role="table" aria-label={A.title}>
           <div role="rowgroup" className="sr-only">
             <div role="row">
-              {[A.when, A.who, A.action, A.what, A.ipAddress, messages.datasheet.actions].map((label) => (
-                <span key={label} role="columnheader">
-                  {label}
-                </span>
-              ))}
+              {[A.when, A.who, A.action, A.what, A.ipAddress, messages.datasheet.actions].map(
+                (label) => (
+                  <span key={label} role="columnheader">
+                    {label}
+                  </span>
+                ),
+              )}
             </div>
           </div>
           <div role="rowgroup" className="grid gap-3.5">

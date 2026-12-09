@@ -53,23 +53,50 @@ export class LicenceServiceClient {
     } catch {
       throw new LicenceServiceError("offline");
     }
-    const reply = await readBoundedJsonResponse(response);
-    if (!response.ok) throw new LicenceServiceError(errorCode(reply.error));
-    return reply;
+    const result = await readBoundedJsonResponse(response);
+    if (!response.ok) {
+      throw new LicenceServiceError(result.ok ? errorCode(result.data.error) : "failed");
+    }
+    if (!result.ok) {
+      throw new LicenceServiceError("failed");
+    }
+    return result.data;
   }
 }
 
-async function readBoundedJsonResponse(response: Response): Promise<{ error?: unknown }> {
+type BoundedJsonResult =
+  { ok: true; data: { error?: unknown } & Record<string, unknown> } | { ok: false };
+
+function parseJsonObject(raw: string): BoundedJsonResult {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? { ok: true, data: parsed as { error?: unknown } & Record<string, unknown> }
+      : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function readBoundedJsonResponse(response: Response): Promise<BoundedJsonResult> {
   const declared = response.headers?.get("content-length");
   if (declared !== null && declared !== undefined) {
     const length = Number(declared);
     if (Number.isFinite(length) && length > MAX_SERVICE_RESPONSE_BYTES) {
       await response.body?.cancel().catch(() => undefined);
-      return {};
+      return { ok: false };
     }
   }
   if (!response.body) {
-    return (await response.json().catch(() => ({}))) as { error?: unknown };
+    try {
+      const raw = await response.text();
+      if (Buffer.byteLength(raw, "utf8") > MAX_SERVICE_RESPONSE_BYTES) {
+        return { ok: false };
+      }
+      return parseJsonObject(raw);
+    } catch {
+      return { ok: false };
+    }
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -82,12 +109,12 @@ async function readBoundedJsonResponse(response: Response): Promise<{ error?: un
       total += value.byteLength;
       if (total > MAX_SERVICE_RESPONSE_BYTES) {
         await reader.cancel().catch(() => undefined);
-        return {};
+        return { ok: false };
       }
       chunks.push(value);
     }
   } catch {
-    return {};
+    return { ok: false };
   } finally {
     reader.releaseLock();
   }
@@ -97,12 +124,5 @@ async function readBoundedJsonResponse(response: Response): Promise<{ error?: un
     combined.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  try {
-    const parsed = JSON.parse(utf8Decoder.decode(combined)) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as { error?: unknown })
-      : {};
-  } catch {
-    return {};
-  }
+  return parseJsonObject(utf8Decoder.decode(combined));
 }

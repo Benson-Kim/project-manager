@@ -481,4 +481,31 @@ describe("SearchPage browse mode", () => {
     expect(ignored).not.toContain('data-testid="search-browse-results"');
     expect(execProc).not.toHaveBeenCalled();
   });
+
+  it("enforces reads rate limit on SearchPage SSR queries and browse without querying SQL", async () => {
+    const previous = process.env.RATE_LIMIT_READS_PER_MINUTE;
+    process.env.RATE_LIMIT_READS_PER_MINUTE = "1";
+    resetRateLimits();
+    try {
+      execProc.mockResolvedValue([]);
+      await SearchPage({ searchParams: Promise.resolve({ q: "alpha" }) });
+      expect(execProc).toHaveBeenCalledTimes(1);
+
+      execProc.mockClear();
+      const queryLimitedHtml = renderToStaticMarkup(
+        await SearchPage({ searchParams: Promise.resolve({ q: "beta" }) }),
+      );
+      expect(queryLimitedHtml).toContain(messages.errors.RATE_LIMITED);
+      expect(execProc).not.toHaveBeenCalled();
+
+      const browseLimitedHtml = renderToStaticMarkup(
+        await SearchPage({ searchParams: Promise.resolve({ browse: "stakeholder" }) }),
+      );
+      expect(browseLimitedHtml).toContain(messages.errors.RATE_LIMITED);
+      expect(execProc).not.toHaveBeenCalled();
+    } finally {
+      process.env.RATE_LIMIT_READS_PER_MINUTE = previous;
+      resetRateLimits();
+    }
+  });
 });

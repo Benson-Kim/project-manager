@@ -38,7 +38,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function SharedNotePrintPage({ params }: { params: Params }) {
   const workspace = await load((await params).noteId);
   if (!workspace) {
-    return <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>;
+    return (
+      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
+    );
   }
   return <NotebookPrint workspace={workspace} />;
 }

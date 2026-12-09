@@ -46,12 +46,12 @@ describe("resolveTrustedIp", () => {
     expect(getTrustedIp(new Headers({ "x-forwarded-for": "198.51.100.7" }), 1)).toBe(
       "198.51.100.7",
     );
-    expect(
-      getTrustedIp(new Headers({ "x-forwarded-for": "evil.1.2.3, 198.51.100.7" }), 1),
-    ).toBe("198.51.100.7");
-    expect(
-      getTrustedIp(new Headers({ "x-forwarded-for": "198.51.100.7, 10.0.0.1" }), 2),
-    ).toBe("198.51.100.7");
+    expect(getTrustedIp(new Headers({ "x-forwarded-for": "evil.1.2.3, 198.51.100.7" }), 1)).toBe(
+      "198.51.100.7",
+    );
+    expect(getTrustedIp(new Headers({ "x-forwarded-for": "198.51.100.7, 10.0.0.1" }), 2)).toBe(
+      "198.51.100.7",
+    );
     expect(
       getTrustedIp(new Headers({ "x-forwarded-for": "9.9.9.9, 198.51.100.7, 10.0.0.1" }), 2),
     ).toBe("198.51.100.7");
@@ -74,7 +74,9 @@ describe("resolveTrustedIp", () => {
       ip: "unknown",
       anomaly: "invalid-xff-ip",
     });
-    expect(resolveTrustedIp(new Headers({ "x-forwarded-for": "198.51.100.7, bad-proxy" }), 2)).toEqual({
+    expect(
+      resolveTrustedIp(new Headers({ "x-forwarded-for": "198.51.100.7, bad-proxy" }), 2),
+    ).toEqual({
       ip: "unknown",
       anomaly: "invalid-xff-ip",
     });

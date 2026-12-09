@@ -15,7 +15,8 @@ how revocation works without a session table, and where login protection
 - **JWT session strategy, no `auth.Session` table.** Single-instance internal
   tool; DB sessions would add a table, three procs and a write per request for
   no benefit. Auth.js encrypts the JWT with `AUTH_SECRET` (≥ 32 random bytes,
-  env-only), `maxAge` 8 h.
+  env-only), `maxAge` 30 days (`MAX_SESSION_LIFETIME_SECONDS`) paired with an
+  8 h default per-user idle timeout ([ADR-0057](ADR-0057-idle-sign-out.md)).
 - **Revocation = `auth.User.SessionVersion` stamp.** Tokens carry the value
   they were minted with; `src/lib/auth/provider.ts` re-reads the current value
   on EVERY request (one indexed PK lookup) and treats a mismatch — or

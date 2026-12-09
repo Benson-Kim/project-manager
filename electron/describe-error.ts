@@ -16,15 +16,15 @@ const MAX_CAUSES = 8;
 function scrubSecrets(text: string): string {
   return text
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/gi, "$1 [REDACTED]")
-    .replace(
-      /\b([a-z][a-z0-9+.-]{1,15}:\/\/)([^:\s/@]+):([^\s/]+)@/gi,
-      "$1[REDACTED]:[REDACTED]@",
-    )
+    .replace(/\b([a-z][a-z0-9+.-]{1,15}:\/\/)([^:\s/@]+):([^\s/]+)@/gi, "$1[REDACTED]:[REDACTED]@")
     .replace(
       /\b(password|pwd|secret|token|apikey|api_key|sa_password|db_password|admin_token)\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^;\s,&]+)/gi,
       "$1$2[REDACTED]",
     )
-    .replace(/--(?:password|pwd|secret|token)\s+(?:"[^"]*"|'[^']*'|[^\s]+)/gi, "--secret [REDACTED]")
+    .replace(
+      /--(?:password|pwd|secret|token)\s+(?:"[^"]*"|'[^']*'|[^\s]+)/gi,
+      "--secret [REDACTED]",
+    )
     .replace(/-[Pp]\s+(?:"[^"]*"|'[^']*'|[^\s]+)/g, "-P [REDACTED]");
 }
 
@@ -73,7 +73,10 @@ function causeMessages(err: unknown): string[] {
 export function describeError(err: unknown): string {
   const rawHead = err instanceof Error ? (err.stack ?? err.message) : String(err);
   const cmd =
-    err && typeof err === "object" && "cmd" in err && typeof (err as { cmd?: unknown }).cmd === "string"
+    err &&
+    typeof err === "object" &&
+    "cmd" in err &&
+    typeof (err as { cmd?: unknown }).cmd === "string"
       ? ` [cmd: ${scrubSecrets((err as { cmd: string }).cmd)}]`
       : "";
   const head = scrubSecrets(rawHead) + cmd;

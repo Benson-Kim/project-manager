@@ -343,6 +343,9 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     if (!scope) {
       const blocked = await service.noteAdminFailure(client);
       if (blocked) {
+        await service
+          .recordAdminEvent({ action: pathname, scope: "blocked", client, detail: null })
+          .catch(() => undefined);
         log({ event: "admin_blocked", path: pathname, client });
         return json(429, { error: "rate_limited" });
       }
@@ -353,6 +356,9 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       return json(401, { error: "unauthorised" });
     }
     if (route.scope === "mint" && scope !== "mint") {
+      await service
+        .recordAdminEvent({ action: pathname, scope: "forbidden", client, detail: null })
+        .catch(() => undefined);
       log({ event: "admin_forbidden", path: pathname, client });
       return json(403, { error: "forbidden" });
     }

@@ -16,7 +16,8 @@ function selectTrustedHeaderHop(raw: string, trustedProxyCount: number): string 
   const parts = raw.split(",").map((part) => part.trim());
   if (parts.length === 0 || parts.some((part) => part.length === 0)) return null;
   if (parts.length > 1 && parts.length < trustedProxyCount) return null;
-  const idx = parts.length >= trustedProxyCount ? parts.length - trustedProxyCount : parts.length - 1;
+  const idx =
+    parts.length >= trustedProxyCount ? parts.length - trustedProxyCount : parts.length - 1;
   return parts[idx] ?? null;
 }
 

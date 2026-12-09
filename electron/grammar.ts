@@ -61,7 +61,9 @@ export class GrammarChecker {
     this.options.readWasm().then(
       (wasm) => worker.postMessage({ wasm, dialect: this.options.dialect }),
       (err: unknown) => {
-        this.options.warn(`[grammar] could not read the checker: ${sanitizeWarningText(String(err))}`);
+        this.options.warn(
+          `[grammar] could not read the checker: ${sanitizeWarningText(String(err))}`,
+        );
         this.stop();
       },
     );

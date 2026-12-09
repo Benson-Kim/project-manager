@@ -11,6 +11,11 @@ export interface AdminVerifyRow {
   IsLocked?: boolean;
 }
 
+export interface AdminVerifyResult {
+  ok: boolean;
+  userId?: number;
+}
+
 export interface VerifyAdminDeps {
   findAdmins?: (target: DbTarget, identity: string) => Promise<AdminVerifyRow[]>;
   recordAttempt?: (target: DbTarget, userId: number, success: boolean) => Promise<void>;
@@ -75,7 +80,11 @@ async function queryAdminCandidates(target: DbTarget, identity: string): Promise
   }
 }
 
-async function defaultRecordAttempt(target: DbTarget, userId: number, success: boolean): Promise<void> {
+async function defaultRecordAttempt(
+  target: DbTarget,
+  userId: number,
+  success: boolean,
+): Promise<void> {
   const pool = await connect(target, target.database, 1);
   try {
     await pool
@@ -113,7 +122,11 @@ async function defaultRecordUnknownAttempt(target: DbTarget): Promise<void> {
       .request()
       .input("Action", sql.NVarChar(50), "LoginFailed")
       .input("EntityName", sql.NVarChar(128), "auth.User")
-      .input("AfterJson", sql.NVarChar(sql.MAX), JSON.stringify({ reason: "desktop_admin_unknown" }))
+      .input(
+        "AfterJson",
+        sql.NVarChar(sql.MAX),
+        JSON.stringify({ reason: "desktop_admin_unknown" }),
+      )
       .input("IpAddress", sql.NVarChar(45), "localhost")
       .execute("dbo.usp_Audit_Insert");
   } finally {
@@ -125,14 +138,20 @@ export async function recordDesktopRestoreAudit(
   target: DbTarget,
   outcome: "succeeded" | "failed",
   detail?: string,
+  actorUserId?: number,
 ): Promise<void> {
   const pool = await connect(target, target.database, 1);
   try {
     await pool
       .request()
+      .input("ActorUserId", sql.Int, actorUserId ?? null)
       .input("Action", sql.NVarChar(50), "DesktopRestore")
       .input("EntityName", sql.NVarChar(128), "system.Backup")
-      .input("AfterJson", sql.NVarChar(sql.MAX), JSON.stringify({ outcome, ...(detail ? { detail } : {}) }))
+      .input(
+        "AfterJson",
+        sql.NVarChar(sql.MAX),
+        JSON.stringify({ outcome, ...(detail ? { detail } : {}) }),
+      )
       .input("IpAddress", sql.NVarChar(45), "localhost")
       .execute("dbo.usp_Audit_Insert");
   } finally {
@@ -149,20 +168,20 @@ function isRowLocked(row: AdminVerifyRow): boolean {
  * Verifies Modulus administrator credentials against auth.[User] + auth.Role
  * before permitting privileged desktop actions such as Tray Restore.
  */
-export async function verifyAdminCredentials(
+export async function verifyAdminCredentialsWithUser(
   target: DbTarget,
   argon2: Argon2VerifyLike,
   identity: string,
   password: string,
   deps?: VerifyAdminDeps,
-): Promise<boolean> {
+): Promise<AdminVerifyResult> {
   const cleanId = identity.trim();
-  if (!cleanId || !password) return false;
+  if (!cleanId || !password) return { ok: false };
   let candidates: AdminVerifyRow[];
   try {
     candidates = await (deps?.findAdmins ?? queryAdminCandidates)(target, cleanId);
   } catch {
-    return false;
+    return { ok: false };
   }
 
   const recordAttempt =
@@ -174,28 +193,37 @@ export async function verifyAdminCredentials(
     deps?.recordUnknownAttempt ??
     (deps?.findAdmins ? async () => undefined : defaultRecordUnknownAttempt);
 
-  if (candidates.length === 0) {
+  if (candidates.length === 0 || candidates.length > 1) {
     await argon2.verify(DUMMY_ADMIN_HASH, password).catch(() => false);
     await recordUnknownAttempt(target, cleanId).catch(() => undefined);
-    return false;
+    return { ok: false };
   }
 
-  for (const row of candidates) {
-    if (!row?.PasswordHash) continue;
-    if (isRowLocked(row)) {
-      await argon2.verify(DUMMY_ADMIN_HASH, password).catch(() => false);
-      await recordLockedAttempt(target, row.UserId).catch(() => undefined);
-      continue;
-    }
-    try {
-      if (await argon2.verify(row.PasswordHash, password)) {
-        await recordAttempt(target, row.UserId, true).catch(() => undefined);
-        return true;
-      }
-      await recordAttempt(target, row.UserId, false).catch(() => undefined);
-    } catch {
-      await recordAttempt(target, row.UserId, false).catch(() => undefined);
-    }
+  const row = candidates[0];
+  if (!row?.PasswordHash) return { ok: false };
+  if (isRowLocked(row)) {
+    await argon2.verify(DUMMY_ADMIN_HASH, password).catch(() => false);
+    await recordLockedAttempt(target, row.UserId).catch(() => undefined);
+    return { ok: false };
   }
-  return false;
+  try {
+    if (await argon2.verify(row.PasswordHash, password)) {
+      await recordAttempt(target, row.UserId, true).catch(() => undefined);
+      return { ok: true, userId: row.UserId };
+    }
+    await recordAttempt(target, row.UserId, false).catch(() => undefined);
+  } catch {
+    await recordAttempt(target, row.UserId, false).catch(() => undefined);
+  }
+  return { ok: false };
+}
+
+export async function verifyAdminCredentials(
+  target: DbTarget,
+  argon2: Argon2VerifyLike,
+  identity: string,
+  password: string,
+  deps?: VerifyAdminDeps,
+): Promise<boolean> {
+  return (await verifyAdminCredentialsWithUser(target, argon2, identity, password, deps)).ok;
 }

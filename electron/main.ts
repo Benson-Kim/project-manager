@@ -23,7 +23,7 @@ import { ensureAdminAccount, type Argon2Like } from "./admin-account";
 import {
   createBackoffTracker,
   recordDesktopRestoreAudit,
-  verifyAdminCredentials,
+  verifyAdminCredentialsWithUser,
   type Argon2VerifyLike,
 } from "./admin-verify";
 import {
@@ -585,7 +585,9 @@ function watchDownloads(): void {
     const failed = () => {
       if (reported) return;
       reported = true;
-      log.warn(`[download] ${singleLine(name)}: interrupted (${sanitizeDownloadUrl(item.getURL())})`);
+      log.warn(
+        `[download] ${singleLine(name)}: interrupted (${sanitizeDownloadUrl(item.getURL())})`,
+      );
       void message(
         "warning",
         "Download failed",
@@ -1021,7 +1023,7 @@ async function backupIfDue(): Promise<void> {
         "warning",
         "Backup copy failed",
         "Today's backup was saved on this PC, but copying it to your backup folder failed.",
-        `${settings.get().backupCopyDir}\n\n${result.copyError}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
+        `${redactUserPaths(settings.get().backupCopyDir)}\n\n${redactUserPaths(result.copyError)}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
       );
     }
   } catch (err) {
@@ -1158,13 +1160,13 @@ async function restoreAction(): Promise<void> {
   }
   const creds = await promptAdminCredentials();
   if (!creds) return;
-  const authorized = await verifyAdminCredentials(
+  const verified = await verifyAdminCredentialsWithUser(
     config.sql,
     loadArgon2() as Argon2Like & Argon2VerifyLike,
     creds.identity,
     creds.password,
   );
-  if (!authorized) {
+  if (!verified.ok) {
     restoreBackoff.recordFailure();
     log.warn("[restore] administrator credential verification failed");
     await message(
@@ -1228,10 +1230,14 @@ async function restoreAction(): Promise<void> {
   });
   try {
     await task;
-    await recordDesktopRestoreAudit(cfg.sql, "succeeded").catch(() => undefined);
+    await recordDesktopRestoreAudit(cfg.sql, "succeeded", undefined, verified.userId).catch(
+      () => undefined,
+    );
     await message("info", "Restore complete", "Your data was restored from the backup.", filesNote);
   } catch (err) {
-    await recordDesktopRestoreAudit(cfg.sql, "failed", errorMessage(err)).catch(() => undefined);
+    await recordDesktopRestoreAudit(cfg.sql, "failed", errorMessage(err), verified.userId).catch(
+      () => undefined,
+    );
     log.error("[restore] failed", err);
     await message(
       "error",
@@ -1332,7 +1338,7 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
       ? "Modulus could not finish setting up, and part of the setup may already have been made."
       : "Modulus could not finish updating your data, and part of the update may already have been made.",
     "Modulus cannot open until this is finished. Please run the Modulus installer again. " +
-      `If it still fails, send this file for help:\n${log.file}`,
+      `If it still fails, send this file for help:\n${redactUserPaths(log.file)}`,
   );
   return false;
 }
@@ -1487,7 +1493,12 @@ async function bootstrap(): Promise<void> {
           "Still starting… Right after the computer starts, this can take a few minutes.",
         ),
       onFatal: (msg) => {
-        void message("error", "Modulus stopped", msg, `Please restart the app.\nLog: ${log.file}`);
+        void message(
+          "error",
+          "Modulus stopped",
+          msg,
+          `Please restart the app.\nLog: ${redactUserPaths(log.file)}`,
+        );
       },
     });
     const url = await server.start();
@@ -1579,7 +1590,7 @@ async function bootstrap(): Promise<void> {
       type: "error",
       title: "Modulus could not start",
       message: "Modulus could not start.",
-      detail: `${errorMessage(err)}\n\nLog file: ${log.file}`,
+      detail: `${errorMessage(err)}\n\nLog file: ${redactUserPaths(log.file)}`,
       buttons: ["Open log folder", "Close"],
       defaultId: 1,
     });

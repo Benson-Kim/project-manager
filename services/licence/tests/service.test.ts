@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { adminHtml, adminScript } from "../src/admin-page";
 import {
   DOCUMENT_AUDIENCE,
@@ -9,6 +9,7 @@ import {
   type SignedDocument,
 } from "../src/crypto";
 import { createHandler } from "../src/handler";
+import { D1Store, type D1Like } from "../src/d1-store";
 import { MemoryStore } from "../src/memory-store";
 import type { LicenceRecord, Mailer } from "../src/ports";
 import {
@@ -788,6 +789,7 @@ describe("licence admin access", () => {
     expect(minted.status).toBe(200);
     expect(t.store.adminEvents.map((e) => [e.action, e.scope])).toEqual([
       ["/v1/admin/testers", "read"],
+      ["/v1/admin/issue", "forbidden"],
       ["/v1/admin/issue", "mint"],
     ]);
     expect(JSON.stringify(t.store.adminEvents)).not.toContain(minted.body.code as string);
@@ -1004,5 +1006,134 @@ describe("Chain 2 licence service hardening", () => {
         client: "2001:db8::1",
       }),
     );
+  });
+
+  it("persists admin_forbidden and admin_blocked audit events", async () => {
+    const readToken = "r".repeat(40);
+    const t = await setup({ readToken });
+    const forbiddenRes = await t.call(
+      "/v1/admin/convert",
+      { licenceId: "x".repeat(22), kind: "full" },
+      { "cf-connecting-ip": "192.0.2.44", authorization: `Bearer ${readToken}` },
+    );
+    expect(forbiddenRes.status).toBe(403);
+    expect(t.store.adminEvents).toContainEqual(
+      expect.objectContaining({
+        action: "/v1/admin/convert",
+        scope: "forbidden",
+        client: "192.0.2.44",
+      }),
+    );
+
+    const wrongHeaders = {
+      "cf-connecting-ip": "198.51.100.77",
+      authorization: "Bearer " + "w".repeat(40),
+    };
+    for (let i = 0; i < 9; i++) {
+      expect((await t.call("/v1/admin/testers", {}, wrongHeaders)).status).toBe(401);
+    }
+    const concurrent = await Promise.all([
+      t.call("/v1/admin/testers", {}, wrongHeaders),
+      t.call("/v1/admin/testers", {}, wrongHeaders),
+      t.call("/v1/admin/testers", {}, wrongHeaders),
+    ]);
+    expect(concurrent.some((r) => r.status === 429)).toBe(true);
+    expect(t.store.adminEvents).toContainEqual(
+      expect.objectContaining({
+        action: "/v1/admin/testers",
+        scope: "blocked",
+        client: "198.51.100.77",
+      }),
+    );
+  });
+
+  it("scopes D1Store.listTesters consent query to selected licence rows", async () => {
+    const queries: string[] = [];
+    const fakeDb: D1Like = {
+      prepare(sql: string) {
+        queries.push(sql);
+        return {
+          bind() {
+            return this;
+          },
+          async first() {
+            return null;
+          },
+          async all() {
+            return { results: [] };
+          },
+          async run() {
+            return {};
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+    };
+    await new D1Store(fakeDb).listTesters();
+    const consentQuery = queries.find((q) => q.includes("FROM consent"));
+    expect(consentQuery).toContain(
+      "WHERE licence_id IN (SELECT licence_id FROM licence ORDER BY issued_at DESC LIMIT 1000)",
+    );
+  });
+
+  it("worker accepts STRICT_CF_IP='1' and 'true' while keeping other values non-strict", async () => {
+    const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    const pkcs8 = Buffer.from(await crypto.subtle.exportKey("pkcs8", keys.privateKey)).toString(
+      "base64url",
+    );
+    const noopDb: D1Like = {
+      prepare() {
+        return {
+          bind() {
+            return this;
+          },
+          async first() {
+            return null;
+          },
+          async all() {
+            return { results: [] };
+          },
+          async run() {
+            return {};
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+    };
+
+    for (const [value, expectedError] of [
+      ["1", "invalid_client_ip"],
+      ["true", "invalid_client_ip"],
+      ["0", "invalid_request"],
+      [undefined, "invalid_request"],
+    ] as const) {
+      vi.resetModules();
+      const { default: worker } = await import("../src/worker");
+      const res = await worker.fetch(
+        new Request("https://licence.test/v1/trial/start", {
+          method: "POST",
+          headers: { "content-type": "text/plain" },
+          body: "{}",
+        }),
+        {
+          DB: noopDb,
+          SIGNING_KEY_PKCS8: pkcs8,
+          SIGNING_KID: "test",
+          ADMIN_TOKEN: "a".repeat(32),
+          MAIL_API_KEY: "test",
+          MAIL_FROM: "Modulus <trial@example.com>",
+          STRICT_CF_IP: value,
+        },
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: expectedError });
+    }
   });
 });

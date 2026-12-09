@@ -286,7 +286,13 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
       isExpiredPushSubscription.mockReturnValue(false);
       const res = await POST(makeRequest(VALID_TOKEN));
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ attempted: 1, sent: 0, failed: 0, retired: 1, skipped: 0 });
+      expect(await res.json()).toEqual({
+        attempted: 1,
+        sent: 0,
+        failed: 0,
+        retired: 1,
+        skipped: 0,
+      });
       expect(deactivateAlertSubscription).toHaveBeenCalledWith(4, 1);
     },
   );
@@ -303,7 +309,13 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     try {
       const res = await POST(makeRequest(VALID_TOKEN));
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ attempted: 2, sent: 1, failed: 0, retired: 1, skipped: 0 });
+      expect(await res.json()).toEqual({
+        attempted: 2,
+        sent: 1,
+        failed: 0,
+        retired: 1,
+        skipped: 0,
+      });
       expect(warn).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();

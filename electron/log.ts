@@ -59,10 +59,7 @@ export function singleLine(message: string): string {
   return message
     .replace(ANSI_OSC, " ")
     .replace(ANSI_CSI, " ")
-    .replace(
-      CONTROL,
-      (c) => ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-    );
+    .replace(CONTROL, (c) => ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 export function createLogger(dir: string, name = "main.log", maxBytes = MAX_BYTES): Logger {

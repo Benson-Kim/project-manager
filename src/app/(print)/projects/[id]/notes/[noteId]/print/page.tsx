@@ -41,7 +41,9 @@ export default async function ProjectNotePrintPage({ params }: { params: Params 
   const { id, noteId } = await params;
   const workspace = await load(id, noteId);
   if (!workspace) {
-    return <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>;
+    return (
+      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
+    );
   }
   return <NotebookPrint workspace={workspace} />;
 }

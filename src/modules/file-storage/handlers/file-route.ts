@@ -25,11 +25,7 @@ export type FileHandler<Context> = (
   context: Context,
 ) => Promise<Response>;
 
-const refuse = (
-  status: number,
-  code: AppErrorCode,
-  extraHeaders?: Record<string, string>,
-) => {
+const refuse = (status: number, code: AppErrorCode, extraHeaders?: Record<string, string>) => {
   const res = json({ ok: false, error: { code, message: errorMessage(code) } }, status);
   if (extraHeaders) {
     for (const [k, v] of Object.entries(extraHeaders)) res.headers.set(k, v);

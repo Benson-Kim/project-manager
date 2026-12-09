@@ -226,7 +226,9 @@ export default async function MeetingMinutesPrintPage({
   const meetingId = parseProjectId(rawMeetingId);
   if (projectId === null || meetingId === null) notFound();
   if (!takeUserSlot("exports", session.userId).allowed) {
-    return <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>;
+    return (
+      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
+    );
   }
 
   const workspace = await orNotFound(getMeetingWorkspace(meetingId, session.userId));

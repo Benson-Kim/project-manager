@@ -8,7 +8,7 @@ import type { Permission, Session } from "./auth/types";
 import { AppError, type AppErrorCode, isDatabaseTimeout, isDatabaseUnavailable } from "./errors";
 import { licenceMessages } from "./licence/messages";
 import { refuseIfReadOnly } from "./licence/write-check";
-import { redactSecrets, safeErrorMeta } from "./log";
+import { safeErrorMeta, sanitizeStack } from "./log";
 import { messages } from "./messages";
 // Installs the rich-text sanitiser for richTextSchema (ADR-0025): every action
 // input is parsed here, and a server-side parse without it throws.
@@ -87,7 +87,10 @@ function detailOf(err: unknown): FailureDetail {
   const meta = safeErrorMeta(err);
   if (err instanceof AppError) return { reason: meta.message };
   if (err instanceof Error) {
-    return { reason: meta.message, stack: err.stack ? redactSecrets(err.stack) : undefined };
+    if (process.env.NODE_ENV === "production") {
+      return { reason: meta.message };
+    }
+    return { reason: meta.message, stack: err.stack ? sanitizeStack(err.stack) : undefined };
   }
   return {};
 }

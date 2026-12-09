@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { takeUserSlot } from "@/lib/rate-limit";
 import { SearchWorkspace } from "@/modules/search/components/search-workspace";
 import { searchBrowse, searchGlobal } from "@/modules/search/repository/search";
 import {
@@ -41,7 +42,9 @@ export default async function SearchPage({
   let initialError: string | null = null;
   let initialActionError = false;
 
-  if (browse) {
+  if ((browse || parsed.status === "ready") && !takeUserSlot("reads", session.userId).allowed) {
+    initialError = messages.errors.RATE_LIMITED;
+  } else if (browse) {
     try {
       initialBrowse = await searchBrowse(browse, session.userId);
     } catch {

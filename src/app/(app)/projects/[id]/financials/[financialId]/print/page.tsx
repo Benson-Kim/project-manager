@@ -64,7 +64,9 @@ export default async function FinancialPrintPage({
   const loaded = await loadSheet(id, financialId);
   if (loaded.kind === "not_found") notFound();
   if (loaded.kind === "rate_limited") {
-    return <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>;
+    return (
+      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
+    );
   }
   const { projectId, sheet } = loaded;
   const report = financialReport(sheet);

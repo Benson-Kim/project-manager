@@ -305,7 +305,9 @@ describe("authorizeCredentials (issue #4 required cases)", () => {
 
   it("handles Argon2id concurrency semaphore overload gracefully by returning null", async () => {
     mockGetUser.mockResolvedValue(user);
-    mockVerify.mockRejectedValue(new AppError("RATE_LIMITED", "Too many concurrent password verifications"));
+    mockVerify.mockRejectedValue(
+      new AppError("RATE_LIMITED", "Too many concurrent password verifications"),
+    );
     expect(await authorizeCredentials(credentials, proxyRequest)).toBeNull();
     expect(mockLogRefusal).toHaveBeenCalledWith("auth-argon2", "overloaded");
   });

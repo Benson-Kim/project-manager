@@ -374,6 +374,34 @@ describe("POST /api/files (ADR-0026 §3)", () => {
     expect(deps.addFile).not.toHaveBeenCalled();
   });
 
+  it("refuses early before temp allocation when Content-Length is omitted and quota is already full", async () => {
+    deps.checkCanAdd.mockResolvedValue({ ProjectId: 3, UsedBytes: 1024 * 1024 });
+    const uploadsRoot = vi.fn<UploadDeps["uploadsRoot"]>();
+    let bodyRead = false;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          bodyRead = true;
+          controller.enqueue(PDF);
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const res = await post(upload(stream), {
+      ...deps,
+      uploadsRoot,
+    });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      error: { code: "QUOTA_EXCEEDED", message: messages.errors.QUOTA_EXCEEDED },
+    });
+    expect(bodyRead).toBe(false);
+    expect(uploadsRoot).not.toHaveBeenCalled();
+    expect(deps.addFile).not.toHaveBeenCalled();
+    expect(await tempFiles()).toEqual([]);
+  });
+
   it("passes on the proc's authoritative quota refusal", async () => {
     deps.addFile.mockRejectedValue(new AppError("QUOTA_EXCEEDED", "full"));
     const res = await post(upload(PDF), deps);

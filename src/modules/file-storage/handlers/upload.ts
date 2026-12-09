@@ -131,7 +131,10 @@ export async function handleUpload(
   let reserved = 0;
   try {
     const quota = await deps.checkCanAdd(owner, ownerId, session.userId);
-    if (Number.isFinite(declared) && quota.UsedBytes + declared > quotaBytes) {
+    if (
+      (Number.isFinite(declared) && quota.UsedBytes + declared > quotaBytes) ||
+      (!Number.isFinite(declared) && quota.UsedBytes >= quotaBytes)
+    ) {
       return fail(422, "QUOTA_EXCEEDED");
     }
 
@@ -155,7 +158,8 @@ export async function handleUpload(
 
     const sniffed = await deps.sniff(pending.tempPath, name);
     if (!sniffed.ok) {
-      if (sniffed.reason === "empty") return fail(400, "VALIDATION", messages.attachments.errors.empty);
+      if (sniffed.reason === "empty")
+        return fail(400, "VALIDATION", messages.attachments.errors.empty);
       logRefusal("files", "unsupported-type");
       return fail(415, "VALIDATION", typeNotAllowedMessage);
     }

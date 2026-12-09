@@ -10,8 +10,7 @@ let activeTotal = 0;
 const activeByUser = new Map<number, number>();
 
 export type ExportLease =
-  | { acquired: true; release: () => void }
-  | { acquired: false; retryAfterSeconds: number };
+  { acquired: true; release: () => void } | { acquired: false; retryAfterSeconds: number };
 
 export function acquireExportSlot(userId: number): ExportLease {
   const userActive = activeByUser.get(userId) ?? 0;

@@ -53,16 +53,8 @@ export function csvCell(cell: CsvCell): string {
   return text(cell);
 }
 
-export function toCsv(
-  rows: readonly (readonly CsvCell[])[],
-  options: CsvOptions = {},
-): string {
-  const {
-    bom = true,
-    lineEnding = "\r\n",
-    quoteAll = false,
-    trailingNewline = true,
-  } = options;
+export function toCsv(rows: readonly (readonly CsvCell[])[], options: CsvOptions = {}): string {
+  const { bom = true, lineEnding = "\r\n", quoteAll = false, trailingNewline = true } = options;
   const formatCell = quoteAll ? quotedText : csvCell;
   const body = rows.map((row) => row.map(formatCell).join(",")).join(lineEnding);
   return `${bom ? BOM : ""}${body}${trailingNewline ? lineEnding : ""}`;

@@ -227,9 +227,12 @@ export const createSupplier = action({
   hook stub, quota per project. Implemented once ([ADR-0026](adr/ADR-0026-file-storage.md)):
   a module attaches files by adding an owner (link table + `usp_<Owner>_*File` procs +
   a registry entry) and rendering `<Attachments>` inside its sheet's form; it never
-  handles bytes itself. `/api/files` is the only route outside the proxy. Every
-  method a route file there exports is `fileRoute(handler)`, which checks
-  same-origin and the session (guardrail test); the handler checks access.
+  handles bytes itself. Only `/api/files` and `/api/internal` sit outside
+  `src/proxy.ts` (verified by `src/tests/security-guardrails.test.ts`):
+  every method under `/api/files` uses `fileRoute(handler)` (same-origin,
+  session, upload/download rate limit, and handler access check), and
+  `/api/internal` routes verify their bearer token with `timingSafeEqual` and
+  enforce IP rate limiting.
 - **Secrets**: GitHub Actions secrets and the host's `.env` only; `.env.example`
   documents shape. No secret ever in code, logs or client bundles.
 - **Logging**: structured server and desktop logs via `src/lib/log.ts` (`singleLine`,

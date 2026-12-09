@@ -43,7 +43,9 @@ describe("GrammarChecker", () => {
     h.checker.warm();
     h.ready();
     await expect(h.checker.check("a".repeat(MAX_GRAMMAR_TEXT_LENGTH + 1))).resolves.toBeNull();
-    expect(h.worker.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(Number) }));
+    expect(h.worker.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: expect.any(Number) }),
+    );
   });
 
   it("bounds queued checks to MAX_PENDING_CHECKS", async () => {

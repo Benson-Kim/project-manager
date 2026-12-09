@@ -58,7 +58,7 @@ async function build(env: Env): Promise<Handler> {
     service,
     adminToken: env.ADMIN_TOKEN,
     readToken: env.ADMIN_READ_TOKEN,
-    strictClientIp: env.STRICT_CF_IP === "true",
+    strictClientIp: env.STRICT_CF_IP === "1" || env.STRICT_CF_IP === "true",
     log: (event) => console.log(JSON.stringify(event)),
     adminPage: { html: adminHtml, script: `{const __name=(f)=>f;(${adminScript.toString()})();}` },
   });

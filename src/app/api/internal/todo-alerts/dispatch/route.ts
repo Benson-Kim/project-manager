@@ -124,7 +124,10 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const localNow = wallClockInZone(config.timeZone);
   if (!localNow) {
-    return NextResponse.json({ error: "Time zone is not valid" }, { status: 503, headers: NO_STORE });
+    return NextResponse.json(
+      { error: "Time zone is not valid" },
+      { status: 503, headers: NO_STORE },
+    );
   }
 
   if (dispatchInFlight) {

@@ -355,6 +355,38 @@ describe("changePasswordAction", () => {
     expect(mockSetPassword).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      "inactive account dummy verify",
+      () => mockGetUserById.mockResolvedValue({ ...user, IsActive: false }),
+    ],
+    [
+      "NOT_FOUND dummy verify",
+      () => mockGetUserById.mockRejectedValue(new AppError("NOT_FOUND", "missing")),
+    ],
+    ["missing user row dummy verify", () => mockGetUser.mockResolvedValue(null)],
+    [
+      "locked user dummy verify",
+      () =>
+        mockGetUser.mockResolvedValue({ ...user, LockedUntilUtc: new Date(Date.now() + 60_000) }),
+    ],
+    ["primary password verify", () => {}],
+  ])(
+    "returns RATE_LIMITED instead of throwing when Argon2id saturates on %s",
+    async (_label, setupCase) => {
+      setupCase();
+      mockVerify.mockRejectedValue(
+        new AppError("RATE_LIMITED", "Too many authentication requests"),
+      );
+      const result = await changePasswordAction(null, changeForm());
+      expect(result).toEqual({
+        ok: false,
+        error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+      });
+      expect(mockSetPassword).not.toHaveBeenCalled();
+    },
+  );
+
   it("rejects reusing current password or embedding account name", async () => {
     const same = await changePasswordAction(
       null,
