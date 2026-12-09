@@ -22,6 +22,7 @@ const line: LineDto = {
   isRecurrent: false,
   comments: null,
   amounts: { 2023: "350.00", 2025: "100.00" },
+  stageId: null,
   rowVer: 12,
 };
 
