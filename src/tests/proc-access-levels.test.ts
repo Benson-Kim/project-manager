@@ -37,6 +37,8 @@ const MODULES: Record<string, string> = {
   "follow-on-action": "governance",
   // The lessons log and the cross-project lessons library (migration 120).
   lesson: "governance",
+  // The governance reports a board reads, and the cover block they carry (migration 121).
+  "governance-report": "governance",
   keyword: "keywords",
   objective: "objectives",
   "page-note": "page-notes",
@@ -160,6 +162,12 @@ const VERBS: Record<string, string> = {
   Approve: "update",
   // The review-of-products roll-up only reads the quality register (migration 119).
   ReviewOfProducts: "read",
+  // Starting a governance report writes one (migration 121).
+  CreateDraft: "create",
+  // Releasing a report as final, and the cover block's two tables, all edit that report.
+  Finalize: "update",
+  SetApprovals: "update",
+  SetDistribution: "update",
   Delete: "delete",
   // Attachments (ADR-0026): reading them is reading the record; adding, renaming or removing one
   // edits it, so even RemoveFile is the owner's update (user decision 2026-10-10).
@@ -219,6 +227,10 @@ const EXEMPT: Record<string, string> = {
     "returns only the actor's own mentions, filtered to projects they can read via ufn_AccessLevel_Resolve; enforced by mention-sql-guardrails.test.ts",
   usp_Lesson_ListPortfolio:
     "the cross-project lessons library: it takes no project, and returns only lessons of projects the actor can read via ufn_AccessLevel_Resolve",
+  usp_GovernanceReport_ListPortfolio:
+    "the global reports hub: it takes no project, and returns only the actor's own documents in projects they can read via ufn_AccessLevel_Resolve",
+  usp_ProjectStage_ListPortfolio:
+    "the global reports hub's stage health tab: it takes no project, and returns only projects the actor can read via ufn_AccessLevel_Resolve",
   usp_KeyDeliverable_AssertPlacement:
     "checks a parent inside the write procs' transaction, after their own access check",
   usp_Financial_AssertLabelList: "checks a JSON list of labels; no data access",
