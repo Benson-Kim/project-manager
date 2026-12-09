@@ -28,6 +28,9 @@ const MODULES: Record<string, string> = {
   decision: "decisions",
   "key-deliverable": "key-deliverables",
   "key-deliverable-dependency": "key-deliverables",
+  // Management stages and the tolerances the board sets on them (migration 117).
+  "project-stage": "governance",
+  tolerance: "governance",
   keyword: "keywords",
   objective: "objectives",
   "page-note": "page-notes",
@@ -143,6 +146,8 @@ const VERBS: Record<string, string> = {
   SetDetails: "update",
   // Opting a project in to the PRINCE2 surfaces edits the project (migration 116).
   SetGovernanceMode: "update",
+  // Recording the board's authorisation at a stage gate edits that stage (migration 117).
+  AuthorizeGate: "update",
   Delete: "delete",
   // Attachments (ADR-0026): reading them is reading the record; adding, renaming or removing one
   // edits it, so even RemoveFile is the owner's update (user decision 2026-10-10).
