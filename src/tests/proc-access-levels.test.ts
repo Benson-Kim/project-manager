@@ -31,6 +31,10 @@ const MODULES: Record<string, string> = {
   // Management stages and the tolerances the board sets on them (migration 117).
   "project-stage": "governance",
   tolerance: "governance",
+  // Quality checks, benefits and closure follow-on actions (migration 119).
+  "quality-record": "governance",
+  "project-benefit": "governance",
+  "follow-on-action": "governance",
   keyword: "keywords",
   objective: "objectives",
   "page-note": "page-notes",
@@ -150,6 +154,10 @@ const VERBS: Record<string, string> = {
   AuthorizeGate: "update",
   // Recording the board's decision on an issue edits that issue (migration 118).
   LinkDecision: "update",
+  // Approving a product edits its quality record (migration 119).
+  Approve: "update",
+  // The review-of-products roll-up only reads the quality register (migration 119).
+  ReviewOfProducts: "read",
   Delete: "delete",
   // Attachments (ADR-0026): reading them is reading the record; adding, renaming or removing one
   // edits it, so even RemoveFile is the owner's update (user decision 2026-10-10).
