@@ -66,7 +66,14 @@ test("the due date may not precede the date identified", async ({ page }) => {
   await page.getByTestId("risk-issue-save").click();
   // The record is refused and the sheet stays open on the offending field.
   await expect(form).toBeVisible();
-  await expect(page.getByRole("alert").first()).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({
+      hasText: messages.errors.dateOrder(
+        messages.risksIssues.dueDate,
+        messages.risksIssues.dateIdentified,
+      ),
+    }),
+  ).toBeVisible();
 });
 
 test("sheet is URL-synced — deep link ?id=1 opens the seeded record", async ({ page }) => {
