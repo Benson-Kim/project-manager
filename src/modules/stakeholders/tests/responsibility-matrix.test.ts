@@ -64,6 +64,11 @@ const VECTORS: Record<ResponsibilityFrameworkCode, Vector> = {
     valid: ["RESPONSIBLE", "RESPONSIBLE", "AUTHORITY", "TASK", "SUPPORT"],
     doubled: ["AUTHORITY"],
   },
+  PRINCE2: {
+    required: ["EXECUTIVE", "PROJECT_MANAGER"],
+    valid: ["EXECUTIVE", "PROJECT_MANAGER", "SENIOR_USER", "SENIOR_USER", "PROJECT_ASSURANCE"],
+    doubled: ["EXECUTIVE"],
+  },
 };
 
 describe("rowFlags", () => {

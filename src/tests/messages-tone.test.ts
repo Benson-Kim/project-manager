@@ -44,8 +44,11 @@ function probe(fn: (...args: unknown[]) => string, path: string): Array<[string,
   throw new Error(`${path}: no probe shape fits this message function; add one to PROBE_SHAPES`);
 }
 
-/** Notations written in capitals, which are not shouting: the BPMN name and the date format. */
-const NOTATIONS = /\bBPMN\b|\bYYYY-MM-DD\b/g;
+/**
+ * Notations written in capitals, which are not shouting: the BPMN name, the date format, and the
+ * placeholders a document numbering pattern is written with.
+ */
+const NOTATIONS = /\bBPMN\b|\bYYYY-MM-DD\b|\{PREFIX\}|\{PROJECT\}|\{CODE\}|\{SEQ\}/g;
 
 const allStrings = collectStrings(messages, "");
 

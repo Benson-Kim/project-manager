@@ -141,6 +141,8 @@ const VERBS: Record<string, string> = {
   Clear: "update",
   Set: "update",
   SetDetails: "update",
+  // Opting a project in to the PRINCE2 surfaces edits the project (migration 116).
+  SetGovernanceMode: "update",
   Delete: "delete",
   // Attachments (ADR-0026): reading them is reading the record; adding, renaming or removing one
   // edits it, so even RemoveFile is the owner's update (user decision 2026-10-10).
@@ -590,6 +592,8 @@ const UNSCOPED: Record<string, string> = {
   "non-working-day":
     "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc",
   "project-permission": "per-person overrides; it asserts the project itself",
+  "governance-settings":
+    "the one row of workspace governance settings and the PRINCE2 dropdown presets, which belong to no project: usp_GovernanceSettings_Get serves any signed-in account, and usp_GovernanceSettings_Update and usp_Governance_ApplyPrince2Presets check the Admin role themselves, as the dropdown lists and the link rules do",
   role: "the reference list of roles, holding no project's rows",
   user: "identity; Admin only at the action gate and in the procs (user-sql-guardrails), not per project",
   "view-preference": "per-user UI preference, keyed by the session's own user id",
