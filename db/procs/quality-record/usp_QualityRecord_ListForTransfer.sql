@@ -1,0 +1,44 @@
+-- usp_QualityRecord_ListForTransfer — every quality record of a project, for a transfer file to be
+--   made from (export) or matched against (import).
+-- Deleted rows come back too, marked IsDeleted: an import has to recognise a row deleted here by its
+--   ExportUid, so the file cannot bring it back. The export drops them; the importer reads them.
+-- The product checked and the stage travel by their own ExportUid, never by id. The reviewer, the
+--   approver, the off-specification issue and the evidence file have no key that crosses, so they
+--   do not travel at all.
+-- Row-level access: dbo.usp_Project_AssertAccess on @ProjectId, Viewer (FORBIDDEN_ROW 50003).
+USE ProjectManager;
+GO
+CREATE OR ALTER PROCEDURE dbo.usp_QualityRecord_ListForTransfer
+    @ProjectId   INT,
+    @ActorUserId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC dbo.usp_Project_AssertAccess
+         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Viewer', @AllowProjectless = 0;
+
+    SELECT q.QualityRecordId,
+           CAST(q.ExportUid AS NVARCHAR(36)) AS ExportUid,
+           CAST(k.ExportUid AS NVARCHAR(36)) AS DeliverableExportUid,
+           CAST(s.ExportUid AS NVARCHAR(36)) AS StageExportUid,
+           q.QualityMethod,
+           q.QualityCriteria,
+           q.PlannedDate,
+           q.CompletedDate,
+           q.[Result],
+           q.ApprovalDate,
+           q.ApprovalNotes,
+           q.IsDeleted,
+           ISNULL(q.UpdatedAtUtc, q.CreatedAtUtc) AS UpdatedAtUtc,
+           CAST(q.RowVer AS BIGINT) AS RowVer
+    FROM app.QualityRecord AS q
+    LEFT JOIN app.KeyDeliverable AS k
+        ON k.KeyDeliverableId = q.KeyDeliverableId AND k.ProjectId = q.ProjectId
+    LEFT JOIN app.ProjectStage AS s
+        ON s.StageId = q.StageId AND s.ProjectId = q.ProjectId
+    WHERE q.ProjectId = @ProjectId
+    ORDER BY q.QualityRecordId;
+END;
+GO

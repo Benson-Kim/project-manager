@@ -32,7 +32,7 @@ BEGIN
            r.OwnerStakeholderId,
            r.IsDeleted,
            r.CreatedAtUtc,
-           r.UpdatedAtUtc,
+           ISNULL(r.UpdatedAtUtc, r.CreatedAtUtc) AS UpdatedAtUtc,
            CAST(r.RowVer AS BIGINT) AS RowVer
     FROM app.Requirement AS r
     LEFT JOIN app.Requirement AS p
