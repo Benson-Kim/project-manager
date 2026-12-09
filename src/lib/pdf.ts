@@ -168,6 +168,11 @@ export class PdfWriter {
     return this.width - 2 * this.margin;
   }
 
+  /** Which page the cursor is on, counting from one. A contents list is built from these. */
+  get pageNumber(): number {
+    return this.pages.length;
+  }
+
   newPage(): void {
     this.current = [];
     this.pages.push(this.current);
@@ -204,6 +209,37 @@ export class PdfWriter {
       this.text(line, this.margin, this.y, size, bold);
     }
     this.y -= gapAfter;
+  }
+
+  /**
+   * A section heading at the cursor, with the space above it a heading needs and a rule under
+   * the first level. It keeps itself with what follows, so a heading never ends a page alone.
+   */
+  heading(text: string, level: 1 | 2 | 3 = 1, gapAfter = 6): void {
+    const size = level === 1 ? 14 : level === 2 ? 11.5 : 10;
+    this.ensure(size * 1.3 + 18);
+    this.y -= level === 1 ? 14 : 10;
+    this.y -= size * 1.3;
+    this.text(text, this.margin, this.y, size, true);
+    if (level === 1) {
+      this.y -= 4;
+      this.rule(this.margin, this.y, this.width - this.margin, this.y);
+    }
+    this.y -= gapAfter;
+  }
+
+  /** A label and its value on one line, the shape a cover block's metadata takes. */
+  field(label: string, value: string, size = 9.5): void {
+    const labelWidth = 130;
+    const leading = size * 1.35;
+    const lines = wrapText(value === "" ? "—" : value, this.contentWidth - labelWidth, size);
+    this.ensure(leading * lines.length);
+    lines.forEach((line, index) => {
+      this.y -= leading;
+      if (index === 0) this.text(label, this.margin, this.y, size, true);
+      this.text(line, this.margin + labelWidth, this.y, size);
+    });
+    this.y -= 2;
   }
 
   /** A table at the cursor: wrapped cells, a shaded header repeated on each page. */
