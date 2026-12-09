@@ -148,6 +148,8 @@ const VERBS: Record<string, string> = {
   SetGovernanceMode: "update",
   // Recording the board's authorisation at a stage gate edits that stage (migration 117).
   AuthorizeGate: "update",
+  // Recording the board's decision on an issue edits that issue (migration 118).
+  LinkDecision: "update",
   Delete: "delete",
   // Attachments (ADR-0026): reading them is reading the record; adding, renaming or removing one
   // edits it, so even RemoveFile is the owner's update (user decision 2026-10-10).

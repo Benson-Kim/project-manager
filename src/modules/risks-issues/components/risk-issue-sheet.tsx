@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
-import { Input } from "@/components/ui/form/inputs";
+import { Input, Select, Switch } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
@@ -27,6 +27,7 @@ import {
   riskIssueFormValues,
 } from "../schemas/risk-issue-form";
 import { createRiskIssueAction, deleteRiskIssueAction, updateRiskIssueAction } from "../actions";
+import { BoardDecisionPanel } from "./board-decision-panel";
 import { notifySaved } from "@/lib/cross-window";
 
 /** The record's own words, cut to fit a title or a confirmation. */
@@ -47,12 +48,19 @@ export function RiskIssueSheet({
   projectId,
   canEdit,
   canDelete,
+  showIssueControl = false,
+  deliverables = [],
+  decisions = [],
 }: {
   item: RiskIssueRow | null;
   isNew: boolean;
   projectId: number;
   canEdit: boolean;
   canDelete: boolean;
+  /** The project runs under PRINCE2, so every record carries the issue-control fields. */
+  showIssueControl?: boolean;
+  deliverables?: { id: number; label: string }[];
+  decisions?: { id: number; label: string }[];
 }) {
   const router = useRouter();
   const { update, searchParams } = useListUrlState();
@@ -168,6 +176,9 @@ export function RiskIssueSheet({
     });
   };
 
+  // The issue-control fields belong to a PRINCE2 project, and to any record already filed as an
+  // issue, so a Standard project that raised one can still complete it.
+  const issueControl = showIssueControl || item?.Category === RISK_ISSUE_CATEGORY.issue;
   const open = isNew || item !== null;
 
   return (
@@ -318,6 +329,108 @@ export function RiskIssueSheet({
             >
               <RichTextEditor name="mitigationPlan" defaultValue={item?.MitigationPlan} />
             </Field>
+
+            {issueControl ? (
+              <>
+                <Field
+                  label={messages.risksIssues.issueType}
+                  name="issueType"
+                  errors={form.errors.issueType}
+                >
+                  <ListSelect
+                    list="risk-issue.issue-type"
+                    current={item?.IssueType}
+                    name="issueType"
+                    defaultValue={item?.IssueType ?? ""}
+                  >
+                    <option value="">{messages.risksIssues.issueTypeNone}</option>
+                  </ListSelect>
+                </Field>
+
+                <Field
+                  label={messages.risksIssues.severity}
+                  name="severity"
+                  errors={form.errors.severity}
+                >
+                  <ListSelect
+                    list="risk-issue.severity"
+                    current={item?.Severity}
+                    name="severity"
+                    defaultValue={item?.Severity ?? ""}
+                  >
+                    <option value="">{messages.risksIssues.severityNone}</option>
+                  </ListSelect>
+                </Field>
+
+                <Field
+                  label={messages.risksIssues.raisedBy}
+                  name="raisedBy"
+                  errors={form.errors.raisedBy}
+                >
+                  <Input name="raisedBy" maxLength={255} defaultValue={item?.RaisedBy ?? ""} />
+                </Field>
+
+                <Field
+                  label={messages.risksIssues.reportAuthor}
+                  name="reportAuthor"
+                  errors={form.errors.reportAuthor}
+                >
+                  <Input
+                    name="reportAuthor"
+                    maxLength={255}
+                    defaultValue={item?.ReportAuthor ?? ""}
+                  />
+                </Field>
+
+                <Field
+                  label={messages.risksIssues.affectedDeliverable}
+                  name="affectedDeliverableId"
+                  errors={form.errors.affectedDeliverableId}
+                >
+                  <Select
+                    name="affectedDeliverableId"
+                    defaultValue={item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""}
+                  >
+                    <option value="">{messages.risksIssues.affectedDeliverableNone}</option>
+                    {deliverables.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+
+                <Field
+                  label={messages.risksIssues.impactAnalysis}
+                  name="impactAnalysis"
+                  errors={form.errors.impactAnalysis}
+                >
+                  <RichTextEditor name="impactAnalysis" defaultValue={item?.ImpactAnalysis} />
+                </Field>
+
+                <Field
+                  label={messages.risksIssues.recommendation}
+                  name="recommendation"
+                  errors={form.errors.recommendation}
+                >
+                  <RichTextEditor name="recommendation" defaultValue={item?.Recommendation} />
+                </Field>
+
+                <Field
+                  label={messages.risksIssues.closureDate}
+                  name="closureDate"
+                  errors={form.errors.closureDate}
+                >
+                  <Input type="date" name="closureDate" defaultValue={toDateInput(item?.ClosureDate)} />
+                </Field>
+
+                <Switch
+                  name="formalReportRequired"
+                  label={messages.risksIssues.formalReportRequired}
+                  defaultChecked={item?.FormalReportRequired ?? false}
+                />
+              </>
+            ) : null}
           </fieldset>
 
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
@@ -341,6 +454,10 @@ export function RiskIssueSheet({
             ) : null}
           </div>
         </form>
+
+        {item && issueControl ? (
+          <BoardDecisionPanel item={item} decisions={decisions} canEdit={canEdit} />
+        ) : null}
 
         {item ? (
           <ConfirmDialog
