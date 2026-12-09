@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { action } from "@/lib/action";
+import { getClientIp } from "@/lib/auth/client-ip";
 import {
   createProject,
   deleteProject,
@@ -63,7 +64,8 @@ export const setProjectAssigneesAction = action({
   schema: setProjectAssigneesInput,
   permission: "projects:update",
   revalidate: ["/projects"],
-  handler: (input, ctx) => setProjectAssignees(input, ctx.session.userId),
+  handler: async (input, ctx) =>
+    setProjectAssignees(input, ctx.session.userId, await getClientIp()),
 });
 
 /**
@@ -75,5 +77,6 @@ export const setProjectPermissionsAction = action({
   name: "projects.setPermissions",
   schema: setProjectPermissionsInput,
   permission: "projects:update",
-  handler: (input, ctx) => setProjectPermissions(input, ctx.session.userId),
+  handler: async (input, ctx) =>
+    setProjectPermissions(input, ctx.session.userId, await getClientIp()),
 });

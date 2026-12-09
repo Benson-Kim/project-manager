@@ -5,7 +5,7 @@ import { json } from "@/lib/files/http";
 import type { ScanResult } from "@/lib/files/scan";
 import type { SniffResult } from "@/lib/files/sniff";
 import {
-  commitUpload,
+  commitUploadTracked,
   discardUpload,
   receiveUpload,
   UploadTooLargeError,
@@ -13,6 +13,8 @@ import {
 } from "@/lib/files/store";
 import { messages } from "@/lib/messages";
 import { errorMessage } from "@/lib/licence/messages";
+import { safeErrorMeta, singleLine } from "@/lib/log";
+import { logRefusal } from "@/lib/refusal-log";
 import type { AttachmentQuota, StoredFileInput } from "../repository/attachments";
 import {
   acceptsExtension,
@@ -120,6 +122,7 @@ export async function handleUpload(
     return fail(400, "VALIDATION", messages.attachments.errors.empty);
   }
   if (!acceptsExtension(policy, extensionOf(name))) {
+    logRefusal("files", "unsupported-type");
     return fail(415, "VALIDATION", typeNotAllowedMessage);
   }
 
@@ -152,46 +155,59 @@ export async function handleUpload(
 
     const sniffed = await deps.sniff(pending.tempPath, name);
     if (!sniffed.ok) {
-      return sniffed.reason === "empty"
-        ? fail(400, "VALIDATION", messages.attachments.errors.empty)
-        : fail(415, "VALIDATION", typeNotAllowedMessage);
+      if (sniffed.reason === "empty") return fail(400, "VALIDATION", messages.attachments.errors.empty);
+      logRefusal("files", "unsupported-type");
+      return fail(415, "VALIDATION", typeNotAllowedMessage);
     }
     if (!acceptsMimeType(policy, sniffed.contentType)) {
+      logRefusal("files", "unsupported-type");
       return fail(415, "VALIDATION", typeNotAllowedMessage);
     }
     if (inline && !(IMAGE_MIME_TYPES as readonly string[]).includes(sniffed.contentType)) {
+      logRefusal("files", "unsupported-type");
       return fail(415, "VALIDATION", messages.attachments.errors.imagesOnly);
+    }
+    if (quota.UsedBytes + pending.size > quotaBytes) {
+      return fail(422, "QUOTA_EXCEEDED");
     }
     const scan = await deps.scan(pending.tempPath);
     if (!scan.clean) {
-      console.warn(`[files.upload] scan refused a file: ${scan.reason}`);
+      console.warn(`[files.upload] scan refused a file: ${singleLine(scan.reason)}`);
       return fail(422, "VALIDATION", messages.attachments.errors.refused);
     }
 
-    const storagePath = await commitUpload(root, pending);
+    const committed = await commitUploadTracked(root, pending);
     const stored = pending;
-    pending = null; // committed: the orphan sweep owns it if the row below is refused
-    const row = await deps.addFile(
-      owner,
-      ownerId,
-      {
-        fileName: name,
-        contentType: sniffed.contentType,
-        sizeBytes: stored.size,
-        sha256: stored.sha256,
-        storagePath,
-        inline,
-      },
-      quotaBytes,
-      session.userId,
-    );
-    return json({ ok: true, data: row }, 201);
+    pending = null;
+    try {
+      const row = await deps.addFile(
+        owner,
+        ownerId,
+        {
+          fileName: name,
+          contentType: sniffed.contentType,
+          sizeBytes: stored.size,
+          sha256: stored.sha256,
+          storagePath: committed.storagePath,
+          inline,
+        },
+        quotaBytes,
+        session.userId,
+      );
+      return json({ ok: true, data: row }, 201);
+    } catch (addErr) {
+      // Only remove the newly created blob when no concurrent deduping upload touched it.
+      if (committed.created) await committed.rollback();
+      throw addErr;
+    } finally {
+      committed.release();
+    }
   } catch (err) {
     if (err instanceof UploadTooLargeError) {
       return fail(413, "VALIDATION", tooLargeMessage);
     }
     if (err instanceof AppError) return failFromAppError(err);
-    console.error("[files.upload] failed:", err);
+    console.error("[files.upload] failed:", safeErrorMeta(err));
     return fail(500, "INTERNAL");
   } finally {
     reservedBytes -= reserved;

@@ -30,8 +30,12 @@ async function shouldSetSecureCookie(): Promise<boolean> {
   try {
     const trustedProxies = getEnv().TRUSTED_PROXY_COUNT;
     if (trustedProxies > 0) {
-      const proto = (await headers()).get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
-      return proto === "https";
+      const rawProto = (await headers()).get("x-forwarded-proto");
+      if (!rawProto) return false;
+      const hops = rawProto.split(",").map((p) => p.trim().toLowerCase());
+      if (hops.some((p) => !p)) return false;
+      const idx = hops.length >= trustedProxies ? hops.length - trustedProxies : hops.length - 1;
+      return hops[idx] === "https";
     }
   } catch {
     // Missing DB env or non-request context in unit tests -> default false.

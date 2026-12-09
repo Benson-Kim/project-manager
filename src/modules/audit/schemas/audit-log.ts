@@ -33,3 +33,43 @@ export const auditEntryIdParam = z
   .string()
   .regex(/^[1-9]\d{0,14}$/)
   .transform(Number);
+
+export interface AuditListFilters {
+  action?: string;
+  ipAddress?: string;
+  entityId?: string;
+  fromUtc?: Date;
+  toUtc?: Date;
+}
+
+function firstString(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+}
+
+function parseDateBound(raw: string, endOfDay: boolean): Date | undefined {
+  if (!raw) return undefined;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? `${raw}${endOfDay ? "T23:59:59.999Z" : "T00:00:00.000Z"}`
+    : raw;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+/** Parse optional URL filter query parameters for Settings > Audit log. */
+export function parseAuditFilters(
+  raw: Record<string, string | string[] | undefined>,
+): AuditListFilters {
+  const actionRaw = firstString(raw.action);
+  const ipRaw = firstString(raw.ip);
+  const entityRaw = firstString(raw.entityId);
+  const fromUtc = parseDateBound(firstString(raw.from), false);
+  const toUtc = parseDateBound(firstString(raw.to), true);
+
+  return {
+    ...(actionRaw && /^[A-Za-z0-9_.-]{1,64}$/.test(actionRaw) ? { action: actionRaw } : {}),
+    ...(ipRaw && ipRaw.length <= 45 ? { ipAddress: ipRaw } : {}),
+    ...(entityRaw && entityRaw.length <= 64 ? { entityId: entityRaw } : {}),
+    ...(fromUtc ? { fromUtc } : {}),
+    ...(toUtc ? { toUtc } : {}),
+  };
+}

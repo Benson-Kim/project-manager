@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { PdfWriter, pdfString, textWidth, toWinAnsiText, wrapText } from "../pdf";
+import {
+  MAX_PDF_BYTES,
+  MAX_PDF_PAGES,
+  PdfLimitError,
+  PdfWriter,
+  pdfString,
+  textWidth,
+  toWinAnsiText,
+  wrapText,
+} from "../pdf";
 
 const decode = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes);
 
@@ -37,6 +46,15 @@ describe("measuring and wrapping", () => {
     expect(long.every((l) => textWidth(l, 10) <= textWidth("xxxxxxxxxx", 10))).toBe(true);
     expect(long.join("")).toBe("x".repeat(40));
     expect(wrapText("one\n\ntwo", 500, 10)).toEqual(["one", "", "two"]);
+  });
+
+  it("wraps a 4,000-char unbroken word in linear time without hanging", () => {
+    const start = performance.now();
+    const wrapped = wrapText("W".repeat(4000), 120, 10);
+    const elapsedMs = performance.now() - start;
+    expect(wrapped.length).toBeGreaterThan(200);
+    expect(wrapped.join("")).toBe("W".repeat(4000));
+    expect(elapsedMs).toBeLessThan(200);
   });
 });
 
@@ -99,5 +117,13 @@ describe("the document", () => {
     for (const word of ["criterion0", "criterion350", "criterion699", "(after)"]) {
       expect(text).toContain(word);
     }
+  });
+
+  it("enforces MAX_PDF_PAGES and MAX_PDF_BYTES caps", () => {
+    expect(MAX_PDF_PAGES).toBe(500);
+    expect(MAX_PDF_BYTES).toBe(20 * 1024 * 1024);
+    const pdf = new PdfWriter({ title: "Cap" });
+    for (let i = 1; i < MAX_PDF_PAGES; i += 1) pdf.newPage();
+    expect(() => pdf.newPage()).toThrow(PdfLimitError);
   });
 });

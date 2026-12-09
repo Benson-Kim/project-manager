@@ -204,6 +204,16 @@ export async function auditUnknownUsernameLoginFailure(ipAddress: string | null)
   });
 }
 
+/** Audit row recorded when login attempts from an IP hit the fixed-window rate limit. */
+export async function auditLoginRateLimited(ipAddress: string | null): Promise<void> {
+  await execProc("usp_Audit_Insert", {
+    Action: "LoginRateLimited",
+    EntityName: "auth.User",
+    AfterJson: JSON.stringify({ reason: "ip_rate_limited" }),
+    IpAddress: ipAddress,
+  });
+}
+
 /** Failed-login audit row when a locked account is attempted (never extends backoff). */
 export async function auditLockedLoginAttempt(
   userId: number,

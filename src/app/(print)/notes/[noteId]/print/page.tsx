@@ -4,6 +4,7 @@ import { cache } from "react";
 import { parseProjectId as parseNoteId } from "@/app/(app)/projects/[id]/project-id";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
 import { NotebookPrint } from "@/modules/notes/components/notebook-print";
 import { notePrintHref } from "@/modules/notes/note-links";
@@ -16,6 +17,7 @@ const load = cache(async (rawNoteId: string) => {
   const session = await auth.requireSession();
   const noteId = parseNoteId(rawNoteId);
   if (noteId === null) notFound();
+  if (!takeUserSlot("exports", session.userId).allowed) return null;
 
   const workspace = await orNotFound(getNoteWorkspace(noteId, session.userId));
   if (workspace.note.ProjectId !== null) redirect(notePrintHref(workspace.note));
@@ -24,8 +26,8 @@ const load = cache(async (rawNoteId: string) => {
 
 /** The notebook's title names the saved PDF. */
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { note } = await load((await params).noteId);
-  return { title: note.Title ?? messages.notes.untitled };
+  const loaded = await load((await params).noteId);
+  return { title: loaded?.note.Title ?? messages.notes.untitled };
 }
 
 /**
@@ -34,5 +36,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * open is not found.
  */
 export default async function SharedNotePrintPage({ params }: { params: Params }) {
-  return <NotebookPrint workspace={await load((await params).noteId)} />;
+  const workspace = await load((await params).noteId);
+  if (!workspace) {
+    return <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>;
+  }
+  return <NotebookPrint workspace={workspace} />;
 }

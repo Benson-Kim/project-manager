@@ -1,4 +1,6 @@
 const TIMEOUT = 15_000;
+export const MAX_SERVICE_RESPONSE_BYTES = 262_144;
+const utf8Decoder = new TextDecoder();
 
 export class LicenceServiceError extends Error {
   constructor(readonly code: string) {
@@ -51,8 +53,56 @@ export class LicenceServiceClient {
     } catch {
       throw new LicenceServiceError("offline");
     }
-    const reply = (await response.json().catch(() => ({}))) as { error?: unknown };
+    const reply = await readBoundedJsonResponse(response);
     if (!response.ok) throw new LicenceServiceError(errorCode(reply.error));
     return reply;
+  }
+}
+
+async function readBoundedJsonResponse(response: Response): Promise<{ error?: unknown }> {
+  const declared = response.headers?.get("content-length");
+  if (declared !== null && declared !== undefined) {
+    const length = Number(declared);
+    if (Number.isFinite(length) && length > MAX_SERVICE_RESPONSE_BYTES) {
+      await response.body?.cancel().catch(() => undefined);
+      return {};
+    }
+  }
+  if (!response.body) {
+    return (await response.json().catch(() => ({}))) as { error?: unknown };
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > MAX_SERVICE_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return {};
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return {};
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    const parsed = JSON.parse(utf8Decoder.decode(combined)) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as { error?: unknown })
+      : {};
+  } catch {
+    return {};
   }
 }

@@ -36,6 +36,7 @@ export async function listProjectPermissions(
 export async function setProjectPermissions(
   input: SetProjectPermissionsInput,
   actorUserId: number,
+  ipAddress?: string | null,
 ): Promise<PermissionOverride[]> {
   const parsed = setProjectPermissionsInput.parse(input);
   const rows = await execProc("usp_ProjectPermission_Set", {
@@ -43,6 +44,7 @@ export async function setProjectPermissions(
     UserId: parsed.userId,
     OverridesJson: JSON.stringify(parsed.overrides),
     ActorUserId: actorUserId,
+    ...(ipAddress !== undefined ? { IpAddress: ipAddress } : {}),
   });
   return toOverrides(rows.map((r) => listRowSchema.parse(r)));
 }

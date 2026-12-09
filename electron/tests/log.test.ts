@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLogger } from "../log";
+import { consoleLogger, createLogger, singleLine } from "../log";
 
 let dir: string;
 
@@ -58,5 +58,12 @@ describe("createLogger", () => {
     const log = createLogger(dir);
     expect(() => log.info("still here")).not.toThrow();
     expect(fs.readFileSync(log.file, "utf8")).toContain("still here");
+  });
+
+  it("strips ANSI CSI/OSC sequences and applies singleLine in consoleLogger", () => {
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    consoleLogger.warn("first\r\n\u001b[31mfake ERROR line\u001b[0m");
+    expect(spy).toHaveBeenCalledWith("first\\r\\n fake ERROR line ");
+    expect(singleLine("ok\u001b]0;forged\u0007")).toBe("ok ");
   });
 });

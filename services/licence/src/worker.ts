@@ -14,12 +14,13 @@ interface Env {
   MAIL_API_KEY: string;
   MAIL_FROM: string;
   MAIL_ENDPOINT?: string;
+  STRICT_CF_IP?: string;
 }
 
 type Handler = (request: Request) => Promise<Response>;
 
 const MAIL_TIMEOUT = 8000;
-const PRUNE_AFTER = 2 * 24 * 60 * 60 * 1000;
+const PRUNE_AFTER = 26 * 60 * 60 * 1000;
 
 export function httpMailer(env: Env): Mailer {
   const endpoint = env.MAIL_ENDPOINT ?? "https://api.resend.com/emails";
@@ -57,6 +58,7 @@ async function build(env: Env): Promise<Handler> {
     service,
     adminToken: env.ADMIN_TOKEN,
     readToken: env.ADMIN_READ_TOKEN,
+    strictClientIp: env.STRICT_CF_IP === "true",
     log: (event) => console.log(JSON.stringify(event)),
     adminPage: { html: adminHtml, script: `{const __name=(f)=>f;(${adminScript.toString()})();}` },
   });

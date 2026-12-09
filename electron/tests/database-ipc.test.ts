@@ -115,6 +115,34 @@ describe("database readiness IPC", () => {
     expect(await Promise.all([p1, p2])).toEqual([true, true]);
 
     clock += 1_000;
+    expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(true);
+    expect(ensureReady).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+
+    clock += 5_000;
+    expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(true);
+    expect(ensureReady).toHaveBeenCalledTimes(2);
+  });
+
+  it("rate-limits repeated database:ensure-ready calls after a failure", async () => {
+    let clock = 20_000;
+    const warn = vi.fn();
+    let invoke!: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<boolean>;
+    const ensureReady = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+    registerDatabaseIpc({
+      handle: (_ch, h) => {
+        invoke = h;
+      },
+      serverUrl: () => "http://127.0.0.1:3001",
+      ensureReady,
+      cooldownMs: 5_000,
+      now: () => clock,
+      log: { warn },
+    });
+
+    expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(false);
+    clock += 1_000;
     expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(false);
     expect(ensureReady).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("cooldown"));
@@ -122,5 +150,34 @@ describe("database readiness IPC", () => {
     clock += 5_000;
     expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(true);
     expect(ensureReady).toHaveBeenCalledTimes(2);
+  });
+
+  it("resets lastOutcome to false when ensureReady rejects so cooldown does not return stale true", async () => {
+    let clock = 30_000;
+    const warn = vi.fn();
+    let invoke!: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<boolean>;
+    const ensureReady = vi
+      .fn()
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(new Error("sql down"));
+
+    registerDatabaseIpc({
+      handle: (_ch, h) => {
+        invoke = h;
+      },
+      serverUrl: () => "http://127.0.0.1:3001",
+      ensureReady,
+      cooldownMs: 5_000,
+      now: () => clock,
+      log: { warn },
+    });
+
+    expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(true);
+    clock += 5_000;
+    await expect(invoke(event("http://127.0.0.1:3001/login"))).rejects.toThrow("sql down");
+
+    clock += 1_000;
+    expect(await invoke(event("http://127.0.0.1:3001/login"))).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("cooldown"));
   });
 });

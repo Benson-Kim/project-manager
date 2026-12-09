@@ -1,4 +1,5 @@
 import { execProc } from "@/lib/db";
+import { createThrottledLogger } from "@/lib/log";
 import {
   pushDeliveryRowSchema,
   pushSubscriptionInput,
@@ -25,6 +26,8 @@ export interface DuePushDeliveries {
   skipped: number;
 }
 
+const skippedLogThrottle = createThrottledLogger({ intervalMs: 60_000 });
+
 export async function listDuePushDeliveries(localNow: Date): Promise<DuePushDeliveries> {
   const rows = await execProc<PushDeliveryRow>("usp_TodoAlert_ListPushDeliveries", {
     LocalNow: localNow,
@@ -37,10 +40,13 @@ export async function listDuePushDeliveries(localNow: Date): Promise<DuePushDeli
       deliveries.push(parsed.data);
     } else {
       skipped += 1;
-      console.warn("[alerts] skipped a malformed subscription row:", {
-        alertSubscriptionId: (row as { AlertSubscriptionId?: unknown }).AlertSubscriptionId,
-        todoAlertId: (row as { TodoAlertId?: unknown }).TodoAlertId,
-      });
+      const alertSubscriptionId = (row as { AlertSubscriptionId?: unknown }).AlertSubscriptionId;
+      if (skippedLogThrottle.shouldLog(`malformed:${String(alertSubscriptionId ?? "unknown")}`)) {
+        console.warn("[alerts] skipped a malformed subscription row:", {
+          alertSubscriptionId,
+          todoAlertId: (row as { TodoAlertId?: unknown }).TodoAlertId,
+        });
+      }
     }
   }
   return { deliveries, skipped };

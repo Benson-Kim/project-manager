@@ -49,6 +49,25 @@ describe("LicenceServiceClient", () => {
       reply(500, "<html>")) as unknown as typeof fetch);
     await expect(client.post("/x", {})).rejects.toMatchObject({ code: "failed" });
   });
+
+  it("aborts oversized upstream response bodies above 256 KB without buffering", async () => {
+    let canceled = false;
+    let pulls = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(150_000).fill(97));
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    const client = new LicenceServiceClient(base, (async () =>
+      new Response(stream, { status: 502 })) as unknown as typeof fetch);
+    await expect(client.post("/x", {})).rejects.toMatchObject({ code: "failed" });
+    expect(canceled).toBe(true);
+    expect(pulls).toBeLessThanOrEqual(3);
+  });
 });
 
 describe("serviceBase", () => {

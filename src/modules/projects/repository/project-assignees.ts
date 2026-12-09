@@ -32,12 +32,14 @@ export async function listProjectAssignees(
 export async function setProjectAssignees(
   input: SetProjectAssigneesInput,
   actorUserId: number,
+  ipAddress?: string | null,
 ): Promise<ProjectAssigneeRow[]> {
   const parsed = setProjectAssigneesInput.parse(input);
   const rows = await execProc<ProjectAssigneeRow>("usp_ProjectAssignee_Set", {
     ProjectId: parsed.projectId,
     AssigneesJson: JSON.stringify(parsed.assignees),
     ActorUserId: actorUserId,
+    ...(ipAddress !== undefined ? { IpAddress: ipAddress } : {}),
   });
   return rows.map((r) => projectAssigneeRowSchema.parse(r));
 }

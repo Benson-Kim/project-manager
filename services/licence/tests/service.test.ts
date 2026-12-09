@@ -30,7 +30,13 @@ const email = "tester@example.com";
 type Payload = Record<string, unknown>;
 
 async function setup(
-  options: { mailer?: Mailer; mailTimeoutMs?: number; readToken?: string } = {},
+  options: {
+    mailer?: Mailer;
+    mailTimeoutMs?: number;
+    readToken?: string;
+    strictClientIp?: boolean;
+    healthCacheMs?: number;
+  } = {},
 ) {
   const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
     "sign",
@@ -56,6 +62,9 @@ async function setup(
     service,
     adminToken,
     readToken: options.readToken,
+    strictClientIp: options.strictClientIp,
+    healthCacheMs: options.healthCacheMs,
+    now: () => clock.at,
     log: (event) => void logged.push(event),
     adminPage: { html: adminHtml, script: `(${adminScript.toString()})();` },
   });
@@ -646,13 +655,23 @@ describe("licence service limits and atomicity", () => {
     expect((await verify(t, email, machineA, fresh)).status).toBe(200);
   });
 
-  it("lets a new machine start after one email is used from many others", async () => {
+  it("caps global trial starts per email across machines at 10 per hour to prevent mail bombing", async () => {
     const t = await setup();
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 10; i++) {
       const machineHash = i.toString(16).padStart(64, "0");
       expect((await t.call("/v1/trial/start", { email, machineHash })).status).toBe(202);
     }
-    expect((await t.call("/v1/trial/start", { email, machineHash: machineB })).status).toBe(202);
+    expect((await t.call("/v1/trial/start", { email, machineHash: machineB })).status).toBe(429);
+    // An unrelated email from a distinct client IP still succeeds.
+    expect(
+      (
+        await t.call(
+          "/v1/trial/start",
+          { email: "fresh@example.com", machineHash: machineB },
+          { "cf-connecting-ip": "203.0.113.11" },
+        )
+      ).status,
+    ).toBe(202);
   });
 
   it("rate limits trial starts per client address", async () => {
@@ -897,5 +916,93 @@ describe("Chain 2 licence service hardening", () => {
     );
     expect(limited.status).toBe(429);
     expect(hits).toBe(hitsBefore);
+  });
+
+  it("never bypasses IP limits when cf-connecting-ip is missing or invalid, and logs client on 429", async () => {
+    const t = await setup();
+    for (let i = 0; i < 20; i++) {
+      const machineHash = i.toString(16).padStart(64, "2");
+      const reply = await t.call(
+        "/v1/trial/start",
+        { email: `anon${i}@example.com`, machineHash },
+        { "cf-connecting-ip": "not-an-ip, 1.2.3.4" },
+      );
+      expect(reply.status).toBe(202);
+    }
+    const blocked = await t.call("/v1/trial/start", {
+      email: "anon21@example.com",
+      machineHash: machineB,
+    });
+    expect(blocked.status).toBe(429);
+    expect(t.logged).toContainEqual({
+      event: "rate_limited",
+      path: "/v1/trial/start",
+      client: "unknown",
+    });
+
+    const strict = await setup({ strictClientIp: true });
+    const rejected = await strict.call(
+      "/v1/trial/start",
+      { email, machineHash: machineA },
+      { "cf-connecting-ip": "bad ip" },
+    );
+    expect(rejected).toEqual({ status: 400, body: { error: "invalid_client_ip" } });
+  });
+
+  it("caps streamed request bodies at 16 KB even without content-length", async () => {
+    const t = await setup();
+    const oversized = JSON.stringify({ email, machineHash: machineA, pad: "x".repeat(20_000) });
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const bytes = new TextEncoder().encode(oversized);
+        controller.enqueue(bytes.subarray(0, 8192));
+        controller.enqueue(bytes.subarray(8192));
+        controller.close();
+      },
+    });
+    const res = await t.handle(
+      new Request("https://licence.test/v1/trial/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: stream,
+        // @ts-expect-error duplex is required by undici for streaming request bodies
+        duplex: "half",
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("caches GET /health probes for 30s without caching failures", async () => {
+    const t = await setup({ healthCacheMs: 30_000 });
+    let pings = 0;
+    const origPing = t.store.ping.bind(t.store);
+    t.store.ping = async () => {
+      pings += 1;
+      return origPing();
+    };
+    expect((await t.handle(new Request("https://licence.test/health"))).status).toBe(200);
+    expect((await t.handle(new Request("https://licence.test/health"))).status).toBe(200);
+    expect(pings).toBe(1);
+
+    t.clock.at += 31_000;
+    expect((await t.handle(new Request("https://licence.test/health"))).status).toBe(200);
+    expect(pings).toBe(2);
+  });
+
+  it("persists admin_denied audit events with normalized client IP", async () => {
+    const t = await setup();
+    const res = await t.call(
+      "/v1/admin/testers",
+      {},
+      { "cf-connecting-ip": "2001:0db8::1", authorization: "Bearer " + "w".repeat(40) },
+    );
+    expect(res.status).toBe(401);
+    expect(t.store.adminEvents).toContainEqual(
+      expect.objectContaining({
+        action: "/v1/admin/testers",
+        scope: "denied",
+        client: "2001:db8::1",
+      }),
+    );
   });
 });

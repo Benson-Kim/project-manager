@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { describeError } from "./describe-error";
 
-export { describeError, errorMessage } from "./describe-error";
+export { describeError, errorMessage, redactUserPaths } from "./describe-error";
 
 /**
  * Minimal rotating file logger. A packaged GUI app has no console, so without
@@ -48,16 +48,21 @@ function guardConsole(): void {
   process.stderr.on("error", () => undefined);
 }
 
+const ANSI_CSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+const ANSI_OSC = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
 
 const ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
 
 /** One call, one line: a message cannot start a line of its own, so it cannot pose as another entry. */
 export function singleLine(message: string): string {
-  return message.replace(
-    CONTROL,
-    (c) => ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
+  return message
+    .replace(ANSI_OSC, " ")
+    .replace(ANSI_CSI, " ")
+    .replace(
+      CONTROL,
+      (c) => ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
 }
 
 export function createLogger(dir: string, name = "main.log", maxBytes = MAX_BYTES): Logger {
@@ -103,7 +108,8 @@ export function createLogger(dir: string, name = "main.log", maxBytes = MAX_BYTE
 /** Logger for code that may also run outside Electron (integration tests). */
 export const consoleLogger: Logger = {
   file: "",
-  info: (m) => console.log(m),
-  warn: (m) => console.warn(m),
-  error: (m, err) => console.error(err === undefined ? m : `${m}: ${describeError(err)}`),
+  info: (m) => console.log(singleLine(m)),
+  warn: (m) => console.warn(singleLine(m)),
+  error: (m, err) =>
+    console.error(singleLine(err === undefined ? m : `${m}: ${describeError(err)}`)),
 };

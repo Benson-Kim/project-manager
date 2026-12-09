@@ -9,7 +9,7 @@ import { DEFAULT_PAGE_SIZE, parseListParams, totalPages } from "@/lib/list-param
 import { messages } from "@/lib/messages";
 import { actorText, entityText, humanize } from "@/modules/audit/model";
 import { listAuditLog } from "@/modules/audit/repository/audit-log";
-import { AUDIT_SORT } from "@/modules/audit/schemas/audit-log";
+import { AUDIT_SORT, parseAuditFilters } from "@/modules/audit/schemas/audit-log";
 import { SettingsIcon, SettingsIconTile } from "../settings-primitives";
 
 const A = messages.settings.audit;
@@ -27,8 +27,10 @@ export default async function AuditLogPage({
 }) {
   const session = await auth.requireSession();
   if (session.role !== "Admin") notFound();
-  const params = parseListParams(await searchParams, AUDIT_SORT);
-  const { rows, totalCount } = await listAuditLog(params, session.userId);
+  const rawSearchParams = await searchParams;
+  const params = parseListParams(rawSearchParams, AUDIT_SORT);
+  const filters = parseAuditFilters(rawSearchParams);
+  const { rows, totalCount } = await listAuditLog(params, session.userId, DEFAULT_PAGE_SIZE, filters);
 
   return (
     <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
@@ -36,8 +38,66 @@ export default async function AuditLogPage({
         <SettingsIconTile name="history" />
         <h1 className="text-xl font-semibold tracking-tight text-ink">{A.title}</h1>
       </header>
-      <div className="mb-5">
+      <div className="mb-5 flex flex-col gap-3">
         <SearchInput testId="audit-search" placeholder={A.search} />
+        <form
+          method="get"
+          className="grid gap-2.5 rounded-2xl border border-line bg-surface p-3.5 sm:grid-cols-2 lg:grid-cols-5 lg:items-end"
+        >
+          {params.q ? <input type="hidden" name="q" value={params.q} /> : null}
+          <label className="grid gap-1 text-xs font-medium text-ink-muted">
+            <span>{A.action}</span>
+            <input
+              type="text"
+              name="action"
+              defaultValue={filters.action ?? ""}
+              placeholder="LoginFailed"
+              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium text-ink-muted">
+            <span>{A.ipAddress}</span>
+            <input
+              type="text"
+              name="ip"
+              defaultValue={filters.ipAddress ?? ""}
+              placeholder="192.0.2.1"
+              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium text-ink-muted">
+            <span>From UTC</span>
+            <input
+              type="date"
+              name="from"
+              defaultValue={typeof rawSearchParams.from === "string" ? rawSearchParams.from : ""}
+              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium text-ink-muted">
+            <span>To UTC</span>
+            <input
+              type="date"
+              name="to"
+              defaultValue={typeof rawSearchParams.to === "string" ? rawSearchParams.to : ""}
+              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
+            />
+          </label>
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className="inline-flex h-9 items-center justify-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-hover"
+            >
+              Filter
+            </button>
+            <Link
+              href="/settings/audit"
+              className="inline-flex h-9 items-center justify-center rounded-lg px-2.5 text-sm text-ink-muted hover:text-ink"
+            >
+              Reset
+            </Link>
+          </div>
+        </form>
       </div>
       {rows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-line bg-surface px-6 py-12 text-center">
@@ -50,7 +110,7 @@ export default async function AuditLogPage({
         <div data-testid="audit-table" role="table" aria-label={A.title}>
           <div role="rowgroup" className="sr-only">
             <div role="row">
-              {[A.when, A.who, A.action, A.what, messages.datasheet.actions].map((label) => (
+              {[A.when, A.who, A.action, A.what, A.ipAddress, messages.datasheet.actions].map((label) => (
                 <span key={label} role="columnheader">
                   {label}
                 </span>
@@ -66,7 +126,7 @@ export default async function AuditLogPage({
                 <article
                   key={row.AuditLogId}
                   role="row"
-                  className="grid gap-4 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center"
+                  className="grid gap-4 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_auto] lg:items-center"
                 >
                   <div role="cell" className="flex min-w-0 items-center gap-3">
                     <SettingsIconTile name="history" />
@@ -86,6 +146,10 @@ export default async function AuditLogPage({
                   <div role="cell" className="min-w-0">
                     <p className="text-xs font-medium text-ink-muted">{A.what}</p>
                     <p className="mt-1 truncate text-sm text-ink">{what}</p>
+                  </div>
+                  <div role="cell" className="min-w-0">
+                    <p className="text-xs font-medium text-ink-muted">{A.ipAddress}</p>
+                    <p className="mt-1 truncate text-sm text-ink">{row.IpAddress ?? "—"}</p>
                   </div>
                   <div
                     role="cell"

@@ -17,7 +17,20 @@ export interface GrammarCheckerOptions {
   idleMs?: number;
 }
 
+export const MAX_GRAMMAR_TEXT_LENGTH = 32 * 1024;
+export const MAX_PENDING_CHECKS = 4;
+
 type Reply = { ready?: true; failed?: string; id?: number; issues?: GrammarIssue[] };
+
+function sanitizeWarningText(raw: string): string {
+  return raw
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, " ")
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, " ")
+    .replace(/[\r\n\u2028\u2029\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
+}
 
 /**
  * Runs the grammar checker in its own process (ADR-0049). It needs about 300 MB, so it starts
@@ -48,7 +61,7 @@ export class GrammarChecker {
     this.options.readWasm().then(
       (wasm) => worker.postMessage({ wasm, dialect: this.options.dialect }),
       (err: unknown) => {
-        this.options.warn(`[grammar] could not read the checker: ${String(err)}`);
+        this.options.warn(`[grammar] could not read the checker: ${sanitizeWarningText(String(err))}`);
         this.stop();
       },
     );
@@ -59,10 +72,16 @@ export class GrammarChecker {
     this.warm();
     const worker = this.worker;
     if (!this.ready || !worker) return Promise.resolve(null);
+    if (text.length > MAX_GRAMMAR_TEXT_LENGTH) return Promise.resolve(null);
+    if (this.pending.size >= MAX_PENDING_CHECKS) return Promise.resolve(null);
     const id = ++this.nextId;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id);
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          this.options.warn("[grammar] check timed out; recycling worker");
+          this.stop();
+        }
         resolve(null);
       }, this.options.checkTimeoutMs ?? 1500);
       this.pending.set(id, (issues) => {
@@ -81,7 +100,7 @@ export class GrammarChecker {
 
   private receive(reply: Reply): void {
     if (reply.ready) this.ready = true;
-    if (reply.failed) this.options.warn(`[grammar] ${reply.failed}`);
+    if (reply.failed) this.options.warn(`[grammar] ${sanitizeWarningText(reply.failed)}`);
     if (reply.id === undefined) return;
     this.pending.get(reply.id)?.(reply.issues ?? []);
     this.pending.delete(reply.id);

@@ -31,10 +31,20 @@ who hosts it, or where its backups go:
      written in DESKTOP.md ("Security notes"): every local account on that PC is trusted,
      backups rely on OneDrive and BitLocker.
    - *Server edition for a team*: one Docker Compose stack on a host the office owns (an
-     on-premises VM or a small cloud VM), behind a reverse proxy that terminates TLS, with
-     `TRUSTED_PROXY_COUNT=1` and `AUTH_URL` set to the public origin. One process, one
-     database: the in-process limits of ADR-0031 and the SQL fixed windows are exact. Nothing
-     here scales out, and nothing needs to for a project office.
+     on-premises VM or a small cloud VM), binding `127.0.0.1:3000` by default behind a reverse
+     proxy that terminates TLS, with `AUTH_URL` set to the public origin and
+     `TRUSTED_PROXY_COUNT` matching the exact number of trusted proxy hops (`N=1` for a single
+     Nginx/Caddy/ALB hop, `N=2` when fronted by CloudFront + ALB/Nginx). Client IP extraction
+     selects `addrs[addrs.length - TRUSTED_PROXY_COUNT]` so spoofed client prefixes cannot inject
+     arbitrary buckets, and the desktop host strips forwarding headers outright with
+     `TRUSTED_PROXY_COUNT=0`.
+   - When deploying on AWS behind CloudFront + ALB/reverse proxy, protect origins with AWS WAFv2
+     (managed rules + rate-based rules) and Shield Advanced, restrict origin ingress to the
+     CDN prefix list plus an injected custom origin secret header, and encrypt audit/proxy access
+     log buckets with SSE-KMS scoping bucket/key policies with `aws:SourceArn` and
+     `aws:SourceAccount` to prevent confused-deputy log forgery.
+   - One process, one database: the in-process sliding-window limits of ADR-0031 and the SQL fixed
+     windows are exact. Nothing here scales out, and nothing needs to for a project office.
    - A desktop installation is not migrated to a server by hand: the server edition is
      chosen before data exists on more than one PC, or its database is restored from one
      desktop's `.bak` once (the formats are the same SQL Server).

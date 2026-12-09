@@ -25,6 +25,27 @@ function text(value: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+export interface CsvOptions {
+  bom?: boolean;
+  lineEnding?: "\r\n" | "\n";
+  quoteAll?: boolean;
+  trailingNewline?: boolean;
+}
+
+function quotedText(value: CsvCell): string {
+  if (value === null || value === undefined) return '""';
+  const raw =
+    typeof value === "number"
+      ? Number.isFinite(value)
+        ? String(value)
+        : ""
+      : typeof value === "object"
+        ? value.number
+        : value;
+  const safe = typeof raw === "string" && typeof value !== "number" ? defuseFormula(raw) : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export function csvCell(cell: CsvCell): string {
   if (cell === null || cell === undefined) return "";
   if (typeof cell === "number") return Number.isFinite(cell) ? String(cell) : "";
@@ -32,6 +53,17 @@ export function csvCell(cell: CsvCell): string {
   return text(cell);
 }
 
-export function toCsv(rows: readonly (readonly CsvCell[])[]): string {
-  return `${BOM}${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
+export function toCsv(
+  rows: readonly (readonly CsvCell[])[],
+  options: CsvOptions = {},
+): string {
+  const {
+    bom = true,
+    lineEnding = "\r\n",
+    quoteAll = false,
+    trailingNewline = true,
+  } = options;
+  const formatCell = quoteAll ? quotedText : csvCell;
+  const body = rows.map((row) => row.map(formatCell).join(",")).join(lineEnding);
+  return `${bom ? BOM : ""}${body}${trailingNewline ? lineEnding : ""}`;
 }

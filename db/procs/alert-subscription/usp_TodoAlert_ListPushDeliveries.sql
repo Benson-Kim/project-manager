@@ -12,10 +12,17 @@
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_TodoAlert_ListPushDeliveries
-    @LocalNow DATETIME2 = NULL
+    @LocalNow DATETIME2 = NULL,
+    @BatchSize INT = 200
 AS
 BEGIN
     SET NOCOUNT ON;
+
+    DECLARE @Limit INT = CASE
+        WHEN @BatchSize IS NULL OR @BatchSize < 1 THEN 200
+        WHEN @BatchSize > 500 THEN 500
+        ELSE @BatchSize
+    END;
 
     DECLARE @NowUtc DATETIME2 = SYSUTCDATETIME();
     IF @LocalNow IS NULL OR ABS(DATEDIFF(HOUR, @NowUtc, @LocalNow)) > 14
@@ -23,7 +30,8 @@ BEGIN
     DECLARE @NowDate DATE    = CAST(@LocalNow AS DATE);
     DECLARE @NowTime TIME(0) = CAST(@LocalNow AS TIME(0));
 
-    SELECT s.AlertSubscriptionId,
+    SELECT TOP (@Limit)
+           s.AlertSubscriptionId,
            s.UserId,
            s.Endpoint,
            s.P256dh,

@@ -117,6 +117,12 @@ async function endSession(redirectTo: string): Promise<void> {
 }
 
 function mapActionDbError(err: unknown): ActionResult<never> {
+  if (isAppError(err) && err.code === "RATE_LIMITED") {
+    return {
+      ok: false,
+      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+    };
+  }
   if (isDatabaseUnavailable(err)) {
     return {
       ok: false,
@@ -222,7 +228,19 @@ export async function changePasswordAction(
     };
   }
 
-  if (!(await verifyPassword(user.PasswordHash, parsed.data.currentPassword))) {
+  let currentOk = false;
+  try {
+    currentOk = await verifyPassword(user.PasswordHash, parsed.data.currentPassword);
+  } catch (err) {
+    if (isAppError(err) && err.code === "RATE_LIMITED") {
+      return {
+        ok: false,
+        error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+      };
+    }
+    throw err;
+  }
+  if (!currentOk) {
     await recordLoginAttempt(user.UserId, false, ip).catch(() => undefined);
     await auditChangePasswordFailed(user.UserId, ip, "wrong_current_password").catch(
       () => undefined,
@@ -312,7 +330,7 @@ export const setIdleTimeoutAction = action({
   schema: idleTimeoutInput,
   permission: "settings:update",
   handler: async (input, ctx) => {
-    await setIdleTimeout(ctx.session.userId, input.idleTimeoutMinutes);
+    await setIdleTimeout(ctx.session.userId, input.idleTimeoutMinutes, await getClientIp());
     await updateSession({});
     return { idleTimeoutMinutes: input.idleTimeoutMinutes };
   },

@@ -110,7 +110,7 @@ Contracts (uniform, generated together):
 | `usp_User_RecordLoginAttempt` | per-user lockout state machine (backoff 30 s·2^n from 5th failure, cap 30 min) + in-proc `Login`/`LoginFailed` audit |
 | `usp_User_BumpSessionVersion` | server-side revocation of all outstanding JWTs |
 | `usp_Role_List` | fixed vocabulary lookup (ActivityStatus pattern) |
-| `usp_LoginAttempt_Check` / `usp_LoginAttempt_Record` | fixed-window 5/min/IP counters (Record is the atomic increment + self-purge) |
+| `usp_LoginAttempt_Record` | fixed-window 5/min/IP counters (atomic MERGE + bounded 5-min purge) |
 | `usp_User_GetActorRole @UserId, @Role OUTPUT` | the actor's global role from `auth.User`; `50003` for unknown or inactive users (procs never trust a caller-supplied role) |
 | `usp_User_ListOptions @ActorUserId, @Search` | team-editor pick-list: active accounts' `UserId` + `DisplayName` only, max 500 |
 

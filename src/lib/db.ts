@@ -12,6 +12,7 @@ import {
   DatabaseTimeoutError,
   DatabaseUnavailableError,
 } from "./errors";
+import { createThrottledLogger, safeErrorMeta, singleLine } from "./log";
 
 /**
  * Shared connection pool. ALL data access goes through stored procedures —
@@ -20,6 +21,7 @@ import {
  * see AGENTS.md).
  */
 let pool: Promise<sql.ConnectionPool> | undefined;
+const dbLogThrottle = createThrottledLogger({ intervalMs: 15_000 });
 
 /**
  * How long one statement may run before the app stops waiting for it. The driver's own
@@ -77,7 +79,9 @@ export function getPool(): Promise<sql.ConnectionPool> {
       .then((p) => {
         // Idle/broken connection errors must not crash the process.
         p.on("error", (err) => {
-          console.error("[db] pool error:", err);
+          if (dbLogThrottle.shouldLog("pool")) {
+            console.error("[db] pool error:", safeErrorMeta(err));
+          }
         });
         return p;
       })
@@ -189,7 +193,9 @@ async function connectedPool(): Promise<sql.ConnectionPool> {
   try {
     return await getPool();
   } catch (err) {
-    console.error("[db] connect failed:", err);
+    if (dbLogThrottle.shouldLog("connect")) {
+      console.error("[db] connect failed:", safeErrorMeta(err));
+    }
     if (!isUnreachable(err)) throw err;
   }
   if (await recoverDatabase(probes)) {
@@ -217,7 +223,11 @@ async function bindAndExecute<T>(
   params: ProcParams,
 ): Promise<sql.IProcedureResult<T>> {
   for (const [key, value] of Object.entries(params)) {
-    request.input(key, value);
+    if (key === "IpAddress" && typeof value === "string") {
+      request.input(key, sql.NVarChar(45), value.slice(0, 45));
+    } else {
+      request.input(key, value);
+    }
   }
   try {
     return await request.execute<T>(procName);
@@ -231,12 +241,12 @@ async function bindAndExecute<T>(
     }
     if (isPoolExhausted(err)) {
       console.error(
-        `[db] ${procName} gave up after ${ACQUIRE_TIMEOUT_MS}ms waiting for a free connection: ` +
+        `[db] ${singleLine(procName)} gave up after ${ACQUIRE_TIMEOUT_MS}ms waiting for a free connection: ` +
           `all ${POOL_MAX} are in use. It never reached the server.`,
       );
       throw new DatabaseTimeoutError();
     }
-    console.error(`[db] ${procName} failed:`, err);
+    console.error(`[db] ${singleLine(procName)} failed:`, safeErrorMeta(err));
     if (isRequestTimeout(err)) {
       // A statement that outlived its timeout is not evidence that the server is gone:
       // ask the engine for one small request. Serving it means this statement was slow,

@@ -1,6 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { hashPassword, MAX_PASSWORD_BYTES, verifyPassword } from "../password";
+import {
+  createConcurrencySemaphore,
+  hashPassword,
+  MAX_ARGON2_CONCURRENCY,
+  MAX_ARGON2_QUEUE,
+  MAX_PASSWORD_BYTES,
+  verifyPassword,
+} from "../password";
 import { containsAccountIdentifier, passwordSchema } from "../password-policy";
+
+describe("argon2id concurrency semaphore", () => {
+  it("bounds active slots and queues overflow up to maxQueue before failing fast", async () => {
+    expect(MAX_ARGON2_CONCURRENCY).toBeGreaterThanOrEqual(1);
+    expect(MAX_ARGON2_CONCURRENCY).toBeLessThanOrEqual(3);
+    expect(MAX_ARGON2_QUEUE).toBe(32);
+
+    const sem = createConcurrencySemaphore(2, 1);
+    let maxSeen = 0;
+    const releases: Array<() => void> = [];
+    const start = () =>
+      sem.run(
+        () =>
+          new Promise<string>((resolve) => {
+            maxSeen = Math.max(maxSeen, sem.active);
+            releases.push(() => resolve("ok"));
+          }),
+      );
+
+    const p1 = start();
+    const p2 = start();
+    const p3 = start();
+    expect(sem.active).toBe(2);
+    expect(sem.queued).toBe(1);
+
+    await expect(sem.run(async () => "rejected")).rejects.toMatchObject({ code: "RATE_LIMITED" });
+
+    releases.shift()!();
+    await expect(p1).resolves.toBe("ok");
+    await Promise.resolve();
+    expect(sem.active).toBe(2);
+    expect(sem.queued).toBe(0);
+
+    while (releases.length > 0) releases.shift()!();
+    await expect(Promise.all([p2, p3])).resolves.toEqual(["ok", "ok"]);
+    expect(maxSeen).toBe(2);
+    expect(sem.active).toBe(0);
+  });
+});
 
 describe("argon2id hashing (STANDARDS §4)", () => {
   it("roundtrips: hash then verify", async () => {
@@ -67,5 +113,50 @@ describe("password policy (min 12, no composition rules, denylist)", () => {
     );
     // Two-character tokens are ignored to prevent noisy false positives.
     expect(containsAccountIdentifier("harbour-lantern-pm-9", ["pm", "PM"])).toBe(false);
+  });
+});
+
+describe("createConcurrencySemaphore", () => {
+  it("never oversubscribes maxActive across queued microtask wakeups", async () => {
+    const sem = createConcurrencySemaphore(2, 10);
+    let inFlight = 0;
+    let peak = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+
+    const p1 = sem.run(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await firstGate;
+      inFlight -= 1;
+    });
+    const p2 = sem.run(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+    });
+    const p3 = sem.run(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+    });
+
+    // Schedule another synchronous runner in the same tick right as p1 resolves.
+    releaseFirst();
+    const p4 = sem.run(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+    });
+
+    await Promise.all([p1, p2, p3, p4]);
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(sem.active).toBe(0);
+    expect(sem.queued).toBe(0);
   });
 });

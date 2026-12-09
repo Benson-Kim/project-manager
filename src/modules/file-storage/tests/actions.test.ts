@@ -30,6 +30,7 @@ vi.mock("@/lib/files/sweep", () => ({
 vi.mock("@/lib/files/store", () => ({ uploadsRoot: () => Promise.resolve("/uploads") }));
 
 import { AppError } from "@/lib/errors";
+import { resetSweepCooldown } from "@/lib/files/sweep-guard";
 import { messages } from "@/lib/messages";
 import {
   addLocationAction,
@@ -54,6 +55,7 @@ describe("attachment actions (ADR-0026)", () => {
     session = { userId: 7, username: "pm", role: "User" };
     execProc.mockReset();
     sweep.mockReset();
+    resetSweepCooldown();
   });
 
   it("renames with a cleaned name through the owner's proc", async () => {
@@ -173,5 +175,29 @@ describe("attachment actions (ADR-0026)", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("enforces single-flight locking and cooldown on sweepOrphanFilesAction", async () => {
+    session = { userId: 1, username: "admin", role: "Admin" };
+    let resolveSweep!: (v: { deleted: number; kept: number; tempDeleted: number }) => void;
+    execProc.mockResolvedValue([]);
+    sweep.mockImplementationOnce(
+      () =>
+        new Promise<{ deleted: number; kept: number; tempDeleted: number }>(
+          (r) => (resolveSweep = r),
+        ),
+    );
+    const p1 = sweepOrphanFilesAction({});
+    const p2 = sweepOrphanFilesAction({});
+    await vi.waitFor(() => expect(sweep).toHaveBeenCalledTimes(1));
+    resolveSweep({ deleted: 1, kept: 0, tempDeleted: 0 });
+    expect(await Promise.all([p1, p2])).toEqual([
+      { ok: true, data: { deleted: 1, kept: 0, tempDeleted: 0 } },
+      { ok: true, data: { deleted: 1, kept: 0, tempDeleted: 0 } },
+    ]);
+
+    const throttled = await sweepOrphanFilesAction({});
+    expect(throttled).toMatchObject({ ok: false, error: { code: "RATE_LIMITED" } });
+    expect(sweep).toHaveBeenCalledTimes(1);
   });
 });

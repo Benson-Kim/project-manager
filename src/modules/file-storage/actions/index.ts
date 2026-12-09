@@ -3,8 +3,10 @@
 import { z } from "zod";
 import { action } from "@/lib/action";
 import { uploadsEnabled } from "@/lib/env";
+import { AppError } from "@/lib/errors";
 import { uploadsRoot } from "@/lib/files/store";
 import { SWEEP_GRACE_DAYS, sweepOrphanFiles } from "@/lib/files/sweep";
+import { SweepCooldownError, withSweepGuard } from "@/lib/files/sweep-guard";
 import {
   addLocationAttachment,
   listRetainedHashes,
@@ -69,7 +71,7 @@ export const addLocationAction = action({
 /**
  * Delete stored files no attachment uses any more (ADR-0026 §5). Admin only:
  * the gate refuses "admin:*" to Users, and the proc checks the role again.
- * Scheduling it is F2's.
+ * Single-flight + 60 s cooldown prevents concurrent disk-walk floods.
  */
 export const sweepOrphanFilesAction = action({
   name: "attachments.sweep",
@@ -78,7 +80,16 @@ export const sweepOrphanFilesAction = action({
   handler: async (_input, ctx) => {
     // Uploads off (a desktop PC not set up for them yet): nothing is stored to sweep.
     if (!uploadsEnabled()) return { deleted: 0, kept: 0, tempDeleted: 0 };
-    const retained = await listRetainedHashes(SWEEP_GRACE_DAYS, ctx.session.userId);
-    return sweepOrphanFiles(await uploadsRoot(), retained, { graceDays: SWEEP_GRACE_DAYS });
+    try {
+      return await withSweepGuard(async () => {
+        const retained = await listRetainedHashes(SWEEP_GRACE_DAYS, ctx.session.userId);
+        return sweepOrphanFiles(await uploadsRoot(), retained, { graceDays: SWEEP_GRACE_DAYS });
+      });
+    } catch (err) {
+      if (err instanceof SweepCooldownError) {
+        throw new AppError("RATE_LIMITED", err.message);
+      }
+      throw err;
+    }
   },
 });

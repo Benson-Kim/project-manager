@@ -416,19 +416,20 @@ describe("setIdleTimeoutAction", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mockRequireSession.mockResolvedValue(session);
+    mockGetClientIp.mockResolvedValue(null);
   });
 
   it("saves the time for the signed-in user only, then refreshes the session cookie", async () => {
     const result = await setIdleTimeoutAction({ idleTimeoutMinutes: 30, userId: 99 });
     expect(result).toEqual({ ok: true, data: { idleTimeoutMinutes: 30 } });
-    expect(vi.mocked(setIdleTimeout)).toHaveBeenCalledWith(7, 30);
+    expect(vi.mocked(setIdleTimeout)).toHaveBeenCalledWith(7, 30, null);
     expect(vi.mocked(updateSession)).toHaveBeenCalledTimes(1);
   });
 
   it("accepts Never", async () => {
     const result = await setIdleTimeoutAction({ idleTimeoutMinutes: 0 });
     expect(result.ok).toBe(true);
-    expect(vi.mocked(setIdleTimeout)).toHaveBeenCalledWith(7, 0);
+    expect(vi.mocked(setIdleTimeout)).toHaveBeenCalledWith(7, 0, null);
   });
 
   it("refuses a time that is not offered, and never turns an empty value into Never", async () => {

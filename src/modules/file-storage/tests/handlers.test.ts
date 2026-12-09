@@ -138,6 +138,74 @@ describe("POST /api/files (ADR-0026 §3)", () => {
     expect(deps.addFile.mock.calls[0]![2].fileName).toBe("..ab.pdf");
   });
 
+  it("checks quota against actual streamed bytes when Content-Length is omitted", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(PDF);
+        controller.close();
+      },
+    });
+    const res = await post(upload(stream), {
+      ...deps,
+      quotaBytes: () => PDF.length - 1,
+    });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ ok: false, error: { code: "QUOTA_EXCEEDED" } });
+    expect(deps.addFile).not.toHaveBeenCalled();
+    expect(await readdir(root)).toEqual([TEMP_DIR]);
+  });
+
+  it("deletes newly committed stored bytes when addFile fails (no 30-day orphan leak)", async () => {
+    const hash = sha(PDF);
+    deps.addFile.mockRejectedValue(new AppError("QUOTA_EXCEEDED", "full"));
+    const res = await post(upload(PDF), deps);
+    expect(res.status).toBe(422);
+    expect(await readdir(path.join(root, hash.slice(0, 2), hash.slice(2, 4)))).toEqual([]);
+    expect(await tempFiles()).toEqual([]);
+  });
+
+  it("preserves an already-stored deduped file when addFile fails", async () => {
+    const hash = sha(PDF);
+    const shardDir = path.join(root, hash.slice(0, 2), hash.slice(2, 4));
+    await mkdir(shardDir, { recursive: true });
+    await writeFile(path.join(shardDir, hash), PDF);
+
+    deps.addFile.mockRejectedValue(new AppError("QUOTA_EXCEEDED", "full"));
+    const res = await post(upload(PDF), deps);
+    expect(res.status).toBe(422);
+    expect(await readdir(shardDir)).toEqual([hash]);
+  });
+
+  it("does not delete a newly written blob when a concurrent deduping upload already succeeded", async () => {
+    const hash = sha(PDF);
+    const shardDir = path.join(root, hash.slice(0, 2), hash.slice(2, 4));
+    let releaseFirstAdd!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirstAdd = resolve;
+    });
+
+    deps.addFile
+      .mockImplementationOnce(async () => {
+        await firstGate;
+        throw new AppError("QUOTA_EXCEEDED", "full");
+      })
+      .mockResolvedValueOnce({ FileAttachmentId: 99 } as never);
+
+    const first = post(upload(PDF), deps);
+    await vi.waitFor(async () => {
+      const files = await readdir(shardDir).catch(() => [] as string[]);
+      expect(files).toEqual([hash]);
+    });
+
+    const secondRes = await post(upload(PDF), deps);
+    expect(secondRes.status).toBe(201);
+
+    releaseFirstAdd();
+    const firstRes = await first;
+    expect(firstRes.status).toBe(422);
+    expect(await readdir(shardDir)).toEqual([hash]);
+  });
+
   describe("the disk's free-space floor (ADR-0026 §6)", () => {
     const MB = 1024 * 1024;
     const floored = (free: number) => ({

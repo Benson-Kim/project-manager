@@ -27,9 +27,14 @@ export async function setDueSoonDays(userId: number, dueSoonDays: number): Promi
   });
 }
 
-export async function setIdleTimeout(userId: number, idleTimeoutMinutes: number): Promise<void> {
+export async function setIdleTimeout(
+  userId: number,
+  idleTimeoutMinutes: number,
+  ipAddress?: string | null,
+): Promise<void> {
   await execProc("usp_UserPreference_SetIdleTimeout", {
     ActorUserId: userId,
     IdleTimeoutMinutes: idleTimeoutMinutes,
+    ...(ipAddress !== undefined ? { IpAddress: ipAddress } : {}),
   });
 }

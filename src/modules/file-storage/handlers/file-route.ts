@@ -3,6 +3,8 @@ import type { AppErrorCode } from "@/lib/errors";
 import { isSameOrigin, json } from "@/lib/files/http";
 import { errorMessage, licenceMessages } from "@/lib/licence/messages";
 import { refuseIfReadOnly } from "@/lib/licence/write-check";
+import { takeUserSlot } from "@/lib/rate-limit";
+import { logRefusal } from "@/lib/refusal-log";
 import { getFileSession } from "./session";
 
 /**
@@ -11,6 +13,7 @@ import { getFileSession } from "./session";
  * proxy's gate to every one of them, before the handler runs:
  *  - same-origin (Sec-Fetch-Site, then Origin) for anything but GET and HEAD;
  *  - a session, refusing one that must still change its password;
+ *  - per-user upload/download rate limit (429 + Retry-After);
  *  - a licence that allows changes, for anything but GET and HEAD.
  * The handler then checks the owner's access. src/tests/file-routes.test.ts
  * fails any route file under src/app/api/files whose method handlers are not
@@ -22,16 +25,37 @@ export type FileHandler<Context> = (
   context: Context,
 ) => Promise<Response>;
 
-const refuse = (status: number, code: AppErrorCode) =>
-  json({ ok: false, error: { code, message: errorMessage(code) } }, status);
+const refuse = (
+  status: number,
+  code: AppErrorCode,
+  extraHeaders?: Record<string, string>,
+) => {
+  const res = json({ ok: false, error: { code, message: errorMessage(code) } }, status);
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) res.headers.set(k, v);
+  }
+  return res;
+};
 
 export function fileRoute<Context = unknown>(handler: FileHandler<Context>) {
   return async (request: Request, context: Context): Promise<Response> => {
     const safe = request.method === "GET" || request.method === "HEAD";
-    if (!safe && !isSameOrigin(request.headers)) return refuse(403, "FORBIDDEN");
+    if (!safe && !isSameOrigin(request.headers)) {
+      logRefusal("files", "cross-origin");
+      return refuse(403, "FORBIDDEN");
+    }
     const session = await getFileSession();
-    if (!session) return refuse(401, "UNAUTHENTICATED");
+    if (!session) {
+      logRefusal("files", "unauthenticated");
+      return refuse(401, "UNAUTHENTICATED");
+    }
+    const slot = takeUserSlot(safe ? "downloads" : "uploads", session.userId);
+    if (!slot.allowed) {
+      logRefusal("files", "rate-limited");
+      return refuse(429, "RATE_LIMITED", { "Retry-After": String(slot.retryAfterSeconds) });
+    }
     if (!safe && (await refuseIfReadOnly())) {
+      logRefusal("files", "licence-inactive");
       return json(
         { ok: false, error: { code: "LICENCE_INACTIVE", message: licenceMessages.inactive } },
         403,
