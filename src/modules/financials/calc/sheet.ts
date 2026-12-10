@@ -50,14 +50,21 @@ export function calcLines(sheet: SheetDto): CalcLine[] {
   }));
 }
 
+/**
+ * Only money already moved. An amount entered as still expected is a forecast: it belongs to the
+ * stage's forecast spend, and counting it here would raise reported expenditure and shrink the
+ * remaining budget the moment someone wrote down what they expect to pay.
+ */
 export function calcTransactions(sheet: SheetDto): CalcTransaction[] {
-  return sheet.transactions.map((t) => ({
-    id: t.id,
-    lineId: t.lineId,
-    fiscalYear: t.fiscalYear,
-    amountCents: cents(t.amount),
-    taxRateMicros: micros(t.taxRate),
-  }));
+  return sheet.transactions
+    .filter((t) => !t.isForecast)
+    .map((t) => ({
+      id: t.id,
+      lineId: t.lineId,
+      fiscalYear: t.fiscalYear,
+      amountCents: cents(t.amount),
+      taxRateMicros: micros(t.taxRate),
+    }));
 }
 
 export interface SheetResult {
