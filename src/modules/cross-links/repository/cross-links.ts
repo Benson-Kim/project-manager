@@ -25,6 +25,8 @@ function toEndpointDto(
   loc: LocationAnchor,
   label: string,
   place: { posX: number; posY: number },
+  quote: { exact?: string | null; prefix?: string | null; suffix?: string | null },
+  hidden: boolean,
 ): CrossLinkEndpointDto {
   return {
     ...loc,
@@ -32,6 +34,10 @@ function toEndpointDto(
     href: buildLocationHref(loc, loc.projectId),
     posX: place.posX,
     posY: place.posY,
+    passage: quote.exact
+      ? { exact: quote.exact, prefix: quote.prefix ?? "", suffix: quote.suffix ?? "" }
+      : null,
+    hidden,
   };
 }
 
@@ -48,6 +54,8 @@ export function mapCrossLinkRow(raw: unknown): CrossLinkItem {
     },
     row.EndALabel,
     { posX: row.EndAPosX, posY: row.EndAPosY },
+    { exact: row.EndAQuote, prefix: row.EndAQuotePrefix, suffix: row.EndAQuoteSuffix },
+    row.EndAHidden,
   );
   const endB = toEndpointDto(
     {
@@ -60,6 +68,8 @@ export function mapCrossLinkRow(raw: unknown): CrossLinkItem {
     },
     row.EndBLabel,
     { posX: row.EndBPosX, posY: row.EndBPosY },
+    { exact: row.EndBQuote, prefix: row.EndBQuotePrefix, suffix: row.EndBQuoteSuffix },
+    row.EndBHidden,
   );
   const side: "A" | "B" = row.Side ?? "A";
   const here = side === "B" ? endB : endA;
@@ -140,6 +150,12 @@ export async function createCrossLink(
     EndAPosY: parsed.endA.posY,
     EndBPosX: parsed.endB.posX,
     EndBPosY: parsed.endB.posY,
+    EndAQuote: parsed.endA.passage?.exact ?? null,
+    EndAQuotePrefix: parsed.endA.passage?.prefix ?? null,
+    EndAQuoteSuffix: parsed.endA.passage?.suffix ?? null,
+    EndBQuote: parsed.endB.passage?.exact ?? null,
+    EndBQuotePrefix: parsed.endB.passage?.prefix ?? null,
+    EndBQuoteSuffix: parsed.endB.passage?.suffix ?? null,
     ActorUserId: actorUserId,
   });
   if (!rows[0]) throw new AppError("NOT_FOUND", "Cross-link not found");
@@ -159,6 +175,7 @@ export async function updateCrossLink(
     Side: parsed.side ?? null,
     PosX: parsed.posX ?? null,
     PosY: parsed.posY ?? null,
+    Hidden: parsed.hidden ?? null,
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
   });

@@ -72,7 +72,9 @@ export function crossLinkMenuEntries(
         return {
           id,
           slug: "complete-link",
-          label: messages.crossLinks.completeCrossLinkWithMenu(
+          label: (endpoint.passage
+            ? messages.crossLinks.completePassageLinkMenu
+            : messages.crossLinks.completeCrossLinkWithMenu)(
             (pendingSource?.label ?? "").slice(0, 40),
           ),
           run: () => {
@@ -84,7 +86,9 @@ export function crossLinkMenuEntries(
         return {
           id,
           slug: "add-link",
-          label: messages.crossLinks.addCrossLinkMenu,
+          label: endpoint.passage
+            ? messages.crossLinks.addPassageLinkMenu
+            : messages.crossLinks.addCrossLinkMenu,
           run: () => {
             close();
             menu.startCrossLink(endpoint);

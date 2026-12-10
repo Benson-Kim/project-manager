@@ -82,6 +82,38 @@ flowchart TD
   - **Known gap:** the list procs hide orphans, so the UI gives a creator no way to find an orphan and delete it. They stay hidden; they take no cap slot.
 - **Guardrails & Testing:** Register `cross-link` and `page-note` in `src/tests/proc-access-levels.test.ts` (including explicit **`CROSS_SCOPE`** entries on `usp_CrossLink_{GetById,Create,Update,Delete}`), add `cross-link-sql-guardrails.test.ts` and `page-note-sql-guardrails.test.ts`, pass `licence: "read"` on all read actions (`licence-write-guard.test.ts`), and add `db/tests/cross-links-procs.cjs` to CI (`db-tests-are-run.test.ts`).
 
+### 3.6 Passages and Hiding (USER approved 2026-12-11)
+
+Client feedback: a link "has to be specific… it could just be that one line… in a long document",
+following it should open the note at the other end "right away", and a note needs a hide that is
+not delete.
+
+- **Passage ends.** Right-clicking selected words, in plain page text or in a field being written
+  (a notebook page, a daily activity), offers "Add cross-link to the selected text…" and
+  "Complete cross-link with … here", on the desktop and web menus alike. That end then stores the
+  words (`End{A,B}Quote`, `NVARCHAR(300)`, spaces collapsed) and up to 32 characters either side
+  (`End{A,B}QuotePrefix/Suffix`), compared with every space removed. No offsets or DOM paths are
+  stored, so the passage survives re-wrapping, edits elsewhere on the page and printing (§3.3).
+  - Finding it again: the page's words are read into one spaceless string; every occurrence of the
+    words is scored by how much of its surroundings match, and the best wins. If the words were
+    rewritten, the span between the unchanged words either side is taken; if neither is found,
+    the link lands on the page as before.
+  - The passage is marked with the CSS Custom Highlight API, which never touches the page's markup
+    (an editor owns it), and scrolled into view. It is plain text, never rendered as markup, and
+    refused when it holds a tag, as every cross-link text is (§3.1).
+  - Two passages on one record are two places: `CK_CrossLink_DistinctEnds` and the self-link check
+    compare the words too (migration 124).
+- **Arrival.** Following a link remembers which link it was for one minute, for that screen only.
+  The screen it lands on finds that link's passage (retrying briefly while the page draws itself),
+  and opens that link's note even if it was hidden, for this visit, drawn so the eye finds it.
+- **Hide.** A hide button sits beside the colours on every sticky on the board. Hiding folds the
+  note to a small sticky mark in the same place; clicking the mark opens it again on the same
+  page. Only the link inside a note leaves the page. × still deletes, after asking.
+  - Links and notes are their creator's alone (§3.5), so hiding is a flag on the row, not a
+    per-person table: `End{A,B}Hidden` on `app.CrossLink` (each end hides on its own screen) and
+    `IsHidden` on `app.PageNote`, saved through the existing update procs with their RowVer and
+    audit. A hide names the end it applies to.
+
 ## 4. Consequences & Trade-offs
 
 - **Positive:** Strict 1-to-1 structural integrity in SQL; zero raw URLs or pixel coordinates; Electron's praised spelling/grammar/PDF right-click menu stays 100% intact; BOLA across project moves (`usp_Board_SetProject`, `usp_TodoItem_Update`, `usp_DailyActivity_Update`) is eliminated by live SQL resolution; ADR-0040 prevents cross-project existence enumeration.

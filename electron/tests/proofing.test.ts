@@ -243,6 +243,41 @@ describe("contextMenuTemplate", () => {
     expect(editableLabels).not.toContain("Add page note…");
     expect(editableLabels).not.toContain("Add cross-link here…");
   });
+
+  it("offers to link selected words, in a field too, and keeps page notes off a passage", () => {
+    const pageActions = {
+      ...actions,
+      addPageNote: vi.fn(),
+      addCrossLink: vi.fn(),
+      completeCrossLink: vi.fn(),
+    };
+    const extras = {
+      canAddNote: true,
+      canAddLink: true,
+      canCompleteLink: true,
+      pendingLabel: "Budget",
+      fromSelection: true,
+    };
+    for (const isEditable of [true, false]) {
+      const labels = contextMenuTemplate(
+        { ...base, isEditable, hasSelection: true, appPage: true, pageExtras: extras },
+        pageActions,
+      ).map((i) => i.label);
+      expect(labels).toContain("Add cross-link to the selected text…");
+      expect(labels).toContain("Complete cross-link with “Budget” here");
+      expect(labels).not.toContain("Add page note…");
+    }
+    const inField = contextMenuTemplate(
+      { ...base, isEditable: true, hasSelection: true, appPage: true, pageExtras: extras },
+      pageActions,
+    ).map((i) => i.label);
+    expect(inField).not.toContain("Print…");
+    const notOurs = contextMenuTemplate(
+      { ...base, isEditable: true, hasSelection: true, appPage: false, pageExtras: extras },
+      pageActions,
+    ).map((i) => i.label);
+    expect(notOurs).not.toContain("Add cross-link to the selected text…");
+  });
 });
 
 describe("GrammarChecker", () => {

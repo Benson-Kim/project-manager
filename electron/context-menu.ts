@@ -5,6 +5,8 @@ export interface ContextMenuPageExtras {
   canAddLink: boolean;
   canCompleteLink: boolean;
   pendingLabel?: string | null;
+  /** Words are selected: a link made here is to that passage (ADR-0074 §3.6). */
+  fromSelection?: boolean;
 }
 
 export interface ContextMenuState {
@@ -21,7 +23,10 @@ export interface ContextMenuState {
   grammar: { label: string; apply(): void }[] | "loading";
   /** The page is one of the app's own, so it can be printed or saved. */
   appPage: boolean;
-  /** Semantic page-level sticky notes and 1-to-1 cross-link menu items on non-editable app regions. */
+  /**
+   * Sticky notes and 1-to-1 cross-link items: on the app's pages off a field, and in a field
+   * where words are selected, since selected words can be linked to (ADR-0074 §3.6).
+   */
   pageExtras?: ContextMenuPageExtras | null;
 }
 
@@ -83,24 +88,31 @@ export function contextMenuTemplate(
       },
     ]);
   }
-  if (!s.isEditable && s.appPage) {
-    const extras = s.pageExtras;
+  const extras = s.appPage && (!s.isEditable || s.hasSelection) ? s.pageExtras : null;
+  if (extras) {
+    const passage = extras.fromSelection === true;
     const extraItems: MenuItemConstructorOptions[] = [];
-    if (extras?.canAddLink && a.addCrossLink) {
-      extraItems.push({ label: "Add cross-link here…", click: () => a.addCrossLink?.() });
+    if (extras.canAddLink && a.addCrossLink) {
+      extraItems.push({
+        label: passage ? "Add cross-link to the selected text…" : "Add cross-link here…",
+        click: () => a.addCrossLink?.(),
+      });
     }
-    if (extras?.canCompleteLink && a.completeCrossLink) {
+    if (extras.canCompleteLink && a.completeCrossLink) {
       const cleanLabel = extras.pendingLabel?.trim().slice(0, 40).replace(/&/g, "&&");
       extraItems.push({
-        label: cleanLabel ? `Complete cross-link with “${cleanLabel}”` : "Complete cross-link…",
+        label: cleanLabel
+          ? `Complete cross-link with “${cleanLabel}”${passage ? " here" : ""}`
+          : "Complete cross-link…",
         click: () => a.completeCrossLink?.(),
       });
     }
-    if (extras?.canAddNote && a.addPageNote) {
+    if (extras.canAddNote && a.addPageNote && !passage) {
       extraItems.push({ label: "Add page note…", click: () => a.addPageNote?.() });
     }
     if (extraItems.length > 0) groups.push(extraItems);
-
+  }
+  if (!s.isEditable && s.appPage) {
     groups.push([
       { label: "Print…", click: a.printPage },
       { label: "Save page as PDF…", click: a.savePageAsPdf },

@@ -1,0 +1,106 @@
+import { findPassage, passageAt, type Passage } from "../schemas/passage";
+
+/**
+ * The page side of a passage (ADR-0074 §3.6): reading the words a person selected, and finding
+ * and marking them again when a link lands on their page. The page's words are read once into
+ * one spaceless string with, for every character, the text node and offset it came from.
+ * Stickies, menus and the shell are not the page's words, so they are left out.
+ */
+const SKIPPED =
+  "script, style, noscript, nav, header, [data-sticky-area-skip], [data-testid='sticky-board'], [aria-hidden='true']";
+
+interface PageText {
+  text: string;
+  nodes: Text[];
+  offsets: number[];
+  /** Spaceless index at which each node's characters start. */
+  starts: Map<Text, number>;
+}
+
+function readPageText(root: Node): PageText {
+  const nodes: Text[] = [];
+  const offsets: number[] = [];
+  const starts = new Map<Text, number>();
+  let text = "";
+  const walker = root.ownerDocument!.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement?.closest(SKIPPED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    starts.set(node, text.length);
+    const data = node.data;
+    for (let i = 0; i < data.length; i++) {
+      if (/\s/.test(data[i]!)) continue;
+      text += data[i];
+      nodes.push(node);
+      offsets.push(i);
+    }
+  }
+  return { text, nodes, offsets, starts };
+}
+
+/**
+ * The spaceless index of a DOM boundary point: the first of the page's characters at or after it.
+ * The page's characters are in document order, so the point is found by halving.
+ */
+function indexAt(page: PageText, container: Node, offset: number): number {
+  const start =
+    container.nodeType === Node.TEXT_NODE ? page.starts.get(container as Text) : undefined;
+  if (start !== undefined)
+    return start + (container as Text).data.slice(0, offset).replace(/\s+/g, "").length;
+  const point = container.ownerDocument!.createRange();
+  point.setStart(container, offset);
+  let low = 0;
+  let high = page.nodes.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (point.comparePoint(page.nodes[mid]!, page.offsets[mid]!) < 0) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+/** The passage the person has selected inside `root`, or null when nothing is selected there. */
+export function selectedPassage(root: Element | null): Passage | null {
+  if (!root || typeof window === "undefined") return null;
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  const shown = selection.toString();
+  if (!shown.trim()) return null;
+  const page = readPageText(root);
+  const start = indexAt(page, range.startContainer, range.startOffset);
+  const end = indexAt(page, range.endContainer, range.endOffset);
+  if (end <= start) return null;
+  return passageAt(page.text, start, end, shown);
+}
+
+/** Where a passage is on the page now, as a DOM range, or null when it cannot be found. */
+export function passageRange(root: Element | null, passage: Passage): Range | null {
+  if (!root) return null;
+  const page = readPageText(root);
+  const found = findPassage(page.text, passage);
+  if (!found) return null;
+  const range = root.ownerDocument.createRange();
+  range.setStart(page.nodes[found.start]!, page.offsets[found.start]!);
+  range.setEnd(page.nodes[found.end - 1]!, page.offsets[found.end - 1]! + 1);
+  return range;
+}
+
+export const PASSAGE_HIGHLIGHT = "cl-passage";
+
+/**
+ * Marks a found passage without touching the page's markup (an editor owns that), and brings it
+ * into view. Browsers without highlights still scroll to it. Returns a function that unmarks it.
+ */
+export function showPassage(range: Range, reducedMotion: boolean): () => void {
+  const target = range.startContainer.parentElement;
+  target?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+  const registry = (globalThis.CSS as { highlights?: Map<string, unknown> } | undefined)
+    ?.highlights;
+  const Mark = (globalThis as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
+  if (!registry || !Mark) return () => undefined;
+  registry.set(PASSAGE_HIGHLIGHT, new Mark(range));
+  return () => registry.delete(PASSAGE_HIGHLIGHT);
+}

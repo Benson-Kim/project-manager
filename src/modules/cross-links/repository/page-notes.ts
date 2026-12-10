@@ -36,6 +36,7 @@ export function mapPageNoteRow(raw: unknown): PageNoteItem {
     color: row.Color,
     posX: row.PosX,
     posY: row.PosY,
+    isHidden: row.IsHidden,
     href: buildLocationHref(loc, row.ProjectId),
     createdBy: row.CreatedBy,
     createdAtUtc: row.CreatedAtUtc,
@@ -109,6 +110,7 @@ export async function updatePageNote(
     Color: parsed.color,
     PosX: parsed.posX,
     PosY: parsed.posY,
+    IsHidden: parsed.isHidden ?? null,
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
   });

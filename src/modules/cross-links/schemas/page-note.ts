@@ -35,6 +35,8 @@ export const updatePageNoteInput = z.object({
   color: z.enum(STICKY_COLORS).default("yellow"),
   posX: stickyPlace,
   posY: stickyPlace,
+  /** Folded to a mark in its place (ADR-0074 §3.6); left out, it stays as it was. */
+  isHidden: z.boolean().optional(),
   rowVer: z.coerce.number().int().positive(),
 });
 
@@ -70,6 +72,7 @@ export const pageNoteDbRowSchema = z.object({
   Color: z.enum(STICKY_COLORS),
   PosX: z.coerce.number().int(),
   PosY: z.coerce.number().int(),
+  IsHidden: z.boolean().optional().default(false),
   CreatedBy: z.number().int().positive(),
   CreatedAtUtc: isoDateTimeParser,
   UpdatedAtUtc: isoDateTimeParser.nullable(),
@@ -83,6 +86,7 @@ export interface PageNoteItem extends LocationAnchor {
   color: StickyColor;
   posX: number;
   posY: number;
+  isHidden: boolean;
   href: string;
   createdBy: number;
   createdAtUtc: string;
@@ -103,6 +107,7 @@ export type PageNoteDbRow = {
   Color: StickyColor;
   PosX: number;
   PosY: number;
+  IsHidden?: boolean;
   CreatedBy: number;
   CreatedAtUtc: Date | string;
   UpdatedAtUtc: Date | string | null;

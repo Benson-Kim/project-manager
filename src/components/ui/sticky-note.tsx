@@ -66,6 +66,7 @@ export function StickyNote({
   onColor,
   onText,
   onRemove,
+  onHide,
 }: {
   text: string;
   color: StickyColor;
@@ -83,6 +84,8 @@ export function StickyNote({
   onColor?: (color: StickyColor) => void;
   onText?: (text: string) => void;
   onRemove?: () => void;
+  /** Folds the note to a mark in its place; it stays, unlike removing it. */
+  onHide?: () => void;
 }) {
   const body = useRef<HTMLDivElement>(null);
   const placed = x !== undefined && y !== undefined;
@@ -140,6 +143,21 @@ export function StickyNote({
         ) : (
           <span aria-hidden="true" />
         )}
+        {onHide ? (
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onHide();
+            }}
+            aria-label={M.hide}
+            data-testid={testId ? `${testId}-hide` : undefined}
+            className="nb-plain-focus inline-flex size-6 shrink-0 items-center justify-center rounded-md text-xs leading-none opacity-50 hover:opacity-100"
+          >
+            <span aria-hidden="true">–</span>
+          </button>
+        ) : null}
         {onRemove && !readOnly ? (
           <button
             type="button"

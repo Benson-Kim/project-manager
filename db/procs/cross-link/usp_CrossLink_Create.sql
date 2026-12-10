@@ -26,6 +26,13 @@ CREATE OR ALTER PROCEDURE dbo.usp_CrossLink_Create
     @EndAPosY        INT           = 0,
     @EndBPosX        INT           = 0,
     @EndBPosY        INT           = 0,
+    -- Wider than the columns, so an over-long passage is refused rather than cut short.
+    @EndAQuote       NVARCHAR(400) = NULL,
+    @EndAQuotePrefix NVARCHAR(80)  = NULL,
+    @EndAQuoteSuffix NVARCHAR(80)  = NULL,
+    @EndBQuote       NVARCHAR(400) = NULL,
+    @EndBQuotePrefix NVARCHAR(80)  = NULL,
+    @EndBQuoteSuffix NVARCHAR(80)  = NULL,
     @ActorUserId     INT
 AS
 BEGIN
@@ -79,18 +86,32 @@ BEGIN
        OR @EndBPosX NOT BETWEEN 0 AND 20000 OR @EndBPosY NOT BETWEEN 0 AND 20000
         THROW 50004, N'VALIDATION:That place is off the page', 1;
 
+    -- A passage (ADR-0074 §3.6): the selected words, with a few either side to find them again.
+    -- Words either side mean nothing without the words they surround.
+    SET @EndAQuote = NULLIF(LTRIM(RTRIM(@EndAQuote)), N'');
+    SET @EndBQuote = NULLIF(LTRIM(RTRIM(@EndBQuote)), N'');
+    IF @EndAQuote IS NULL SELECT @EndAQuotePrefix = NULL, @EndAQuoteSuffix = NULL;
+    IF @EndBQuote IS NULL SELECT @EndBQuotePrefix = NULL, @EndBQuoteSuffix = NULL;
+    IF LEN(@EndAQuote) > 300 OR LEN(@EndBQuote) > 300
+       OR LEN(@EndAQuotePrefix) > 40 OR LEN(@EndAQuoteSuffix) > 40
+       OR LEN(@EndBQuotePrefix) > 40 OR LEN(@EndBQuoteSuffix) > 40
+        THROW 50004, N'VALIDATION:Choose a shorter passage', 1;
+
     -- Plain-text invariant: refuse HTML tags in any text column.
     IF @EndALabel COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
        OR @EndBLabel COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
        OR @LinkTitle COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
        OR (@NoteText IS NOT NULL AND @NoteText COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%')
         THROW 50004, N'VALIDATION:HTML is not allowed in cross-link text', 1;
+    -- A passage is plain text, never shown as markup; it is matched against the page's own words.
 
     IF @EndAModule = @EndBModule
        AND ISNULL(@LiveProjectA, -1) = ISNULL(@LiveProjectB, -1)
        AND ISNULL(@EndAEntityId, -1) = ISNULL(@EndBEntityId, -1)
        AND ISNULL(@EndASubEntityId, -1) = ISNULL(@EndBSubEntityId, -1)
        AND ISNULL(@EndAAnchorKey, N'') = ISNULL(@EndBAnchorKey, N'')
+       -- Two passages on one page are two places.
+       AND ISNULL(@EndAQuote, N'') = ISNULL(@EndBQuote, N'')
         THROW 50004, N'VALIDATION:Choose two different places to link', 1;
 
     BEGIN TRAN;
@@ -257,12 +278,16 @@ BEGIN
     INSERT INTO app.CrossLink (
         EndAModule, EndAProjectId, EndAEntityId, EndASubEntityId, EndAAnchorKind, EndAAnchorKey, EndALabel,
         EndBModule, EndBProjectId, EndBEntityId, EndBSubEntityId, EndBAnchorKind, EndBAnchorKey, EndBLabel,
-        LinkTitle, NoteText, Color, EndAPosX, EndAPosY, EndBPosX, EndBPosY, CreatedBy
+        LinkTitle, NoteText, Color, EndAPosX, EndAPosY, EndBPosX, EndBPosY,
+        EndAQuote, EndAQuotePrefix, EndAQuoteSuffix, EndBQuote, EndBQuotePrefix, EndBQuoteSuffix,
+        CreatedBy
     )
     VALUES (
         @EndAModule, @LiveProjectA, @EndAEntityId, @EndASubEntityId, @EndAAnchorKind, @EndAAnchorKey, @EndALabel,
         @EndBModule, @LiveProjectB, @EndBEntityId, @EndBSubEntityId, @EndBAnchorKind, @EndBAnchorKey, @EndBLabel,
-        @LinkTitle, @NoteText, @Color, @EndAPosX, @EndAPosY, @EndBPosX, @EndBPosY, @ActorUserId
+        @LinkTitle, @NoteText, @Color, @EndAPosX, @EndAPosY, @EndBPosX, @EndBPosY,
+        @EndAQuote, @EndAQuotePrefix, @EndAQuoteSuffix, @EndBQuote, @EndBQuotePrefix, @EndBQuoteSuffix,
+        @ActorUserId
     );
 
     DECLARE @Id INT = SCOPE_IDENTITY();
@@ -298,6 +323,14 @@ BEGIN
            EndAPosY,
            EndBPosX,
            EndBPosY,
+           EndAQuote,
+           EndAQuotePrefix,
+           EndAQuoteSuffix,
+           EndAHidden,
+           EndBQuote,
+           EndBQuotePrefix,
+           EndBQuoteSuffix,
+           EndBHidden,
            LinkTitle,
            NoteText,
            Color,

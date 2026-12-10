@@ -38,7 +38,11 @@ import {
   resolveFallbackPageLabel,
   writeElectronContextMenuHint,
 } from "./anchor-capture";
-import { consumeCrossLinkReturnHop, rememberCrossLinkReturnHop } from "./anchor-slot";
+import {
+  consumeCrossLinkArrival,
+  consumeCrossLinkReturnHop,
+  rememberCrossLinkReturnHop,
+} from "./anchor-slot";
 import { ArrivalReturn } from "./arrival-return";
 import { crossLinkPlace, crossLinksOnBoard } from "./board-stickies";
 import { CrossLinkMenuContext, crossLinkMenuEntries } from "./context-menu-bridge";
@@ -52,6 +56,7 @@ import {
 } from "./pending-link-storage";
 import { PendingPortalDock } from "./pending-portal-dock";
 import { StickyBoard, type BoardSticky } from "./sticky-board";
+import { passageRange, selectedPassage, showPassage } from "./passage-dom";
 
 type DesktopContextBridge = {
   onAddPageNote?: (listener: () => void) => () => void;
@@ -77,6 +82,30 @@ function stickyAreaRect(): DOMRect | null {
   if (typeof document === "undefined") return null;
   return document.querySelector("[data-sticky-area]")?.getBoundingClientRect() ?? null;
 }
+
+/** The right-clicked place, narrowed to the selected words when some are selected there. */
+function withSelectedPassage(
+  endpoint: EndpointWithLabel | null,
+  root: Element | null,
+): EndpointWithLabel | null {
+  if (!endpoint) return null;
+  const passage = selectedPassage(root);
+  return passage ? { ...endpoint, passage } : endpoint;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+/** How long a link's arrival keeps looking for its passage while the page draws itself. */
+const PASSAGE_TRIES = 16;
+const PASSAGE_TRY_MS = 250;
+const PASSAGE_SHOWN_MS = 8000;
+const ATTENTION_MS = 3600;
 
 /** A link's note and a page note share one board, so each says which it is. */
 function linkKey(crossLinkId: number): string {
@@ -192,6 +221,11 @@ function CrossLinkContextHostInner({
     returnHref: string;
     returnLabel: string;
   } | null>(null);
+  /** The link just followed here: its passage is found and its note opened (ADR-0074 §3.6). */
+  const [arrivedLinkId, setArrivedLinkId] = useState<number | null>(null);
+  /** Hidden notes opened for this visit only, as a followed link's note is. */
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
+  const [attentionKey, setAttentionKey] = useState<string | null>(null);
 
   const location = useMemo(
     () => parseLocationFromHref(pathname, search, pageDomState.entityId),
@@ -335,7 +369,7 @@ function CrossLinkContextHostInner({
   const savePageNote = useCallback(
     async (
       note: PageNoteItem,
-      change: Partial<Pick<PageNoteItem, "body" | "color" | "posX" | "posY">>,
+      change: Partial<Pick<PageNoteItem, "body" | "color" | "posX" | "posY" | "isHidden">>,
     ) => {
       const next = { ...note, ...change };
       setNotes((all) => all.map((n) => (n.pageNoteId === next.pageNoteId ? next : n)));
@@ -345,6 +379,7 @@ function CrossLinkContextHostInner({
         color: next.color,
         posX: next.posX,
         posY: next.posY,
+        isHidden: change.isHidden,
         rowVer: note.rowVer,
       });
       if (!res.ok) {
@@ -403,7 +438,9 @@ function CrossLinkContextHostInner({
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
-      if (active) setArrivalReturn(consumeCrossLinkReturnHop(pathname));
+      if (!active) return;
+      setArrivalReturn(consumeCrossLinkReturnHop(pathname));
+      setArrivedLinkId(consumeCrossLinkArrival(pathname));
     });
     return () => {
       active = false;
@@ -435,6 +472,51 @@ function CrossLinkContextHostInner({
     }, 3600);
     return () => window.clearTimeout(timer);
   }, [pathname, search, links.length]);
+
+  // A followed link lands on its passage and opens its note, hidden or not, for this visit. The
+  // marks and timers it leaves belong to the visit, so they go when the page does.
+  const arrivalWork = useRef<{ timers: number[]; unmark: () => void }>({
+    timers: [],
+    unmark: () => undefined,
+  });
+  useEffect(() => {
+    const work = arrivalWork.current;
+    return () => {
+      for (const timer of work.timers) window.clearTimeout(timer);
+      work.timers = [];
+      work.unmark();
+      work.unmark = () => undefined;
+    };
+  }, [pathname]);
+
+  useEffect(() => {
+    if (arrivedLinkId === null) return;
+    const link = links.find((one) => one.crossLinkId === arrivedLinkId);
+    if (!link) return;
+    const key = linkKey(link.crossLinkId);
+    const work = arrivalWork.current;
+    const later = (run: () => void, ms: number) => work.timers.push(window.setTimeout(run, ms));
+    let tries = 0;
+    const look = () => {
+      const passage = link.here.passage;
+      if (!passage) return;
+      const range = passageRange(containerRef.current, passage);
+      if (range) {
+        work.unmark();
+        work.unmark = showPassage(range, prefersReducedMotion());
+        later(() => work.unmark(), PASSAGE_SHOWN_MS);
+        return;
+      }
+      if (++tries < PASSAGE_TRIES) later(look, PASSAGE_TRY_MS);
+    };
+    void Promise.resolve().then(() => {
+      setArrivedLinkId(null);
+      setRevealed((open) => new Set(open).add(key));
+      setAttentionKey(key);
+      later(() => setAttentionKey(null), ATTENTION_MS);
+      look();
+    });
+  }, [arrivedLinkId, links]);
 
   /**
    * Where a new sticky goes: the spot the menu was opened at, read against the page's own area,
@@ -531,10 +613,8 @@ function CrossLinkContextHostInner({
       clearElectronContextMenuHint();
       return;
     }
-    const endpoint = resolveEndpointFromTarget(
-      event.target,
-      pathname,
-      search,
+    const endpoint = withSelectedPassage(
+      resolveEndpointFromTarget(event.target, pathname, search, containerRef.current),
       containerRef.current,
     );
     lastCaptureRef.current = {
@@ -552,16 +632,17 @@ function CrossLinkContextHostInner({
   function handleContextMenuBubble(event: React.MouseEvent<HTMLDivElement>) {
     if (hasDesktopBridge()) return;
     if (event.defaultPrevented || event.shiftKey) return;
-    if (isEditableElement(event.target) || hasNonEmptySelection()) return;
     const el = event.target instanceof Element ? event.target : null;
-    if (el?.closest("nav, header, a[href]")) return;
-
-    const endpoint = resolveEndpointFromTarget(
-      event.target,
-      pathname,
-      search,
+    if (el?.closest("nav, header")) return;
+    // Selected words, even in a field being written, can be linked to (ADR-0074 §3.6).
+    const endpoint = withSelectedPassage(
+      resolveEndpointFromTarget(event.target, pathname, search, containerRef.current),
       containerRef.current,
     );
+    if (!endpoint?.passage) {
+      if (isEditableElement(event.target) || hasNonEmptySelection()) return;
+      if (el?.closest("a[href]")) return;
+    }
     if (!endpoint) return;
     event.preventDefault();
     setWebMenu({ at: { x: event.clientX, y: event.clientY }, endpoint });
@@ -575,7 +656,10 @@ function CrossLinkContextHostInner({
     const targetEl =
       document.activeElement instanceof Element ? document.activeElement : containerRef.current;
     if (targetEl?.closest("nav, header")) return;
-    const endpoint = resolveEndpointFromTarget(targetEl, pathname, search, containerRef.current);
+    const endpoint = withSelectedPassage(
+      resolveEndpointFromTarget(targetEl, pathname, search, containerRef.current),
+      containerRef.current,
+    );
     if (!endpoint) return;
     event.preventDefault();
     const rect = targetEl?.getBoundingClientRect();
@@ -697,10 +781,16 @@ function CrossLinkContextHostInner({
   const saveCrossLink = useCallback(
     async (
       link: CrossLinkItem,
-      change: { noteText?: string | null; color?: StickyColor; place?: { x: number; y: number } },
+      change: {
+        noteText?: string | null;
+        color?: StickyColor;
+        place?: { x: number; y: number };
+        hidden?: boolean;
+      },
     ) => {
       const noteText = change.noteText === undefined ? link.noteText : change.noteText;
       const color = change.color ?? link.color;
+      const hidden = change.hidden ?? link.here.hidden;
       setLinks((all) =>
         all.map((one) =>
           one.crossLinkId === link.crossLinkId
@@ -708,9 +798,11 @@ function CrossLinkContextHostInner({
                 ...one,
                 noteText,
                 color,
-                here: change.place
-                  ? { ...one.here, posX: change.place.x, posY: change.place.y }
-                  : one.here,
+                here: {
+                  ...one.here,
+                  hidden,
+                  ...(change.place ? { posX: change.place.x, posY: change.place.y } : {}),
+                },
               }
             : one,
         ),
@@ -723,6 +815,7 @@ function CrossLinkContextHostInner({
         side: link.side,
         posX: change.place?.x,
         posY: change.place?.y,
+        hidden: change.hidden,
         rowVer: link.rowVer,
       });
       if (!res.ok) {
@@ -759,6 +852,8 @@ function CrossLinkContextHostInner({
       color: note.color,
       x: note.posX,
       y: note.posY,
+      hidden: note.isHidden && !revealed.has(String(note.pageNoteId)),
+      attention: attentionKey === String(note.pageNoteId),
     }));
     boardLinks.forEach((link, seat) => {
       const place = crossLinkPlace(link, notes.length + seat);
@@ -770,16 +865,27 @@ function CrossLinkContextHostInner({
         y: place.y,
         maxLength: MAX_LINK_NOTE_LEN,
         placeholder: messages.crossLinks.linkNotePlaceholder,
+        hidden: link.here.hidden && !revealed.has(linkKey(link.crossLinkId)),
+        attention: attentionKey === linkKey(link.crossLinkId),
+        markLabel: link.linkTitle,
         heading: <span data-testid={`board-cross-link-${link.crossLinkId}`}>{link.linkTitle}</span>,
         footer: (
           <div className="flex items-center justify-between gap-1 text-[11px] font-medium">
             <Link
               href={link.there.href}
-              onClick={() => rememberCrossLinkReturnHop(link.here, link.there)}
+              onClick={() => rememberCrossLinkReturnHop(link)}
               data-testid={`board-cross-link-jump-${link.crossLinkId}`}
               className="min-w-0 truncate underline-offset-2 hover:underline"
             >
               ↗ {messages.crossLinks.targetPrefix}: {link.there.label}
+              {link.there.passage ? (
+                <span
+                  data-testid={`board-cross-link-passage-${link.crossLinkId}`}
+                  className="block truncate font-normal italic opacity-80"
+                >
+                  “{link.there.passage.exact}”
+                </span>
+              ) : null}
             </Link>
             <button
               type="button"
@@ -796,9 +902,16 @@ function CrossLinkContextHostInner({
       });
     });
     if (draft)
-      placed.push({ key: DRAFT_KEY, text: "", color: draft.color, x: draft.x, y: draft.y });
+      placed.push({
+        key: DRAFT_KEY,
+        text: "",
+        color: draft.color,
+        x: draft.x,
+        y: draft.y,
+        unhideable: true,
+      });
     return placed;
-  }, [notes, boardLinks, draft]);
+  }, [notes, boardLinks, draft, revealed, attentionKey]);
 
   const noteForKey = useCallback(
     (key: string) => notes.find((note) => String(note.pageNoteId) === key) ?? null,
@@ -891,6 +1004,21 @@ function CrossLinkContextHostInner({
               const note = noteForKey(key);
               if (note) void removePageNote(note);
             }}
+            onHide={(key, hidden) => {
+              setRevealed((open) => {
+                if (!open.has(key)) return open;
+                const next = new Set(open);
+                next.delete(key);
+                return next;
+              });
+              const link = linkForKey(key);
+              if (link) {
+                void saveCrossLink(link, { hidden });
+                return;
+              }
+              const note = noteForKey(key);
+              if (note) void savePageNote(note, { isHidden: hidden });
+            }}
           />
         </div>
       </div>
@@ -936,7 +1064,11 @@ function CrossLinkContextHostInner({
         toLabel={
           linkDialog?.mode === "edit" ? linkDialog.link.endB.label : (linkDialog?.endB.label ?? "")
         }
-        initialTitle={linkDialog?.mode === "edit" ? linkDialog.link.linkTitle : ""}
+        initialTitle={
+          linkDialog?.mode === "edit"
+            ? linkDialog.link.linkTitle
+            : ((linkDialog?.endA.passage ?? linkDialog?.endB.passage)?.exact.slice(0, 120) ?? "")
+        }
         initialNote={linkDialog?.mode === "edit" ? linkDialog.link.noteText : null}
         initialColor={linkDialog?.mode === "edit" ? linkDialog.link.color : "yellow"}
         pending={mutationPending}

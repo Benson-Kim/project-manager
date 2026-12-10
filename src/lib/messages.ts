@@ -3294,6 +3294,8 @@ export const messages = {
     body: "Note",
     remove: "Remove note",
     add: "Add note",
+    hide: "Hide note",
+    show: (label: string) => (label ? `Show note: ${label}` : "Show note"),
   },
   richText: {
     toolbar: "Formatting",
@@ -4058,6 +4060,8 @@ export const messages = {
   crossLinks: {
     sectionTitle: "Cross-links and notes",
     addCrossLinkMenu: "Add cross-link here…",
+    addPassageLinkMenu: "Add cross-link to the selected text…",
+    completePassageLinkMenu: (label: string) => `Complete cross-link with “${label}” here`,
     completeCrossLinkMenu: "Complete cross-link…",
     completeCrossLinkWithMenu: (label: string) => `Complete cross-link with “${label}”`,
     addPageNoteMenu: "Add page note…",

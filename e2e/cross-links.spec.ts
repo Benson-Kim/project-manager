@@ -205,3 +205,145 @@ test("creates a 1-to-1 cross-link across windows via Pending Portal Dock, jumps,
   ).toHaveCount(0);
   await second.close();
 });
+
+test("hides a page note to a mark in its place, keeps it hidden, and opens it again", async ({
+  page,
+}) => {
+  test.slow();
+  const noteBody = `E2E hidden note ${Date.now()}`;
+  await page.goto("/");
+  await expect(page.getByTestId("page-title")).toBeVisible();
+  await closeAlarmToast(page);
+
+  await page.getByTestId("todo-calendar").click({ button: "right" });
+  await page.getByTestId("cl-menu-add-note").click();
+  const fresh = page.getByTestId("sticky-note-draft");
+  // A note not yet written down has nothing to fold away.
+  await expect(fresh.getByRole("button", { name: S.hide })).toHaveCount(0);
+  await fresh.getByRole("textbox", { name: S.body }).fill(noteBody);
+  await page.getByTestId("page-title").click();
+
+  const note = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: noteBody }).first();
+  await expect(note).toBeVisible({ timeout: 15_000 });
+  const noteId = await note.getAttribute("data-testid");
+  await note.getByRole("button", { name: S.hide }).click();
+  const mark = page.getByTestId(`${noteId}-mark`);
+  await expect(mark).toBeVisible();
+  await expect(page.getByTestId(noteId!)).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByTestId(`${noteId}-mark`)).toBeVisible({ timeout: 15_000 });
+  await axeClean(page);
+  await page.getByTestId(`${noteId}-mark`).click();
+  const opened = page.getByTestId(noteId!);
+  await expect(opened).toContainText(noteBody);
+
+  await page.reload();
+  const kept = page.getByTestId(noteId!);
+  await expect(kept).toBeVisible({ timeout: 15_000 });
+  await kept.getByRole("button", { name: S.remove }).click();
+  await expect(page.getByTestId(noteId!)).toHaveCount(0);
+});
+
+test("links selected words and lands on them, opening the link's note at the other end", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now();
+  const phrase = `archive folder ${stamp}`;
+  const riskDesc = `E2E passage risk: on disk, include the ${phrase} before the audit.`;
+
+  await page.goto("/projects/2/risks-issues?view=list&id=new");
+  const form = page.getByTestId("risk-issue-form");
+  await form.getByRole("textbox", { name: messages.risksIssues.description }).fill(riskDesc);
+  await page.getByTestId("risk-issue-save").click();
+  await expect(page.getByTestId("toast-success").first()).toBeVisible({ timeout: 15_000 });
+  await page.goto(`/projects/2/risks-issues?view=list&q=${encodeURIComponent(String(stamp))}`);
+  await closeAlarmToast(page);
+
+  const row = page.locator("tr[data-cl-anchor='record']").filter({ hasText: riskDesc }).first();
+  await expect(row).toBeVisible();
+  // Select just the phrase inside the description, then right-click it.
+  await row.evaluate((el, words) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent?.indexOf(words) ?? -1;
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + words.length);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return;
+    }
+    throw new Error("phrase not found");
+  }, phrase);
+  await row.getByText(phrase, { exact: false }).click({ button: "right" });
+  const linkItem = page.getByTestId("cl-menu-add-link");
+  await expect(linkItem).toHaveText(C.addPassageLinkMenu);
+  await linkItem.click();
+  await expect(page.getByTestId("pending-cross-link-dock")).toBeVisible();
+
+  const second = await context.newPage();
+  await second.goto("/projects/2/decisions?view=list");
+  await closeAlarmToast(second);
+  await expect(second.getByTestId("pending-cross-link-dock")).toBeVisible({ timeout: 10_000 });
+  await second.getByTestId("pending-cross-link-complete-here").click();
+  const dialog = second.getByRole("dialog", { name: C.dialogCreateLinkTitle });
+  // The selected words are the link's title until the person names it otherwise.
+  await expect(dialog.getByLabel(C.dialogLinkTitleLabel)).toHaveValue(phrase);
+  await dialog.getByRole("button", { name: messages.actions.save }).click();
+  await expect(dialog).toBeHidden();
+
+  const board = second.getByTestId("sticky-board");
+  const jump = board.locator('[data-testid^="board-cross-link-jump-"]').first();
+  await expect(board.locator('[data-testid^="board-cross-link-passage-"]').first()).toContainText(
+    phrase,
+  );
+  const linkId = (await jump.getAttribute("data-testid"))!.replace("board-cross-link-jump-", "");
+
+  // Fold the note at this end: following the link back here later opens it again.
+  const linkNote = second.getByTestId(`sticky-note-link-${linkId}`);
+  await linkNote.getByRole("button", { name: S.hide }).click();
+  await expect(second.getByTestId(`sticky-note-link-${linkId}-mark`)).toBeVisible();
+
+  // Follow the link from the risk's end: it lands on the selected words and marks them.
+  await page.reload();
+  const riskEnd = page.getByTestId(`board-cross-link-jump-${linkId}`);
+  if (await riskEnd.count()) {
+    await riskEnd.click();
+  } else {
+    await page.locator(`[data-testid="cross-link-chip-${linkId}"] a`).click();
+  }
+  await page.waitForURL(/\/projects\/2\/decisions/);
+  await expect(page.getByTestId(`sticky-note-link-${linkId}`)).toBeVisible({ timeout: 15_000 });
+
+  await second.locator(`[data-testid="sticky-note-link-${linkId}-mark"]`).click();
+  await second
+    .getByTestId(`sticky-note-link-${linkId}`)
+    .locator(`[data-testid="board-cross-link-jump-${linkId}"]`)
+    .click();
+  await second.waitForURL(/\/projects\/2\/risks-issues/);
+  await expect
+    .poll(() => second.evaluate(() => CSS.highlights?.has("cl-passage") ?? false), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+  const marked = await second.evaluate(() => {
+    const mark = CSS.highlights.get("cl-passage") as unknown as Set<Range>;
+    return [...mark][0]?.toString() ?? "";
+  });
+  expect(marked.replace(/\s+/g, " ")).toBe(phrase);
+
+  // Clean up from the decisions end, where the link's note is open.
+  await page
+    .getByTestId(`sticky-note-link-${linkId}`)
+    .getByRole("button", { name: S.remove })
+    .click();
+  const confirm = page.getByRole("dialog", { name: C.confirmDeleteLinkTitle });
+  await confirm.getByRole("button", { name: C.deleteAction }).click();
+  await expect(page.getByTestId(`sticky-note-link-${linkId}`)).toHaveCount(0);
+  await second.close();
+});
