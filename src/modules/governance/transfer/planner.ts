@@ -103,12 +103,18 @@ function resolveAll(input: GovernancePlanInput): Record<GovernanceTable, Resolve
       stageUid: stageUid(s, stagesInFile),
       deliverableId: deliverableId(d, local),
     };
+    /**
+     * A tolerance with neither owner is the project's own. So a stage or work package tolerance
+     * whose owner the target does not have cannot simply lose the reference: it would come back
+     * as a tolerance over the whole project. It is dropped and named in the report instead.
+     */
+    const lostOwner = ref(s, values.stageUid) || ref(d, values.deliverableId);
     return {
       uid,
       label: rest.statusNotes ?? rest.scopeTolerance ?? uid,
       values,
-      lostRefs: ref(s, values.stageUid) || ref(d, values.deliverableId),
-      drop: false,
+      lostRefs: lostOwner,
+      drop: lostOwner,
     };
   });
 
@@ -203,6 +209,15 @@ export function planGovernance(input: GovernancePlanInput): GovernancePlan {
       }
       if (canonicalJson(here.values) === canonicalJson(entry.values)) {
         builder.unchanged();
+        continue;
+      }
+      /**
+       * A report released as Final is frozen: the proc refuses to edit one, so an import that
+       * tried would roll the whole file back. The issued document stands and the file's version
+       * of it is named in the report instead.
+       */
+      if (table === "reports" && here.values.releaseState === "Final") {
+        builder.keptLocal({ uid: entry.uid, label: entry.label });
         continue;
       }
       ops.push({ table, uid: entry.uid, id: here.id, rowVer: here.rowVer, values: entry.values });

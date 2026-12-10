@@ -170,6 +170,7 @@ const VERBS: Record<string, string> = {
   Finalize: "update",
   SetApprovals: "update",
   SetDistribution: "update",
+  SetRevisions: "update",
   Delete: "delete",
   // Attachments (ADR-0026): reading them is reading the record; adding, renaming or removing one
   // edits it, so even RemoveFile is the owner's update (user decision 2026-10-10).
