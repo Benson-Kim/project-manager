@@ -29,12 +29,12 @@ export default async function ProjectWorkspaceLayout({
   if (projectId === null) notFound();
 
   // An absent project, or one the actor is not on, is a 404 (ADR-0021).
-  await orNotFound(getProjectCached(projectId, session.userId));
+  const project = await orNotFound(getProjectCached(projectId, session.userId));
 
   return (
     <div className="flex flex-col flex-1">
       <div className="px-4 pt-4 sm:px-6 sm:pt-6 print:hidden">
-        <ProjectSectionNav projectId={projectId} />
+        <ProjectSectionNav projectId={projectId} governanceMode={project.GovernanceMode} />
       </div>
       <main data-print-bare className="flex flex-col flex-1 py-6 sm:py-8">
         {children}
