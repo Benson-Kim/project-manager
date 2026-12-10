@@ -63,6 +63,7 @@ import { slotOf, slotText } from "../planner";
 import { TodoCalendarButton } from "./todo-calendar-dialog";
 import { TodoToolbar } from "./todo-toolbar";
 import { TodoBulkActions } from "./todo-bulk-actions";
+import { occupiedDay, TimeOffBadge } from "./time-off";
 import { notifySaved } from "@/lib/cross-window";
 
 type Row = TodoItemListRow;
@@ -153,6 +154,10 @@ function ReorderControls({
   );
 }
 
+/** The day a list row occupies: its slot's day, else its (next) due date. */
+const rowDay = (r: Row) =>
+  occupiedDay({ ScheduledStart: r.ScheduledStart, DueDate: listedDates(r).DueDate });
+
 const PILL =
   "inline-flex items-center rounded-full border border-line bg-surface-sunken px-1.5 py-0.5 text-xs font-medium text-ink-muted";
 
@@ -210,6 +215,7 @@ function buildColumns(
         <>
           {r.TodoItem}
           {r.Repeats ? <RepeatsBadge className="ml-1.5" /> : null}
+          <TimeOffBadge personId={r.AssigneePersonId} day={rowDay(r)} className="ml-1.5" />
         </>
       ),
     }),
@@ -421,6 +427,7 @@ export function TodoView({
             <Badge value={row.Priority} />
             {row.Repeats ? <RepeatsBadge /> : null}
             <CalendarMarker row={row} />
+            <TimeOffBadge personId={row.AssigneePersonId} day={rowDay(row)} />
           </div>
           {projects && row.ProjectName ? (
             <p className="text-xs text-ink-muted">

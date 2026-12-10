@@ -362,6 +362,7 @@ describe("datasheet form values round-trip through each update form schema", () 
         Priority: "High",
         Status: "In Review",
         Assignee: "Ada",
+        AssigneePersonId: 5,
         TodoType: "Follow-up",
         EffortHours: 2.5,
         PredecessorTodoItemId: null,

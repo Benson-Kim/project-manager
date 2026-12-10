@@ -257,6 +257,7 @@ export const calendarTodoRowSchema = z
     Priority: z.string().nullable(),
     Status: z.string().nullable(),
     Assignee: z.string().nullable(),
+    AssigneePersonId: z.number().int().nullable().default(null),
     Notes: z.string().nullable(),
     ScheduledStart: z.date().nullable().optional(),
     ScheduledEnd: z.date().nullable().optional(),
@@ -276,6 +277,7 @@ export const calendarTodoRowSchema = z
     priority: r.Priority,
     status: r.Status,
     assignee: r.Assignee,
+    assigneePersonId: r.AssigneePersonId,
     noteLine: notesFirstLine(r.Notes),
     slot:
       r.ScheduledStart && r.ScheduledEnd

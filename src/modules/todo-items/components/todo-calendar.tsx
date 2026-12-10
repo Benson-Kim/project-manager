@@ -12,7 +12,7 @@ import { isCalendarMonth } from "@/lib/day-input";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { entryHasAlert, hiddenAlerted, type CalendarEntry, type MonthGrid } from "../calendar";
-import { nonWorkingDaysByDay } from "../non-working-days";
+import { nonWorkingDaysByDay, whoIsOut } from "../non-working-days";
 import { plannerStartFor } from "../planner";
 import type { NonWorkingDay } from "../schemas/non-working-day";
 import { isClosedStatus } from "../schemas/todo-item";
@@ -27,6 +27,7 @@ import {
 } from "./calendar-find";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
 import { NonWorkingDayMark } from "./non-working-day-mark";
+import { TimeOffBadge, WhoIsOut } from "./time-off";
 import { NonWorkingDaysButton } from "./non-working-days-button";
 import { TodoOccurrenceDialog } from "./todo-occurrence-dialog";
 
@@ -233,6 +234,11 @@ function DayEntries({
         <li key={entry.key} className="flex items-center gap-0.5">
           <div className="min-w-0 flex-1">
             <EntryButton entry={entry} onOpen={onOpen} showNote={showNote} />
+            <TimeOffBadge
+              personId={entry.todo.assigneePersonId}
+              day={entry.day}
+              className="ml-1 text-[0.65rem]"
+            />
             {entry.pushedFrom ? (
               <p
                 className="px-1 text-[0.65rem] leading-tight text-ink-muted"
@@ -326,6 +332,7 @@ export function TodoCalendar({
   const [occurrence, setOccurrence] = useState<CalendarEntry | null>(null);
   const byDay = groupByDay(entries);
   const notWorked = nonWorkingDaysByDay(nonWorkingDays, grid.window);
+  const out = whoIsOut(nonWorkingDays, grid.window);
   const inMonth = (day: string) => day.startsWith(month);
   const openSeries = (entry: CalendarEntry) => {
     setOccurrence(null);
@@ -478,6 +485,7 @@ export function TodoCalendar({
                     {(notWorked.get(day) ?? []).map((marked) => (
                       <NonWorkingDayMark key={marked.nonWorkingDayId} day={marked} />
                     ))}
+                    <WhoIsOut out={out.get(day)} />
                     <DayEntries
                       day={day}
                       byDay={byDay}
@@ -514,6 +522,7 @@ export function TodoCalendar({
               {(notWorked.get(day) ?? []).map((marked) => (
                 <NonWorkingDayMark key={marked.nonWorkingDayId} day={marked} />
               ))}
+              <WhoIsOut out={out.get(day)} />
               <DayEntries
                 day={day}
                 byDay={byDay}

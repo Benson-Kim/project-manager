@@ -30,6 +30,9 @@ import { listDailyActivityOptions } from "@/modules/todo-items/repository/daily-
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { TODO_ITEM_LISTS, TODO_ITEM_SORT } from "@/modules/todo-items/schemas/todo-item";
+import { TimeOffProvider } from "@/modules/todo-items/components/time-off";
+import { timeOffWindow } from "@/modules/todo-items/non-working-days";
+import { listNonWorkingDays } from "@/modules/todo-items/repository/non-working-days";
 import { getProjectById } from "@/modules/projects/repository/projects";
 
 /**
@@ -80,6 +83,7 @@ export async function ProjectTodosScreen({
     labels,
     addedColumns,
     project,
+    timeOff,
   ] = await Promise.all([
     isCalendar
       ? []
@@ -107,6 +111,8 @@ export async function ProjectTodosScreen({
     isCalendar ? [] : orNotFound(todoColumns.listLabels(projectId, session.userId)),
     isCalendar ? [] : orNotFound(todoColumns.listColumns(projectId, session.userId)),
     orNotFound(getProjectById(projectId, session.userId)),
+    // Everyone's time off, for the "Away" warnings in every view (ADR-0085).
+    listNonWorkingDays(timeOffWindow(today), session.userId).catch(() => []),
   ]);
 
   // A deep link to a todo from another project is treated as not found.
@@ -149,72 +155,74 @@ export async function ProjectTodosScreen({
         action={canCreate && !isCalendar ? newTodoLink : undefined}
       />
       <LookupListsScope {...lookup}>
-        <div className="mt-3 flex flex-col flex-1">
-          {planner ? (
-            <TodoPlanner
-              data={planner}
-              projectId={projectId}
-              canAdd={canCreate}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              canSetHoliday={session.role === "Admin"}
-              switchable={!calendarOnly}
-            />
-          ) : calendar ? (
-            <TodoCalendar
-              {...calendar}
-              canSetHoliday={session.role === "Admin"}
-              canAdd={canCreate}
-              switchable={!calendarOnly}
-            />
-          ) : isBoard ? (
-            <TodoBoard
-              rows={rows}
-              projectId={projectId}
-              canCreate={canCreate}
-              dueSoonDays={userPreference?.dueSoonDays}
-              truncated={totalCount > rows.length}
-            />
-          ) : (
-            <TodoView
-              projectId={projectId}
-              columnSpace={{ projectId }}
-              labels={labels}
-              addedColumns={addedColumns}
-              canManageColumns={{ create: canCreate, update: canEdit, delete: canDelete }}
-              canCreate={canCreate}
-              rows={rows}
-              totalCount={totalCount}
-              page={effectiveParams.page}
-              initialView={initialViewOf(effectiveParams.view, preference?.viewMode)}
-              layout={preference?.layout}
-              filtersActive={filtersActive}
-              canReorder={canReorder}
-              dueSoonDays={userPreference?.dueSoonDays}
-              newTodoAction={canCreate ? newTodoLink : undefined}
-            />
-          )}
-        </div>
-        <TodoItemSheet
-          todoItem={selected}
-          todoAlert={selectedAlert}
-          todoRecurrence={selectedRecurrence}
-          isNew={isNew && canCreate}
-          newDay={isNew ? calendarDay(flat.day) : null}
-          alertDay={selected ? calendarDay(flat.alert) : null}
-          projectId={projectId}
-          dailyActivityOptions={activityOptions}
-          projectOptions={[{ id: projectId, name: project.ProjectName }]}
-          predecessorOptions={rows.map((row) => ({
-            id: row.TodoItemId,
-            title: row.TodoItem ?? messages.app.untitled,
-          }))}
-          canEdit={isNew ? canCreate : canEdit}
-          canDelete={canDelete}
-          canCreateAlert={canCreateAlert}
-          canUpdateAlert={canUpdateAlert}
-          canDeleteAlert={canDeleteAlert}
-        />
+        <TimeOffProvider days={timeOff}>
+          <div className="mt-3 flex flex-col flex-1">
+            {planner ? (
+              <TodoPlanner
+                data={planner}
+                projectId={projectId}
+                canAdd={canCreate}
+                canEdit={canEdit}
+                canDelete={canDelete}
+                canSetHoliday={session.role === "Admin"}
+                switchable={!calendarOnly}
+              />
+            ) : calendar ? (
+              <TodoCalendar
+                {...calendar}
+                canSetHoliday={session.role === "Admin"}
+                canAdd={canCreate}
+                switchable={!calendarOnly}
+              />
+            ) : isBoard ? (
+              <TodoBoard
+                rows={rows}
+                projectId={projectId}
+                canCreate={canCreate}
+                dueSoonDays={userPreference?.dueSoonDays}
+                truncated={totalCount > rows.length}
+              />
+            ) : (
+              <TodoView
+                projectId={projectId}
+                columnSpace={{ projectId }}
+                labels={labels}
+                addedColumns={addedColumns}
+                canManageColumns={{ create: canCreate, update: canEdit, delete: canDelete }}
+                canCreate={canCreate}
+                rows={rows}
+                totalCount={totalCount}
+                page={effectiveParams.page}
+                initialView={initialViewOf(effectiveParams.view, preference?.viewMode)}
+                layout={preference?.layout}
+                filtersActive={filtersActive}
+                canReorder={canReorder}
+                dueSoonDays={userPreference?.dueSoonDays}
+                newTodoAction={canCreate ? newTodoLink : undefined}
+              />
+            )}
+          </div>
+          <TodoItemSheet
+            todoItem={selected}
+            todoAlert={selectedAlert}
+            todoRecurrence={selectedRecurrence}
+            isNew={isNew && canCreate}
+            newDay={isNew ? calendarDay(flat.day) : null}
+            alertDay={selected ? calendarDay(flat.alert) : null}
+            projectId={projectId}
+            dailyActivityOptions={activityOptions}
+            projectOptions={[{ id: projectId, name: project.ProjectName }]}
+            predecessorOptions={rows.map((row) => ({
+              id: row.TodoItemId,
+              title: row.TodoItem ?? messages.app.untitled,
+            }))}
+            canEdit={isNew ? canCreate : canEdit}
+            canDelete={canDelete}
+            canCreateAlert={canCreateAlert}
+            canUpdateAlert={canUpdateAlert}
+            canDeleteAlert={canDeleteAlert}
+          />
+        </TimeOffProvider>
       </LookupListsScope>
     </>
   );

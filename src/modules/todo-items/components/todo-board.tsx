@@ -32,6 +32,7 @@ import {
   type TodoItemListRow,
 } from "../schemas/todo-item";
 import { todoItemFormValues } from "../schemas/todo-item-form";
+import { occupiedDay, TimeOffBadge } from "./time-off";
 import { TodoToolbar } from "./todo-toolbar";
 
 const B = messages.todoItems.board;
@@ -232,6 +233,10 @@ function TodoCard({
           </span>
         ) : null}
         {row.ProjectName ? <span className="text-ink-muted">{row.ProjectName}</span> : null}
+        <TimeOffBadge
+          personId={row.AssigneePersonId}
+          day={occupiedDay({ ScheduledStart: row.ScheduledStart, DueDate: dates.DueDate })}
+        />
       </div>
       <div className="flex items-center justify-between gap-2 text-[11px]">
         <span className={tone}>{dates.DueDate ? formatDate(dates.DueDate) : B.noDue}</span>

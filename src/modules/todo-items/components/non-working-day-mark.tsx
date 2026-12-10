@@ -15,6 +15,8 @@ export const NON_WORKING_DAY_EMOJI: Record<NonWorkingDayIcon, string> = {
   "beach-umbrella": "🏖️",
   aeroplane: "✈️",
   suitcase: "🧳",
+  thermometer: "🤒",
+  books: "📚",
 };
 
 export const nonWorkingDayKindLabel = (kind: NonWorkingDayKind) => N[kind];

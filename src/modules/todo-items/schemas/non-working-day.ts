@@ -6,7 +6,7 @@ import { z } from "zod";
  * sees it. A to-do landing on one of these days stays on it: the mark says the day is not worked
  * and moves nothing.
  */
-export const NON_WORKING_DAY_KINDS = ["vacation", "holiday", "off"] as const;
+export const NON_WORKING_DAY_KINDS = ["vacation", "holiday", "off", "sick", "training"] as const;
 
 export type NonWorkingDayKind = (typeof NON_WORKING_DAY_KINDS)[number];
 
@@ -18,6 +18,8 @@ export const NON_WORKING_DAY_ICONS = [
   "beach-umbrella",
   "aeroplane",
   "suitcase",
+  "thermometer",
+  "books",
 ] as const;
 
 export type NonWorkingDayIcon = (typeof NON_WORKING_DAY_ICONS)[number];
@@ -26,6 +28,8 @@ export const DEFAULT_NON_WORKING_DAY_ICON: Record<NonWorkingDayKind, NonWorkingD
   vacation: "beach-umbrella",
   holiday: "sun",
   off: "tent",
+  sick: "thermometer",
+  training: "books",
 };
 
 /** The most days one save may mark, which covers the mini calendar's month. */
@@ -65,6 +69,8 @@ export const createNonWorkingDaysInput = z
     icon: z.enum(NON_WORKING_DAY_ICONS),
     note: note,
     dates: z.array(isoDay).min(1).max(MAX_NON_WORKING_DAYS_PER_SAVE),
+    /** Someone's time off (ADR-0085); left out, the days are the signed-in person's own. */
+    personId: z.number().int().positive().nullish(),
   })
   .transform((input) => ({ ...input, dates: [...new Set(input.dates)].sort() }));
 
@@ -100,6 +106,9 @@ export const nonWorkingDayRowSchema = z
   .object({
     NonWorkingDayId: z.number().int().positive(),
     UserId: z.number().int().positive().nullable(),
+    PersonId: z.number().int().positive().nullable().default(null),
+    PersonName: z.string().nullable().default(null),
+    CanEdit: z.boolean().default(true),
     Date: dayValue,
     DayKind: z.enum(NON_WORKING_DAY_KINDS),
     Icon: z.enum(NON_WORKING_DAY_ICONS),
@@ -109,6 +118,16 @@ export const nonWorkingDayRowSchema = z
   .transform((row) => ({
     nonWorkingDayId: row.NonWorkingDayId,
     userId: row.UserId,
+    /** holiday: everyone's; own: the viewer's private days; person: someone's time off. */
+    scope:
+      row.UserId !== null
+        ? ("own" as const)
+        : row.PersonId !== null
+          ? ("person" as const)
+          : ("holiday" as const),
+    personId: row.PersonId,
+    personName: row.PersonName,
+    canEdit: row.CanEdit,
     day: row.Date,
     kind: row.DayKind,
     icon: row.Icon,

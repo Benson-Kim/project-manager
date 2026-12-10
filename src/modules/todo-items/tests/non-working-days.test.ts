@@ -4,6 +4,9 @@ import {
   markerFor,
   nextDayWorked,
   nonWorkingDaysByDay,
+  timeOffConflict,
+  viewerDaysOff,
+  whoIsOut,
 } from "../non-working-days";
 import { calendarEntries } from "../calendar";
 import type { NonWorkingDay, NonWorkingDayKind } from "../schemas/non-working-day";
@@ -14,15 +17,22 @@ const day = (
   date: string,
   kind: NonWorkingDayKind,
   userId?: number | null,
-): NonWorkingDay => ({
-  nonWorkingDayId,
-  userId: userId ?? (kind === "holiday" ? null : 7),
-  day: date,
-  kind,
-  icon: "sun",
-  note: null,
-  rowVer: 1,
-});
+): NonWorkingDay => {
+  const owner = userId ?? (kind === "holiday" ? null : 7);
+  return {
+    nonWorkingDayId,
+    userId: owner,
+    scope: owner === null ? "holiday" : "own",
+    personId: null,
+    personName: null,
+    canEdit: true,
+    day: date,
+    kind,
+    icon: "sun",
+    note: null,
+    rowVer: 1,
+  };
+};
 
 describe("nonWorkingDaysByDay", () => {
   it("keys the days it is given", () => {
@@ -123,6 +133,7 @@ describe("a calendar built from the marks the app holds", () => {
     priority: null,
     status: "Not Started",
     assignee: null,
+    assigneePersonId: null,
     noteLine: null,
     slot: null,
     rowVer: 9,
@@ -141,5 +152,41 @@ describe("a calendar built from the marks the app holds", () => {
       daysThatMoveWork(marks),
     );
     expect(entries.map((entry) => [entry.day, entry.pushedFrom])).toEqual([["2026-12-25", null]]);
+  });
+});
+
+describe("time off (ADR-0085)", () => {
+  const off = (id: number, date: string, personId: number, kind: NonWorkingDayKind = "sick") =>
+    ({
+      ...day(id, date, kind, null),
+      userId: null,
+      scope: "person",
+      personId,
+      personName: personId === 1 ? "Ann" : "Bo",
+    }) as NonWorkingDay;
+
+  it("keeps someone else's time off out of the viewer's own day marks", () => {
+    expect(nonWorkingDaysByDay([off(1, "2026-12-14", 1)]).size).toBe(0);
+    expect(viewerDaysOff([off(1, "2026-12-14", 1), day(2, "2026-12-25", "holiday")])).toHaveLength(
+      1,
+    );
+  });
+
+  it("lists who is out each day by name, once per person", () => {
+    const out = whoIsOut([
+      off(1, "2026-12-14", 2),
+      off(2, "2026-12-14", 1),
+      off(3, "2026-12-15", 1),
+    ]);
+    expect(out.get("2026-12-14")?.map((d) => d.personName)).toEqual(["Ann", "Bo"]);
+    expect(out.get("2026-12-15")).toHaveLength(1);
+  });
+
+  it("finds the time off a to-do lands on, for its own person only", () => {
+    const days = [off(1, "2026-12-14", 1)];
+    expect(timeOffConflict({ personId: 1, day: "2026-12-14" }, days)?.kind).toBe("sick");
+    expect(timeOffConflict({ personId: 2, day: "2026-12-14" }, days)).toBeNull();
+    expect(timeOffConflict({ personId: null, day: "2026-12-14" }, days)).toBeNull();
+    expect(timeOffConflict({ personId: 1, day: "2026-12-15" }, days)).toBeNull();
   });
 });

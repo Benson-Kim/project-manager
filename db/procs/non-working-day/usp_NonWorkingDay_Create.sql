@@ -14,6 +14,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_NonWorkingDay_Create
     @Icon        NVARCHAR(20),
     @Note        NVARCHAR(120) = NULL,
     @Dates       NVARCHAR(MAX),
+    @PersonId    INT = NULL,
     @ActorUserId INT
 AS
 BEGIN
@@ -22,14 +23,28 @@ BEGIN
 
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
-    IF @DayKind NOT IN (N'vacation', N'holiday', N'off')
-        THROW 50004, N'VALIDATION:Choose vacation, statutory holiday or a day off', 1;
+    IF @DayKind NOT IN (N'vacation', N'holiday', N'off', N'sick', N'training')
+        THROW 50004, N'VALIDATION:Choose what these days are', 1;
 
-    IF @Icon NOT IN (N'sun', N'palm-tree', N'tent', N'beach-umbrella', N'aeroplane', N'suitcase')
+    IF @Icon NOT IN (N'sun', N'palm-tree', N'tent', N'beach-umbrella', N'aeroplane', N'suitcase',
+                     N'thermometer', N'books')
         THROW 50004, N'VALIDATION:Choose one of the marks offered', 1;
 
     IF @DayKind = N'holiday' AND @ActorRole <> N'Admin'
         THROW 50003, N'FORBIDDEN_ROW:Only administrators can set a statutory holiday', 1;
+
+    -- ADR-0085: someone's time off. A holiday is no one's; whoever sets a person's days must be
+    -- allowed to (ufn_Person_CanSetTimeOff).
+    IF @PersonId IS NOT NULL
+    BEGIN
+        IF @DayKind = N'holiday'
+            THROW 50004, N'VALIDATION:A statutory holiday is everyone''s, not one person''s', 1;
+        IF NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @PersonId AND IsDeleted = 0)
+            THROW 50001, N'NOT_FOUND:That person is no longer in the list', 1;
+        IF NOT EXISTS (SELECT 1 FROM dbo.ufn_Person_CanSetTimeOff(@ActorRole, @ActorUserId, @PersonId)
+                       WHERE CanSet = 1)
+            THROW 50003, N'FORBIDDEN_ROW:You cannot set this person''s time off', 1;
+    END;
 
     SET @Note = NULLIF(LTRIM(RTRIM(@Note)), N'');
     IF @Note IS NOT NULL
@@ -52,36 +67,43 @@ BEGIN
     IF @Count = 0 OR @Count > 62
         THROW 50004, N'VALIDATION:Pick between 1 and 62 days', 1;
 
-    DECLARE @OwnerUserId INT = CASE WHEN @DayKind = N'holiday' THEN NULL ELSE @ActorUserId END;
+    DECLARE @OwnerUserId INT =
+        CASE WHEN @DayKind = N'holiday' OR @PersonId IS NOT NULL THEN NULL ELSE @ActorUserId END;
 
     BEGIN TRAN;
 
     DECLARE @Added TABLE (NonWorkingDayId INT PRIMARY KEY);
 
-    INSERT INTO app.NonWorkingDay (UserId, [Date], DayKind, Icon, Note, CreatedBy)
+    INSERT INTO app.NonWorkingDay (UserId, PersonId, [Date], DayKind, Icon, Note, CreatedBy)
     OUTPUT inserted.NonWorkingDayId INTO @Added (NonWorkingDayId)
-    SELECT @OwnerUserId, w.[Date], @DayKind, @Icon, @Note, @ActorUserId
+    SELECT @OwnerUserId, @PersonId, w.[Date], @DayKind, @Icon, @Note, @ActorUserId
     FROM @Wanted w
     WHERE NOT EXISTS (
         SELECT 1 FROM app.NonWorkingDay d WITH (UPDLOCK, HOLDLOCK)
         WHERE d.IsDeleted = 0
           AND d.[Date] = w.[Date]
-          AND ((@OwnerUserId IS NULL AND d.UserId IS NULL)
-               OR d.UserId = @OwnerUserId)
+          AND ((@PersonId IS NOT NULL AND d.PersonId = @PersonId)
+               OR (@PersonId IS NULL AND @OwnerUserId IS NULL
+                   AND d.UserId IS NULL AND d.PersonId IS NULL)
+               OR (@PersonId IS NULL AND d.UserId = @OwnerUserId))
     );
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     SELECT @ActorUserId, N'Create', N'app.NonWorkingDay', CAST(d.NonWorkingDayId AS NVARCHAR(64)),
-           (SELECT d.NonWorkingDayId, d.UserId, d.[Date], d.DayKind, d.Icon, d.Note
+           (SELECT d.NonWorkingDayId, d.UserId, d.PersonId, d.[Date], d.DayKind, d.Icon, d.Note
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
     FROM app.NonWorkingDay d
     JOIN @Added a ON a.NonWorkingDayId = d.NonWorkingDayId;
 
     COMMIT;
 
-    SELECT d.NonWorkingDayId, d.UserId, d.[Date], d.DayKind, d.Icon, d.Note,
+    SELECT d.NonWorkingDayId, d.UserId,
+           COALESCE(d.PersonId, own.PersonId) AS PersonId, p.DisplayName AS PersonName,
+           d.[Date], d.DayKind, d.Icon, d.Note, CAST(1 AS BIT) AS CanEdit,
            CAST(d.RowVer AS BIGINT) AS RowVer
     FROM app.NonWorkingDay d
+    LEFT JOIN app.Person own ON own.UserId = d.UserId AND own.IsDeleted = 0
+    LEFT JOIN app.Person p ON p.PersonId = COALESCE(d.PersonId, own.PersonId)
     JOIN @Added a ON a.NonWorkingDayId = d.NonWorkingDayId
     ORDER BY d.[Date];
 END;

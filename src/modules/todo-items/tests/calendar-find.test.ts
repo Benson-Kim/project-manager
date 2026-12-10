@@ -26,6 +26,7 @@ function entry(key: string, day: string, over: Partial<CalendarTodo> = {}): Cale
     priority: null,
     status: "Not Started",
     assignee: null,
+    assigneePersonId: null,
     noteLine: null,
     slot: null,
     rowVer: 1,

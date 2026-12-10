@@ -63,6 +63,7 @@ BEGIN
            t.[Priority],
            t.[Status],
            t.Assignee,
+           t.AssigneePersonId,
            t.Notes,
            t.ScheduledStart,
            t.ScheduledEnd,

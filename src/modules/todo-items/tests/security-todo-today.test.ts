@@ -149,6 +149,7 @@ describe("a to-do written with fields it should not control", () => {
     expect(Object.keys(parsed).sort()).toEqual(
       [
         "assignee",
+        "assigneePersonId",
         "autoShiftOnSlip",
         "dailyActivityId",
         "dueDate",
@@ -173,6 +174,7 @@ describe("a to-do written with fields it should not control", () => {
       [
         "ActorUserId",
         "Assignee",
+        "AssigneePersonId",
         "AutoShiftOnSlip",
         "DailyActivityId",
         "DueDate",

@@ -34,12 +34,13 @@ export async function createNonWorkingDays(
   input: CreateNonWorkingDaysInput,
   actorUserId: number,
 ): Promise<NonWorkingDay[]> {
-  const { kind, icon, note, dates } = createNonWorkingDaysInput.parse(input);
+  const { kind, icon, note, dates, personId } = createNonWorkingDaysInput.parse(input);
   const rows = await execProc("usp_NonWorkingDay_Create", {
     DayKind: kind,
     Icon: icon,
     Note: note,
     Dates: JSON.stringify(dates),
+    PersonId: personId ?? null,
     ActorUserId: actorUserId,
   });
   return rows.map((row) => nonWorkingDayRowSchema.parse(row));

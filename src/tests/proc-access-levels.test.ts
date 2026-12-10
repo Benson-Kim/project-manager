@@ -590,7 +590,9 @@ const UNSCOPED: Record<string, string> = {
   "login-attempt": "pre-authentication lockout counters keyed by IP; there is no actor yet",
   "lookup-list": "global dropdown lists; usp_LookupList_Set is Admin-only in-proc",
   "non-working-day":
-    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc",
+    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc; someone's time off is gated by ufn_Person_CanSetTimeOff (ADR-0085)",
+  person:
+    "the people directory, not project data (ADR-0085): read by every signed-in person; changed by an Admin or whoever added them, an account's person only through Users",
   "project-permission": "per-person overrides; it asserts the project itself",
   role: "the reference list of roles, holding no project's rows",
   user: "identity; Admin only at the action gate and in the procs (user-sql-guardrails), not per project",

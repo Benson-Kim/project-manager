@@ -19,6 +19,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_TodoItem_Create
     @Status            NVARCHAR(255) = NULL,
     @Assignee          NVARCHAR(255) = NULL,
     @TodoType          NVARCHAR(50)  = NULL,
+    @AssigneePersonId  INT           = NULL,
     @EffortHours       DECIMAL(6,2) = NULL,
     @PredecessorTodoItemId INT       = NULL,
     @AutoShiftOnSlip   BIT          = 0,
@@ -53,16 +54,34 @@ BEGIN
         THROW 50004, N'VALIDATION:DueDate cannot be before StartDate', 1;
     EXEC dbo.usp_TodoItem_AssertSlot @ScheduledStart = @ScheduledStart, @ScheduledEnd = @ScheduledEnd;
 
+    IF @AssigneePersonId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @AssigneePersonId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:That person is no longer in the list', 1;
+
+    -- ADR-0085 §2.4: the person and the typed name agree. A name typed over a linked person
+    -- unlinks it; a typed name that is exactly one person's links to them; a linked to-do keeps
+    -- that person's name as its text, so every screen that shows the name still shows it.
+    SET @Assignee = NULLIF(LTRIM(RTRIM(@Assignee)), N'');
+    IF @AssigneePersonId IS NOT NULL AND @Assignee IS NOT NULL
+       AND @Assignee <> (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId)
+        SET @AssigneePersonId = NULL;
+    IF @AssigneePersonId IS NULL AND @Assignee IS NOT NULL
+        SELECT @AssigneePersonId = MIN(PersonId) FROM app.Person
+        WHERE IsDeleted = 0 AND IsActive = 1 AND DisplayName = @Assignee
+        HAVING COUNT(*) = 1;
+    IF @AssigneePersonId IS NOT NULL
+        SET @Assignee = (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId);
+
     BEGIN TRAN;
 
     INSERT INTO app.TodoItem
         ([ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
-         [StartDate], [DueDate], [Priority], [Status], [Assignee], [TodoType], [EffortHours],
+         [StartDate], [DueDate], [Priority], [Status], [Assignee], [TodoType], [AssigneePersonId], [EffortHours],
          [PredecessorTodoItemId], [AutoShiftOnSlip], [Notes], ScheduledStart, ScheduledEnd, CreatedBy)
     VALUES
         (@ProjectId, @DailyActivityId, @ProjectOrActivity, @TodoItem,
          @StartDate, @DueDate, @Priority, @Status, NULLIF(LTRIM(RTRIM(@Assignee)), N''),
-         @TodoType, @EffortHours, @PredecessorTodoItemId, @AutoShiftOnSlip,
+         @TodoType, @AssigneePersonId, @EffortHours, @PredecessorTodoItemId, @AutoShiftOnSlip,
          @Notes, @ScheduledStart, @ScheduledEnd, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
@@ -71,7 +90,7 @@ BEGIN
     VALUES (@ActorUserId, N'Create', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
             (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity],
                     [TodoItem], [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes],
-                    [TodoType], [EffortHours], [PredecessorTodoItemId], [AutoShiftOnSlip],
+                    [TodoType], [AssigneePersonId], [EffortHours], [PredecessorTodoItemId], [AutoShiftOnSlip],
                     ScheduledStart, ScheduledEnd
              FROM app.TodoItem WHERE TodoItemId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
@@ -97,6 +116,7 @@ BEGIN
            t.[Status],
            t.[Assignee],
            t.[TodoType],
+           t.[AssigneePersonId],
            t.[EffortHours],
            t.[PredecessorTodoItemId],
            t.[AutoShiftOnSlip],

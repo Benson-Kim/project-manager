@@ -37,6 +37,7 @@ function todo(over: Partial<CalendarTodo> = {}): CalendarTodo {
     priority: null,
     status: "Not Started",
     assignee: null,
+    assigneePersonId: null,
     noteLine: null,
     slot: null,
     rowVer: 9,

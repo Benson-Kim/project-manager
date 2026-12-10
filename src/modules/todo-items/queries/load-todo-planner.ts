@@ -64,6 +64,7 @@ export async function loadTodoPlanner(
     priority: row.Priority,
     status: row.Status,
     assignee: row.Assignee,
+    assigneePersonId: row.AssigneePersonId,
     rowVer: row.RowVer,
     actorAccess: row.ActorAccess,
   }));

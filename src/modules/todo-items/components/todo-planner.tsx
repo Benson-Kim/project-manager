@@ -56,6 +56,7 @@ import { slotProblem } from "../schemas/todo-schedule";
 import type { PlannerBlock as PlannerEntry } from "../planner";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
 import { NonWorkingDaysButton } from "./non-working-days-button";
+import { TimeOffBadge } from "./time-off";
 import { CalendarSwitch } from "./todo-calendar";
 
 const P = messages.todoItems.planner;
@@ -1024,6 +1025,11 @@ export function TodoPlanner({
                         }}
                       >
                         <span className="block truncate font-medium">{entry.title}</span>
+                        <TimeOffBadge
+                          personId={entry.assigneePersonId}
+                          day={entry.start.slice(0, 10)}
+                          className="text-[0.65rem]"
+                        />
                         <span className="block tabular-nums">{slotTimes(entry)}</span>
                         {editable(entry) ? (
                           <span

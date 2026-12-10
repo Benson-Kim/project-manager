@@ -67,6 +67,7 @@ BEGIN
            [Status],
            [Assignee],
            [TodoType],
+           [AssigneePersonId],
            [EffortHours],
            [PredecessorTodoItemId],
            [AutoShiftOnSlip],

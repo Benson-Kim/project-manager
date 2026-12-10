@@ -39,6 +39,22 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
+    -- ADR-0085: every account has its person in the directory. A person already there under the
+    -- same email (added before they had an account) becomes this account's person.
+    DECLARE @PersonId INT = (SELECT TOP (1) PersonId FROM app.Person
+                             WHERE IsDeleted = 0 AND UserId IS NULL
+                               AND @Email IS NOT NULL AND Email = @Email);
+    IF @PersonId IS NOT NULL
+        UPDATE app.Person SET UserId = @Id, DisplayName = @DisplayName,
+               UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
+        WHERE PersonId = @PersonId;
+    ELSE
+        INSERT INTO app.Person (DisplayName, Email, UserId, CreatedBy)
+        VALUES (@DisplayName,
+                CASE WHEN EXISTS (SELECT 1 FROM app.Person WHERE Email = @Email AND IsDeleted = 0)
+                     THEN NULL ELSE @Email END,
+                @Id, @ActorUserId);
+
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (@ActorUserId, N'Create', N'auth.User', CAST(@Id AS NVARCHAR(64)),
             (SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword

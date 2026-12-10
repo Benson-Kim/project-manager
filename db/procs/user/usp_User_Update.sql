@@ -64,6 +64,21 @@ BEGIN
         THROW 50002, N'CONFLICT:User was changed by someone else — reload and retry', 1;
     END;
 
+    -- ADR-0085: the account's person follows the account.
+    UPDATE app.Person
+    SET DisplayName = @DisplayName,
+        Email = CASE WHEN EXISTS (SELECT 1 FROM app.Person o
+                                  WHERE o.Email = @Email AND o.IsDeleted = 0 AND o.UserId <> @UserId)
+                     THEN NULL ELSE @Email END,
+        IsActive = @IsActive,
+        UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
+    WHERE UserId = @UserId AND IsDeleted = 0;
+
+    UPDATE t SET Assignee = @DisplayName
+    FROM app.TodoItem t
+    JOIN app.Person p ON p.PersonId = t.AssigneePersonId
+    WHERE p.UserId = @UserId AND t.IsDeleted = 0 AND t.Assignee <> @DisplayName;
+
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,
             (SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword

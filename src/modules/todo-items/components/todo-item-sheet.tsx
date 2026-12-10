@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
@@ -53,6 +54,7 @@ import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { usePageHistory } from "@/components/undo/page-history";
 import { TODO_MODULE_KEY } from "../schemas/todo-item";
 import { sheetUndo } from "@/lib/undo/steps";
+import { occupiedDay, TimeOffBadge } from "./time-off";
 import { notifySaved } from "@/lib/cross-window";
 
 const RT = messages.todoItems.reminderTab;
@@ -730,11 +732,12 @@ export function TodoItemSheet({
                       name="assignee"
                       labelClassName="text-[11px] font-medium text-ink-muted"
                     >
-                      <Input
-                        name="assignee"
-                        maxLength={255}
+                      <PersonPicker
+                        name="assigneePersonId"
+                        freeTextName="assignee"
                         className="text-xs"
-                        defaultValue={todoItem?.Assignee ?? ""}
+                        defaultPersonId={todoItem?.AssigneePersonId ?? null}
+                        defaultName={todoItem?.Assignee ?? null}
                       />
                     </Field>
                     <Field
@@ -773,6 +776,13 @@ export function TodoItemSheet({
                       </div>
                     </Field>
                   </div>
+                  {todoItem ? (
+                    <TimeOffBadge
+                      full
+                      personId={todoItem.AssigneePersonId}
+                      day={occupiedDay(todoItem)}
+                    />
+                  ) : null}
                   <div className="space-y-2 rounded-xl border border-line bg-surface-raised p-3">
                     <label className="block text-[11px] font-semibold text-ink">
                       {messages.todoItems.predecessor}
