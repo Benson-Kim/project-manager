@@ -3,6 +3,7 @@ import type { ListSort } from "@/lib/list-params";
 import { LOOKUP_LABEL_MAX } from "@/lib/lookup-lists";
 import { actorAccessSchema } from "@/lib/auth/actor-access";
 import { ACCESS_LEVELS } from "@/lib/auth/types";
+import { projectGovernanceModeColumn } from "@/modules/governance/schemas/settings";
 
 /**
  * Project (app.Project ← tblProjectFramework) — zod contracts for the
@@ -70,6 +71,13 @@ export const projectRowSchema = z.object({
   ProjectScope: z.string().nullable(),
   KeyDependencies: z.string().nullable(),
   ObjectiveAlignment: objectiveAlignmentColumn,
+  /**
+   * Governance (migration 116). A row read by a proc that does not select these columns counts as
+   * Standard with nothing set, so the extra surfaces stay hidden rather than the parse failing.
+   */
+  GovernanceMode: projectGovernanceModeColumn,
+  ProjectCode: z.string().nullable().optional(),
+  TailoringNotes: z.string().nullable().optional(),
   /** The work breakdown's sticky note (ADR-0052). usp_Project_GetById only; written by
    *  usp_KeyDeliverable_SetPlanNote, never by the project form. */
   PlanNote: z.string().nullable().optional(),

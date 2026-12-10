@@ -143,7 +143,10 @@ test("an empty notebook title shows an error and saves nothing", async ({ page }
   await newNotebook(page);
   await page.getByTestId("note-title").fill("");
   await page.getByTestId("note-save").click();
-  await expect(page.getByRole("alert").first()).toBeVisible();
+  // The refusal arrives as an error toast, not an in-page alert.
+  await expect(
+    page.getByTestId("toast-error").filter({ hasText: messages.errors.VALIDATION }).first(),
+  ).toBeVisible();
   await page.reload();
   await expect(page.getByTestId("note-title")).not.toHaveValue("");
 });

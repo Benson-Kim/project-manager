@@ -11,6 +11,11 @@ const adminTabs = [
     testId: "users-link",
   },
   {
+    href: "/settings/governance",
+    label: messages.settings.governance.title,
+    testId: "governance-link",
+  },
+  {
     href: "/settings/link-rules",
     label: messages.settings.linkRules.title,
     testId: "link-rules-link",

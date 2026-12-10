@@ -57,6 +57,12 @@ CREATE OR ALTER PROCEDURE dbo.usp_Project_Update
     @KeyDependencies NVARCHAR(MAX) = NULL,
     @ObjectiveAlignment NVARCHAR(MAX) = NULL,
     @ObjectiveAlignmentSet BIT = 0,
+    -- Governance (migration 116). The mode itself is never set here: it goes through
+    -- dbo.usp_Project_SetGovernanceMode. These two ride the set flag so a caller that does not
+    -- carry them — the datasheet saving one cell of a row — leaves them exactly as they were.
+    @ProjectCode NVARCHAR(32) = NULL,
+    @TailoringNotes NVARCHAR(MAX) = NULL,
+    @GovernanceFieldsSet BIT = 0,
     @RowVer BIGINT,
     @ActorUserId INT
 AS
@@ -114,7 +120,7 @@ BEGIN
     BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies]
+        (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], [GovernanceMode], [ProjectCode], [TailoringNotes]
          FROM app.Project WHERE ProjectId = @ProjectId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
@@ -158,6 +164,11 @@ BEGIN
         [EstimatedRoi] = @EstimatedRoi,
         [ProjectScope] = @ProjectScope,
         [KeyDependencies] = @KeyDependencies,
+        [ProjectCode] = CASE WHEN @GovernanceFieldsSet = 1
+                             THEN NULLIF(LTRIM(RTRIM(ISNULL(@ProjectCode, N''))), N'')
+                             ELSE [ProjectCode] END,
+        [TailoringNotes] = CASE WHEN @GovernanceFieldsSet = 1 THEN @TailoringNotes
+                                ELSE [TailoringNotes] END,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE ProjectId = @ProjectId AND IsDeleted = 0
@@ -175,7 +186,7 @@ BEGIN
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.Project', CAST(@ProjectId AS NVARCHAR(64)), @Before,
-            (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies]
+            (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], [GovernanceMode], [ProjectCode], [TailoringNotes]
              FROM app.Project WHERE ProjectId = @ProjectId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -221,6 +232,9 @@ BEGIN
            [EstimatedRoi],
            [ProjectScope],
            [KeyDependencies],
+           [GovernanceMode],
+           [ProjectCode],
+           [TailoringNotes],
            ObjectiveAlignment = (SELECT a.Label AS label
                                  FROM app.ProjectObjectiveAlignment AS a
                                  WHERE a.ProjectId = @ProjectId

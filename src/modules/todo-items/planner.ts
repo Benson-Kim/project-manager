@@ -222,6 +222,24 @@ export interface HeldEntry<T> {
  * the save and the refresh. A confirmed block is let go sooner when the to-do list comes back
  * with it already at that version: the refresh has landed and the grid is not going to show it.
  */
+/**
+ * The blocks still worth holding once a server response has arrived: one the planner's own
+ * entries now carry is let go. Held past that, it would come back the next time the to-do went
+ * missing from them — and a to-do someone else has deleted goes missing exactly that way.
+ */
+export function releaseCarried<T>(
+  held: Readonly<Record<number, HeldEntry<T>>>,
+  entries: readonly { todoItemId: number }[],
+): Record<number, HeldEntry<T>> {
+  let next: Record<number, HeldEntry<T>> | null = null;
+  for (const entry of entries) {
+    if ((next ?? held)[entry.todoItemId] === undefined) continue;
+    next ??= { ...held };
+    delete next[entry.todoItemId];
+  }
+  return next ?? held;
+}
+
 export function withHeld<T extends { todoItemId: number }>(
   entries: readonly T[],
   unplaced: readonly { todoItemId: number; rowVer: number }[],

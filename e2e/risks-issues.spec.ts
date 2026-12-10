@@ -64,9 +64,15 @@ test("the due date may not precede the date identified", async ({ page }) => {
   await due.fill("2026-03-01");
   await due.blur();
   await page.getByTestId("risk-issue-save").click();
-  // The record is refused and the sheet stays open on the offending field.
+  // The record is refused and the sheet stays open. The summary above the form says only that it
+  // could not be saved; the reason is on the field that carries it.
   await expect(form).toBeVisible();
-  await expect(page.getByRole("alert").first()).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: messages.errors.summaryTitle }),
+  ).toBeVisible();
+  await expect(form.locator('[data-field="dueDate"]')).toContainText(
+    messages.errors.dateOrder(messages.risksIssues.dueDate, messages.risksIssues.dateIdentified),
+  );
 });
 
 test("sheet is URL-synced — deep link ?id=1 opens the seeded record", async ({ page }) => {

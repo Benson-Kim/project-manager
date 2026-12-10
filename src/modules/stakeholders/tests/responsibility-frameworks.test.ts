@@ -10,10 +10,12 @@ import {
   responsibilityFramework,
 } from "../schemas/responsibility-frameworks";
 
-const migration = readFileSync(
-  join(process.cwd(), "db", "migrations", "071_responsibility_matrices.sql"),
-  "utf8",
-);
+// The frameworks are seeded across two migrations: the first nine in 071, PRINCE2 in 116 with
+// the governance suite. Both are read, so the registry still mirrors the seed exactly.
+const migration = [
+  readFileSync(join(process.cwd(), "db", "migrations", "071_responsibility_matrices.sql"), "utf8"),
+  readFileSync(join(process.cwd(), "db", "migrations", "116_prince2_project_settings.sql"), "utf8"),
+].join("\n");
 
 function seededFrameworks() {
   return [...migration.matchAll(/\(N'(\w+)', N'(WbsItem|Decision)', (\d+)\)/g)].map((m) => ({
@@ -38,7 +40,7 @@ function seededRoles() {
 }
 
 describe("responsibility framework registry", () => {
-  it("lists the nine frameworks in seed order", () => {
+  it("lists every framework in seed order", () => {
     expect(RESPONSIBILITY_FRAMEWORKS.map((f) => f.code)).toEqual([
       ...RESPONSIBILITY_FRAMEWORK_CODES,
     ]);
@@ -63,7 +65,7 @@ describe("responsibility framework registry", () => {
         sortOrder: i + 1,
       })),
     );
-    expect(fromRegistry).toHaveLength(42);
+    expect(fromRegistry).toHaveLength(48);
     expect(seededRoles()).toEqual(fromRegistry);
   });
 
@@ -95,6 +97,7 @@ describe("responsibility framework registry", () => {
       ARPA: ["ACCOUNTABLE"],
       MOCHA: ["MANAGER", "OWNER", "APPROVER"],
       RATSI: ["AUTHORITY"],
+      PRINCE2: ["EXECUTIVE"],
     });
   });
 

@@ -6,6 +6,8 @@
 --   5. live transactions of those lines, by date
 --   6. live checklist documents in SortOrder (ADR-0030), with their live attachment count
 --   7. the live attachments of those documents, newest first, shaped like usp_<Owner>_ListFiles
+--   8. the project's live management stages, so a budget line can be placed in one (migration 123);
+--      empty for a project that is not run in stages
 -- Access: Viewer on its project (usp_Financial_AssertAccess; NOT_FOUND 50001, FORBIDDEN_ROW 50003).
 -- No transaction: a read that held shared locks under REPEATABLE READ blocked writers, and a
 -- cancelled request left it open on the pooled connection (LESSONS 30). Pages re-read after
@@ -36,7 +38,7 @@ BEGIN
     ORDER BY p.SortOrder, p.FinancialTaxProfileId;
 
     SELECT FinancialLineId, [Section], [Description], CostCategory, FundingSource, Supplier,
-           GlAccount, FinancialTaxProfileId, IsRecurrent, Comments, SortOrder,
+           GlAccount, FinancialTaxProfileId, IsRecurrent, Comments, SortOrder, StageId,
            CAST(RowVer AS BIGINT) AS RowVer
     FROM app.FinancialLine
     WHERE FinancialId = @FinancialId AND IsDeleted = 0
@@ -51,7 +53,8 @@ BEGIN
 
     SELECT t.FinancialTransactionId, t.FinancialLineId, t.FiscalYear,
            CONVERT(CHAR(10), t.TransactionDate, 23) AS TransactionDate,
-           t.Reference, t.[Description], t.Amount, t.TaxRate, CAST(t.RowVer AS BIGINT) AS RowVer
+           t.Reference, t.[Description], t.Amount, t.TaxRate, t.IsForecast,
+           CAST(t.RowVer AS BIGINT) AS RowVer
     FROM app.FinancialTransaction AS t
     JOIN app.FinancialLine AS l ON l.FinancialLineId = t.FinancialLineId
     WHERE l.FinancialId = @FinancialId AND l.IsDeleted = 0 AND t.IsDeleted = 0
@@ -81,5 +84,11 @@ BEGIN
     LEFT JOIN auth.[User] AS u ON u.UserId = f.CreatedBy
     WHERE d.FinancialId = @FinancialId AND d.IsDeleted = 0 AND f.IsDeleted = 0
     ORDER BY f.CreatedAtUtc DESC, f.FileAttachmentId DESC;
+
+    SELECT s.StageId, s.StageNumber, s.[Name]
+    FROM app.ProjectStage AS s
+    JOIN app.Financial AS fin ON fin.ProjectId = s.ProjectId
+    WHERE fin.FinancialId = @FinancialId AND s.IsDeleted = 0
+    ORDER BY s.StageNumber, s.StageId;
 END;
 GO
