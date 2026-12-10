@@ -455,9 +455,23 @@ describe("retireHeld", () => {
     expect(retireHeld([block(1)], [{ todoItemId: 2, rowVer: 4 }], held)).toBe(held);
   });
 
+  it("keeps a block the entries have not reached yet, and the map it was in", () => {
+    const held = { 2: { entry: block(2), until: 5 } };
+    expect(retireHeld([block(1)], [], held)).toBe(held);
+  });
+
   it("keeps a block whose booking has not come back yet", () => {
     const held = { 2: { entry: block(2) } };
     expect(retireHeld([block(1)], [], held)).toBe(held);
+  });
+
+  it("leaves a block gone for good once the entries have carried it", () => {
+    // Someone else deleting the to-do takes it out of the entries and out of the unplaced list
+    // at once. Were it still held, that absence would read as a save on its way and put a
+    // deleted task back on the grid.
+    const held = { 2: { entry: block(2), until: 5 } };
+    const after = retireHeld([block(2)], [], held);
+    expect(withHeld([block(1)], [], Object.values(after))).toEqual([block(1)]);
   });
 
   it("lets every block go when the grid moves to another project", () => {
@@ -465,14 +479,14 @@ describe("retireHeld", () => {
     // whose booking is still in flight, so waiting for the lists can never tell them apart: the
     // block came back on a grid it does not belong to. The scope change has to say so.
     const held = { 2: { entry: block(2), until: 5 } };
-    const kept = retireHeld([], [], held, { scopeChanged: true });
-    expect(kept).toEqual({});
-    expect(withHeld([block(3)], [], Object.values(kept))).toEqual([block(3)]);
+    const moved = retireHeld([], [], held, { scopeChanged: true });
+    expect(moved).toEqual({});
+    expect(withHeld([block(3)], [], Object.values(moved))).toEqual([block(3)]);
   });
 
   it("keeps the same held blocks it was given when there are none to let go of", () => {
-    const held = {};
-    expect(retireHeld([], [], held, { scopeChanged: true })).toBe(held);
+    const none = {};
+    expect(retireHeld([], [], none, { scopeChanged: true })).toBe(none);
   });
 
   it("does not put a block back on a grid that has moved to another project", () => {

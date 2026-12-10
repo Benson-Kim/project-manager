@@ -242,6 +242,10 @@ export function withHeld<T extends { todoItemId: number }>(
  * the entries now carry, or one the to-do list carries at the version its booking was saved at,
  * has landed: the grid lets go of it there and then.
  *
+ * Letting go matters as much as holding on. A to-do someone else has deleted goes missing from
+ * both lists exactly the way a save still on its way does, so a block held past its arrival
+ * would be put back on the grid as a task that answers an edit with nothing found.
+ *
  * `scopeChanged` says the grid is now showing another project's work. Every block being held was
  * put there under the project just left, so none of them belongs on this grid and all are let
  * go. The lists cannot be asked instead: a block missing from both of them reads the same

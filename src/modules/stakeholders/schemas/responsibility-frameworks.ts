@@ -10,6 +10,7 @@ export const RESPONSIBILITY_FRAMEWORK_CODES = [
   "ARPA",
   "MOCHA",
   "RATSI",
+  "PRINCE2",
 ] as const;
 
 export type ResponsibilityFrameworkCode = (typeof RESPONSIBILITY_FRAMEWORK_CODES)[number];
@@ -146,6 +147,20 @@ export const RESPONSIBILITY_FRAMEWORKS: readonly ResponsibilityFramework[] = [
       role("TASK", "T", "Task", "assignee"),
       role("SUPPORT", "S", "Support"),
       INFORMED,
+    ],
+  },
+  {
+    // The project board and assurance, laid over the products the project delivers (migration 116).
+    code: "PRINCE2",
+    label: "PRINCE2",
+    defaultRowKind: "WbsItem",
+    roles: [
+      role("EXECUTIVE", "E", "Executive", "one", "required"),
+      role("SENIOR_USER", "SU", "Senior User"),
+      role("SENIOR_SUPPLIER", "SS", "Senior Supplier"),
+      role("PROJECT_MANAGER", "PM", "Project Manager", "required", "assignee"),
+      role("TEAM_MANAGER", "TM", "Team Manager"),
+      role("PROJECT_ASSURANCE", "PA", "Project Assurance"),
     ],
   },
 ];

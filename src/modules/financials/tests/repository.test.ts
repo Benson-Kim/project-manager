@@ -263,6 +263,7 @@ describe("financials repository", () => {
       Reference: "F-1",
       Description: null,
       Amount: "5000.00",
+      IsForecast: false,
       ActorUserId: 7,
     });
     await updateTransaction(

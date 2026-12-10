@@ -3,13 +3,13 @@
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Chevron } from "@/components/ui/chevron";
 import { messages } from "@/lib/messages";
 import {
   isCurrentSection,
   isGroupActive,
-  projectSectionGroups,
+  projectSectionGroupsFor,
   sectionHref,
   sectionLinkHref,
   sectionRuns,
@@ -144,7 +144,14 @@ function openReducer(state: OpenState, action: OpenAction): OpenState {
  * accounts for window scroll, so it always aligns under its trigger regardless
  * of the nav's position in the layout tree.
  */
-export function ProjectSectionNav({ projectId }: { projectId: number }) {
+export function ProjectSectionNav({
+  projectId,
+  governanceMode,
+}: {
+  projectId: number;
+  governanceMode: string;
+}) {
+  const groups = useMemo(() => projectSectionGroupsFor(governanceMode), [governanceMode]);
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const financialId = pathname.includes("/financials/") ? searchParams.get("f") : null;
@@ -166,7 +173,7 @@ export function ProjectSectionNav({ projectId }: { projectId: number }) {
     const updatePositions = () => {
       frame = null;
       const positions: Record<string, { top: number; left: number }> = {};
-      for (const group of projectSectionGroups) {
+      for (const group of groups) {
         if (openState[group.key]) {
           const el = triggerRefs.current[group.key];
           if (el) {
@@ -192,7 +199,7 @@ export function ProjectSectionNav({ projectId }: { projectId: number }) {
       window.removeEventListener("scroll", scheduleUpdate, true);
       window.removeEventListener("resize", scheduleUpdate);
     };
-  }, [openState]);
+  }, [openState, groups]);
 
   // Close any open panel on every route change (review #4162765957).
   useEffect(() => {
@@ -220,7 +227,7 @@ export function ProjectSectionNav({ projectId }: { projectId: number }) {
       className="relative -mx-4 border-b border-line"
     >
       <ul className="flex gap-1 overflow-x-auto px-4 py-2 pb-1">
-        {projectSectionGroups.map((group) => (
+        {groups.map((group) => (
           <GroupTrigger
             key={group.key}
             group={group}
@@ -245,7 +252,7 @@ export function ProjectSectionNav({ projectId }: { projectId: number }) {
       {/* Panels are portalled to <body> so they are never clipped by any
           ancestor overflow or stacking context. Position is computed from the
           trigger's getBoundingClientRect() + window scroll. */}
-      {projectSectionGroups.map((group) => {
+      {groups.map((group) => {
         if (!openState[group.key]) return null;
         if (group.sections.length <= 1) return null;
 

@@ -8,6 +8,9 @@
 --   options of their lists, or unchanged (VALIDATION 50004), and are stored as listed.
 -- DueDate may not fall before DateIdentified (VALIDATION 50004), unless the pair is exactly what
 --   is stored — so a record migrated with its dates inverted can still be edited.
+-- Formal issue control (migration 118): IssueType and Severity follow the same list rule as the
+--   five above, and AffectedDeliverableId must name a live deliverable of the record's own project.
+--   The four decision fields are deliberately not written here (usp_RiskIssue_LinkDecision).
 -- Entity app.RiskIssue (source: tblRisksIssuesTracker). Module: risks-issues (#14, ADR-0050).
 USE ProjectManager;
 GO
@@ -24,6 +27,15 @@ CREATE OR ALTER PROCEDURE dbo.usp_RiskIssue_Update
     @MitigationPlan NVARCHAR(MAX)  = NULL,
     @Owner          NVARCHAR(255)  = NULL,
     @DueDate        DATETIME2      = NULL,
+    @IssueType             NVARCHAR(50)  = NULL,
+    @RaisedBy              NVARCHAR(255) = NULL,
+    @ReportAuthor          NVARCHAR(255) = NULL,
+    @Severity              NVARCHAR(50)  = NULL,
+    @ImpactAnalysis        NVARCHAR(MAX) = NULL,
+    @Recommendation        NVARCHAR(MAX) = NULL,
+    @AffectedDeliverableId INT           = NULL,
+    @ClosureDate           DATE          = NULL,
+    @FormalReportRequired  BIT           = 0,
     @RowVer         BIGINT,
     @ActorUserId    INT
 AS
@@ -35,11 +47,13 @@ BEGIN
             @CurrentCategory NVARCHAR(255), @CurrentStatus NVARCHAR(255),
             @CurrentPriority NVARCHAR(255), @CurrentImpact NVARCHAR(255),
             @CurrentProbability NVARCHAR(255),
+            @CurrentIssueType NVARCHAR(50), @CurrentSeverity NVARCHAR(50),
             @CurrentIdentified DATETIME2, @CurrentDue DATETIME2;
     SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
            @CurrentCategory = [Category], @CurrentStatus = [Status],
            @CurrentPriority = [Priority], @CurrentImpact = [Impact],
            @CurrentProbability = [Probability],
+           @CurrentIssueType = [IssueType], @CurrentSeverity = [Severity],
            @CurrentIdentified = [DateIdentified], @CurrentDue = [DueDate]
     FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
@@ -68,6 +82,12 @@ BEGIN
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'risk-issue.probability', @Label = @Probability OUTPUT,
          @CurrentLabel = @CurrentProbability;
+    EXEC dbo.usp_LookupList_AssertLabel
+         @ListKey = N'risk-issue.issue-type', @Label = @IssueType OUTPUT,
+         @CurrentLabel = @CurrentIssueType;
+    EXEC dbo.usp_LookupList_AssertLabel
+         @ListKey = N'risk-issue.severity', @Label = @Severity OUTPUT,
+         @CurrentLabel = @CurrentSeverity;
 
     IF @DueDate < @DateIdentified
        AND (@CurrentIdentified IS NULL OR @CurrentDue IS NULL
@@ -77,8 +97,21 @@ BEGIN
 
     BEGIN TRAN;
 
+    DECLARE @Locked INT;
+    SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
+    WHERE ProjectId = @RowProjectId AND IsDeleted = 0;
+    IF @Locked IS NULL
+        THROW 50001, N'NOT_FOUND:Project not found', 1;
+
+    -- The affected product must be a live deliverable of this same project, checked under the lock.
+    IF @AffectedDeliverableId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
+                       WHERE KeyDeliverableId = @AffectedDeliverableId
+                         AND ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Deliverable not found', 1;
+
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate]
+        (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate], [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [DecisionId], [DecisionSummary], [DecisionDate], [ApprovedBy], [ClosureDate], [FormalReportRequired]
          FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
@@ -95,6 +128,17 @@ BEGIN
         [MitigationPlan] = @MitigationPlan,
         [Owner] = @Owner,
         [DueDate] = @DueDate,
+        [IssueType] = @IssueType,
+        [RaisedBy] = @RaisedBy,
+        [ReportAuthor] = @ReportAuthor,
+        [Severity] = @Severity,
+        [ImpactAnalysis] = @ImpactAnalysis,
+        [Recommendation] = @Recommendation,
+        [AffectedDeliverableId] = @AffectedDeliverableId,
+        [ClosureDate] = @ClosureDate,
+        [FormalReportRequired] = @FormalReportRequired,
+        -- The board's decision is never written here: usp_RiskIssue_LinkDecision records it, so
+        -- editing an issue cannot silently restate what the board decided.
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0
@@ -108,7 +152,7 @@ BEGIN
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.RiskIssue', CAST(@RiskIssueId AS NVARCHAR(64)), @Before,
-            (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate]
+            (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate], [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [DecisionId], [DecisionSummary], [DecisionDate], [ApprovedBy], [ClosureDate], [FormalReportRequired]
              FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -126,6 +170,19 @@ BEGIN
            [MitigationPlan],
            [Owner],
            [DueDate],
+           [IssueType],
+           [RaisedBy],
+           [ReportAuthor],
+           [Severity],
+           [ImpactAnalysis],
+           [Recommendation],
+           [AffectedDeliverableId],
+           [DecisionId],
+           [DecisionSummary],
+           [DecisionDate],
+           [ApprovedBy],
+           [ClosureDate],
+           [FormalReportRequired],
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

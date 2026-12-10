@@ -36,6 +36,15 @@ CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Update
     @ColorSet         BIT           = 0,
     @Budget           DECIMAL(19, 2) = NULL,
     @BudgetSet        BIT           = 0,
+    -- Work package fields (migration 117), as one Set-flag group: a datasheet cell edit sends
+    -- @WorkPackageSet = 0 and the six columns are left exactly as they are.
+    @WorkPackageSet            BIT           = 0,
+    @StageId                   INT           = NULL,
+    @NodeKind                  NVARCHAR(20)  = NULL,
+    @TeamManagerStakeholderId  INT           = NULL,
+    @ReportingFrequency        NVARCHAR(50)  = NULL,
+    @WorkPackageConstraints    NVARCHAR(MAX) = NULL,
+    @WorkPackageAuthorizedAtUtc DATETIME2    = NULL,
     @RowVer           BIGINT,
     @ActorUserId      INT
 AS
@@ -138,7 +147,38 @@ BEGIN
          FROM app.KeyDeliverable WHERE KeyDeliverableId = @KeyDeliverableId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
+    IF @WorkPackageSet = 1
+    BEGIN
+        SET @NodeKind = ISNULL(NULLIF(TRIM(ISNULL(@NodeKind, N'')), N''), N'Deliverable');
+        IF @NodeKind NOT IN (N'Stage', N'WorkPackage', N'Product', N'Deliverable')
+            THROW 50004, N'VALIDATION:That is not a work breakdown kind', 1;
+
+        IF @StageId IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM app.ProjectStage
+                           WHERE StageId = @StageId AND ProjectId = @ProjectId AND IsDeleted = 0)
+            THROW 50004, N'VALIDATION:That stage was not found in this project', 1;
+
+        IF @TeamManagerStakeholderId IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM app.Stakeholder
+                           WHERE StakeholderId = @TeamManagerStakeholderId
+                             AND ProjectId = @ProjectId AND IsDeleted = 0)
+            THROW 50004, N'VALIDATION:That team manager was not found in this project', 1;
+    END
+
     UPDATE app.KeyDeliverable SET
+        StageId                    = CASE WHEN @WorkPackageSet = 1 THEN @StageId ELSE StageId END,
+        NodeKind                   = CASE WHEN @WorkPackageSet = 1 THEN @NodeKind ELSE NodeKind END,
+        TeamManagerStakeholderId   = CASE WHEN @WorkPackageSet = 1
+                                          THEN @TeamManagerStakeholderId
+                                          ELSE TeamManagerStakeholderId END,
+        ReportingFrequency         = CASE WHEN @WorkPackageSet = 1
+                                          THEN @ReportingFrequency ELSE ReportingFrequency END,
+        WorkPackageConstraints     = CASE WHEN @WorkPackageSet = 1
+                                          THEN @WorkPackageConstraints
+                                          ELSE WorkPackageConstraints END,
+        WorkPackageAuthorizedAtUtc = CASE WHEN @WorkPackageSet = 1
+                                          THEN @WorkPackageAuthorizedAtUtc
+                                          ELSE WorkPackageAuthorizedAtUtc END,
         [ProjectId]     = @ProjectId,
         [KeyRequirement] = @KeyRequirement,
         [RequestedDate] = @RequestedDate,
@@ -212,6 +252,12 @@ BEGIN
            kd.Color,
            kd.[IsMilestone],
            kd.Budget,
+           kd.StageId,
+           kd.NodeKind,
+           kd.TeamManagerStakeholderId,
+           kd.ReportingFrequency,
+           kd.WorkPackageConstraints,
+           kd.WorkPackageAuthorizedAtUtc,
            kd.Note,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
                                   WHERE ch.ParentKeyDeliverableId = kd.KeyDeliverableId

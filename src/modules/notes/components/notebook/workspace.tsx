@@ -261,13 +261,15 @@ export function NotebookWorkspace({
         title: draft.title.trim() || M.untitledPage,
         layout: draft.layout,
         status: draft.status,
-        rowVer: pageRowVer(page),
+        // The version these words were written from, not whatever has reached the screen since:
+        // a page saved in another window has to be refused here, not written over.
+        rowVer: draft.rowVer,
       });
       if (!saved.ok) {
         failed(saved.error);
         return;
       }
-      markSaved();
+      markSaved(saved.data.RowVer);
       setWrittenPages((written) => ({ ...written, [page.NoteTabId]: saved.data.RowVer }));
 
       if (noteTitleDirty) {
@@ -834,34 +836,47 @@ export function NotebookWorkspace({
     // author puts there.
     const blocks = [newFlowBlock(template.html, null)];
     if (mode === "new-page") {
-      // The layout is written onto the new page before it is opened. Laying it over the page
-      // being left instead would lose it the moment the new page arrived and was read back.
-      run(
-        async () => {
-          const created = await createNoteTabAction({
-            noteId: note.NoteId,
-            title: template.title,
-            sectionId: section?.NoteSectionId ?? null,
-          });
-          if (!created.ok) return created;
-          return updateNoteTabAction({
-            noteTabId: created.data.NoteTabId,
-            title: template.title,
-            layout: {
-              fontFamily: template.fontFamily,
-              fontSize: template.fontSize,
-              blocks,
-              stickyNotes: [],
-            },
-            status: null,
-            rowVer: created.data.RowVer,
-          });
-        },
-        (written) => {
-          setActivePageId(written.NoteTabId);
-          setWrittenPages((pages) => ({ ...pages, [written.NoteTabId]: written.RowVer }));
-        },
-      );
+      /**
+       * The template is written onto the new page before the screen is read back. Laying it on
+       * the draft instead would lay it on the page still open, and the switch to the new one
+       * would then read that page's stored layout over it: the template would be gone and the
+       * open page's own unsaved words with it.
+       */
+      const layout = {
+        fontFamily: template.fontFamily,
+        fontSize: template.fontSize,
+        blocks,
+        stickyNotes: [],
+      };
+      startTransition(async () => {
+        const created = await createNoteTabAction({
+          noteId: note.NoteId,
+          title: template.title,
+          sectionId: section?.NoteSectionId ?? null,
+        });
+        if (!created.ok) {
+          failed(created.error);
+          return;
+        }
+        const written = await updateNoteTabAction({
+          noteTabId: created.data.NoteTabId,
+          title: template.title,
+          layout,
+          status: created.data.StatusKey ?? null,
+          rowVer: created.data.RowVer,
+        });
+        if (!written.ok) {
+          failed(written.error);
+          return;
+        }
+        setWrittenPages((pages) => ({
+          ...pages,
+          [created.data.NoteTabId]: written.data.RowVer,
+        }));
+        setActivePageId(created.data.NoteTabId);
+        router.refresh();
+        notifySaved();
+      });
       return;
     }
     setTitle(template.title);
