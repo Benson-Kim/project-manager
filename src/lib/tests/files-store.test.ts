@@ -1,5 +1,16 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { finished } from "node:stream/promises";
@@ -289,13 +300,29 @@ describe("Chain 5 upload stream, rollback, and junction safety", () => {
     const c1 = await commitUploadTracked(root, u1);
     const c2 = await commitUploadTracked(root, u2);
     c1.markPersisted?.();
-    c1.release();
+    await c1.release();
 
     await c2.rollback();
-    c2.release();
+    await c2.release();
 
     const dest = resolveStoredFile(root, storagePathOf(sha(data)));
     expect(await readFile(dest)).toEqual(data);
+  });
+
+  it("verifies pre-existing valid blobs read-only so rollback never deletes a read-only blob", async () => {
+    const data = Buffer.from("readonly-existing-blob");
+    const first = await receiveUpload(body([data]).stream, root, 1024);
+    const dest = resolveStoredFile(root, await commitUpload(root, first));
+    await chmod(dest, 0o444);
+    try {
+      const second = await receiveUpload(body([data]).stream, root, 1024);
+      const tracked = await commitUploadTracked(root, second);
+      await tracked.rollback();
+      await tracked.release();
+      expect(await readFile(dest)).toEqual(data);
+    } finally {
+      await chmod(dest, 0o644).catch(() => undefined);
+    }
   });
 
   it("rejects NTFS junctions or symlinks in upload shard ancestors", async () => {

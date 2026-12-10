@@ -76,9 +76,11 @@ BEGIN
     BEGIN
         -- Leaving a project (including unlinking to the shared space) carries delete weight so a
         -- Contributor cannot exfiltrate confidential project attachments to ProjectId = NULL.
-        EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-             @MinLevel = N'Manager', @Permission = N'daily-activities:delete', @AllowProjectless = 1;
+        -- Linking a project-less activity into a project needs only Contributor + create on destination.
+        IF @RowProjectId IS NOT NULL
+            EXEC dbo.usp_Project_AssertAccess
+                 @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
+                 @MinLevel = N'Manager', @Permission = N'daily-activities:delete', @AllowProjectless = 1;
         EXEC dbo.usp_Project_AssertAccess
              @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
              @MinLevel = N'Contributor', @Permission = N'daily-activities:create', @AllowProjectless = 1;
@@ -176,7 +178,11 @@ BEGIN
         IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
             THROW 50004, N'VALIDATION:A positive attachment quota is required to move attachments', 1;
 
-        DECLARE @Bucket NVARCHAR(64) = N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none');
+        DECLARE @Bucket NVARCHAR(64) =
+            CASE WHEN @ProjectId IS NOT NULL
+                 THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))
+                 ELSE N'file-quota:user:' + CAST(@ActorUserId AS NVARCHAR(12))
+            END;
         DECLARE @Lock INT;
         EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
                                    @LockOwner = 'Transaction', @LockTimeout = 15000;
@@ -186,7 +192,8 @@ BEGIN
         DECLARE @Used BIGINT =
             ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
                     WHERE IsDeleted = 0
-                      AND (ProjectId = @ProjectId OR (@ProjectId IS NULL AND ProjectId IS NULL))), 0);
+                      AND ((@ProjectId IS NOT NULL AND ProjectId = @ProjectId)
+                           OR (@ProjectId IS NULL AND ProjectId IS NULL AND CreatedBy = @ActorUserId))), 0);
         IF @Used + @MovingBytes > @QuotaBytes
             THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this activity''s attachments', 1;
     END;

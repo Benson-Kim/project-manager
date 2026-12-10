@@ -5,7 +5,12 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { backupDatabase, latestBackup, restoreDatabase } from "../backup";
 
-const db = vi.hoisted(() => ({ verifyFails: false, queries: [] as string[], batches: [] as string[] }));
+const db = vi.hoisted(() => ({
+  verifyFails: false,
+  queries: [] as string[],
+  batches: [] as string[],
+  lastSrc: "",
+}));
 
 vi.mock("../db", () => ({
   sql: { NVarChar: "NVarChar" },
@@ -17,6 +22,7 @@ vi.mock("../db", () => ({
       const req = {
         input: (name: string, _type: unknown, value: string) => {
           inputs[name] = value;
+          if (name === "src") db.lastSrc = value;
           return req;
         },
         query: async (text: string) => {
@@ -27,7 +33,14 @@ vi.mock("../db", () => ({
           }
           if (text.includes("sys.master_files")) return { recordset: [] };
           if (text.includes("InstanceDefaultDataPath")) {
-            return { recordset: [{ dataPath: path.dirname(inputs.src ?? dir), logPath: path.dirname(inputs.src ?? dir) }] };
+            return {
+              recordset: [
+                {
+                  dataPath: path.dirname(inputs.src ?? dir),
+                  logPath: path.dirname(inputs.src ?? dir),
+                },
+              ],
+            };
           }
           return { recordset: [] };
         },
@@ -61,6 +74,7 @@ beforeEach(() => {
   db.verifyFails = false;
   db.queries = [];
   db.batches = [];
+  db.lastSrc = "";
 });
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -141,6 +155,33 @@ describe("copying a backup to the chosen folder", () => {
       spy.mockRestore();
     }
   });
+
+  it("holds sp_getapplock until copyFileExclusive finishes", async () => {
+    const copyDir = path.join(dir, "copies-lock");
+    let lockReleasedBeforeCopy = false;
+    const origOpen = fsp.open.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, "open")
+      .mockImplementation(async (...args: Parameters<typeof origOpen>) => {
+        if (args[1] === "wx") {
+          lockReleasedBeforeCopy = db.queries.some((q) => q.includes("sp_releaseapplock"));
+        }
+        return origOpen(...args);
+      });
+    try {
+      const result = await backupDatabase("daily", {
+        target,
+        backupDir: dir,
+        copyDir,
+        log: log as never,
+      });
+      expect(result.copy).toBeDefined();
+      expect(lockReleasedBeforeCopy).toBe(false);
+      expect(db.queries.some((q) => q.includes("sp_releaseapplock"))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("restoreDatabase hardening", () => {
@@ -155,14 +196,48 @@ describe("restoreDatabase hardening", () => {
     expect(db.batches).toEqual([]);
   });
 
-  it("stages the backup exclusively, enforces WITH CHECKSUM on VERIFYONLY, parameterizes DB_ID, and cleans up", async () => {
+  it("stages the backup inside BackupDir/Staging, enforces WITH CHECKSUM on VERIFYONLY, parameterizes DB_ID, and cleans up", async () => {
     const bakFile = path.join(dir, "ProjectManager_2026-12-09_manual.bak");
     fs.writeFileSync(bakFile, "valid backup");
     await restoreDatabase(bakFile, { target, backupDir: dir, log: log as never });
-    expect(db.batches.some((b) => b.includes("RESTORE VERIFYONLY FROM DISK = @src WITH CHECKSUM"))).toBe(
-      true,
-    );
+    expect(
+      db.batches.some((b) => b.includes("RESTORE VERIFYONLY FROM DISK = @src WITH CHECKSUM")),
+    ).toBe(true);
     expect(db.batches.some((b) => b.includes("IF DB_ID(@db) IS NOT NULL"))).toBe(true);
+    const stagingDir = path.join(dir, "Staging");
+    expect(db.lastSrc.startsWith(`${stagingDir}${path.sep}`)).toBe(true);
+    expect(path.basename(db.lastSrc)).toMatch(/^restore-source_[0-9a-f]+\.bak\.tmp$/);
+    expect(fs.existsSync(stagingDir)).toBe(true);
+    expect(fs.readdirSync(stagingDir).filter((f) => f.includes(".tmp"))).toEqual([]);
     expect(fs.readdirSync(dir).filter((f) => f.includes(".tmp"))).toEqual([]);
+  });
+
+  it("refuses symlinked Staging and fails closed when Staging denies access", async () => {
+    const bakFile = path.join(dir, "ProjectManager_2026-12-09_manual.bak");
+    fs.writeFileSync(bakFile, "valid backup");
+    const targetDir = path.join(dir, "outside");
+    fs.mkdirSync(targetDir);
+    fs.symlinkSync(targetDir, path.join(dir, "Staging"), "junction");
+    await expect(
+      restoreDatabase(bakFile, { target, backupDir: dir, log: log as never }),
+    ).rejects.toThrow(/symbolic link/);
+    fs.rmSync(path.join(dir, "Staging"), { recursive: true, force: true });
+
+    const origOpen = fsp.open.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, "open")
+      .mockImplementation(async (...args: Parameters<typeof origOpen>) => {
+        if (String(args[0]).includes(`${path.sep}Staging${path.sep}`)) {
+          throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+        }
+        return origOpen(...args);
+      });
+    try {
+      await expect(
+        restoreDatabase(bakFile, { target, backupDir: dir, log: log as never }),
+      ).rejects.toThrow(/Windows administrator access/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

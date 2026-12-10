@@ -1,4 +1,8 @@
-import { isAllowedLinkHref, isAllowedLocalPath } from "@/lib/rich-text/links";
+import {
+  hasInvisiblePathChars,
+  isAllowedLinkHref,
+  isAllowedLocalPath,
+} from "@/lib/rich-text/links";
 
 export type StickyTextPart =
   | { kind: "text"; value: string }
@@ -15,7 +19,8 @@ export function stickyTextParts(text: string): StickyTextPart[] {
   const lines = text.split("\n");
   lines.forEach((line, index) => {
     const trimmed = line.trim();
-    const kind = linkKind(trimmed);
+    // Reject BiDi / invisible / exotic Unicode whitespace on the raw line before .trim() strips edges.
+    const kind = hasInvisiblePathChars(line) ? null : linkKind(trimmed);
     if (kind === null) {
       parts.push({ kind: "text", value: line });
     } else {

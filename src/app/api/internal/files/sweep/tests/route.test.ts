@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppError } from "@/lib/errors";
 import { resetSweepCooldown } from "@/lib/files/sweep-guard";
 import { resetRateLimits } from "@/lib/rate-limit";
 
@@ -31,15 +32,17 @@ vi.mock("@/lib/files/sweep", () => ({
 
 const listRetainedHashesSystem = vi.fn();
 const recordFileSweepAudit = vi.fn();
+const withFileSweepLock = vi.fn(async (run: (tx: unknown) => Promise<unknown>) => run(null));
 vi.mock("@/modules/file-storage/repository/sweep", () => ({
+  withFileSweepLock: (run: (tx: unknown) => Promise<unknown>) => withFileSweepLock(run),
   listRetainedHashesSystem: (...args: unknown[]) => listRetainedHashesSystem(...args),
   recordFileSweepAudit: (...args: unknown[]) => recordFileSweepAudit(...args),
 }));
 
 import { POST } from "../route";
 
-function makeRequest(token?: string): Request {
-  return new Request("http://localhost/api/internal/files/sweep", {
+function makeRequest(token?: string, query = ""): Request {
+  return new Request(`http://localhost/api/internal/files/sweep${query}`, {
     method: "POST",
     headers: token !== undefined ? { authorization: `Bearer ${token}` } : {},
   });
@@ -55,6 +58,10 @@ describe("POST /api/internal/files/sweep", () => {
     listRetainedHashesSystem.mockResolvedValue(new Set(["a".repeat(64)]));
     sweepOrphanFiles.mockResolvedValue({ deleted: 3, kept: 5, tempDeleted: 1 });
     recordFileSweepAudit.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("returns 503 when FILES_SWEEP_TOKEN is not configured", async () => {
@@ -94,17 +101,58 @@ describe("POST /api/internal/files/sweep", () => {
     const res = await POST(makeRequest(VALID_TOKEN));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: 3, kept: 5, tempDeleted: 1 });
-    expect(listRetainedHashesSystem).toHaveBeenCalledWith(30);
+    expect(listRetainedHashesSystem).toHaveBeenCalledWith(30, null);
     expect(sweepOrphanFiles).toHaveBeenCalledWith("/uploads", new Set(["a".repeat(64)]), {
       graceDays: 30,
     });
-    expect(recordFileSweepAudit).toHaveBeenCalledWith({
-      deleted: 3,
-      kept: 5,
-      tempDeleted: 1,
-      source: "scheduled",
-      actorUserId: null,
-    });
+    expect(recordFileSweepAudit).toHaveBeenCalledWith(
+      {
+        deleted: 3,
+        kept: 5,
+        tempDeleted: 1,
+        source: "scheduled",
+        actorUserId: null,
+      },
+      null,
+    );
+  });
+
+  it("records desktop source only when BACKUP_STATUS_FILE is set and rejects unknown sources", async () => {
+    expect((await POST(makeRequest(VALID_TOKEN, "?source=evil"))).status).toBe(400);
+
+    await POST(makeRequest(VALID_TOKEN, "?source=desktop"));
+    expect(recordFileSweepAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "scheduled" }),
+      null,
+    );
+
+    resetSweepCooldown();
+    vi.stubEnv("BACKUP_STATUS_FILE", "C:\\ProgramData\\Modulus\\backup-status.json");
+    const desktopRes = await POST(makeRequest(VALID_TOKEN, "?source=desktop"));
+    expect(desktopRes.status).toBe(200);
+    expect(recordFileSweepAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "desktop" }),
+      null,
+    );
+  });
+
+  it("returns 409 on SQL sweep lock CONFLICT and 500 JSON with no-store on unexpected errors", async () => {
+    withFileSweepLock.mockRejectedValueOnce(new AppError("CONFLICT", "busy"));
+    const conflict = await POST(makeRequest(VALID_TOKEN));
+    expect(conflict.status).toBe(409);
+    expect(conflict.headers.get("cache-control")).toBe("no-store");
+
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      resetSweepCooldown();
+      withFileSweepLock.mockRejectedValueOnce(new Error("EIO disk error"));
+      const failed = await POST(makeRequest(VALID_TOKEN));
+      expect(failed.status).toBe(500);
+      expect(failed.headers.get("cache-control")).toBe("no-store");
+      expect(await failed.json()).toEqual({ error: "Orphan file sweep failed" });
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it("returns 409 during cooldown window without running a second sweep", async () => {

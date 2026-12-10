@@ -32,7 +32,7 @@ describe("PosixStorageAdapter & S3StorageAdapter (offline)", () => {
 
     const commit = await adapter.commitFromTemp({ tempPath, sha256: digest, size: data.length });
     commit.markPersisted?.();
-    commit.release();
+    await commit.release();
 
     expect(await adapter.headStored(commit.storagePath, digest, data.length)).toEqual({
       size: data.length,
@@ -55,7 +55,9 @@ describe("PosixStorageAdapter & S3StorageAdapter (offline)", () => {
       credentials: { accessKeyId: "AKIAEXAMPLE", secretAccessKey: "secret-key" },
       now: new Date("2026-12-09T10:00:00Z"),
     });
-    expect(signed.Authorization).toContain("AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20261209/us-east-1/s3/aws4_request");
+    expect(signed.Authorization).toContain(
+      "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20261209/us-east-1/s3/aws4_request",
+    );
     expect(signed["x-amz-date"]).toBe("20261209T100000Z");
 
     const data = Buffer.from("s3-object");
@@ -72,9 +74,13 @@ describe("PosixStorageAdapter & S3StorageAdapter (offline)", () => {
       calls.push(`${m} ${u}`);
       if (m === "HEAD") return new Response(null, { status: 404 });
       if (m === "PUT" && u.includes("/staging/")) {
-        expect((init?.headers as Record<string, string>)["x-amz-server-side-encryption"]).toBe("aws:kms");
+        expect((init?.headers as Record<string, string>)["x-amz-server-side-encryption"]).toBe(
+          "aws:kms",
+        );
         expect(
-          (init?.headers as Record<string, string>)["x-amz-server-side-encryption-bucket-key-enabled"],
+          (init?.headers as Record<string, string>)[
+            "x-amz-server-side-encryption-bucket-key-enabled"
+          ],
         ).toBe("true");
         return new Response(null, { status: 200 });
       }
@@ -86,7 +92,10 @@ describe("PosixStorageAdapter & S3StorageAdapter (offline)", () => {
           { status: 200 },
         );
       }
-      return new Response(data, { status: 200, headers: { "content-length": String(data.length) } });
+      return new Response(data, {
+        status: 200,
+        headers: { "content-length": String(data.length) },
+      });
     });
 
     const s3 = new S3StorageAdapter({
@@ -98,9 +107,12 @@ describe("PosixStorageAdapter & S3StorageAdapter (offline)", () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
 
-    const commit = await s3.commitFromTemp({ tempPath, sha256: digest, size: data.length }, "application/pdf");
+    const commit = await s3.commitFromTemp(
+      { tempPath, sha256: digest, size: data.length },
+      "application/pdf",
+    );
     commit.markPersisted?.();
-    commit.release();
+    await commit.release();
     expect(calls.some((c) => c.startsWith("PUT") && c.includes("/staging/"))).toBe(true);
     expect(calls.some((c) => c.startsWith("DELETE") && c.includes("/staging/"))).toBe(true);
 
@@ -108,5 +120,48 @@ describe("PosixStorageAdapter & S3StorageAdapter (offline)", () => {
     tagStatus = "NO_THREATS_FOUND";
     const read = await s3.openRead(sp, digest, data.length);
     expect(Buffer.from(await new Response(read.stream).arrayBuffer())).toEqual(data);
+  });
+
+  it("sorts query params by code-point order, RFC 3986 encodes special chars, and cancels unread streams on size mismatch", async () => {
+    const signedA = signS3Request({
+      method: "GET",
+      url: new URL("https://bucket.s3.us-east-1.amazonaws.com/k?a=1&Z=2&x=!'()*"),
+      region: "us-east-1",
+      headers: {},
+      payloadHash: sha(""),
+      credentials: { accessKeyId: "AKIAEXAMPLE", secretAccessKey: "secret-key" },
+      now: new Date("2026-12-09T10:00:00Z"),
+    });
+    const signedB = signS3Request({
+      method: "GET",
+      url: new URL("https://bucket.s3.us-east-1.amazonaws.com/k?Z=2&a=1&x=%21%27%28%29%2A"),
+      region: "us-east-1",
+      headers: {},
+      payloadHash: sha(""),
+      credentials: { accessKeyId: "AKIAEXAMPLE", secretAccessKey: "secret-key" },
+      now: new Date("2026-12-09T10:00:00Z"),
+    });
+    // Canonical query matches pre-sorted RFC3986 form (code-point: Z < a < x).
+    expect(signedA.Authorization).toBe(signedB.Authorization);
+
+    const data = Buffer.from("mismatch");
+    const digest = sha(data);
+    const sp = storagePathOf(digest);
+    const cancelSpy = vi.fn(async () => undefined);
+    const fakeBody = { cancel: cancelSpy } as unknown as ReadableStream<Uint8Array>;
+    const s3 = new S3StorageAdapter({
+      bucket: "mod-attachments",
+      region: "us-east-1",
+      credentials: { accessKeyId: "AKIAEXAMPLE", secretAccessKey: "secret" },
+      fetchImpl: (async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-length": "999" }),
+          body: fakeBody,
+        }) as unknown as Response) as typeof fetch,
+    });
+    await expect(s3.openRead(sp, digest, data.length)).rejects.toThrow();
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 });

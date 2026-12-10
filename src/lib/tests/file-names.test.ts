@@ -88,7 +88,7 @@ describe("contentDisposition (RFC 6266 / 8187)", () => {
 
   it("strips lone surrogates, BiDi characters, and device names without throwing URIError", () => {
     const header = contentDisposition("CON\ud800\u202e.pdf");
-    expect(header).toBe('attachment; filename="_CON.pdf"; filename*=UTF-8\'\'_CON.pdf');
+    expect(header).toBe("attachment; filename=\"_CON.pdf\"; filename*=UTF-8''_CON.pdf");
     expect(() => contentDisposition("bad\ud83dname.txt")).not.toThrow();
   });
 });

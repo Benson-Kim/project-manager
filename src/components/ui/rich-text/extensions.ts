@@ -111,6 +111,9 @@ export const PictureResizeKeys = Extension.create({
  * h2-h6: the page owns h1.
  */
 const SafeImage = Image.extend({
+  addInputRules() {
+    return [];
+  },
   parseHTML() {
     return [
       {

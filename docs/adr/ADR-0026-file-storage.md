@@ -382,19 +382,23 @@ refreshes with `router.refresh()`. The client never fetches it.
     DB registration fails while never unlinking reused shared blobs.
   - All `AddFile` procs and project-moving updates (`usp_DailyActivity_Update`,
     `usp_DailyActivity_SetProject`) require a positive `@QuotaBytes` (`50004`) whenever
-    adding or moving live file bytes. Moving a daily activity across projects (or unlinking
-    to `ProjectId = NULL`) requires `Manager` + `daily-activities:delete` on the source
-    project and `Contributor` + `daily-activities:create` on the destination.
+    adding or moving live file bytes, and isolate project-less uploads per uploader
+    (`file-quota:user:<ActorUserId>`). Moving a daily activity out of an existing project
+    (to another project or `ProjectId = NULL`) requires `Manager` + `daily-activities:delete`
+    on the source project, while linking a project-less activity into a project requires
+    `Contributor` + `daily-activities:create` on the destination.
   - `app.NoteFile.IsInline` (migration `114`) brings notes to parity with daily activities:
     inline images are excluded from `usp_Note_ListFiles` and automatically pruned (with
     `Delete` audits) by `usp_NoteTab_Update`, `usp_NoteTab_Delete`, and
     `usp_NoteSection_Delete`. Soft-deleted projects fail closed in `ufn_AccessLevel_Resolve`
     and cascade soft-deletes with `app.FileAttachment` audit entries in `usp_Project_Delete`.
 - **Sniffing, AV, filenames & downloads:**
-  - `sniff.ts` normalizes ZIP slashes, blocks `vbaProject.bin`, macrosheets, ActiveX/OLE,
-    `TargetMode="External"`, XML entities, Zip64/EOCD anomalies, and decompression bombs;
-    verifies OLE CFBF MAPI directory streams for `.msg`; and caps decoded image pixel
-    dimensions (`<= 8192 px` per side, `<= 32 MP`).
+  - `sniff.ts` normalizes ZIP slashes, tokenizes `.rels` XML attributes before decoding
+    entities and fails closed on duplicate attributes, blocks `vbaProject.bin`, macrosheets,
+    ActiveX/OLE, `TargetMode="External"` templates, XML entities, Zip64/EOCD anomalies, LFH
+    flag/method/name mismatches, and decompression bombs; verifies OLE CFBF MAPI directory
+    streams for `.msg`; and caps decoded image pixel dimensions (`<= 8192 px` per side,
+    `<= 32 MP`).
   - `scan.ts` implements `AV_MODE=clamd|defender|disabled` with fail-closed production
     enforcement (`503` unless `AV_ALLOW_UNSCANNED=true`).
   - `file-names.ts` strips BiDi/invisible format characters and lone surrogates, prefixes
@@ -402,20 +406,26 @@ refreshes with `router.refresh()`. The client never fetches it.
     (mirrored in SQL `usp_*_RenameFile`).
   - `/api/files/[id]` exports lightweight `HEAD` alongside `GET`, asserts
     `StoragePath === storagePathOf(Sha256)`, opens files with `lstat`/`O_NOFOLLOW`
-    ancestor checks, sets `Accept-Ranges: none`, `Cross-Origin-Resource-Policy: same-origin`,
-    and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`.
+    ancestor checks, enforces `IMAGE_MIME_TYPES` for inline image requests (`?inline=1` or
+    `Sec-Fetch-Dest: image`), sets `Accept-Ranges: none`, `Cross-Origin-Resource-Policy:
+    same-origin`, and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none';
+    sandbox`.
 - **Scheduled sweep & Desktop ACLs:**
   - `sweep.ts` preserves newer live blobs when recovering crashed `.sweep` artifacts,
     prunes empty hex shard directories, and is wired to `/api/internal/files/sweep`
-    (`FILES_SWEEP_TOKEN`) and the desktop idle timer with `usp_FileAttachment_RecordSweepAudit`.
+    (`FILES_SWEEP_TOKEN`) and the desktop idle timer with SQL `sp_getapplock` (`file-sweep`)
+    and `usp_FileAttachment_RecordSweepAudit`.
   - Desktop `provision.ps1` replaces `BUILTIN\Users` on `Uploads` and `Backups` with the
-    `Modulus Users` access group (`ADR-0080`) using split inheritance so subdirectories do
-    not grant `WriteAttributes`, `Delete`, or `DeleteSubdirectoriesAndFiles` (blocking
-    unprivileged NTFS junction creation), and recursively checks reparse points on repair.
+    `Modulus Users` access group (`ADR-0080`), caps `OWNER RIGHTS` (`S-1-3-4`) on folders so
+    lazy shard creators never inherit implicit `WRITE_DAC` / junction rights, restricts
+    `Backups` to `ReadAndExecute` for `$AccessSids` (preserving tray backup copies without
+    `.bak` tampering), isolates `Backups\Staging` to `SYSTEM`/`Administrators`/SQL Server,
+    and recursively checks reparse points on Repair.
 - **Storage backend abstraction & optional AWS S3 + GuardDuty path:**
-  - `src/lib/files/storage-adapter.ts` introduces `StorageAdapter` with the local POSIX
-    content-addressed adapter remaining the default and all unit tests running 100% offline.
-  - `src/lib/files/s3-adapter.ts` documents and stubs the optional multi-instance AWS
+  - `src/lib/files/storage-adapter.ts` and `src/lib/files/s3-adapter.ts` stage `StorageAdapter`
+    (`PosixStorageAdapter` and `S3StorageAdapter`), while `src/lib/files/store.ts` remains the
+    active local POSIX content-addressed runtime and all unit tests run 100% offline.
+  - `src/lib/files/s3-adapter.ts` documents and implements the optional multi-instance AWS
     deployment target: **Amazon S3 General Purpose** with `BucketOwnerEnforced`, Account &
     Bucket Block Public Access, SSE-KMS + S3 Bucket Key (`kms:ViaService` +
     `kms:EncryptionContext:aws:s3:arn`), `aws:SecureTransport` deny, S3 VPC Gateway Endpoint

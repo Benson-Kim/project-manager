@@ -120,11 +120,13 @@ foundation module.
     OLE CFBF MAPI directory streams (rejecting `.msi`/`.doc`/`.xls` confusion); PNG, JPEG,
     GIF, and WebP headers enforce bounded pixel dimensions (`<= 8192 px` per side, `<= 32 MP`).
     The extension must agree; the 25 MB cap (10 MB for note images) and `Content-Length`
-    exactness / idle + total upload timeouts are enforced while streaming; per-project quota
-    requires a positive `@QuotaBytes` under `sp_getapplock` (`50006`).
-  - Bytes live outside the web root and SQL, named by SHA-256 in `UPLOADS_DIR` behind a
-    `StorageAdapter` interface (`src/lib/files/storage-adapter.ts`, local POSIX CAS default;
-    optional S3 + GuardDuty adapter design documented in ADR-0026/ADR-0032); stored paths
+    re-read exactness / idle + total upload timeouts are enforced while streaming; per-project quota
+    requires a positive `@QuotaBytes` under `sp_getapplock` (`50006`), isolating project-less uploads
+    per uploader (`file-quota:user:<ActorUserId>`).
+  - Bytes live outside the web root and SQL, named by SHA-256 in `UPLOADS_DIR` via the local POSIX
+    CAS runtime (`src/lib/files/store.ts`, with `PosixStorageAdapter` and `S3StorageAdapter` staged
+    under `src/lib/files/storage-adapter.ts` and `src/lib/files/s3-adapter.ts` ready for
+    server-edition multi-node wiring per ADR-0026/ADR-0032); stored paths
     are CHECK-constrained to the hash shape and verified against `storagePathOf(Sha256)` on
     download, using `O_NOFOLLOW` / `lstat` ancestor checks to block symlink and NTFS junction
     traversal. Names strip separators, control/BiDi/invisible format characters, lone
@@ -134,18 +136,21 @@ foundation module.
     committed bytes when metadata persistence fails. `sweepOrphanFilesAction`, the
     token-authenticated internal maintenance route `/api/internal/files/sweep`
     (`FILES_SWEEP_TOKEN`), and the desktop idle maintenance timer share single-flight
-    locking, safe crashed-`.sweep` recovery, empty shard pruning, and `Sweep` audit rows
-    (`usp_FileAttachment_RecordSweepAudit`). Note inline images (`app.NoteFile.IsInline`)
-    are pruned automatically with audit rows on page update/delete, and moving a daily
-    activity across projects (or unlinking to `ProjectId = NULL`) requires `Manager` +
-    `daily-activities:delete` on the source project (`usp_DailyActivity_SetProject` /
-    `usp_DailyActivity_Update`). Soft-deleted projects fail closed across
-    `ufn_AccessLevel_Resolve` (even for Admins) and cascade soft-deletes with
+    locking (`withSweepGuard`), SQL `sp_getapplock` (`file-sweep`), safe crashed-`.sweep`
+    recovery, empty shard pruning, and `Sweep` audit rows (`usp_FileAttachment_RecordSweepAudit`).
+    Note inline images (`app.NoteFile.IsInline`) are pruned automatically with audit rows on page
+    update/delete; leaving an existing project (to another project or `ProjectId = NULL`) requires
+    `Manager` + `daily-activities:delete` on the source project, while linking a project-less
+    activity into a project requires `Contributor` + `daily-activities:create` on the destination
+    (`usp_DailyActivity_SetProject` / `usp_DailyActivity_Update`). Soft-deleted projects fail closed
+    across `ufn_AccessLevel_Resolve` (even for Admins) and cascade soft-deletes with
     `app.FileAttachment` audit rows.
   - `POST /api/files`: the owner's access proc and a free-space floor BEFORE
     the body is read. Viewers and outsiders get 404.
   - `GET` / `HEAD /api/files/<id>`:
     - the owner's read check, with 404 for anything not visible;
+    - inline image requests (`?inline=1` or `Sec-Fetch-Dest: image`) enforce `IMAGE_MIME_TYPES`
+      so non-image attachments cannot render inline;
     - `HEAD` validates metadata and on-disk integrity without streaming the body;
     - `GET` checks `lstat` size, `StoragePath === storagePathOf(Sha256)`, and SHA-256 while
       streaming so changed bytes never arrive complete;
@@ -238,23 +243,26 @@ Bind the Next.js container to `127.0.0.1:3000:3000`, set `AUTH_URL` to the publi
   idle-timeout (`usp_UserPreference_SetIdleTimeout`), and desktop
   restore/admin-verification procs, indexed for action, IP, actor, and time
   filters in `Settings > Audit log` (migration 113). Desktop backup runs and
-  copy status are persisted to `backup-status.json` (`electron/backup-status.ts`,
-  shown in `Settings > Backup status`), desktop restores are audited via
-  `DesktopRestore` (`usp_Audit_Insert`), and CI backup/restore rehearsals run
-  via `.github/workflows/backup.yml`.
+  copy status are persisted machine-wide in `%ProgramData%\Modulus\backup-status.json`
+  (`electron/backup-status.ts`, read with `O_NOFOLLOW`, shown in `Settings > Backup status`),
+  desktop restores are audited via `DesktopRestore` (`usp_Audit_Insert`), and CI
+  backup/restore rehearsals run via `.github/workflows/backup.yml`.
 
 ## Secrets management
 
 - Production secrets live in the host's `.env` (server edition) or
   `%ProgramData%\Project Manager\machine.json` (desktop; readable only by SYSTEM,
-  Administrators and the dedicated local access group, ADR-0080; parent directory
-  ownership and reparse points are verified before reading, and `Uploads` / `Backups`
-  use the same access group with split directory/file inheritance blocking `BUILTIN\Users`
-  and blocking unprivileged `WriteAttributes` / `Delete` / NTFS junction creation on
-  subdirectories). Desktop `.bak` restores stage copies into an admin/SQL-service-only
-  directory, verify with `RESTORE VERIFYONLY ... WITH CHECKSUM`, and prune unexpected
-  triggers, views, synonyms, or rogue procedures (`pruneRogueDatabaseObjects`) after
-  restore. CI uses throwaway values on
+  Administrators and the dedicated local access group, ADR-0080; parent directory and file
+  ownership plus reparse points are verified before reading; `Uploads` uses split
+  directory/file inheritance plus explicit `OWNER RIGHTS` (`S-1-3-4`) rules blocking `BUILTIN\Users`
+  and blocking unprivileged `WriteAttributes` / `Delete` / implicit `WRITE_DAC` / NTFS junction
+  creation on subdirectories; `Backups` restricts approved standard users to `ReadAndExecute`
+  so tray backup copies work without `.bak` tampering; and `Backups\Staging` is restricted
+  exclusively to `SYSTEM`, `Administrators`, and the SQL Server service account). Desktop `.bak`
+  restores stage copies inside `Backups\Staging`, verify with `RESTORE VERIFYONLY ... WITH
+  CHECKSUM`, unconditionally re-apply bundled stored procedures (`forceReapplyProcs: true`), and
+  prune unexpected triggers, views, synonyms, or rogue routines across `dbo`, `internal`, `app`,
+  `auth`, and `audit` (`pruneRogueDatabaseObjects`) after restore. CI uses throwaway values on
   ephemeral containers and, where a real one is needed, GitHub Actions secrets
   (`MSSQL_SA_PASSWORD` for the backup rehearsal). The repo contains
   `.env.example` placeholders only; `.gitignore` excludes `.env*`; GitHub secret

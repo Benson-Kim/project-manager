@@ -1,6 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
-import { access, lstat, mkdir, open, rename, statfs, unlink, type FileHandle } from "node:fs/promises";
+import {
+  access,
+  lstat,
+  mkdir,
+  open,
+  rename,
+  statfs,
+  unlink,
+  type FileHandle,
+} from "node:fs/promises";
 import path from "node:path";
 import { once } from "node:events";
 import { Transform } from "node:stream";
@@ -216,7 +225,8 @@ export async function receiveUpload(
 
     const elapsed = Date.now() - startedAt;
     const remainingTotal = totalTimeoutMs - elapsed;
-    if (remainingTotal <= 0) throw new UploadTimeoutError("The upload exceeded the total time limit");
+    if (remainingTotal <= 0)
+      throw new UploadTimeoutError("The upload exceeded the total time limit");
 
     let idleTimer: NodeJS.Timeout | undefined;
     let totalTimer: NodeJS.Timeout | undefined;
@@ -300,7 +310,10 @@ async function withHashLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const gate = new Promise<void>((resolve) => {
     releaseLock = resolve;
   });
-  const chained = previous.then(() => gate, () => gate);
+  const chained = previous.then(
+    () => gate,
+    () => gate,
+  );
   hashLocks.set(key, chained);
   await previous.catch(() => undefined);
   try {
@@ -319,7 +332,7 @@ export interface TrackedCommit {
   /** Delete the newly written blob only if no sibling upload shared or persisted the hash. */
   rollback: () => Promise<void>;
   /** Release the in-flight commit lease for this hash. */
-  release: () => void;
+  release: () => Promise<void>;
 }
 
 /**
@@ -353,6 +366,7 @@ export async function commitUploadTracked(
     let persistedByThis = false;
     let rolledBackByThis = false;
     let released = false;
+    let releasePromise: Promise<void> | null = null;
 
     const finalizeLocked = async () => {
       if (state.active === 0) {
@@ -372,16 +386,18 @@ export async function commitUploadTracked(
     };
 
     const release = () => {
-      if (released) return;
-      released = true;
-      if (!rolledBackByThis && !persistedByThis) {
-        // Callers that invoke release() without rollback() (e.g. commitUpload) succeeded.
-        state.anySucceeded = true;
+      if (!released) {
+        released = true;
+        if (!rolledBackByThis && !persistedByThis) {
+          // Callers that invoke release() without rollback() (e.g. commitUpload) succeeded.
+          state.anySucceeded = true;
+        }
+        releasePromise = withHashLock(batchKey, async () => {
+          state.active = Math.max(0, state.active - 1);
+          await finalizeLocked();
+        });
       }
-      void withHashLock(batchKey, async () => {
-        state.active = Math.max(0, state.active - 1);
-        await finalizeLocked();
-      });
+      return releasePromise ?? Promise.resolve();
     };
 
     const rollback = async () => {
@@ -401,18 +417,26 @@ export async function commitUploadTracked(
       await mkdir(path.dirname(dest), { recursive: true });
       await assertNoSymlinkAncestors(root, [a, b]);
 
-      if (await reuseStored(dest, upload)) {
+      const existing = await reuseStored(dest, upload);
+      if (existing.reusable) {
         await discardUpload(upload);
         return { storagePath, created: false, markPersisted, rollback, release };
       }
 
       try {
-        // Replaces a damaged stored file too: the upload's bytes are the ones its name promises.
+        // Replaces a damaged or untouchable stored file: the upload's bytes match its hash.
         await rename(upload.tempPath, dest);
-        state.needsRollbackCleanup = true;
-        return { storagePath, created: true, markPersisted, rollback, release };
+        // Never allow rollback() to delete bytes that already existed validly on disk.
+        if (!existing.existedValid) {
+          state.needsRollbackCleanup = true;
+        }
+        return { storagePath, created: !existing.existedValid, markPersisted, rollback, release };
       } catch (err) {
-        if (!(await reuseStored(dest, upload))) throw err;
+        const retry = await reuseStored(dest, upload);
+        if (!retry.reusable) {
+          const code = (err as NodeJS.ErrnoException | undefined)?.code;
+          if (!retry.existedValid || (code !== "EACCES" && code !== "EPERM")) throw err;
+        }
         await discardUpload(upload);
         return { storagePath, created: false, markPersisted, rollback, release };
       }
@@ -447,39 +471,58 @@ export async function removeStoredFile(root: string, storagePath: string): Promi
 export async function commitUpload(root: string, upload: ReceivedUpload): Promise<string> {
   const committed = await commitUploadTracked(root, upload);
   committed.markPersisted?.();
-  committed.release();
+  await committed.release();
   return committed.storagePath;
 }
 
 /**
- * Whether a stored file can stand in for the upload (dedupe). It must be a
- * regular file of the upload's size whose bytes still hash to its name:
- * anything else (damaged on disk, edited by hand) is replaced by the upload,
- * so uploading the original again repairs it. Its modification time is set to
- * now through the verified file descriptor so an orphan cannot be swept while
- * its new row is being written; if `utimes` fails, reuse is refused.
+ * Whether a stored file can stand in for the upload (dedupe). Integrity is
+ * verified read-only first so a read-only/read-locked valid blob is never
+ * misclassified as missing and deleted by rollback(). Its modification time is
+ * then refreshed under O_RDWR so an orphan cannot be swept while its row saves.
  */
 async function reuseStored(
   file: string,
   upload: Pick<ReceivedUpload, "size" | "sha256">,
-): Promise<boolean> {
-  let opened: { handle: FileHandle; size: number };
+): Promise<{ reusable: boolean; existedValid: boolean }> {
+  let existedValid = false;
+  let readOpened: { handle: FileHandle; size: number };
   try {
-    opened = await openNoFollow(file, constants.O_RDWR);
+    readOpened = await openNoFollow(file, constants.O_RDONLY);
   } catch {
-    return false;
+    return { reusable: false, existedValid: false };
   }
-  const { handle, size } = opened;
   try {
-    if (size !== upload.size) return false;
-    const digest = await sha256OfHandle(handle);
-    if (digest !== upload.sha256) return false;
+    if (readOpened.size !== upload.size) {
+      return { reusable: false, existedValid: false };
+    }
+    const digest = await sha256OfHandle(readOpened.handle);
+    if (digest !== upload.sha256) {
+      return { reusable: false, existedValid: false };
+    }
+    existedValid = true;
+  } catch {
+    return { reusable: false, existedValid: false };
+  } finally {
+    await readOpened.handle.close().catch(() => undefined);
+  }
+
+  let writeOpened: { handle: FileHandle; size: number };
+  try {
+    writeOpened = await openNoFollow(file, constants.O_RDWR);
+  } catch {
+    return { reusable: false, existedValid };
+  }
+  const { handle } = writeOpened;
+  try {
     const now = new Date();
     await handle.utimes(now, now);
     const after = await handle.stat();
-    return after.isFile() && after.size === upload.size && after.mtimeMs >= now.getTime() - 2_000;
+    const reusable =
+      after.isFile() && after.size === upload.size && after.mtimeMs >= now.getTime() - 2_000;
+    return { reusable, existedValid };
   } catch {
-    return false;
+    return { reusable: false, existedValid };
   } finally {
     await handle.close().catch(() => undefined);
   }

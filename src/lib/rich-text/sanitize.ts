@@ -193,8 +193,7 @@ function isCleanLinkHref(href: string): boolean {
 /** Only http/https/mailto links survive, always with rel; anything else keeps its text. */
 function link(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
   const href = attribs.href?.trim() ?? "";
-  if (isCleanLinkHref(href))
-    return { tagName: "a", attribs: { href, rel: "noopener noreferrer" } };
+  if (isCleanLinkHref(href)) return { tagName: "a", attribs: { href, rel: "noopener noreferrer" } };
   // A local folder link (ADR-0075) keeps data-local-path and never an href.
   const path = attribs["data-local-path"]?.trim() ?? "";
   if (!href && isAllowedLocalPath(path))

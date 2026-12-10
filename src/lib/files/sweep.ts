@@ -177,7 +177,11 @@ async function restoreAside(aside: string, file: string, expectedHash: string): 
   }
   const existing = await lstat(file).catch(() => null);
   if (existing) {
-    if (existing.isFile() && !existing.isSymbolicLink() && (await sha256Valid(file, expectedHash))) {
+    if (
+      existing.isFile() &&
+      !existing.isSymbolicLink() &&
+      (await sha256Valid(file, expectedHash))
+    ) {
       await remove(aside);
       return;
     }

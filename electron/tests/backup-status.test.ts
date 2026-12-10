@@ -1,4 +1,5 @@
 import fs from "fs";
+import fsp from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -156,5 +157,44 @@ describe("copyOverdue", () => {
 
     fs.writeFileSync(file, "x".repeat(70 * 1024));
     expect(await readBackupStatus(file)).toBeNull();
+
+    const realTarget = path.join(dir, "real-status.json");
+    const linkFile = path.join(dir, "link-status.json");
+    fs.writeFileSync(
+      realTarget,
+      JSON.stringify({
+        version: 1,
+        lastAttempt: { at: day1.toISOString(), kind: "daily", ok: true },
+      }),
+    );
+    let linked = false;
+    try {
+      fs.symlinkSync(realTarget, linkFile);
+      linked = true;
+    } catch {
+      linked = false;
+    }
+    if (linked) {
+      expect(await readBackupStatus(linkFile)).toBeNull();
+    }
+  });
+
+  it("updates pre-created status file with O_NOFOLLOW when atomic tmp rename gets EACCES", async () => {
+    fs.writeFileSync(file, "");
+    const realOpen = fsp.open.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, "open")
+      .mockImplementation(async (...args: Parameters<typeof realOpen>) => {
+        if (String(args[0]).endsWith(".tmp")) {
+          throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+        }
+        return realOpen(...args);
+      });
+    try {
+      await recordBackup(file, "daily", { result: ok }, log, day1);
+      expect((await readBackupStatus(file))?.lastAttempt.ok).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

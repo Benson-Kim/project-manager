@@ -105,7 +105,10 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
   it("refuses a symbolic link machine.json", () => {
     write(v1);
     const realLstat = fs.lstatSync;
-    const spy = vi.spyOn(fs, "lstatSync").mockImplementation(((p: fs.PathLike, ...rest: unknown[]) => {
+    const spy = vi.spyOn(fs, "lstatSync").mockImplementation(((
+      p: fs.PathLike,
+      ...rest: unknown[]
+    ) => {
       if (String(p) === file()) {
         return {
           isSymbolicLink: () => true,
@@ -161,6 +164,31 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
       ).toThrow(/sqlWeb host is untrusted/);
     });
 
+    it("refuses untrusted file or parent-directory owners when owner verification runs", () => {
+      write({
+        ...v1,
+        backupDir: "C:\\ProgramData\\Modulus\\Backups",
+      });
+      expect(() =>
+        readMachineConfig(file(), {
+          ...pkgOpts,
+          verifyTrustedAdminOwner: (targetPath) => targetPath === file(),
+        }),
+      ).toThrow(/owner is untrusted/);
+      expect(() =>
+        readMachineConfig(file(), {
+          ...pkgOpts,
+          verifyTrustedAdminOwner: (targetPath) => targetPath !== file(),
+        }),
+      ).toThrow(/owner is untrusted/);
+      expect(
+        readMachineConfig(file(), {
+          ...pkgOpts,
+          verifyTrustedAdminOwner: () => true,
+        }).sql.database,
+      ).toBe("ProjectManager");
+    });
+
     it.each([
       ["non-loopback host", { ...v1, sql: { ...v1.sql, host: "10.0.0.5" } }, /host is untrusted/],
       [
@@ -191,7 +219,11 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
       ],
       [
         "unsafe database name",
-        { ...v1, sql: { ...v1.sql, database: "Project;Manager" }, backupDir: "C:\\ProgramData\\Modulus\\Backups" },
+        {
+          ...v1,
+          sql: { ...v1.sql, database: "Project;Manager" },
+          backupDir: "C:\\ProgramData\\Modulus\\Backups",
+        },
         /incomplete/,
       ],
       [

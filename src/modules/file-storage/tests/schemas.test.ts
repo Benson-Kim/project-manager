@@ -47,6 +47,12 @@ describe("attachment schemas (ADR-0026)", () => {
     expect(downloadParamsSchema.parse({ owner: "daily-activity", id: "7" })).toEqual({
       owner: "daily-activity",
       id: 7,
+      inline: false,
+    });
+    expect(downloadParamsSchema.parse({ owner: "daily-activity", id: "7", inline: "1" })).toEqual({
+      owner: "daily-activity",
+      id: 7,
+      inline: true,
     });
     expect(downloadParamsSchema.safeParse({ owner: null, id: "7" }).success).toBe(false);
   });

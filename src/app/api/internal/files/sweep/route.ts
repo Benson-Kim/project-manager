@@ -1,14 +1,20 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getEnv, uploadsEnabled } from "@/lib/env";
+import { AppError } from "@/lib/errors";
 import { uploadsRoot } from "@/lib/files/store";
 import { SWEEP_GRACE_DAYS, sweepOrphanFiles } from "@/lib/files/sweep";
 import { getFileSweepConfig } from "@/lib/files/sweep-config";
 import { SweepCooldownError, withSweepGuard } from "@/lib/files/sweep-guard";
+import { safeErrorMeta } from "@/lib/log";
 import { resolveTrustedIp } from "@/lib/net/client-ip";
 import { takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
-import { listRetainedHashesSystem, recordFileSweepAudit } from "@/modules/file-storage/repository/sweep";
+import {
+  listRetainedHashesSystem,
+  recordFileSweepAudit,
+  withFileSweepLock,
+} from "@/modules/file-storage/repository/sweep";
 
 export const runtime = "nodejs";
 
@@ -37,9 +43,10 @@ function clientBucketKey(request: Request): string {
 }
 
 /**
- * Called by a trusted scheduler to prune orphan attachment blobs on disk.
- * Protected with a constant-time bearer token compare and shared single-flight
- * + cooldown locking via withSweepGuard().
+ * Called by a trusted scheduler or the desktop idle timer to prune orphan
+ * attachment blobs on disk. Protected with a constant-time bearer token
+ * compare, in-process single-flight + cooldown locking via withSweepGuard(),
+ * and cross-session SQL sp_getapplock('file-sweep') via withFileSweepLock().
  */
 export async function POST(request: Request): Promise<NextResponse> {
   const config = getFileSweepConfig();
@@ -65,6 +72,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
   }
 
+  const rawSource = new URL(request.url).searchParams.get("source");
+  if (rawSource !== null && rawSource !== "scheduled" && rawSource !== "desktop") {
+    return NextResponse.json({ error: "Invalid sweep source" }, { status: 400, headers: NO_STORE });
+  }
+  const source: "scheduled" | "desktop" =
+    rawSource === "desktop" && Boolean(process.env.BACKUP_STATUS_FILE?.trim())
+      ? "desktop"
+      : "scheduled";
+
   if (!uploadsEnabled()) {
     return NextResponse.json(
       { skipped: "uploads-disabled", deleted: 0, kept: 0, tempDeleted: 0 },
@@ -73,23 +89,32 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
-    const result = await withSweepGuard(async () => {
-      const retained = await listRetainedHashesSystem(SWEEP_GRACE_DAYS);
-      const summary = await sweepOrphanFiles(await uploadsRoot(), retained, {
-        graceDays: SWEEP_GRACE_DAYS,
-      });
-      await recordFileSweepAudit({
-        ...summary,
-        source: "scheduled",
-        actorUserId: null,
-      });
-      return summary;
-    });
+    const result = await withSweepGuard(() =>
+      withFileSweepLock(async (tx) => {
+        const retained = await listRetainedHashesSystem(SWEEP_GRACE_DAYS, tx);
+        const summary = await sweepOrphanFiles(await uploadsRoot(), retained, {
+          graceDays: SWEEP_GRACE_DAYS,
+        });
+        await recordFileSweepAudit(
+          {
+            ...summary,
+            source,
+            actorUserId: null,
+          },
+          tx,
+        );
+        return summary;
+      }),
+    );
     return NextResponse.json(result, { headers: NO_STORE });
   } catch (err) {
-    if (err instanceof SweepCooldownError) {
+    if (err instanceof SweepCooldownError || (err instanceof AppError && err.code === "CONFLICT")) {
       return NextResponse.json({ error: err.message }, { status: 409, headers: NO_STORE });
     }
-    throw err;
+    console.error("[files-sweep] sweep failed:", safeErrorMeta(err));
+    return NextResponse.json(
+      { error: "Orphan file sweep failed" },
+      { status: 500, headers: NO_STORE },
+    );
   }
 }

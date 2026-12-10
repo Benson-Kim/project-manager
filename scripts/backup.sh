@@ -49,6 +49,16 @@ chmod 700 "$OUT" 2>/dev/null || true
 
 sqlrun() { sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -C -b -Q "$1"; }
 
+FULL=""
+DIFF=""
+LOG=""
+cleanup() {
+  for tmp_file in "$FULL" "$DIFF" "$LOG"; do
+    [ -n "$tmp_file" ] && rm -f "$tmp_file"
+  done
+}
+trap cleanup EXIT
+
 # Pull a server-side file back over the SQL connection (binary-safe hex dump).
 pull() { # $1 = server path, $2 = local path
   sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -C -b -h -1 -y 0 \

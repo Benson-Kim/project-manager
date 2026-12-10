@@ -449,7 +449,9 @@ describe("notes repository", () => {
       panY: 50,
       filters: { exposure: 100, clarity: 100, warmth: 0, saturation: 100, preset: "original" },
     };
-    expect(pageImageSchema.safeParse({ ...base, src: "/api/files/15?owner=note" }).success).toBe(true);
+    expect(pageImageSchema.safeParse({ ...base, src: "/api/files/15?owner=note" }).success).toBe(
+      true,
+    );
     for (const bad of [
       "https://evil.example/x.png",
       "data:image/svg+xml;base64,PHN2Zz4=",

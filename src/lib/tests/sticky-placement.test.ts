@@ -52,6 +52,8 @@ describe("what a sticky carries", () => {
     expect(stickyHasLink("https://example.com/\u0007")).toBe(false);
     expect(stickyHasLink(String.raw`C:\CON\Docs`)).toBe(false);
     expect(stickyHasLink("\u202EC:\\Projects\\Burton")).toBe(false);
+    expect(stickyHasLink(`\u2002${PACK}`)).toBe(false);
+    expect(stickyHasLink("\u00A0https://example.com\uFEFF")).toBe(false);
   });
 
   it("keeps every word of the note, line breaks included", () => {

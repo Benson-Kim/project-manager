@@ -38,8 +38,14 @@ const CONTROL_OR_BIDI =
   /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
 
 function isInsideDir(candidate: string, parentDir: string): boolean {
-  const normCandidate = path.resolve(candidate).replace(/[\\/]+$/, "").toLowerCase();
-  const normParent = path.resolve(parentDir).replace(/[\\/]+$/, "").toLowerCase();
+  const normCandidate = path
+    .resolve(candidate)
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  const normParent = path
+    .resolve(parentDir)
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
   return (
     normCandidate === normParent ||
     normCandidate.startsWith(`${normParent}\\`) ||

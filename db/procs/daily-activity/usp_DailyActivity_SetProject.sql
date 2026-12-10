@@ -1,8 +1,9 @@
 -- usp_DailyActivity_SetProject — move a daily activity between projects or unlink it to the
 -- project-less shared space. Mirrors usp_Board_SetProject: crosses two projects' access, so it
 -- locks the activity row inside a transaction and checks both scopes:
---   * Manager + 'daily-activities:delete' on the current activity's project (leaving a project
---     removes the activity and its attachments from everyone who reached them there).
+--   * Manager + 'daily-activities:delete' on the current activity's project ONLY when leaving
+--     a project (@RowProjectId IS NOT NULL; linking a project-less activity into a project needs
+--     only Contributor + 'daily-activities:create' on the destination).
 --   * Contributor + 'daily-activities:create' on the destination project (@AllowProjectless = 1).
 -- Attachments move with the activity under the destination project's quota lock, requiring a
 -- positive @QuotaBytes whenever live file bytes move, and each moved attachment is audited.
@@ -31,9 +32,15 @@ BEGIN
     IF @CurrentVer IS NULL
         THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
 
-    EXEC dbo.usp_DailyActivity_AssertAccess
-         @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Manager', @Permission = N'daily-activities:delete';
+    IF @RowProjectId IS NOT NULL
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+            THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
+
+        EXEC dbo.usp_DailyActivity_AssertAccess
+             @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId,
+             @MinLevel = N'Manager', @Permission = N'daily-activities:delete';
+    END;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
@@ -55,7 +62,11 @@ BEGIN
         IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
             THROW 50004, N'VALIDATION:A positive attachment quota is required to move attachments', 1;
 
-        DECLARE @Bucket NVARCHAR(64) = N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none');
+        DECLARE @Bucket NVARCHAR(64) =
+            CASE WHEN @ProjectId IS NOT NULL
+                 THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))
+                 ELSE N'file-quota:user:' + CAST(@ActorUserId AS NVARCHAR(12))
+            END;
         DECLARE @Lock INT;
         EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
                                    @LockOwner = 'Transaction', @LockTimeout = 15000;
@@ -65,7 +76,8 @@ BEGIN
         DECLARE @Used BIGINT =
             ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
                     WHERE IsDeleted = 0
-                      AND (ProjectId = @ProjectId OR (@ProjectId IS NULL AND ProjectId IS NULL))), 0);
+                      AND ((@ProjectId IS NOT NULL AND ProjectId = @ProjectId)
+                           OR (@ProjectId IS NULL AND ProjectId IS NULL AND CreatedBy = @ActorUserId))), 0);
         IF @Used + @MovingBytes > @QuotaBytes
             THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this activity''s attachments', 1;
     END;

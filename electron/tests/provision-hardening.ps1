@@ -60,6 +60,7 @@ foreach ($fnName in @(
   'New-AdminOnlyTempDir',
   'Get-Sha256Hex',
   'Set-AccessControl',
+  'Initialize-BackupStatusFile',
   'Import-PublisherCertificate'
 )) {
   $def = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $fnName }, $true)
@@ -134,13 +135,14 @@ try {
   Assert-True ('S-1-5-32-545' -notin $sids) 'New-AdminOnlyTempDir must exclude BUILTIN\Users'
   Assert-True ('S-1-1-0' -notin $sids) 'New-AdminOnlyTempDir must exclude Everyone'
 
-  # 6. Set-AccessControl F-01 & Chain 5 access group + split dir/file rights
+  # 6. Set-AccessControl F-01 & Chain 5 access group + split dir/file rights + OWNER RIGHTS + Staging
   $dataRoot = Join-Path $tempRoot 'DataRoot'
   Use-DataRoot $dataRoot
   $accessGroupSid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-21-1111111111-2222222222-3333333333-1003'
   Set-AccessControl '' $tempRoot @('S-1-5-18', 'S-1-5-32-544', $currentSid) @($accessGroupSid)
+  Initialize-BackupStatusFile '' $tempRoot @('S-1-5-18', 'S-1-5-32-544', $currentSid) @($accessGroupSid)
 
-  foreach ($dir in @($script:DataRoot, $script:LogDir, $script:BackupDir, $script:UploadsDir)) {
+  foreach ($dir in @($script:DataRoot, $script:LogDir, $script:BackupDir, $script:BackupStagingDir, $script:UploadsDir)) {
     $aclCheck = Get-Acl -LiteralPath $dir
     $broadUsers = @($aclCheck.Access | Where-Object {
       $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545'
@@ -148,40 +150,81 @@ try {
     Assert-True ($broadUsers.Count -eq 0) "BUILTIN\Users must NOT appear on $dir"
   }
 
-  foreach ($dir in @($script:BackupDir, $script:UploadsDir)) {
-    $acl = Get-Acl -LiteralPath $dir
-    Assert-True $acl.AreAccessRulesProtected "ACL must be protected on $dir"
-    $groupRules = @($acl.Access | Where-Object {
-      $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $accessGroupSid.Value
-    })
-    Assert-True ($groupRules.Count -eq 2) "Expected 2 split access-group ACEs on $dir, got $($groupRules.Count)"
+  $forbiddenFolderRights = @(
+    [Security.AccessControl.FileSystemRights]::Delete,
+    [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles,
+    [Security.AccessControl.FileSystemRights]::WriteAttributes,
+    [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes,
+    [Security.AccessControl.FileSystemRights]::ChangePermissions,
+    [Security.AccessControl.FileSystemRights]::TakeOwnership
+  )
 
-    $dirsOnly = $groupRules | Where-Object {
-      $_.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::ContainerInherit -and
-      $_.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::None
-    } | Select-Object -First 1
-    $childFilesOnly = $groupRules | Where-Object {
-      $_.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::ObjectInherit -and
-      $_.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::InheritOnly
-    } | Select-Object -First 1
-    Assert-True ($null -ne $dirsOnly) "Missing folder+subfolder create-only access-group ACE on $dir"
-    Assert-True ($null -ne $childFilesOnly) "Missing inherit-only child-file access-group ACE on $dir"
+  # Uploads keeps split folder-create + child-file Modify rights plus restrictive OWNER RIGHTS (S-1-3-4).
+  $uploadsAcl = Get-Acl -LiteralPath $script:UploadsDir
+  Assert-True $uploadsAcl.AreAccessRulesProtected "ACL must be protected on $($script:UploadsDir)"
+  $groupRules = @($uploadsAcl.Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $accessGroupSid.Value
+  })
+  Assert-True ($groupRules.Count -eq 2) "Expected 2 split access-group ACEs on $($script:UploadsDir), got $($groupRules.Count)"
 
-    $forbidden = @(
-      [Security.AccessControl.FileSystemRights]::Delete,
-      [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles,
-      [Security.AccessControl.FileSystemRights]::WriteAttributes,
-      [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes,
-      [Security.AccessControl.FileSystemRights]::ChangePermissions,
-      [Security.AccessControl.FileSystemRights]::TakeOwnership
-    )
-    foreach ($right in $forbidden) {
-      Assert-True (($dirsOnly.FileSystemRights -band $right) -eq 0) "Folder/subfolder ACE on $dir must NOT grant $right"
-    }
-    Assert-True (($dirsOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData) -ne 0) "Folder/subfolder ACE on $dir must allow WriteData"
-    Assert-True (($dirsOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::AppendData) -ne 0) "Folder/subfolder ACE on $dir must allow AppendData"
-    Assert-True (($childFilesOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq [Security.AccessControl.FileSystemRights]::Modify) "Child file ACE on $dir must grant Modify"
+  $dirsOnly = $groupRules | Where-Object {
+    $_.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::ContainerInherit -and
+    $_.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::None
+  } | Select-Object -First 1
+  $childFilesOnly = $groupRules | Where-Object {
+    $_.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::ObjectInherit -and
+    $_.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::InheritOnly
+  } | Select-Object -First 1
+  Assert-True ($null -ne $dirsOnly) "Missing folder+subfolder create-only access-group ACE on $($script:UploadsDir)"
+  Assert-True ($null -ne $childFilesOnly) "Missing inherit-only child-file access-group ACE on $($script:UploadsDir)"
+  foreach ($right in $forbiddenFolderRights) {
+    Assert-True (($dirsOnly.FileSystemRights -band $right) -eq 0) "Folder/subfolder ACE on Uploads must NOT grant $right"
   }
+  Assert-True (($dirsOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData) -ne 0) 'Folder/subfolder ACE on Uploads must allow WriteData'
+  Assert-True (($dirsOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::AppendData) -ne 0) 'Folder/subfolder ACE on Uploads must allow AppendData'
+  Assert-True (($childFilesOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq [Security.AccessControl.FileSystemRights]::Modify) 'Child file ACE on Uploads must grant Modify'
+
+  foreach ($dir in @($script:UploadsDir, $script:BackupDir, $script:BackupStagingDir)) {
+    $dirAcl = Get-Acl -LiteralPath $dir
+    $ownerRightsRule = @($dirAcl.Access | Where-Object {
+      $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-3-4'
+    }) | Select-Object -First 1
+    Assert-True ($null -ne $ownerRightsRule) "Missing explicit OWNER RIGHTS (S-1-3-4) cap on $dir"
+    Assert-True ($ownerRightsRule.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::ContainerInherit) "OWNER RIGHTS (S-1-3-4) on $dir must use ContainerInherit"
+    foreach ($right in $forbiddenFolderRights + @([Security.AccessControl.FileSystemRights]::WriteData, [Security.AccessControl.FileSystemRights]::AppendData)) {
+      Assert-True (($ownerRightsRule.FileSystemRights -band $right) -eq 0) "OWNER RIGHTS (S-1-3-4) on $dir must NOT grant $right"
+    }
+  }
+
+  # Backups grants AccessSids ReadAndExecute only (no Modify/Write), and Backups\Staging excludes AccessSids completely.
+  $backupAcl = Get-Acl -LiteralPath $script:BackupDir
+  Assert-True $backupAcl.AreAccessRulesProtected "ACL must be protected on $($script:BackupDir)"
+  $backupGroupRules = @($backupAcl.Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $accessGroupSid.Value
+  })
+  Assert-True ($backupGroupRules.Count -eq 1) "Expected 1 ReadAndExecute access-group ACE on Backups, got $($backupGroupRules.Count)"
+  $backupWriteRights = $forbiddenFolderRights + @([Security.AccessControl.FileSystemRights]::WriteData, [Security.AccessControl.FileSystemRights]::AppendData)
+  foreach ($right in $backupWriteRights) {
+    Assert-True (($backupGroupRules[0].FileSystemRights -band $right) -eq 0) "Backups ACE for AccessSids must NOT grant $right"
+  }
+  Assert-True (($backupGroupRules[0].FileSystemRights -band [Security.AccessControl.FileSystemRights]::ReadAndExecute) -eq [Security.AccessControl.FileSystemRights]::ReadAndExecute) 'Backups ACE for AccessSids must allow ReadAndExecute for tray backup copy'
+
+  $stagingAcl = Get-Acl -LiteralPath $script:BackupStagingDir
+  Assert-True $stagingAcl.AreAccessRulesProtected 'ACL must be protected on Backups\Staging'
+  $stagingGroupRules = @($stagingAcl.Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $accessGroupSid.Value
+  })
+  Assert-True ($stagingGroupRules.Count -eq 0) 'AccessSids must NOT appear on Backups\Staging'
+
+  # Machine-wide backup-status.json allows AccessSids read/write updates without Delete/ChangePermissions/BroadSids.
+  $statusAcl = Get-Acl -LiteralPath $script:BackupStatusFile
+  Assert-True $statusAcl.AreAccessRulesProtected 'backup-status.json ACL must be protected'
+  $statusGroupRule = @($statusAcl.Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $accessGroupSid.Value
+  }) | Select-Object -First 1
+  Assert-True ($null -ne $statusGroupRule) 'backup-status.json must grant AccessSids status update access'
+  Assert-True (($statusGroupRule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Delete) -eq 0) 'backup-status.json must not grant AccessSids Delete'
+  Assert-True (($statusGroupRule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::ChangePermissions) -eq 0) 'backup-status.json must not grant AccessSids ChangePermissions'
 
   # 7. Import-PublisherCertificate rejections ------------------------------
   $cerDir = Join-Path $tempRoot 'cert-check'
@@ -241,6 +284,8 @@ try {
   Assert-True ($provisionText.Contains('GRANT CREATE ANY DATABASE TO [$AppLogin]')) 'provision.ps1 must grant AppLogin CREATE ANY DATABASE: RESTORE VERIFYONLY and FILELISTONLY need it'
   Assert-True ($provisionText.Contains('SET READ_COMMITTED_SNAPSHOT ON')) 'provision.ps1 must enable READ_COMMITTED_SNAPSHOT'
   Assert-True ($provisionText.Contains('GRANT EXECUTE ON SCHEMA::[dbo] TO [app_executor]')) 'provision.ps1 must grant EXECUTE on dbo schema to app_executor'
+  Assert-True ($provisionText.Contains('$script:BackupStagingDir')) 'provision.ps1 must provision protected Backups\Staging'
+  Assert-True ($provisionText.Contains("SecurityIdentifier 'S-1-3-4'")) 'provision.ps1 must enforce OWNER RIGHTS (S-1-3-4) folder caps'
 } finally {
   foreach ($tp in $createdCerts) {
     Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $tp | Remove-Item -ErrorAction SilentlyContinue

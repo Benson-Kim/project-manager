@@ -22,10 +22,38 @@ describe("attachment quota SQL guardrails", () => {
     "financial-document/usp_FinancialDocument_AddFile",
   ])("%s takes the destination's quota lock inside its transaction", (proc) => {
     const text = sql(proc);
-    expect(text).toContain("N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none')");
+    expect(text).toContain("THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))");
+    expect(text).toContain("ELSE N'file-quota:user:' + CAST(@ActorUserId AS NVARCHAR(12))");
     expect(text).toMatch(QUOTA_LOCK);
     expect(text.search(QUOTA_LOCK)).toBeGreaterThan(text.indexOf("BEGIN TRAN"));
     expect(text).toMatch(/THROW 50006, N'QUOTA_EXCEEDED:/);
+  });
+
+  it("isolates project-less quota usage by CreatedBy = @ActorUserId", () => {
+    for (const proc of [
+      "daily-activity/usp_DailyActivity_AddFile",
+      "daily-activity/usp_DailyActivity_CanAddFile",
+      "daily-activity/usp_DailyActivity_SetProject",
+      "daily-activity/usp_DailyActivity_Update",
+      "note/usp_Note_AddFile",
+      "note/usp_Note_CanAddFile",
+    ]) {
+      expect(sql(proc), proc).toContain(
+        "@ProjectId IS NULL AND ProjectId IS NULL AND CreatedBy = @ActorUserId",
+      );
+    }
+  });
+
+  it("requires Manager + daily-activities:delete only when leaving a project (@RowProjectId IS NOT NULL)", () => {
+    for (const proc of [
+      "daily-activity/usp_DailyActivity_Update",
+      "daily-activity/usp_DailyActivity_SetProject",
+    ]) {
+      const text = sql(proc);
+      expect(text, proc).toMatch(
+        /IF @RowProjectId IS NOT NULL[\s\S]*@MinLevel = N'Manager',\s*@Permission = N'daily-activities:delete'/,
+      );
+    }
   });
 
   it("a move checks the quota before its attachments change project", () => {
@@ -49,7 +77,9 @@ describe("attachment quota SQL guardrails", () => {
 
   it("denies access to soft-deleted projects before checking Admin role while preserving Admin Manager on project-less records", () => {
     const resolve = sql("access-level/ufn_AccessLevel_Resolve");
-    const projectCheck = resolve.indexOf("app.Project p WHERE p.ProjectId = @ProjectId AND p.IsDeleted = 0");
+    const projectCheck = resolve.indexOf(
+      "app.Project p WHERE p.ProjectId = @ProjectId AND p.IsDeleted = 0",
+    );
     const adminCheck = resolve.indexOf("WHEN @ActorRole = N'Admin'");
     expect(projectCheck).toBeGreaterThan(-1);
     expect(adminCheck).toBeGreaterThan(projectCheck);

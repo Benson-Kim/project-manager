@@ -70,7 +70,11 @@ BEGIN
         IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
             THROW 50004, N'VALIDATION:A positive attachment quota is required', 1;
 
-        DECLARE @Bucket NVARCHAR(64) = N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none');
+        DECLARE @Bucket NVARCHAR(64) =
+            CASE WHEN @ProjectId IS NOT NULL
+                 THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))
+                 ELSE N'file-quota:user:' + CAST(@ActorUserId AS NVARCHAR(12))
+            END;
         DECLARE @Lock INT;
         EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
                                    @LockOwner = 'Transaction', @LockTimeout = 15000;

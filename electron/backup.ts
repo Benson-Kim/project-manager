@@ -89,7 +89,9 @@ async function cleanStaleTempFiles(dir: string, log: Logger): Promise<void> {
       if (st.isSymbolicLink() || !st.isFile() || st.mtimeMs > cutoff) continue;
       await fs.unlink(candidate);
     } catch (err) {
-      log.warn(`[backup] could not prune stale temp file ${redactUserPaths(candidate)}: ${String(err)}`);
+      log.warn(
+        `[backup] could not prune stale temp file ${redactUserPaths(candidate)}: ${String(err)}`,
+      );
     }
   }
 }
@@ -126,7 +128,10 @@ async function withBackupAppLock<T>(pool: sql.ConnectionPool, fn: () => Promise<
 
 function isInsideBaseDir(targetPath: string, baseDir: string): boolean {
   const resolvedTarget = path.resolve(targetPath).toLowerCase();
-  const resolvedBase = path.resolve(baseDir).replace(/[\\/]+$/, "").toLowerCase();
+  const resolvedBase = path
+    .resolve(baseDir)
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
   return (
     resolvedTarget === resolvedBase ||
     resolvedTarget.startsWith(`${resolvedBase}\\`) ||
@@ -208,75 +213,83 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
 
   const pool = await connect(target, "master", 1);
   try {
-    await withBackupAppLock(pool, async () => {
-      log.info(`[backup] ${kind} -> ${redactUserPaths(file)}`);
-      await pool
-        .request()
-        .input("file", sql.NVarChar, file)
-        .input("name", sql.NVarChar, `Modulus ${kind} backup`)
-        .batch(
-          `BACKUP DATABASE ${quoteName(target.database)} TO DISK = @file ` +
-            `WITH INIT, FORMAT, CHECKSUM, NAME = @name`,
+    return await withBackupAppLock(pool, async () => {
+      try {
+        log.info(`[backup] ${kind} -> ${redactUserPaths(file)}`);
+        await pool
+          .request()
+          .input("file", sql.NVarChar, file)
+          .input("name", sql.NVarChar, `Modulus ${kind} backup`)
+          .batch(
+            `BACKUP DATABASE ${quoteName(target.database)} TO DISK = @file ` +
+              `WITH INIT, FORMAT, CHECKSUM, NAME = @name`,
+          );
+        await pool
+          .request()
+          .input("file", sql.NVarChar, file)
+          .batch("RESTORE VERIFYONLY FROM DISK = @file WITH CHECKSUM");
+      } catch (err) {
+        // The file is the only evidence of which half failed, and it is about to go: a backup
+        // that wrote nothing and a backup that could not be read back look the same in the log.
+        const wrote = await fs.stat(file).then(
+          (s) => `${s.size} byte(s)`,
+          () => "no file",
         );
-      await pool
-        .request()
-        .input("file", sql.NVarChar, file)
-        .batch("RESTORE VERIFYONLY FROM DISK = @file WITH CHECKSUM");
+        log.error(
+          `[backup] ${kind} failed after writing ${wrote} to ${redactUserPaths(file)}`,
+          err,
+        );
+        // A partial or unverified file would pass for today's backup (latestBackup) and stop retries.
+        await fs.unlink(file).catch(() => undefined);
+        throw err;
+      }
+
+      const { size } = await fs.stat(file);
+      const result: BackupResult = { file, bytes: size };
+      await prune(opts.backupDir, target.database, opts.keepLocal ?? 14, log);
+
+      if (opts.copyDir) {
+        try {
+          await assertNoSymlinkAncestors(opts.copyDir);
+          await fs.mkdir(opts.copyDir, { recursive: true });
+          await cleanStaleTempFiles(opts.copyDir, log);
+          const copy = path.join(opts.copyDir, path.basename(file));
+          const tempCopy = `${copy}.${randomBytes(8).toString("hex")}.tmp`;
+          await copyFileExclusive(file, tempCopy, copy);
+          result.copy = copy;
+          await prune(opts.copyDir, target.database, opts.keepCopies ?? 30, log);
+          // The attachments sit next to the database copies: the records are useless without them.
+          // A folder that cannot be read throws, so the copy is reported failed, not complete.
+          if (opts.uploadsDir) {
+            await assertNoSymlinkAncestors(opts.uploadsDir);
+            const mirrored = await mirrorUploads(
+              opts.uploadsDir,
+              path.join(opts.copyDir, "Uploads"),
+            );
+            result.uploadsCopied = mirrored.copied;
+            if (mirrored.damaged.length > 0) {
+              throw new Error(
+                `${mirrored.damaged.length} attachment file(s) are damaged ` +
+                  `and were not copied: ${mirrored.damaged.slice(0, 5).join(", ")}` +
+                  (mirrored.damaged.length > 5 ? " and more" : ""),
+              );
+            }
+          }
+        } catch (err) {
+          // The local backup is still good; surface the copy problem to the user.
+          result.copyError = err instanceof Error ? err.message : String(err);
+          log.warn(`[backup] copy to ${redactUserPaths(opts.copyDir)} failed: ${result.copyError}`);
+        }
+      }
+      log.info(
+        `[backup] ok (${(size / 1048576).toFixed(1)} MB)${result.copy ? `, copied to ${redactUserPaths(result.copy)}` : ""}` +
+          (result.uploadsCopied ? `, ${result.uploadsCopied} new attachment file(s) copied` : ""),
+      );
+      return result;
     });
-  } catch (err) {
-    // The file is the only evidence of which half failed, and it is about to go: a backup
-    // that wrote nothing and a backup that could not be read back look the same in the log.
-    const wrote = await fs.stat(file).then(
-      (s) => `${s.size} byte(s)`,
-      () => "no file",
-    );
-    log.error(`[backup] ${kind} failed after writing ${wrote} to ${redactUserPaths(file)}`, err);
-    // A partial or unverified file would pass for today's backup (latestBackup) and stop retries.
-    await fs.unlink(file).catch(() => undefined);
-    throw err;
   } finally {
     await pool.close();
   }
-
-  const { size } = await fs.stat(file);
-  const result: BackupResult = { file, bytes: size };
-  await prune(opts.backupDir, target.database, opts.keepLocal ?? 14, log);
-
-  if (opts.copyDir) {
-    try {
-      await assertNoSymlinkAncestors(opts.copyDir);
-      await fs.mkdir(opts.copyDir, { recursive: true });
-      await cleanStaleTempFiles(opts.copyDir, log);
-      const copy = path.join(opts.copyDir, path.basename(file));
-      const tempCopy = `${copy}.${randomBytes(8).toString("hex")}.tmp`;
-      await copyFileExclusive(file, tempCopy, copy);
-      result.copy = copy;
-      await prune(opts.copyDir, target.database, opts.keepCopies ?? 30, log);
-      // The attachments sit next to the database copies: the records are useless without them.
-      // A folder that cannot be read throws, so the copy is reported failed, not complete.
-      if (opts.uploadsDir) {
-        await assertNoSymlinkAncestors(opts.uploadsDir);
-        const mirrored = await mirrorUploads(opts.uploadsDir, path.join(opts.copyDir, "Uploads"));
-        result.uploadsCopied = mirrored.copied;
-        if (mirrored.damaged.length > 0) {
-          throw new Error(
-            `${mirrored.damaged.length} attachment file(s) are damaged ` +
-              `and were not copied: ${mirrored.damaged.slice(0, 5).join(", ")}` +
-              (mirrored.damaged.length > 5 ? " and more" : ""),
-          );
-        }
-      }
-    } catch (err) {
-      // The local backup is still good; surface the copy problem to the user.
-      result.copyError = err instanceof Error ? err.message : String(err);
-      log.warn(`[backup] copy to ${redactUserPaths(opts.copyDir)} failed: ${result.copyError}`);
-    }
-  }
-  log.info(
-    `[backup] ok (${(size / 1048576).toFixed(1)} MB)${result.copy ? `, copied to ${redactUserPaths(result.copy)}` : ""}` +
-      (result.uploadsCopied ? `, ${result.uploadsCopied} new attachment file(s) copied` : ""),
-  );
-  return result;
 }
 
 /** Newest backup of this database in `dir`, or null. */
@@ -339,15 +352,26 @@ export async function restoreDatabase(
   await assertNoSymlinkAncestors(path.dirname(bakFile));
   await assertRegularNonSymlinkFile(bakFile);
   await assertNoSymlinkAncestors(opts.backupDir);
-  await cleanStaleTempFiles(opts.backupDir, log);
+  const stagingDir = path.join(opts.backupDir, "Staging");
+  await assertNoSymlinkAncestors(stagingDir);
+  await fs.mkdir(stagingDir, { recursive: true });
+  await assertNoSymlinkAncestors(stagingDir);
+  await cleanStaleTempFiles(stagingDir, log);
 
-  // Always stage into a unique unshared temp copy in backupDir to prevent TOCTOU swaps
-  // on external files or user-accessible folders between VERIFYONLY and RESTORE DATABASE.
-  const source = path.join(
-    opts.backupDir,
-    `restore-source_${randomBytes(12).toString("hex")}.bak.tmp`,
-  );
-  await copyFileExclusive(bakFile, source);
+  // Stage into the admin/SQL-service-only Staging subdirectory to prevent TOCTOU swaps
+  // on external files or shared folders between VERIFYONLY and RESTORE DATABASE.
+  const source = path.join(stagingDir, `restore-source_${randomBytes(12).toString("hex")}.bak.tmp`);
+  try {
+    await copyFileExclusive(bakFile, source);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "EACCES" || code === "EPERM") {
+      throw new Error(
+        "Restoring a backup requires Windows administrator access to the protected backup staging folder.",
+      );
+    }
+    throw err;
+  }
 
   const db = quoteName(target.database);
   const pool = await connect(target, "master", 1); // one connection: SINGLE_USER must be ours

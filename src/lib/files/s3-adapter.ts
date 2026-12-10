@@ -40,10 +40,17 @@ function sha256Hex(data: Buffer | string): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
+function encodeRfc3986(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
 function encodeS3Path(key: string): string {
   return key
     .split("/")
-    .map((seg) => encodeURIComponent(seg))
+    .map((seg) => encodeRfc3986(seg))
     .join("/");
 }
 
@@ -78,8 +85,9 @@ export function signS3Request(opts: {
   const canonicalHeaders = headerKeys.map((k) => `${k}:${signedInput[k]}\n`).join("");
   const signedHeaders = headerKeys.join(";");
   const canonicalQuery = [...opts.url.searchParams.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .map(([k, v]) => [encodeRfc3986(k), encodeRfc3986(v)] as const)
+    .sort(([ka, va], [kb, vb]) => (ka < kb ? -1 : ka > kb ? 1 : va < vb ? -1 : va > vb ? 1 : 0))
+    .map(([k, v]) => `${k}=${v}`)
     .join("&");
 
   const canonicalRequest = [
@@ -133,7 +141,9 @@ export class S3StorageAdapter implements StorageAdapter {
       ? new URL(this.config.endpoint)
       : new URL(`https://${this.config.bucket}.s3.${this.config.region}.amazonaws.com`);
     const pathPrefix = this.config.endpoint ? `/${encodeURIComponent(this.config.bucket)}` : "";
-    const url = new URL(`${base.origin}${pathPrefix}/${encodeS3Path(key)}${query ? `?${query}` : ""}`);
+    const url = new URL(
+      `${base.origin}${pathPrefix}/${encodeS3Path(key)}${query ? `?${query}` : ""}`,
+    );
     return url;
   }
 
@@ -209,7 +219,7 @@ export class S3StorageAdapter implements StorageAdapter {
         created: false,
         markPersisted: () => undefined,
         rollback: async () => undefined,
-        release: () => undefined,
+        release: async () => undefined,
       };
     }
 
@@ -252,7 +262,7 @@ export class S3StorageAdapter implements StorageAdapter {
       // Never blindly DELETE shared content-addressed S3 keys on rollback because another node
       // may concurrently dedupe onto the same hash; scheduled sweep / S3 lifecycle prunes orphans.
       rollback: async () => undefined,
-      release: () => undefined,
+      release: async () => undefined,
     };
   }
 
@@ -294,9 +304,13 @@ export class S3StorageAdapter implements StorageAdapter {
     const key = this.objectKey(storagePath);
     await this.assertGuardDutyClean(key);
     const res = await this.send("GET", key);
-    if (!res.ok || !res.body) throw new StoredFileChangedError();
+    if (!res.ok || !res.body) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new StoredFileChangedError();
+    }
     const size = Number(res.headers.get("content-length") ?? expectedSize ?? 0);
     if (expectedSize !== null && size !== expectedSize) {
+      await res.body.cancel().catch(() => undefined);
       throw new StoredFileChangedError();
     }
     const nodeStream = Readable.fromWeb(

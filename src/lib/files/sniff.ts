@@ -1,6 +1,7 @@
-import { open } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { extensionOf } from "@/lib/file-names";
+import { openNoFollow } from "./store";
 
 /**
  * What an upload really is (ADR-0026 §4, STANDARDS §4): decided from its bytes,
@@ -9,8 +10,7 @@ import { extensionOf } from "@/lib/file-names";
  */
 
 export type SniffResult =
-  | { ok: true; contentType: string }
-  | { ok: false; reason: "empty" | "type" };
+  { ok: true; contentType: string } | { ok: false; reason: "empty" | "type" };
 
 /** Random access to the upload: the stored temp file, or a Buffer in tests. */
 export interface ByteSource {
@@ -71,9 +71,7 @@ export async function sniff(source: ByteSource, fileName: string): Promise<Sniff
   const head = await source.read(0, Math.min(source.size, 32));
 
   if (startsWith(head, PDF)) {
-    return ext === ".pdf" && (await isValidPdf(source, head))
-      ? accept("application/pdf")
-      : REFUSED;
+    return ext === ".pdf" && (await isValidPdf(source, head)) ? accept("application/pdf") : REFUSED;
   }
   if (startsWith(head, PNG)) {
     return ext === ".png" && isValidPng(head) ? accept("image/png") : REFUSED;
@@ -110,12 +108,11 @@ export async function sniff(source: ByteSource, fileName: string): Promise<Sniff
 
 /** Sniff a file on disk (the received upload's temp file). */
 export async function sniffFile(filePath: string, fileName: string): Promise<SniffResult> {
-  const handle = await open(filePath, "r");
+  const { handle, size } = await openNoFollow(filePath, fsConstants.O_RDONLY);
   try {
-    const st = await handle.stat();
     return await sniff(
       {
-        size: st.size,
+        size,
         async read(offset, length) {
           const buffer = Buffer.alloc(length);
           const { bytesRead } = await handle.read(buffer, 0, length, offset);
@@ -267,6 +264,7 @@ const MAX_XML_PART_BYTES = 512 * 1024;
 
 interface ZipPart {
   name: string;
+  rawName: string;
   method: number;
   compSize: number;
   uncompSize: number;
@@ -312,10 +310,24 @@ async function readZipEntryText(
   if (part.localOffset + 30 > cdOffset) return null;
   const lh = await source.read(part.localOffset, 30);
   if (lh.length < 30 || u32(lh, 0) !== LOCAL_SIGNATURE) return null;
+  const lhFlags = u16(lh, 6);
+  if ((lhFlags & 0x0009) !== 0) return null;
+  const lhMethod = u16(lh, 8);
+  if (lhMethod !== part.method) return null;
   const nameLen = u16(lh, 26);
   const extraLen = u16(lh, 28);
   const dataOffset = part.localOffset + 30 + nameLen + extraLen;
   if (dataOffset + part.compSize > cdOffset) return null;
+
+  const lhNameBytes = await source.read(part.localOffset + 30, nameLen);
+  if (lhNameBytes.length !== nameLen) return null;
+  let lhName: string;
+  try {
+    lhName = new TextDecoder("utf-8", { fatal: true }).decode(lhNameBytes);
+  } catch {
+    return null;
+  }
+  if (lhName !== part.rawName) return null;
 
   const raw = await source.read(dataOffset, part.compSize);
   if (raw.length !== part.compSize) return null;
@@ -338,22 +350,31 @@ async function readZipEntryText(
   }
 }
 
-function decodeNumericXmlEntities(xml: string): string {
-  return xml
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
-      const cp = Number.parseInt(hex, 16);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
-    })
-    .replace(/&#(\d+);/g, (_, dec: string) => {
-      const cp = Number.parseInt(dec, 10);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
-    });
+const NAMED_XML_ENTITIES: Record<string, string> = {
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  amp: "&",
+};
+
+function decodeXmlEntities(xml: string): string {
+  return xml.replace(
+    /&(?:#x([0-9a-f]+)|#(\d+)|(quot|apos|lt|gt|amp));/gi,
+    (_, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+      if (named) return NAMED_XML_ENTITIES[named.toLowerCase()] ?? "";
+      const cp = hex ? Number.parseInt(hex, 16) : Number.parseInt(dec ?? "", 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)
+        ? String.fromCodePoint(cp)
+        : "";
+    },
+  );
 }
 
 const OOXML_HYPERLINK_TYPE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 
-/** Quote-aware scan for XML start/self-closing tags matching a local name (with optional namespace prefix). */
+/** Quote-aware scan on raw XML for start/self-closing tags matching a local name. */
 function extractXmlElementAttrBlocks(xml: string, localName: string): string[] | null {
   const blocks: string[] = [];
   const lowerLocal = localName.toLowerCase();
@@ -361,15 +382,34 @@ function extractXmlElementAttrBlocks(xml: string, localName: string): string[] |
   while (i < xml.length) {
     const lt = xml.indexOf("<", i);
     if (lt < 0) break;
-    let pos = lt + 1;
-    if (pos >= xml.length) return null;
-    const ch = xml[pos]!;
-    if (ch === "!" || ch === "?" || ch === "/") {
-      const end = xml.indexOf(">", pos);
+    const posStart = lt + 1;
+    if (posStart >= xml.length) return null;
+    if (xml.startsWith("<!--", lt)) {
+      const end = xml.indexOf("-->", lt + 4);
+      if (end < 0) return null;
+      i = end + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", lt)) {
+      const end = xml.indexOf("]]>", lt + 9);
+      if (end < 0) return null;
+      i = end + 3;
+      continue;
+    }
+    const ch = xml[posStart]!;
+    if (ch === "?") {
+      const end = xml.indexOf("?>", posStart + 1);
+      if (end < 0) return null;
+      i = end + 2;
+      continue;
+    }
+    if (ch === "!" || ch === "/") {
+      const end = xml.indexOf(">", posStart);
       if (end < 0) return null;
       i = end + 1;
       continue;
     }
+    let pos = posStart;
     const nameStart = pos;
     while (pos < xml.length && /[A-Za-z0-9_.:-]/.test(xml[pos]!)) pos++;
     const tagName = xml.slice(nameStart, pos);
@@ -401,25 +441,58 @@ function extractXmlElementAttrBlocks(xml: string, localName: string): string[] |
   return blocks;
 }
 
-function parseXmlAttributes(attrText: string): Map<string, string> {
+/**
+ * Tokenize raw element attributes before entity decoding, rejecting malformed syntax
+ * or duplicate attribute names (case-insensitive local name) fail-closed.
+ */
+function parseXmlAttributes(attrText: string): Map<string, string> | null {
   const attrs = new Map<string, string>();
-  const re = /\b(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(attrText)) !== null) {
-    attrs.set(m[1]!.toLowerCase(), (m[2] ?? m[3] ?? "").trim());
+  const trimmed = attrText.replace(/\s*\/\s*$/, "");
+  let i = 0;
+  while (i < trimmed.length) {
+    while (i < trimmed.length && /\s/.test(trimmed[i]!)) i++;
+    if (i >= trimmed.length) break;
+
+    const nameStart = i;
+    while (i < trimmed.length && /[A-Za-z0-9_.:-]/.test(trimmed[i]!)) i++;
+    const rawName = trimmed.slice(nameStart, i);
+    const nameMatch = /^(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)$/.exec(rawName);
+    if (!nameMatch) return null;
+    const localName = nameMatch[1]!.toLowerCase();
+    if (attrs.has(localName)) return null;
+
+    while (i < trimmed.length && /\s/.test(trimmed[i]!)) i++;
+    if (trimmed[i] !== "=") return null;
+    i++;
+    while (i < trimmed.length && /\s/.test(trimmed[i]!)) i++;
+
+    const quote = trimmed[i];
+    if (quote !== '"' && quote !== "'") return null;
+    i++;
+    const valStart = i;
+    const closeIdx = trimmed.indexOf(quote, i);
+    if (closeIdx < 0) return null;
+    const rawValue = trimmed.slice(valStart, closeIdx);
+    i = closeIdx + 1;
+    if (i < trimmed.length && !/\s/.test(trimmed[i]!)) return null;
+
+    attrs.set(localName, decodeXmlEntities(rawValue).trim());
   }
   return attrs;
 }
 
 function isSafeRelsXml(xml: string): boolean {
-  const normalized = decodeNumericXmlEntities(xml);
-  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(normalized)) return false;
-  const relBlocks = extractXmlElementAttrBlocks(normalized, "Relationship");
+  const decoded = decodeXmlEntities(xml);
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(xml) || /<!(?:DOCTYPE|ENTITY)\b/i.test(decoded)) {
+    return false;
+  }
+  const relBlocks = extractXmlElementAttrBlocks(xml, "Relationship");
   if (relBlocks === null) return false;
 
   let externalCount = 0;
   for (const attrText of relBlocks) {
     const attrs = parseXmlAttributes(attrText);
+    if (attrs === null) return false;
     const targetMode = attrs.get("targetmode") ?? "";
     if (targetMode.toLowerCase() === "external") {
       externalCount++;
@@ -432,20 +505,19 @@ function isSafeRelsXml(xml: string): boolean {
   }
 
   // Fail closed if TargetMode="External" appears anywhere outside parsed Relationship tags.
-  const rawExternalMatches = normalized.match(/\bTargetMode\s*=\s*(?:"External"|'External')/gi) ?? [];
+  const rawExternalMatches = decoded.match(/\bTargetMode\s*=\s*(?:"External"|'External')/gi) ?? [];
   if (rawExternalMatches.length > externalCount) return false;
   return true;
 }
 
 function isSafeContentTypesXml(xml: string): boolean {
-  const normalized = decodeNumericXmlEntities(xml);
-  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(normalized)) return false;
-  if (!/<Types\b/i.test(normalized)) return false;
-  if (
-    /macroEnabled|vbaProject|activeX|oleObject|x-oleobject|xl-macrosheet|xl\.macrosheet/i.test(
-      normalized,
-    )
-  ) {
+  const decoded = decodeXmlEntities(xml);
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(xml) || /<!(?:DOCTYPE|ENTITY)\b/i.test(decoded)) {
+    return false;
+  }
+  if (!/<Types\b/i.test(xml)) return false;
+  const forbidden = /macroEnabled|vbaProject|activeX|oleObject|x-oleobject|macrosheet/i;
+  if (forbidden.test(xml) || forbidden.test(decoded)) {
     return false;
   }
   return true;
@@ -546,7 +618,7 @@ async function officeFolder(source: ByteSource): Promise<string | null> {
       return null;
     }
 
-    const part: ZipPart = { name: norm, method, compSize, uncompSize, localOffset };
+    const part: ZipPart = { name: norm, rawName, method, compSize, uncompSize, localOffset };
     if (norm === "[Content_Types].xml") contentTypesPart = part;
     else if (lower.endsWith(".rels")) partsToInspect.push(part);
 
@@ -569,7 +641,9 @@ async function officeFolder(source: ByteSource): Promise<string | null> {
   return [...folders][0]!;
 }
 
-const MSI_CLSID = [0x84, 0x10, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+const MSI_CLSID = [
+  0x84, 0x10, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+];
 const FORBIDDEN_CFB_ENTRIES = new Set([
   "worddocument",
   "workbook",
@@ -651,9 +725,11 @@ async function isOutlookMsgCfb(source: ByteSource): Promise<boolean> {
       }
       const nameLen = u16(dirSec, off + 64);
       if (nameLen < 2 || nameLen > 64 || nameLen % 2 !== 0) continue;
-      const rawName = Buffer.from(dirSec.subarray(off, off + nameLen - 2))
+      const rawDecoded = Buffer.from(dirSec.subarray(off, off + nameLen - 2))
         .toString("utf16le")
-        .trim();
+        .replace(/\0+$/, "");
+      if (rawDecoded.includes("\0")) return false;
+      const rawName = rawDecoded.trim();
       const lower = rawName.toLowerCase();
       if (FORBIDDEN_CFB_ENTRIES.has(lower)) return false;
       if (lower === "__properties_version1.0" || lower.startsWith("__substg1.0_")) {

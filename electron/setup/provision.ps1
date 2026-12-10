@@ -83,8 +83,10 @@ function Use-DataRoot([string] $Root) {
   $script:DataRoot = $Root
   $script:LogDir = Join-Path $Root 'logs'
   $script:BackupDir = Join-Path $Root 'Backups'
+  $script:BackupStagingDir = Join-Path $script:BackupDir 'Staging'
   $script:UploadsDir = Join-Path $Root 'Uploads'
   $script:ConfigPath = Join-Path $Root 'machine.json'
+  $script:BackupStatusFile = Join-Path $Root 'backup-status.json'
   $script:LogFile = Join-Path $script:LogDir 'provision.log'
 }
 Use-DataRoot $DataRoot
@@ -581,11 +583,12 @@ function Set-AccessControl(
   [Security.Principal.SecurityIdentifier[]] $AccessSids = @()
 ) {
   $ownerId = if ($OwnerSid) { New-Object System.Security.Principal.SecurityIdentifier $OwnerSid } else { $null }
+  $ownerRightsId = New-Object System.Security.Principal.SecurityIdentifier 'S-1-3-4'
   $dirCreateRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
                      [Security.AccessControl.FileSystemRights]::WriteData -bor
                      [Security.AccessControl.FileSystemRights]::AppendData
 
-  foreach ($d in @($script:DataRoot, $script:LogDir, $script:BackupDir, $script:UploadsDir)) {
+  foreach ($d in @($script:DataRoot, $script:LogDir, $script:BackupDir, $script:BackupStagingDir, $script:UploadsDir)) {
     Assert-NoReparsePoint $d $StopAt
 
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
@@ -597,13 +600,22 @@ function Set-AccessControl(
         $id, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
     }
 
+    if ($d -eq $script:UploadsDir -or $d -eq $script:BackupDir -or $d -eq $script:BackupStagingDir) {
+      # Cap OWNER RIGHTS (S-1-3-4) on folders so lazy subdir owners never get implicit WRITE_DAC.
+      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $ownerRightsId, 'ReadAndExecute', 'ContainerInherit', 'None', 'Allow')))
+    }
+
     foreach ($accessId in $AccessSids) {
-      if ($d -eq $script:BackupDir -or $d -eq $script:UploadsDir) {
+      if ($d -eq $script:BackupStagingDir) {
+        # Restore staging stays restricted exclusively to SYSTEM, Administrators, and SQL Server.
+        continue
+      } elseif ($d -eq $script:UploadsDir) {
         # This folder and child subdirectories: list and create files/subfolders only,
         # NEVER Delete, DeleteSubdirectoriesAndFiles, or WriteAttributes (reparse-point LPE).
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
           $accessId, $dirCreateRights, 'ContainerInherit', 'None', 'Allow')))
-        # Child files only: allow Modify on uploaded/backup files inside shards/backups.
+        # Child files only: allow Modify on uploaded files inside shard subdirectories.
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
           $accessId, 'Modify', 'ObjectInherit', 'InheritOnly', 'Allow')))
       } else {
@@ -685,6 +697,7 @@ function Import-PublisherCertificate {
 
 function Grant-ServiceBackupAccess {
   Assert-NoReparsePoint $script:BackupDir $RealProgramData
+  Assert-NoReparsePoint $script:BackupStagingDir $RealProgramData
   $serviceAccountSid = (New-Object System.Security.Principal.NTAccount $ServiceSid).Translate([Security.Principal.SecurityIdentifier])
   $dirCreateRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
                      [Security.AccessControl.FileSystemRights]::WriteData -bor
@@ -695,6 +708,48 @@ function Grant-ServiceBackupAccess {
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
     $serviceAccountSid, 'Modify', 'ObjectInherit', 'InheritOnly', 'Allow')))
   [IO.Directory]::SetAccessControl($script:BackupDir, $acl)
+
+  $stagingAcl = [IO.Directory]::GetAccessControl($script:BackupStagingDir)
+  $stagingAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+    $serviceAccountSid, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+  [IO.Directory]::SetAccessControl($script:BackupStagingDir, $stagingAcl)
+}
+
+function Initialize-BackupStatusFile(
+  [string] $OwnerSid = 'S-1-5-32-544',
+  [string] $StopAt = $RealProgramData,
+  [string[]] $AdminSids = @('S-1-5-18', 'S-1-5-32-544'),
+  [Security.Principal.SecurityIdentifier[]] $AccessSids = @()
+) {
+  Assert-NoReparsePoint $script:BackupStatusFile $StopAt
+  $acl = New-Object System.Security.AccessControl.FileSecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  if ($OwnerSid) {
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier $OwnerSid))
+  }
+  foreach ($sid in $AdminSids) {
+    $id = New-Object System.Security.Principal.SecurityIdentifier $sid
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+      $id, 'FullControl', 'Allow')))
+  }
+  $statusUpdateRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
+                        [Security.AccessControl.FileSystemRights]::WriteData -bor
+                        [Security.AccessControl.FileSystemRights]::AppendData
+  foreach ($accessId in $AccessSids) {
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+      $accessId, $statusUpdateRights, 'Allow')))
+  }
+  if (-not (Test-Path -LiteralPath $script:BackupStatusFile)) {
+    $fs = $null
+    try {
+      $fs = New-Object IO.FileStream($script:BackupStatusFile, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]'Write, ReadPermissions, ChangePermissions, TakeOwnership', [IO.FileShare]::None, 4096, [IO.FileOptions]::None)
+      $fs.SetAccessControl($acl)
+    } finally {
+      if ($fs) { $fs.Dispose() }
+    }
+  } else {
+    [IO.File]::SetAccessControl($script:BackupStatusFile, $acl)
+  }
 }
 
 # A PC set up before the rename keeps its database password, sign-in secret, backups and
@@ -946,7 +1001,7 @@ try {
         $script:TrustExistingConfig = $false
       }
     }
-    foreach ($checkPath in @($script:LogDir, $script:BackupDir, $script:UploadsDir, "$($script:ConfigPath).tmp")) {
+    foreach ($checkPath in @($script:LogDir, $script:BackupDir, $script:BackupStagingDir, $script:UploadsDir, $script:BackupStatusFile, "$($script:ConfigPath).tmp")) {
       Assert-NoReparsePoint $checkPath $RealProgramData
     }
     $groupSid = Initialize-AccessGroup
@@ -957,6 +1012,7 @@ try {
     $accessSids.Add($groupSid)
     if ($ApproveUserSid) { $accessSids.Add((New-Object Security.Principal.SecurityIdentifier $ApproveUserSid)) }
     Set-AccessControl -AccessSids ($accessSids.ToArray())
+    Initialize-BackupStatusFile -AccessSids ($accessSids.ToArray())
     Enable-FileLogging
   } else {
     if ((Test-Path -LiteralPath $script:LogDir) -and (Test-TrustedAdminOwner $script:DataRoot) -and (Test-TrustedAdminOwner $script:LogDir)) {

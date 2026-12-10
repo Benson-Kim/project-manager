@@ -995,10 +995,15 @@ async function setUpAttachmentsAction(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Backups
 
-const backupStatusFile = path.join(app.getPath("userData"), BACKUP_STATUS_FILE_NAME);
+function getBackupStatusFile(cfg: MachineConfig | null): string {
+  return cfg
+    ? path.join(path.dirname(cfg.backupDir), BACKUP_STATUS_FILE_NAME)
+    : path.join(app.getPath("userData"), BACKUP_STATUS_FILE_NAME);
+}
 
 /** Every kind of backup goes through here, so the backup status sees each run. */
 async function backupAndRecord(kind: BackupKind, cfg: MachineConfig): Promise<BackupResult> {
+  const statusFile = getBackupStatusFile(cfg);
   const { backupCopyEnabled, backupCopyDir } = settings.get();
   const dataRoot = path.dirname(cfg.backupDir);
   const copyDir =
@@ -1011,10 +1016,10 @@ async function backupAndRecord(kind: BackupKind, cfg: MachineConfig): Promise<Ba
       uploadsDir: cfg.uploadsDir,
       log,
     });
-    await recordBackup(backupStatusFile, kind, { result, copyDir }, log);
+    await recordBackup(statusFile, kind, { result, copyDir }, log);
     return result;
   } catch (err) {
-    await recordBackup(backupStatusFile, kind, { error: err }, log);
+    await recordBackup(statusFile, kind, { error: err }, log);
     throw err;
   }
 }
@@ -1071,7 +1076,7 @@ let copyRemindedAt: Date | null = null;
 
 /** Keeps the tray's "Back up and copy now" in step with the recorded backup status. */
 async function refreshCopyOverdue(): Promise<BackupStatus | null> {
-  const status = await readBackupStatus(backupStatusFile);
+  const status = await readBackupStatus(getBackupStatusFile(config));
   setTrayCopyOverdue(knownCopyOverdue(status, new Date()));
   return status;
 }
@@ -1234,6 +1239,7 @@ async function restoreAction(): Promise<void> {
         target: cfg.sql,
         dbDir: paths.dbDir,
         log,
+        forceReapplyProcs: true,
         verifyIntegrity: () => {
           verifyResourceIntegrity();
         },
@@ -1506,7 +1512,7 @@ async function bootstrap(): Promise<void> {
       db: cfg.sqlWeb ?? cfg.sql,
       authSecret: cfg.authSecret,
       uploadsDir: cfg.uploadsDir,
-      backupStatusFile,
+      backupStatusFile: getBackupStatusFile(cfg),
       licence: licence.server,
       desktopToken,
       sweepToken,
@@ -1561,7 +1567,7 @@ async function bootstrap(): Promise<void> {
               return;
             }
             if (settings.get().backupCopyDir !== dir) return;
-            void shell.openPath(settings.get().backupCopyDir);
+            void shell.openPath(dir);
           })();
         },
         chooseBackupCopyFolder: () => void chooseBackupCopyFolder(),
@@ -1606,7 +1612,7 @@ async function bootstrap(): Promise<void> {
       const triggerIdleSweep = async () => {
         if (quitting || backups.current() || !server) return;
         try {
-          await fetch(`${server.url}/api/internal/files/sweep`, {
+          await fetch(`${server.url}/api/internal/files/sweep?source=desktop`, {
             method: "POST",
             headers: {
               Authorization: `Bearer ${sweepToken}`,

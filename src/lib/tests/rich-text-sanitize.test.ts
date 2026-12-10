@@ -531,7 +531,9 @@ describe("htmlToPlainText", () => {
     expect(sanitizeRichText('<p><a href="https://user:pass@evil.example/x">click</a></p>')).toBe(
       "<p><span>click</span></p>",
     );
-    expect(sanitizeRichText('<p><a href="mailto:\u0007">bad</a></p>')).toBe("<p><span>bad</span></p>");
+    expect(sanitizeRichText('<p><a href="mailto:\u0007">bad</a></p>')).toBe(
+      "<p><span>bad</span></p>",
+    );
   });
 });
 

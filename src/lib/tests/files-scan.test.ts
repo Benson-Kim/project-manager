@@ -118,6 +118,32 @@ describe("scanFile (AV modes, fail-closed prod, clamd & Defender)", () => {
       connect: fakeSocket("", "error"),
     });
     expect(unavailable).toEqual({ clean: false, reason: "scan-unavailable", unavailable: true });
+
+    const abruptClose = await scanFile(file, {
+      env: {
+        AV_MODE: "clamd",
+        AV_ALLOW_UNSCANNED: false,
+        CLAMD_HOST: "127.0.0.1",
+        CLAMD_PORT: 3310,
+        AV_TIMEOUT_MS: 5000,
+      },
+      connect: () => {
+        const sock = new EventEmitter() as EventEmitter & {
+          write: () => boolean;
+          end: () => void;
+          destroy: () => void;
+        };
+        sock.write = () => false; // force backpressure drain wait
+        sock.end = () => undefined;
+        sock.destroy = vi.fn();
+        queueMicrotask(() => {
+          sock.emit("connect");
+          queueMicrotask(() => sock.emit("close"));
+        });
+        return sock as unknown as net.Socket;
+      },
+    });
+    expect(abruptClose).toEqual({ clean: false, reason: "scan-unavailable", unavailable: true });
   });
 
   it("refuses symlinks and handles Defender MpCmdRun clean/infected/unavailable results", async () => {

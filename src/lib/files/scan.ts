@@ -17,9 +17,7 @@ import { getAvEnv, type AvEnv } from "@/lib/env";
  *
  * Server only.
  */
-export type ScanResult =
-  | { clean: true }
-  | { clean: false; reason: string; unavailable?: boolean };
+export type ScanResult = { clean: true } | { clean: false; reason: string; unavailable?: boolean };
 
 export interface ScanDeps {
   env?: Partial<AvEnv>;
@@ -141,20 +139,43 @@ async function scanWithClamd(
     const socket = connectFn(env.CLAMD_PORT, env.CLAMD_HOST);
     let settled = false;
     let reply = "";
+    let resolveDrain: (() => void) | null = null;
     const finish = (res: ScanResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      resolveDrain?.();
+      resolveDrain = null;
       socket.destroy();
       void handle.close().catch(() => undefined);
       resolve(res);
     };
 
+    const waitForDrain = () =>
+      new Promise<void>((r) => {
+        if (settled) {
+          r();
+          return;
+        }
+        const done = () => {
+          socket.off("drain", done);
+          if (resolveDrain === done) resolveDrain = null;
+          r();
+        };
+        resolveDrain = done;
+        socket.once("drain", done);
+      });
+
     const timer = setTimeout(() => {
       finish({ clean: false, reason: "scan-timeout", unavailable: true });
     }, env.AV_TIMEOUT_MS);
 
-    socket.on("error", () => finish({ clean: false, reason: "scan-unavailable", unavailable: true }));
+    socket.on("error", () =>
+      finish({ clean: false, reason: "scan-unavailable", unavailable: true }),
+    );
+    socket.on("close", () =>
+      finish({ clean: false, reason: "scan-unavailable", unavailable: true }),
+    );
     socket.on("data", (chunk: Buffer) => {
       reply += chunk.toString("utf8");
       if (reply.length > 4096) {
@@ -184,10 +205,10 @@ async function scanWithClamd(
           const chunk = bytesRead === buf.length ? buf : buf.subarray(0, bytesRead);
           header.writeUInt32BE(bytesRead, 0);
           if (!socket.write(header)) {
-            await new Promise<void>((r) => socket.once("drain", r));
+            await waitForDrain();
           }
           if (!socket.write(chunk)) {
-            await new Promise<void>((r) => socket.once("drain", r));
+            await waitForDrain();
           }
         }
         socket.end(Buffer.alloc(4));
@@ -243,7 +264,11 @@ export async function scanFile(filePath: string, deps: ScanDeps = {}): Promise<S
 
   const result =
     mode === "clamd"
-      ? await scanWithClamd(filePath, env, deps.connect ?? ((port, host) => net.createConnection(port, host)))
+      ? await scanWithClamd(
+          filePath,
+          env,
+          deps.connect ?? ((port, host) => net.createConnection(port, host)),
+        )
       : await scanWithDefender(filePath, env, deps.execDefender ?? defaultExecDefender);
 
   if (!result.clean && !result.unavailable && env.AV_QUARANTINE_DIR) {

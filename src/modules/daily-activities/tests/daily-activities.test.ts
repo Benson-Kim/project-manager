@@ -209,7 +209,9 @@ describe("daily-activities repository", () => {
   it("setProject calls usp_DailyActivity_SetProject with QuotaBytes and sanitizes comments", async () => {
     vi.stubEnv("UPLOADS_QUOTA_MB_PER_PROJECT", "4");
     try {
-      execProc.mockResolvedValue([dbRow({ ProjectId: null, Comments: "<p>ok</p><script>x</script>" })]);
+      execProc.mockResolvedValue([
+        dbRow({ ProjectId: null, Comments: "<p>ok</p><script>x</script>" }),
+      ]);
       const row = await setDailyActivityProject(
         { dailyActivityId: 10, rowVer: 88, projectId: null },
         7,

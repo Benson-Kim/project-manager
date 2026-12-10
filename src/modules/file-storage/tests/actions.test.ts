@@ -18,8 +18,12 @@ vi.mock("@/lib/auth/provider", () => ({
 }));
 
 const execProc = vi.fn();
+const execProcTx = vi.fn();
+const withTransaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn("tx-sweep"));
 vi.mock("@/lib/db", () => ({
   execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
+  execProcTx: (...args: unknown[]) => execProcTx(...args) as Promise<unknown[]>,
+  withTransaction: (fn: (tx: unknown) => Promise<unknown>) => withTransaction(fn),
 }));
 
 const sweep = vi.fn();
@@ -54,6 +58,8 @@ describe("attachment actions (ADR-0026)", () => {
   beforeEach(() => {
     session = { userId: 7, username: "pm", role: "User" };
     execProc.mockReset();
+    execProcTx.mockReset();
+    withTransaction.mockClear();
     sweep.mockReset();
     resetSweepCooldown();
   });
@@ -157,12 +163,21 @@ describe("attachment actions (ADR-0026)", () => {
 
   it("the sweep keeps the hashes the proc retains and writes a Sweep audit row", async () => {
     session = { userId: 1, username: "admin", role: "Admin" };
-    execProc.mockResolvedValue([{ Sha256: "a".repeat(64) }]);
+    execProcTx.mockImplementation(async (_tx: unknown, proc: string) => {
+      if (proc === "usp_FileAttachment_ListRetained") return [{ Sha256: "a".repeat(64) }];
+      return [];
+    });
     sweep.mockResolvedValue({ deleted: 2, kept: 1, tempDeleted: 0 });
     const result = await sweepOrphanFilesAction({});
     expect(result).toEqual({ ok: true, data: { deleted: 2, kept: 1, tempDeleted: 0 } });
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(execProcTx).toHaveBeenNthCalledWith(
+      1,
+      "tx-sweep",
+      "usp_FileAttachment_AcquireSweepLock",
+    );
     expect(sweep).toHaveBeenCalledWith("/uploads", new Set(["a".repeat(64)]), { graceDays: 30 });
-    expect(execProc).toHaveBeenCalledWith("usp_FileAttachment_RecordSweepAudit", {
+    expect(execProcTx).toHaveBeenCalledWith("tx-sweep", "usp_FileAttachment_RecordSweepAudit", {
       DeletedCount: 2,
       KeptCount: 1,
       TempDeletedCount: 0,
@@ -188,6 +203,7 @@ describe("attachment actions (ADR-0026)", () => {
     session = { userId: 1, username: "admin", role: "Admin" };
     let resolveSweep!: (v: { deleted: number; kept: number; tempDeleted: number }) => void;
     execProc.mockResolvedValue([]);
+    execProcTx.mockResolvedValue([]);
     sweep.mockImplementationOnce(
       () =>
         new Promise<{ deleted: number; kept: number; tempDeleted: number }>(

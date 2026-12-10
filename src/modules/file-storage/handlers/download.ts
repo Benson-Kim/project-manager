@@ -16,7 +16,11 @@ import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { logRefusal } from "@/lib/refusal-log";
 import type { StoredFileRow } from "../repository/attachments";
-import { downloadParamsSchema, type AttachmentOwner } from "../schemas/attachment";
+import {
+  downloadParamsSchema,
+  IMAGE_MIME_TYPES,
+  type AttachmentOwner,
+} from "../schemas/attachment";
 
 /**
  * GET / HEAD /api/files/<id>?owner=<owner> (ADR-0026 §3). fileRoute has already
@@ -40,10 +44,12 @@ export async function handleDownload(
 ): Promise<Response> {
   const searchParams = new URL(request.url).searchParams;
   const ownerValues = searchParams.getAll("owner");
-  if (ownerValues.length !== 1) return notFound();
+  const inlineValues = searchParams.getAll("inline");
+  if (ownerValues.length !== 1 || inlineValues.length > 1) return notFound();
   const params = downloadParamsSchema.safeParse({
     owner: ownerValues[0],
     id,
+    inline: inlineValues[0],
   });
   if (!params.success) return notFound();
 
@@ -58,6 +64,17 @@ export async function handleDownload(
     return json({ ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } }, 500);
   }
   if (!file.StoragePath || !file.ContentType || !file.Sha256) return notFound();
+  const isImageRender =
+    params.data.inline || request.headers.get("sec-fetch-dest")?.trim().toLowerCase() === "image";
+  if (
+    isImageRender &&
+    !(IMAGE_MIME_TYPES as readonly string[]).includes(
+      file.ContentType.split(";")[0]!.trim().toLowerCase(),
+    )
+  ) {
+    logRefusal("files", "inline-non-image");
+    return notFound();
+  }
   const { FileAttachmentId: fileId, Sha256: sha256 } = file;
 
   let handle: FileHandle;

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -18,6 +18,9 @@ interface ZipSpec {
   deflate?: boolean;
   compSizeOverride?: number;
   uncompSizeOverride?: number;
+  lhFlags?: number;
+  lhMethodOverride?: number;
+  lhNameOverride?: string;
   extra?: Buffer;
 }
 
@@ -51,14 +54,16 @@ function makeZip(
     const useDeflate = spec.deflate ?? false;
     const compressed = useDeflate ? deflateRawSync(rawContent) : rawContent;
     const nameBytes = Buffer.from(spec.name, "utf8");
+    const lhNameBytes = Buffer.from(spec.lhNameOverride ?? spec.name, "utf8");
 
-    const lh = Buffer.alloc(30 + nameBytes.length);
+    const lh = Buffer.alloc(30 + lhNameBytes.length);
     lh.writeUInt32LE(0x04034b50, 0);
-    lh.writeUInt16LE(useDeflate ? 8 : 0, 8);
+    lh.writeUInt16LE(spec.lhFlags ?? 0, 6);
+    lh.writeUInt16LE(spec.lhMethodOverride ?? (useDeflate ? 8 : 0), 8);
     lh.writeUInt32LE(compressed.length, 18);
     lh.writeUInt32LE(rawContent.length, 22);
-    lh.writeUInt16LE(nameBytes.length, 26);
-    nameBytes.copy(lh, 30);
+    lh.writeUInt16LE(lhNameBytes.length, 26);
+    lhNameBytes.copy(lh, 30);
 
     const localOffset = offset;
     localParts.push(lh, compressed);
@@ -93,7 +98,13 @@ function makeZip(
   eocd.writeUInt32LE(cdBuf.length, 12);
   eocd.writeUInt32LE(opts.zip64 ? 0xffffffff : offset, 16);
 
-  return Buffer.concat([...localParts, cdBuf, locator, eocd, opts.trailingEocdBytes ?? Buffer.alloc(0)]);
+  return Buffer.concat([
+    ...localParts,
+    cdBuf,
+    locator,
+    eocd,
+    opts.trailingEocdBytes ?? Buffer.alloc(0),
+  ]);
 }
 
 function makePng(width: number, height: number): Buffer {
@@ -108,11 +119,41 @@ function makePng(width: number, height: number): Buffer {
 
 function makeJpeg(width: number, height: number): Buffer {
   return Buffer.from([
-    0xff, 0xd8,
-    0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
-    0xff, 0xc0, 0x00, 0x0b, 0x08, (height >> 8) & 0xff, height & 0xff, (width >> 8) & 0xff, width & 0xff,
-    0x01, 0x01, 0x11, 0x00,
-    0xff, 0xd9,
+    0xff,
+    0xd8,
+    0xff,
+    0xe0,
+    0x00,
+    0x10,
+    0x4a,
+    0x46,
+    0x49,
+    0x46,
+    0x00,
+    0x01,
+    0x01,
+    0x00,
+    0x00,
+    0x01,
+    0x00,
+    0x01,
+    0x00,
+    0x00,
+    0xff,
+    0xc0,
+    0x00,
+    0x0b,
+    0x08,
+    (height >> 8) & 0xff,
+    height & 0xff,
+    (width >> 8) & 0xff,
+    width & 0xff,
+    0x01,
+    0x01,
+    0x11,
+    0x00,
+    0xff,
+    0xd9,
   ]);
 }
 
@@ -263,7 +304,8 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
       makeZip([
         {
           name: "[Content_Types].xml",
-          content: '<Types><Override ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>',
+          content:
+            '<Types><Override ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>',
         },
         "word/document.xml",
       ]),
@@ -286,11 +328,19 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
     ],
     ["duplicate entries in OOXML", "a.docx", makeZip([...DOCX, "word/document.xml"])],
     ["zip-slip traversal in OOXML", "a.docx", makeZip([...DOCX, "word/../../evil.xml"])],
-    ["trailing CD entries past declared count", "a.docx", makeZip(DOCX, { declaredEntriesOverride: 3 })],
+    [
+      "trailing CD entries past declared count",
+      "a.docx",
+      makeZip(DOCX, { declaredEntriesOverride: 3 }),
+    ],
     ["a Zip64 archive", "a.docx", makeZip(DOCX, { zip64: true })],
     ["a Zip64 locator", "a.docx", makeZip(DOCX, { zip64Locator: true })],
     ["a multi-disk ZIP", "a.docx", makeZip(DOCX, { multiDisk: true })],
-    ["trailing bytes after EOCD", "a.docx", makeZip(DOCX, { trailingEocdBytes: Buffer.from("polyglot") })],
+    [
+      "trailing bytes after EOCD",
+      "a.docx",
+      makeZip(DOCX, { trailingEocdBytes: Buffer.from("polyglot") }),
+    ],
     ["a damaged central directory", "a.docx", makeZip(DOCX, { badSignature: true })],
     ["a ZIP named .zip", "a.zip", makeZip(DOCX)],
     ["an OLE file named .doc", "old.doc", VALID_MSG],
@@ -302,7 +352,10 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
           { name: "Root Entry", type: 5 },
           { name: "__properties_version1.0", type: 2 },
         ],
-        [0x84, 0x10, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+        [
+          0x84, 0x10, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x46,
+        ],
       ),
     ],
     [
@@ -317,7 +370,10 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
     [
       "a bare CFBF without MAPI entries",
       "empty.msg",
-      makeCfb([{ name: "Root Entry", type: 5 }, { name: "RandomStream", type: 2 }]),
+      makeCfb([
+        { name: "Root Entry", type: 5 },
+        { name: "RandomStream", type: 2 },
+      ]),
     ],
     ["an executable named .txt", "a.txt", text("MZ\u0090\u0000\u0003")],
     ["text with a NUL byte", "a.txt", bytes(0x61, 0x00, 0x62)],
@@ -383,6 +439,123 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
       },
     ]);
     expect(await sniff(source(spoofedType), "spoof.docx")).toEqual({ ok: false, reason: "type" });
+
+    const entityQuoteBypass = makeZip([
+      "[Content_Types].xml",
+      "word/document.xml",
+      {
+        name: "word/_rels/settings.xml.rels",
+        content:
+          '<Relationships><Relationship Target="\\\\attacker\\share\\evil.dotm" ' +
+          'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" ' +
+          'TargetMode="External" ' +
+          'Id="r1&#x22; Type=&#x22;http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink&#x22; Target=&#x22;https://ok.example&#x22; z=&#x22;"/></Relationships>',
+      },
+    ]);
+    expect(await sniff(source(entityQuoteBypass), "entity-bypass.docx")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+
+    const duplicateAttr = makeZip([
+      "[Content_Types].xml",
+      "word/document.xml",
+      {
+        name: "word/_rels/document.xml.rels",
+        content:
+          '<Relationships><Relationship Id="r1" Target="https://ok.example" TargetMode="External" ' +
+          'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" ' +
+          'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"/></Relationships>',
+      },
+    ]);
+    expect(await sniff(source(duplicateAttr), "dup-attr.docx")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+  });
+
+  it("refuses Excel 4.0 macrosheet content types, CFB trailing/embedded NUL tricks, and LFH mismatches", async () => {
+    const macrosheetCt = makeZip([
+      {
+        name: "[Content_Types].xml",
+        content:
+          '<Types><Override PartName="/xl/sheets/m1.xml" ContentType="application/vnd.ms-excel.macrosheet+xml"/></Types>',
+      },
+      "xl/workbook.xml",
+    ]);
+    expect(await sniff(source(macrosheetCt), "macrosheet.xlsx")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+
+    const intlMacrosheetCt = makeZip([
+      {
+        name: "[Content_Types].xml",
+        content:
+          '<Types><Override PartName="/xl/sheets/m1.xml" ContentType="application/vnd.ms-excel.intlmacrosheet+xml"/></Types>',
+      },
+      "xl/workbook.xml",
+    ]);
+    expect(await sniff(source(intlMacrosheetCt), "intl.xlsx")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+
+    const trailingNulCfb = makeCfb([
+      { name: "Root Entry", type: 5 },
+      { name: "WordDocument\0\0", type: 2 },
+      { name: "__properties_version1.0", type: 2 },
+    ]);
+    expect(await sniff(source(trailingNulCfb), "doc-nul.msg")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+
+    const embeddedNulCfb = makeCfb([
+      { name: "Root Entry", type: 5 },
+      { name: "Word\0Document", type: 2 },
+      { name: "__properties_version1.0", type: 2 },
+    ]);
+    expect(await sniff(source(embeddedNulCfb), "embedded-nul.msg")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+
+    const lfhEncrypted = makeZip([
+      { name: "[Content_Types].xml", lhFlags: 0x0001 },
+      "word/document.xml",
+    ]);
+    expect(await sniff(source(lfhEncrypted), "enc-lfh.docx")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+
+    const lfhDataDesc = makeZip([
+      { name: "[Content_Types].xml", lhFlags: 0x0008 },
+      "word/document.xml",
+    ]);
+    expect(await sniff(source(lfhDataDesc), "dd-lfh.docx")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+
+    const lfhMethodMismatch = makeZip([
+      { name: "[Content_Types].xml", lhMethodOverride: 8 },
+      "word/document.xml",
+    ]);
+    expect(await sniff(source(lfhMethodMismatch), "method-lfh.docx")).toEqual({
+      ok: false,
+      reason: "type",
+    });
+
+    const lfhNameMismatch = makeZip([
+      { name: "[Content_Types].xml", lhNameOverride: "[Content_Typex].xml" },
+      "word/document.xml",
+    ]);
+    expect(await sniff(source(lfhNameMismatch), "name-lfh.docx")).toEqual({
+      ok: false,
+      reason: "type",
+    });
   });
 
   it("refuses an empty file", async () => {
@@ -412,10 +585,22 @@ describe("sniffFile reads the file on disk", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("sniffs a stored temp file", async () => {
+  it("sniffs a stored temp file and refuses symbolic links", async () => {
     const file = path.join(dir, "upload");
     await writeFile(file, makeZip(XLSX));
     const result = await sniffFile(file, "Budget.xlsx");
     expect(result.ok).toBe(true);
+
+    const link = path.join(dir, "link.xlsx");
+    let createdLink = false;
+    try {
+      await symlink(file, link);
+      createdLink = true;
+    } catch {
+      createdLink = false;
+    }
+    if (createdLink) {
+      await expect(sniffFile(link, "Budget.xlsx")).rejects.toThrow(/symbolic link/);
+    }
   });
 });

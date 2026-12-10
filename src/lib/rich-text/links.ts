@@ -144,10 +144,14 @@ const INVISIBLE_IN_PATH = new RegExp(
   "[\\u00A0\\u00AD\\u034F\\u061C\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u206F\\uFE00-\\uFE0F\\uFEFF\\u3000]",
 );
 
+export function hasInvisiblePathChars(value: string): boolean {
+  return INVISIBLE_IN_PATH.test(value);
+}
+
 /** Why a local path is refused, or null when it may be kept and opened. */
 export function localPathProblem(input: string): LocalPathProblem | null {
   // Check invisible/BiDi/exotic whitespace BEFORE .trim() so edge spoofing characters are refused.
-  if (INVISIBLE_IN_PATH.test(input)) return "invalid";
+  if (hasInvisiblePathChars(input)) return "invalid";
   const path = input.trim();
   if (!DRIVE_PATH.test(path) || path.length > MAX_LOCAL_PATH) return "invalid";
   if (new RegExp(IGNORED_IN_SCHEME.source).test(path.replace(/ /g, ""))) return "invalid";

@@ -888,4 +888,63 @@ describe("pasted pictures", () => {
     expect(response.status).toBe(415);
     expect(deps.addFile).not.toHaveBeenCalled();
   });
+
+  it("refuses non-image downloads requested via ?inline=1 or Sec-Fetch-Dest: image while allowing images", async () => {
+    const pdfHash = sha(PDF);
+    const pdfDir = path.join(root, pdfHash.slice(0, 2), pdfHash.slice(2, 4));
+    await mkdir(pdfDir, { recursive: true });
+    await writeFile(path.join(pdfDir, pdfHash), PDF);
+
+    const pngHash = sha(PNG);
+    const pngDir = path.join(root, pngHash.slice(0, 2), pngHash.slice(2, 4));
+    await mkdir(pngDir, { recursive: true });
+    await writeFile(path.join(pngDir, pngHash), PNG);
+
+    const getFile = vi.fn<DownloadDeps["getFile"]>().mockResolvedValue({
+      FileAttachmentId: 5,
+      FileName: "Plan.pdf",
+      ContentType: "application/pdf",
+      SizeBytes: PDF.length,
+      Sha256: pdfHash,
+      StoragePath: storagePathOf(pdfHash),
+      StorageLocation: null,
+    });
+    const dDeps: DownloadDeps = { storedFilesRoot: () => root, getFile };
+
+    const inlinePdf = await handleDownload(
+      new Request(`${ORIGIN}/api/files/5?owner=daily-activity&inline=1`),
+      user,
+      "5",
+      dDeps,
+    );
+    expect(inlinePdf.status).toBe(404);
+
+    const imgDestPdf = await handleDownload(
+      new Request(`${ORIGIN}/api/files/5?owner=daily-activity`, {
+        headers: { "sec-fetch-dest": "image" },
+      }),
+      user,
+      "5",
+      dDeps,
+    );
+    expect(imgDestPdf.status).toBe(404);
+
+    getFile.mockResolvedValue({
+      FileAttachmentId: 6,
+      FileName: "shot.png",
+      ContentType: "image/png",
+      SizeBytes: PNG.length,
+      Sha256: pngHash,
+      StoragePath: storagePathOf(pngHash),
+      StorageLocation: null,
+    });
+    const inlinePng = await handleDownload(
+      new Request(`${ORIGIN}/api/files/6?owner=daily-activity&inline=1`),
+      user,
+      "6",
+      dDeps,
+    );
+    expect(inlinePng.status).toBe(200);
+    expect(Buffer.from(await inlinePng.arrayBuffer()).equals(PNG)).toBe(true);
+  });
 });

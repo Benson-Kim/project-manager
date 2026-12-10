@@ -67,7 +67,10 @@ function cleanLayoutJson(json: string | null): string | null {
         if (b.type === "flow") {
           const img = b.image as { src?: unknown } | null | undefined;
           const safeImg =
-            img && typeof img === "object" && typeof img.src === "string" && isAllowedImageSrc(img.src, "note")
+            img &&
+            typeof img === "object" &&
+            typeof img.src === "string" &&
+            isAllowedImageSrc(img.src, "note")
               ? img
               : null;
           return [{ ...b, image: safeImg }];

@@ -157,8 +157,13 @@ export async function handleUpload(
     const minFree = deps.minFreeBytes();
     if (minFree > 0) {
       const incoming = Number.isInteger(declared) && declared > 0 ? declared : policy.maxBytes;
-      const free = await deps.freeBytes(root);
-      // No await from this check to the reservation: a parallel upload sees it.
+      const reservedBefore = reservedBytes;
+      let free = await deps.freeBytes(root);
+      if (reservedBytes < reservedBefore) {
+        // An in-flight upload finished writing and released its reservation while statfs ran.
+        free = await deps.freeBytes(root);
+      }
+      // Synchronous check and reservation update with no await in between.
       if (free - reservedBytes - incoming < minFree) {
         console.warn(
           `[files.upload] refused: ${free} bytes free, ${reservedBytes} reserved, floor ${minFree}`,
@@ -232,7 +237,7 @@ export async function handleUpload(
       await committed.rollback();
       throw addErr;
     } finally {
-      committed.release();
+      await committed.release();
     }
   } catch (err) {
     if (err instanceof UploadTooLargeError) {

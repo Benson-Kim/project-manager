@@ -21,7 +21,7 @@ RUN npm run build
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
+RUN addgroup -g 1001 -S nodejs && adduser -u 1001 -S nextjs -G nodejs
 COPY --from=build --chown=root:nodejs /app/.next/standalone ./
 COPY --from=build --chown=root:nodejs /app/.next/static ./.next/static
 COPY --from=build --chown=root:nodejs /app/public ./public

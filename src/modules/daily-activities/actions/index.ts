@@ -11,10 +11,7 @@ import {
   dailyActivityFormSchema,
   updateDailyActivityFormSchema,
 } from "../schemas/daily-activity-form";
-import {
-  deleteDailyActivityInput,
-  setDailyActivityProjectInput,
-} from "../schemas/daily-activity";
+import { deleteDailyActivityInput, setDailyActivityProjectInput } from "../schemas/daily-activity";
 
 /**
  * Create a daily activity (RBAC daily-activities:create — project level checked in-proc, ADR-0021; audited in-proc).

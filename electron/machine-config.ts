@@ -1,6 +1,7 @@
+import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
-import { APP_BETA, programDataDir, windowsProgramData } from "./app-folders";
+import { APP_BETA, programDataDir, windowsProgramData, windowsSystemRoot } from "./app-folders";
 import type { DbTarget } from "./db";
 import { isAppDataRoot } from "./elevated-setup";
 
@@ -71,8 +72,46 @@ export interface ReadMachineConfigOptions {
   packaged?: boolean;
   programData?: string;
   beta?: boolean;
+  /** Optional owner verification override (expects BUILTIN\Administrators or SYSTEM). */
+  verifyTrustedAdminOwner?: (targetPath: string) => boolean;
 }
 
+const TRUSTED_ADMIN_OWNER_SIDS = new Set(["S-1-5-18", "S-1-5-32-544"]);
+
+function defaultVerifyTrustedAdminOwner(targetPath: string): boolean {
+  if (process.platform !== "win32") return true;
+  const ps = path.join(
+    windowsSystemRoot(),
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe",
+  );
+  try {
+    const out = execFileSync(
+      ps,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$p = $env:MODULUS_OWNER_TARGET; if ($p) { (Get-Acl -LiteralPath $p).GetOwner([Security.Principal.SecurityIdentifier]).Value }",
+      ],
+      {
+        env: {
+          SystemRoot: windowsSystemRoot(),
+          WINDIR: windowsSystemRoot(),
+          MODULUS_OWNER_TARGET: targetPath,
+        },
+        windowsHide: true,
+        timeout: 2_000,
+        encoding: "utf8",
+      },
+    );
+    return TRUSTED_ADMIN_OWNER_SIDS.has(out.trim().toUpperCase());
+  } catch {
+    return false;
+  }
+}
 const INSTANCE_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,15}$/;
 const DATABASE_NAME_RE = /^[A-Za-z0-9_]+$/;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
@@ -127,10 +166,21 @@ export function readMachineConfig(
   file: string,
   options: ReadMachineConfigOptions = {},
 ): MachineConfig {
-  assertNoSymlinkAncestors(
-    file,
-    options.packaged ? (options.programData ?? windowsProgramData()) : undefined,
-  );
+  const programData = options.programData ?? windowsProgramData();
+  const beta = options.beta ?? APP_BETA;
+  assertNoSymlinkAncestors(file, options.packaged ? programData : undefined);
+  const checkOwner =
+    options.verifyTrustedAdminOwner ??
+    (options.packaged &&
+    process.platform === "win32" &&
+    isAppDataRoot(path.win32.dirname(path.win32.resolve(file)), programData, beta)
+      ? defaultVerifyTrustedAdminOwner
+      : null);
+  if (checkOwner) {
+    if (!checkOwner(path.dirname(file)) || !checkOwner(file)) {
+      throw new SetupRequiredError(`Database configuration owner is untrusted (${file}).`);
+    }
+  }
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(file);
@@ -208,8 +258,6 @@ export function readMachineConfig(
   const sqlWeb = c.sqlWeb;
   const uploadsDir = c.uploadsDir ? c.uploadsDir : undefined;
   if (options.packaged) {
-    const programData = options.programData ?? windowsProgramData();
-    const beta = options.beta ?? APP_BETA;
     if (!LOOPBACK_HOSTS.has(s.host.trim().toLowerCase())) {
       throw new SetupRequiredError(`Database configuration host is untrusted (${file}).`);
     }

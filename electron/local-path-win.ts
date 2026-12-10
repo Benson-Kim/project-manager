@@ -105,7 +105,8 @@ export async function hasRemoteReparseTargetFs(
             ? path.win32.normalize(cleaned)
             : path.win32.resolve(path.win32.dirname(cur), cleaned);
           const remaining = rest.slice(i + 1);
-          current = remaining.length > 0 ? path.win32.join(resolvedLink, ...remaining) : resolvedLink;
+          current =
+            remaining.length > 0 ? path.win32.join(resolvedLink, ...remaining) : resolvedLink;
           followedHop = true;
           break;
         }

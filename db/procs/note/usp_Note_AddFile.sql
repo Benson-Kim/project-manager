@@ -6,7 +6,7 @@
 --   * Exactly one kind (VALIDATION 50004): a file (@ContentType, @SizeBytes, @Sha256, @StoragePath;
 --     the bytes are already stored under UPLOADS_DIR by the upload handler) or @StorageLocation.
 --   * Quota (ADR-0026 §6): a file must fit in @QuotaBytes for the note's project (project-less
---     rows share one bucket), counted over live rows. The sum runs under an exclusive app lock on
+--     rows isolate quota per uploader), counted over live rows. The sum runs under an exclusive app lock on
 --     the bucket, so parallel uploads cannot both slip under it: THROW 50006 QUOTA_EXCEEDED.
 --   * ProjectId is copied from the note. A note does not move between projects, so the only
 --     concurrent change to guard is a delete: the transaction opens first, the live note is read
@@ -67,7 +67,11 @@ BEGIN
         IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
             THROW 50004, N'VALIDATION:A positive attachment quota is required', 1;
 
-        DECLARE @Bucket NVARCHAR(64) = N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none');
+        DECLARE @Bucket NVARCHAR(64) =
+            CASE WHEN @ProjectId IS NOT NULL
+                 THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))
+                 ELSE N'file-quota:user:' + CAST(@ActorUserId AS NVARCHAR(12))
+            END;
         DECLARE @Lock INT;
         EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
                                    @LockOwner = 'Transaction', @LockTimeout = 15000;
@@ -77,7 +81,8 @@ BEGIN
         DECLARE @Used BIGINT =
             ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
                     WHERE IsDeleted = 0
-                      AND (ProjectId = @ProjectId OR (@ProjectId IS NULL AND ProjectId IS NULL))), 0);
+                      AND ((@ProjectId IS NOT NULL AND ProjectId = @ProjectId)
+                           OR (@ProjectId IS NULL AND ProjectId IS NULL AND CreatedBy = @ActorUserId))), 0);
         IF @Used + @SizeBytes > @QuotaBytes
             THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this file', 1;
     END;

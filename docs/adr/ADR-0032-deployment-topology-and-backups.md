@@ -93,23 +93,31 @@ underlying OS boundary explicit:
 - **Enforced controls inside the desktop host:**
   - **Windows Standard-User vs. Administrator split:** `%ProgramData%\Project Manager` and
     `machine.json` are owned by Administrators/`SYSTEM` with parent-directory ownership and
-    reparse-point checks (`Assert-NoReparsePoint`, `Test-TrustedAdminOwner`, runtime checks
-    in `electron/machine-config.ts`). `Uploads` and `Backups` restrict access to `SYSTEM`,
-    `Administrators`, and the `Modulus Users` access group (ADR-0080; `BUILTIN\Users` is
-    removed), with split directory/file inheritance that denies `WriteAttributes`, `Delete`,
-    and `DeleteSubdirectoriesAndFiles` on subdirectories to block unprivileged NTFS junction
-    creation, and recursive reparse checks on Repair.
-  - **Backup & restore hardening:** Desktop backups use `WITH CHECKSUM`, unique filenames
-    and cross-session coordination, clean stale `.partial`/`.tmp` artifacts, and reject
-    `DataRoot` or unsafe remote/reparse paths as `backupCopyDir`. Restores stage `.bak`
-    files into an admin/SQL-service-only staging directory, verify with
-    `RESTORE VERIFYONLY ... WITH CHECKSUM`, validate the database identifier strictly
-    (`^[A-Za-z0-9_]+$`), and prune unexpected triggers, views, synonyms, or rogue
-    procedures (`pruneRogueDatabaseObjects` in `electron/db-apply.ts`). Server containers
-    run with a read-only root filesystem (`read_only: true`, `/app` owned by `root:nodejs`),
-    dropped Linux capabilities (`cap_drop: [ALL]`, `no-new-privileges:true`), optional
-    `clamd` sidecar (`av` profile), cleaned `scripts/backup.sh` staging artifacts, and
-    `tar --no-same-owner --no-same-permissions` in `scripts/restore-files.sh`.
+    reparse-point checks (`Assert-NoReparsePoint`, `Test-TrustedAdminOwner`, runtime owner SID
+    and reparse checks in `electron/machine-config.ts`). `Uploads` and `Backups` restrict access to
+    `SYSTEM`, `Administrators`, and the `Modulus Users` access group (ADR-0080; `BUILTIN\Users` is
+    removed). `Uploads` uses split directory/file inheritance with explicit `OWNER RIGHTS` (`S-1-3-4`)
+    folder caps blocking `WriteAttributes`, `Delete`, `DeleteSubdirectoriesAndFiles`, and implicit
+    `WRITE_DAC` junction creation on subdirectories; `Backups` grants approved standard users
+    read-only (`ReadAndExecute`) so tray backup copies continue working without `.bak` tampering;
+    and `Backups\Staging` has a protected DACL restricted exclusively to `SYSTEM`,
+    `Administrators`, and the SQL Server service account (`$ServiceSid`), with recursive reparse
+    checks on Repair.
+  - **Backup & restore hardening:** Desktop backups hold `sp_getapplock('modulus-backup-op')`
+    across `BACKUP DATABASE ... WITH CHECKSUM`, `RESTORE VERIFYONLY ... WITH CHECKSUM`, local
+    pruning, off-box copy, and `Uploads` mirroring, record machine-wide status in
+    `%ProgramData%\Modulus\backup-status.json` (`O_NOFOLLOW` reads), clean stale `.partial`/`.tmp`
+    artifacts, and reject `DataRoot` or unsafe remote/reparse paths as `backupCopyDir`. Orphan
+    sweeps pair `withSweepGuard()` with SQL `sp_getapplock('file-sweep')`. Restores stage `.bak`
+    files inside `Backups\Staging`, verify with `RESTORE VERIFYONLY ... WITH CHECKSUM`, validate
+    the database identifier strictly (`^[A-Za-z0-9_]+$`), unconditionally re-apply bundled stored
+    procedures (`forceReapplyProcs: true`), and prune unexpected triggers, views, synonyms, or
+    rogue routines across `dbo`, `internal`, `app`, `auth`, and `audit`
+    (`pruneRogueDatabaseObjects` in `electron/db-apply.ts`). Server containers run with a read-only
+    root filesystem (`read_only: true`, `/app` owned by `root:nodejs`), dropped Linux capabilities
+    (`cap_drop: [ALL]`, `no-new-privileges:true`), optional `clamd` sidecar (`av` profile),
+    cleaned `scripts/backup.sh` staging artifacts (`trap ... EXIT`), and `tar --no-same-owner
+    --no-same-permissions` in `scripts/restore-files.sh`.
   - **Least-privilege SQL split:** elevated `electron/setup/provision.ps1` pre-creates the
     database (`READ_COMMITTED_SNAPSHOT ON`), strips `dbcreator`/`sysadmin` from `pm_app` and grants
     it `CREATE ANY DATABASE` on its own (leaving it DB owner of only its own database for schema

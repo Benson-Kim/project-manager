@@ -25,6 +25,8 @@ export interface ApplyOptions {
   backupBeforeMigrations?: () => Promise<void>;
   /** Optional packaged resource-integrity gate checked before running scripts. */
   verifyIntegrity?: () => void;
+  /** Unconditionally re-apply bundled stored procedures (used after backup restores). */
+  forceReapplyProcs?: boolean;
   /**
    * Recorded only after everything below has succeeded, so its presence means
    * "this build's schema is fully deployed" and nothing less (ADR-0082).
@@ -68,7 +70,11 @@ async function withDbApplyLock<T>(pool: sql.ConnectionPool, fn: () => Promise<T>
   }
 }
 
-async function disableTrustworthyIfSet(pool: sql.ConnectionPool, dbName: string, log: Logger): Promise<void> {
+async function disableTrustworthyIfSet(
+  pool: sql.ConnectionPool,
+  dbName: string,
+  log: Logger,
+): Promise<void> {
   const r = await pool
     .request()
     .query<{ on: boolean }>(
@@ -91,10 +97,12 @@ async function pruneRogueDatabaseObjects(
     .query<{ schema: string; name: string; kind: string }>(
       "SELECT SCHEMA_NAME(schema_id) AS [schema], name, type AS [kind] FROM sys.objects " +
         "WHERE type IN ('P', 'FN', 'IF', 'TF') AND is_ms_shipped = 0 " +
-        "AND SCHEMA_NAME(schema_id) IN (N'dbo', N'internal')",
+        "AND SCHEMA_NAME(schema_id) IN (N'dbo', N'internal', N'app', N'auth', N'audit')",
     );
   for (const row of routines.recordset) {
-    if (!expectedProcs.has(row.name.toLowerCase())) {
+    const schemaLower = row.schema.toLowerCase();
+    const isExpectedSchema = schemaLower === "dbo" || schemaLower === "internal";
+    if (!isExpectedSchema || !expectedProcs.has(row.name.toLowerCase())) {
       const stmt = row.kind.trim() === "P" ? "DROP PROCEDURE IF EXISTS" : "DROP FUNCTION IF EXISTS";
       log.warn(`[db-apply] dropping unexpected routine ${row.schema}.${row.name}`);
       await pool.request().batch(`${stmt} ${quoteName(row.schema)}.${quoteName(row.name)};`);
@@ -130,9 +138,9 @@ async function pruneRogueDatabaseObjects(
     const key = `${(tr.schema ?? "dbo").toLowerCase()}.${tr.name.toLowerCase()}`;
     if (!ALLOWED_TRIGGERS.has(key)) {
       log.warn(`[db-apply] dropping unexpected table trigger ${tr.schema}.${tr.name}`);
-      await pool.request().batch(
-        `DROP TRIGGER ${quoteName(tr.schema ?? "dbo")}.${quoteName(tr.name)};`,
-      );
+      await pool
+        .request()
+        .batch(`DROP TRIGGER ${quoteName(tr.schema ?? "dbo")}.${quoteName(tr.name)};`);
     }
   }
 }
@@ -176,7 +184,9 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
       if (pendingMigrations.length > 0) {
         const isUpgrade = !result.createdDatabase && applied.size > 0;
         if (isUpgrade && opts.backupBeforeMigrations) {
-          log.info(`[db-apply] ${pendingMigrations.length} pending migration(s) — backing up first`);
+          log.info(
+            `[db-apply] ${pendingMigrations.length} pending migration(s) — backing up first`,
+          );
           await opts.backupBeforeMigrations();
         }
         for (const file of pendingMigrations) {
@@ -193,8 +203,13 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
       const procsKey = `procs@${await hashFiles(procFiles, opts.dbDir)}`;
       const liveModulesHash = await readLiveModulesHash(pool);
       const liveModulesKey = `modules@${liveModulesHash}`;
-      if (procFiles.length > 0 && (!applied.has(procsKey) || !applied.has(liveModulesKey))) {
-        if (applied.has(procsKey) && !applied.has(liveModulesKey)) {
+      if (
+        procFiles.length > 0 &&
+        (opts.forceReapplyProcs || !applied.has(procsKey) || !applied.has(liveModulesKey))
+      ) {
+        if (opts.forceReapplyProcs) {
+          log.info("[db-apply] forcing re-application of bundled stored procedures");
+        } else if (applied.has(procsKey) && !applied.has(liveModulesKey)) {
           log.warn(
             `[db-apply] live sys.sql_modules hash mismatch (${liveModulesKey}) — re-applying procs`,
           );
@@ -456,7 +471,7 @@ async function readLiveModulesHash(pool: sql.ConnectionPool): Promise<string> {
       "SELECT SCHEMA_NAME(o.schema_id) AS [schema], o.name AS [name], ISNULL(m.definition, N'') AS [definition] " +
         "FROM sys.sql_modules AS m " +
         "INNER JOIN sys.objects AS o ON o.object_id = m.object_id " +
-        "WHERE (o.type IN ('P', 'FN', 'IF', 'TF') AND SCHEMA_NAME(o.schema_id) IN (N'dbo', N'internal')) " +
+        "WHERE (o.type IN ('P', 'FN', 'IF', 'TF') AND SCHEMA_NAME(o.schema_id) IN (N'dbo', N'internal', N'app', N'auth', N'audit')) " +
         "OR (o.type = 'TR' AND o.is_ms_shipped = 0)",
     );
   return hashSqlModules(r.recordset);
