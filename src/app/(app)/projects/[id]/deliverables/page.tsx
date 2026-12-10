@@ -105,7 +105,7 @@ export default async function DeliverablesPage({
       <PageHeader
         title={messages.keyDeliverables.title}
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {ganttLink}
             <CanvasLink projectId={projectId} />
             <TransferControls
