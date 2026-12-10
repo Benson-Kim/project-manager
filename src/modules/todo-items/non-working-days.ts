@@ -61,7 +61,9 @@ const MOVES_WORK: Record<NonWorkingDayKind, boolean> = {
  * carries its to-dos over. A date marked more than once moves if any of its marks does.
  */
 export const daysThatMoveWork = (days: readonly NonWorkingDay[]): Set<string> =>
-  new Set(days.filter((day) => MOVES_WORK[day.kind]).map((day) => day.day));
+  new Set(
+    days.filter((day) => day.scope !== "person" && MOVES_WORK[day.kind]).map((day) => day.day),
+  );
 
 /**
  * The first day from `day` onwards that is worked. A run longer than a year is left alone rather

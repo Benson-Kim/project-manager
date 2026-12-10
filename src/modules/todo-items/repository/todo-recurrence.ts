@@ -84,12 +84,13 @@ export async function listTodoCalendar(
   input: ListTodoCalendarInput,
   actorUserId: number,
 ): Promise<{ todos: CalendarTodo[]; occurrences: TodoOccurrenceRow[] }> {
-  const { projectId, from, to } = listTodoCalendarInput.parse(input);
+  const { projectId, from, to, onlyMine } = listTodoCalendarInput.parse(input);
   const [todos = [], occurrences = []] = await execProcSets("usp_Todo_ListCalendar", {
     ActorUserId: actorUserId,
     ProjectId: projectId,
     From: from,
     To: to,
+    OnlyMine: onlyMine,
   });
   return {
     todos: todos.map((row) => calendarTodoRowSchema.parse(row)),

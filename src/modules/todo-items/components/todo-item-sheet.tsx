@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-styles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
@@ -30,7 +31,7 @@ import {
   updateTodoAlertAction,
   updateTodoItemAction,
 } from "../actions";
-import type { TodoItemRow } from "../schemas/todo-item";
+import { isClosedStatus, type TodoItemRow } from "../schemas/todo-item";
 import type { TodoAlertRow } from "../schemas/todo-alert";
 import {
   todoItemFormSchema,
@@ -1222,20 +1223,33 @@ export function TodoItemSheet({
             data-testid="todo-inspector-footer"
             className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-surface-raised px-5 py-3"
           >
-            {todoItem && canDelete ? (
-              <Button
-                type="button"
-                variant="danger"
-                size="compact"
-                className="px-3 py-2 text-xs"
-                data-testid="todo-item-delete"
-                onClick={() => setConfirmDelete(true)}
-              >
-                {messages.actions.delete}
-              </Button>
-            ) : (
-              <div />
-            )}
+            <div className="flex items-center gap-2">
+              {todoItem && canDelete ? (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="compact"
+                  className="px-3 py-2 text-xs"
+                  data-testid="todo-item-delete"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  {messages.actions.delete}
+                </Button>
+              ) : null}
+              {todoItem &&
+              !isClosedStatus(todoItem.Status) &&
+              (todoItem.DueDate || todoItem.StartDate) ? (
+                <a
+                  href={`/todo/export/ics?id=${todoItem.TodoItemId}`}
+                  download
+                  title={messages.todoItems.addToCalendarHint}
+                  data-testid="todo-add-to-calendar"
+                  className={`${buttonClass("ghost")} px-3 py-2 text-xs`}
+                >
+                  {messages.todoItems.addToCalendar}
+                </a>
+              ) : null}
+            </div>
             <div className="flex items-center gap-2">
               <Button
                 type="button"

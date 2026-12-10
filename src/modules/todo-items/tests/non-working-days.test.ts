@@ -172,6 +172,10 @@ describe("time off (ADR-0085)", () => {
     );
   });
 
+  it("never moves the viewer's work for someone else's vacation", () => {
+    expect(daysThatMoveWork([off(1, "2026-12-14", 1, "vacation")]).size).toBe(0);
+  });
+
   it("lists who is out each day by name, once per person", () => {
     const out = whoIsOut([
       off(1, "2026-12-14", 2),

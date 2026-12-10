@@ -581,6 +581,8 @@ describe("a cross-scope proc asks every scope it crosses (ADR-0038 decision 23)"
 const UNSCOPED: Record<string, string> = {
   "access-level": "the access helpers themselves — they resolve the rule every other proc calls",
   "alert-subscription": "per-user push endpoints, keyed by the authenticated actor",
+  "calendar-sync":
+    "each person's own calendar link, keyed by the session's user id; Resolve is keyed by the token's hash and only names whose calendar it opens (ADR-0086)",
   audit:
     "the append-only audit writer for app-layer events, and the audit log reads, Admin only in the procs",
   "file-attachment": "owner-scoped (ADR-0026): its own helper asserts the owner's access",

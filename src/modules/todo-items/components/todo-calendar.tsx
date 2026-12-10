@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { BELL_TONES, BellIcon, useBellTone } from "@/components/ui/alert-bell";
 import { ProjectFilter } from "@/components/ui/data-view/project-filter";
@@ -425,6 +426,7 @@ export function TodoCalendar({
                 {messages.todoItems.newTodoItem}
               </button>
             ) : null}
+            <CalendarExportLink month={month} className={navButton} />
             {switchable ? <CalendarSwitch on /> : null}
           </div>
         </Toolbar>
@@ -559,5 +561,25 @@ export function TodoCalendar({
         />
       </div>
     </CalendarFindMarksProvider>
+  );
+}
+
+/** The month shown as an iCalendar file (ADR-0086 §2.1), under the same project filter. */
+function CalendarExportLink({ month, className }: { month: string; className: string }) {
+  const pathname = usePathname();
+  const { searchParams } = useListUrlState();
+  const query = new URLSearchParams({ month });
+  const project = searchParams.get("project");
+  if (project) query.set("project", project);
+  return (
+    <a
+      href={`${pathname}/export/ics?${query.toString()}`}
+      download
+      title={C.exportIcsHint}
+      data-testid="calendar-export-ics"
+      className={`${className} print:hidden`}
+    >
+      {C.exportIcs}
+    </a>
   );
 }

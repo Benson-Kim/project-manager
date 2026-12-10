@@ -12,7 +12,16 @@ import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "@/lib/auth/idle-tim
  * Session integrity (SessionVersion revocation stamp) is enforced per request
  * in src/lib/auth/provider.ts — this gate is routing, not the last defence.
  */
-const PUBLIC_PATHS = ["/login", "/api/auth", "/manifest.webmanifest", "/sw.js", "/favicon.ico"];
+// /calendar/feed: a private subscription link, fetched by calendar services with no session; its
+// route checks the token in the path (ADR-0086).
+const PUBLIC_PATHS = [
+  "/login",
+  "/api/auth",
+  "/calendar/feed",
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/favicon.ico",
+];
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

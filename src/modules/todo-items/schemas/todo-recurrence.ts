@@ -213,7 +213,13 @@ export const todoOccurrenceRowSchema = z
 export type TodoOccurrenceRow = z.output<typeof todoOccurrenceRowSchema>;
 
 export const listTodoCalendarInput = z
-  .object({ projectId: z.number().int().positive().nullable(), from: ymd, to: ymd })
+  .object({
+    projectId: z.number().int().positive().nullable(),
+    from: ymd,
+    to: ymd,
+    /** Only the to-dos the actor created or is assigned to (a calendar feed, ADR-0086 §2.3). */
+    onlyMine: z.boolean().default(false),
+  })
   .strict()
   .refine(
     (w) =>
