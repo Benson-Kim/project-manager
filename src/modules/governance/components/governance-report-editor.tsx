@@ -216,41 +216,58 @@ export function GovernanceReportEditor({
     );
   }
 
+  /** Writes what is on screen and hands back the saved report, or null if the save failed. */
+  async function writeDraft() {
+    const result = await updateGovernanceReportAction({
+      reportId: report.reportId,
+      rowVer: report.rowVer,
+      title,
+      reportDate,
+      periodStart: emptyToNull(periodStart),
+      periodEnd: emptyToNull(periodEnd),
+      nextRevisionDate: report.nextRevisionDate,
+      stageId: report.stageId,
+      workPackageDeliverableId: report.workPackageDeliverableId,
+      riskIssueId: report.riskIssueId,
+      versionLabel: report.versionLabel,
+      ownerName: emptyToNull(ownerName),
+      clientName: emptyToNull(clientName),
+      documentLink: emptyToNull(documentLink),
+      body,
+    });
+    if (!result.ok) {
+      setError(result.error.message);
+      return null;
+    }
+    const written = { ...report, ...result.data, body, snapshot: report.snapshot };
+    setReport(written);
+    return written;
+  }
+
   function saveDraft() {
     run(async () => {
-      const result = await updateGovernanceReportAction({
-        reportId: report.reportId,
-        rowVer: report.rowVer,
-        title,
-        reportDate,
-        periodStart: emptyToNull(periodStart),
-        periodEnd: emptyToNull(periodEnd),
-        nextRevisionDate: report.nextRevisionDate,
-        stageId: report.stageId,
-        workPackageDeliverableId: report.workPackageDeliverableId,
-        riskIssueId: report.riskIssueId,
-        versionLabel: report.versionLabel,
-        ownerName: emptyToNull(ownerName),
-        clientName: emptyToNull(clientName),
-        documentLink: emptyToNull(documentLink),
-        body,
-      });
-      if (!result.ok) return setError(result.error.message);
-      setReport((current) => ({ ...current, ...result.data, body, snapshot: current.snapshot }));
-      setSaved(true);
+      if ((await writeDraft()) !== null) setSaved(true);
     });
   }
 
   function release() {
     run(async () => {
+      /**
+       * Releasing freezes what the server holds, so whatever is on screen is written first. An
+       * author who edits and goes straight to Finalize would otherwise see their latest wording
+       * marked Final while the issued document still carried the previous one, with the editor
+       * closed and no way left to save the difference.
+       */
+      const current = await writeDraft();
+      if (current === null) return;
       const result = await finalizeGovernanceReportAction({
-        reportId: report.reportId,
-        rowVer: report.rowVer,
+        reportId: current.reportId,
+        rowVer: current.rowVer,
         versionLabel: null,
         summaryOfChanges: null,
       });
       if (!result.ok) return setError(result.error.message);
-      setReport((current) => ({ ...current, ...result.data, body, snapshot: current.snapshot }));
+      setReport((latest) => ({ ...latest, ...result.data, body, snapshot: latest.snapshot }));
       setSaved(true);
     });
   }
