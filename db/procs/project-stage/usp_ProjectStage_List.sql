@@ -8,9 +8,12 @@
 --   gates its buttons exactly as the write procs do.
 -- WorkPackageCount is the live key deliverables placed in the stage; the tolerance evaluator reads
 --   the stage's own dates and budget, so they are returned whether or not a tolerance exists yet.
--- ForecastSpend is the sum of the amounts still expected on the budget lines placed in the stage
---   (migration 123). It is NULL, never 0, when the stage has none, so a reader can tell a stage
---   that is forecast to spend nothing from one whose forecast nobody has entered.
+-- ForecastSpend is what the stage is forecast to have cost by the time it closes: the amounts
+--   already spent on the budget lines placed in it plus the amounts still expected (migration
+--   123). The tolerance evaluator holds it against the whole baseline budget, so money already
+--   spent has to be in it or a stage that has used up its budget reads as being within tolerance.
+--   It is NULL, never 0, when the stage has no budget lines carrying either, so a reader can tell
+--   a stage forecast to spend nothing from one nobody has costed.
 -- Entity app.ProjectStage (migration 117). Module: governance.
 USE ProjectManager;
 GO
@@ -59,16 +62,15 @@ BEGIN
            s.AuthorizedAtUtc,
            (SELECT COUNT(*) FROM app.KeyDeliverable AS k
             WHERE k.StageId = s.StageId AND k.IsDeleted = 0) AS WorkPackageCount,
-           -- The forecast the stage's own budget lines carry: the dated amounts still expected,
-           -- never the ones already spent. A stage with none stays NULL, so nothing downstream
-           -- prints a figure nobody entered.
+           -- What the stage's own budget lines say it will have cost at completion: the amounts
+           -- already spent together with those still expected. A stage carrying neither stays
+           -- NULL, so nothing downstream prints a figure nobody entered.
            (SELECT SUM(t.Amount)
             FROM app.FinancialTransaction AS t
             JOIN app.FinancialLine AS fl ON fl.FinancialLineId = t.FinancialLineId
             WHERE fl.StageId = s.StageId
               AND fl.IsDeleted = 0
-              AND t.IsDeleted = 0
-              AND t.IsForecast = 1) AS ForecastSpend,
+              AND t.IsDeleted = 0) AS ForecastSpend,
            s.CreatedAtUtc,
            s.UpdatedAtUtc,
            CAST(s.RowVer AS BIGINT) AS RowVer,
