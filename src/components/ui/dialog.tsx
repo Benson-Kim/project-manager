@@ -61,11 +61,15 @@ function keepOpenForToasts(event: CustomEvent<{ originalEvent: Event }>) {
   if (isToastInteraction(event)) event.preventDefault();
 }
 
-function CloseButton() {
+function CloseButton({ inspector = false }: { inspector?: boolean }) {
   return (
     <RadixDialog.Close
       aria-label={messages.actions.close}
-      className="absolute top-0.5 right-1 flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
+      className={
+        inspector
+          ? "absolute top-3 right-5 flex size-7 items-center justify-center rounded-lg text-ink-muted hover:bg-hover"
+          : "absolute top-0.5 right-1 flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
+      }
     >
       <svg viewBox="0 0 16 16" className="size-4" fill="none" aria-hidden="true">
         <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" />
@@ -79,16 +83,24 @@ function Header({
   title,
   description,
   className,
-}: Pick<OverlayProps, "title" | "description"> & { className: string }) {
+  inspector = false,
+}: Pick<OverlayProps, "title" | "description"> & {
+  className: string;
+  inspector?: boolean;
+}) {
   return (
-    <div className={`relative border-b border-line bg-surface-raised py-3 pr-14 pl-4 ${className}`}>
-      <RadixDialog.Title className="text-base font-semibold text-ink">{title}</RadixDialog.Title>
+    <div
+      className={`relative flex items-center border-b border-line bg-surface-raised py-3 pr-14 pl-4 ${className}`}
+    >
+      <RadixDialog.Title className="truncate text-sm font-semibold text-ink">
+        {title}
+      </RadixDialog.Title>
       {description ? (
         <RadixDialog.Description className="mt-1 text-sm text-ink-muted">
           {description}
         </RadixDialog.Description>
       ) : null}
-      <CloseButton />
+      <CloseButton inspector={inspector} />
     </div>
   );
 }
@@ -219,9 +231,12 @@ export function Sheet({
   description,
   children,
   wide = false,
+  inspector = false,
 }: OverlayProps & {
   /** 640 px instead of 480 px from md up, for a sheet that carries a panel beside its form. */
   wide?: boolean;
+  /** 500 px right inspector used by work-item/detail drawers (prototype parity). */
+  inspector?: boolean;
 }) {
   const focusReturn = useReturnFocusToOpener();
   return (
@@ -231,14 +246,27 @@ export function Sheet({
         <RadixDialog.Content
           {...focusReturn}
           onInteractOutside={keepOpenForToasts}
-          className={`fixed inset-x-0 bottom-0 z-(--z-dialog) max-h-[85dvh] overflow-y-auto rounded-t-lg border-t border-line bg-surface p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-xl md:inset-x-auto md:inset-y-0 md:right-0 md:max-h-none md:max-w-full md:rounded-none md:border-t-0 md:border-l ${wide ? "md:w-[640px]" : "md:w-[480px]"}`}
+          className={`fixed inset-x-0 bottom-0 z-(--z-dialog) max-h-[85dvh] overflow-y-auto rounded-t-lg border-t border-line bg-surface shadow-xl md:inset-x-auto md:inset-y-0 md:right-0 md:max-h-none md:max-w-full md:rounded-none md:border-t-0 md:border-l ${
+            inspector
+              ? "p-0 pb-[env(safe-area-inset-bottom)] md:flex md:w-1/3 md:max-w-none md:flex-col md:overflow-hidden"
+              : wide
+                ? "p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:w-[640px]"
+                : "p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:w-[480px]"
+          }`}
         >
           <Header
             title={title}
             description={description}
-            className="-mx-4 -mt-4 mb-4 rounded-t-lg md:rounded-none"
+            inspector={inspector}
+            className={
+              inspector
+                ? "h-14 shrink-0 rounded-t-lg px-5 py-0 md:rounded-none"
+                : "-mx-4 -mt-4 mb-4 rounded-t-lg md:rounded-none"
+            }
           />
-          <div>{children}</div>
+          <div className={inspector ? "min-h-0 flex-1 md:flex md:flex-col" : undefined}>
+            {children}
+          </div>
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>

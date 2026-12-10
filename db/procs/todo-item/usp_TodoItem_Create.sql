@@ -18,6 +18,10 @@ CREATE OR ALTER PROCEDURE dbo.usp_TodoItem_Create
     @Priority          NVARCHAR(255) = NULL,
     @Status            NVARCHAR(255) = NULL,
     @Assignee          NVARCHAR(255) = NULL,
+    @TodoType          NVARCHAR(50)  = NULL,
+    @EffortHours       DECIMAL(6,2) = NULL,
+    @PredecessorTodoItemId INT       = NULL,
+    @AutoShiftOnSlip   BIT          = 0,
     @Notes             NVARCHAR(MAX) = NULL,
     @ScheduledStart    DATETIME2(0)  = NULL,
     @ScheduledEnd      DATETIME2(0)  = NULL,
@@ -41,6 +45,10 @@ BEGIN
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'todo-item.priority', @Label = @Priority OUTPUT;
 
+    EXEC dbo.usp_TodoItem_AssertDetails
+         @TodoType = @TodoType, @PredecessorTodoItemId = @PredecessorTodoItemId,
+         @ActorUserId = @ActorUserId;
+
     IF @DueDate < @StartDate
         THROW 50004, N'VALIDATION:DueDate cannot be before StartDate', 1;
     EXEC dbo.usp_TodoItem_AssertSlot @ScheduledStart = @ScheduledStart, @ScheduledEnd = @ScheduledEnd;
@@ -49,10 +57,13 @@ BEGIN
 
     INSERT INTO app.TodoItem
         ([ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
-         [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes], ScheduledStart, ScheduledEnd, CreatedBy)
+         [StartDate], [DueDate], [Priority], [Status], [Assignee], [TodoType], [EffortHours],
+         [PredecessorTodoItemId], [AutoShiftOnSlip], [Notes], ScheduledStart, ScheduledEnd, CreatedBy)
     VALUES
         (@ProjectId, @DailyActivityId, @ProjectOrActivity, @TodoItem,
-         @StartDate, @DueDate, @Priority, @Status, NULLIF(LTRIM(RTRIM(@Assignee)), N''), @Notes, @ScheduledStart, @ScheduledEnd, @ActorUserId);
+         @StartDate, @DueDate, @Priority, @Status, NULLIF(LTRIM(RTRIM(@Assignee)), N''),
+         @TodoType, @EffortHours, @PredecessorTodoItemId, @AutoShiftOnSlip,
+         @Notes, @ScheduledStart, @ScheduledEnd, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -60,6 +71,7 @@ BEGIN
     VALUES (@ActorUserId, N'Create', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
             (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity],
                     [TodoItem], [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes],
+                    [TodoType], [EffortHours], [PredecessorTodoItemId], [AutoShiftOnSlip],
                     ScheduledStart, ScheduledEnd
              FROM app.TodoItem WHERE TodoItemId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
@@ -84,6 +96,10 @@ BEGIN
            t.[Priority],
            t.[Status],
            t.[Assignee],
+           t.[TodoType],
+           t.[EffortHours],
+           t.[PredecessorTodoItemId],
+           t.[AutoShiftOnSlip],
            t.[Notes],
            t.ScheduledStart,
            t.ScheduledEnd,

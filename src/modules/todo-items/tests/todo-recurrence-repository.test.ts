@@ -41,6 +41,11 @@ describe("getTodoRecurrence", () => {
         weekday: 5,
         endsOn: "2027-06-30",
         endsAfter: null,
+        monthDay: null,
+        scheduleBasis: "scheduled",
+        weekendHandling: "allow",
+        yearMonth: null,
+        yearDay: null,
       },
     });
     expect(execProc).toHaveBeenCalledWith("usp_TodoRecurrence_GetById", {

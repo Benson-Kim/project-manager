@@ -478,6 +478,11 @@ describe("to-do recurrence actions", () => {
     weekday: null,
     endsOn: null,
     endsAfter: 10,
+    monthDay: null,
+    scheduleBasis: "scheduled",
+    weekendHandling: "allow",
+    yearMonth: null,
+    yearDay: null,
   };
   const recurrenceRow = {
     TodoItemId: 4,

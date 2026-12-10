@@ -305,9 +305,10 @@ test("planner — a daily to-do booked 09:00-10:00 shows on all three days", asy
   try {
     await page.goto(`/projects/2/todos?q=${encodeURIComponent(title)}`);
     await openListed(page, title);
-    await page.getByTestId("todo-repeat").getByRole("button", { name: R.configure }).click();
+    await page.getByTestId("todo-drawer-tab-recurrence").click();
+    await page.getByTestId("todo-repeat").getByRole("button", { name: R.presets.Daily }).click();
     const rule = page.getByTestId("todo-repeat-form");
-    await rule.getByLabel(R.unit, { exact: true }).selectOption("Day");
+    await expect(rule.getByLabel(R.unit, { exact: true })).toHaveValue("Day");
     await rule.getByLabel(R.ends, { exact: true }).selectOption("after");
     await rule.getByLabel(R.endsAfterCount, { exact: true }).fill("5");
     await page.getByTestId("todo-repeat-save").click();

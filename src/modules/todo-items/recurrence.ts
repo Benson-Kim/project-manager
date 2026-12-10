@@ -38,6 +38,11 @@ export interface RecurrenceRule {
   weekday: number | null;
   endsOn: string | null;
   endsAfter: number | null;
+  monthDay?: number | null;
+  scheduleBasis?: "scheduled" | "completion";
+  weekendHandling?: "allow" | "prevFri" | "nextMon";
+  yearMonth?: number | null;
+  yearDay?: number | null;
 }
 
 /** The series' own to-do dates, "YYYY-MM-DD". The start is the rule's anchor. */
@@ -120,6 +125,11 @@ function* weekly(rule: RecurrenceRule, start: number, from: number): Iterable<Ca
     }
 }
 
+/** A yearly rule: every 12, 24… months on a set month and day (the repeat form's "Year(s)"). */
+export function isYearly(rule: RecurrenceRule): boolean {
+  return rule.every % 12 === 0 && rule.yearMonth != null && rule.yearDay != null;
+}
+
 /** The day a monthly rule falls on in a month; month may run past 11, as Date.UTC allows. */
 function monthDay(rule: RecurrenceRule, year: number, month: number, dayOfMonth: number): number {
   const first = Date.UTC(year, month, 1) / DAY_MS;
@@ -139,7 +149,12 @@ function* monthly(rule: RecurrenceRule, start: number, from: number): Iterable<C
   const s = new Date(start * DAY_MS);
   const f = new Date(from * DAY_MS);
   const [year, month] = [s.getUTCFullYear(), s.getUTCMonth()];
-  const dayIn = (j: number) => monthDay(rule, year, month + j * rule.every, s.getUTCDate());
+  const dayIn = (j: number) =>
+    isYearly(rule)
+      ? monthDay(rule, year + (j * rule.every) / 12, rule.yearMonth!, rule.yearDay!)
+      : rule.monthMode === "DayOfMonth" || rule.monthMode === "LastDay"
+        ? monthDay(rule, year, month + j * rule.every, rule.monthDay ?? s.getUTCDate())
+        : monthDay(rule, year, month + j * rule.every, s.getUTCDate());
   const months = (f.getUTCFullYear() - year) * 12 + f.getUTCMonth() - month;
   const first = Math.max(0, Math.floor(months / rule.every));
   let index = first === 0 ? 0 : (dayIn(0) >= start ? 1 : 0) + first - 1;
@@ -147,6 +162,15 @@ function* monthly(rule: RecurrenceRule, start: number, from: number): Iterable<C
     const day = dayIn(j);
     if (day >= start) yield { ms: day * DAY_MS, index: index++ };
   }
+}
+
+/** Moves a Saturday or Sunday to the Friday before or the Monday after, as the rule asks. */
+function shiftOffWeekend(ms: number, handling: "allow" | "prevFri" | "nextMon"): number {
+  if (handling === "allow") return ms;
+  const weekday = weekdayOf(Math.floor(ms / DAY_MS));
+  if (weekday < 5) return ms;
+  const days = handling === "prevFri" ? 4 - weekday : 7 - weekday;
+  return ms + days * DAY_MS;
 }
 
 const CANDIDATES: Record<RepeatUnit, Candidates> = {
@@ -181,8 +205,18 @@ export function expandOccurrences(
   const endsBefore = rule.endsOn === null ? Infinity : (dayOf(rule.endsOn) + 1) * DAY_MS;
   const dueDays = series.dueDate === null ? null : dayOf(series.dueDate) - start;
 
-  for (const { ms, index } of CANDIDATES[rule.unit](rule, start, from)) {
-    if (ms >= windowEnd || ms >= endsBefore) break;
+  const shift = rule.unit === "Hour" ? "allow" : (rule.weekendHandling ?? "allow");
+  // Shifting to the next Monday can pull a Saturday or Sunday just before the window into it.
+  const generateFrom = shift === "nextMon" ? from - 2 : from;
+  let lastMs = -Infinity;
+  for (const candidate of CANDIDATES[rule.unit](rule, start, generateFrom)) {
+    const { index } = candidate;
+    if (candidate.ms >= endsBefore) break;
+    const ms = shiftOffWeekend(candidate.ms, shift);
+    if (ms >= windowEnd) break;
+    // Saturday and Sunday can both land on one Friday or Monday: that day is one occurrence.
+    if (ms === lastMs) continue;
+    lastMs = ms;
     if (rule.endsAfter !== null && index >= rule.endsAfter) break;
     if (ms < windowStart) continue;
     if (expansion.occurrences.length === cap) {
@@ -265,4 +299,30 @@ export function nextOpenOccurrence(
       o !== null && (earliest === null || o.startsAt < earliest.startsAt) ? o : earliest,
     null,
   );
+}
+
+/**
+ * The next `count` dates ("YYYY-MM-DD") the rule generates on or after `from`, looking up to
+ * about five years ahead, for the Repeat section's preview. Occurrence rows are not applied.
+ */
+export function upcomingDates(
+  series: SeriesDates,
+  rule: RecurrenceRule,
+  from: string,
+  count = 4,
+): string[] {
+  const dates: string[] = [];
+  const first = Math.max(dayOf(from), dayOf(series.startDate));
+  if (!Number.isFinite(first) || !(rule.every >= 1)) return dates;
+  for (let w = 0; w < 30 && dates.length < count; w++) {
+    const start = first + w * CALENDAR_MAX_DAYS;
+    if (rule.endsOn !== null && start > dayOf(rule.endsOn)) break;
+    const window = { from: ymdOf(start), to: ymdOf(start + CALENDAR_MAX_DAYS - 1) };
+    for (const o of expandOccurrences(series, rule, window, count).occurrences) {
+      const day = o.occursAt.slice(0, 10);
+      if (!dates.includes(day)) dates.push(day);
+      if (dates.length === count) break;
+    }
+  }
+  return dates;
 }

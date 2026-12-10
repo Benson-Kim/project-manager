@@ -51,6 +51,11 @@ export const recurrenceRuleSchema = z
     weekday: z.number().int().min(1).max(7).nullable(),
     endsOn: ymd.nullable(),
     endsAfter: count.nullable(),
+    monthDay: z.number().int().min(1).max(31).nullable().default(null),
+    scheduleBasis: z.enum(["scheduled", "completion"]).default("scheduled"),
+    weekendHandling: z.enum(["allow", "prevFri", "nextMon"]).default("allow"),
+    yearMonth: z.number().int().min(0).max(11).nullable().default(null),
+    yearDay: z.number().int().min(1).max(31).nullable().default(null),
   })
   .strict()
   .superRefine((rule, ctx) => {
@@ -117,6 +122,17 @@ const ruleColumns = {
   Weekday: z.number().int().nullable(),
   EndsOn: z.date().nullable(),
   EndsAfter: z.number().int().nullable(),
+  MonthDay: z.number().int().nullable().default(null),
+  ScheduleBasis: z
+    .enum(["scheduled", "completion"])
+    .nullish()
+    .transform((v) => v ?? "scheduled"),
+  WeekendHandling: z
+    .enum(["allow", "prevFri", "nextMon"])
+    .nullish()
+    .transform((v) => v ?? "allow"),
+  YearMonth: z.number().int().nullable().default(null),
+  YearDay: z.number().int().nullable().default(null),
 };
 const ruleColumnsSchema = z.object(ruleColumns);
 
@@ -132,6 +148,11 @@ function ruleOf(r: z.output<typeof ruleColumnsSchema>): RecurrenceRule {
     weekday: r.Weekday,
     endsOn: dateOnly(r.EndsOn),
     endsAfter: r.EndsAfter,
+    monthDay: r.MonthDay,
+    scheduleBasis: r.ScheduleBasis,
+    weekendHandling: r.WeekendHandling,
+    yearMonth: r.YearMonth,
+    yearDay: r.YearDay,
   };
 }
 

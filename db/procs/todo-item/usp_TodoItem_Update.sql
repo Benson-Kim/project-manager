@@ -23,6 +23,10 @@ CREATE OR ALTER PROCEDURE dbo.usp_TodoItem_Update
     @Priority          NVARCHAR(255) = NULL,
     @Status            NVARCHAR(255) = NULL,
     @Assignee          NVARCHAR(255) = NULL,
+    @TodoType          NVARCHAR(50)  = NULL,
+    @EffortHours       DECIMAL(6,2) = NULL,
+    @PredecessorTodoItemId INT       = NULL,
+    @AutoShiftOnSlip   BIT          = 0,
     @Notes             NVARCHAR(MAX) = NULL,
     @RowVer            BIGINT,
     @ActorUserId       INT,
@@ -55,6 +59,10 @@ BEGIN
          @ListKey = N'todo-item.priority', @Label = @Priority OUTPUT,
          @CurrentLabel = @CurrentPriority;
 
+    EXEC dbo.usp_TodoItem_AssertDetails
+         @TodoItemId = @TodoItemId, @TodoType = @TodoType,
+         @PredecessorTodoItemId = @PredecessorTodoItemId, @ActorUserId = @ActorUserId;
+
     IF @DueDate < @StartDate
        AND (@CurrentStart IS NULL OR @CurrentDue IS NULL
             OR CAST(@StartDate AS DATE) <> CAST(@CurrentStart AS DATE)
@@ -68,7 +76,8 @@ BEGIN
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
-                [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes]
+                [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes],
+                [TodoType], [EffortHours], [PredecessorTodoItemId], [AutoShiftOnSlip]
          FROM app.TodoItem WHERE TodoItemId = @TodoItemId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
@@ -84,6 +93,10 @@ BEGIN
         [Priority]          = @Priority,
         [Status]            = @Status,
         [Assignee]          = NULLIF(LTRIM(RTRIM(@Assignee)), N''),
+        [TodoType]          = @TodoType,
+        [EffortHours]       = @EffortHours,
+        [PredecessorTodoItemId] = @PredecessorTodoItemId,
+        [AutoShiftOnSlip]   = @AutoShiftOnSlip,
         [Notes]             = @Notes,
         UpdatedAtUtc        = SYSUTCDATETIME(),
         UpdatedBy           = @ActorUserId
@@ -130,7 +143,8 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @Before,
             (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
-                    [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes]
+                    [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes],
+                    [TodoType], [EffortHours], [PredecessorTodoItemId], [AutoShiftOnSlip]
              FROM app.TodoItem WHERE TodoItemId = @TodoItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -146,6 +160,10 @@ BEGIN
            [Priority],
            [Status],
            [Assignee],
+           [TodoType],
+           [EffortHours],
+           [PredecessorTodoItemId],
+           [AutoShiftOnSlip],
            [Notes],
            [SortKey],
            CreatedAtUtc,

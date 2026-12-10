@@ -69,7 +69,7 @@ BEGIN
            CAST(t.RowVer AS BIGINT) AS RowVer,
            s.AccessLevel AS ActorAccess,
            r.RepeatUnit, r.RepeatEvery, r.StartTime, r.Weekdays, r.MonthMode, r.Ordinal, r.[Weekday],
-           r.EndsOn, r.EndsAfter,
+           r.EndsOn, r.EndsAfter, r.MonthDay, r.ScheduleBasis, r.WeekendHandling, r.YearMonth, r.YearDay,
            al.AlertDay
     FROM @Shown s
     JOIN app.TodoItem t ON t.TodoItemId = s.TodoItemId

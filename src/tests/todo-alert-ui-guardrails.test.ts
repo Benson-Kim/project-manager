@@ -30,7 +30,6 @@ describe("todo alert UI review guardrails", () => {
     expect(sheet).toContain("onChange={markAlertFormDirty}");
     expect(sheet).toContain("onDirtyChange={onRepeatDirtyChange}");
     expect(sheet).toContain("if (!next) requestClose()");
-    expect(sheet).toContain("onClick={() => setConfirmRemoveAlert(true)}");
     expect(sheet).toContain("open={confirmRemoveAlert}");
   });
 
@@ -45,5 +44,83 @@ describe("todo alert UI review guardrails", () => {
   it("keeps both reorder controls at the minimum touch-target size", () => {
     const view = source("src/modules/todo-items/components/todo-view.tsx");
     expect(view.match(/className="flex size-11 /g)).toHaveLength(2);
+  });
+
+  it("places the prototype Details, Reminder, and Recurrence tabs inside the right-side drawer", () => {
+    const sheet = source("src/modules/todo-items/components/todo-item-sheet.tsx");
+    const dialog = source("src/components/ui/dialog.tsx");
+    expect(sheet).toContain('data-testid="todo-drawer-tabs"');
+    expect(sheet).toContain("todo-drawer-tab-${value}");
+    expect(sheet).toContain("details");
+    expect(sheet).toContain("reminder");
+    expect(sheet).toContain("recurrence");
+    expect(sheet).toContain('hidden={todoItem !== null && drawerTab !== "details"}');
+    expect(sheet).toContain(
+      'title={todoItem ? (todoItem.TodoItem ?? messages.app.untitled) : "New To-do Item"}',
+    );
+    expect(sheet).toContain('data-testid="todo-inspector-footer"');
+    expect(dialog).toContain("md:w-1/3");
+    expect(dialog).toContain("inspector");
+  });
+
+  it("renders every prototype Details field and control", () => {
+    const sheet = source("src/modules/todo-items/components/todo-item-sheet.tsx");
+    for (const detail of [
+      'name="todoItem"',
+      'name="projectId"',
+      'name="todoType"',
+      'name="status"',
+      'name="priority"',
+      'name="startDate"',
+      'name="dueDate"',
+      'name="assignee"',
+      'name="effortHours"',
+      'name="predecessorTodoItemId"',
+      'name="autoShiftOnSlip"',
+      'name="notes"',
+    ]) {
+      expect(sheet).toContain(detail);
+    }
+    expect(sheet).toContain("messages.todoItems.effort");
+    expect(sheet).toContain("messages.todoItems.predecessor");
+    expect(sheet).toContain("messages.todoItems.autoShift");
+  });
+
+  it("renders the prototype Reminder controls", () => {
+    const sheet = source("src/modules/todo-items/components/todo-item-sheet.tsx");
+    for (const element of [
+      "RT.enable",
+      "RT.presets",
+      "RT.offset",
+      "RT.specific",
+      "RT.channels",
+      "RT.snoozeChips",
+      'data-testid="dismiss-alert"',
+      'data-testid="todo-alert-remove"',
+      'name="repeatUnit"',
+      'name="maxSnoozeCount"',
+    ]) {
+      expect(sheet).toContain(element);
+    }
+  });
+
+  it("renders the prototype Recurrence preset and live-summary controls", () => {
+    const recurrence = source("src/modules/todo-items/components/todo-recurrence-section.tsx");
+    for (const element of ["R.presetLabel", "PRESETS.map", "summaryOf(rule)", "R.nextFour"]) {
+      expect(recurrence).toContain(element);
+    }
+  });
+
+  it("renders the prototype Year and metadata controls", () => {
+    const recurrence = source("src/modules/todo-items/components/todo-recurrence-section.tsx");
+    for (const element of [
+      "R.months.map",
+      'name="repeatRuleYearDay"',
+      "R.basis",
+      "R.weekend",
+      "R.weekendAllow",
+    ]) {
+      expect(recurrence).toContain(element);
+    }
   });
 });

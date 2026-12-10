@@ -61,9 +61,10 @@ test("alert section — configure and save an alert on an existing todo", async 
   const form = page.getByTestId("todo-item-form");
   await expect(form).toBeVisible();
   await closeAlarmToast(page);
-  // Open alert section if not already open.
-  const configureBtn = page.getByRole("button", { name: messages.todoItems.configureAlert });
-  if (await configureBtn.isVisible()) await configureBtn.click();
+  // The Reminder tab, switched on if it is off.
+  await page.getByTestId("todo-drawer-tab-reminder").click();
+  const enabled = page.getByTestId("todo-reminder-enabled");
+  if (!(await enabled.isChecked())) await enabled.check();
   const alertForm = page.getByTestId("todo-alert-form");
   await expect(alertForm).toBeVisible();
   // An active alert needs a date (it could never become due without one); far ahead, so it
@@ -153,6 +154,7 @@ test("alert snooze — snooze buttons visible for a saved alert", async ({ page 
   // The snooze buttons are rendered when an alert with SnoozeOptions exists.
   await page.goto("/projects/2/todos?id=15");
   await expect(page.getByTestId("todo-item-form")).toBeVisible();
+  await page.getByTestId("todo-drawer-tab-reminder").click();
   // Only verify when alert exists — alert section may not be open by default.
   const snooze5 = page.getByTestId("snooze-5");
   const dismissBtn = page.getByTestId("dismiss-alert");
@@ -203,9 +205,10 @@ test("calendar — one day of a daily series is marked done; the series stays li
   try {
     await page.goto(listed);
     await openListed(page, title);
-    await page.getByTestId("todo-repeat").getByRole("button", { name: R.configure }).click();
+    await page.getByTestId("todo-drawer-tab-recurrence").click();
+    await page.getByTestId("todo-repeat").getByRole("button", { name: R.presets.Daily }).click();
     const rule = page.getByTestId("todo-repeat-form");
-    await rule.getByLabel(R.unit, { exact: true }).selectOption("Day");
+    await expect(rule.getByLabel(R.unit, { exact: true })).toHaveValue("Day");
     await rule.getByLabel(R.ends, { exact: true }).selectOption("after");
     await rule.getByLabel(R.endsAfterCount, { exact: true }).fill("3");
     await page.getByTestId("todo-repeat-save").click();

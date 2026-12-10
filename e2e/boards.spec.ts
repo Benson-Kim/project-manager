@@ -287,8 +287,7 @@ test("Kanban: a dated card sets one to-do alert, and it follows the card's due d
   await status.getByRole("link", { name: B.ui.openTodo }).click();
   await page.waitForURL(/\/todo\?id=\d+/);
   await expect(page.getByTestId("todo-item-form")).toBeVisible();
-  const configure = page.getByRole("button", { name: messages.todoItems.configureAlert });
-  if (await configure.isVisible()) await configure.click();
+  await page.getByTestId("todo-drawer-tab-reminder").click();
   await expect(
     page.getByTestId("todo-alert-form").getByLabel(messages.todoItems.alertDay),
   ).toHaveValue("2030-02-20");

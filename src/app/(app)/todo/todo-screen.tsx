@@ -273,6 +273,11 @@ export async function TodoScreen({
           alertDay={selected ? calendarDay(flat.alert) : null}
           projectId={selected?.ProjectId ?? null}
           dailyActivityOptions={[]}
+          projectOptions={projectOptions}
+          predecessorOptions={rows.map((row) => ({
+            id: row.TodoItemId,
+            title: row.TodoItem ?? messages.app.untitled,
+          }))}
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
           canCreateAlert={canCreateAlert}

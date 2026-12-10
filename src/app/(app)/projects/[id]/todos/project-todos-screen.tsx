@@ -29,6 +29,7 @@ import { listDailyActivityOptions } from "@/modules/todo-items/repository/daily-
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { TODO_ITEM_LISTS, TODO_ITEM_SORT } from "@/modules/todo-items/schemas/todo-item";
+import { getProjectById } from "@/modules/projects/repository/projects";
 
 /**
  * A project's to-dos: the list or the calendar (?view=calendar) on the To-do section, the calendar
@@ -74,6 +75,7 @@ export async function ProjectTodosScreen({
     planner,
     labels,
     addedColumns,
+    project,
   ] = await Promise.all([
     isCalendar
       ? []
@@ -100,6 +102,7 @@ export async function ProjectTodosScreen({
       : null,
     isCalendar ? [] : orNotFound(todoColumns.listLabels(projectId, session.userId)),
     isCalendar ? [] : orNotFound(todoColumns.listColumns(projectId, session.userId)),
+    orNotFound(getProjectById(projectId, session.userId)),
   ]);
 
   // A deep link to a todo from another project is treated as not found.
@@ -189,6 +192,11 @@ export async function ProjectTodosScreen({
           alertDay={selected ? calendarDay(flat.alert) : null}
           projectId={projectId}
           dailyActivityOptions={activityOptions}
+          projectOptions={[{ id: projectId, name: project.ProjectName }]}
+          predecessorOptions={rows.map((row) => ({
+            id: row.TodoItemId,
+            title: row.TodoItem ?? messages.app.untitled,
+          }))}
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
           canCreateAlert={canCreateAlert}

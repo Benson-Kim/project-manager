@@ -17,6 +17,11 @@ const base: RecurrenceRule = {
   weekday: null,
   endsOn: null,
   endsAfter: null,
+  monthDay: null,
+  scheduleBasis: "scheduled",
+  weekendHandling: "allow",
+  yearMonth: null,
+  yearDay: null,
 };
 const refusal = (r: Partial<RecurrenceRule>) =>
   recurrenceRuleSchema.safeParse({ ...base, ...r }).error?.issues.map((i) => i.message);
