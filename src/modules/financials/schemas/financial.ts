@@ -180,6 +180,8 @@ export const lineRowSchema = z.object({
   IsRecurrent: z.boolean(),
   Comments: z.string().nullable(),
   SortOrder: z.number().int(),
+  /** The management stage the line is placed in, null when it is in none (migration 123). */
+  StageId: z.number().int().nullable().optional(),
   RowVer: rowVerSchema,
 });
 
@@ -208,6 +210,8 @@ export interface LineDto {
   comments: string | null;
   /** Typed pre-tax amounts, fiscal year -> "1234.50". */
   amounts: Record<number, string>;
+  /** The management stage the line is placed in, null when it is in none. */
+  stageId: number | null;
   rowVer: number;
 }
 
@@ -220,6 +224,8 @@ export const transactionRowSchema = z.object({
   Description: z.string().nullable(),
   Amount: decimal,
   TaxRate: decimal,
+  /** Whether the amount is money still expected rather than money already moved. */
+  IsForecast: z.boolean().optional(),
   RowVer: rowVerSchema,
 });
 
@@ -232,8 +238,23 @@ export interface TransactionDto {
   description: string | null;
   amount: string;
   taxRate: string;
+  /** True when the amount is still expected rather than already moved. */
+  isForecast: boolean;
   rowVer: number;
 }
+
+/** One of the project's management stages, as a budget line's stage picker offers it. */
+export interface StageOptionDto {
+  id: number;
+  number: number;
+  name: string;
+}
+
+const stageOptionRowSchema = z.object({
+  StageId: z.number().int(),
+  StageNumber: z.coerce.number().int(),
+  Name: z.string(),
+});
 
 export interface SheetDto {
   financial: FinancialDto;
@@ -244,6 +265,8 @@ export interface SheetDto {
   documents: DocumentDto[];
   /** Attachments of those documents, by document id. */
   documentFiles: Record<number, AttachmentRow[]>;
+  /** The project's management stages; empty when it is not run in stages. */
+  stages: StageOptionDto[];
 }
 
 export function toSheetDto(sets: unknown[][]): SheetDto {
@@ -255,6 +278,7 @@ export function toSheetDto(sets: unknown[][]): SheetDto {
     transactionRows = [],
     documentRows = [],
     documentFileRows = [],
+    stageRows = [],
   ] = sets;
   const amounts = new Map<number, Record<number, string>>();
   for (const raw of amountRows) {
@@ -290,6 +314,7 @@ export function toSheetDto(sets: unknown[][]): SheetDto {
         isRecurrent: l.IsRecurrent,
         comments: l.Comments,
         amounts: amounts.get(l.FinancialLineId) ?? {},
+        stageId: l.StageId ?? null,
         rowVer: l.RowVer,
       };
     }),
@@ -304,11 +329,16 @@ export function toSheetDto(sets: unknown[][]): SheetDto {
         description: t.Description,
         amount: money(t.Amount),
         taxRate: fraction(t.TaxRate),
+        isForecast: t.IsForecast ?? false,
         rowVer: t.RowVer,
       };
     }),
     documents: documentRows.map(toDocumentDto),
     documentFiles: toDocumentFiles(documentFileRows),
+    stages: stageRows.map((raw) => {
+      const s = stageOptionRowSchema.parse(raw);
+      return { id: s.StageId, number: s.StageNumber, name: s.Name };
+    }),
   };
 }
 
@@ -433,6 +463,19 @@ const transactionFields = {
   reference: optionalText(100),
   description: optionalText(255),
   amount: transactionAmountText,
+  // A checkbox reaches the server as "" or "on", a select as "" or "true"; the text is read by
+  // hand because z.coerce.boolean would read the string "false" as true.
+  isForecast: z
+    .union([
+      z.boolean(),
+      z.literal(""),
+      z.literal("on"),
+      z.literal("true"),
+      z.literal("false"),
+      z.null(),
+    ])
+    .optional()
+    .transform((v) => v === true || v === "true" || v === "on"),
 };
 
 export const createTransactionInput = z.object(transactionFields);
@@ -446,3 +489,11 @@ export const updateTransactionInput = z.object({
 export type UpdateTransactionInput = z.input<typeof updateTransactionInput>;
 
 export const deleteTransactionInput = z.object({ transactionId: id, rowVer: rowVerSchema });
+
+/** Placing a budget line in a management stage, or taking it out of one (migration 123). */
+export const setLineStageInput = z.object({
+  lineId: id,
+  stageId: optionalId,
+  rowVer: rowVerSchema,
+});
+export type SetLineStageInput = z.input<typeof setLineStageInput>;

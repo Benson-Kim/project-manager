@@ -14,7 +14,8 @@ import type { RiskIssueRow } from "./risk-issue";
  * FormData values are strings — "" → null for optional fields.
  *
  * Description and MitigationPlan take formatting (ADR-0025): the migrated
- * records carry HTML in both.
+ * records carry HTML in both, and so do the two issue-control fields the board
+ * reads, ImpactAnalysis and Recommendation (migration 118).
  * The five list fields are managed lists (ADR-0022): "" → null here, and the
  * procs check the value against the live list, so a forged payload still
  * cannot persist an unrecognised value.
@@ -26,6 +27,18 @@ const dateInput = z
   .optional()
   .refine((v) => !v || isCalendarDay(v), messages.risksIssues.invalidDate)
   .transform((v) => (v ? new Date(v) : null));
+
+/** A hidden flag or checkbox: present and truthy means the box is ticked. */
+const flag = z.preprocess(
+  (v) => v === true || v === "on" || v === "true" || v === "1",
+  z.boolean(),
+);
+
+/** The deliverable this issue is raised against; "" clears it. */
+const deliverableId = z.preprocess(
+  (v) => (v === undefined || (typeof v === "string" && v.trim() === "") ? null : v),
+  z.coerce.number().int().positive().max(2_147_483_647).nullable(),
+);
 
 const riskIssueFields = z.object({
   projectId: z.coerce.number().int().positive(),
@@ -47,6 +60,25 @@ const riskIssueFields = z.object({
     .optional()
     .transform((v) => (v ? v : null)),
   dueDate: dateInput,
+  issueType: listChoice,
+  raisedBy: z
+    .string()
+    .trim()
+    .max(255)
+    .optional()
+    .transform((v) => (v ? v : null)),
+  reportAuthor: z
+    .string()
+    .trim()
+    .max(255)
+    .optional()
+    .transform((v) => (v ? v : null)),
+  severity: listChoice,
+  impactAnalysis: richTextSchema({ max: RICH_TEXT_FIELD_MAX }),
+  recommendation: richTextSchema({ max: RICH_TEXT_FIELD_MAX }),
+  affectedDeliverableId: deliverableId,
+  closureDate: dateInput,
+  formalReportRequired: flag,
 });
 
 /** A record is raised before it falls due, so the due date may not precede the date identified. */
@@ -89,6 +121,15 @@ export function riskIssueFormValues(row: RiskIssueRow): FormValues {
     mitigationPlan: formText(row.MitigationPlan),
     owner: formText(row.Owner),
     dueDate: toDateInput(row.DueDate),
+    issueType: formText(row.IssueType),
+    raisedBy: formText(row.RaisedBy),
+    reportAuthor: formText(row.ReportAuthor),
+    severity: formText(row.Severity),
+    impactAnalysis: formText(row.ImpactAnalysis),
+    recommendation: formText(row.Recommendation),
+    affectedDeliverableId: row.AffectedDeliverableId ? String(row.AffectedDeliverableId) : "",
+    closureDate: toDateInput(row.ClosureDate),
+    formalReportRequired: row.FormalReportRequired ? "on" : "",
     ...storedDates({ dateIdentified: row.DateIdentified, dueDate: row.DueDate }),
   };
 }

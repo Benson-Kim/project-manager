@@ -19,6 +19,8 @@ export const RISK_ISSUE_LISTS = [
   "risk-issue.priority",
   "risk-issue.impact",
   "risk-issue.probability",
+  "risk-issue.issue-type",
+  "risk-issue.severity",
 ] as const satisfies readonly LookupListKey[];
 
 /**
@@ -47,6 +49,19 @@ export const riskIssueRowSchema = z.object({
   MitigationPlan: z.string().nullable(),
   Owner: z.string().nullable(),
   DueDate: z.date().nullable(),
+  IssueType: z.string().nullable(),
+  RaisedBy: z.string().nullable(),
+  ReportAuthor: z.string().nullable(),
+  Severity: z.string().nullable(),
+  ImpactAnalysis: z.string().nullable(),
+  Recommendation: z.string().nullable(),
+  AffectedDeliverableId: z.number().int().nullable(),
+  DecisionId: z.number().int().nullable(),
+  DecisionSummary: z.string().nullable(),
+  DecisionDate: z.date().nullable(),
+  ApprovedBy: z.string().nullable(),
+  ClosureDate: z.date().nullable(),
+  FormalReportRequired: z.boolean(),
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
@@ -75,6 +90,15 @@ export const createRiskIssueInput = z.object({
   mitigationPlan: z.string().trim().nullish(),
   owner: z.string().trim().max(255).nullish(),
   dueDate: z.coerce.date().nullish(),
+  issueType: listValue.nullish(),
+  raisedBy: z.string().trim().max(255).nullish(),
+  reportAuthor: z.string().trim().max(255).nullish(),
+  severity: listValue.nullish(),
+  impactAnalysis: z.string().trim().nullish(),
+  recommendation: z.string().trim().nullish(),
+  affectedDeliverableId: z.number().int().positive().nullish(),
+  closureDate: z.coerce.date().nullish(),
+  formalReportRequired: z.boolean().default(false),
 });
 
 export type CreateRiskIssueInput = z.input<typeof createRiskIssueInput>;
@@ -93,6 +117,29 @@ export const deleteRiskIssueInput = z.object({
 });
 
 export type DeleteRiskIssueInput = z.input<typeof deleteRiskIssueInput>;
+
+/**
+ * Recording what the board decided on an issue. Its own input, because
+ * usp_RiskIssue_LinkDecision is its own proc: editing an issue never restates
+ * the decision, and recording one never rewrites the issue. Clearing the
+ * decision clears the three fields that travel with it.
+ */
+const blankToNull = (v: unknown) =>
+  v === undefined || (typeof v === "string" && v.trim() === "") ? null : v;
+
+export const linkRiskIssueDecisionInput = z.object({
+  riskIssueId: z.coerce.number().int().positive(),
+  decisionId: z.preprocess(
+    blankToNull,
+    z.coerce.number().int().positive().max(2_147_483_647).nullable(),
+  ),
+  decisionSummary: z.preprocess(blankToNull, z.string().trim().nullable()),
+  decisionDate: z.preprocess(blankToNull, z.coerce.date().nullable()),
+  approvedBy: z.preprocess(blankToNull, z.string().trim().max(255).nullable()),
+  rowVer: rowVerSchema,
+});
+
+export type LinkRiskIssueDecisionInput = z.input<typeof linkRiskIssueDecisionInput>;
 
 /**
  * The orders usp_RiskIssue_List applies (ADR-0016). Null default: the proc
