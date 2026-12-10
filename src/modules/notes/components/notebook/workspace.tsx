@@ -261,13 +261,15 @@ export function NotebookWorkspace({
         title: draft.title.trim() || M.untitledPage,
         layout: draft.layout,
         status: draft.status,
-        rowVer: pageRowVer(page),
+        // The version these words were written from, not whatever has reached the screen since:
+        // a page saved in another window has to be refused here, not written over.
+        rowVer: draft.rowVer,
       });
       if (!saved.ok) {
         failed(saved.error);
         return;
       }
-      markSaved();
+      markSaved(saved.data.RowVer);
       setWrittenPages((written) => ({ ...written, [page.NoteTabId]: saved.data.RowVer }));
 
       if (noteTitleDirty) {
