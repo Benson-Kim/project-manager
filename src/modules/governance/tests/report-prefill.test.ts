@@ -153,10 +153,10 @@ describe("the end stage report", () => {
             title: "Faster closing",
             category: "Operational",
             status: "Realized",
-            baselineValue: 10,
-            targetValue: 4,
-            achievedToDate: 5,
-            residualExpected: 1,
+            baselineValue: "10 days",
+            targetValue: "4 days",
+            achievedToDate: "5 days",
+            residualExpected: "1 day",
             netBenefitNotes: "On track",
           },
         ],
@@ -165,7 +165,10 @@ describe("the end stage report", () => {
     );
     if (body.reportType !== "ESR") throw new Error("wrong body");
     expect(body.businessCaseReview.benefitsAchieved).toContain("Faster closing");
-    expect(body.businessCaseReview.residualBenefits).toContain("1 still expected");
+    // A benefit is measured in the project's own words, not a number: "4 days" is a target.
+    expect(body.businessCaseReview.benefitsAchieved).toContain("achieved 5 days");
+    expect(body.businessCaseReview.benefitsAchieved).toContain("target of 4 days");
+    expect(body.businessCaseReview.residualBenefits).toContain("1 day still expected");
     expect(body.businessCaseReview.expectedNetBenefits).toBe("On track");
     expect(body.businessCaseReview.aggregatedRiskExposure).toContain("1 risks remain open");
   });
