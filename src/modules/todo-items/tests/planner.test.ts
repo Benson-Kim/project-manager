@@ -17,6 +17,7 @@ import {
   snapMinutes,
   toMinutes,
   typedSlot,
+  releaseCarried,
   withHeld,
 } from "../planner";
 import {
@@ -433,5 +434,28 @@ describe("withHeld", () => {
 
   it("keeps a block typed straight into a slot, which the to-do list never offered", () => {
     expect(withHeld(entries, [], [{ entry: block(2), until: 5 }])).toEqual([block(1), block(2)]);
+  });
+});
+
+describe("releaseCarried", () => {
+  const block = (todoItemId: number) => ({ todoItemId, start: "2026-11-18T09:00" });
+
+  it("lets go of a block the planner's own entries now carry", () => {
+    const held = { 2: { entry: block(2), until: 5 } };
+    expect(releaseCarried(held, [block(1), block(2)])).toEqual({});
+  });
+
+  it("keeps a block the entries have not reached yet, and the map it was in", () => {
+    const held = { 2: { entry: block(2), until: 5 } };
+    expect(releaseCarried(held, [block(1)])).toBe(held);
+  });
+
+  it("leaves a block gone for good once the entries have carried it", () => {
+    // Someone else deleting the to-do takes it out of the entries and out of the unplaced list
+    // at once. Were it still held, that absence would read as a save on its way and put a
+    // deleted task back on the grid.
+    const held = { 2: { entry: block(2), until: 5 } };
+    const after = releaseCarried(held, [block(2)]);
+    expect(withHeld([block(1)], [], Object.values(after))).toEqual([block(1)]);
   });
 });
