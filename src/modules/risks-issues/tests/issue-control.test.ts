@@ -81,9 +81,7 @@ describe("creating a record with the issue-control fields", () => {
   });
 
   it("refuses a deliverable id that is not a positive whole number", () => {
-    expect(() =>
-      createRiskIssueInput.parse({ ...base, affectedDeliverableId: 0 }),
-    ).toThrow();
+    expect(() => createRiskIssueInput.parse({ ...base, affectedDeliverableId: 0 })).toThrow();
   });
 
   it("carries the issue type, severity and closure date", () => {
@@ -101,7 +99,10 @@ describe("creating a record with the issue-control fields", () => {
   });
 
   it("does not carry what the board decided", () => {
-    const parsed = createRiskIssueInput.parse({ ...base, decisionId: 4 }) as Record<string, unknown>;
+    const parsed = createRiskIssueInput.parse({ ...base, decisionId: 4 }) as Record<
+      string,
+      unknown
+    >;
     expect(parsed.decisionId).toBeUndefined();
   });
 });

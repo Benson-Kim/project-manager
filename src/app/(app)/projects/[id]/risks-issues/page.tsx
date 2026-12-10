@@ -84,7 +84,8 @@ export default async function RisksIssuesPage({
 
   // The issue-control pickers are only loaded for a record that shows them.
   const showPickers =
-    (selected !== null && (issueControl || selected.Category === "Issue")) || (isNew && issueControl);
+    (selected !== null && (issueControl || selected.Category === "Issue")) ||
+    (isNew && issueControl);
   const [deliverables, decisions] = showPickers
     ? await Promise.all([
         listDeliverableOptions(projectId, session.userId),

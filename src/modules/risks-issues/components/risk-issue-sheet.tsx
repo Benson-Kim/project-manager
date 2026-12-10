@@ -389,7 +389,9 @@ export function RiskIssueSheet({
                 >
                   <Select
                     name="affectedDeliverableId"
-                    defaultValue={item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""}
+                    defaultValue={
+                      item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""
+                    }
                   >
                     <option value="">{messages.risksIssues.affectedDeliverableNone}</option>
                     {deliverables.map((d) => (
@@ -421,7 +423,11 @@ export function RiskIssueSheet({
                   name="closureDate"
                   errors={form.errors.closureDate}
                 >
-                  <Input type="date" name="closureDate" defaultValue={toDateInput(item?.ClosureDate)} />
+                  <Input
+                    type="date"
+                    name="closureDate"
+                    defaultValue={toDateInput(item?.ClosureDate)}
+                  />
                 </Field>
 
                 <Switch

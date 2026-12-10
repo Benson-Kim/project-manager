@@ -29,7 +29,10 @@ const dateInput = z
   .transform((v) => (v ? new Date(v) : null));
 
 /** A hidden flag or checkbox: present and truthy means the box is ticked. */
-const flag = z.preprocess((v) => v === true || v === "on" || v === "true" || v === "1", z.boolean());
+const flag = z.preprocess(
+  (v) => v === true || v === "on" || v === "true" || v === "1",
+  z.boolean(),
+);
 
 /** The deliverable this issue is raised against; "" clears it. */
 const deliverableId = z.preprocess(
