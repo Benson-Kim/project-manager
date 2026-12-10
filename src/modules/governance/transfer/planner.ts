@@ -22,6 +22,13 @@ export interface LocalGovernanceRow {
   updatedAtMs: number;
   rowVer: number;
   values: Record<string, unknown>;
+  /**
+   * What the row here holds in the columns a file cannot carry: references to a stakeholder, an
+   * issue or an attachment of this database, which mean nothing in another one. An update writes
+   * them back unchanged, so bringing a saved copy in edits the fields the file is about and
+   * leaves the rest of the row as the project had it.
+   */
+  keep?: Record<string, unknown>;
 }
 
 export interface GovernanceLocal {
@@ -43,6 +50,8 @@ export interface GovernanceOp {
   id: number | null;
   rowVer: number | null;
   values: Record<string, unknown>;
+  /** On an update, the local-only columns to write back untouched; empty on a create. */
+  keep: Record<string, unknown>;
 }
 
 export interface GovernancePlan {
@@ -195,7 +204,7 @@ export function planGovernance(input: GovernancePlanInput): GovernancePlan {
       if (entry.lostRefs) builder.dropped({ uid: entry.uid, label: entry.label });
 
       if (!here) {
-        ops.push({ table, uid: entry.uid, id: null, rowVer: null, values: entry.values });
+        ops.push({ table, uid: entry.uid, id: null, rowVer: null, values: entry.values, keep: {} });
         builder.added();
         continue;
       }
@@ -220,7 +229,14 @@ export function planGovernance(input: GovernancePlanInput): GovernancePlan {
         builder.keptLocal({ uid: entry.uid, label: entry.label });
         continue;
       }
-      ops.push({ table, uid: entry.uid, id: here.id, rowVer: here.rowVer, values: entry.values });
+      ops.push({
+        table,
+        uid: entry.uid,
+        id: here.id,
+        rowVer: here.rowVer,
+        values: entry.values,
+        keep: here.keep ?? {},
+      });
       builder.updated();
     }
   }

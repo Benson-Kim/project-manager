@@ -4,7 +4,8 @@
 --   ExportUid, so the file cannot bring it back. The export drops them; the importer reads them.
 -- The product checked and the stage travel by their own ExportUid, never by id. The reviewer, the
 --   approver, the off-specification issue and the evidence file have no key that crosses, so they
---   do not travel at all.
+--   do not travel at all. Their ids come back all the same, unexported: an import writes them
+--   straight back, so bringing a file in cannot quietly strip a record of what it is tied to here.
 -- Row-level access: dbo.usp_Project_AssertAccess on @ProjectId, Viewer (FORBIDDEN_ROW 50003).
 USE ProjectManager;
 GO
@@ -30,6 +31,9 @@ BEGIN
            q.[Result],
            q.ApprovalDate,
            q.ApprovalNotes,
+           q.ReviewerStakeholderId,
+           q.OffSpecIssueId,
+           q.EvidenceAttachmentId,
            q.IsDeleted,
            ISNULL(q.UpdatedAtUtc, q.CreatedAtUtc) AS UpdatedAtUtc,
            CAST(q.RowVer AS BIGINT) AS RowVer

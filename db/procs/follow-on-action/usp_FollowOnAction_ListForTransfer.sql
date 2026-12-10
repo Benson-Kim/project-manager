@@ -3,7 +3,8 @@
 -- Deleted rows come back too, marked IsDeleted: an import has to recognise a row deleted here by its
 --   ExportUid, so the file cannot bring it back. The export drops them; the importer reads them.
 -- The stage travels by its own ExportUid; the risk or issue raised against the action has no key
---   that crosses, so it does not travel.
+--   that crosses, so it does not travel. Its id comes back all the same, unexported: an import
+--   writes it straight back, so bringing a file in cannot quietly cut the action loose from it.
 -- Row-level access: dbo.usp_Project_AssertAccess on @ProjectId, Viewer (FORBIDDEN_ROW 50003).
 USE ProjectManager;
 GO
@@ -27,6 +28,7 @@ BEGIN
            f.TargetDate,
            f.[Status],
            f.HandoverNotes,
+           f.RiskIssueId,
            f.IsDeleted,
            ISNULL(f.UpdatedAtUtc, f.CreatedAtUtc) AS UpdatedAtUtc,
            CAST(f.RowVer AS BIGINT) AS RowVer

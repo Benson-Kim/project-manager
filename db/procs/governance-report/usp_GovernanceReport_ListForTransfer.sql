@@ -5,7 +5,8 @@
 -- The stage and the work package travel by their own ExportUid. The author, the finaliser, the
 --   approving user, the stakeholder a copy goes to and the issue a report answers have no key that
 --   crosses, so they do not travel; the names written on the cover do, because they are the
---   document's own text.
+--   document's own text. The issue's id comes back all the same, unexported: an import writes it
+--   straight back, so bringing a file in cannot quietly cut the report loose from it.
 -- Second, third and fourth result sets: the revision, approval and distribution rows of the cover,
 --   each in its own SortOrder and named by its report's ExportUid, because they belong to one
 --   report and carry no key of their own.
@@ -42,6 +43,7 @@ BEGIN
            g.DocumentLink,
            g.BodyJson,
            g.SnapshotJson,
+           g.RiskIssueId,
            g.IsDeleted,
            ISNULL(g.UpdatedAtUtc, g.CreatedAtUtc) AS UpdatedAtUtc,
            CAST(g.RowVer AS BIGINT) AS RowVer
