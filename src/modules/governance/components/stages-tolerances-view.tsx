@@ -442,11 +442,27 @@ export function StagesTolerancesView({
 }) {
   const [stages, setStages] = useState(initialStages);
   const [tolerances, setTolerances] = useState(initialTolerances);
+  const [fromServer, setFromServer] = useState({
+    stages: initialStages,
+    tolerances: initialTolerances,
+  });
   const [error, setError] = useState<string | null>(null);
   const [addingStage, setAddingStage] = useState(false);
   const [editingStageId, setEditingStageId] = useState<number | null>(null);
   const [editingToleranceFor, setEditingToleranceFor] = useState<number | "project" | null>(null);
   const [pending, start] = useTransition();
+
+  /**
+   * This view keeps its own copy of the stages so an edit shows at once. An import rewrites the
+   * register wholesale and asks the page to refresh, so whenever the server sends different rows
+   * the copy is replaced: without this, imported stages stay invisible and edits to the ones on
+   * screen fail on a row version the server has already moved past.
+   */
+  if (fromServer.stages !== initialStages || fromServer.tolerances !== initialTolerances) {
+    setFromServer({ stages: initialStages, tolerances: initialTolerances });
+    setStages(initialStages);
+    setTolerances(initialTolerances);
+  }
 
   const toleranceOf = useMemo(() => {
     const byStage = new Map<number | "project", Tolerance>();
