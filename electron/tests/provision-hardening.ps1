@@ -223,8 +223,11 @@ try {
     $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $accessGroupSid.Value
   }) | Select-Object -First 1
   Assert-True ($null -ne $statusGroupRule) 'backup-status.json must grant AccessSids status update access'
+  Assert-True (($statusGroupRule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::ReadAndExecute) -eq [Security.AccessControl.FileSystemRights]::ReadAndExecute) 'backup-status.json must grant AccessSids ReadAndExecute'
+  Assert-True (($statusGroupRule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Write) -eq [Security.AccessControl.FileSystemRights]::Write) 'backup-status.json must grant AccessSids Write (including WriteAttributes and WriteExtendedAttributes)'
   Assert-True (($statusGroupRule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Delete) -eq 0) 'backup-status.json must not grant AccessSids Delete'
   Assert-True (($statusGroupRule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::ChangePermissions) -eq 0) 'backup-status.json must not grant AccessSids ChangePermissions'
+  Assert-True (($statusGroupRule.FileSystemRights -band [Security.AccessControl.FileSystemRights]::TakeOwnership) -eq 0) 'backup-status.json must not grant AccessSids TakeOwnership'
 
   # 7. Import-PublisherCertificate rejections ------------------------------
   $cerDir = Join-Path $tempRoot 'cert-check'

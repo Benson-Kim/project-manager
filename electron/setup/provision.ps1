@@ -733,8 +733,7 @@ function Initialize-BackupStatusFile(
       $id, 'FullControl', 'Allow')))
   }
   $statusUpdateRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
-                        [Security.AccessControl.FileSystemRights]::WriteData -bor
-                        [Security.AccessControl.FileSystemRights]::AppendData
+                        [Security.AccessControl.FileSystemRights]::Write
   foreach ($accessId in $AccessSids) {
     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
       $accessId, $statusUpdateRights, 'Allow')))

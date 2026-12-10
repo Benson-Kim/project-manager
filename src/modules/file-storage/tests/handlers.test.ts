@@ -279,6 +279,104 @@ describe("POST /api/files (ADR-0026 §3)", () => {
       expect((await post(declared(), floored(100 * MB + PDF.length))).status).toBe(201);
     });
 
+    it("re-checks freeBytes on ABA reservation release+reserve of equal size during statfs", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      let releaseA!: () => void;
+      const gateA = new Promise<void>((resolve) => {
+        releaseA = resolve;
+      });
+      let pullStartedA!: () => void;
+      const pullingA = new Promise<void>((resolve) => {
+        pullStartedA = resolve;
+      });
+      const streamA = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            pullStartedA();
+            await gateA;
+            controller.enqueue(PDF);
+            controller.close();
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      let sniffCalledA!: () => void;
+      const sniffA = new Promise<void>((resolve) => {
+        sniffCalledA = resolve;
+      });
+      const uploadA = post(upload(streamA, { headers: { "content-length": String(PDF.length) } }), {
+        ...floored(100 * MB + 2 * PDF.length),
+        sniff: async (filePath, fileName) => {
+          sniffCalledA();
+          return sniffFile(filePath, fileName);
+        },
+      });
+      await pullingA;
+
+      let releaseB!: () => void;
+      const gateB = new Promise<void>((resolve) => {
+        releaseB = resolve;
+      });
+      let freeStartedB!: () => void;
+      const freeingB = new Promise<void>((resolve) => {
+        freeStartedB = resolve;
+      });
+      const freeBytesB = vi
+        .fn<UploadDeps["freeBytes"]>()
+        .mockImplementationOnce(async () => {
+          freeStartedB();
+          await gateB;
+          return 100 * MB + 2 * PDF.length;
+        })
+        .mockResolvedValueOnce(100 * MB + PDF.length);
+      const uploadB = post(declared(), {
+        ...deps,
+        minFreeBytes: () => 100 * MB,
+        freeBytes: freeBytesB,
+      });
+      await freeingB;
+
+      // Upload A finishes streaming (releases PDF.length, incrementing releaseSeq).
+      releaseA();
+      await sniffA;
+
+      // Upload C starts and reserves PDF.length (reservedBytes returns to its prior value: ABA).
+      let releaseC!: () => void;
+      const gateC = new Promise<void>((resolve) => {
+        releaseC = resolve;
+      });
+      let pullStartedC!: () => void;
+      const pullingC = new Promise<void>((resolve) => {
+        pullStartedC = resolve;
+      });
+      const streamC = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            pullStartedC();
+            await gateC;
+            controller.enqueue(PDF);
+            controller.close();
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      const uploadC = post(
+        upload(streamC, { headers: { "content-length": String(PDF.length) } }),
+        floored(100 * MB + PDF.length),
+      );
+      await pullingC;
+
+      releaseB();
+      const resB = await uploadB;
+      expect(freeBytesB).toHaveBeenCalledTimes(2);
+      expect(resB.status).toBe(507);
+
+      releaseC();
+      expect((await uploadA).status).toBe(201);
+      expect((await uploadC).status).toBe(201);
+      warn.mockRestore();
+    });
+
     it("rejects malformed or negative Content-Length with 400", async () => {
       for (const bad of ["-5", "12.5", "abc", ""]) {
         const res = await post(upload(PDF, { headers: { "content-length": bad } }), deps);

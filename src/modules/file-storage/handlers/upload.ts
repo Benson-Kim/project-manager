@@ -61,6 +61,14 @@ export interface UploadDeps {
  * in finally on failure) so bytes already on disk are not double-counted.
  */
 let reservedBytes = 0;
+let releaseSeq = 0;
+
+function releaseReservation(bytes: number): number {
+  if (bytes <= 0) return 0;
+  reservedBytes -= bytes;
+  releaseSeq += 1;
+  return 0;
+}
 
 function fail(status: number, code: AppErrorCode, message?: string): Response {
   return json({ ok: false, error: { code, message: message ?? errorMessage(code) } }, status);
@@ -157,9 +165,9 @@ export async function handleUpload(
     const minFree = deps.minFreeBytes();
     if (minFree > 0) {
       const incoming = Number.isInteger(declared) && declared > 0 ? declared : policy.maxBytes;
-      const reservedBefore = reservedBytes;
+      const seqBefore = releaseSeq;
       let free = await deps.freeBytes(root);
-      if (reservedBytes < reservedBefore) {
+      if (releaseSeq !== seqBefore) {
         // An in-flight upload finished writing and released its reservation while statfs ran.
         free = await deps.freeBytes(root);
       }
@@ -178,8 +186,7 @@ export async function handleUpload(
       signal: request.signal,
     });
     // Bytes are now on disk; release the pre-flight reservation before sniffing/scanning/DB.
-    reservedBytes -= reserved;
-    reserved = 0;
+    reserved = releaseReservation(reserved);
 
     if (Number.isFinite(declared) && pending.size !== declared) {
       logRefusal("files", "size-mismatch");
@@ -259,7 +266,7 @@ export async function handleUpload(
     console.error("[files.upload] failed:", safeErrorMeta(err));
     return fail(500, "INTERNAL");
   } finally {
-    reservedBytes -= reserved;
+    reserved = releaseReservation(reserved);
     if (pending) await discardUpload(pending);
   }
 }

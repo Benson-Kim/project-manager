@@ -201,6 +201,12 @@ describe("daily-activities repository", () => {
       await updateDailyActivity({ dailyActivityId: 10, rowVer: 88, projectId: 4 }, 7);
       const [, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
       expect(params.QuotaBytes).toBe(3 * 1024 * 1024);
+
+      execProc.mockResolvedValue([dbRow({ ProjectId: null })]);
+      await updateDailyActivity({ dailyActivityId: 10, rowVer: 88, projectId: null }, 7);
+      const [, unlinkParams] = execProc.mock.calls[1] as [string, Record<string, unknown>];
+      expect(unlinkParams.ProjectId).toBeNull();
+      expect(unlinkParams.QuotaBytes).toBe(3 * 1024 * 1024);
     } finally {
       vi.unstubAllEnvs();
     }

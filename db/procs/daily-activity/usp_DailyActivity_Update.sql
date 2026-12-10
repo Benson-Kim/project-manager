@@ -170,6 +170,7 @@ BEGIN
          FROM app.FileAttachment f
          JOIN app.DailyActivityFile l ON l.FileAttachmentId = f.FileAttachmentId
          WHERE l.DailyActivityId = @DailyActivityId AND f.IsDeleted = 0
+           AND f.SizeBytes > 0
            AND (f.ProjectId <> @ProjectId
                 OR (f.ProjectId IS NULL AND @ProjectId IS NOT NULL)
                 OR (f.ProjectId IS NOT NULL AND @ProjectId IS NULL)));
@@ -178,24 +179,65 @@ BEGIN
         IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
             THROW 50004, N'VALIDATION:A positive attachment quota is required to move attachments', 1;
 
-        DECLARE @Bucket NVARCHAR(64) =
-            CASE WHEN @ProjectId IS NOT NULL
-                 THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))
-                 ELSE N'file-quota:user:' + CAST(@ActorUserId AS NVARCHAR(12))
-            END;
         DECLARE @Lock INT;
-        EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
-                                   @LockOwner = 'Transaction', @LockTimeout = 15000;
-        IF @Lock < 0
-            THROW 50999, N'INTERNAL:The attachment quota is busy', 1;
+        IF @ProjectId IS NOT NULL
+        BEGIN
+            DECLARE @Bucket NVARCHAR(64) = N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12));
+            EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
+                                       @LockOwner = 'Transaction', @LockTimeout = 15000;
+            IF @Lock < 0
+                THROW 50999, N'INTERNAL:The attachment quota is busy', 1;
 
-        DECLARE @Used BIGINT =
-            ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
-                    WHERE IsDeleted = 0
-                      AND ((@ProjectId IS NOT NULL AND ProjectId = @ProjectId)
-                           OR (@ProjectId IS NULL AND ProjectId IS NULL AND CreatedBy = @ActorUserId))), 0);
-        IF @Used + @MovingBytes > @QuotaBytes
-            THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this activity''s attachments', 1;
+            DECLARE @Used BIGINT =
+                ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
+                        WHERE IsDeleted = 0 AND ProjectId = @ProjectId), 0);
+            IF @Used + @MovingBytes > @QuotaBytes
+                THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this activity''s attachments', 1;
+        END
+        ELSE
+        BEGIN
+            -- Unlinking charges each original uploader's (CreatedBy) project-less quota bucket,
+            -- never the mover's; lock distinct creators in ascending UserId order to prevent deadlocks.
+            DECLARE @CreatorMoves TABLE (
+                CreatedBy INT    NOT NULL PRIMARY KEY,
+                MoveBytes BIGINT NOT NULL
+            );
+            INSERT INTO @CreatorMoves (CreatedBy, MoveBytes)
+            SELECT f.CreatedBy, SUM(f.SizeBytes)
+            FROM app.FileAttachment f
+            JOIN app.DailyActivityFile l ON l.FileAttachmentId = f.FileAttachmentId
+            WHERE l.DailyActivityId = @DailyActivityId AND f.IsDeleted = 0
+              AND f.SizeBytes > 0
+              AND f.ProjectId IS NOT NULL
+            GROUP BY f.CreatedBy
+            ORDER BY f.CreatedBy ASC;
+
+            DECLARE @CreatorId INT = NULL,
+                    @CreatorMovingBytes BIGINT,
+                    @CreatorBucket NVARCHAR(64),
+                    @CreatorUsed BIGINT;
+            WHILE 1 = 1
+            BEGIN
+                SET @CreatorMovingBytes = NULL;
+                SELECT TOP (1) @CreatorId = CreatedBy, @CreatorMovingBytes = MoveBytes
+                FROM @CreatorMoves
+                WHERE @CreatorId IS NULL OR CreatedBy > @CreatorId
+                ORDER BY CreatedBy ASC;
+                IF @CreatorMovingBytes IS NULL BREAK;
+
+                SET @CreatorBucket = N'file-quota:user:' + CAST(@CreatorId AS NVARCHAR(12));
+                EXEC @Lock = sp_getapplock @Resource = @CreatorBucket, @LockMode = 'Exclusive',
+                                           @LockOwner = 'Transaction', @LockTimeout = 15000;
+                IF @Lock < 0
+                    THROW 50999, N'INTERNAL:The attachment quota is busy', 1;
+
+                SET @CreatorUsed =
+                    ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
+                            WHERE IsDeleted = 0 AND ProjectId IS NULL AND CreatedBy = @CreatorId), 0);
+                IF @CreatorUsed + @CreatorMovingBytes > @QuotaBytes
+                    THROW 50006, N'QUOTA_EXCEEDED:The uploader''s project-less quota has no room for this activity''s attachments', 1;
+            END;
+        END;
     END;
 
     DECLARE @MovedFiles TABLE (FileAttachmentId INT PRIMARY KEY, OldProjectId INT NULL);

@@ -78,15 +78,22 @@ export interface ReadMachineConfigOptions {
 
 const TRUSTED_ADMIN_OWNER_SIDS = new Set(["S-1-5-18", "S-1-5-32-544"]);
 
-function defaultVerifyTrustedAdminOwner(targetPath: string): boolean {
+function defaultVerifyTrustedAdminOwners(targetPaths: readonly string[]): boolean {
   if (process.platform !== "win32") return true;
-  const ps = path.join(
-    windowsSystemRoot(),
-    "System32",
-    "WindowsPowerShell",
-    "v1.0",
-    "powershell.exe",
-  );
+  if (targetPaths.length === 0) return true;
+  const sysRoot = windowsSystemRoot();
+  const system32 = path.win32.join(sysRoot, "System32");
+  const ps = path.win32.join(system32, "WindowsPowerShell", "v1.0", "powershell.exe");
+  const psModules = path.win32.join(system32, "WindowsPowerShell", "v1.0", "Modules");
+  const env: NodeJS.ProcessEnv = {
+    SystemRoot: sysRoot,
+    WINDIR: sysRoot,
+    PATH: system32,
+    PSModulePath: psModules,
+  };
+  targetPaths.forEach((targetPath, i) => {
+    env[`MODULUS_OWNER_TARGET_${i}`] = targetPath;
+  });
   try {
     const out = execFileSync(
       ps,
@@ -94,20 +101,23 @@ function defaultVerifyTrustedAdminOwner(targetPath: string): boolean {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$p = $env:MODULUS_OWNER_TARGET; if ($p) { (Get-Acl -LiteralPath $p).GetOwner([Security.Principal.SecurityIdentifier]).Value }",
+        `$ErrorActionPreference = 'Stop'; 0..${targetPaths.length - 1} | ForEach-Object { $p = [Environment]::GetEnvironmentVariable("MODULUS_OWNER_TARGET_$_"); if (-not $p) { throw 'missing' }; (Get-Acl -LiteralPath $p).GetOwner([Security.Principal.SecurityIdentifier]).Value }`,
       ],
       {
-        env: {
-          SystemRoot: windowsSystemRoot(),
-          WINDIR: windowsSystemRoot(),
-          MODULUS_OWNER_TARGET: targetPath,
-        },
+        env,
         windowsHide: true,
-        timeout: 2_000,
+        timeout: 30_000,
         encoding: "utf8",
       },
     );
-    return TRUSTED_ADMIN_OWNER_SIDS.has(out.trim().toUpperCase());
+    const sids = out
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.trim().toUpperCase())
+      .filter(Boolean);
+    return (
+      sids.length === targetPaths.length && sids.every((sid) => TRUSTED_ADMIN_OWNER_SIDS.has(sid))
+    );
   } catch {
     return false;
   }
@@ -169,18 +179,6 @@ export function readMachineConfig(
   const programData = options.programData ?? windowsProgramData();
   const beta = options.beta ?? APP_BETA;
   assertNoSymlinkAncestors(file, options.packaged ? programData : undefined);
-  const checkOwner =
-    options.verifyTrustedAdminOwner ??
-    (options.packaged &&
-    process.platform === "win32" &&
-    isAppDataRoot(path.win32.dirname(path.win32.resolve(file)), programData, beta)
-      ? defaultVerifyTrustedAdminOwner
-      : null);
-  if (checkOwner) {
-    if (!checkOwner(path.dirname(file)) || !checkOwner(file)) {
-      throw new SetupRequiredError(`Database configuration owner is untrusted (${file}).`);
-    }
-  }
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(file);
@@ -190,6 +188,14 @@ export function readMachineConfig(
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new SetupRequiredError(`Database configuration is not a regular file (${file}).`);
   }
+  const checkOwners = options.verifyTrustedAdminOwner
+    ? (dir: string, target: string) =>
+        options.verifyTrustedAdminOwner!(dir) && options.verifyTrustedAdminOwner!(target)
+    : options.packaged &&
+        process.platform === "win32" &&
+        isAppDataRoot(path.win32.dirname(path.win32.resolve(file)), programData, beta)
+      ? (dir: string, target: string) => defaultVerifyTrustedAdminOwners([dir, target])
+      : null;
   let raw: string;
   let fd: number | null = null;
   try {
@@ -197,6 +203,9 @@ export function readMachineConfig(
     const fdStat = fs.fstatSync(fd);
     if (!fdStat.isFile() || fdStat.dev !== stat.dev || fdStat.ino !== stat.ino) {
       throw new SetupRequiredError(`Database configuration changed while opening (${file}).`);
+    }
+    if (checkOwners && !checkOwners(path.dirname(file), file)) {
+      throw new SetupRequiredError(`Database configuration owner is untrusted (${file}).`);
     }
     raw = fs.readFileSync(fd, "utf-8");
   } catch (err) {

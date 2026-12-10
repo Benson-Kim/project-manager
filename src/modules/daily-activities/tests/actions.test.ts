@@ -146,6 +146,26 @@ describe("daily-activities actions", () => {
     });
   });
 
+  it("setProject surfaces QUOTA_EXCEEDED when unlinking exceeds an uploader's project-less quota", async () => {
+    execProc.mockRejectedValue(
+      new AppError(
+        "QUOTA_EXCEEDED",
+        "The uploader's project-less quota has no room for this activity's attachments",
+      ),
+    );
+    const result = await setDailyActivityProjectAction({
+      dailyActivityId: 10,
+      rowVer: 88,
+      projectId: null,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("QUOTA_EXCEEDED");
+    const [proc, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(proc).toBe("usp_DailyActivity_SetProject");
+    expect(params.ProjectId).toBeNull();
+    expect(params.QuotaBytes).toBeGreaterThan(0);
+  });
+
   it("delete succeeds and does not call revalidatePath (dynamic route)", async () => {
     execProc.mockResolvedValue([]);
     const result = await deleteDailyActivityAction({ dailyActivityId: 10, rowVer: 88 });

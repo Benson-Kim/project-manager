@@ -7,6 +7,9 @@ const sql = (proc: string) => readFileSync(`${PROCS}/${proc}.sql`, "utf8");
 const QUOTA_LOCK =
   /EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',\s+@LockOwner = 'Transaction'/;
 
+const CREATOR_QUOTA_LOCK =
+  /EXEC @Lock = sp_getapplock @Resource = @CreatorBucket, @LockMode = 'Exclusive',\s+@LockOwner = 'Transaction',\s+@LockTimeout = 15000/;
+
 /**
  * The attachment quota (ADR-0026 §6) is a sum over a project's live files, so
  * every write that adds bytes to a project takes that project's quota lock
@@ -16,8 +19,6 @@ const QUOTA_LOCK =
 describe("attachment quota SQL guardrails", () => {
   it.each([
     "daily-activity/usp_DailyActivity_AddFile",
-    "daily-activity/usp_DailyActivity_SetProject",
-    "daily-activity/usp_DailyActivity_Update",
     "note/usp_Note_AddFile",
     "financial-document/usp_FinancialDocument_AddFile",
   ])("%s takes the destination's quota lock inside its transaction", (proc) => {
@@ -29,12 +30,10 @@ describe("attachment quota SQL guardrails", () => {
     expect(text).toMatch(/THROW 50006, N'QUOTA_EXCEEDED:/);
   });
 
-  it("isolates project-less quota usage by CreatedBy = @ActorUserId", () => {
+  it("isolates project-less upload quota usage by CreatedBy = @ActorUserId", () => {
     for (const proc of [
       "daily-activity/usp_DailyActivity_AddFile",
       "daily-activity/usp_DailyActivity_CanAddFile",
-      "daily-activity/usp_DailyActivity_SetProject",
-      "daily-activity/usp_DailyActivity_Update",
       "note/usp_Note_AddFile",
       "note/usp_Note_CanAddFile",
     ]) {
@@ -43,6 +42,47 @@ describe("attachment quota SQL guardrails", () => {
       );
     }
   });
+
+  it.each([
+    "daily-activity/usp_DailyActivity_SetProject",
+    "daily-activity/usp_DailyActivity_Update",
+  ])(
+    "%s locks project destination or per-creator project-less buckets in ascending CreatedBy order",
+    (proc) => {
+      const text = sql(proc);
+      const beginTran = text.indexOf("BEGIN TRAN");
+      const updateFiles = text.indexOf("UPDATE f SET ProjectId = @ProjectId");
+      expect(beginTran).toBeGreaterThan(-1);
+      expect(updateFiles).toBeGreaterThan(beginTran);
+
+      // Destination is a project: lock file-quota:<ProjectId> and sum live project files.
+      expect(text).toContain("N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))");
+      expect(text).toMatch(QUOTA_LOCK);
+      expect(text.search(QUOTA_LOCK)).toBeGreaterThan(beginTran);
+      expect(text.search(QUOTA_LOCK)).toBeLessThan(updateFiles);
+      expect(text).toContain("WHERE IsDeleted = 0 AND ProjectId = @ProjectId");
+
+      // Destination is ProjectId = NULL: group by CreatedBy and lock/check each creator ASC, never @ActorUserId.
+      expect(text).not.toContain("file-quota:user:' + CAST(@ActorUserId");
+      expect(text).not.toContain("CreatedBy = @ActorUserId");
+      expect(text).toMatch(
+        /INSERT INTO @CreatorMoves \(CreatedBy, MoveBytes\)\s+SELECT f\.CreatedBy, SUM\(f\.SizeBytes\)[\s\S]*?WHERE l\.DailyActivityId = @DailyActivityId AND f\.IsDeleted = 0[\s\S]*?AND f\.SizeBytes > 0\s+AND f\.ProjectId IS NOT NULL\s+GROUP BY f\.CreatedBy\s+ORDER BY f\.CreatedBy ASC;/,
+      );
+      expect(text).toMatch(/ORDER BY CreatedBy ASC;/);
+      expect(text).toContain("N'file-quota:user:' + CAST(@CreatorId AS NVARCHAR(12))");
+      expect(text).toMatch(CREATOR_QUOTA_LOCK);
+      expect(text.search(CREATOR_QUOTA_LOCK)).toBeGreaterThan(beginTran);
+      expect(text.search(CREATOR_QUOTA_LOCK)).toBeLessThan(updateFiles);
+      expect(text).toMatch(
+        /ISNULL\(\(SELECT SUM\(SizeBytes\) FROM app\.FileAttachment\s+WHERE IsDeleted = 0 AND ProjectId IS NULL AND CreatedBy = @CreatorId\), 0\)/,
+      );
+      expect(text).toMatch(
+        /IF @CreatorUsed \+ @CreatorMovingBytes > @QuotaBytes\s+THROW 50006, N'QUOTA_EXCEEDED:/,
+      );
+      expect(text.indexOf("THROW 50006")).toBeGreaterThan(beginTran);
+      expect(text.lastIndexOf("THROW 50006")).toBeLessThan(updateFiles);
+    },
+  );
 
   it("requires Manager + daily-activities:delete only when leaving a project (@RowProjectId IS NOT NULL)", () => {
     for (const proc of [
@@ -60,7 +100,7 @@ describe("attachment quota SQL guardrails", () => {
     const text = sql("daily-activity/usp_DailyActivity_Update");
     expect(text).toContain("@QuotaBytes BIGINT = NULL");
     expect(text.indexOf("DECLARE @Unshown")).toBeLessThan(text.indexOf("THROW 50006"));
-    expect(text.indexOf("THROW 50006")).toBeLessThan(
+    expect(text.lastIndexOf("THROW 50006")).toBeLessThan(
       text.indexOf("UPDATE f SET ProjectId = @ProjectId"),
     );
   });

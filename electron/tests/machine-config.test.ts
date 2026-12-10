@@ -169,24 +169,41 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
         ...v1,
         backupDir: "C:\\ProgramData\\Modulus\\Backups",
       });
-      expect(() =>
-        readMachineConfig(file(), {
-          ...pkgOpts,
-          verifyTrustedAdminOwner: (targetPath) => targetPath === file(),
-        }),
-      ).toThrow(/owner is untrusted/);
-      expect(() =>
-        readMachineConfig(file(), {
-          ...pkgOpts,
-          verifyTrustedAdminOwner: (targetPath) => targetPath !== file(),
-        }),
-      ).toThrow(/owner is untrusted/);
+      for (const verifier of [
+        (targetPath: string) => targetPath === file(),
+        (targetPath: string) => targetPath !== file(),
+      ]) {
+        let caught: unknown;
+        try {
+          readMachineConfig(file(), { ...pkgOpts, verifyTrustedAdminOwner: verifier });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(SetupRequiredError);
+        expect(caught).not.toBeInstanceOf(ConfigAccessDeniedError);
+        expect((caught as Error).message).toMatch(/Database configuration owner is untrusted/);
+      }
       expect(
         readMachineConfig(file(), {
           ...pkgOpts,
           verifyTrustedAdminOwner: () => true,
         }).sql.database,
       ).toBe("ProjectManager");
+    });
+
+    it("keeps missing file as not found when packaged even if owner check would return false", () => {
+      const verifyTrustedAdminOwner = vi.fn(() => false);
+      let caught: unknown;
+      try {
+        readMachineConfig(file(), { ...pkgOpts, verifyTrustedAdminOwner });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(SetupRequiredError);
+      expect(caught).not.toBeInstanceOf(ConfigAccessDeniedError);
+      expect((caught as Error).message).toMatch(/not found/);
+      expect((caught as Error).message).not.toMatch(/owner is untrusted/);
+      expect(verifyTrustedAdminOwner).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -295,6 +312,34 @@ describe("readMachineConfig access failures", () => {
     expect((caught as Error).name).toBe("ConfigAccessDeniedError");
     expect((caught as Error).message).not.toContain(v1.sql.password);
   });
+
+  it.each([
+    ["lstatSync", "EACCES"],
+    ["lstatSync", "EPERM"],
+    ["openSync", "EACCES"],
+    ["openSync", "EPERM"],
+  ] as const)(
+    "%s failing with %s when packaged stays ConfigAccessDeniedError even if owner check would return false",
+    (method, code) => {
+      write({ ...v1, backupDir: "C:\\ProgramData\\Modulus\\Backups" });
+      failWith(method, code);
+      const verifyTrustedAdminOwner = vi.fn(() => false);
+      let caught: unknown;
+      try {
+        readMachineConfig(file(), {
+          packaged: true,
+          programData: "C:\\ProgramData",
+          beta: false,
+          verifyTrustedAdminOwner,
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(ConfigAccessDeniedError);
+      expect(caught).toBeInstanceOf(SetupRequiredError);
+      expect(verifyTrustedAdminOwner).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps a missing file as the plain not-found error", () => {
     const err = setupError();
