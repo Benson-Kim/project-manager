@@ -69,10 +69,10 @@ export interface SourceBenefit {
   title: string;
   category: string;
   status: string;
-  baselineValue: number | null;
-  targetValue: number | null;
-  achievedToDate: number | null;
-  residualExpected: number | null;
+  baselineValue: string | null;
+  targetValue: string | null;
+  achievedToDate: string | null;
+  residualExpected: string | null;
   netBenefitNotes: string | null;
 }
 

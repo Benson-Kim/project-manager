@@ -19,6 +19,7 @@ import {
   type UpdateProjectBenefitParsed,
   type UpdateQualityRecordParsed,
 } from "../schemas/quality-benefits";
+import { readAllPages } from "./paging";
 
 /**
  * Quality records, benefits and follow-on actions repository (ADR-0002) — stored procedures only,
@@ -26,8 +27,8 @@ import {
  * re-parses it. The procs decide who may write: all three registers need the project's Manager.
  */
 
-/** A list page large enough for a project's whole register, which is a few dozen rows at most. */
-const PAGE_SIZE = 100;
+/** One page of a register. A caller that needs the whole register reads every page. */
+const PAGE_SIZE = 200;
 
 const asDate = (value: Date | null) => value ?? null;
 
@@ -35,25 +36,34 @@ export async function listQualityRecords(
   projectId: number,
   actorUserId: number,
 ): Promise<QualityRecord[]> {
-  const rows = await execProc("usp_QualityRecord_List", {
-    ActorUserId: actorUserId,
-    ProjectId: projectId,
-    SortBy: "PlannedDate",
-    SortDir: "asc",
-    Page: 1,
-    PageSize: PAGE_SIZE,
-  });
+  const rows = await readAllPages<{ TotalCount?: number }>(
+    (page, pageSize) =>
+      execProc("usp_QualityRecord_List", {
+        ActorUserId: actorUserId,
+        ProjectId: projectId,
+        SortBy: "PlannedDate",
+        SortDir: "asc",
+        Page: page,
+        PageSize: pageSize,
+      }),
+    PAGE_SIZE,
+  );
   return rows.map((row) => qualityRecordRowSchema.parse(row));
 }
 
-/** The Review of Products roll-up the end stage and end project reports print. */
+/**
+ * The Review of Products roll-up the end stage and end project reports print. A stage narrows it
+ * to that stage's products, which is what a stage gate answers for; the whole project is read
+ * when no stage is given.
+ */
 export async function listReviewOfProducts(
   projectId: number,
   actorUserId: number,
+  stageId: number | null = null,
 ): Promise<ReviewOfProductsRow[]> {
   const rows = await execProc("usp_QualityRecord_ReviewOfProducts", {
     ProjectId: projectId,
-    StageId: null,
+    StageId: stageId,
     ActorUserId: actorUserId,
   });
   return rows.map((row) => reviewOfProductsRowSchema.parse(row));
@@ -137,14 +147,18 @@ export async function listProjectBenefits(
   projectId: number,
   actorUserId: number,
 ): Promise<ProjectBenefit[]> {
-  const rows = await execProc("usp_ProjectBenefit_List", {
-    ActorUserId: actorUserId,
-    ProjectId: projectId,
-    SortBy: "Title",
-    SortDir: "asc",
-    Page: 1,
-    PageSize: PAGE_SIZE,
-  });
+  const rows = await readAllPages<{ TotalCount?: number }>(
+    (page, pageSize) =>
+      execProc("usp_ProjectBenefit_List", {
+        ActorUserId: actorUserId,
+        ProjectId: projectId,
+        SortBy: "Title",
+        SortDir: "asc",
+        Page: page,
+        PageSize: pageSize,
+      }),
+    PAGE_SIZE,
+  );
   return rows.map((row) => projectBenefitRowSchema.parse(row));
 }
 
@@ -210,14 +224,18 @@ export async function listFollowOnActions(
   projectId: number,
   actorUserId: number,
 ): Promise<FollowOnAction[]> {
-  const rows = await execProc("usp_FollowOnAction_List", {
-    ActorUserId: actorUserId,
-    ProjectId: projectId,
-    SortBy: "TargetDate",
-    SortDir: "asc",
-    Page: 1,
-    PageSize: PAGE_SIZE,
-  });
+  const rows = await readAllPages<{ TotalCount?: number }>(
+    (page, pageSize) =>
+      execProc("usp_FollowOnAction_List", {
+        ActorUserId: actorUserId,
+        ProjectId: projectId,
+        SortBy: "TargetDate",
+        SortDir: "asc",
+        Page: page,
+        PageSize: pageSize,
+      }),
+    PAGE_SIZE,
+  );
   return rows.map((row) => followOnActionRowSchema.parse(row));
 }
 

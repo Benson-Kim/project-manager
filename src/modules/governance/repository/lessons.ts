@@ -8,6 +8,7 @@ import {
   type PortfolioLesson,
   type UpdateLessonParsed,
 } from "../schemas/lesson";
+import { readAllPages } from "./paging";
 
 /**
  * Lessons repository (ADR-0002) — stored procedures only, every row zod-parsed at the boundary.
@@ -15,18 +16,22 @@ import {
  * write: a lesson needs the project's Manager, as the rest of the governance registers do.
  */
 
-/** A list page large enough for a project's whole log, which is a few dozen rows at most. */
-const PAGE_SIZE = 100;
+/** One page of the log. A caller that needs the whole log reads every page. */
+const PAGE_SIZE = 200;
 
 export async function listLessons(projectId: number, actorUserId: number): Promise<Lesson[]> {
-  const rows = await execProc("usp_Lesson_List", {
-    ActorUserId: actorUserId,
-    ProjectId: projectId,
-    SortBy: "DateLogged",
-    SortDir: "desc",
-    Page: 1,
-    PageSize: PAGE_SIZE,
-  });
+  const rows = await readAllPages<{ TotalCount?: number }>(
+    (page, pageSize) =>
+      execProc("usp_Lesson_List", {
+        ActorUserId: actorUserId,
+        ProjectId: projectId,
+        SortBy: "DateLogged",
+        SortDir: "desc",
+        Page: page,
+        PageSize: pageSize,
+      }),
+    PAGE_SIZE,
+  );
   return rows.map((row) => lessonRowSchema.parse(row));
 }
 

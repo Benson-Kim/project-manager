@@ -5,6 +5,8 @@ import { listProjectBenefits, listFollowOnActions, listReviewOfProducts } from "
 import { listLessons } from "./lessons";
 import { listProjectStages, listTolerances } from "./stages-tolerances";
 import { listProjectAssignees } from "@/modules/projects/repository/project-assignees";
+import { richTextToPlain } from "@/lib/rich-text/plain-text";
+import { readAllPages } from "./paging";
 import { managementTeamRoles } from "../domain/project-board";
 import { summariseTolerance } from "../domain/tolerance-calc";
 import type {
@@ -24,8 +26,8 @@ import type { ReportType } from "../schemas/report";
  * it delivers — and it needs no column the plan does not already have.
  */
 
-/** Enough rows for a project's whole set of registers. */
-const PAGE_SIZE = 100;
+/** One page of a register. Reports read every page, however long the register has grown. */
+const PAGE_SIZE = 200;
 
 /** The project's own words, as the reports that quote the business case read them. */
 export interface ProjectSourceRow {
@@ -47,10 +49,20 @@ const asDate = (value: Date | string | null | undefined): string | null => {
 
 const asText = (value: string | null | undefined): string => value ?? "";
 
-const asNumber = (value: number | string | null | undefined): number | null => {
+/**
+ * A benefit is measured in whatever unit the project uses — "95%", "10 hours", "KES 1,000" — so
+ * the register keeps the words the author typed and the reports print them unchanged.
+ */
+const asMeasurement = (value: string | null | undefined): string | null => {
+  const text = (value ?? "").trim();
+  return text === "" ? null : text;
+};
+
+/** Register prose is rich text; a report body is plain, so the markup comes off here. */
+const asPlain = (value: string | null | undefined): string | null => {
   if (value === null || value === undefined) return null;
-  const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  const text = richTextToPlain(value);
+  return text === "" ? null : text;
 };
 
 function toRegisterEntry(row: {
@@ -74,7 +86,7 @@ function toRegisterEntry(row: {
 }): SourceRegisterEntry {
   return {
     reference: String(row.RiskIssueId),
-    description: asText(row.Description),
+    description: richTextToPlain(row.Description),
     category: asText(row.Category),
     status: asText(row.Status),
     owner: asText(row.Owner),
@@ -84,8 +96,8 @@ function toRegisterEntry(row: {
     dateIdentified: asDate(row.DateIdentified),
     raisedBy: row.RaisedBy,
     reportAuthor: row.ReportAuthor,
-    impactAnalysis: row.ImpactAnalysis,
-    recommendation: row.Recommendation,
+    impactAnalysis: asPlain(row.ImpactAnalysis),
+    recommendation: asPlain(row.Recommendation),
     decisionSummary: row.DecisionSummary,
     decisionDate: asDate(row.DecisionDate),
     approvedBy: row.ApprovedBy,
@@ -109,13 +121,24 @@ export async function gatherReportSources(
   project: ProjectSourceRow,
   scope: ReportScope,
 ): Promise<ReportSources> {
+  /**
+   * An end stage report answers for one stage, so its Review of Products covers that stage alone.
+   * Every other report that prints the roll-up — the end project report — answers for the whole
+   * project and reads it unfiltered.
+   */
+  const reviewStageId = scope.reportType === "ESR" ? scope.stageId : null;
+
   const [wbs, issues, stages, tolerances, reviews, benefits, followOnActions, lessons, assignees] =
     await Promise.all([
       getWbs(projectId, actorUserId),
-      listRiskIssues({ q: undefined, dir: "asc", page: 1 }, actorUserId, projectId, {}, PAGE_SIZE),
+      readAllPages(
+        (page, pageSize) =>
+          listRiskIssues({ q: undefined, dir: "asc", page }, actorUserId, projectId, {}, pageSize),
+        PAGE_SIZE,
+      ),
       listProjectStages(projectId, actorUserId),
       listTolerances(projectId, actorUserId),
-      listReviewOfProducts(projectId, actorUserId),
+      listReviewOfProducts(projectId, actorUserId, reviewStageId),
       listProjectBenefits(projectId, actorUserId),
       listFollowOnActions(projectId, actorUserId),
       listLessons(projectId, actorUserId),
@@ -191,10 +214,10 @@ export async function gatherReportSources(
       title: benefit.title,
       category: benefit.category,
       status: benefit.status,
-      baselineValue: asNumber(benefit.baselineValue),
-      targetValue: asNumber(benefit.targetValue),
-      achievedToDate: asNumber(benefit.achievedToDate),
-      residualExpected: asNumber(benefit.residualExpected),
+      baselineValue: asMeasurement(benefit.baselineValue),
+      targetValue: asMeasurement(benefit.targetValue),
+      achievedToDate: asMeasurement(benefit.achievedToDate),
+      residualExpected: asMeasurement(benefit.residualExpected),
       netBenefitNotes: benefit.netBenefitNotes,
     })),
     followOnActions: followOnActions.map((action) => ({
