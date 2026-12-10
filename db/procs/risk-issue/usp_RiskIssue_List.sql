@@ -1,5 +1,7 @@
 -- usp_RiskIssue_List — paged/filtered list per ADR-0016. Search columns: Description, Category, Owner.
 --   Sort whitelist: Category, DateIdentified, Status, Priority, DueDate.
+--   Formal issue control (migration 118): @IssueType and @Severity narrow the register to one
+--   kind of issue, the way @Category and @Status already narrow it.
 -- Row-level access: a supplied @ProjectId must be accessible (dbo.usp_Project_AssertAccess ->
 --   FORBIDDEN_ROW 50003); cross-project reads (@ProjectId NULL) return only rows of projects the
 --   actor is assigned to (Admin sees all). LIKE wildcards in @Search are escaped.
@@ -20,7 +22,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_RiskIssue_List
     @Page        INT           = 1,
     @PageSize    INT           = 25,
     @Category    NVARCHAR(50)  = NULL,
-    @Status      NVARCHAR(50)  = NULL
+    @Status      NVARCHAR(50)  = NULL,
+    @IssueType   NVARCHAR(50)  = NULL,
+    @Severity    NVARCHAR(50)  = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -52,6 +56,19 @@ BEGIN
            ri.[MitigationPlan],
            ri.[Owner],
            ri.[DueDate],
+           ri.[IssueType],
+           ri.[RaisedBy],
+           ri.[ReportAuthor],
+           ri.[Severity],
+           ri.[ImpactAnalysis],
+           ri.[Recommendation],
+           ri.[AffectedDeliverableId],
+           ri.[DecisionId],
+           ri.[DecisionSummary],
+           ri.[DecisionDate],
+           ri.[ApprovedBy],
+           ri.[ClosureDate],
+           ri.[FormalReportRequired],
            ri.CreatedAtUtc,
            ri.UpdatedAtUtc,
            CAST(ri.RowVer AS BIGINT) AS RowVer,
@@ -66,6 +83,8 @@ BEGIN
       AND (@ProjectId IS NULL OR ri.ProjectId = @ProjectId)
       AND (@Category IS NULL OR ri.[Category] = @Category)
       AND (@Status IS NULL OR ri.[Status] = @Status)
+      AND (@IssueType IS NULL OR ri.[IssueType] = @IssueType)
+      AND (@Severity IS NULL OR ri.[Severity] = @Severity)
       AND (@Search IS NULL OR ri.[Description] LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR ri.[Category] LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR ri.[Owner] LIKE N'%' + @Search + N'%' ESCAPE N'\')

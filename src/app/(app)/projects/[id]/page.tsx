@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth/provider";
+import { listParamsSchema } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
 import { PageHeader } from "@/components/ui/page-header";
@@ -14,6 +15,11 @@ import { listAssigneeOptions } from "@/modules/projects/repository/assignee-opti
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { listProjectAssignees } from "@/modules/projects/repository/project-assignees";
 import { listProjectPermissions } from "@/modules/projects/repository/project-permissions";
+import { GovernanceModeCard } from "@/modules/governance/components/governance-mode-card";
+import { PidReadinessCard } from "@/modules/governance/components/pid-readiness-card";
+import { ProjectBoardCard } from "@/modules/governance/components/project-board-card";
+import { listFinancials } from "@/modules/financials/repository/financials";
+import { listObjectives } from "@/modules/objectives/repository/objectives";
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { listUserOptions } from "@/modules/projects/repository/user-options";
@@ -43,10 +49,22 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   ]);
 
   const canEdit = allows("projects:update");
-  const milestones = allows("key-deliverables:read")
-    ? milestoneStrip(buildWbs((await getWbs(projectId, session.userId)).items), new Date())
-    : null;
+  const wbs = allows("key-deliverables:read") ? await getWbs(projectId, session.userId) : null;
+  const milestones = wbs ? milestoneStrip(buildWbs(wbs.items), new Date()) : null;
   const canDelete = allows("projects:delete");
+
+  // The governance cards read what the project already holds; a Standard project loads none of it.
+  const isPrince2 = project.GovernanceMode === "PRINCE2";
+  const [objectives, financials] = isPrince2
+    ? await Promise.all([
+        allows("objectives:read")
+          ? listObjectives(listParamsSchema.parse({}), session.userId, projectId, 1)
+          : [],
+        allows("financials:read")
+          ? listFinancials(listParamsSchema.parse({}), session.userId, projectId, 1)
+          : [],
+      ])
+    : [[], []];
 
   // People to add and the permission overrides are only needed by managers editing the team.
   const [users, stakeholders, overrides] = canEdit
@@ -63,6 +81,19 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       <PageHeader title={messages.projects.charterSection} />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_30rem]">
         <main className="min-w-0">
+          {isPrince2 ? (
+            <div className="mb-6 flex flex-col gap-4">
+              <ProjectBoardCard assignees={assignees} />
+              <PidReadinessCard
+                project={project}
+                totals={{
+                  objectives: objectives[0]?.TotalCount ?? 0,
+                  deliverables: wbs?.items.length ?? 0,
+                  financials: financials[0]?.TotalCount ?? 0,
+                }}
+              />
+            </div>
+          ) : null}
           <LookupListsScope {...lists}>
             <ProjectForm
               project={project}
@@ -76,6 +107,17 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         </main>
 
         <aside className="min-w-0 xl:sticky xl:top-6 xl:self-start">
+          {canEdit ? (
+            <div className="mb-4">
+              <GovernanceModeCard
+                projectId={projectId}
+                mode={project.GovernanceMode}
+                projectCode={project.ProjectCode ?? null}
+                tailoringNotes={project.TailoringNotes ?? null}
+                rowVer={project.RowVer}
+              />
+            </div>
+          ) : null}
           <LookupListsScope {...titles}>
             <AssigneesEditor
               projectId={projectId}

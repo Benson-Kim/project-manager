@@ -3,6 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { CanvasLink } from "@/modules/requirements/components/canvas/canvas-link";
+import { TransferControls } from "@/modules/transfer/components/transfer-controls";
+import {
+  importRequirementsAction,
+  previewRequirementsImportAction,
+} from "@/modules/requirements/actions/transfer";
 import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, initialViewOf, parseListParams } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
@@ -138,6 +143,13 @@ export default async function RequirementsPage({
         action={
           <div className="flex gap-2">
             <CanvasLink projectId={projectId} />
+            <TransferControls
+              projectId={projectId}
+              module="requirements"
+              canImport={canCreate}
+              preview={previewRequirementsImportAction}
+              apply={importRequirementsAction}
+            />
             {canCreate ? newRequirementLink : null}
           </div>
         }

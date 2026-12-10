@@ -14,6 +14,11 @@ import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { DeliverablesView } from "@/modules/key-deliverables/components/deliverables-view";
 import { CanvasLink } from "@/modules/requirements/components/canvas/canvas-link";
+import { TransferControls } from "@/modules/transfer/components/transfer-controls";
+import {
+  importDeliverablesAction,
+  previewDeliverablesImportAction,
+} from "@/modules/key-deliverables/actions/transfer";
 import {
   getKeyDeliverableById,
   listKeyDeliverables,
@@ -103,6 +108,13 @@ export default async function DeliverablesPage({
           <div className="flex gap-2">
             {ganttLink}
             <CanvasLink projectId={projectId} />
+            <TransferControls
+              projectId={projectId}
+              module="key-deliverables"
+              canImport={canCreate}
+              preview={previewDeliverablesImportAction}
+              apply={importDeliverablesAction}
+            />
             {canCreate ? newDeliverableLink : null}
           </div>
         }

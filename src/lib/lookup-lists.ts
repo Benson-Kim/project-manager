@@ -56,6 +56,10 @@ export const LOOKUP_LISTS = [
   "risk-issue.priority",
   "risk-issue.impact",
   "risk-issue.probability",
+  // Formal issue control (migration 118): what kind of issue a record is, and how severe the
+  // board judged it. No label is read by name, so all seven may be renamed or retired.
+  "risk-issue.issue-type",
+  "risk-issue.severity",
   // The decision log (migration 057, ADR-0055). A decision's impacted areas are a set, held as
   // labels in app.DecisionImpactedArea the way every other list-bound value is held.
   "decision.status",

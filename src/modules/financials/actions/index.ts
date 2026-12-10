@@ -10,6 +10,7 @@ import {
   deleteTransaction,
   importWbs,
   moveLine,
+  setLineStage,
   setTaxProfiles,
   updateFinancial,
   updateLine,
@@ -40,6 +41,7 @@ import {
   deleteLineInput,
   deleteTransactionInput,
   moveLineInput,
+  setLineStageInput,
   setTaxProfilesInput,
   updateFinancialInput,
   updateLineInput,
@@ -165,6 +167,16 @@ export const deleteLineAction = action({
   handler: async (input, ctx) => {
     await deleteLine(input.lineId, input.rowVer, ctx.session.userId);
     return { lineId: input.lineId };
+  },
+});
+
+export const setLineStageAction = action({
+  name: "financials.setLineStage",
+  schema: setLineStageInput,
+  permission: "financials:update",
+  handler: async (input, ctx) => {
+    const saved = await setLineStage(input, ctx.session.userId);
+    return { lineId: saved.FinancialLineId, rowVer: saved.RowVer };
   },
 });
 

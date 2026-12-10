@@ -4,6 +4,7 @@ import {
   isCurrentSection,
   isGroupActive,
   projectSectionGroups,
+  projectSectionGroupsFor,
   projectSections,
   sectionHref,
   sectionLinkHref,
@@ -133,14 +134,72 @@ describe("projectSectionGroups", () => {
     expect(section("todos").label).toBe("To-do & alerts");
   });
 
-  it("Governance: decision log, risks & issues, assumptions & constraints, parking lot, Q&A", () => {
+  it("Governance: decision log, risks & issues, assumptions & constraints, parking lot, Q&A, then the PRINCE2 registers", () => {
     expect(segmentsOf("governance")).toEqual([
       "decisions",
       "risks-issues",
       "assumptions-constraints",
       "parking-lot",
       "questions-answers",
+      "governance/stages",
+      "governance/quality",
+      "governance/benefits",
+      "governance/lessons",
+      "governance/reports",
     ]);
+  });
+
+  it("the PRINCE2 registers are the only pages that wait on the mode", () => {
+    expect(projectSections.filter((s) => s.requiresPrince2).map((s) => s.segment)).toEqual([
+      "governance/stages",
+      "governance/quality",
+      "governance/benefits",
+      "governance/lessons",
+      "governance/reports",
+    ]);
+  });
+});
+
+describe("projectSectionGroupsFor", () => {
+  const segmentsFor = (mode: string, key: string) =>
+    projectSectionGroupsFor(mode)
+      .find((g) => g.key === key)!
+      .sections.map((s) => s.segment);
+
+  it("keeps the six groups, in order, whichever mode the project runs under", () => {
+    for (const mode of ["Standard", "PRINCE2"]) {
+      expect(projectSectionGroupsFor(mode).map((g) => g.key)).toEqual(
+        projectSectionGroups.map((g) => g.key),
+      );
+    }
+  });
+
+  it("a standard project is not offered the PRINCE2 registers", () => {
+    expect(segmentsFor("Standard", "governance")).toEqual([
+      "decisions",
+      "risks-issues",
+      "assumptions-constraints",
+      "parking-lot",
+      "questions-answers",
+    ]);
+  });
+
+  it("a PRINCE2 project is offered them, under Governance", () => {
+    expect(segmentsFor("PRINCE2", "governance")).toEqual(
+      expect.arrayContaining([
+        "governance/stages",
+        "governance/quality",
+        "governance/benefits",
+        "governance/lessons",
+        "governance/reports",
+      ]),
+    );
+  });
+
+  it("no other group changes with the mode", () => {
+    for (const key of ["strategy", "requirements", "execution", "workspace", "communication"]) {
+      expect(segmentsFor("Standard", key)).toEqual(segmentsFor("PRINCE2", key));
+    }
   });
 
   it("Workspace: whiteboard first, then BPMN, meeting minutes, notes (notes matched as a prefix for its workspace route)", () => {
