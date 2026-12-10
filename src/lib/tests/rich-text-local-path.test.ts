@@ -272,6 +272,10 @@ describe("a pasted folder path becomes a link (X3)", () => {
   it("leaves a path inside a sentence, a program and a share as plain text", () => {
     expect(localPathPasteRanges(`See ${FOLDER} for the files`)).toEqual([]);
     expect(localPathPasteRanges(String.raw`C:\Tools\setup.exe`)).toEqual([]);
+    expect(localPathPasteRanges(String.raw`C:\Tools\diagram.svg`)).toEqual([]);
+    expect(localPathPasteRanges(String.raw`C:\Tools\CON\Notes`)).toEqual([]);
+    expect(localPathPasteRanges(String.raw`C:\Tools\NUL.txt`)).toEqual([]);
+    expect(localPathPasteRanges(`\u202E ${FOLDER}`)).toEqual([]);
     expect(localPathPasteRanges(String.raw`\server\share\Plans`)).toEqual([]);
     expect(localPathPasteRanges("")).toEqual([]);
     expect(localPathPasteRanges("   \n\n")).toEqual([]);

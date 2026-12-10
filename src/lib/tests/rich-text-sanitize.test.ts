@@ -526,6 +526,13 @@ describe("htmlToPlainText", () => {
     expect(htmlToPlainText("<p></p>")).toBe("");
     expect(htmlToPlainText("")).toBe("");
   });
+
+  it("drops links with embedded credentials or control characters while keeping plain text", () => {
+    expect(sanitizeRichText('<p><a href="https://user:pass@evil.example/x">click</a></p>')).toBe(
+      "<p><span>click</span></p>",
+    );
+    expect(sanitizeRichText('<p><a href="mailto:\u0007">bad</a></p>')).toBe("<p><span>bad</span></p>");
+  });
 });
 
 describe("sanitiser cost on hostile input at the size limit", () => {

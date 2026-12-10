@@ -30,10 +30,22 @@ export function stickyTextParts(text: string): StickyTextPart[] {
   return parts;
 }
 
+const URL_CONTROL = /[\u0000-\u0020\u007f-\u009f]/;
+
 function linkKind(line: string): "path" | "url" | null {
   if (line === "") return null;
   if (isAllowedLocalPath(line)) return "path";
-  if (/^(https?:\/\/|mailto:)/i.test(line) && isAllowedLinkHref(line)) return "url";
+  if (/^(https?:\/\/|mailto:)/i.test(line) && !URL_CONTROL.test(line) && isAllowedLinkHref(line)) {
+    if (/^mailto:/i.test(line)) {
+      return line.slice("mailto:".length).trim().length > 0 ? "url" : null;
+    }
+    try {
+      const parsed = new URL(line);
+      return parsed.hostname.length > 0 && !parsed.username && !parsed.password ? "url" : null;
+    } catch {
+      return null;
+    }
+  }
   return null;
 }
 

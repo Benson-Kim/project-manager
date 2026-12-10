@@ -17,8 +17,14 @@ interface LocalPathIpcDeps {
     handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<OpenLocalPathResult>,
   ): void;
   serverUrl(): string | undefined;
-  /** What is at this path, or null when nothing is. */
+  /** True when the drive root (e.g. "Z:\\") is a network or non-local drive. */
+  isRemoteDrive?(driveRoot: string): boolean | Promise<boolean>;
+  /** True when any segment is a symlink/junction pointing to a UNC share. */
+  hasRemoteReparseTarget?(target: string): boolean | Promise<boolean>;
+  /** What is at the resolved target, or null when nothing is. */
   kindOf(target: string): LocalTargetKind | null | Promise<LocalTargetKind | null>;
+  /** Re-checks target via lstat right before opening to catch TOCTOU swaps. */
+  lstatKind?(target: string): LocalTargetKind | null | Promise<LocalTargetKind | null>;
   /** The target with every link and mapped drive resolved (fs.promises.realpath.native). */
   realPath?(target: string): Promise<string>;
   /** shell.openPath: resolves to "" on success, an error message otherwise. */
@@ -27,7 +33,10 @@ interface LocalPathIpcDeps {
   log?: Pick<Logger, "warn">;
 }
 
-type OpenLocalTargetDeps = Pick<LocalPathIpcDeps, "kindOf" | "realPath" | "openPath"> & {
+type OpenLocalTargetDeps = Pick<
+  LocalPathIpcDeps,
+  "isRemoteDrive" | "hasRemoteReparseTarget" | "kindOf" | "lstatKind" | "realPath" | "openPath"
+> & {
   refuse?(reason: string): void;
 };
 
@@ -64,10 +73,38 @@ async function resolveTarget(
   return local.startsWith("\\\\") ? null : path.win32.normalize(local);
 }
 
+async function refusesDriveOrReparse(
+  candidate: string,
+  deps: Pick<LocalPathIpcDeps, "isRemoteDrive" | "hasRemoteReparseTarget">,
+): Promise<"remoteDrive" | "remoteReparse" | null> {
+  if (deps.isRemoteDrive) {
+    const remote = await settlesWithin(
+      Promise.resolve()
+        .then(() => deps.isRemoteDrive!(candidate.slice(0, 3)))
+        .catch(() => true),
+      FOLDER_CHECK_MS,
+      true,
+    );
+    if (remote) return "remoteDrive";
+  }
+  if (deps.hasRemoteReparseTarget) {
+    const reparse = await settlesWithin(
+      Promise.resolve()
+        .then(() => deps.hasRemoteReparseTarget!(candidate))
+        .catch(() => true),
+      FOLDER_CHECK_MS,
+      true,
+    );
+    if (reparse) return "remoteReparse";
+  }
+  return null;
+}
+
 /**
  * Opens a link to this PC from a note (ADR-0075): a folder in Explorer, a file in
- * whatever opens it. The renderer's checks are only advice: the path is checked
- * again here, and again once resolved, and only something that exists opens.
+ * whatever opens it. Drive type, UNC reparse points, and realPath are verified strictly
+ * before kindOf/stat so SMB handshakes never trigger against mapped/redirected drives,
+ * and lstatKind re-checks immediately before opening to catch TOCTOU swaps.
  */
 export async function openLocalTarget(
   input: unknown,
@@ -84,18 +121,46 @@ export async function openLocalTarget(
     deps.refuse?.(second);
     return { ok: false, reason: "refused" };
   }
+  const preCheck = await refusesDriveOrReparse(asked, deps);
+  if (preCheck !== null) {
+    deps.refuse?.(preCheck);
+    return { ok: false, reason: "refused" };
+  }
+  const target = deps.realPath ? await resolveTarget(asked, deps.realPath) : asked;
+  const problem = target === null ? "unresolved" : localPathProblem(target);
+  if (target === null || problem !== null) {
+    deps.refuse?.(problem ?? "unresolved");
+    return { ok: false, reason: "refused" };
+  }
+  const resolvedCheck = await refusesDriveOrReparse(target, deps);
+  if (resolvedCheck !== null) {
+    deps.refuse?.(resolvedCheck);
+    return { ok: false, reason: "refused" };
+  }
   const kind = await settlesWithin(
     Promise.resolve()
-      .then(() => deps.kindOf(asked))
+      .then(() => deps.kindOf(target))
       .catch(() => null),
     FOLDER_CHECK_MS,
     null,
   );
   if (kind === null) return { ok: false, reason: "notFound" };
-  const target = deps.realPath ? await resolveTarget(asked, deps.realPath) : asked;
-  const problem = target === null ? "unresolved" : localPathProblem(target);
-  if (target === null || problem !== null) {
-    deps.refuse?.(problem ?? "unresolved");
+  if (deps.lstatKind) {
+    const verifiedKind = await settlesWithin(
+      Promise.resolve()
+        .then(() => deps.lstatKind!(target))
+        .catch(() => null),
+      FOLDER_CHECK_MS,
+      null,
+    );
+    if (verifiedKind !== kind) {
+      deps.refuse?.("toctou");
+      return { ok: false, reason: "refused" };
+    }
+  }
+  const postCheck = await refusesDriveOrReparse(target, deps);
+  if (postCheck !== null) {
+    deps.refuse?.(postCheck);
     return { ok: false, reason: "refused" };
   }
   // Without the trailing separator Windows can run "name.exe" or "name.bat"
@@ -145,15 +210,24 @@ interface PickLocalPathIpcDeps {
   serverUrl(): string | undefined;
   /** The Windows picker: the chosen path, or null when it was closed without one. */
   choose(kind: LocalTargetKind): Promise<string | null>;
+  realPath?(target: string): Promise<string>;
+  isRemoteDrive?(driveRoot: string): boolean | Promise<boolean>;
+  hasRemoteReparseTarget?(target: string): boolean | Promise<boolean>;
   log?: Pick<Logger, "warn">;
 }
 
-type ChooseDeps = Pick<PickLocalPathIpcDeps, "choose"> & { refuse?(reason: string): void };
+type ChooseDeps = Pick<
+  PickLocalPathIpcDeps,
+  "choose" | "realPath" | "isRemoteDrive" | "hasRemoteReparseTarget"
+> & {
+  refuse?(reason: string): void;
+};
 
 /**
  * Picking a folder or a file to link instead of pasting its path. The person chooses in
  * Windows' own picker, so nothing a page says decides what is offered; what comes back is
- * held to the same rule as a pasted path, and a program or script is refused here as well.
+ * held to the same rule as a pasted path, resolved against mapped drives and UNC junctions,
+ * and a program or script is refused here as well.
  */
 export async function chooseLocalTarget(
   kind: unknown,
@@ -167,9 +241,29 @@ export async function chooseLocalTarget(
     .then(() => deps.choose(kind))
     .catch(() => null);
   if (typeof picked !== "string" || picked.trim() === "") return { ok: false, reason: "cancelled" };
-  // A folder picker can hand back "C:\Projects\"; the link shows the path, so it ends at its name.
+  const preCheckProblem = localPathProblem(picked);
+  if (preCheckProblem !== null) {
+    deps.refuse?.(preCheckProblem);
+    return { ok: false, reason: "refused" };
+  }
   const chosen = path.win32.normalize(picked.trim());
-  const target = chosen.length > 3 ? chosen.replace(/[\\/]+$/, "") : chosen;
+  const firstDriveCheck = await refusesDriveOrReparse(chosen, deps);
+  if (firstDriveCheck !== null) {
+    deps.refuse?.(firstDriveCheck);
+    return { ok: false, reason: "refused" };
+  }
+  const resolved = deps.realPath ? await resolveTarget(chosen, deps.realPath) : chosen;
+  if (resolved === null) {
+    deps.refuse?.("unresolved");
+    return { ok: false, reason: "refused" };
+  }
+  const resolvedDriveCheck = await refusesDriveOrReparse(resolved, deps);
+  if (resolvedDriveCheck !== null) {
+    deps.refuse?.(resolvedDriveCheck);
+    return { ok: false, reason: "refused" };
+  }
+  // A folder picker can hand back "C:\Projects\"; the link shows the path, so it ends at its name.
+  const target = resolved.length > 3 ? resolved.replace(/[\\/]+$/, "") : resolved;
   const problem = localPathProblem(target);
   if (problem !== null) {
     deps.refuse?.(problem);

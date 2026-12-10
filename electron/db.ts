@@ -81,6 +81,9 @@ export function servesRequests(target: DbTarget, timeoutMs = PROBE_TIMEOUT_MS): 
 
 /** Bracket-quote an identifier (database names come from machine.json). */
 export function quoteName(name: string): string {
+  if (!name || name.length > 128 || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new Error("Invalid SQL Server identifier.");
+  }
   return `[${name.replace(/]/g, "]]")}]`;
 }
 

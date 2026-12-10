@@ -297,6 +297,19 @@ const CROSS_SCOPE: Record<
     // Landing it in one is creating a board there, so it asks what usp_Board_Create asks.
     { entity: "Project", level: "Contributor", permission: "boards:create" },
   ],
+  usp_DailyActivity_SetProject: [
+    // Leaving a project (or unlinking to the shared space) removes project-scoped attachments from that scope.
+    { entity: "DailyActivity", level: "Manager", permission: "daily-activities:delete" },
+    // Landing in the destination project asks what usp_DailyActivity_Create asks.
+    { entity: "Project", level: "Contributor", permission: "daily-activities:create" },
+  ],
+  usp_DailyActivity_Update: [
+    // Same-project edits require Contributor + update.
+    { entity: "Project", level: "Contributor", permission: "daily-activities:update" },
+    // Moving between projects or to the shared space requires Manager + delete on source and Contributor + create on destination.
+    { entity: "Project", level: "Manager", permission: "daily-activities:delete" },
+    { entity: "Project", level: "Contributor", permission: "daily-activities:create" },
+  ],
   usp_ResponsibilityAssignment_Set: [
     { entity: "Project", level: "Manager", permission: "stakeholders:update" },
     // Setting or clearing the assignee role changes the WBS item's assignees.

@@ -17,18 +17,6 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @Found BIT = 0;
-    SELECT @RowProjectId = n.ProjectId, @Found = 1
-    FROM app.NoteTab AS t
-    JOIN app.Note AS n ON n.NoteId = t.NoteId AND n.IsDeleted = 0
-    WHERE t.NoteTabId = @NoteTabId AND t.IsDeleted = 0;
-    IF @Found = 0
-        THROW 50001, N'NOT_FOUND:NoteTab not found', 1;
-
-    EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
-
     SET @Body = NULLIF(TRIM(@Body), N'');
     IF @Body IS NULL
         THROW 50004, N'VALIDATION:Comment is required', 1;
@@ -37,6 +25,33 @@ BEGIN
         THROW 50004, N'VALIDATION:Unknown comment status', 1;
 
     BEGIN TRAN;
+
+    DECLARE @NoteId INT =
+        (SELECT NoteId FROM app.NoteTab WHERE NoteTabId = @NoteTabId AND IsDeleted = 0);
+    IF @NoteId IS NULL
+        THROW 50001, N'NOT_FOUND:NoteTab not found', 1;
+
+    DECLARE @Locked INT;
+    SELECT @Locked = NoteId FROM app.Note WITH (UPDLOCK, HOLDLOCK)
+    WHERE NoteId = @NoteId AND IsDeleted = 0;
+    IF @Locked IS NULL
+        THROW 50001, N'NOT_FOUND:NoteTab not found', 1;
+
+    DECLARE @RowProjectId INT, @Found BIT = 0;
+    SELECT @RowProjectId = n.ProjectId, @Found = 1
+    FROM app.NoteTab AS t
+    JOIN app.Note AS n ON n.NoteId = t.NoteId AND n.IsDeleted = 0
+    WHERE t.NoteTabId = @NoteTabId AND t.IsDeleted = 0;
+    IF @Found = 0
+        THROW 50001, N'NOT_FOUND:NoteTab not found', 1;
+
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:NoteTab not found', 1;
+
+    EXEC dbo.usp_Project_AssertAccess
+         @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
 
     INSERT INTO app.NotePageComment (NoteTabId, Body, QuoteText, StatusKey, CreatedBy)
     VALUES (@NoteTabId, @Body, @QuoteText, @StatusKey, @ActorUserId);

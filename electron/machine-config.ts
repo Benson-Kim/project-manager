@@ -74,7 +74,29 @@ export interface ReadMachineConfigOptions {
 }
 
 const INSTANCE_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,15}$/;
+const DATABASE_NAME_RE = /^[A-Za-z0-9_]+$/;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+const MIN_AUTH_SECRET_LENGTH = 32;
+
+function assertNoSymlinkAncestors(file: string, stopAt?: string): void {
+  const stop = stopAt ? path.resolve(stopAt).toLowerCase() : null;
+  let dir = path.dirname(path.resolve(file));
+  for (let i = 0; i < 64; i++) {
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(dir);
+    } catch (err) {
+      throw readFailure(err, file);
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) {
+      throw new SetupRequiredError(`Database configuration parent directory is a link (${file}).`);
+    }
+    if (stop && dir.toLowerCase() === stop) break;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+}
 
 function isAllowedAppSubdir(
   candidate: string,
@@ -105,6 +127,10 @@ export function readMachineConfig(
   file: string,
   options: ReadMachineConfigOptions = {},
 ): MachineConfig {
+  assertNoSymlinkAncestors(
+    file,
+    options.packaged ? (options.programData ?? windowsProgramData()) : undefined,
+  );
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(file);
@@ -115,10 +141,25 @@ export function readMachineConfig(
     throw new SetupRequiredError(`Database configuration is not a regular file (${file}).`);
   }
   let raw: string;
+  let fd: number | null = null;
   try {
-    raw = fs.readFileSync(file, "utf-8");
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    const fdStat = fs.fstatSync(fd);
+    if (!fdStat.isFile() || fdStat.dev !== stat.dev || fdStat.ino !== stat.ino) {
+      throw new SetupRequiredError(`Database configuration changed while opening (${file}).`);
+    }
+    raw = fs.readFileSync(fd, "utf-8");
   } catch (err) {
+    if (err instanceof SetupRequiredError) throw err;
     throw readFailure(err, file);
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        /* ignore close failure */
+      }
+    }
   }
   let parsed: unknown;
   try {
@@ -145,7 +186,7 @@ export function readMachineConfig(
       typeof x.password === "string" &&
       Boolean(x.password) &&
       typeof x.database === "string" &&
-      Boolean(x.database.trim()) &&
+      DATABASE_NAME_RE.test(x.database) &&
       typeof x.instanceName === "string" &&
       INSTANCE_NAME_RE.test(x.instanceName)
     );
@@ -155,7 +196,7 @@ export function readMachineConfig(
     !isValidSqlTarget(c.sql) ||
     (c.sqlWeb !== undefined && !isValidSqlTarget(c.sqlWeb)) ||
     typeof c.authSecret !== "string" ||
-    !c.authSecret ||
+    c.authSecret.trim().length < MIN_AUTH_SECRET_LENGTH ||
     typeof c.backupDir !== "string" ||
     !c.backupDir.trim() ||
     (c.uploadsDir !== undefined && typeof c.uploadsDir !== "string") ||
@@ -175,6 +216,10 @@ export function readMachineConfig(
     if (!/^PROJECTMGR$/i.test(s.instanceName)) {
       throw new SetupRequiredError(`Database configuration instance is untrusted (${file}).`);
     }
+    const expectedDb = beta ? "ModulusBeta" : "ProjectManager";
+    if (s.database !== expectedDb) {
+      throw new SetupRequiredError(`Database configuration database is untrusted (${file}).`);
+    }
     if (sqlWeb) {
       if (!LOOPBACK_HOSTS.has(sqlWeb.host.trim().toLowerCase())) {
         throw new SetupRequiredError(`Database configuration sqlWeb host is untrusted (${file}).`);
@@ -182,6 +227,11 @@ export function readMachineConfig(
       if (!/^PROJECTMGR$/i.test(sqlWeb.instanceName)) {
         throw new SetupRequiredError(
           `Database configuration sqlWeb instance is untrusted (${file}).`,
+        );
+      }
+      if (sqlWeb.database !== s.database) {
+        throw new SetupRequiredError(
+          `Database configuration sqlWeb database is untrusted (${file}).`,
         );
       }
     }

@@ -1,6 +1,8 @@
+import crypto from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { localPathProblem } from "../src/lib/rich-text/links";
 import { backupCopyDir } from "./app-folders";
 import type { Placement } from "./window-placement";
 
@@ -32,19 +34,78 @@ export interface UserSettings {
   updateInstalling?: string;
 }
 
-function defaultCopyDir(): string {
-  const oneDrive =
-    process.env.OneDriveCommercial || process.env.OneDrive || process.env.OneDriveConsumer;
-  if (oneDrive && fs.existsSync(oneDrive)) return backupCopyDir(oneDrive);
+const CONTROL_OR_BIDI =
+  /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
+
+function isInsideDir(candidate: string, parentDir: string): boolean {
+  const normCandidate = path.resolve(candidate).replace(/[\\/]+$/, "").toLowerCase();
+  const normParent = path.resolve(parentDir).replace(/[\\/]+$/, "").toLowerCase();
+  return (
+    normCandidate === normParent ||
+    normCandidate.startsWith(`${normParent}\\`) ||
+    normCandidate.startsWith(`${normParent}/`)
+  );
+}
+
+/**
+ * Validates that a backup copy folder cannot resolve to a UNC share, control/BiDi path,
+ * blocked extension, DOS device name, or inside the server's own DataRoot.
+ */
+export function isSafeBackupCopyDir(dir: unknown, dataRoot?: string): dir is string {
+  if (typeof dir !== "string") return false;
+  const trimmed = dir.trim();
+  if (!trimmed || trimmed.length > 260) return false;
+  if (CONTROL_OR_BIDI.test(dir) || trimmed.startsWith("\\\\")) return false;
+  if (/[\\/]\.\.(?:[\\/]|$)/.test(trimmed)) return false;
+  if (/^[A-Za-z]:/.test(trimmed) || process.platform === "win32") {
+    if (localPathProblem(trimmed) !== null) return false;
+    // Also reject paths whose final segment has an extension (a backup copy destination is a directory).
+    const leaf = trimmed.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
+    if (/[. ]$/.test(leaf)) return false;
+  } else if (!path.isAbsolute(trimmed)) {
+    return false;
+  }
+  if (dataRoot && isInsideDir(trimmed, dataRoot)) return false;
+  return true;
+}
+
+function isSafeEnvBaseDir(dir: string | undefined): dir is string {
+  if (!dir) return false;
+  if (!isSafeBackupCopyDir(dir)) return false;
+  try {
+    const st = fs.lstatSync(dir);
+    return !st.isSymbolicLink() && st.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function fallbackCopyDir(): string {
   return backupCopyDir(path.join(os.homedir(), "Documents"));
+}
+
+function defaultCopyDir(): string {
+  for (const candidate of [
+    process.env.OneDriveCommercial,
+    process.env.OneDrive,
+    process.env.OneDriveConsumer,
+  ]) {
+    if (isSafeEnvBaseDir(candidate)) {
+      const target = backupCopyDir(candidate);
+      if (isSafeBackupCopyDir(target)) return target;
+    }
+  }
+  return fallbackCopyDir();
 }
 
 export class SettingsStore {
   private readonly file: string;
   private data: UserSettings;
+  private dataRoot?: string;
 
-  constructor(dir: string) {
+  constructor(dir: string, opts: { dataRoot?: string } = {}) {
     this.file = path.join(dir, "settings.json");
+    this.dataRoot = opts.dataRoot;
     this.data = {
       backupCopyDir: defaultCopyDir(),
       backupCopyEnabled: false,
@@ -54,23 +115,63 @@ export class SettingsStore {
       checkSpelling: true,
     };
     try {
+      const st = fs.lstatSync(this.file);
+      if (st.isSymbolicLink() || !st.isFile() || st.size > 128 * 1024) return;
       const parsed = JSON.parse(fs.readFileSync(this.file, "utf-8")) as Partial<UserSettings>;
-      this.data = { ...this.data, ...parsed };
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const merged = { ...this.data, ...parsed };
+        if (!isSafeBackupCopyDir(merged.backupCopyDir, this.dataRoot)) {
+          merged.backupCopyDir = fallbackCopyDir();
+          merged.backupCopyEnabled = false;
+        }
+        this.data = merged;
+      }
     } catch {
       /* first run or unreadable: defaults are safe, nothing secret lives here */
     }
   }
 
+  /** Associates the machine DataRoot once machine.json has been loaded. */
+  setDataRoot(dataRoot: string): void {
+    this.dataRoot = dataRoot;
+    if (!isSafeBackupCopyDir(this.data.backupCopyDir, dataRoot)) {
+      this.data.backupCopyDir = fallbackCopyDir();
+      this.data.backupCopyEnabled = false;
+    }
+  }
+
   get(): UserSettings {
-    return { ...this.data };
+    const out = { ...this.data };
+    if (!isSafeBackupCopyDir(out.backupCopyDir, this.dataRoot)) {
+      out.backupCopyDir = fallbackCopyDir();
+      out.backupCopyEnabled = false;
+    }
+    return out;
   }
 
   set(patch: Partial<UserSettings>): void {
-    this.data = { ...this.data, ...patch };
-    // Atomic replace: a power cut mid-write can't leave a truncated file.
-    const tmp = `${this.file}.tmp`;
+    const next = { ...this.data, ...patch };
+    if (!isSafeBackupCopyDir(next.backupCopyDir, this.dataRoot)) {
+      throw new Error("Backup copy folder must be a safe local folder outside DataRoot.");
+    }
+    this.data = next;
+    // Atomic exclusive write with unpredictable temp name: avoids predictable settings.json.tmp races.
+    const tmp = `${this.file}.${crypto.randomBytes(8).toString("hex")}.tmp`;
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf-8");
-    fs.renameSync(tmp, this.file);
+    try {
+      const fd = fs.openSync(tmp, "wx", 0o600);
+      try {
+        fs.writeSync(fd, JSON.stringify(this.data, null, 2), 0, "utf-8");
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmp, this.file);
+    } finally {
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      } catch {
+        /* best effort */
+      }
+    }
   }
 }

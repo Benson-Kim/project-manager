@@ -87,7 +87,7 @@ const codes = (rs) => rs.map((r) => (r.status === "fulfilled" ? "ok" : r.reason.
       const h = sha(stamp * 1000 + round * 10 + i);
       return exec("usp_FinancialDocument_AddFile", {
         FinancialDocumentId: d.FinancialDocumentId, FileName: `l${i}.pdf`, ContentType: "application/pdf",
-        SizeBytes: 7, Sha256: h, StoragePath: spath(h), ActorUserId: PM,
+        SizeBytes: 7, Sha256: h, StoragePath: spath(h), QuotaBytes: 100000, ActorUserId: PM,
       });
     });
     const kill = round % 2

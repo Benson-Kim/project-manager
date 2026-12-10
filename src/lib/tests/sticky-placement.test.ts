@@ -48,6 +48,10 @@ describe("what a sticky carries", () => {
   it("refuses what must not be opened", () => {
     expect(stickyHasLink(SHELL)).toBe(false);
     expect(stickyHasLink("javascript:alert(1)")).toBe(false);
+    expect(stickyHasLink("https://user:pass@example.com/secret")).toBe(false);
+    expect(stickyHasLink("https://example.com/\u0007")).toBe(false);
+    expect(stickyHasLink(String.raw`C:\CON\Docs`)).toBe(false);
+    expect(stickyHasLink("\u202EC:\\Projects\\Burton")).toBe(false);
   });
 
   it("keeps every word of the note, line breaks included", () => {

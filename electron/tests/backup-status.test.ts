@@ -139,4 +139,22 @@ describe("copyOverdue", () => {
     );
     expect(copyOverdue(recovered, day2)).toBe(false);
   });
+
+  it("scrubs secrets and redacts user paths from recorded errors, and refuses symlinks/oversize files", async () => {
+    await recordBackup(
+      file,
+      "manual",
+      {
+        error: new Error("Failed sqlcmd -P TopSecretPass at C:\\Users\\alice\\Backups\\file.bak"),
+      },
+      log,
+      day1,
+    );
+    const status = await readBackupStatus(file);
+    expect(status?.lastAttempt.error).not.toContain("TopSecretPass");
+    expect(status?.lastAttempt.error).not.toContain("alice");
+
+    fs.writeFileSync(file, "x".repeat(70 * 1024));
+    expect(await readBackupStatus(file)).toBeNull();
+  });
 });

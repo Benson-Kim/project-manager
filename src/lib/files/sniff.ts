@@ -1,15 +1,16 @@
 import { open } from "node:fs/promises";
+import { inflateRawSync } from "node:zlib";
 import { extensionOf } from "@/lib/file-names";
 
 /**
  * What an upload really is (ADR-0026 §4, STANDARDS §4): decided from its bytes,
  * never from its name or the browser's MIME type. The extension must then agree
- * with the bytes. No dependency: the formats are recognised by their magic
- * numbers, Office files by their ZIP central directory. Server only.
+ * with the bytes. Server only.
  */
 
 export type SniffResult =
-  { ok: true; contentType: string } | { ok: false; reason: "empty" | "type" };
+  | { ok: true; contentType: string }
+  | { ok: false; reason: "empty" | "type" };
 
 /** Random access to the upload: the stored temp file, or a Buffer in tests. */
 export interface ByteSource {
@@ -48,27 +49,45 @@ const WEBP = [0x57, 0x45, 0x42, 0x50]; // WEBP, after the RIFF size
 const ZIP = [0x50, 0x4b, 0x03, 0x04]; // PK\x03\x04
 const CFB = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]; // OLE compound file (.msg)
 
+export const MAX_IMAGE_SIDE = 8192;
+export const MAX_IMAGE_PIXELS = 32_000_000;
+
 const startsWith = (bytes: Uint8Array, magic: readonly number[]) =>
   bytes.length >= magic.length && magic.every((b, i) => bytes[i] === b);
 
 const REFUSED: SniffResult = { ok: false, reason: "type" };
 
+const validDimensions = (width: number, height: number): boolean =>
+  width >= 1 &&
+  height >= 1 &&
+  width <= MAX_IMAGE_SIDE &&
+  height <= MAX_IMAGE_SIDE &&
+  width * height <= MAX_IMAGE_PIXELS;
+
 /** Sniff `source`, whose display name is `fileName`. */
 export async function sniff(source: ByteSource, fileName: string): Promise<SniffResult> {
   if (source.size === 0) return { ok: false, reason: "empty" };
   const ext = extensionOf(fileName);
-  const head = await source.read(0, Math.min(source.size, 16));
+  const head = await source.read(0, Math.min(source.size, 32));
 
-  if (startsWith(head, PDF)) return ext === ".pdf" ? accept("application/pdf") : REFUSED;
-  if (startsWith(head, PNG)) return ext === ".png" ? accept("image/png") : REFUSED;
+  if (startsWith(head, PDF)) {
+    return ext === ".pdf" && (await isValidPdf(source, head))
+      ? accept("application/pdf")
+      : REFUSED;
+  }
+  if (startsWith(head, PNG)) {
+    return ext === ".png" && isValidPng(head) ? accept("image/png") : REFUSED;
+  }
   if (startsWith(head, JPEG)) {
-    return ext === ".jpg" || ext === ".jpeg" ? accept("image/jpeg") : REFUSED;
+    return (ext === ".jpg" || ext === ".jpeg") && (await isValidJpeg(source))
+      ? accept("image/jpeg")
+      : REFUSED;
   }
   if (startsWith(head, GIF87) || startsWith(head, GIF89)) {
-    return ext === ".gif" ? accept("image/gif") : REFUSED;
+    return ext === ".gif" && isValidGif(head) ? accept("image/gif") : REFUSED;
   }
   if (head.length >= 12 && startsWith(head, RIFF) && startsWith(head.subarray(8), WEBP)) {
-    return ext === ".webp" ? accept("image/webp") : REFUSED;
+    return ext === ".webp" && isValidWebp(head, source.size) ? accept("image/webp") : REFUSED;
   }
   if (startsWith(head, ZIP)) {
     if (!(ext in OFFICE)) return REFUSED;
@@ -76,12 +95,14 @@ export async function sniff(source: ByteSource, fileName: string): Promise<Sniff
     return (await officeFolder(source)) === office.folder ? accept(office.contentType) : REFUSED;
   }
   if (startsWith(head, CFB)) {
-    return ext === ".msg" ? accept("application/vnd.ms-outlook") : REFUSED;
+    return ext === ".msg" && (await isOutlookMsgCfb(source))
+      ? accept("application/vnd.ms-outlook")
+      : REFUSED;
   }
   if (ext in TEXT) {
     const firstLine = await readUtf8Text(source);
     if (firstLine === null) return REFUSED;
-    if (ext === ".eml" && !/^[!-9;-~]+:[ \t]/.test(firstLine)) return REFUSED;
+    if (ext === ".eml" && !/^[!#$%&'*+\-.0-9A-Z^_`a-z|~]+:[ \t]/.test(firstLine)) return REFUSED;
     return accept(TEXT[ext as keyof typeof TEXT]);
   }
   return REFUSED;
@@ -91,10 +112,10 @@ export async function sniff(source: ByteSource, fileName: string): Promise<Sniff
 export async function sniffFile(filePath: string, fileName: string): Promise<SniffResult> {
   const handle = await open(filePath, "r");
   try {
-    const { size } = await handle.stat();
+    const st = await handle.stat();
     return await sniff(
       {
-        size,
+        size: st.size,
         async read(offset, length) {
           const buffer = Buffer.alloc(length);
           const { bytesRead } = await handle.read(buffer, 0, length, offset);
@@ -115,55 +136,536 @@ function accept(contentType: string): SniffResult {
 const u16 = (b: Uint8Array, at: number) => b[at]! | (b[at + 1]! << 8);
 const u32 = (b: Uint8Array, at: number) =>
   (b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16) | (b[at + 3]! << 24)) >>> 0;
+const u16be = (b: Uint8Array, at: number) => (b[at]! << 8) | b[at + 1]!;
+const u32be = (b: Uint8Array, at: number) =>
+  ((b[at]! << 24) | (b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!) >>> 0;
+
+function isValidPng(head: Uint8Array): boolean {
+  if (head.length < 24) return false;
+  // First chunk must be 13-byte IHDR.
+  if (u32be(head, 8) !== 13) return false;
+  if (head[12] !== 0x49 || head[13] !== 0x48 || head[14] !== 0x44 || head[15] !== 0x52) {
+    return false;
+  }
+  const width = u32be(head, 16);
+  const height = u32be(head, 20);
+  return validDimensions(width, height);
+}
+
+function isValidGif(head: Uint8Array): boolean {
+  if (head.length < 10) return false;
+  return validDimensions(u16(head, 6), u16(head, 8));
+}
+
+function isValidWebp(head: Uint8Array, totalSize: number): boolean {
+  if (head.length < 30) return false;
+  const riffSize = u32(head, 4);
+  if (riffSize < 22 || riffSize + 8 > totalSize) return false;
+  const tag = String.fromCharCode(head[12]!, head[13]!, head[14]!, head[15]!);
+  if (tag === "VP8 ") {
+    if (head[23] !== 0x9d || head[24] !== 0x01 || head[25] !== 0x2a) return false;
+    const width = u16(head, 26) & 0x3fff;
+    const height = u16(head, 28) & 0x3fff;
+    return validDimensions(width, height);
+  }
+  if (tag === "VP8L") {
+    if (head[20] !== 0x2f) return false;
+    const bits = u32(head, 21);
+    const width = (bits & 0x3fff) + 1;
+    const height = ((bits >> 14) & 0x3fff) + 1;
+    return validDimensions(width, height);
+  }
+  if (tag === "VP8X") {
+    const width = 1 + (head[24]! | (head[25]! << 8) | (head[26]! << 16));
+    const height = 1 + (head[27]! | (head[28]! << 8) | (head[29]! << 16));
+    return validDimensions(width, height);
+  }
+  return false;
+}
+
+async function isValidJpeg(source: ByteSource): Promise<boolean> {
+  const limit = Math.min(source.size, 1024 * 1024);
+  const buf = await source.read(0, limit);
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return false;
+  let pos = 2;
+  while (pos + 1 < buf.length) {
+    while (pos < buf.length && buf[pos] !== 0xff) pos++;
+    while (pos < buf.length && buf[pos] === 0xff) pos++;
+    if (pos >= buf.length) return false;
+    const marker = buf[pos++]!;
+    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (marker === 0xd9 || marker === 0xda) return false;
+    if (pos + 2 > buf.length) return false;
+    const segLen = u16be(buf, pos);
+    if (segLen < 2 || pos + segLen > buf.length) return false;
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof) {
+      if (segLen < 7) return false;
+      const height = u16be(buf, pos + 3);
+      const width = u16be(buf, pos + 5);
+      return validDimensions(width, height);
+    }
+    pos += segLen;
+  }
+  return false;
+}
+
+const PDF_ACTIVE_PATTERN = /\/(?:JavaScript|JS|Launch|RichMedia|SubmitForm|ImportData)\b/;
+
+async function isValidPdf(source: ByteSource, head: Uint8Array): Promise<boolean> {
+  const headText = new TextDecoder("latin1").decode(head);
+  if (!/^%PDF-[12]\.\d/.test(headText)) return false;
+
+  const tailLen = Math.min(source.size, 4096);
+  const tail = await source.read(source.size - tailLen, tailLen);
+  const tailText = new TextDecoder("latin1").decode(tail);
+  if (!/%%EOF[\r\n\s]*$/.test(tailText)) return false;
+
+  const chunk = 64 * 1024;
+  let overlap = "";
+  const latin1 = new TextDecoder("latin1");
+  for (let offset = 0; offset < source.size; offset += chunk) {
+    const bytes = await source.read(offset, Math.min(chunk, source.size - offset));
+    const window = overlap + latin1.decode(bytes);
+    if (PDF_ACTIVE_PATTERN.test(window)) return false;
+    overlap = window.slice(-32);
+  }
+  return true;
+}
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    c = CRC32_TABLE[(c ^ bytes[i]!) & 0xff]! ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
 
 const EOCD_SIGNATURE = 0x06054b50;
+const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
-/** An Office file's central directory is a few KB; refuse anything absurd. */
+const LOCAL_SIGNATURE = 0x04034b50;
 const MAX_CENTRAL_DIRECTORY = 4 * 1024 * 1024;
+const MAX_ZIP_ENTRIES = 10_000;
+const MAX_UNCOMPRESSED_BYTES = 150 * 1024 * 1024;
+const MAX_COMPRESSION_RATIO = 100;
+const MAX_XML_PART_BYTES = 512 * 1024;
+
+interface ZipPart {
+  name: string;
+  method: number;
+  compSize: number;
+  uncompSize: number;
+  localOffset: number;
+}
+
+function checkInfoZipUnicodeExtra(
+  extra: Uint8Array,
+  rawNameBytes: Uint8Array,
+  decodedName: string,
+): boolean {
+  let p = 0;
+  while (p + 4 <= extra.length) {
+    const tag = u16(extra, p);
+    const size = u16(extra, p + 2);
+    if (p + 4 + size > extra.length) return false;
+    if (tag === 0x7075) {
+      if (size < 5) return false;
+      const version = extra[p + 4]!;
+      const expectedCrc = u32(extra, p + 5);
+      if (version !== 1 || expectedCrc !== crc32(rawNameBytes)) return false;
+      try {
+        const unicodeName = new TextDecoder("utf-8", { fatal: true }).decode(
+          extra.subarray(p + 9, p + 4 + size),
+        );
+        if (unicodeName !== decodedName) return false;
+      } catch {
+        return false;
+      }
+    }
+    p += 4 + size;
+  }
+  return p === extra.length;
+}
+
+async function readZipEntryText(
+  source: ByteSource,
+  part: ZipPart,
+  cdOffset: number,
+): Promise<string | null> {
+  if (part.method !== 0 && part.method !== 8) return null;
+  if (part.compSize > MAX_XML_PART_BYTES || part.uncompSize > MAX_XML_PART_BYTES) return null;
+  if (part.localOffset + 30 > cdOffset) return null;
+  const lh = await source.read(part.localOffset, 30);
+  if (lh.length < 30 || u32(lh, 0) !== LOCAL_SIGNATURE) return null;
+  const nameLen = u16(lh, 26);
+  const extraLen = u16(lh, 28);
+  const dataOffset = part.localOffset + 30 + nameLen + extraLen;
+  if (dataOffset + part.compSize > cdOffset) return null;
+
+  const raw = await source.read(dataOffset, part.compSize);
+  if (raw.length !== part.compSize) return null;
+
+  let plain: Buffer;
+  try {
+    plain =
+      part.method === 0
+        ? Buffer.from(raw)
+        : inflateRawSync(raw, { maxOutputLength: MAX_XML_PART_BYTES });
+  } catch {
+    return null;
+  }
+  if (plain.length !== part.uncompSize || plain.length > MAX_XML_PART_BYTES) return null;
+
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(plain);
+  } catch {
+    return null;
+  }
+}
+
+function decodeNumericXmlEntities(xml: string): string {
+  return xml
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const cp = Number.parseInt(dec, 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    });
+}
+
+const OOXML_HYPERLINK_TYPE =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+
+/** Quote-aware scan for XML start/self-closing tags matching a local name (with optional namespace prefix). */
+function extractXmlElementAttrBlocks(xml: string, localName: string): string[] | null {
+  const blocks: string[] = [];
+  const lowerLocal = localName.toLowerCase();
+  let i = 0;
+  while (i < xml.length) {
+    const lt = xml.indexOf("<", i);
+    if (lt < 0) break;
+    let pos = lt + 1;
+    if (pos >= xml.length) return null;
+    const ch = xml[pos]!;
+    if (ch === "!" || ch === "?" || ch === "/") {
+      const end = xml.indexOf(">", pos);
+      if (end < 0) return null;
+      i = end + 1;
+      continue;
+    }
+    const nameStart = pos;
+    while (pos < xml.length && /[A-Za-z0-9_.:-]/.test(xml[pos]!)) pos++;
+    const tagName = xml.slice(nameStart, pos);
+    const colon = tagName.lastIndexOf(":");
+    const tagLocal = (colon >= 0 ? tagName.slice(colon + 1) : tagName).toLowerCase();
+
+    // Advance to the closing '>' while respecting single- and double-quoted attribute values.
+    let quote: string | null = null;
+    const attrsStart = pos;
+    let gt = -1;
+    while (pos < xml.length) {
+      const c = xml[pos]!;
+      if (quote) {
+        if (c === quote) quote = null;
+      } else if (c === '"' || c === "'") {
+        quote = c;
+      } else if (c === ">") {
+        gt = pos;
+        break;
+      }
+      pos++;
+    }
+    if (gt < 0 || quote !== null) return null;
+    if (tagLocal === lowerLocal) {
+      blocks.push(xml.slice(attrsStart, gt));
+    }
+    i = gt + 1;
+  }
+  return blocks;
+}
+
+function parseXmlAttributes(attrText: string): Map<string, string> {
+  const attrs = new Map<string, string>();
+  const re = /\b(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(attrText)) !== null) {
+    attrs.set(m[1]!.toLowerCase(), (m[2] ?? m[3] ?? "").trim());
+  }
+  return attrs;
+}
+
+function isSafeRelsXml(xml: string): boolean {
+  const normalized = decodeNumericXmlEntities(xml);
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(normalized)) return false;
+  const relBlocks = extractXmlElementAttrBlocks(normalized, "Relationship");
+  if (relBlocks === null) return false;
+
+  let externalCount = 0;
+  for (const attrText of relBlocks) {
+    const attrs = parseXmlAttributes(attrText);
+    const targetMode = attrs.get("targetmode") ?? "";
+    if (targetMode.toLowerCase() === "external") {
+      externalCount++;
+      const type = (attrs.get("type") ?? "").toLowerCase();
+      const target = attrs.get("target") ?? "";
+      const isHyperlink = type === OOXML_HYPERLINK_TYPE.toLowerCase();
+      const isSafeWebHref = /^(?:https?:\/\/|mailto:)/i.test(target);
+      if (!isHyperlink || !isSafeWebHref) return false;
+    }
+  }
+
+  // Fail closed if TargetMode="External" appears anywhere outside parsed Relationship tags.
+  const rawExternalMatches = normalized.match(/\bTargetMode\s*=\s*(?:"External"|'External')/gi) ?? [];
+  if (rawExternalMatches.length > externalCount) return false;
+  return true;
+}
+
+function isSafeContentTypesXml(xml: string): boolean {
+  const normalized = decodeNumericXmlEntities(xml);
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(normalized)) return false;
+  if (!/<Types\b/i.test(normalized)) return false;
+  if (
+    /macroEnabled|vbaProject|activeX|oleObject|x-oleobject|xl-macrosheet|xl\.macrosheet/i.test(
+      normalized,
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /**
  * Which Office part folder ("word/", "xl/" or "ppt/") a ZIP's central directory
  * lists, or null: not OOXML ([Content_Types].xml missing), more than one kind,
- * a macro project (vbaProject.bin — not allowed in .docx/.xlsx/.pptx), Zip64,
- * or a damaged directory.
+ * macro/ActiveX/OLE/external-template parts, Zip64, decompression bombs, or
+ * damaged/mismatched directory records.
  */
 async function officeFolder(source: ByteSource): Promise<string | null> {
-  // The end-of-central-directory record is 22 bytes plus a comment of at most 64 KB.
   const tailLength = Math.min(source.size, 22 + 0xffff);
   const tail = await source.read(source.size - tailLength, tailLength);
   let eocd = -1;
   for (let i = tail.length - 22; i >= 0; i--) {
-    if (u32(tail, i) === EOCD_SIGNATURE) {
+    if (u32(tail, i) === EOCD_SIGNATURE && i + 22 + u16(tail, i + 20) === tail.length) {
       eocd = i;
       break;
     }
   }
   if (eocd < 0) return null;
+  if (eocd >= 20 && u32(tail, eocd - 20) === ZIP64_LOCATOR_SIGNATURE) return null;
+
+  const disk = u16(tail, eocd + 4);
+  const cdDisk = u16(tail, eocd + 6);
+  const diskEntries = u16(tail, eocd + 8);
   const entries = u16(tail, eocd + 10);
   const cdSize = u32(tail, eocd + 12);
   const cdOffset = u32(tail, eocd + 16);
-  if (entries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) return null; // Zip64
-  if (cdSize > MAX_CENTRAL_DIRECTORY || cdOffset + cdSize > source.size) return null;
+  if (disk !== 0 || cdDisk !== 0 || diskEntries !== entries) return null;
+  if (entries === 0 || entries > MAX_ZIP_ENTRIES || entries === 0xffff) return null;
+  if (cdSize === 0xffffffff || cdOffset === 0xffffffff) return null;
+  const eocdAbs = source.size - tailLength + eocd;
+  if (cdSize > MAX_CENTRAL_DIRECTORY || cdOffset + cdSize > eocdAbs) return null;
 
   const cd = await source.read(cdOffset, cdSize);
-  const decoder = new TextDecoder();
+  if (cd.length !== cdSize) return null;
+
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   const folders = new Set<string>();
-  let contentTypes = false;
+  const seenNames = new Set<string>();
+  const partsToInspect: ZipPart[] = [];
+  let contentTypesPart: ZipPart | null = null;
+  let totalUncompressed = 0;
   let p = 0;
+
   for (let n = 0; n < entries; n++) {
     if (p + 46 > cd.length || u32(cd, p) !== CENTRAL_SIGNATURE) return null;
+    const method = u16(cd, p + 10);
+    const compSize = u32(cd, p + 20);
+    const uncompSize = u32(cd, p + 24);
     const nameLength = u16(cd, p + 28);
     const extraLength = u16(cd, p + 30);
     const commentLength = u16(cd, p + 32);
-    if (p + 46 + nameLength > cd.length) return null;
-    const name = decoder.decode(cd.subarray(p + 46, p + 46 + nameLength));
-    if (name === "[Content_Types].xml") contentTypes = true;
-    if (/(^|\/)vbaProject\.bin$/i.test(name)) return null;
-    for (const { folder } of Object.values(OFFICE))
-      if (name.startsWith(folder)) folders.add(folder);
+    const localOffset = u32(cd, p + 42);
+    if (compSize === 0xffffffff || uncompSize === 0xffffffff || localOffset === 0xffffffff) {
+      return null;
+    }
+    if (p + 46 + nameLength + extraLength + commentLength > cd.length) return null;
+
+    const nameBytes = cd.subarray(p + 46, p + 46 + nameLength);
+    let rawName: string;
+    try {
+      rawName = decoder.decode(nameBytes);
+    } catch {
+      return null;
+    }
+    if (extraLength > 0) {
+      const extra = cd.subarray(p + 46 + nameLength, p + 46 + nameLength + extraLength);
+      if (!checkInfoZipUnicodeExtra(extra, nameBytes, rawName)) return null;
+    }
+
+    const norm = rawName.replace(/\\/g, "/");
+    if (
+      !norm ||
+      norm.includes("\0") ||
+      norm.startsWith("/") ||
+      /^[A-Za-z]:/.test(norm) ||
+      /(?:^|\/)\.\.(?:$|\/)/.test(norm)
+    ) {
+      return null;
+    }
+    const lower = norm.toLowerCase();
+    if (seenNames.has(lower)) return null;
+    seenNames.add(lower);
+
+    totalUncompressed += uncompSize;
+    if (totalUncompressed > MAX_UNCOMPRESSED_BYTES) return null;
+    if (uncompSize > 1024 && uncompSize > Math.max(compSize, 1) * MAX_COMPRESSION_RATIO) {
+      return null;
+    }
+
+    if (
+      /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml)$/i.test(norm) ||
+      /(?:^|\/)(?:macrosheets|activex|embeddings)\//i.test(norm)
+    ) {
+      return null;
+    }
+
+    const part: ZipPart = { name: norm, method, compSize, uncompSize, localOffset };
+    if (norm === "[Content_Types].xml") contentTypesPart = part;
+    else if (lower.endsWith(".rels")) partsToInspect.push(part);
+
+    for (const { folder } of Object.values(OFFICE)) {
+      if (norm.startsWith(folder)) folders.add(folder);
+    }
     p += 46 + nameLength + extraLength + commentLength;
   }
-  return contentTypes && folders.size === 1 ? [...folders][0]! : null;
+
+  if (p !== cd.length || !contentTypesPart || folders.size !== 1) return null;
+
+  const ctXml = await readZipEntryText(source, contentTypesPart, cdOffset);
+  if (ctXml === null || !isSafeContentTypesXml(ctXml)) return null;
+
+  for (const relsPart of partsToInspect) {
+    const relsXml = await readZipEntryText(source, relsPart, cdOffset);
+    if (relsXml === null || !isSafeRelsXml(relsXml)) return null;
+  }
+
+  return [...folders][0]!;
+}
+
+const MSI_CLSID = [0x84, 0x10, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+const FORBIDDEN_CFB_ENTRIES = new Set([
+  "worddocument",
+  "workbook",
+  "powerpoint document",
+  "current user",
+  "_vba_project_cur",
+  "vba",
+  "encryptedpackage",
+  "encryptioninfo",
+  "_columns",
+  "_tables",
+  "_stringpool",
+  "_stringdata",
+]);
+
+/** Verify an OLE2 CFBF container is an Outlook `.msg` (not `.msi`, `.doc`, `.xls`, `.ppt`, or encrypted OOXML). */
+async function isOutlookMsgCfb(source: ByteSource): Promise<boolean> {
+  if (source.size < 512) return false;
+  const header = await source.read(0, 512);
+  if (header.length < 512) return false;
+
+  const sectorShift = u16(header, 30);
+  if (sectorShift !== 9 && sectorShift !== 12) return false;
+  const sectorSize = 1 << sectorShift;
+  const entriesPerFatSector = sectorSize / 4;
+  const firstDirSector = u32(header, 48);
+  const firstFatSector = u32(header, 76);
+  if (firstDirSector === 0xfffffffe || firstFatSector === 0xfffffffe) return false;
+
+  // Read up to all 109 DIFAT pointers from the CFBF header so large directories are walked completely.
+  const fatSectors: number[] = [];
+  for (let i = 0; i < 109; i++) {
+    const sec = u32(header, 76 + i * 4);
+    if (sec === 0xffffffff || sec === 0xfffffffe) break;
+    fatSectors.push(sec);
+  }
+  if (fatSectors.length === 0) return false;
+
+  const fatBuffers: Uint8Array[] = [];
+  for (const fatSec of fatSectors) {
+    const fatOffset = (fatSec + 1) * sectorSize;
+    if (fatOffset + sectorSize > source.size) return false;
+    const bytes = await source.read(fatOffset, sectorSize);
+    if (bytes.length !== sectorSize) return false;
+    fatBuffers.push(bytes);
+  }
+  const totalFatEntries = fatBuffers.length * entriesPerFatSector;
+  const readFat = (sec: number): number => {
+    const bufIdx = Math.floor(sec / entriesPerFatSector);
+    const entryIdx = sec % entriesPerFatSector;
+    return u32(fatBuffers[bufIdx]!, entryIdx * 4);
+  };
+
+  let sector = firstDirSector;
+  const visited = new Set<number>();
+  let sawMapiEntry = false;
+  let inspectedEntries = 0;
+  const MAX_DIR_SECTORS = 256;
+  const MAX_DIR_ENTRIES = 4096;
+
+  while (sector !== 0xfffffffe) {
+    if (sector >= 0xfffffffa) return false;
+    if (visited.has(sector) || visited.size >= MAX_DIR_SECTORS) return false;
+    visited.add(sector);
+
+    const dirOffset = (sector + 1) * sectorSize;
+    if (dirOffset + sectorSize > source.size) return false;
+    const dirSec = await source.read(dirOffset, sectorSize);
+    if (dirSec.length !== sectorSize) return false;
+
+    for (let off = 0; off + 128 <= dirSec.length; off += 128) {
+      if (inspectedEntries >= MAX_DIR_ENTRIES) return false;
+      inspectedEntries++;
+      const objType = dirSec[off + 66]!;
+      if (objType === 0) continue;
+      if (objType === 5 && off === 0 && visited.size === 1) {
+        const clsid = dirSec.subarray(off + 80, off + 96);
+        if (MSI_CLSID.every((b, idx) => clsid[idx] === b)) return false;
+      }
+      const nameLen = u16(dirSec, off + 64);
+      if (nameLen < 2 || nameLen > 64 || nameLen % 2 !== 0) continue;
+      const rawName = Buffer.from(dirSec.subarray(off, off + nameLen - 2))
+        .toString("utf16le")
+        .trim();
+      const lower = rawName.toLowerCase();
+      if (FORBIDDEN_CFB_ENTRIES.has(lower)) return false;
+      if (lower === "__properties_version1.0" || lower.startsWith("__substg1.0_")) {
+        sawMapiEntry = true;
+      }
+    }
+
+    if (sector >= totalFatEntries) return false;
+    sector = readFat(sector);
+  }
+
+  return sawMapiEntry;
 }
 
 /**
@@ -192,5 +694,5 @@ async function readUtf8Text(source: ByteSource): Promise<string | null> {
   } catch {
     return null;
   }
-  return firstLine.replace(/^﻿/, "");
+  return firstLine.replace(/^\uFEFF/, "");
 }

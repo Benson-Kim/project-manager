@@ -1,7 +1,9 @@
+import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import type { BackupKind, BackupResult } from "./backup";
-import type { Logger } from "./log";
+import { redactUserPaths, scrubSecrets } from "./describe-error";
+import { singleLine, type Logger } from "./log";
 
 /**
  * The latest backup runs on this PC, read by Settings > Backup status and the copy reminder.
@@ -26,9 +28,11 @@ export interface BackupStatus {
 
 export type BackupOutcome = { result: BackupResult; copyDir?: string } | { error: unknown };
 
+export const MAX_STATUS_FILE_BYTES = 64 * 1024;
+
 function messageOf(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err);
-  return text.slice(0, MAX_STATUS_MESSAGE);
+  return singleLine(redactUserPaths(scrubSecrets(text))).slice(0, MAX_STATUS_MESSAGE);
 }
 
 /**
@@ -82,6 +86,10 @@ export function copyOverdue(status: BackupStatus | null, now: Date): boolean {
 /** The recorded status, or null when there is none or it cannot be read. */
 export async function readBackupStatus(file: string): Promise<BackupStatus | null> {
   try {
+    const stat = await fs.lstat(file);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_STATUS_FILE_BYTES) {
+      return null;
+    }
     const parsed = JSON.parse(await fs.readFile(file, "utf8")) as Partial<BackupStatus> | null;
     if (parsed?.version !== 1 || typeof parsed.lastAttempt?.at !== "string") return null;
     return parsed as BackupStatus;
@@ -102,13 +110,21 @@ export async function recordBackup(
   log: Logger,
   now = new Date(),
 ): Promise<void> {
+  const tmp = `${file}.${crypto.randomBytes(8).toString("hex")}.tmp`;
   try {
     const status = nextBackupStatus(await readBackupStatus(file), kind, outcome, now);
     await fs.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(status, null, 2), "utf8");
+    const fh = await fs.open(tmp, "wx", 0o600);
+    try {
+      await fh.writeFile(JSON.stringify(status, null, 2), "utf8");
+    } finally {
+      await fh.close();
+    }
     await fs.rename(tmp, file);
   } catch (err) {
-    log.warn(`[backup] could not record the backup status in ${file}: ${messageOf(err)}`);
+    await fs.unlink(tmp).catch(() => undefined);
+    log.warn(
+      `[backup] could not record the backup status in ${redactUserPaths(file)}: ${messageOf(err)}`,
+    );
   }
 }

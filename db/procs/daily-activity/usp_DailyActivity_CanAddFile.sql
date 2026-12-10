@@ -14,18 +14,29 @@ CREATE OR ALTER PROCEDURE dbo.usp_DailyActivity_CanAddFile
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRAN;
+
+    DECLARE @ProjectId INT;
+    SELECT @ProjectId = ProjectId
+    FROM app.DailyActivity WITH (UPDLOCK, HOLDLOCK)
+    WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
 
     EXEC dbo.usp_DailyActivity_AssertAccess
          @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'daily-activities:update';
 
-    DECLARE @ProjectId INT =
-        (SELECT ProjectId FROM app.DailyActivity WHERE DailyActivityId = @DailyActivityId);
+    DECLARE @UsedBytes BIGINT =
+        ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
+                WHERE IsDeleted = 0
+                  AND (ProjectId = @ProjectId OR (@ProjectId IS NULL AND ProjectId IS NULL))), 0);
+
+    COMMIT;
 
     SELECT @ProjectId AS ProjectId,
-           ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
-                   WHERE IsDeleted = 0
-                     AND (ProjectId = @ProjectId OR (@ProjectId IS NULL AND ProjectId IS NULL))), 0)
-               AS UsedBytes;
+           @UsedBytes AS UsedBytes;
 END;
 GO

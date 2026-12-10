@@ -3,9 +3,9 @@ import fsp from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { backupDatabase, latestBackup } from "../backup";
+import { backupDatabase, latestBackup, restoreDatabase } from "../backup";
 
-const db = vi.hoisted(() => ({ verifyFails: false }));
+const db = vi.hoisted(() => ({ verifyFails: false, queries: [] as string[], batches: [] as string[] }));
 
 vi.mock("../db", () => ({
   sql: { NVarChar: "NVarChar" },
@@ -19,7 +19,20 @@ vi.mock("../db", () => ({
           inputs[name] = value;
           return req;
         },
+        query: async (text: string) => {
+          db.queries.push(text);
+          if (text.includes("sp_getapplock")) return { recordset: [{ lockResult: 0 }] };
+          if (text.includes("RESTORE FILELISTONLY")) {
+            return { recordset: [{ LogicalName: "ProjectManager", Type: "D" }] };
+          }
+          if (text.includes("sys.master_files")) return { recordset: [] };
+          if (text.includes("InstanceDefaultDataPath")) {
+            return { recordset: [{ dataPath: path.dirname(inputs.src ?? dir), logPath: path.dirname(inputs.src ?? dir) }] };
+          }
+          return { recordset: [] };
+        },
         batch: async (text: string) => {
+          db.batches.push(text);
           if (text.startsWith("BACKUP DATABASE")) {
             fs.writeFileSync(inputs.file!, "backup bytes");
             return {};
@@ -46,6 +59,8 @@ let dir: string;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "pm-backup-"));
   db.verifyFails = false;
+  db.queries = [];
+  db.batches = [];
 });
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -125,5 +140,29 @@ describe("copying a backup to the chosen folder", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("restoreDatabase hardening", () => {
+  it("refuses UNC share backup paths before touching SQL or disk", async () => {
+    await expect(
+      restoreDatabase("\\\\attacker\\share\\evil.bak", {
+        target,
+        backupDir: dir,
+        log: log as never,
+      }),
+    ).rejects.toThrow(/network UNC path/);
+    expect(db.batches).toEqual([]);
+  });
+
+  it("stages the backup exclusively, enforces WITH CHECKSUM on VERIFYONLY, parameterizes DB_ID, and cleans up", async () => {
+    const bakFile = path.join(dir, "ProjectManager_2026-12-09_manual.bak");
+    fs.writeFileSync(bakFile, "valid backup");
+    await restoreDatabase(bakFile, { target, backupDir: dir, log: log as never });
+    expect(db.batches.some((b) => b.includes("RESTORE VERIFYONLY FROM DISK = @src WITH CHECKSUM"))).toBe(
+      true,
+    );
+    expect(db.batches.some((b) => b.includes("IF DB_ID(@db) IS NOT NULL"))).toBe(true);
+    expect(fs.readdirSync(dir).filter((f) => f.includes(".tmp"))).toEqual([]);
   });
 });

@@ -1,8 +1,9 @@
 import { randomBytes } from "crypto";
+import { constants as fsConstants } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import { connect, quoteName, sql, type DbTarget } from "./db";
-import type { Logger } from "./log";
+import { redactUserPaths, type Logger } from "./log";
 import { mirrorUploads } from "./uploads-mirror";
 
 /**
@@ -40,12 +41,14 @@ export interface BackupResult {
 }
 
 const BAK = /\.bak$/i;
+const STALE_TEMP_MS = 60 * 60_000;
+const STALE_TEMP_RE = /\.(?:partial|tmp)$/i;
 
 async function assertNotSymlink(target: string): Promise<void> {
   try {
     const stat = await fs.lstat(target);
     if (stat.isSymbolicLink()) {
-      throw new Error(`Refusing symbolic link at ${target}`);
+      throw new Error(`Refusing symbolic link at ${redactUserPaths(target)}`);
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -53,16 +56,103 @@ async function assertNotSymlink(target: string): Promise<void> {
   }
 }
 
+async function assertNoSymlinkAncestors(dir: string): Promise<void> {
+  let cur = path.resolve(dir);
+  for (let i = 0; i < 64; i++) {
+    await assertNotSymlink(cur);
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+}
+
+async function assertRegularNonSymlinkFile(file: string): Promise<void> {
+  const stat = await fs.lstat(file);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`Refusing symbolic link or non-regular file at ${redactUserPaths(file)}`);
+  }
+}
+
+async function cleanStaleTempFiles(dir: string, log: Logger): Promise<void> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(dir);
+  } catch {
+    return;
+  }
+  const cutoff = Date.now() - STALE_TEMP_MS;
+  for (const name of entries) {
+    if (!STALE_TEMP_RE.test(name)) continue;
+    const candidate = path.join(dir, name);
+    try {
+      const st = await fs.lstat(candidate);
+      if (st.isSymbolicLink() || !st.isFile() || st.mtimeMs > cutoff) continue;
+      await fs.unlink(candidate);
+    } catch (err) {
+      log.warn(`[backup] could not prune stale temp file ${redactUserPaths(candidate)}: ${String(err)}`);
+    }
+  }
+}
+
+async function withBackupAppLock<T>(pool: sql.ConnectionPool, fn: () => Promise<T>): Promise<T> {
+  const req = pool.request() as sql.Request & { query?: sql.Request["query"] };
+  let locked = false;
+  if (typeof req.query === "function") {
+    const res = await req
+      .input("resource", sql.NVarChar, "modulus-backup-op")
+      .query<{ lockResult: number }>(
+        "DECLARE @r INT; EXEC @r = sp_getapplock @Resource = @resource, @LockMode = N'Exclusive', @LockOwner = N'Session', @LockTimeout = 0; SELECT @r AS lockResult;",
+      );
+    const lockCode = res.recordset?.[0]?.lockResult ?? -1;
+    if (lockCode < 0) {
+      throw new Error("Another backup or restore operation is already in progress.");
+    }
+    locked = true;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (locked) {
+      const rel = pool.request() as sql.Request & { query?: sql.Request["query"] };
+      if (typeof rel.query === "function") {
+        await rel
+          .input("resource", sql.NVarChar, "modulus-backup-op")
+          .query("EXEC sp_releaseapplock @Resource = @resource, @LockOwner = N'Session';")
+          .catch(() => undefined);
+      }
+    }
+  }
+}
+
+function isInsideBaseDir(targetPath: string, baseDir: string): boolean {
+  const resolvedTarget = path.resolve(targetPath).toLowerCase();
+  const resolvedBase = path.resolve(baseDir).replace(/[\\/]+$/, "").toLowerCase();
+  return (
+    resolvedTarget === resolvedBase ||
+    resolvedTarget.startsWith(`${resolvedBase}\\`) ||
+    resolvedTarget.startsWith(`${resolvedBase}/`)
+  );
+}
+
+const OPEN_RDONLY_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+
 async function copyFileExclusive(
   source: string,
   tempPath: string,
   finalPath?: string,
 ): Promise<void> {
-  await assertNotSymlink(source);
+  const srcLink = await fs.lstat(source);
+  if (srcLink.isSymbolicLink() || !srcLink.isFile()) {
+    throw new Error(`Refusing symbolic link or non-regular source at ${source}`);
+  }
   if (finalPath) await assertNotSymlink(finalPath);
-  const srcHandle = await fs.open(source, "r");
+  const srcHandle = await fs.open(source, OPEN_RDONLY_NOFOLLOW);
   let dstHandle: fs.FileHandle | null = null;
   try {
+    const opened = await srcHandle.stat();
+    if (!opened.isFile() || opened.dev !== srcLink.dev || opened.ino !== srcLink.ino) {
+      throw new Error(`Refusing swapped or non-regular source at ${source}`);
+    }
     dstHandle = await fs.open(tempPath, "wx");
     const buffer = Buffer.allocUnsafe(65536);
     let offset = 0;
@@ -104,31 +194,35 @@ export function backupFileName(database: string, kind: BackupKind, now = new Dat
   const stamp =
     `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}_` +
     `${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
-  return `${database}_${stamp}_${kind}.bak`;
+  const unique = randomBytes(3).toString("hex");
+  return `${database}_${stamp}_${unique}_${kind}.bak`;
 }
 
 export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Promise<BackupResult> {
   const { target, log } = opts;
-  await assertNotSymlink(opts.backupDir);
+  await assertNoSymlinkAncestors(opts.backupDir);
   await fs.mkdir(opts.backupDir, { recursive: true });
+  await cleanStaleTempFiles(opts.backupDir, log);
   const file = path.join(opts.backupDir, backupFileName(target.database, kind));
   await assertNotSymlink(file);
 
   const pool = await connect(target, "master", 1);
   try {
-    log.info(`[backup] ${kind} -> ${file}`);
-    await pool
-      .request()
-      .input("file", sql.NVarChar, file)
-      .input("name", sql.NVarChar, `Modulus ${kind} backup`)
-      .batch(
-        `BACKUP DATABASE ${quoteName(target.database)} TO DISK = @file ` +
-          `WITH INIT, FORMAT, CHECKSUM, NAME = @name`,
-      );
-    await pool
-      .request()
-      .input("file", sql.NVarChar, file)
-      .batch("RESTORE VERIFYONLY FROM DISK = @file WITH CHECKSUM");
+    await withBackupAppLock(pool, async () => {
+      log.info(`[backup] ${kind} -> ${redactUserPaths(file)}`);
+      await pool
+        .request()
+        .input("file", sql.NVarChar, file)
+        .input("name", sql.NVarChar, `Modulus ${kind} backup`)
+        .batch(
+          `BACKUP DATABASE ${quoteName(target.database)} TO DISK = @file ` +
+            `WITH INIT, FORMAT, CHECKSUM, NAME = @name`,
+        );
+      await pool
+        .request()
+        .input("file", sql.NVarChar, file)
+        .batch("RESTORE VERIFYONLY FROM DISK = @file WITH CHECKSUM");
+    });
   } catch (err) {
     // The file is the only evidence of which half failed, and it is about to go: a backup
     // that wrote nothing and a backup that could not be read back look the same in the log.
@@ -136,7 +230,7 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
       (s) => `${s.size} byte(s)`,
       () => "no file",
     );
-    log.error(`[backup] ${kind} failed after writing ${wrote} to ${file}`, err);
+    log.error(`[backup] ${kind} failed after writing ${wrote} to ${redactUserPaths(file)}`, err);
     // A partial or unverified file would pass for today's backup (latestBackup) and stop retries.
     await fs.unlink(file).catch(() => undefined);
     throw err;
@@ -150,8 +244,9 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
 
   if (opts.copyDir) {
     try {
-      await assertNotSymlink(opts.copyDir);
+      await assertNoSymlinkAncestors(opts.copyDir);
       await fs.mkdir(opts.copyDir, { recursive: true });
+      await cleanStaleTempFiles(opts.copyDir, log);
       const copy = path.join(opts.copyDir, path.basename(file));
       const tempCopy = `${copy}.${randomBytes(8).toString("hex")}.tmp`;
       await copyFileExclusive(file, tempCopy, copy);
@@ -160,11 +255,12 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
       // The attachments sit next to the database copies: the records are useless without them.
       // A folder that cannot be read throws, so the copy is reported failed, not complete.
       if (opts.uploadsDir) {
+        await assertNoSymlinkAncestors(opts.uploadsDir);
         const mirrored = await mirrorUploads(opts.uploadsDir, path.join(opts.copyDir, "Uploads"));
         result.uploadsCopied = mirrored.copied;
         if (mirrored.damaged.length > 0) {
           throw new Error(
-            `${mirrored.damaged.length} attachment file(s) in ${opts.uploadsDir} are damaged ` +
+            `${mirrored.damaged.length} attachment file(s) are damaged ` +
               `and were not copied: ${mirrored.damaged.slice(0, 5).join(", ")}` +
               (mirrored.damaged.length > 5 ? " and more" : ""),
           );
@@ -173,11 +269,11 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
     } catch (err) {
       // The local backup is still good; surface the copy problem to the user.
       result.copyError = err instanceof Error ? err.message : String(err);
-      log.warn(`[backup] copy to ${opts.copyDir} failed: ${result.copyError}`);
+      log.warn(`[backup] copy to ${redactUserPaths(opts.copyDir)} failed: ${result.copyError}`);
     }
   }
   log.info(
-    `[backup] ok (${(size / 1048576).toFixed(1)} MB)${result.copy ? `, copied to ${result.copy}` : ""}` +
+    `[backup] ok (${(size / 1048576).toFixed(1)} MB)${result.copy ? `, copied to ${redactUserPaths(result.copy)}` : ""}` +
       (result.uploadsCopied ? `, ${result.uploadsCopied} new attachment file(s) copied` : ""),
   );
   return result;
@@ -237,89 +333,104 @@ export async function restoreDatabase(
   opts: { target: DbTarget; backupDir: string; log: Logger },
 ): Promise<void> {
   const { target, log } = opts;
-  await assertNotSymlink(bakFile);
-  await assertNotSymlink(opts.backupDir);
-  // SQL Server reads the file as its service account: stage it in backupDir.
-  let source = bakFile;
-  if (
-    path.resolve(path.dirname(bakFile)).toLowerCase() !== path.resolve(opts.backupDir).toLowerCase()
-  ) {
-    source = path.join(opts.backupDir, `restore-source_${randomBytes(12).toString("hex")}.bak.tmp`);
-    await copyFileExclusive(bakFile, source);
+  if (bakFile.trim().startsWith("\\\\")) {
+    throw new Error("Refusing to restore directly from a network UNC path.");
   }
+  await assertNoSymlinkAncestors(path.dirname(bakFile));
+  await assertRegularNonSymlinkFile(bakFile);
+  await assertNoSymlinkAncestors(opts.backupDir);
+  await cleanStaleTempFiles(opts.backupDir, log);
+
+  // Always stage into a unique unshared temp copy in backupDir to prevent TOCTOU swaps
+  // on external files or user-accessible folders between VERIFYONLY and RESTORE DATABASE.
+  const source = path.join(
+    opts.backupDir,
+    `restore-source_${randomBytes(12).toString("hex")}.bak.tmp`,
+  );
+  await copyFileExclusive(bakFile, source);
 
   const db = quoteName(target.database);
   const pool = await connect(target, "master", 1); // one connection: SINGLE_USER must be ours
   try {
-    // Validates checksums when the backup has them (ours always do).
-    await pool
-      .request()
-      .input("src", sql.NVarChar, source)
-      .batch("RESTORE VERIFYONLY FROM DISK = @src");
-    const files = await pool
-      .request()
-      .input("src", sql.NVarChar, source)
-      .query<{ LogicalName: string; Type: string }>("RESTORE FILELISTONLY FROM DISK = @src");
-
-    const current = await pool
-      .request()
-      .input("db", sql.NVarChar, target.database)
-      .query<{ type_desc: string; physical_name: string }>(
-        "SELECT type_desc, physical_name FROM sys.master_files WHERE database_id = DB_ID(@db) ORDER BY file_id",
-      );
-    const defaults = await pool
-      .request()
-      .query<{ dataPath: string; logPath: string }>(
-        "SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(4000)) AS dataPath, " +
-          "CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS NVARCHAR(4000)) AS logPath",
-      );
-    const currentData = current.recordset
-      .filter((f) => f.type_desc === "ROWS")
-      .map((f) => f.physical_name);
-    const currentLog = current.recordset
-      .filter((f) => f.type_desc === "LOG")
-      .map((f) => f.physical_name);
-
-    const request = pool.request().input("src", sql.NVarChar, source);
-    const moves: string[] = [];
-    let dataIndex = 0;
-    let logIndex = 0;
-    files.recordset.forEach((f, i) => {
-      const isLog = f.Type === "L";
-      const existing = isLog ? currentLog[logIndex] : currentData[dataIndex];
-      const suffix = isLog
-        ? logIndex === 0
-          ? "_log.ldf"
-          : `_log${logIndex}.ldf`
-        : dataIndex === 0
-          ? ".mdf"
-          : `_${dataIndex}.ndf`;
-      const dir = isLog ? defaults.recordset[0].logPath : defaults.recordset[0].dataPath;
-      const dest = existing ?? path.join(dir, `${target.database}${suffix}`);
-      if (isLog) logIndex++;
-      else dataIndex++;
-      request.input(`l${i}`, sql.NVarChar, f.LogicalName).input(`p${i}`, sql.NVarChar, dest);
-      moves.push(`MOVE @l${i} TO @p${i}`);
-    });
-
-    log.info(`[restore] restoring ${target.database} from ${bakFile}`);
-    const exists = currentData.length > 0;
-    if (exists)
-      await pool.request().batch(`ALTER DATABASE ${db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE`);
-    try {
-      await request.batch(
-        `RESTORE DATABASE ${db} FROM DISK = @src WITH REPLACE, RECOVERY, ${moves.join(", ")}`,
-      );
-    } finally {
+    await withBackupAppLock(pool, async () => {
+      // Require CHECKSUM verification on restore so tampered/damaged backups fail closed.
       await pool
         .request()
-        .batch(
-          `IF DB_ID(N'${target.database.replace(/'/g, "''")}') IS NOT NULL ALTER DATABASE ${db} SET MULTI_USER`,
+        .input("src", sql.NVarChar, source)
+        .batch("RESTORE VERIFYONLY FROM DISK = @src WITH CHECKSUM");
+      const files = await pool
+        .request()
+        .input("src", sql.NVarChar, source)
+        .query<{ LogicalName: string; Type: string }>("RESTORE FILELISTONLY FROM DISK = @src");
+
+      const current = await pool
+        .request()
+        .input("db", sql.NVarChar, target.database)
+        .query<{ type_desc: string; physical_name: string }>(
+          "SELECT type_desc, physical_name FROM sys.master_files WHERE database_id = DB_ID(@db) ORDER BY file_id",
         );
-    }
-    log.info("[restore] done");
+      const defaults = await pool
+        .request()
+        .query<{ dataPath: string; logPath: string }>(
+          "SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(4000)) AS dataPath, " +
+            "CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS NVARCHAR(4000)) AS logPath",
+        );
+      const defaultDataDir = defaults.recordset[0]?.dataPath;
+      const defaultLogDir = defaults.recordset[0]?.logPath;
+      if (!defaultDataDir || !defaultLogDir) {
+        throw new Error("Could not determine SQL Server default data/log directories.");
+      }
+
+      const currentData = current.recordset
+        .filter((f) => f.type_desc === "ROWS")
+        .map((f) => f.physical_name);
+      const currentLog = current.recordset
+        .filter((f) => f.type_desc === "LOG")
+        .map((f) => f.physical_name);
+
+      const request = pool.request().input("src", sql.NVarChar, source);
+      const moves: string[] = [];
+      let dataIndex = 0;
+      let logIndex = 0;
+      files.recordset.forEach((f, i) => {
+        const isLog = f.Type === "L";
+        const existing = isLog ? currentLog[logIndex] : currentData[dataIndex];
+        const suffix = isLog
+          ? logIndex === 0
+            ? "_log.ldf"
+            : `_log${logIndex}.ldf`
+          : dataIndex === 0
+            ? ".mdf"
+            : `_${dataIndex}.ndf`;
+        const dir = isLog ? defaultLogDir : defaultDataDir;
+        const dest = existing ?? path.join(dir, `${target.database}${suffix}`);
+        if (!existing && !isInsideBaseDir(dest, dir)) {
+          throw new Error(`Unsafe restore target path outside SQL Server default directory.`);
+        }
+        if (isLog) logIndex++;
+        else dataIndex++;
+        request.input(`l${i}`, sql.NVarChar, f.LogicalName).input(`p${i}`, sql.NVarChar, dest);
+        moves.push(`MOVE @l${i} TO @p${i}`);
+      });
+
+      log.info(`[restore] restoring ${target.database} from ${redactUserPaths(bakFile)}`);
+      const exists = currentData.length > 0;
+      if (exists)
+        await pool.request().batch(`ALTER DATABASE ${db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE`);
+      try {
+        await request.batch(
+          `RESTORE DATABASE ${db} FROM DISK = @src WITH REPLACE, RECOVERY, ${moves.join(", ")}`,
+        );
+      } finally {
+        await pool
+          .request()
+          .input("db", sql.NVarChar, target.database)
+          .batch(`IF DB_ID(@db) IS NOT NULL ALTER DATABASE ${db} SET MULTI_USER`);
+      }
+      log.info("[restore] done");
+    });
   } finally {
     await pool.close();
-    if (source !== bakFile) await fs.unlink(source).catch(() => undefined);
+    await fs.unlink(source).catch(() => undefined);
   }
 }

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, createReadStream, createWriteStream } from "node:fs";
-import { access, lstat, mkdir, rename, statfs, unlink, utimes } from "node:fs/promises";
+import { constants, createWriteStream } from "node:fs";
+import { access, lstat, mkdir, open, rename, statfs, unlink, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { once } from "node:events";
 import { Transform } from "node:stream";
@@ -26,6 +26,7 @@ import { getUploadsEnv, uploadsEnabled } from "@/lib/env";
 export const TEMP_DIR = ".tmp";
 
 const HASH = /^[0-9a-f]{64}$/;
+const O_NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 
 let checkedRoot: string | null = null;
 
@@ -37,6 +38,78 @@ export class UploadsDisabledError extends Error {
   }
 }
 
+export class UploadTooLargeError extends Error {
+  constructor() {
+    super("The upload is larger than the limit");
+    this.name = "UploadTooLargeError";
+  }
+}
+
+export class UploadTimeoutError extends Error {
+  constructor(message = "The upload timed out") {
+    super(message);
+    this.name = "UploadTimeoutError";
+  }
+}
+
+export class UploadAbortedError extends Error {
+  constructor() {
+    super("The upload was aborted");
+    this.name = "UploadAbortedError";
+  }
+}
+
+/**
+ * Verify that `root` and every relative segment underneath it exist as real,
+ * non-symlink/non-junction directories.
+ */
+export async function assertNoSymlinkAncestors(
+  root: string,
+  segments: readonly string[] = [],
+  { allowMissing = false }: { allowMissing?: boolean } = {},
+): Promise<void> {
+  let current = root;
+  const checks = [root, ...segments.map((seg) => (current = path.join(current, seg)))];
+  for (const dir of checks) {
+    try {
+      const info = await lstat(dir);
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        throw new Error(`Refusing symbolic link or non-directory at ${dir}`);
+      }
+    } catch (err) {
+      if (allowMissing && (err as NodeJS.ErrnoException).code === "ENOENT") {
+        return;
+      }
+      throw err;
+    }
+  }
+}
+
+/**
+ * Open a regular file without following symlinks/junctions, re-verifying `(dev, ino)`
+ * on the open file descriptor against `lstat()`.
+ */
+export async function openNoFollow(
+  filePath: string,
+  flags: number = constants.O_RDONLY,
+): Promise<{ handle: FileHandle; size: number }> {
+  const linkStat = await lstat(filePath);
+  if (linkStat.isSymbolicLink() || !linkStat.isFile()) {
+    throw new Error(`Refusing symbolic link or non-file at ${filePath}`);
+  }
+  const handle = await open(filePath, flags | O_NOFOLLOW);
+  try {
+    const fdStat = await handle.stat();
+    if (!fdStat.isFile() || fdStat.dev !== linkStat.dev || fdStat.ino !== linkStat.ino) {
+      throw new Error(`File changed or linked during open at ${filePath}`);
+    }
+    return { handle, size: fdStat.size };
+  } catch (err) {
+    await handle.close().catch(() => undefined);
+    throw err;
+  }
+}
+
 /**
  * UPLOADS_DIR, created and checked writable on first use (not at build time).
  * Throws when the folder cannot be written: the handler logs it and answers 500.
@@ -45,8 +118,13 @@ export class UploadsDisabledError extends Error {
 export async function uploadsRoot(): Promise<string> {
   if (!uploadsEnabled()) throw new UploadsDisabledError();
   const root = getUploadsEnv().UPLOADS_DIR;
-  if (checkedRoot === root) return root;
+  if (checkedRoot === root) {
+    await assertNoSymlinkAncestors(root, [TEMP_DIR]);
+    return root;
+  }
+  await assertNoSymlinkAncestors(root, [TEMP_DIR], { allowMissing: true });
   await mkdir(path.join(/* turbopackIgnore: true */ root, TEMP_DIR), { recursive: true });
+  await assertNoSymlinkAncestors(root, [TEMP_DIR]);
   await access(root, constants.W_OK);
   checkedRoot = root;
   return root;
@@ -92,76 +170,153 @@ export interface ReceivedUpload {
   size: number;
 }
 
-export class UploadTooLargeError extends Error {
-  constructor() {
-    super("The upload is larger than the limit");
-    this.name = "UploadTooLargeError";
-  }
+export interface ReceiveUploadOptions {
+  signal?: AbortSignal;
+  idleTimeoutMs?: number;
+  totalTimeoutMs?: number;
 }
+
+const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
+const DEFAULT_TOTAL_TIMEOUT_MS = 300_000;
 
 /**
  * Stream a request body into a temp file, hashing and counting as it goes.
  * Stops reading as soon as the body passes `maxBytes` (UploadTooLargeError),
- * so an oversized upload never fills the disk. The temp file is removed on
- * any failure.
+ * times out, or aborts. Keeps an error listener on the WriteStream throughout.
  */
 export async function receiveUpload(
   body: ReadableStream<Uint8Array>,
   root: string,
   maxBytes: number,
+  options: ReceiveUploadOptions = {},
 ): Promise<ReceivedUpload> {
+  await assertNoSymlinkAncestors(root, [TEMP_DIR]);
   const tempPath = path.join(/* turbopackIgnore: true */ root, TEMP_DIR, randomUUID());
   const out = createWriteStream(tempPath, { flags: "wx" });
   const hash = createHash("sha256");
   const reader = body.getReader();
+  const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+  const totalTimeoutMs = options.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS;
+  const signal = options.signal;
+
+  let streamError: unknown = null;
+  let onAbortWait: (() => void) | null = null;
+  const onOutError = (err: unknown) => {
+    if (streamError === null) streamError = err;
+    onAbortWait?.();
+  };
+  out.on("error", onOutError);
+
+  const startedAt = Date.now();
   let size = 0;
+
+  const raceWithGuards = async <T>(work: Promise<T>): Promise<T> => {
+    if (streamError !== null) throw streamError;
+    if (signal?.aborted) throw new UploadAbortedError();
+
+    const elapsed = Date.now() - startedAt;
+    const remainingTotal = totalTimeoutMs - elapsed;
+    if (remainingTotal <= 0) throw new UploadTimeoutError("The upload exceeded the total time limit");
+
+    let idleTimer: NodeJS.Timeout | undefined;
+    let totalTimer: NodeJS.Timeout | undefined;
+    let signalHandler: (() => void) | undefined;
+
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        onAbortWait = () => {
+          if (streamError !== null) reject(streamError);
+        };
+        if (signal) {
+          signalHandler = () => reject(new UploadAbortedError());
+          signal.addEventListener("abort", signalHandler, { once: true });
+        }
+        if (idleTimeoutMs > 0 && Number.isFinite(idleTimeoutMs)) {
+          idleTimer = setTimeout(
+            () => reject(new UploadTimeoutError("The upload stalled while reading")),
+            idleTimeoutMs,
+          );
+        }
+        if (totalTimeoutMs > 0 && Number.isFinite(totalTimeoutMs)) {
+          totalTimer = setTimeout(
+            () => reject(new UploadTimeoutError("The upload exceeded the total time limit")),
+            remainingTotal,
+          );
+        }
+        work.then(resolve, reject);
+      });
+    } finally {
+      onAbortWait = null;
+      if (idleTimer) clearTimeout(idleTimer);
+      if (totalTimer) clearTimeout(totalTimer);
+      if (signal && signalHandler) signal.removeEventListener("abort", signalHandler);
+    }
+  };
+
   try {
-    await once(out, "open");
+    await raceWithGuards(once(out, "open"));
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await raceWithGuards(reader.read());
       if (done) break;
+      if (streamError !== null) throw streamError;
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel().catch(() => undefined);
         throw new UploadTooLargeError();
       }
       hash.update(value);
-      if (!out.write(value)) await once(out, "drain");
+      if (!out.write(value)) await raceWithGuards(once(out, "drain"));
+      if (streamError !== null) throw streamError;
     }
     out.end();
-    await once(out, "finish");
+    await raceWithGuards(once(out, "finish"));
+    if (streamError !== null) throw streamError;
     return { tempPath, sha256: hash.digest("hex"), size };
   } catch (err) {
-    // Close the handle before unlinking (Windows refuses to delete an open file);
-    // finished() also settles when the stream had already closed.
+    await reader.cancel().catch(() => undefined);
     out.destroy();
     await finished(out).catch(() => undefined);
     await unlink(tempPath).catch(() => undefined);
     throw err;
   } finally {
+    out.off("error", onOutError);
     reader.releaseLock();
   }
 }
 
-const MAX_COMMIT_TRACK = 10_000;
-const commitGeneration = new Map<string, number>();
-const activeHashCommits = new Map<string, number>();
+interface HashBatchState {
+  active: number;
+  anySucceeded: boolean;
+  needsRollbackCleanup: boolean;
+  rollbackRequested: boolean;
+}
 
-function bumpCommitGeneration(sha256: string): number {
-  const next = (commitGeneration.get(sha256) ?? 0) + 1;
-  commitGeneration.delete(sha256);
-  if (commitGeneration.size >= MAX_COMMIT_TRACK) {
-    const oldest = commitGeneration.keys().next().value;
-    if (oldest !== undefined) commitGeneration.delete(oldest);
+const hashBatches = new Map<string, HashBatchState>();
+const hashLocks = new Map<string, Promise<void>>();
+
+async function withHashLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = hashLocks.get(key) ?? Promise.resolve();
+  let releaseLock!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+  const chained = previous.then(() => gate, () => gate);
+  hashLocks.set(key, chained);
+  await previous.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    releaseLock();
+    if (hashLocks.get(key) === chained) hashLocks.delete(key);
   }
-  commitGeneration.set(sha256, next);
-  return next;
 }
 
 export interface TrackedCommit {
   storagePath: string;
   created: boolean;
-  /** Delete the newly written blob only if no sibling upload shared the hash. */
+  /** Signal that metadata persistence succeeded so peers never roll back this blob. */
+  markPersisted?: () => void;
+  /** Delete the newly written blob only if no sibling upload shared or persisted the hash. */
   rollback: () => Promise<void>;
   /** Release the in-flight commit lease for this hash. */
   release: () => void;
@@ -178,64 +333,111 @@ export async function commitUploadTracked(
   const storagePath = storagePathOf(upload.sha256);
   const dest = resolveStoredFile(root, storagePath);
   const sha = upload.sha256;
-  activeHashCommits.set(sha, (activeHashCommits.get(sha) ?? 0) + 1);
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    const count = (activeHashCommits.get(sha) ?? 1) - 1;
-    if (count <= 0) activeHashCommits.delete(sha);
-    else activeHashCommits.set(sha, count);
-  };
+  const batchKey = `${path.resolve(root)}\0${sha}`;
+  const a = sha.slice(0, 2);
+  const b = sha.slice(2, 4);
 
-  try {
-    const gen = bumpCommitGeneration(sha);
-    await mkdir(path.dirname(dest), { recursive: true });
-    if (await reuseStored(dest, upload)) {
-      await discardUpload(upload);
-      return {
-        storagePath,
-        created: false,
-        rollback: async () => undefined,
-        release,
+  return withHashLock(batchKey, async () => {
+    let state = hashBatches.get(batchKey);
+    if (!state) {
+      state = {
+        active: 0,
+        anySucceeded: false,
+        needsRollbackCleanup: false,
+        rollbackRequested: false,
       };
+      hashBatches.set(batchKey, state);
     }
-    try {
-      // Replaces a damaged stored file too: the upload's bytes are the ones its name promises.
-      await rename(upload.tempPath, dest);
-      return {
-        storagePath,
-        created: true,
-        rollback: async () => {
-          if (commitGeneration.get(sha) !== gen || (activeHashCommits.get(sha) ?? 0) > 1) {
-            return;
-          }
+    state.active++;
+
+    let persistedByThis = false;
+    let rolledBackByThis = false;
+    let released = false;
+
+    const finalizeLocked = async () => {
+      if (state.active === 0) {
+        if (state.needsRollbackCleanup && state.rollbackRequested && !state.anySucceeded) {
+          state.needsRollbackCleanup = false;
           await removeStoredFile(root, storagePath);
-        },
-        release,
-      };
+        }
+        if (hashBatches.get(batchKey) === state) hashBatches.delete(batchKey);
+      }
+    };
+
+    const markPersisted = () => {
+      if (persistedByThis) return;
+      persistedByThis = true;
+      state.anySucceeded = true;
+      state.needsRollbackCleanup = false;
+    };
+
+    const release = () => {
+      if (released) return;
+      released = true;
+      if (!rolledBackByThis && !persistedByThis) {
+        // Callers that invoke release() without rollback() (e.g. commitUpload) succeeded.
+        state.anySucceeded = true;
+      }
+      void withHashLock(batchKey, async () => {
+        state.active = Math.max(0, state.active - 1);
+        await finalizeLocked();
+      });
+    };
+
+    const rollback = async () => {
+      if (rolledBackByThis) return;
+      rolledBackByThis = true;
+      await withHashLock(batchKey, async () => {
+        state.rollbackRequested = true;
+        if (state.active <= 1 && state.needsRollbackCleanup && !state.anySucceeded) {
+          state.needsRollbackCleanup = false;
+          await removeStoredFile(root, storagePath);
+        }
+      });
+    };
+
+    try {
+      await assertNoSymlinkAncestors(root, [a, b], { allowMissing: true });
+      await mkdir(path.dirname(dest), { recursive: true });
+      await assertNoSymlinkAncestors(root, [a, b]);
+
+      if (await reuseStored(dest, upload)) {
+        await discardUpload(upload);
+        return { storagePath, created: false, markPersisted, rollback, release };
+      }
+
+      try {
+        // Replaces a damaged stored file too: the upload's bytes are the ones its name promises.
+        await rename(upload.tempPath, dest);
+        state.needsRollbackCleanup = true;
+        return { storagePath, created: true, markPersisted, rollback, release };
+      } catch (err) {
+        if (!(await reuseStored(dest, upload))) throw err;
+        await discardUpload(upload);
+        return { storagePath, created: false, markPersisted, rollback, release };
+      }
     } catch (err) {
-      // A parallel upload of the same bytes won the race (or Windows holds the
-      // existing file open for a download): use it only when its bytes are right.
-      if (!(await reuseStored(dest, upload))) throw err;
-      await discardUpload(upload);
-      return {
-        storagePath,
-        created: false,
-        rollback: async () => undefined,
-        release,
-      };
+      rolledBackByThis = true;
+      state.active = Math.max(0, state.active - 1);
+      await finalizeLocked();
+      throw err;
     }
-  } catch (err) {
-    release();
-    throw err;
-  }
+  });
 }
 
 /** Remove a newly committed stored file best-effort when metadata persistence fails. */
 export async function removeStoredFile(root: string, storagePath: string): Promise<void> {
   const dest = resolveStoredFile(root, storagePath);
-  await unlink(dest).catch(() => undefined);
+  const [a, b] = storagePath.split("/");
+  try {
+    if (!a || !b) return;
+    await assertNoSymlinkAncestors(root, [a, b]);
+    const info = await lstat(dest);
+    if (info.isSymbolicLink() || !info.isFile()) return;
+    await unlink(dest);
+  } catch {
+    /* already absent or unsafe */
+  }
 }
 
 /**
@@ -244,6 +446,7 @@ export async function removeStoredFile(root: string, storagePath: string): Promi
  */
 export async function commitUpload(root: string, upload: ReceivedUpload): Promise<string> {
   const committed = await commitUploadTracked(root, upload);
+  committed.markPersisted?.();
   committed.release();
   return committed.storagePath;
 }
@@ -253,37 +456,47 @@ export async function commitUpload(root: string, upload: ReceivedUpload): Promis
  * regular file of the upload's size whose bytes still hash to its name:
  * anything else (damaged on disk, edited by hand) is replaced by the upload,
  * so uploading the original again repairs it. Its modification time is set to
- * now, because the orphan sweep judges age by it (sweep.ts): an orphan reused
- * today must not be deleted for being old while its new row is being written.
- * Checked again after touching it, in case the sweep removed it in between.
+ * now through the verified file descriptor so an orphan cannot be swept while
+ * its new row is being written; if `utimes` fails, reuse is refused.
  */
 async function reuseStored(
   file: string,
   upload: Pick<ReceivedUpload, "size" | "sha256">,
 ): Promise<boolean> {
-  if ((await sizeOf(file)) !== upload.size) return false;
-  if ((await sha256Of(file)) !== upload.sha256) return false;
-  const now = new Date();
-  // Best effort: a scanner or a download may hold the file; it is still identical.
-  await utimes(file, now, now).catch(() => undefined);
-  return (await sizeOf(file)) === upload.size;
-}
-
-/** The file's SHA-256 in hex, or null when it cannot be read. */
-async function sha256Of(file: string): Promise<string | null> {
+  let opened: { handle: FileHandle; size: number };
   try {
-    const hash = createHash("sha256");
-    for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
-    return hash.digest("hex");
+    opened = await openNoFollow(file, constants.O_RDWR);
   } catch {
-    return null;
+    return false;
+  }
+  const { handle, size } = opened;
+  try {
+    if (size !== upload.size) return false;
+    const digest = await sha256OfHandle(handle);
+    if (digest !== upload.sha256) return false;
+    const now = new Date();
+    await handle.utimes(now, now);
+    const after = await handle.stat();
+    return after.isFile() && after.size === upload.size && after.mtimeMs >= now.getTime() - 2_000;
+  } catch {
+    return false;
+  } finally {
+    await handle.close().catch(() => undefined);
   }
 }
 
-async function sizeOf(file: string): Promise<number | null> {
+async function sha256OfHandle(handle: FileHandle): Promise<string | null> {
   try {
-    const info = await lstat(file);
-    return info.isFile() ? info.size : null;
+    const hash = createHash("sha256");
+    const buf = Buffer.allocUnsafe(65_536);
+    let offset = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buf, 0, buf.length, offset);
+      if (bytesRead === 0) break;
+      hash.update(bytesRead === buf.length ? buf : buf.subarray(0, bytesRead));
+      offset += bytesRead;
+    }
+    return hash.digest("hex");
   } catch {
     return null;
   }
@@ -324,7 +537,8 @@ export function verifySha256(sha256: string): Transform {
         done(new StoredFileChangedError());
         return;
       }
-      done(null, held);
+      if (held) this.push(held);
+      done();
     },
   });
 }

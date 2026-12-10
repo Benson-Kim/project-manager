@@ -64,10 +64,10 @@ export const createDailyActivityInput = z.object({
   projectId: z.number().int().positive().nullable(),
   activityStatusId: z.number().int().positive().nullish(),
   requester: z.string().trim().max(255).nullish(),
-  task: z.string().trim().nullish(),
-  myActivity: z.string().trim().nullish(),
+  task: z.string().trim().max(10_000).nullish(),
+  myActivity: z.string().trim().max(10_000).nullish(),
   activityDate: z.coerce.date().nullish(),
-  comments: z.string().trim().nullish(),
+  comments: z.string().trim().max(100_000).nullish(),
   requestDate: z.coerce.date().nullish(),
   status: z.string().trim().max(255).nullish(),
   completeDate: z.coerce.date().nullish(),
@@ -94,6 +94,17 @@ export const deleteDailyActivityInput = z.object({
 });
 
 export type DeleteDailyActivityInput = z.input<typeof deleteDailyActivityInput>;
+
+export const setDailyActivityProjectInput = z.object({
+  dailyActivityId: z.coerce.number().int().positive(),
+  rowVer: rowVerSchema,
+  projectId: z
+    .union([z.literal(""), z.literal("0"), z.null()])
+    .transform(() => null)
+    .or(z.coerce.number().int().positive()),
+});
+
+export type SetDailyActivityProjectInput = z.input<typeof setDailyActivityProjectInput>;
 
 /**
  * The orders usp_DailyActivity_List applies (ADR-0016). The list leads with the

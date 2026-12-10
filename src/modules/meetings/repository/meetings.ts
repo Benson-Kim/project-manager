@@ -195,7 +195,10 @@ export async function getMeetingWorkspace(
     })),
     actionItems: ActionItemsJson,
     followUps: FollowUpsJson,
-    sections: SectionsJson,
+    sections: SectionsJson.map((section) => ({
+      ...section,
+      Body: cleanHtml(section.Body),
+    })),
     carriedOver: CarriedOverJson,
     participants: ParticipantsJson,
     participantsStamp: ParticipantsStamp,

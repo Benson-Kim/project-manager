@@ -55,6 +55,7 @@ foreach ($fnName in @(
   'Write-Log',
   'Assert-AllowedDataRoot',
   'Assert-NoReparsePoint',
+  'Assert-NoReparsePointTree',
   'Test-TrustedAdminOwner',
   'New-AdminOnlyTempDir',
   'Get-Sha256Hex',
@@ -116,6 +117,15 @@ try {
   try { Assert-NoReparsePoint (Join-Path $junctionDir 'machine.json') $tempRoot } catch [ProvisionError] { $caughtChild = $_.Exception.Code -eq 50 }
   Assert-True $caughtChild 'Assert-NoReparsePoint must reject paths traversing an NTFS junction'
 
+  $nestedHost = Join-Path $tempRoot 'nested-host'
+  [void][IO.Directory]::CreateDirectory($nestedHost)
+  $nestedJunction = Join-Path $nestedHost 'child-junction'
+  & $cmdExe /c mklink /J "`"$nestedJunction`"" "`"$targetDir`"" | Out-Null
+  Assert-True ($LASTEXITCODE -eq 0) 'mklink /J failed for nested test'
+  $caughtTree = $false
+  try { Assert-NoReparsePointTree $nestedHost $tempRoot } catch [ProvisionError] { $caughtTree = $_.Exception.Code -eq 50 }
+  Assert-True $caughtTree 'Assert-NoReparsePointTree must reject a nested NTFS junction inside a folder tree'
+
   # 5. New-AdminOnlyTempDir protected ACL ----------------------------------
   $adminTemp = New-AdminOnlyTempDir 'MTest' $tempRoot @('S-1-5-18', 'S-1-5-32-544', $currentSid) ''
   $adminAcl = Get-Acl -LiteralPath $adminTemp
@@ -124,23 +134,38 @@ try {
   Assert-True ('S-1-5-32-545' -notin $sids) 'New-AdminOnlyTempDir must exclude BUILTIN\Users'
   Assert-True ('S-1-1-0' -notin $sids) 'New-AdminOnlyTempDir must exclude Everyone'
 
-  # 6. Set-AccessControl F-01 split folder vs child rights -----------------
+  # 6. Set-AccessControl F-01 & Chain 5 access group + split dir/file rights
   $dataRoot = Join-Path $tempRoot 'DataRoot'
   Use-DataRoot $dataRoot
-  Set-AccessControl '' $tempRoot @('S-1-5-18', 'S-1-5-32-544', $currentSid)
+  $accessGroupSid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-21-1111111111-2222222222-3333333333-1003'
+  Set-AccessControl '' $tempRoot @('S-1-5-18', 'S-1-5-32-544', $currentSid) @($accessGroupSid)
+
+  foreach ($dir in @($script:DataRoot, $script:LogDir, $script:BackupDir, $script:UploadsDir)) {
+    $aclCheck = Get-Acl -LiteralPath $dir
+    $broadUsers = @($aclCheck.Access | Where-Object {
+      $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545'
+    })
+    Assert-True ($broadUsers.Count -eq 0) "BUILTIN\Users must NOT appear on $dir"
+  }
 
   foreach ($dir in @($script:BackupDir, $script:UploadsDir)) {
     $acl = Get-Acl -LiteralPath $dir
     Assert-True $acl.AreAccessRulesProtected "ACL must be protected on $dir"
-    $userRules = @($acl.Access | Where-Object {
-      $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545'
+    $groupRules = @($acl.Access | Where-Object {
+      $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $accessGroupSid.Value
     })
-    Assert-True ($userRules.Count -eq 2) "Expected 2 split BUILTIN\Users ACEs on $dir, got $($userRules.Count)"
+    Assert-True ($groupRules.Count -eq 2) "Expected 2 split access-group ACEs on $dir, got $($groupRules.Count)"
 
-    $dirOnly = $userRules | Where-Object { $_.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::None } | Select-Object -First 1
-    $childOnly = $userRules | Where-Object { $_.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::InheritOnly } | Select-Object -First 1
-    Assert-True ($null -ne $dirOnly) "Missing directory-only Users ACE on $dir"
-    Assert-True ($null -ne $childOnly) "Missing inherit-only child Users ACE on $dir"
+    $dirsOnly = $groupRules | Where-Object {
+      $_.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::ContainerInherit -and
+      $_.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::None
+    } | Select-Object -First 1
+    $childFilesOnly = $groupRules | Where-Object {
+      $_.InheritanceFlags -eq [Security.AccessControl.InheritanceFlags]::ObjectInherit -and
+      $_.PropagationFlags -eq [Security.AccessControl.PropagationFlags]::InheritOnly
+    } | Select-Object -First 1
+    Assert-True ($null -ne $dirsOnly) "Missing folder+subfolder create-only access-group ACE on $dir"
+    Assert-True ($null -ne $childFilesOnly) "Missing inherit-only child-file access-group ACE on $dir"
 
     $forbidden = @(
       [Security.AccessControl.FileSystemRights]::Delete,
@@ -151,11 +176,11 @@ try {
       [Security.AccessControl.FileSystemRights]::TakeOwnership
     )
     foreach ($right in $forbidden) {
-      Assert-True (($dirOnly.FileSystemRights -band $right) -eq 0) "Directory ACE on $dir must NOT grant $right"
+      Assert-True (($dirsOnly.FileSystemRights -band $right) -eq 0) "Folder/subfolder ACE on $dir must NOT grant $right"
     }
-    Assert-True (($dirOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData) -ne 0) "Directory ACE on $dir must allow WriteData"
-    Assert-True (($dirOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::AppendData) -ne 0) "Directory ACE on $dir must allow AppendData"
-    Assert-True (($childOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq [Security.AccessControl.FileSystemRights]::Modify) "Child ACE on $dir must grant Modify"
+    Assert-True (($dirsOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData) -ne 0) "Folder/subfolder ACE on $dir must allow WriteData"
+    Assert-True (($dirsOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::AppendData) -ne 0) "Folder/subfolder ACE on $dir must allow AppendData"
+    Assert-True (($childFilesOnly.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq [Security.AccessControl.FileSystemRights]::Modify) "Child file ACE on $dir must grant Modify"
   }
 
   # 7. Import-PublisherCertificate rejections ------------------------------

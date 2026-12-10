@@ -27,7 +27,7 @@ test("viewer upload is refused by the server (404)", async ({ page, baseURL }) =
   await page.goto("/");
   const res = await page.request.post("/api/files?owner=daily-activity&ownerId=1&name=x.pdf", {
     headers: { origin: baseURL!, "content-type": "application/octet-stream" },
-    data: Buffer.from("%PDF-1.7\nviewer\n"),
+    data: Buffer.from("%PDF-1.7\nviewer\n%%EOF\n"),
   });
   expect(res.status()).toBe(404);
   expect((await res.json()).error.code).toBe("NOT_FOUND");

@@ -65,6 +65,11 @@ BEGIN
 
     IF @IsFile = 1
     BEGIN
+        IF @SizeBytes <= 0
+            THROW 50004, N'VALIDATION:File size must be positive', 1;
+        IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
+            THROW 50004, N'VALIDATION:A positive attachment quota is required', 1;
+
         DECLARE @Bucket NVARCHAR(64) = N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none');
         DECLARE @Lock INT;
         EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
@@ -76,7 +81,7 @@ BEGIN
             ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
                     WHERE IsDeleted = 0
                       AND (ProjectId = @ProjectId OR (@ProjectId IS NULL AND ProjectId IS NULL))), 0);
-        IF @QuotaBytes IS NOT NULL AND @Used + @SizeBytes > @QuotaBytes
+        IF @Used + @SizeBytes > @QuotaBytes
             THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this file', 1;
     END;
 

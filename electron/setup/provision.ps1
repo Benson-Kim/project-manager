@@ -160,6 +160,29 @@ function Assert-NoReparsePoint([string] $Path, [string] $StopAt = '') {
   }
 }
 
+# Throws if Path, any parent up to StopAt, or any descendant inside an existing
+# directory is a reparse point (junction/symlink) without following junctions.
+function Assert-NoReparsePointTree([string] $RootDir, [string] $StopAt = '') {
+  Assert-NoReparsePoint $RootDir $StopAt
+  if (-not (Test-Path -LiteralPath $RootDir)) { return }
+  $rootItem = Get-Item -LiteralPath $RootDir -Force
+  if (($rootItem.Attributes -band [IO.FileAttributes]::Directory) -eq 0) { return }
+  $queue = New-Object System.Collections.Generic.Queue[string]
+  $queue.Enqueue($rootItem.FullName)
+  while ($queue.Count -gt 0) {
+    $current = $queue.Dequeue()
+    foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($current)) {
+      $attrs = [IO.File]::GetAttributes($entry)
+      if (($attrs -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw [ProvisionError]::new(50, "Modulus refuses to traverse a junction or link inside data folders: $entry")
+      }
+      if (($attrs -band [IO.FileAttributes]::Directory) -ne 0) {
+        $queue.Enqueue($entry)
+      }
+    }
+  }
+}
+
 function Test-TrustedAdminOwner([string] $Path) {
   if (-not $Path) { return $false }
   if (-not ([IO.Directory]::Exists($Path) -or [IO.File]::Exists($Path))) { return $false }
@@ -468,7 +491,24 @@ function Set-NetworkConfiguration([string] $InstanceId) {
 function Set-FirewallRule([bool] $LoopbackOnly) {
   try {
     $existing = Get-NetFirewallRule -Name $FirewallRuleName -ErrorAction SilentlyContinue
-    if (-not $existing) {
+    $needsCreate = $null -eq $existing
+    if ($existing) {
+      $portFilter = $existing | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+      $valid = (
+        $existing.Enabled -eq 'True' -and
+        $existing.Direction -eq 'Inbound' -and
+        $existing.Action -eq 'Block' -and
+        $null -ne $portFilter -and
+        $portFilter.Protocol -eq 'TCP' -and
+        $portFilter.LocalPort -eq "$Port"
+      )
+      if (-not $valid) {
+        Write-Log "Firewall: existing rule '$FirewallRuleName' drifted; recreating."
+        Remove-NetFirewallRule -Name $FirewallRuleName -ErrorAction SilentlyContinue
+        $needsCreate = $true
+      }
+    }
+    if ($needsCreate) {
       New-NetFirewallRule -Name $FirewallRuleName -DisplayName "Modulus database ($InstanceName, block network access)" `
         -Direction Inbound -Action Block -Protocol TCP -LocalPort $Port -Profile Any | Out-Null
       Write-Log "Firewall: inbound TCP $Port blocked ($FirewallRuleName)."
@@ -537,19 +577,15 @@ function Set-ServiceRecovery {
 function Set-AccessControl(
   [string] $OwnerSid = 'S-1-5-32-544',
   [string] $StopAt = $RealProgramData,
-  [string[]] $AdminSids = @('S-1-5-18', 'S-1-5-32-544')
+  [string[]] $AdminSids = @('S-1-5-18', 'S-1-5-32-544'),
+  [Security.Principal.SecurityIdentifier[]] $AccessSids = @()
 ) {
-  $usersId = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-545'
   $ownerId = if ($OwnerSid) { New-Object System.Security.Principal.SecurityIdentifier $OwnerSid } else { $null }
   $dirCreateRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor
                      [Security.AccessControl.FileSystemRights]::WriteData -bor
                      [Security.AccessControl.FileSystemRights]::AppendData
 
   foreach ($d in @($script:DataRoot, $script:LogDir, $script:BackupDir, $script:UploadsDir)) {
-    Assert-NoReparsePoint $d $StopAt
-    if (-not (Test-Path -LiteralPath $d)) {
-      [void][IO.Directory]::CreateDirectory($d)
-    }
     Assert-NoReparsePoint $d $StopAt
 
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
@@ -561,18 +597,32 @@ function Set-AccessControl(
         $id, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
     }
 
-    if ($d -eq $script:BackupDir -or $d -eq $script:UploadsDir) {
-      # Directory object: allow listing and creating files/subfolders, NEVER Delete or WriteAttributes (reparse-point LPE).
-      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        $usersId, $dirCreateRights, 'None', 'None', 'Allow')))
-      # Children only: allow Modify on files and subdirectories inside Backups/Uploads.
-      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        $usersId, 'Modify', 'ContainerInherit, ObjectInherit', 'InheritOnly', 'Allow')))
-    } else {
-      $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        $usersId, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    foreach ($accessId in $AccessSids) {
+      if ($d -eq $script:BackupDir -or $d -eq $script:UploadsDir) {
+        # This folder and child subdirectories: list and create files/subfolders only,
+        # NEVER Delete, DeleteSubdirectoriesAndFiles, or WriteAttributes (reparse-point LPE).
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+          $accessId, $dirCreateRights, 'ContainerInherit', 'None', 'Allow')))
+        # Child files only: allow Modify on uploaded/backup files inside shards/backups.
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+          $accessId, 'Modify', 'ObjectInherit', 'InheritOnly', 'Allow')))
+      } else {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+          $accessId, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+      }
     }
-    [IO.Directory]::SetAccessControl($d, $acl)
+
+    if (-not (Test-Path -LiteralPath $d)) {
+      # Create with restrictive ACL atomically so inheritance never briefly opens the directory.
+      [void][IO.Directory]::CreateDirectory($d, $acl)
+      Assert-NoReparsePoint $d $StopAt
+    } else {
+      Assert-NoReparsePointTree $d $StopAt
+      if ($OwnerSid -and -not (Test-TrustedAdminOwner $d)) {
+        Write-Log "WARNING: taking ownership of pre-existing directory $d."
+      }
+      [IO.Directory]::SetAccessControl($d, $acl)
+    }
   }
 }
 
@@ -641,9 +691,9 @@ function Grant-ServiceBackupAccess {
                      [Security.AccessControl.FileSystemRights]::AppendData
   $acl = [IO.Directory]::GetAccessControl($script:BackupDir)
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-    $serviceAccountSid, $dirCreateRights, 'None', 'None', 'Allow')))
+    $serviceAccountSid, $dirCreateRights, 'ContainerInherit', 'None', 'Allow')))
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-    $serviceAccountSid, 'Modify', 'ContainerInherit, ObjectInherit', 'InheritOnly', 'Allow')))
+    $serviceAccountSid, 'Modify', 'ObjectInherit', 'InheritOnly', 'Allow')))
   [IO.Directory]::SetAccessControl($script:BackupDir, $acl)
 }
 
@@ -654,7 +704,7 @@ function Move-LegacyDataRoot {
   if ($DataRoot -ne $DefaultDataRoot) { return '' }
   $legacyConfig = Join-Path $LegacyDataRoot 'machine.json'
   if (-not (Test-Path -LiteralPath $LegacyDataRoot)) { return '' }
-  Assert-NoReparsePoint $LegacyDataRoot $RealProgramData
+  Assert-NoReparsePointTree $LegacyDataRoot $RealProgramData
   if (-not (Test-TrustedAdminOwner $LegacyDataRoot)) {
     return "WARNING: ignoring untrusted non-administrator-owned legacy folder $LegacyDataRoot."
   }
@@ -676,6 +726,7 @@ function Move-LegacyDataRoot {
       return "Could not move $LegacyDataRoot ($($_.Exception.Message)); using it as it is."
     }
   }
+  Assert-NoReparsePoint $DataRoot $RealProgramData
   Use-DataRoot $LegacyDataRoot
   return "$DefaultDataRoot exists without machine.json; using $LegacyDataRoot as it is."
 }
@@ -767,12 +818,18 @@ function New-ConfigFileSecurity([Security.Principal.SecurityIdentifier] $GroupSi
   return , $acl
 }
 
-function Test-ConfigOpenToEveryone([string] $Path) {
+function Test-ConfigOpenToEveryone([string] $Path, [string[]] $AllowedSids = @()) {
   try {
-    foreach ($rule in (Get-Acl -LiteralPath $Path).Access) {
+    $acl = Get-Acl -LiteralPath $Path
+    if (-not $acl.AreAccessRulesProtected) { return $true }
+    $restricted = @('S-1-3-0', 'S-1-5-32-547')
+    $permitted = @('S-1-5-18', 'S-1-5-32-544') + @($AllowedSids | Where-Object { $_ })
+    foreach ($rule in $acl.Access) {
+      if ($rule.IsInherited) { return $true }
       if ($rule.AccessControlType -ne 'Allow') { continue }
       $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
-      if ($sid -in $script:BroadSids) { return $true }
+      if (($sid -in $script:BroadSids) -or ($sid -in $restricted)) { return $true }
+      if ($AllowedSids.Count -gt 0 -and $sid -notin $permitted) { return $true }
     }
     return $false
   } catch {
@@ -780,15 +837,15 @@ function Test-ConfigOpenToEveryone([string] $Path) {
   }
 }
 
-function Read-ExistingConfig {
+function Read-ExistingConfig([string[]] $AllowedSids = @()) {
   if (-not $script:TrustExistingConfig) {
     Write-Log 'WARNING: pre-existing machine.json was not administrator-owned; ignoring its secrets and regenerating.'
     return $null
   }
   if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { return $null }
   Assert-NoReparsePoint $ConfigPath $RealProgramData
-  if (Test-ConfigOpenToEveryone $ConfigPath) {
-    Write-Log 'WARNING: pre-existing machine.json was readable by every local user; treating its secrets as exposed and replacing them.'
+  if (Test-ConfigOpenToEveryone $ConfigPath $AllowedSids) {
+    Write-Log 'WARNING: pre-existing machine.json had overly broad or unexpected read permissions; treating its secrets as exposed and replacing them.'
     return $null
   }
   try { return (Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json) }
@@ -892,7 +949,14 @@ try {
     foreach ($checkPath in @($script:LogDir, $script:BackupDir, $script:UploadsDir, "$($script:ConfigPath).tmp")) {
       Assert-NoReparsePoint $checkPath $RealProgramData
     }
-    Set-AccessControl
+    $groupSid = Initialize-AccessGroup
+    if ($groupSid -isnot [Security.Principal.SecurityIdentifier]) {
+      throw [ProvisionError]::new(50, "Could not read the SID of local group '$AccessGroup'.")
+    }
+    $accessSids = New-Object System.Collections.Generic.List[Security.Principal.SecurityIdentifier]
+    $accessSids.Add($groupSid)
+    if ($ApproveUserSid) { $accessSids.Add((New-Object Security.Principal.SecurityIdentifier $ApproveUserSid)) }
+    Set-AccessControl -AccessSids ($accessSids.ToArray())
     Enable-FileLogging
   } else {
     if ((Test-Path -LiteralPath $script:LogDir) -and (Test-TrustedAdminOwner $script:DataRoot) -and (Test-TrustedAdminOwner $script:LogDir)) {
@@ -929,7 +993,19 @@ try {
   Grant-ServiceBackupAccess
 
   # Logins: connect as the elevated Windows administrator (sysadmin via BUILTIN\Administrators).
-  $existing = Read-ExistingConfig
+  $allowedReaderSids = New-Object System.Collections.Generic.List[string]
+  $allowedReaderSids.Add($groupSid.Value)
+  if ($ApproveUserSid) { $allowedReaderSids.Add($ApproveUserSid) }
+  try {
+    foreach ($member in (Get-LocalGroupMember -Name $AccessGroup -ErrorAction Stop)) {
+      if ($member.SID -and $member.SID.Value -and -not $allowedReaderSids.Contains($member.SID.Value)) {
+        $allowedReaderSids.Add($member.SID.Value)
+      }
+    }
+  } catch {
+    # Ignore if LocalAccounts query is unavailable; group SID and ApproveUserSid remain permitted.
+  }
+  $existing = Read-ExistingConfig ($allowedReaderSids.ToArray())
   $appPassword = $null
   if ($existing -and $existing.PSObject.Properties['sql'] -and $existing.sql.password -match '^[A-Za-z0-9]{24,}$') {
     $appPassword = $existing.sql.password
@@ -1018,9 +1094,11 @@ SELECT 1;
   # The access group and the file's permissions are settled before the passwords change.
   # Nothing here can undo a password SQL Server has already accepted, so a failure after
   # the rotation but before machine.json is written locks this PC out of its own data.
-  $groupSid = Initialize-AccessGroup
-  if ($groupSid -isnot [Security.Principal.SecurityIdentifier]) {
-    throw [ProvisionError]::new(50, "Could not read the SID of local group '$AccessGroup'.")
+  if (-not $groupSid) {
+    $groupSid = Initialize-AccessGroup
+    if ($groupSid -isnot [Security.Principal.SecurityIdentifier]) {
+      throw [ProvisionError]::new(50, "Could not read the SID of local group '$AccessGroup'.")
+    }
   }
   $fileAcl = New-ConfigFileSecurity $groupSid
 

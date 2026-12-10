@@ -14,10 +14,17 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    BEGIN TRAN;
+
     DECLARE @CurrentVer BIGINT, @RowProjectId INT;
     SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId
-    FROM app.DailyActivity WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0;
+    FROM app.DailyActivity WITH (UPDLOCK, HOLDLOCK)
+    WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
+
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -26,8 +33,6 @@ BEGIN
 
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:DailyActivity was modified by someone else', 1;
-
-    BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT DailyActivityId, [ProjectId], [ActivityStatusId], [Requester], [Task], [MyActivity], [ActivityDate], [Comments], [RequestDate], [Status], [CompleteDate], [ContactMethod], [TimeSpent], [AssignedTo], [TaskType], [Progress]

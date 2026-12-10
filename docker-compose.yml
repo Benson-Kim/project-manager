@@ -17,11 +17,26 @@ services:
       test:
         [
           "CMD-SHELL",
-          "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1",
+          "SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1' || exit 1",
         ]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  clamd:
+    image: clamav/clamav:stable
+    profiles: ["av"]
+    read_only: true
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /run/clamav
+    volumes:
+      - clamav-db:/var/lib/clamav
 
   app:
     build:
@@ -75,6 +90,19 @@ services:
       UPLOADS_DIR: /app/uploads
       UPLOADS_QUOTA_MB_PER_PROJECT: "${UPLOADS_QUOTA_MB_PER_PROJECT:-2048}"
       UPLOADS_MIN_FREE_MB: "${UPLOADS_MIN_FREE_MB:-2048}"
+      AV_MODE: "${AV_MODE:-}"
+      AV_ALLOW_UNSCANNED: "${AV_ALLOW_UNSCANNED:-}"
+      CLAMD_HOST: "${CLAMD_HOST:-clamd}"
+      CLAMD_PORT: "${CLAMD_PORT:-3310}"
+      FILES_SWEEP_TOKEN: "${FILES_SWEEP_TOKEN:-}"
+    read_only: true
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
     ports:
       - "${APP_BIND_ADDR:-127.0.0.1}:3000:3000"
     volumes:
@@ -83,3 +111,4 @@ services:
 volumes:
   mssql-data:
   uploads:
+  clamav-db:

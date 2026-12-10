@@ -101,6 +101,44 @@ export function getUploadsEnv(): UploadsEnv {
   });
 }
 
+const avEnvSchema = z.object({
+  AV_MODE: z.enum(["clamd", "defender", "disabled"]).optional(),
+  AV_ALLOW_UNSCANNED: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim().toLowerCase() === "true"),
+  CLAMD_HOST: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : "127.0.0.1")),
+  CLAMD_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+  DEFENDER_MPCMDRUN_PATH: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  AV_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
+  AV_QUARANTINE_DIR: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : undefined))
+    .refine((v) => !v || path.isAbsolute(v), "AV_QUARANTINE_DIR must be an absolute path"),
+});
+
+export type AvEnv = z.infer<typeof avEnvSchema>;
+
+/** Validated antivirus configuration (read lazily when scanning uploads). */
+export function getAvEnv(): AvEnv {
+  return avEnvSchema.parse({
+    AV_MODE: process.env.AV_MODE?.trim() || undefined,
+    AV_ALLOW_UNSCANNED: process.env.AV_ALLOW_UNSCANNED,
+    CLAMD_HOST: process.env.CLAMD_HOST,
+    CLAMD_PORT: process.env.CLAMD_PORT,
+    DEFENDER_MPCMDRUN_PATH: process.env.DEFENDER_MPCMDRUN_PATH,
+    AV_TIMEOUT_MS: process.env.AV_TIMEOUT_MS,
+    AV_QUARANTINE_DIR: process.env.AV_QUARANTINE_DIR,
+  });
+}
+
 const authUrlSchema = z
   .string()
   .trim()

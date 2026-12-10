@@ -113,13 +113,51 @@ foundation module.
   only by `RichTextView` and the theme script (guardrail
   `src/tests/rich-text-boundaries.test.ts`).
 - File uploads (module 16, [ADR-0026](adr/ADR-0026-file-storage.md)):
-  - Types are decided by magic bytes (Office files by their ZIP directory,
-    macros refused), and the extension must agree; 25 MB cap enforced while
-    streaming; per-project quota in the AddFile proc (50006).
-  - Bytes live outside the web root and SQL, named by SHA-256 in `UPLOADS_DIR`;
-    stored paths are CHECK-constrained to the hash shape, so no row can point
-    elsewhere. Names are display-only and cleaned of separators and control
-    characters.
+  - Types are decided by magic bytes and structural inspection (`src/lib/files/sniff.ts`):
+    OOXML ZIPs normalize path separators, reject `vbaProject.bin` (with `/` or `\`),
+    macrosheets, ActiveX/OLE parts, `TargetMode="External"` relationships, `<!DOCTYPE`/
+    `<!ENTITY`, Zip64/multi-disk/EOCD anomalies, and decompression bombs; `.msg` validates
+    OLE CFBF MAPI directory streams (rejecting `.msi`/`.doc`/`.xls` confusion); PNG, JPEG,
+    GIF, and WebP headers enforce bounded pixel dimensions (`<= 8192 px` per side, `<= 32 MP`).
+    The extension must agree; the 25 MB cap (10 MB for note images) and `Content-Length`
+    exactness / idle + total upload timeouts are enforced while streaming; per-project quota
+    requires a positive `@QuotaBytes` under `sp_getapplock` (`50006`).
+  - Bytes live outside the web root and SQL, named by SHA-256 in `UPLOADS_DIR` behind a
+    `StorageAdapter` interface (`src/lib/files/storage-adapter.ts`, local POSIX CAS default;
+    optional S3 + GuardDuty adapter design documented in ADR-0026/ADR-0032); stored paths
+    are CHECK-constrained to the hash shape and verified against `storagePathOf(Sha256)` on
+    download, using `O_NOFOLLOW` / `lstat` ancestor checks to block symlink and NTFS junction
+    traversal. Names strip separators, control/BiDi/invisible format characters, lone
+    surrogates, and prefix Windows reserved device names, with UTF-16 surrogate-safe
+    truncation in both TypeScript and SQL `usp_*_RenameFile`.
+  - Orphan file cleanup (`commitUploadTracked` / `removeStoredFile`) deletes newly
+    committed bytes when metadata persistence fails. `sweepOrphanFilesAction`, the
+    token-authenticated internal maintenance route `/api/internal/files/sweep`
+    (`FILES_SWEEP_TOKEN`), and the desktop idle maintenance timer share single-flight
+    locking, safe crashed-`.sweep` recovery, empty shard pruning, and `Sweep` audit rows
+    (`usp_FileAttachment_RecordSweepAudit`). Note inline images (`app.NoteFile.IsInline`)
+    are pruned automatically with audit rows on page update/delete, and moving a daily
+    activity across projects (or unlinking to `ProjectId = NULL`) requires `Manager` +
+    `daily-activities:delete` on the source project (`usp_DailyActivity_SetProject` /
+    `usp_DailyActivity_Update`). Soft-deleted projects fail closed across
+    `ufn_AccessLevel_Resolve` (even for Admins) and cascade soft-deletes with
+    `app.FileAttachment` audit rows.
+  - `POST /api/files`: the owner's access proc and a free-space floor BEFORE
+    the body is read. Viewers and outsiders get 404.
+  - `GET` / `HEAD /api/files/<id>`:
+    - the owner's read check, with 404 for anything not visible;
+    - `HEAD` validates metadata and on-disk integrity without streaming the body;
+    - `GET` checks `lstat` size, `StoragePath === storagePathOf(Sha256)`, and SHA-256 while
+      streaming so changed bytes never arrive complete;
+    - headers: `Content-Disposition: attachment` (RFC 8187 name), `nosniff`,
+      `no-store`, `Accept-Ranges: none`, `Cross-Origin-Resource-Policy: same-origin`,
+      and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`
+      (matched on CSV/PDF export routes).
+  - AV scanning (`src/lib/files/scan.ts`): supports `AV_MODE=clamd|defender|disabled`
+    (`clamd` TCP `INSTREAM` for server/Docker, Microsoft Defender `MpCmdRun.exe` for
+    desktop), failing closed (`503`) in production when no scanner is available unless
+    explicitly overridden with `AV_ALLOW_UNSCANNED=true`. Refusals and tamper events emit
+    structured telemetry via `logRefusal("files", ...)`.
 - Only `/api/files` and `/api/internal` sit outside `src/proxy.ts` (verified by
   `src/tests/security-guardrails.test.ts`):
   - Every `/api/files` route is outside the proxy (so uploads can stream) and
@@ -132,22 +170,10 @@ foundation module.
     outside the proxy so machine-to-machine schedulers can call it without a
     session cookie; it enforces SHA-256 `timingSafeEqual` bearer-token
     authentication, bad-token IP rate limiting, and single-flight locking.
-  - Orphan file cleanup (`commitUploadTracked` / `removeStoredFile`) deletes newly
-    committed bytes when metadata persistence fails, and `sweepOrphanFilesAction`
-    enforces a single-flight lock + cooldown.
 - Safe logging (`src/lib/log.ts` & `electron/log.ts`): structured logging
   neutralizes CWE-117 log injection (newlines, Unicode line separators, ANSI
   CSI/OSC escapes), masks credentials/tokens/connection strings/user profile
   paths (CWE-532), and throttles hot error paths (CWE-400).
-  - `POST /api/files`: the owner's access proc and a free-space floor BEFORE
-    the body is read. Viewers and outsiders get 404.
-  - `GET /api/files/<id>`:
-    - the owner's read check, with 404 for anything not visible;
-    - the stored file's size and SHA-256 are checked, and changed bytes never
-      arrive complete;
-    - headers: `Content-Disposition: attachment` (RFC 8187 name), `nosniff`,
-      `no-store`, `default-src 'none'; sandbox`.
-  - AV-scan hook stub (`src/lib/files/scan.ts`); orphan sweep Admin-only.
 
 ## Security headers
 
@@ -221,8 +247,14 @@ Bind the Next.js container to `127.0.0.1:3000:3000`, set `AUTH_URL` to the publi
 
 - Production secrets live in the host's `.env` (server edition) or
   `%ProgramData%\Project Manager\machine.json` (desktop; readable only by SYSTEM,
-  Administrators and a dedicated local group, ADR-0080; see DESKTOP.md
-  "Security notes" for its trust boundary). CI uses throwaway values on
+  Administrators and the dedicated local access group, ADR-0080; parent directory
+  ownership and reparse points are verified before reading, and `Uploads` / `Backups`
+  use the same access group with split directory/file inheritance blocking `BUILTIN\Users`
+  and blocking unprivileged `WriteAttributes` / `Delete` / NTFS junction creation on
+  subdirectories). Desktop `.bak` restores stage copies into an admin/SQL-service-only
+  directory, verify with `RESTORE VERIFYONLY ... WITH CHECKSUM`, and prune unexpected
+  triggers, views, synonyms, or rogue procedures (`pruneRogueDatabaseObjects`) after
+  restore. CI uses throwaway values on
   ephemeral containers and, where a real one is needed, GitHub Actions secrets
   (`MSSQL_SA_PASSWORD` for the backup rehearsal). The repo contains
   `.env.example` placeholders only; `.gitignore` excludes `.env*`; GitHub secret

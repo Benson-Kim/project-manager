@@ -1,4 +1,5 @@
 # Multi-stage build for the Next.js app (standalone output).
+# Digest pinning is enforced for dependency updates via renovate.json (pinDigests: true).
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -21,12 +22,14 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
-COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
-COPY --from=build --chown=nextjs:nodejs /app/public ./public
+COPY --from=build --chown=root:nodejs /app/.next/standalone ./
+COPY --from=build --chown=root:nodejs /app/.next/static ./.next/static
+COPY --from=build --chown=root:nodejs /app/public ./public
 # Attachments (ADR-0026): the named volume mounted here takes this folder's
 # owner on first use, so it must exist and belong to nextjs before USER.
-RUN mkdir -p /app/uploads && chown nextjs:nodejs /app/uploads
+# App binaries and static assets stay root-owned and non-writable by nextjs.
+RUN chmod -R a-w /app/.next /app/public /app/node_modules /app/server.js 2>/dev/null || true \
+  && mkdir -p /app/uploads && chown nextjs:nodejs /app/uploads && chmod 0750 /app/uploads
 ENV UPLOADS_DIR=/app/uploads
 USER nextjs
 EXPOSE 3000

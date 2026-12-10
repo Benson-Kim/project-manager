@@ -5,9 +5,17 @@
  * stays server-only (src/tests/rich-text-boundaries.test.ts).
  */
 const ALLOWED_IMAGE_SRC = /^\/api\/files\/[1-9]\d*\?owner=(?:note|daily-activity)$/;
+const ALLOWED_NOTE_IMAGE_SRC = /^\/api\/files\/[1-9]\d*\?owner=note$/;
+const ALLOWED_ACTIVITY_IMAGE_SRC = /^\/api\/files\/[1-9]\d*\?owner=daily-activity$/;
 
-export function isAllowedImageSrc(src: string | undefined): boolean {
-  return ALLOWED_IMAGE_SRC.test(src ?? "");
+export function isAllowedImageSrc(
+  src: string | undefined,
+  owner?: "note" | "daily-activity",
+): boolean {
+  const value = src ?? "";
+  if (owner === "note") return ALLOWED_NOTE_IMAGE_SRC.test(value);
+  if (owner === "daily-activity") return ALLOWED_ACTIVITY_IMAGE_SRC.test(value);
+  return ALLOWED_IMAGE_SRC.test(value);
 }
 
 /** The smallest picture a resize may leave: below this there is nothing left to grab or read. */

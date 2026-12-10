@@ -32,6 +32,17 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    BEGIN TRAN;
+
+    DECLARE @CurrentStatus NVARCHAR(255), @CurrentPriority NVARCHAR(255),
+            @CurrentStart DATETIME2, @CurrentDue DATETIME2;
+    SELECT @CurrentStatus = [Status], @CurrentPriority = [Priority],
+           @CurrentStart = StartDate, @CurrentDue = DueDate
+    FROM app.TodoItem WITH (UPDLOCK, HOLDLOCK)
+    WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:TodoItem not found', 1;
+
     -- Row-level access (ADR-0021): the to-do rule, plus Contributor on the (possibly new)
     -- project and read access to a linked activity.
     EXEC dbo.usp_TodoItem_AssertAccess
@@ -43,11 +54,6 @@ BEGIN
         EXEC dbo.usp_DailyActivity_AssertAccess
              @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
 
-    DECLARE @CurrentStatus NVARCHAR(255), @CurrentPriority NVARCHAR(255),
-            @CurrentStart DATETIME2, @CurrentDue DATETIME2;
-    SELECT @CurrentStatus = [Status], @CurrentPriority = [Priority],
-           @CurrentStart = StartDate, @CurrentDue = DueDate
-    FROM app.TodoItem WHERE TodoItemId = @TodoItemId;
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'todo-item.status', @Label = @Status OUTPUT,
          @CurrentLabel = @CurrentStatus;
@@ -60,8 +66,6 @@ BEGIN
             OR CAST(@StartDate AS DATE) <> CAST(@CurrentStart AS DATE)
             OR CAST(@DueDate AS DATE) <> CAST(@CurrentDue AS DATE))
         THROW 50004, N'VALIDATION:DueDate cannot be before StartDate', 1;
-
-    BEGIN TRAN;
 
     DELETE FROM app.TodoItemCell
     WHERE TodoItemId = @TodoItemId AND (@ProjectId IS NULL OR ProjectId <> @ProjectId);

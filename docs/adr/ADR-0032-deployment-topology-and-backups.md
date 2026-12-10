@@ -92,9 +92,24 @@ underlying OS boundary explicit:
 
 - **Enforced controls inside the desktop host:**
   - **Windows Standard-User vs. Administrator split:** `%ProgramData%\Project Manager` and
-    `machine.json` are owned by Administrators/`SYSTEM` with reparse-point checks
-    (`Assert-NoReparsePoint`, `Test-TrustedAdminOwner`), granting standard users only narrow read
-    rights (`Uploads` writable for attachments, service query/start rights on `MSSQL$PROJECTMGR`).
+    `machine.json` are owned by Administrators/`SYSTEM` with parent-directory ownership and
+    reparse-point checks (`Assert-NoReparsePoint`, `Test-TrustedAdminOwner`, runtime checks
+    in `electron/machine-config.ts`). `Uploads` and `Backups` restrict access to `SYSTEM`,
+    `Administrators`, and the `Modulus Users` access group (ADR-0080; `BUILTIN\Users` is
+    removed), with split directory/file inheritance that denies `WriteAttributes`, `Delete`,
+    and `DeleteSubdirectoriesAndFiles` on subdirectories to block unprivileged NTFS junction
+    creation, and recursive reparse checks on Repair.
+  - **Backup & restore hardening:** Desktop backups use `WITH CHECKSUM`, unique filenames
+    and cross-session coordination, clean stale `.partial`/`.tmp` artifacts, and reject
+    `DataRoot` or unsafe remote/reparse paths as `backupCopyDir`. Restores stage `.bak`
+    files into an admin/SQL-service-only staging directory, verify with
+    `RESTORE VERIFYONLY ... WITH CHECKSUM`, validate the database identifier strictly
+    (`^[A-Za-z0-9_]+$`), and prune unexpected triggers, views, synonyms, or rogue
+    procedures (`pruneRogueDatabaseObjects` in `electron/db-apply.ts`). Server containers
+    run with a read-only root filesystem (`read_only: true`, `/app` owned by `root:nodejs`),
+    dropped Linux capabilities (`cap_drop: [ALL]`, `no-new-privileges:true`), optional
+    `clamd` sidecar (`av` profile), cleaned `scripts/backup.sh` staging artifacts, and
+    `tar --no-same-owner --no-same-permissions` in `scripts/restore-files.sh`.
   - **Least-privilege SQL split:** elevated `electron/setup/provision.ps1` pre-creates the
     database (`READ_COMMITTED_SNAPSHOT ON`), strips `dbcreator`/`sysadmin` from `pm_app` and grants
     it `CREATE ANY DATABASE` on its own (leaving it DB owner of only its own database for schema
@@ -137,5 +152,10 @@ underlying OS boundary explicit:
   the operator's own upload tool and its credentials, which stay on the host.
 - PLAN.md §5 and §8, STANDARDS §4, SECURITY.md "Secrets" and "Vulnerability management",
   README and `.env.example` are corrected to GitHub Actions and this backup design.
-- Multi-instance deployment is out of scope; revisiting it would reopen ADR-0031 (shared
-  limiter store) and this ADR.
+- Multi-instance deployment is out of scope for the current single-host Docker topology;
+  revisiting it would reopen ADR-0031 (shared limiter store) and adopt the `StorageAdapter`
+  Amazon S3 General Purpose + SSE-KMS (Bucket Key) + S3 VPC Gateway Endpoint + GuardDuty
+  Malware Protection for S3 architecture recorded in ADR-0026 (preferred over Amazon EFS,
+  Amazon S3 Files, and Amazon FSx to avoid POSIX symlink/rename races, high per-GB cost,
+  and lack of native event-driven malware scanning). No AWS SDK or live AWS resources are
+  provisioned in this repository; unit tests remain 100% offline.

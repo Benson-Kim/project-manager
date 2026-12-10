@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAllowedImageSrc } from "@/lib/rich-text/images";
 import { richTextSchema } from "@/lib/rich-text/schema";
 import { readStickyColor } from "@/lib/sticky/palette";
 
@@ -73,7 +74,10 @@ export const pageImageSchema = z.object({
     .max(255)
     .nullish()
     .transform((v) => v ?? ""),
-  src: z.string().max(PAGE_IMAGE_SRC_MAX),
+  src: z
+    .string()
+    .max(PAGE_IMAGE_SRC_MAX)
+    .refine((v) => isAllowedImageSrc(v, "note"), "Invalid image source"),
   accent: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)

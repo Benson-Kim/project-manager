@@ -16,22 +16,35 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @DailyActivityId INT, @CurrentVer BIGINT;
-    SELECT @DailyActivityId = l.DailyActivityId, @CurrentVer = CAST(f.RowVer AS BIGINT)
+    BEGIN TRAN;
+
+    DECLARE @DailyActivityId INT;
+    SELECT @DailyActivityId = l.DailyActivityId
     FROM app.DailyActivityFile l
     JOIN app.FileAttachment f ON f.FileAttachmentId = l.FileAttachmentId
     WHERE l.FileAttachmentId = @FileAttachmentId AND f.IsDeleted = 0;
     IF @DailyActivityId IS NULL
         THROW 50001, N'NOT_FOUND:Attachment not found', 1;
 
+    DECLARE @LockedActivity INT;
+    SELECT @LockedActivity = DailyActivityId
+    FROM app.DailyActivity WITH (UPDLOCK, HOLDLOCK)
+    WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0;
+    IF @LockedActivity IS NULL
+        THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
+
     EXEC dbo.usp_DailyActivity_AssertAccess
          @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'daily-activities:update';
 
+    DECLARE @CurrentVer BIGINT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    FROM app.FileAttachment WITH (UPDLOCK, HOLDLOCK)
+    WHERE FileAttachmentId = @FileAttachmentId AND IsDeleted = 0;
+    IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:Attachment not found', 1;
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Attachment was modified by someone else', 1;
-
-    BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT f.FileAttachmentId, l.DailyActivityId, f.ProjectId, f.FileName, f.ContentType,

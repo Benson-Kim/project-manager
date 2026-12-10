@@ -8,6 +8,8 @@ import {
   commitUploadTracked,
   discardUpload,
   receiveUpload,
+  UploadAbortedError,
+  UploadTimeoutError,
   UploadTooLargeError,
   type ReceivedUpload,
 } from "@/lib/files/store";
@@ -31,14 +33,6 @@ import {
 /**
  * POST /api/files?owner=<owner>&ownerId=<id>&name=<file name> — the body is
  * the file itself (ADR-0026 §3). Answers the ActionResult shape as JSON.
- *
- * Order matters. fileRoute has already checked same-origin and the session.
- * Then: uploads on, query, owner accept policy, declared size, extension, the
- * OWNER's access pre-check, the disk's free-space floor — all before a single
- * byte of the body is read — then stream to a temp file (hash + owner's cap),
- * sniff, verify sniffed MIME against the owner's policy, scan, store under the
- * hash, and record it through the owner's AddFile proc (authoritative access
- * and quota). Server only; the route file wires the real dependencies.
  */
 export interface UploadDeps {
   /** False on a desktop PC whose uploads folder an administrator has not set up yet. */
@@ -62,12 +56,9 @@ export interface UploadDeps {
 }
 
 /**
- * Bytes promised to uploads that passed the free-space floor and are not stored
- * or dropped yet. Parallel uploads all read the same free space before any of
- * them writes, so each counts the others' promises against the floor. Bytes
- * already written are then counted twice, which errs on the side of refusing.
- * Kept in this server process, the only one writing the folder (one per Docker
- * container or desktop install).
+ * Bytes promised to uploads that passed the free-space floor and have not
+ * finished streaming yet. Decremented as soon as receiveUpload completes (or
+ * in finally on failure) so bytes already on disk are not double-counted.
  */
 let reservedBytes = 0;
 
@@ -96,6 +87,15 @@ export function failFromAppError(err: AppError): Response {
   }
 }
 
+function parseUniqueQueryParams(searchParams: URLSearchParams): Record<string, string> | null {
+  const out: Record<string, string> = {};
+  for (const [key, value] of searchParams.entries()) {
+    if (Object.prototype.hasOwnProperty.call(out, key)) return null;
+    out[key] = value;
+  }
+  return out;
+}
+
 export async function handleUpload(
   request: Request,
   session: Session,
@@ -103,9 +103,12 @@ export async function handleUpload(
 ): Promise<Response> {
   if (!deps.uploadsEnabled()) return fail(503, "INTERNAL", messages.attachments.errors.notSetUp);
 
-  const query = uploadQuerySchema.safeParse(
-    Object.fromEntries(new URL(request.url).searchParams.entries()),
-  );
+  const rawParams = parseUniqueQueryParams(new URL(request.url).searchParams);
+  if (!rawParams) {
+    logRefusal("files", "duplicate-query");
+    return fail(400, "VALIDATION");
+  }
+  const query = uploadQuerySchema.safeParse(rawParams);
   if (!query.success) return fail(400, "VALIDATION");
   const { owner, ownerId, name, inline } = query.data;
   const policy = deps.acceptPolicy(owner);
@@ -114,7 +117,19 @@ export async function handleUpload(
     ? messages.attachments.errors.imagesOnly
     : messages.attachments.errors.typeNotAllowed;
 
-  const declared = Number(request.headers.get("content-length") ?? Number.NaN);
+  const rawLength = request.headers.get("content-length");
+  let declared = Number.NaN;
+  if (rawLength !== null) {
+    const trimmed = rawLength.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      logRefusal("files", "bad-content-length");
+      return fail(400, "VALIDATION");
+    }
+    declared = Number(trimmed);
+    if (!Number.isSafeInteger(declared)) {
+      return fail(413, "VALIDATION", tooLargeMessage);
+    }
+  }
   if (declared > policy.maxBytes) {
     return fail(413, "VALIDATION", tooLargeMessage);
   }
@@ -141,7 +156,6 @@ export async function handleUpload(
     const root = await deps.uploadsRoot();
     const minFree = deps.minFreeBytes();
     if (minFree > 0) {
-      // Only a positive whole size counts: a negative one would shrink everyone's reservation.
       const incoming = Number.isInteger(declared) && declared > 0 ? declared : policy.maxBytes;
       const free = await deps.freeBytes(root);
       // No await from this check to the reservation: a parallel upload sees it.
@@ -154,7 +168,18 @@ export async function handleUpload(
       reserved = incoming;
       reservedBytes += reserved;
     }
-    pending = await receiveUpload(request.body, root, policy.maxBytes);
+
+    pending = await receiveUpload(request.body, root, policy.maxBytes, {
+      signal: request.signal,
+    });
+    // Bytes are now on disk; release the pre-flight reservation before sniffing/scanning/DB.
+    reservedBytes -= reserved;
+    reserved = 0;
+
+    if (Number.isFinite(declared) && pending.size !== declared) {
+      logRefusal("files", "size-mismatch");
+      return fail(400, "VALIDATION");
+    }
 
     const sniffed = await deps.sniff(pending.tempPath, name);
     if (!sniffed.ok) {
@@ -176,8 +201,11 @@ export async function handleUpload(
     }
     const scan = await deps.scan(pending.tempPath);
     if (!scan.clean) {
+      logRefusal("files", scan.unavailable ? "scan-unavailable" : "malware-detected");
       console.warn(`[files.upload] scan refused a file: ${singleLine(scan.reason)}`);
-      return fail(422, "VALIDATION", messages.attachments.errors.refused);
+      return scan.unavailable
+        ? fail(503, "INTERNAL", messages.attachments.errors.refused)
+        : fail(422, "VALIDATION", messages.attachments.errors.refused);
     }
 
     const committed = await commitUploadTracked(root, pending);
@@ -198,10 +226,10 @@ export async function handleUpload(
         quotaBytes,
         session.userId,
       );
+      committed.markPersisted?.();
       return json({ ok: true, data: row }, 201);
     } catch (addErr) {
-      // Only remove the newly created blob when no concurrent deduping upload touched it.
-      if (committed.created) await committed.rollback();
+      await committed.rollback();
       throw addErr;
     } finally {
       committed.release();
@@ -209,6 +237,18 @@ export async function handleUpload(
   } catch (err) {
     if (err instanceof UploadTooLargeError) {
       return fail(413, "VALIDATION", tooLargeMessage);
+    }
+    if (err instanceof UploadTimeoutError) {
+      logRefusal("files", "upload-timeout");
+      return fail(408, "VALIDATION");
+    }
+    if (err instanceof UploadAbortedError) {
+      logRefusal("files", "upload-aborted");
+      return fail(400, "VALIDATION");
+    }
+    if ((err as NodeJS.ErrnoException)?.code === "ENOSPC") {
+      logRefusal("files", "disk-full");
+      return fail(507, "INTERNAL", messages.attachments.errors.diskFull);
     }
     if (err instanceof AppError) return failFromAppError(err);
     console.error("[files.upload] failed:", safeErrorMeta(err));

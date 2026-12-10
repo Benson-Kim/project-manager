@@ -13,6 +13,7 @@ import {
   removeAttachment,
   renameAttachment,
 } from "../repository/attachments";
+import { recordFileSweepAudit } from "../repository/sweep";
 import { ownerConfig } from "../repository/owners";
 import {
   addLocationInput,
@@ -83,7 +84,15 @@ export const sweepOrphanFilesAction = action({
     try {
       return await withSweepGuard(async () => {
         const retained = await listRetainedHashes(SWEEP_GRACE_DAYS, ctx.session.userId);
-        return sweepOrphanFiles(await uploadsRoot(), retained, { graceDays: SWEEP_GRACE_DAYS });
+        const result = await sweepOrphanFiles(await uploadsRoot(), retained, {
+          graceDays: SWEEP_GRACE_DAYS,
+        });
+        await recordFileSweepAudit({
+          ...result,
+          source: "action",
+          actorUserId: ctx.session.userId,
+        });
+        return result;
       });
     } catch (err) {
       if (err instanceof SweepCooldownError) {

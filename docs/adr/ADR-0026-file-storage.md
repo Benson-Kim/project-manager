@@ -371,3 +371,57 @@ refreshes with `router.refresh()`. The client never fetches it.
   until IT acts. It never blocks start-up.
 - Open for F2: scheduling the sweep, restoring files on the server edition,
   and moving `scripts/backup.sh` off GitLab.
+
+## Amendment (2026-12-09 — Storage, Sniffing, AV, SQL RBAC & Cloud Adapter Hardening)
+
+- **Upload atomicity, quotas & move rules:**
+  - `handleUpload` validates `Content-Length` strictly, checks `UsedBytes >= quotaBytes`
+    early for chunked bodies, verifies exact byte length against `Content-Length`, wires
+    abort/idle/total timeouts and persistent stream error listeners in `receiveUpload`,
+    and rolls back newly committed blobs (`commitUploadTracked` / `removeStoredFile`) if
+    DB registration fails while never unlinking reused shared blobs.
+  - All `AddFile` procs and project-moving updates (`usp_DailyActivity_Update`,
+    `usp_DailyActivity_SetProject`) require a positive `@QuotaBytes` (`50004`) whenever
+    adding or moving live file bytes. Moving a daily activity across projects (or unlinking
+    to `ProjectId = NULL`) requires `Manager` + `daily-activities:delete` on the source
+    project and `Contributor` + `daily-activities:create` on the destination.
+  - `app.NoteFile.IsInline` (migration `114`) brings notes to parity with daily activities:
+    inline images are excluded from `usp_Note_ListFiles` and automatically pruned (with
+    `Delete` audits) by `usp_NoteTab_Update`, `usp_NoteTab_Delete`, and
+    `usp_NoteSection_Delete`. Soft-deleted projects fail closed in `ufn_AccessLevel_Resolve`
+    and cascade soft-deletes with `app.FileAttachment` audit entries in `usp_Project_Delete`.
+- **Sniffing, AV, filenames & downloads:**
+  - `sniff.ts` normalizes ZIP slashes, blocks `vbaProject.bin`, macrosheets, ActiveX/OLE,
+    `TargetMode="External"`, XML entities, Zip64/EOCD anomalies, and decompression bombs;
+    verifies OLE CFBF MAPI directory streams for `.msg`; and caps decoded image pixel
+    dimensions (`<= 8192 px` per side, `<= 32 MP`).
+  - `scan.ts` implements `AV_MODE=clamd|defender|disabled` with fail-closed production
+    enforcement (`503` unless `AV_ALLOW_UNSCANNED=true`).
+  - `file-names.ts` strips BiDi/invisible format characters and lone surrogates, prefixes
+    Windows reserved device names, and avoids splitting UTF-16 surrogate pairs on truncation
+    (mirrored in SQL `usp_*_RenameFile`).
+  - `/api/files/[id]` exports lightweight `HEAD` alongside `GET`, asserts
+    `StoragePath === storagePathOf(Sha256)`, opens files with `lstat`/`O_NOFOLLOW`
+    ancestor checks, sets `Accept-Ranges: none`, `Cross-Origin-Resource-Policy: same-origin`,
+    and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`.
+- **Scheduled sweep & Desktop ACLs:**
+  - `sweep.ts` preserves newer live blobs when recovering crashed `.sweep` artifacts,
+    prunes empty hex shard directories, and is wired to `/api/internal/files/sweep`
+    (`FILES_SWEEP_TOKEN`) and the desktop idle timer with `usp_FileAttachment_RecordSweepAudit`.
+  - Desktop `provision.ps1` replaces `BUILTIN\Users` on `Uploads` and `Backups` with the
+    `Modulus Users` access group (`ADR-0080`) using split inheritance so subdirectories do
+    not grant `WriteAttributes`, `Delete`, or `DeleteSubdirectoriesAndFiles` (blocking
+    unprivileged NTFS junction creation), and recursively checks reparse points on repair.
+- **Storage backend abstraction & optional AWS S3 + GuardDuty path:**
+  - `src/lib/files/storage-adapter.ts` introduces `StorageAdapter` with the local POSIX
+    content-addressed adapter remaining the default and all unit tests running 100% offline.
+  - `src/lib/files/s3-adapter.ts` documents and stubs the optional multi-instance AWS
+    deployment target: **Amazon S3 General Purpose** with `BucketOwnerEnforced`, Account &
+    Bucket Block Public Access, SSE-KMS + S3 Bucket Key (`kms:ViaService` +
+    `kms:EncryptionContext:aws:s3:arn`), `aws:SecureTransport` deny, S3 VPC Gateway Endpoint
+    (`aws:SourceVpc`/`aws:SourceVpce`), `staging/` 1-day lifecycle + abort incomplete
+    multipart uploads, CloudTrail S3 Data Events, and **Amazon GuardDuty Malware
+    Protection for S3** (EventBridge scan result consumer promoting clean objects and
+    enforcing IAM `s3:ExistingObjectTag/GuardDutyMalwareScanStatus = NO_THREATS_FOUND` on
+    reads). No AWS SDK dependency or live AWS infrastructure is deployed in this repository;
+    local POSIX storage remains the active runtime backend.

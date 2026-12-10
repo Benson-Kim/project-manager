@@ -26,7 +26,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Note_AddFile
     @StoragePath     VARCHAR(80)   = NULL,
     @StorageLocation NVARCHAR(500) = NULL,
     @QuotaBytes      BIGINT        = NULL,
-    @ActorUserId     INT
+    @ActorUserId     INT,
+    @IsInline        BIT           = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -56,9 +57,16 @@ BEGIN
                          OR @SizeBytes IS NULL OR @ContentType IS NULL))
        OR (@IsFile = 0 AND @StorageLocation IS NULL)
         THROW 50004, N'VALIDATION:An attachment is either a file or a location', 1;
+    IF ISNULL(@IsInline, 0) = 1 AND @IsFile = 0
+        THROW 50004, N'VALIDATION:Only an uploaded picture can sit in the text', 1;
 
     IF @IsFile = 1
     BEGIN
+        IF @SizeBytes <= 0
+            THROW 50004, N'VALIDATION:File size must be positive', 1;
+        IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
+            THROW 50004, N'VALIDATION:A positive attachment quota is required', 1;
+
         DECLARE @Bucket NVARCHAR(64) = N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none');
         DECLARE @Lock INT;
         EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
@@ -70,7 +78,7 @@ BEGIN
             ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
                     WHERE IsDeleted = 0
                       AND (ProjectId = @ProjectId OR (@ProjectId IS NULL AND ProjectId IS NULL))), 0);
-        IF @QuotaBytes IS NOT NULL AND @Used + @SizeBytes > @QuotaBytes
+        IF @Used + @SizeBytes > @QuotaBytes
             THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this file', 1;
     END;
 
@@ -81,13 +89,13 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO app.NoteFile (NoteId, FileAttachmentId)
-    VALUES (@NoteId, @Id);
+    INSERT INTO app.NoteFile (NoteId, FileAttachmentId, IsInline)
+    VALUES (@NoteId, @Id, ISNULL(@IsInline, 0));
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.FileAttachment', CAST(@Id AS NVARCHAR(64)),
             (SELECT f.FileAttachmentId, l.NoteId, f.ProjectId, f.FileName, f.ContentType,
-                    f.SizeBytes, f.Sha256, f.StorageLocation
+                    f.SizeBytes, f.Sha256, f.StorageLocation, l.IsInline
              FROM app.FileAttachment f
              JOIN app.NoteFile l ON l.FileAttachmentId = f.FileAttachmentId
              WHERE f.FileAttachmentId = @Id

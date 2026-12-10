@@ -155,13 +155,20 @@ describe("attachment actions (ADR-0026)", () => {
     expect(sweep).not.toHaveBeenCalled();
   });
 
-  it("the sweep keeps the hashes the proc retains", async () => {
+  it("the sweep keeps the hashes the proc retains and writes a Sweep audit row", async () => {
     session = { userId: 1, username: "admin", role: "Admin" };
     execProc.mockResolvedValue([{ Sha256: "a".repeat(64) }]);
     sweep.mockResolvedValue({ deleted: 2, kept: 1, tempDeleted: 0 });
     const result = await sweepOrphanFilesAction({});
     expect(result).toEqual({ ok: true, data: { deleted: 2, kept: 1, tempDeleted: 0 } });
     expect(sweep).toHaveBeenCalledWith("/uploads", new Set(["a".repeat(64)]), { graceDays: 30 });
+    expect(execProc).toHaveBeenCalledWith("usp_FileAttachment_RecordSweepAudit", {
+      DeletedCount: 2,
+      KeptCount: 1,
+      TempDeletedCount: 0,
+      Source: "action",
+      ActorUserId: 1,
+    });
   });
 
   it("the sweep has nothing to do while uploads are off (ADR-0026 §9)", async () => {

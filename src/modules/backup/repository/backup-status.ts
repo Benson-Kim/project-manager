@@ -13,9 +13,15 @@ export function backupStatusFile(
   return file && path.isAbsolute(file) ? file : null;
 }
 
+const MAX_STATUS_FILE_BYTES = 64 * 1024;
+
 /** The recorded status, or null when nothing is recorded yet or the file cannot be read. */
 export async function readBackupStatus(file: string): Promise<BackupStatus | null> {
   try {
+    const stat = await fs.lstat(file);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_STATUS_FILE_BYTES) {
+      return null;
+    }
     const parsed = backupStatusSchema.safeParse(JSON.parse(await fs.readFile(file, "utf8")));
     return parsed.success ? parsed.data : null;
   } catch {

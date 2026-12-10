@@ -45,6 +45,7 @@ describe("nextServerEnv: strict OS allowlist and machine configuration", () => {
   it("strips dangerous and unallowlisted variables from the surrounding user environment", () => {
     const env = nextServerEnv(opts, 0, {
       PATH: "C:\\Windows\\System32",
+      ProgramFiles: "C:\\Program Files",
       SystemRoot: "C:\\Windows",
       WINDIR: "C:\\Windows",
       COMSPEC: "C:\\Windows\\System32\\cmd.exe",
@@ -63,6 +64,7 @@ describe("nextServerEnv: strict OS allowlist and machine configuration", () => {
     });
 
     expect(env.PATH).toBe("C:\\Windows\\System32");
+    expect(env.ProgramFiles).toBe("C:\\Program Files");
     expect(env.SystemRoot).toBe("C:\\Windows");
     expect(env.WINDIR).toBe("C:\\Windows");
     expect(env.COMSPEC).toBe("C:\\Windows\\System32\\cmd.exe");
@@ -79,5 +81,8 @@ describe("nextServerEnv: strict OS allowlist and machine configuration", () => {
     expect(env.ELECTRON_RUN_AS_NODE).toBeUndefined();
     expect(env.TRUSTED_PROXY_COUNT).toBe("0");
     expect(env.PM_LICENCE_ENFORCE).toBe("");
+    expect(env.FILES_SWEEP_TOKEN).toBe("");
+    expect(env.AV_MODE).toBe(process.platform === "win32" ? "defender" : "disabled");
+    expect(nextServerEnv({ ...opts, sweepToken: "abc" }, 3001, {}).FILES_SWEEP_TOKEN).toBe("abc");
   });
 });

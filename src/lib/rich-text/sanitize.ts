@@ -169,10 +169,31 @@ function picture(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHt
   return { tagName: "img", attribs: kept };
 }
 
+const LINK_CONTROL = /[\u0000-\u0020\u007f-\u009f]/;
+
+function isCleanLinkHref(href: string): boolean {
+  if (!href || LINK_CONTROL.test(href) || !isAllowedLinkHref(href)) return false;
+  if (/^mailto:/i.test(href)) {
+    const addr = href.slice("mailto:".length).trim();
+    return addr.length > 0 && !/\s/.test(addr);
+  }
+  try {
+    const parsed = new URL(href);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0 &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Only http/https/mailto links survive, always with rel; anything else keeps its text. */
 function link(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
   const href = attribs.href?.trim() ?? "";
-  if (isAllowedLinkHref(href))
+  if (isCleanLinkHref(href))
     return { tagName: "a", attribs: { href, rel: "noopener noreferrer" } };
   // A local folder link (ADR-0075) keeps data-local-path and never an href.
   const path = attribs["data-local-path"]?.trim() ?? "";

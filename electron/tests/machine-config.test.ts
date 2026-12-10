@@ -104,10 +104,16 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
 
   it("refuses a symbolic link machine.json", () => {
     write(v1);
-    const spy = vi.spyOn(fs, "lstatSync").mockReturnValueOnce({
-      isSymbolicLink: () => true,
-      isFile: () => false,
-    } as unknown as fs.Stats);
+    const realLstat = fs.lstatSync;
+    const spy = vi.spyOn(fs, "lstatSync").mockImplementation(((p: fs.PathLike, ...rest: unknown[]) => {
+      if (String(p) === file()) {
+        return {
+          isSymbolicLink: () => true,
+          isFile: () => false,
+        } as unknown as fs.Stats;
+      }
+      return (realLstat as (...a: unknown[]) => fs.Stats)(p, ...rest);
+    }) as typeof fs.lstatSync);
     try {
       expect(() => readMachineConfig(file())).toThrow(/not a regular file/);
     } finally {
@@ -130,6 +136,7 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
       }
       write({
         ...v1,
+        sql: { ...v1.sql, database: "ModulusBeta" },
         backupDir: "C:\\ProgramData\\Modulus Beta\\Backups",
         uploadsDir: "C:\\ProgramData\\Modulus Beta\\Uploads",
       });
@@ -182,6 +189,34 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
         { ...v1, backupDir: "C:\\ProgramData\\Modulus\\Backups", uploadsDir: "C:\\Temp\\Uploads" },
         /uploadsDir is untrusted/,
       ],
+      [
+        "unsafe database name",
+        { ...v1, sql: { ...v1.sql, database: "Project;Manager" }, backupDir: "C:\\ProgramData\\Modulus\\Backups" },
+        /incomplete/,
+      ],
+      [
+        "short authSecret",
+        { ...v1, authSecret: "short", backupDir: "C:\\ProgramData\\Modulus\\Backups" },
+        /incomplete/,
+      ],
+      [
+        "mismatched sqlWeb database",
+        {
+          ...v1,
+          sqlWeb: { ...v1.sql, user: "pm_web", password: "w".repeat(32), database: "OtherDb" },
+          backupDir: "C:\\ProgramData\\Modulus\\Backups",
+        },
+        /sqlWeb database is untrusted/,
+      ],
+      [
+        "wrong packaged database",
+        {
+          ...v1,
+          sql: { ...v1.sql, database: "ModulusBeta" },
+          backupDir: "C:\\ProgramData\\Modulus\\Backups",
+        },
+        /database is untrusted/,
+      ],
     ])("rejects %s when packaged", (_label, content, pattern) => {
       write(content);
       expect(() => readMachineConfig(file(), pkgOpts)).toThrow(pattern);
@@ -190,10 +225,13 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
 });
 
 describe("readMachineConfig access failures", () => {
-  function failWith(method: "lstatSync" | "readFileSync", code: string) {
+  function failWith(method: "lstatSync" | "openSync" | "readFileSync", code: string) {
     const real = fs[method] as (...args: unknown[]) => unknown;
     vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
-      if (String(args[0]) === file()) {
+      if (
+        String(args[0]) === file() ||
+        (method === "readFileSync" && typeof args[0] === "number")
+      ) {
         throw Object.assign(new Error(code), { code });
       }
       return real(...args);
@@ -207,6 +245,8 @@ describe("readMachineConfig access failures", () => {
   it.each([
     ["lstatSync", "EACCES"],
     ["lstatSync", "EPERM"],
+    ["openSync", "EACCES"],
+    ["openSync", "EPERM"],
     ["readFileSync", "EACCES"],
     ["readFileSync", "EPERM"],
   ] as const)("%s failing with %s is an access-denied error", (method, code) => {

@@ -10,6 +10,7 @@ export const MAX_STATUS_MESSAGE = 1000;
 const at = z.iso.datetime({ offset: true });
 const kind = z.enum(BACKUP_KINDS);
 const text = z.string().max(MAX_STATUS_MESSAGE);
+const copyDirText = z.string().max(512);
 
 /**
  * backup-status.json as electron/backup-status.ts writes it. Strict, so a file in any other
@@ -23,8 +24,8 @@ export const backupStatusSchema = z
       .object({ at, kind, bytes: z.number().int().min(0) })
       .strict()
       .optional(),
-    lastCopy: z.object({ at, copyDir: text }).strict().optional(),
-    lastCopyError: z.object({ at, copyDir: text, message: text }).strict().optional(),
+    lastCopy: z.object({ at, copyDir: copyDirText }).strict().optional(),
+    lastCopyError: z.object({ at, copyDir: copyDirText, message: text }).strict().optional(),
   })
   .strict();
 export type BackupStatus = z.infer<typeof backupStatusSchema>;

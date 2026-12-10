@@ -31,6 +31,7 @@ import { AppError } from "@/lib/errors";
 import {
   createDailyActivityAction,
   updateDailyActivityAction,
+  setDailyActivityProjectAction,
   deleteDailyActivityAction,
 } from "../actions";
 
@@ -124,6 +125,25 @@ describe("daily-activities actions", () => {
     const result = await updateDailyActivityAction(fd);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("CONFLICT");
+  });
+
+  it("setProject forwards project move to usp_DailyActivity_SetProject", async () => {
+    execProc.mockResolvedValue([dbRow({ ProjectId: 4 })]);
+    const result = await setDailyActivityProjectAction({
+      dailyActivityId: 10,
+      rowVer: 88,
+      projectId: 4,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.ProjectId).toBe(4);
+    const [proc, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(proc).toBe("usp_DailyActivity_SetProject");
+    expect(params).toMatchObject({
+      DailyActivityId: 10,
+      RowVer: 88,
+      ProjectId: 4,
+      ActorUserId: 7,
+    });
   });
 
   it("delete succeeds and does not call revalidatePath (dynamic route)", async () => {

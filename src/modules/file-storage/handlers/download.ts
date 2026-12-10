@@ -1,22 +1,27 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { pipeline, Readable } from "node:stream";
 import type { Session } from "@/lib/auth/types";
 import { AppError } from "@/lib/errors";
 import { downloadHeaders, json } from "@/lib/files/http";
-import { resolveStoredFile, StoredFileChangedError, verifySha256 } from "@/lib/files/store";
+import {
+  assertNoSymlinkAncestors,
+  openNoFollow,
+  resolveStoredFile,
+  storagePathOf,
+  StoredFileChangedError,
+  verifySha256,
+} from "@/lib/files/store";
 import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
+import { logRefusal } from "@/lib/refusal-log";
 import type { StoredFileRow } from "../repository/attachments";
 import { downloadParamsSchema, type AttachmentOwner } from "../schemas/attachment";
 
 /**
- * GET /api/files/<id>?owner=<owner> (ADR-0026 §3). fileRoute has already
+ * GET / HEAD /api/files/<id>?owner=<owner> (ADR-0026 §3). fileRoute has already
  * checked the session; this does the owner's read check, then serves the
- * stored bytes as a download. Anything the actor may not see — unknown id,
- * another project's file, a location row (no bytes), bytes missing on disk or
- * of the wrong size — answers the same 404, like orNotFound. Bytes of the
- * right size whose SHA-256 is wrong end the stream early. Server only.
+ * stored bytes as a download (or headers-only for HEAD without hashing 25 MiB).
  */
 export interface DownloadDeps {
   /** Read-only: downloads keep working when uploads are off or the folder is read-only. */
@@ -33,8 +38,11 @@ export async function handleDownload(
   id: string,
   deps: DownloadDeps,
 ): Promise<Response> {
+  const searchParams = new URL(request.url).searchParams;
+  const ownerValues = searchParams.getAll("owner");
+  if (ownerValues.length !== 1) return notFound();
   const params = downloadParamsSchema.safeParse({
-    owner: new URL(request.url).searchParams.get("owner"),
+    owner: ownerValues[0],
     id,
   });
   if (!params.success) return notFound();
@@ -52,16 +60,24 @@ export async function handleDownload(
   if (!file.StoragePath || !file.ContentType || !file.Sha256) return notFound();
   const { FileAttachmentId: fileId, Sha256: sha256 } = file;
 
-  let absolute: string;
+  let handle: FileHandle;
   let size: number;
   try {
-    absolute = resolveStoredFile(deps.storedFilesRoot(), file.StoragePath);
-    const info = await stat(absolute);
-    if (!info.isFile()) throw new Error("not a file");
-    if (file.SizeBytes !== null && info.size !== file.SizeBytes) {
+    if (file.StoragePath !== storagePathOf(sha256)) {
+      logRefusal("files", "storage-mismatch");
       throw new StoredFileChangedError();
     }
-    size = info.size;
+    const root = deps.storedFilesRoot();
+    const [a, b] = file.StoragePath.split("/");
+    await assertNoSymlinkAncestors(root, [a!, b!]);
+    const absolute = resolveStoredFile(root, file.StoragePath);
+    const opened = await openNoFollow(absolute, constants.O_RDONLY);
+    handle = opened.handle;
+    size = opened.size;
+    if (file.SizeBytes !== null && size !== file.SizeBytes) {
+      await handle.close().catch(() => undefined);
+      throw new StoredFileChangedError();
+    }
   } catch (err) {
     console.error(
       `[files.download] stored bytes missing or changed for attachment ${fileId}:`,
@@ -70,15 +86,22 @@ export async function handleDownload(
     return notFound();
   }
 
+  const headers = downloadHeaders({ fileName: file.FileName, contentType: file.ContentType, size });
+  if (request.method === "HEAD") {
+    await handle.close().catch(() => undefined);
+    return new Response(null, { status: 200, headers });
+  }
+
   // Same size but other bytes: the stream fails before its last chunk (verifySha256).
-  const verified = pipeline(createReadStream(absolute), verifySha256(sha256), (err) => {
+  const verified = pipeline(handle.createReadStream(), verifySha256(sha256), (err) => {
     if (err instanceof StoredFileChangedError) {
+      logRefusal("files", "tampered-bytes");
       console.error(`[files.download] stored bytes changed for attachment ${fileId}`);
+    } else if (err) {
+      logRefusal("files", "stream-error");
+      console.error(`[files.download] stream failed for attachment ${fileId}:`, safeErrorMeta(err));
     }
   });
   const body = Readable.toWeb(verified) as ReadableStream<Uint8Array>;
-  return new Response(body, {
-    status: 200,
-    headers: downloadHeaders({ fileName: file.FileName, contentType: file.ContentType, size }),
-  });
+  return new Response(body, { status: 200, headers });
 }

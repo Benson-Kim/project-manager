@@ -383,6 +383,7 @@ describe("route inventory", () => {
     "auth.getSession",
     "fileRoute",
     "hasDispatchToken",
+    "hasSweepToken",
     "export const { GET, POST } = handlers",
   ];
 
@@ -393,6 +394,7 @@ describe("route inventory", () => {
       "due-alerts/route.ts",
       "files/[id]/route.ts",
       "files/route.ts",
+      "internal/files/sweep/route.ts",
       "internal/todo-alerts/dispatch/route.ts",
     ]);
   });

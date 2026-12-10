@@ -45,3 +45,24 @@ another machine.
 - A folder whose name ends in a blocked extension (for example "Next.js") is refused.
 - A mapped drive letter passes the drive check, so a link can reach a network share the user has
   mapped.
+
+## 4. Amendment (2026-12-09 — Local Targets, Remote-Drive Block & TOCTOU Hardening)
+
+- **Local files and folders (`openLocalTarget` / `chooseLocalTarget`):**
+  - Links may target a local folder or a non-executable local file whose extension is not
+    on the expanded dangerous-extension blocklist (adding `.website`, `.contact`, `.theme`,
+    `.rdp`, `.ica`, `.img`, `.cab`, `.slk`, `.iqy`, `.mjs`, `.cjs`, `.msu` alongside
+    existing executable, script, shortcut, and installer types).
+  - `localPathProblem()` (`src/lib/rich-text/links.ts`, shared with `src/lib/sticky/text-links.ts`)
+    now checks invisible/BiDi/Unicode-space characters **before** `.trim()` and rejects
+    Windows reserved DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`,
+    `LPT1`–`LPT9`) in any segment.
+- **Zero pre-check SMB/NTLMv2 leak & TOCTOU protection (`electron/local-path.ts`, `electron/local-path-win.ts`):**
+  - Mapped network drives (`GetDriveTypeW` returning `DRIVE_REMOTE`) and UNC/remote
+    reparse targets are rejected **strictly before** calling `realpath.native()` or `stat()`,
+    so opening a link cannot trigger outbound SMB/WebDAV authentication.
+  - Every path segment is walked with `lstat` before opening, `chooseLocalTarget` canonicalizes
+    and verifies the picked path with `realpath.native`, and `openLocalTarget` re-checks
+    `lstatKind` and remote reparse targets immediately before calling `shell.openPath`.
+  - Opening the backup copy folder in `electron/main.ts` validates `backupCopyDir` against
+    the same local-path and remote-drive/reparse guards before invoking `shell.openPath`.

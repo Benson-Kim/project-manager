@@ -20,15 +20,6 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Note WHERE NoteId = @NoteId AND IsDeleted = 0;
-    IF @@ROWCOUNT = 0
-        THROW 50001, N'NOT_FOUND:Note not found', 1;
-
-    EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
-
     SET @Title = NULLIF(TRIM(@Title), N'');
     IF @Title IS NULL
         THROW 50004, N'VALIDATION:Title is required', 1;
@@ -44,6 +35,19 @@ BEGIN
         THROW 50004, N'VALIDATION:Tags are not valid JSON', 1;
 
     BEGIN TRAN;
+
+    DECLARE @RowProjectId INT;
+    SELECT @RowProjectId = ProjectId FROM app.Note WITH (UPDLOCK, HOLDLOCK) WHERE NoteId = @NoteId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    EXEC dbo.usp_Project_AssertAccess
+         @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT NoteId, [ProjectId], [Title], OwnerName, StatusKey, TargetDate, TagsJson

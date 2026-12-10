@@ -26,6 +26,7 @@ const optionalLongText = () =>
   z
     .string()
     .trim()
+    .max(10_000)
     .optional()
     .transform((v) => (v ? v : null));
 

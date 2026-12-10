@@ -16,8 +16,10 @@ const QUOTA_LOCK =
 describe("attachment quota SQL guardrails", () => {
   it.each([
     "daily-activity/usp_DailyActivity_AddFile",
+    "daily-activity/usp_DailyActivity_SetProject",
     "daily-activity/usp_DailyActivity_Update",
     "note/usp_Note_AddFile",
+    "financial-document/usp_FinancialDocument_AddFile",
   ])("%s takes the destination's quota lock inside its transaction", (proc) => {
     const text = sql(proc);
     expect(text).toContain("N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none')");
@@ -29,8 +31,56 @@ describe("attachment quota SQL guardrails", () => {
   it("a move checks the quota before its attachments change project", () => {
     const text = sql("daily-activity/usp_DailyActivity_Update");
     expect(text).toContain("@QuotaBytes BIGINT = NULL");
+    expect(text.indexOf("DECLARE @Unshown")).toBeLessThan(text.indexOf("THROW 50006"));
     expect(text.indexOf("THROW 50006")).toBeLessThan(
       text.indexOf("UPDATE f SET ProjectId = @ProjectId"),
+    );
+  });
+
+  it.each([
+    "daily-activity/usp_DailyActivity_AddFile",
+    "daily-activity/usp_DailyActivity_SetProject",
+    "daily-activity/usp_DailyActivity_Update",
+    "note/usp_Note_AddFile",
+    "financial-document/usp_FinancialDocument_AddFile",
+  ])("%s refuses NULL or non-positive @QuotaBytes when adding or moving file bytes", (proc) => {
+    expect(sql(proc)).toMatch(/IF @QuotaBytes IS NULL OR @QuotaBytes <= 0\s+THROW 50004/);
+  });
+
+  it("denies access to soft-deleted projects before checking Admin role while preserving Admin Manager on project-less records", () => {
+    const resolve = sql("access-level/ufn_AccessLevel_Resolve");
+    const projectCheck = resolve.indexOf("app.Project p WHERE p.ProjectId = @ProjectId AND p.IsDeleted = 0");
+    const adminCheck = resolve.indexOf("WHEN @ActorRole = N'Admin'");
+    expect(projectCheck).toBeGreaterThan(-1);
+    expect(adminCheck).toBeGreaterThan(projectCheck);
+    expect(resolve).toContain(
+      "CASE WHEN @ProjectId IS NOT NULL OR @AllowProjectless = 1 THEN N'Manager' END",
+    );
+  });
+
+  it("usp_Project_Delete cascades parents before app.FileAttachment to preserve lock order", () => {
+    const del = sql("project/usp_Project_Delete");
+    const noteUpdate = del.indexOf("UPDATE app.Note SET");
+    const financialUpdate = del.indexOf("UPDATE app.Financial SET");
+    const activityUpdate = del.indexOf("UPDATE app.DailyActivity SET");
+    const fileUpdate = del.indexOf("OUTPUT inserted.FileAttachmentId INTO @RemovedFiles");
+    expect(noteUpdate).toBeGreaterThan(-1);
+    expect(financialUpdate).toBeGreaterThan(-1);
+    expect(activityUpdate).toBeGreaterThan(-1);
+    expect(fileUpdate).toBeGreaterThan(noteUpdate);
+    expect(fileUpdate).toBeGreaterThan(financialUpdate);
+    expect(fileUpdate).toBeGreaterThan(activityUpdate);
+  });
+
+  it.each([
+    "project/usp_Project_Delete",
+    "financial/usp_Financial_Delete",
+    "financial-document/usp_FinancialDocument_Delete",
+  ])("%s audits every cascaded app.FileAttachment soft-delete", (proc) => {
+    const text = sql(proc);
+    expect(text).toMatch(/OUTPUT inserted\.FileAttachmentId\b[^;]*INTO @RemovedFiles/);
+    expect(text).toMatch(
+      /SELECT @ActorUserId, N'Delete', N'app\.FileAttachment'[\s\S]*?FROM @RemovedFiles/,
     );
   });
 });

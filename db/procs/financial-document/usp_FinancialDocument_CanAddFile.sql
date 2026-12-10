@@ -13,16 +13,34 @@ CREATE OR ALTER PROCEDURE dbo.usp_FinancialDocument_CanAddFile
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
 
-    DECLARE @FinancialId INT;
+    BEGIN TRAN;
+
+    DECLARE @FinancialId INT =
+        (SELECT FinancialId FROM app.FinancialDocument
+         WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0);
+    DECLARE @ProjectId INT;
+    SELECT @ProjectId = ProjectId
+    FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    WHERE FinancialId = @FinancialId AND IsDeleted = 0;
+    IF @ProjectId IS NULL
+       OR NOT EXISTS (SELECT 1 FROM app.FinancialDocument
+                      WHERE FinancialDocumentId = @FinancialDocumentId AND FinancialId = @FinancialId
+                        AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Document not found', 1;
+
     EXEC dbo.usp_FinancialDocument_AssertAccess
          @FinancialDocumentId = @FinancialDocumentId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Manager', @Permission = N'financials:update', @FinancialId = @FinancialId OUTPUT;
+         @MinLevel = N'Manager', @Permission = N'financials:update';
 
-    DECLARE @ProjectId INT = (SELECT ProjectId FROM app.Financial WHERE FinancialId = @FinancialId);
+    DECLARE @UsedBytes BIGINT =
+        ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
+                WHERE IsDeleted = 0 AND ProjectId = @ProjectId), 0);
+
+    COMMIT;
 
     SELECT @ProjectId AS ProjectId,
-           ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
-                   WHERE IsDeleted = 0 AND ProjectId = @ProjectId), 0) AS UsedBytes;
+           @UsedBytes AS UsedBytes;
 END;
 GO
