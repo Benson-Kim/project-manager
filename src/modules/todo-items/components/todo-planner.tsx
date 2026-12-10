@@ -47,6 +47,7 @@ import {
   slotTimes,
   toMinutes,
   typedSlot,
+  releaseCarried,
   withHeld,
   type HeldEntry,
   type Slot,
@@ -252,6 +253,18 @@ export function TodoPlanner({
   const [saved, setSaved] = useState<Record<number, Pending>>({});
   const [preview, setPreview] = useState<{ id: number; slot: Slot } | null>(null);
   const [held, setHeld] = useState<Record<number, HeldEntry<PlannerEntry>>>({});
+  /**
+   * A block is let go the moment the planner's own entries carry it. Held any longer, it would
+   * come back the next time the to-do went missing from them — and a to-do someone else has
+   * deleted goes missing exactly that way, leaving a deleted task on the grid that answers an
+   * edit with nothing found.
+   */
+  const [entriesSeen, setEntriesSeen] = useState(data.entries);
+  if (entriesSeen !== data.entries) {
+    setEntriesSeen(data.entries);
+    setHeld((all) => releaseCarried(all, data.entries));
+  }
+
   const versions = useRef(new Map<number, number>());
   const saving = useRef(new Map<number, Promise<unknown>>());
   const gesture = useRef<Gesture | null>(null);
