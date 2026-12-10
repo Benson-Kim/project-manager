@@ -81,11 +81,7 @@ export function BoardDecisionPanel({
         </Field>
 
         <Field label={messages.risksIssues.decisionSummary} name="decisionSummary">
-          <Textarea
-            name="decisionSummary"
-            rows={3}
-            defaultValue={item.DecisionSummary ?? ""}
-          />
+          <Textarea name="decisionSummary" rows={3} defaultValue={item.DecisionSummary ?? ""} />
         </Field>
 
         <Field label={messages.risksIssues.decisionDate} name="decisionDate">

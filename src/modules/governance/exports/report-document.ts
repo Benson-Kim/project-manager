@@ -72,7 +72,10 @@ function indexSections(blocks: DocumentBlock[]): ContentsEntry[] {
     found.push({ text: block.text, level: block.level, anchor });
   });
   // A document whose sections are all of one rank gets a flat list, not one indented throughout.
-  const top = found.reduce<1 | 2>((lowest, entry) => (entry.level < lowest ? entry.level : lowest), 2);
+  const top = found.reduce<1 | 2>(
+    (lowest, entry) => (entry.level < lowest ? entry.level : lowest),
+    2,
+  );
   return found.map((entry) => ({ ...entry, level: entry.level === top ? 1 : 2 }));
 }
 

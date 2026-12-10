@@ -104,11 +104,7 @@ export function heading(text: string, level: 1 | 2 | 3 = 1, anchor?: AnchorMark)
 }
 
 /** One line of a contents list: the section's name, as a link to the mark on that heading. */
-export function anchorLink(
-  text: string,
-  anchor: string,
-  options: ParagraphOptions = {},
-): string {
+export function anchorLink(text: string, anchor: string, options: ParagraphOptions = {}): string {
   const body = run(text, { ...options, color: "1F3864", underline: true });
   return `<w:p>${paragraphProps(options)}<w:hyperlink w:anchor="${escapeXml(anchor)}">${body}</w:hyperlink></w:p>`;
 }
