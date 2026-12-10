@@ -546,8 +546,6 @@ export const messages = {
     untitled: "Untitled to-do",
     feed: {
       title: "Calendar subscription",
-      intro: "Show your to-dos in Google, Outlook or Apple Calendar. They refresh about hourly.",
-      scope: "Only to-dos you created or are assigned to, from 2 weeks back to 90 days ahead.",
       none: "No link yet.",
       create: "Create link",
       replace: "Replace link",
@@ -560,10 +558,8 @@ export const messages = {
       neverUsed: "No calendar has fetched it yet.",
       revoked: "Link turned off",
       replaceWarning: "Calendars using the old link stop updating.",
-      secret: "Anyone with this link can see your to-dos. Keep it private.",
       linkLabel: "Subscription link",
       unavailable: "This edition cannot be reached from outside this computer.",
-      howTo: "In your calendar, choose Add calendar, then From URL, and paste the link.",
     },
   },
   people: {
@@ -657,7 +653,6 @@ export const messages = {
     reminder: "Reminder",
     saveChanges: "Save changes",
     addToCalendar: "Add to calendar",
-    addToCalendarHint: "An .ics file for Google, Outlook or Apple Calendar",
     project: "Project",
     todoType: "Type",
     effort: "Effort (hours — preset or custom)",
@@ -779,7 +774,6 @@ export const messages = {
       today: "This month",
       goToMonth: "Month shown",
       exportIcs: "Export to calendar",
-      exportIcsHint: "This month as an .ics file for Google, Outlook or Apple Calendar",
       more: (count: number) => `+${count} more`,
       moreWithAlerts: (count: number, alerts: number) =>
         `+${count} more, ${alerts === 1 ? "1 with an alert" : `${alerts} with alerts`}`,

@@ -66,8 +66,6 @@ export function CalendarFeedSetting({ feed }: { feed: CalendarFeed | null }) {
 
   return (
     <div data-testid="calendar-feed-setting" className="flex flex-col gap-3 text-sm">
-      <p className="text-ink">{M.intro}</p>
-      <p className="text-ink-muted">{M.scope}</p>
       <ErrorSummary message={error} />
       {url ? (
         <div className="flex flex-col gap-2" data-testid="calendar-feed-new">
@@ -92,8 +90,6 @@ export function CalendarFeedSetting({ feed }: { feed: CalendarFeed | null }) {
               {M.copy}
             </Button>
           </div>
-          <p className="text-ink-muted">{M.howTo}</p>
-          <p className="text-ink-muted">{M.secret}</p>
         </div>
       ) : feed ? (
         <p className="text-ink-muted" data-testid="calendar-feed-status">

@@ -1242,7 +1242,6 @@ export function TodoItemSheet({
                 <a
                   href={`/todo/export/ics?id=${todoItem.TodoItemId}`}
                   download
-                  title={messages.todoItems.addToCalendarHint}
                   data-testid="todo-add-to-calendar"
                   className={`${buttonClass("ghost")} px-3 py-2 text-xs`}
                 >

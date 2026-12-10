@@ -575,7 +575,6 @@ function CalendarExportLink({ month, className }: { month: string; className: st
     <a
       href={`${pathname}/export/ics?${query.toString()}`}
       download
-      title={C.exportIcsHint}
       data-testid="calendar-export-ics"
       className={`${className} print:hidden`}
     >
