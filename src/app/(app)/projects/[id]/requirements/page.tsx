@@ -141,7 +141,7 @@ export default async function RequirementsPage({
       <PageHeader
         title={messages.requirements.title}
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <CanvasLink projectId={projectId} />
             <TransferControls
               projectId={projectId}
