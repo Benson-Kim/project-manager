@@ -2,7 +2,9 @@
 --   from (export) or matched against (import).
 -- Deleted rows come back too, marked IsDeleted: an import has to recognise a row deleted here by its
 --   ExportUid, so the file cannot bring it back. The export drops them; the importer reads them.
--- The objective and the owning stakeholder have no key that crosses, so they do not travel.
+-- The objective and the owning stakeholder have no key that crosses, so they do not travel. Their
+--   ids come back all the same, unexported: an import writes them straight back, so bringing a file
+--   in cannot quietly strip a benefit of what it is tied to here.
 -- Row-level access: dbo.usp_Project_AssertAccess on @ProjectId, Viewer (FORBIDDEN_ROW 50003).
 USE ProjectManager;
 GO
@@ -29,6 +31,8 @@ BEGIN
            b.MeasurementMethod,
            b.NextReviewDate,
            b.[Status],
+           b.ObjectiveId,
+           b.OwnerStakeholderId,
            b.IsDeleted,
            ISNULL(b.UpdatedAtUtc, b.CreatedAtUtc) AS UpdatedAtUtc,
            CAST(b.RowVer AS BIGINT) AS RowVer

@@ -63,6 +63,7 @@ const lessonRow = (over: Record<string, unknown> = {}) => ({
   Recommendations: "Book the board earlier",
   ActionOwner: null,
   ActionStatus: "Open",
+  RiskIssueId: null,
   ...common,
   ...over,
 });
@@ -79,6 +80,9 @@ const qualityRow = (over: Record<string, unknown> = {}) => ({
   Result: "Planned",
   ApprovalDate: null,
   ApprovalNotes: null,
+  ReviewerStakeholderId: 7,
+  OffSpecIssueId: null,
+  EvidenceAttachmentId: null,
   ...common,
   ...over,
 });
@@ -103,6 +107,7 @@ const reportRow = (over: Record<string, unknown> = {}) => ({
   DocumentLink: null,
   BodyJson: '{"blocks":[]}',
   SnapshotJson: null,
+  RiskIssueId: null,
   ...common,
   ...over,
 });
@@ -638,6 +643,87 @@ describe("importing a governance file", () => {
     expect(callTo("usp_QualityRecord_Update")).toMatchObject({
       QualityRecordId: 31,
       QualityMethod: "Walkthrough",
+    });
+  });
+
+  it("leaves the reviewer a quality record has here on it when a file changes the check", async () => {
+    database({
+      qualityRecords: [qualityRow({ ReviewerStakeholderId: 7, OffSpecIssueId: 12 })],
+      deliverables: [{ KeyDeliverableId: 99, ExportUid: PRODUCT, IsDeleted: false }],
+    });
+    const file = envelope({
+      qualityRecords: [
+        {
+          uid: QUALITY,
+          deliverableUid: PRODUCT,
+          stageUid: null,
+          qualityMethod: "Walkthrough",
+          qualityCriteria: null,
+          plannedDate: null,
+          completedDate: null,
+          result: "Planned",
+          approvalDate: null,
+          approvalNotes: null,
+        },
+      ],
+    });
+
+    const plan = await governanceTransfer.planImport(ctx, file);
+    await plan.apply(tx, 7);
+
+    // The file has no way to name a stakeholder or an issue of this database, and the procedure
+    // writes every column it is given, so the import has to hand them back as they were.
+    expect(callTo("usp_QualityRecord_Update")).toMatchObject({
+      ReviewerStakeholderId: 7,
+      OffSpecIssueId: 12,
+      EvidenceAttachmentId: null,
+    });
+  });
+
+  it("releases a report held here as a draft when the file brings it back issued", async () => {
+    database({
+      deliverables: [],
+      reports: [reportRow({ ReleaseState: "Draft", VersionLabel: "0.1" })],
+    });
+    const file = envelope({
+      reports: [
+        {
+          uid: REPORT,
+          reportType: "CKR",
+          stageUid: STAGE,
+          deliverableUid: null,
+          title: "Checkpoint",
+          documentNumber: "ALP-CKR-001",
+          versionLabel: "1.0",
+          releaseState: "Final",
+          reportDate: "2026-03-01",
+          periodStart: null,
+          periodEnd: null,
+          nextRevisionDate: null,
+          authorName: "Ada",
+          ownerName: null,
+          clientName: null,
+          documentLink: null,
+          body: '{"blocks":[]}',
+          snapshot: '{"registers":[]}',
+          revisions: [],
+          approvals: [],
+          distributions: [],
+        },
+      ],
+    });
+
+    const plan = await governanceTransfer.planImport(ctx, file);
+    expect(plan.report.updated).toBe(1);
+    await plan.apply(tx, 7);
+
+    // Editing a report never releases it, so without the release the document would come back
+    // issued elsewhere and editable here, with the record it was frozen from thrown away.
+    expect(procs()).toContain("usp_GovernanceReport_Finalize");
+    expect(callTo("usp_GovernanceReport_Finalize")).toMatchObject({
+      ReportId: 41,
+      SnapshotJson: '{"registers":[]}',
+      VersionLabel: "1.0",
     });
   });
 });

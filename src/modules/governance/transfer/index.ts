@@ -67,6 +67,13 @@ const toleranceRow = z.object({
   ...common,
 });
 
+/**
+ * The references a register row makes inside this database alone — a stakeholder, an issue, an
+ * attachment. They are never written to a file; they are read so that an import can write them
+ * back untouched instead of clearing them.
+ */
+const localRef = z.number().int().nullable();
+
 const qualityRow = z.object({
   QualityRecordId: z.number().int(),
   ExportUid: uid,
@@ -79,6 +86,9 @@ const qualityRow = z.object({
   Result: z.enum(["Planned", "In Review", "Passed", "Conditional", "Off-Spec"]),
   ApprovalDate: date,
   ApprovalNotes: line,
+  ReviewerStakeholderId: localRef,
+  OffSpecIssueId: localRef,
+  EvidenceAttachmentId: localRef,
   ...common,
 });
 
@@ -95,6 +105,8 @@ const benefitRow = z.object({
   MeasurementMethod: line,
   NextReviewDate: date,
   Status: z.enum(["Planned", "In Progress", "Realized", "Partially Realized", "Not Realized"]),
+  ObjectiveId: localRef,
+  OwnerStakeholderId: localRef,
   ...common,
 });
 
@@ -108,6 +120,7 @@ const followOnRow = z.object({
   TargetDate: date,
   Status: z.enum(["Open", "Assigned", "Completed"]),
   HandoverNotes: line,
+  RiskIssueId: localRef,
   ...common,
 });
 
@@ -127,6 +140,7 @@ const lessonRow = z.object({
   Recommendations: z.string(),
   ActionOwner: line,
   ActionStatus: z.enum(["Open", "In Progress", "Embedded", "Closed"]),
+  RiskIssueId: localRef,
   ...common,
 });
 
@@ -150,6 +164,7 @@ const reportRow = z.object({
   DocumentLink: line,
   BodyJson: z.string(),
   SnapshotJson: line,
+  RiskIssueId: localRef,
   ...common,
 });
 
@@ -441,6 +456,7 @@ function buildLocal(registers: Registers, deliverableIdsByUid: Record<string, nu
     id: number,
     source: T & { ExportUid: string },
     values: Record<string, unknown>,
+    keep: Record<string, unknown> = {},
   ): LocalGovernanceRow => ({
     id,
     uid: lower(source.ExportUid),
@@ -448,6 +464,7 @@ function buildLocal(registers: Registers, deliverableIdsByUid: Record<string, nu
     updatedAtMs: source.UpdatedAtUtc.getTime(),
     rowVer: source.RowVer,
     values,
+    keep,
   });
   const deliverableId = (uid: string | null) =>
     uid === null ? null : (deliverableIdsByUid[uid] ?? null);
@@ -462,25 +479,58 @@ function buildLocal(registers: Registers, deliverableIdsByUid: Record<string, nu
       }),
     ),
     qualityRecords: registers.qualityRecords.map((q) =>
-      row(q.QualityRecordId, q, {
-        ...qualityValues(q),
-        stageUid: ref(q.StageExportUid),
-        deliverableId: deliverableId(ref(q.DeliverableExportUid)),
+      row(
+        q.QualityRecordId,
+        q,
+        {
+          ...qualityValues(q),
+          stageUid: ref(q.StageExportUid),
+          deliverableId: deliverableId(ref(q.DeliverableExportUid)),
+        },
+        {
+          ReviewerStakeholderId: q.ReviewerStakeholderId,
+          OffSpecIssueId: q.OffSpecIssueId,
+          EvidenceAttachmentId: q.EvidenceAttachmentId,
+        },
+      ),
+    ),
+    benefits: registers.benefits.map((b) =>
+      row(b.BenefitId, b, benefitValues(b), {
+        ObjectiveId: b.ObjectiveId,
+        OwnerStakeholderId: b.OwnerStakeholderId,
       }),
     ),
-    benefits: registers.benefits.map((b) => row(b.BenefitId, b, benefitValues(b))),
     followOnActions: registers.followOnActions.map((f) =>
-      row(f.FollowOnActionId, f, { ...followOnValues(f), stageUid: ref(f.StageExportUid) }),
+      row(
+        f.FollowOnActionId,
+        f,
+        { ...followOnValues(f), stageUid: ref(f.StageExportUid) },
+        {
+          RiskIssueId: f.RiskIssueId,
+        },
+      ),
     ),
     lessons: registers.lessons.map((l) =>
-      row(l.LessonId, l, { ...lessonValues(l), stageUid: ref(l.StageExportUid) }),
+      row(
+        l.LessonId,
+        l,
+        { ...lessonValues(l), stageUid: ref(l.StageExportUid) },
+        {
+          RiskIssueId: l.RiskIssueId,
+        },
+      ),
     ),
     reports: registers.reports.map((g) =>
-      row(g.ReportId, g, {
-        ...reportValues(g, registers),
-        stageUid: ref(g.StageExportUid),
-        deliverableId: deliverableId(ref(g.DeliverableExportUid)),
-      }),
+      row(
+        g.ReportId,
+        g,
+        {
+          ...reportValues(g, registers),
+          stageUid: ref(g.StageExportUid),
+          deliverableId: deliverableId(ref(g.DeliverableExportUid)),
+        },
+        { RiskIssueId: g.RiskIssueId },
+      ),
     ),
     deliverableIdsByUid,
   };
@@ -618,6 +668,7 @@ async function applyPlan(
               QualityRecordId: op.id,
               RowVer: op.rowVer,
               ...params,
+              ...op.keep,
             });
       remember(op, row, "QualityRecordId");
       continue;
@@ -647,6 +698,7 @@ async function applyPlan(
               BenefitId: op.id,
               RowVer: op.rowVer,
               ...params,
+              ...op.keep,
             });
       remember(op, row, "BenefitId");
       continue;
@@ -673,6 +725,7 @@ async function applyPlan(
               FollowOnActionId: op.id,
               RowVer: op.rowVer,
               ...params,
+              ...op.keep,
             });
       remember(op, row, "FollowOnActionId");
       continue;
@@ -697,7 +750,12 @@ async function applyPlan(
       const row =
         op.id === null
           ? await write("usp_Lesson_Create", { ProjectId: projectId, ...params, ExportUid: op.uid })
-          : await write("usp_Lesson_Update", { LessonId: op.id, RowVer: op.rowVer, ...params });
+          : await write("usp_Lesson_Update", {
+              LessonId: op.id,
+              RowVer: op.rowVer,
+              ...params,
+              ...op.keep,
+            });
       remember(op, row, "LessonId");
       continue;
     }
@@ -727,6 +785,7 @@ async function applyPlan(
             ReportId: op.id,
             RowVer: op.rowVer,
             ...params,
+            ...op.keep,
             VersionLabel: text(v.versionLabel),
           });
     remember(op, row, "ReportId");
@@ -734,13 +793,15 @@ async function applyPlan(
     const reportId = made.id;
 
     /**
-     * A document that was issued elsewhere comes back issued. Create only ever makes a draft, so
-     * a Final report is released again here from the very record it was frozen with, before its
-     * cover tables are written against the version it carries. Without this an issued report
-     * would return editable, at version 0.1, with the board's wording no longer protected.
+     * A document that was issued elsewhere comes back issued. Neither writing a draft nor editing
+     * one releases a report, so a Final report is released again here from the very record it was
+     * frozen with, before its cover tables are written against the version it carries. A report
+     * already issued here is never an update at all: the planner leaves it standing. Without this
+     * an issued report would return editable, at version 0.1, with the board's wording no longer
+     * protected.
      */
     const snapshot = text(v.snapshot);
-    if (op.id === null && v.releaseState === "Final" && snapshot !== null && snapshot !== "") {
+    if (v.releaseState === "Final" && snapshot !== null && snapshot !== "") {
       await write("usp_GovernanceReport_Finalize", {
         ReportId: reportId,
         RowVer: made.rowVer,
