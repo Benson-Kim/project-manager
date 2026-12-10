@@ -73,6 +73,26 @@ function qualityRecord(deliverableUid: string) {
   };
 }
 
+function tolerance(stageUid: string | null, deliverableUid: string | null) {
+  return {
+    uid: ROW,
+    stageUid,
+    deliverableUid,
+    timePlusDays: 5,
+    timeMinusDays: null,
+    costPlusPct: null,
+    costMinusPct: null,
+    costPlusAmount: null,
+    costMinusAmount: null,
+    scopeTolerance: null,
+    qualityTolerance: null,
+    riskTolerance: null,
+    benefitTolerance: null,
+    manualStatus: null,
+    statusNotes: "Five days either way",
+  };
+}
+
 function report() {
   return {
     uid: ROW,
@@ -195,6 +215,31 @@ describe("planning a governance import", () => {
     const elsewhere = plan(payload({ qualityRecords: [qualityRecord(ELSEWHERE)] }), mine);
     expect(elsewhere.ops).toHaveLength(0);
     expect(elsewhere.report.dropped.total).toBe(1);
+  });
+
+  it("drops a tolerance whose owner the project does not have", () => {
+    // Two null owners mean the project itself, so a lost owner would widen a work package's
+    // tolerance to the whole project. The row is left out and named in the report instead.
+    const result = plan(payload({ tolerances: [tolerance(null, ELSEWHERE)] }));
+    expect(result.ops).toHaveLength(0);
+    expect(result.report.dropped.total).toBe(1);
+  });
+
+  it("keeps a tolerance the file set on the project itself", () => {
+    const result = plan(payload({ tolerances: [tolerance(null, null)] }));
+    expect(result.ops).toHaveLength(1);
+    expect(result.report.dropped.total).toBe(0);
+  });
+
+  it("leaves a report already issued here alone", () => {
+    const file = payload({ stages: [stage()], reports: [report()] });
+    const mine = local({
+      stages: [here(STAGE, valuesOf(stage()))],
+      reports: [here(ROW, { ...valuesOf(report()), title: "As issued", releaseState: "Final" })],
+    });
+    const result = plan(file, mine);
+    expect(result.ops.filter((op) => op.table === "reports")).toHaveLength(0);
+    expect(result.report.keptLocal.total).toBe(1);
   });
 
   it("drops no row when a report loses an optional reference, it only nulls it", () => {

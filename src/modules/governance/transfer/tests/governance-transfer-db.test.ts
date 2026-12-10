@@ -468,6 +468,7 @@ describe("importing a governance file", () => {
       "usp_GovernanceReport_CreateDraft",
       "usp_GovernanceReport_SetApprovals",
       "usp_GovernanceReport_SetDistribution",
+      "usp_GovernanceReport_SetRevisions",
     ]);
     expect(callTo("usp_GovernanceReport_CreateDraft")).toMatchObject({
       BodyJson: '{"blocks":[]}',
@@ -478,6 +479,74 @@ describe("importing a governance file", () => {
       expect.objectContaining({ name: "Grace", approvalStatus: "Approved" }),
     ]);
     expect(approvals.ReportId).toBe(41);
+  });
+
+  it("brings an issued report back issued, with the record it was frozen from", async () => {
+    database({ deliverables: [] });
+    const file = envelope({
+      reports: [
+        {
+          uid: REPORT,
+          reportType: "ESR",
+          stageUid: null,
+          deliverableUid: null,
+          title: "End of stage one",
+          documentNumber: "ALP-ESR-001",
+          versionLabel: "2.0",
+          releaseState: "Final",
+          reportDate: "2026-03-01",
+          periodStart: null,
+          periodEnd: null,
+          nextRevisionDate: null,
+          authorName: "Ada",
+          ownerName: null,
+          clientName: null,
+          documentLink: null,
+          body: '{"blocks":[]}',
+          snapshot: '{"registers":[]}',
+          revisions: [
+            {
+              revisionDate: "2026-02-01",
+              previousRevisionDate: null,
+              summaryOfChanges: "First issue",
+              changesMarked: null,
+              versionLabel: "1.0",
+            },
+            {
+              revisionDate: "2026-03-01",
+              previousRevisionDate: "2026-02-01",
+              summaryOfChanges: "Board comments",
+              changesMarked: null,
+              versionLabel: "2.0",
+            },
+          ],
+          approvals: [],
+          distributions: [],
+        },
+      ],
+    });
+
+    const plan = await governanceTransfer.planImport(ctx, file);
+    await plan.apply(tx, 7);
+
+    expect(procs()).toEqual([
+      "usp_GovernanceReport_CreateDraft",
+      "usp_GovernanceReport_Finalize",
+      "usp_GovernanceReport_SetApprovals",
+      "usp_GovernanceReport_SetDistribution",
+      "usp_GovernanceReport_SetRevisions",
+    ]);
+    expect(callTo("usp_GovernanceReport_Finalize")).toMatchObject({
+      ReportId: 41,
+      SnapshotJson: '{"registers":[]}',
+      VersionLabel: "2.0",
+    });
+    // The release writes a revision line of its own, so the saved history is restored after it.
+    const revisions = callTo("usp_GovernanceReport_SetRevisions");
+    expect(JSON.parse(String(revisions.RevisionsJson))).toEqual([
+      expect.objectContaining({ versionLabel: "1.0", summaryOfChanges: "First issue" }),
+      expect.objectContaining({ versionLabel: "2.0", summaryOfChanges: "Board comments" }),
+    ]);
   });
 
   it("carries no user of the source database into the import", async () => {

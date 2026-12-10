@@ -730,7 +730,26 @@ async function applyPlan(
             VersionLabel: text(v.versionLabel),
           });
     remember(op, row, "ReportId");
-    const reportId = ids.get(`reports:${op.uid}`)?.id ?? 0;
+    const made = ids.get(`reports:${op.uid}`) ?? { id: 0, rowVer: 0 };
+    const reportId = made.id;
+
+    /**
+     * A document that was issued elsewhere comes back issued. Create only ever makes a draft, so
+     * a Final report is released again here from the very record it was frozen with, before its
+     * cover tables are written against the version it carries. Without this an issued report
+     * would return editable, at version 0.1, with the board's wording no longer protected.
+     */
+    const snapshot = text(v.snapshot);
+    if (op.id === null && v.releaseState === "Final" && snapshot !== null && snapshot !== "") {
+      await write("usp_GovernanceReport_Finalize", {
+        ReportId: reportId,
+        RowVer: made.rowVer,
+        SnapshotJson: snapshot,
+        VersionLabel: text(v.versionLabel),
+        SummaryOfChanges: null,
+      });
+    }
+
     await write("usp_GovernanceReport_SetApprovals", {
       ReportId: reportId,
       ApprovalsJson: JSON.stringify(Array.isArray(v.approvals) ? v.approvals : []),
@@ -738,6 +757,11 @@ async function applyPlan(
     await write("usp_GovernanceReport_SetDistribution", {
       ReportId: reportId,
       DistributionJson: JSON.stringify(Array.isArray(v.distributions) ? v.distributions : []),
+    });
+    /** Last, because releasing the report writes a revision line of its own over the saved history. */
+    await write("usp_GovernanceReport_SetRevisions", {
+      ReportId: reportId,
+      RevisionsJson: JSON.stringify(Array.isArray(v.revisions) ? v.revisions : []),
     });
   }
 }
