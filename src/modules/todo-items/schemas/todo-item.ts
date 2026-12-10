@@ -227,6 +227,9 @@ export const upcomingAlertRowSchema = z.object({
   SnoozeCount: z.number().int().nullable(),
   MaxSnoozeCount: z.number().int().nullable(),
   IsDismissed: z.boolean().nullable(),
+  /** The alert's own snooze choices and RowVer, for the triage panel's buttons. */
+  SnoozeOptions: z.string().nullable().default(null),
+  AlertRowVer: rowVerSchema.nullable().default(null),
   RowVer: rowVerSchema,
 });
 

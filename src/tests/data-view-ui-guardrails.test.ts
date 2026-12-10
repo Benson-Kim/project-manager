@@ -197,9 +197,10 @@ const SCROLLERS = [
     ref: "scrollRef",
   },
   {
+    // The lanes the Kanban boards and the to-do board share.
     what: "the Kanban board",
-    mount: "src/modules/boards/components/board-workspace.tsx",
-    scroller: "src/modules/boards/components/board-workspace.tsx",
+    mount: "src/components/ui/kanban/kanban-lanes.tsx",
+    scroller: "src/components/ui/kanban/kanban-lanes.tsx",
     ref: "laneRef",
   },
 ] as const;

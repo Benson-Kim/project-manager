@@ -5,12 +5,10 @@ import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } fr
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-styles";
 import { SearchInput } from "@/components/ui/data-view/search-input";
-import { StickyScrollbar } from "@/components/ui/data-view/sticky-scrollbar";
-import { DragHandle } from "@/components/ui/drag/drag-look";
-import { DROP_MS, usePointerDrag } from "@/components/ui/drag/use-pointer-drag";
+import { usePointerDrag } from "@/components/ui/drag/use-pointer-drag";
+import { KanbanLanes, kanbanReveal, kanbanTitleClass } from "@/components/ui/kanban/kanban-lanes";
 import { useLookupLists } from "@/components/ui/lookup-lists";
 import { Menu, MenuButton } from "@/components/ui/menu";
-import { useFlip } from "@/components/ui/motion/use-flip";
 import { ProjectLink } from "@/components/ui/project-link";
 import { useToast } from "@/components/ui/toast";
 import { AnchorSlot } from "@/modules/cross-links/components/anchor-slot";
@@ -35,21 +33,13 @@ import {
   columnTones,
   type CardPlacement,
   type KanbanFilter,
-  type LaneTone,
 } from "../schemas/board-kanban";
 import { cardLabel, wipState } from "../schemas/board-rules";
 import type { BoardAssigneeRow, BoardView } from "../schemas/board-view";
 import { BoardConfirm } from "./board-confirm";
 import { BoardManagement } from "./board-management";
 import { CardDialog, CardMoveDialog } from "./card-dialog";
-import {
-  KanbanCardBody,
-  KanbanCardTags,
-  hasCardTags,
-  kanbanCardClass,
-  kanbanReveal,
-  kanbanTitleClass,
-} from "./kanban-card";
+import { KanbanCardBody, KanbanCardTags, hasCardTags } from "./kanban-card";
 import { CopyJsonButton, KanbanFilterBar, KanbanStatsRow } from "./kanban-toolbar";
 import { PackageRequirementsButton } from "./package-requirements";
 import { notifySaved } from "@/lib/cross-window";
@@ -57,14 +47,6 @@ import { notifySaved } from "@/lib/cross-window";
 const M = messages.boards;
 const U = M.ui;
 
-/** A lane's top border: where its cards sit in the flow. */
-const LANE_TOP: Record<LaneTone, string> = {
-  gray: "border-t-tone-gray-ink",
-  blue: "border-t-tone-blue-ink",
-  orange: "border-t-tone-orange-ink",
-  purple: "border-t-tone-purple-ink",
-  green: "border-t-tone-green-ink",
-};
 const SPRINT_TONE = { planned: "gray", active: "blue", completed: "green" } as const;
 export function BoardWorkspace({
   board,
@@ -180,14 +162,14 @@ export function BoardWorkspace({
           name: M.backlog,
           limit: null,
           count: board.header.BacklogCount,
-          tone: LANE_TOP.gray,
+          tone: "gray" as const,
         },
         ...board.sprints.map((s) => ({
           id: s.BoardSprintId,
           name: `${s.Name} · ${M.sprintStates[s.State]}`,
           limit: null,
           count: s.CardCount,
-          tone: LANE_TOP[SPRINT_TONE[s.State]],
+          tone: SPRINT_TONE[s.State],
         })),
       ]
     : board.columns.map((c, i) => ({
@@ -195,18 +177,17 @@ export function BoardWorkspace({
         name: c.Name,
         limit: c.WipLimit,
         count: c.WipCount,
-        tone: LANE_TOP[columnTone[i]],
+        tone: columnTone[i],
       }));
   const assigneeNames = useMemo(
     () => new Map(assignees.map((a) => [a.UserId, a.DisplayName])),
     [assignees],
   );
-  const { over } = drag;
-  const shownCards = useMemo(() => {
-    const placement = over ? dropPlacement(cards, over, planning) : null;
-    const placed = placement ? placeCard(cards, placement) : cards;
-    return placed.filter((card) => kanbanShows(card, filter));
-  }, [cards, over, planning, filter]);
+  const shownCards = useMemo(
+    () => cards.filter((card) => kanbanShows(card, filter)),
+    [cards, filter],
+  );
+  const laneKey = (id: number | null) => (id === null ? "backlog" : String(id));
   const laneRef = useRef<HTMLDivElement>(null);
   /** A card moved from its menu leaves the page when it moves, so its menu takes focus again. */
   useEffect(() => {
@@ -218,10 +199,6 @@ export function BoardWorkspace({
         ?.focus();
     if (!pending) refocus.current = null;
   }, [cards, pending]);
-  useFlip(laneRef, laneOrder(shownCards, planning), {
-    attribute: "data-drag-item",
-    duration: DROP_MS,
-  });
   const topPriority = useLookupLists().lists["key-deliverable.priority"]?.options[0]?.label ?? null;
   const stats = useMemo(() => kanbanStats(board.cards, topPriority), [board.cards, topPriority]);
   const json = () =>
@@ -299,137 +276,107 @@ export function BoardWorkspace({
           {error}
         </p>
       ) : null}
-      {/*
-        The lanes scroll sideways in their own box, which puts that box's horizontal scrollbar
-        under the tallest lane — out of reach until you have scrolled past every card (client
-        feedback 2026-10-31, after the same complaint about the datasheet, the WBS and the Gantt).
-        StickyScrollbar mirrors it within reach and is the only one shown: the box's own bar
-        (--hbar tall, which the bar measures) hangs below the clip, while wheel, touch, keyboard
-        and the drag's edge auto-scroll still scroll the box. `clip`, unlike `hidden`, makes no
-        scroll container, so the bar below still sticks to the page; `flow-root` keeps the
-        negative margin inside the clip instead of pulling the bar up over the hidden one.
-      */}
-      <div className="flow-root overflow-clip print:overflow-visible">
-        <div
-          ref={laneRef}
-          data-drag-container
-          className="relative mb-[calc(var(--hbar,0px)*-1)] flex items-start gap-3.5 overflow-x-auto pb-6 print:mb-0 print:overflow-visible"
-          aria-busy={pending}
-        >
-          {lanes.map((lane) => {
-            const cards = shownCards.filter((c) =>
-              planning ? c.BoardSprintId === lane.id : c.BoardColumnId === lane.id,
-            );
-            const wip = wipState(lane.count, lane.limit);
-            return (
-              <section
-                key={lane.id ?? "backlog"}
-                aria-label={lane.name}
-                className={`flex w-[290px] flex-none flex-col rounded-2xl border border-t-[3px] border-line bg-surface-sunken ${lane.tone}`}
-                data-drag-lane={lane.id ?? "backlog"}
+      <KanbanLanes
+        laneRef={laneRef}
+        pending={pending}
+        drag={drag}
+        items={shownCards}
+        idOf={(card) => card.BoardCardId}
+        laneOf={(card) => laneKey(planning ? card.BoardSprintId : card.BoardColumnId)}
+        preview={(items, drop) => {
+          const placement = dropPlacement(items, drop, planning);
+          return placement ? placeCard(items, placement) : null;
+        }}
+        canDrag={() => canEdit}
+        dragLabel={(card) => U.dragCard(cardLabel(card))}
+        lanes={lanes.map((lane) => {
+          const wip = wipState(lane.count, lane.limit);
+          return {
+            key: laneKey(lane.id),
+            name: lane.name,
+            count: lane.count,
+            limit: lane.limit,
+            full: wip === "full" || wip === "over",
+            tone: lane.tone,
+            footer:
+              !planning && canCreate ? (
+                <button
+                  type="button"
+                  className="mx-3 mb-2 min-h-8 cursor-pointer self-start rounded-md px-2 text-sm font-semibold text-accent hover:bg-surface-raised disabled:opacity-50"
+                  disabled={pending}
+                  onClick={() => setNewColumn(lane.id)}
+                >
+                  <span aria-hidden="true">+ </span>
+                  {U.newCard}
+                </button>
+              ) : null,
+          };
+        })}
+        cardProps={(card) => ({
+          id: `cl-card:${card.BoardCardId}`,
+          "data-cl-anchor": "subrecord",
+          "data-cl-anchor-key": `card:${card.BoardCardId}`,
+          "data-cl-sub-id": card.BoardCardId,
+          "data-cl-anchor-label": cardLabel(card),
+        })}
+        renderCard={(card) => {
+          const tagged = hasCardTags(card);
+          const menu =
+            canEdit || canDelete ? (
+              <Menu
+                label={U.cardActions}
+                trigger="⋮"
+                triggerClassName={`relative z-10 -my-1 flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink ${kanbanReveal}`}
               >
-                <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
-                  <h2 className="text-[13px] font-semibold">{lane.name}</h2>
-                  <span
-                    data-testid="kanban-lane-count"
-                    className={`rounded-full border px-2 text-[11px] ${wip === "full" || wip === "over" ? "border-danger text-danger" : "border-line text-ink-muted"}`}
-                  >
-                    {lane.count}
-                    {lane.limit !== null ? ` / ${lane.limit}` : ""}
-                  </span>
-                </header>
-                <div className="flex min-h-30 flex-1 flex-col gap-2.5 p-2.5">
-                  {cards.map((card) => {
-                    const tagged = hasCardTags(card);
-                    const menu =
-                      canEdit || canDelete ? (
-                        <Menu
-                          label={U.cardActions}
-                          trigger="⋮"
-                          triggerClassName={`relative z-10 -my-1 flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink ${kanbanReveal}`}
-                        >
-                          <MenuButton onClick={() => open(card)}>{U.editCard}</MenuButton>
-                          {canEdit ? (
-                            <>
-                              <MenuButton onClick={() => setMoving(card)}>{U.move}</MenuButton>
-                              <MenuButton onClick={() => reorder(card, -1)}>{U.up}</MenuButton>
-                              <MenuButton onClick={() => reorder(card, 1)}>{U.down}</MenuButton>
-                            </>
-                          ) : null}
-                          {canDelete ? (
-                            <MenuButton onClick={() => setDeleting(card)}>
-                              {messages.actions.delete}
-                            </MenuButton>
-                          ) : null}
-                        </Menu>
-                      ) : null;
-                    return (
-                      <article
-                        key={card.BoardCardId}
-                        id={`cl-card:${card.BoardCardId}`}
-                        data-drag-item={card.BoardCardId}
-                        data-cl-anchor="subrecord"
-                        data-cl-anchor-key={`card:${card.BoardCardId}`}
-                        data-cl-sub-id={card.BoardCardId}
-                        data-cl-anchor-label={cardLabel(card)}
-                        className={`${kanbanCardClass(drag.dragging === card.BoardCardId)} ${canEdit ? "select-none" : ""}`}
-                        {...drag.bind(card.BoardCardId)}
-                      >
-                        {tagged ? <KanbanCardTags card={card} menu={menu} /> : null}
-                        {canEdit ? (
-                          <DragHandle
-                            label={U.dragCard(cardLabel(card))}
-                            className={`absolute top-1/2 -left-px z-10 h-10 w-4 -translate-y-1/2 rounded-r-md ${kanbanReveal}`}
-                          />
-                        ) : null}
-                        <div className="flex items-start gap-2">
-                          <h3 className="m-0 min-w-0 flex-1">
-                            <button
-                              type="button"
-                              className={kanbanTitleClass}
-                              disabled={pending}
-                              onClick={() => open(card)}
-                            >
-                              {cardLabel(card)}
-                            </button>
-                          </h3>
-                          {tagged ? null : menu}
-                        </div>
-                        <KanbanCardBody
-                          card={card}
-                          assignee={
-                            card.AssigneeUserId
-                              ? (assigneeNames.get(card.AssigneeUserId) ?? U.assignee)
-                              : null
-                          }
-                        />
-                        <AnchorSlot
-                          anchorKind="subrecord"
-                          anchorKey={`card:${card.BoardCardId}`}
-                          subEntityId={card.BoardCardId}
-                          className="mt-1.5"
-                        />
-                      </article>
-                    );
-                  })}
-                </div>
-                {!planning && canCreate ? (
+                <MenuButton onClick={() => open(card)}>{U.editCard}</MenuButton>
+                {canEdit ? (
+                  <>
+                    <MenuButton onClick={() => setMoving(card)}>{U.move}</MenuButton>
+                    <MenuButton onClick={() => reorder(card, -1)}>{U.up}</MenuButton>
+                    <MenuButton onClick={() => reorder(card, 1)}>{U.down}</MenuButton>
+                  </>
+                ) : null}
+                {canDelete ? (
+                  <MenuButton onClick={() => setDeleting(card)}>
+                    {messages.actions.delete}
+                  </MenuButton>
+                ) : null}
+              </Menu>
+            ) : null;
+          return (
+            <>
+              {tagged ? <KanbanCardTags card={card} menu={menu} /> : null}
+              <div className="flex items-start gap-2">
+                <h3 className="m-0 min-w-0 flex-1">
                   <button
                     type="button"
-                    className="mx-3 mb-2 min-h-8 cursor-pointer self-start rounded-md px-2 text-sm font-semibold text-accent hover:bg-surface-raised disabled:opacity-50"
+                    className={kanbanTitleClass}
                     disabled={pending}
-                    onClick={() => setNewColumn(lane.id)}
+                    onClick={() => open(card)}
                   >
-                    <span aria-hidden="true">+ </span>
-                    {U.newCard}
+                    {cardLabel(card)}
                   </button>
-                ) : null}
-              </section>
-            );
-          })}
-        </div>
-      </div>
-      <StickyScrollbar targetRef={laneRef} />
+                </h3>
+                {tagged ? null : menu}
+              </div>
+              <KanbanCardBody
+                card={card}
+                assignee={
+                  card.AssigneeUserId
+                    ? (assigneeNames.get(card.AssigneeUserId) ?? U.assignee)
+                    : null
+                }
+              />
+              <AnchorSlot
+                anchorKind="subrecord"
+                anchorKey={`card:${card.BoardCardId}`}
+                subEntityId={card.BoardCardId}
+                className="mt-1.5"
+              />
+            </>
+          );
+        }}
+      />
       {editing || newColumn ? (
         <CardDialog
           board={board}

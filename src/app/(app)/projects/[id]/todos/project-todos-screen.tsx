@@ -16,6 +16,7 @@ import { TodoItemSheet } from "@/modules/todo-items/components/todo-item-sheet";
 import { TodoCalendar } from "@/modules/todo-items/components/todo-calendar";
 import { TodoPlanner } from "@/modules/todo-items/components/todo-planner";
 import { TodoView } from "@/modules/todo-items/components/todo-view";
+import { TodoBoard } from "@/modules/todo-items/components/todo-board";
 import { loadTodoCalendar } from "@/modules/todo-items/queries/load-todo-calendar";
 import { loadTodoPlanner } from "@/modules/todo-items/queries/load-todo-planner";
 import {
@@ -47,8 +48,11 @@ export async function ProjectTodosScreen({
 }) {
   const session = await auth.requireSession();
   const flat = flattenSearchParams(raw);
-  const listParams = parseListParams(raw, TODO_ITEM_SORT);
-  const effectiveParams = listParams;
+  // ?view=board is the to-dos' own view; the shared list params know only grid and list.
+  const isBoard = flat.view === "board" && !calendarOnly;
+  const listParams = parseListParams(isBoard ? { ...raw, view: undefined } : raw, TODO_ITEM_SORT);
+  // The board shows every matching to-do at once (up to the print limit), not one page.
+  const effectiveParams = isBoard ? { ...listParams, page: 1, print: "all" as const } : listParams;
 
   const isPlanner = flat.view === "planner";
   const isCalendar = calendarOnly || flat.view === "calendar" || isPlanner;
@@ -162,6 +166,14 @@ export async function ProjectTodosScreen({
               canSetHoliday={session.role === "Admin"}
               canAdd={canCreate}
               switchable={!calendarOnly}
+            />
+          ) : isBoard ? (
+            <TodoBoard
+              rows={rows}
+              projectId={projectId}
+              canCreate={canCreate}
+              dueSoonDays={userPreference?.dueSoonDays}
+              truncated={totalCount > rows.length}
             />
           ) : (
             <TodoView

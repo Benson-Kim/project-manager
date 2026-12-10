@@ -62,6 +62,7 @@ import { TODO_ITEM_BUILT_IN_COLUMNS } from "../schemas/columns";
 import { slotOf, slotText } from "../planner";
 import { TodoCalendarButton } from "./todo-calendar-dialog";
 import { TodoToolbar } from "./todo-toolbar";
+import { TodoBulkActions } from "./todo-bulk-actions";
 import { notifySaved } from "@/lib/cross-window";
 
 type Row = TodoItemListRow;
@@ -443,6 +444,9 @@ export function TodoView({
       )}
       columns={shownColumns}
       sort={TODO_ITEM_SORT}
+      bulkActions={(selectedIds, clear) => (
+        <TodoBulkActions rows={rows} selectedIds={selectedIds} clear={clear} />
+      )}
       datasheet={{
         canEditRow,
         saveCell,
