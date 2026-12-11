@@ -28,6 +28,7 @@ import {
   updateNoteAction,
   updateNoteSectionAction,
   updateNoteTabAction,
+  purgeNotePicturesAction,
 } from "../../actions";
 import { noteHref, notesListHref } from "../../note-links";
 import { firstPageWith, groupPages, swapInOrder } from "../../notebook-model";
@@ -66,6 +67,7 @@ import {
 import type { PageTemplate } from "../../notebook/templates";
 import { BlockList } from "./block-list";
 import { ImageDock } from "./image-dock";
+import { ImageEditor } from "./image-editor";
 import type { PageBlockViews } from "./block-views";
 import { FormatBar } from "./format-bar";
 import { PrintPreview } from "./print-preview";
@@ -161,6 +163,9 @@ export function NotebookWorkspace({
 
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [croppingImageId, setCroppingImageId] = useState<string | null>(null);
+  const [markingUpId, setMarkingUpId] = useState<string | null>(null);
+  // Picture files an edit may have left unused (ADR-0087), checked and removed after a page save.
+  const purgeRef = useRef<number[]>([]);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [dockAt, setDockAt] = useState<{ left: number; top: number } | null>(null);
   const [activeSnap, setActiveSnap] = useState<number | null>(null);
@@ -205,6 +210,7 @@ export function NotebookWorkspace({
   }, [nameNotebookId, params, pathname, router]);
 
   const selected = selectedImageId ? findImage(draft.layout, selectedImageId) : null;
+  const markingUpImage = markingUpId ? (findImage(draft.layout, markingUpId)?.image ?? null) : null;
 
   /**
    * A write answers with the row version it left behind; the screen is read back a moment later.
@@ -271,6 +277,18 @@ export function NotebookWorkspace({
       }
       markSaved(saved.data.RowVer);
       setWrittenPages((written) => ({ ...written, [page.NoteTabId]: saved.data.RowVer }));
+
+      // Now the page is written, files no page points at any more go: an older marked-up copy,
+      // and a redacted picture's original. The server checks every page before removing one.
+      const purge = purgeRef.current;
+      if (purge.length > 0) {
+        purgeRef.current = [];
+        const purged = await purgeNotePicturesAction({
+          noteId: note.NoteId,
+          fileAttachmentIds: purge,
+        });
+        if (!purged.ok) purgeRef.current = [...purge, ...purgeRef.current];
+      }
 
       if (noteTitleDirty) {
         const renamed = await updateNoteAction({
@@ -1256,6 +1274,24 @@ export function NotebookWorkspace({
           />
         ) : null}
 
+        {markingUpImage && canUpdate ? (
+          <ImageEditor
+            image={markingUpImage}
+            noteId={note.NoteId}
+            onClose={() => setMarkingUpId(null)}
+            onSaved={(edit) => {
+              changeImage(markingUpImage.id, (image) => ({
+                ...image,
+                src: edit.src,
+                originalSrc: edit.originalSrc,
+                markup: edit.markup,
+              }));
+              purgeRef.current = [...purgeRef.current, ...edit.purge].slice(-50);
+              toast({ variant: "success", title: messages.markup.saved });
+            }}
+          />
+        ) : null}
+
         {selected && dockAt && canUpdate ? (
           <ImageDock
             image={selected.image}
@@ -1286,6 +1322,10 @@ export function NotebookWorkspace({
               }))
             }
             onCrop={() => setCroppingImageId(selected.image.id)}
+            onMarkUp={() => {
+              setInspectorOpen(false);
+              setMarkingUpId(selected.image.id);
+            }}
             onPair={() => {
               const other = draft.layout.blocks.find(
                 (b) => b.type === "flow" && b.image && b.image.id !== selected.image.id,

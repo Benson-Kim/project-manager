@@ -1,9 +1,10 @@
 "use client";
 
 import type { Editor } from "@tiptap/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { usePopoverPlacement } from "@/components/ui/popover-placement";
 import { SharedEditorToolbar, useSharedToolbar } from "@/components/ui/rich-text/shared-toolbar";
 import { useToast } from "@/components/ui/toast";
 import { messages } from "@/lib/messages";
@@ -129,9 +130,10 @@ export function FormatBar(props: FormatBarProps) {
 }
 
 /**
- * A popover under the control that opened it. The strip wraps on a narrow window, so a panel
- * anchored to one side can end up off the edge of the column; this measures itself once and
- * swings to the other side when it has to, which keeps every control in it reachable.
+ * A popover under the control that opened it, fixed to the window (usePopoverPlacement) so the
+ * notebook's scrolling panes never cut it off: lined up with the control's left edge ("left") or
+ * right edge ("right"), moved back inside the window when it would run off, and opened upward when
+ * there is no room below.
  */
 function Popover({
   side,
@@ -143,25 +145,16 @@ function Popover({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [swung, setSwung] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    // After paint, so the measurement is of the panel as it really sits.
-    const frame = requestAnimationFrame(() => {
-      const box = el.getBoundingClientRect();
-      const room = el.offsetParent?.getBoundingClientRect();
-      const leftEdge = room ? Math.max(room.left, 0) : 0;
-      setSwung(box.left < leftEdge + 8 || box.right > window.innerWidth - 8);
-    });
-    return () => cancelAnimationFrame(frame);
+  const anchorRef = useRef<HTMLElement | null>(null);
+  // The control's wrapper is the anchor; set before the placement below measures it.
+  useLayoutEffect(() => {
+    anchorRef.current = ref.current?.parentElement ?? null;
   }, []);
-
-  const anchored = (side === "right") !== swung ? "right-0" : "left-0";
+  usePopoverPlacement(anchorRef, ref, true, { align: side === "left" ? "start" : "end" });
+  // The wrapper is placed; the panel inside animates in, so the measuring never sees it moving.
   return (
-    <div ref={ref} className={`${className} ${anchored}`}>
-      {children}
+    <div ref={ref} className="fixed z-(--z-dropdown)">
+      <div className={className}>{children}</div>
     </div>
   );
 }
@@ -402,7 +395,7 @@ function Controls({
         {popover === "font" ? (
           <Popover
             side="left"
-            className="nb-glass nb-pop absolute top-9 z-50 w-60 space-y-3 rounded-2xl p-3"
+            className="nb-glass nb-pop z-(--z-dropdown) w-60 space-y-3 rounded-2xl p-3"
           >
             <div className="space-y-1.5">
               <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
@@ -528,7 +521,7 @@ function Controls({
         {popover === "insert" ? (
           <Popover
             side="right"
-            className="nb-glass nb-pop absolute top-9 z-50 w-72 space-y-3 rounded-2xl p-3.5"
+            className="nb-glass nb-pop z-(--z-dropdown) w-72 space-y-3 rounded-2xl p-3.5"
           >
             <div className="grid grid-cols-2 gap-1.5">
               <button
@@ -735,7 +728,7 @@ function Pages({
       {popover === "pages" ? (
         <Popover
           side="right"
-          className="nb-glass nb-pop absolute top-9 z-50 w-64 space-y-3 rounded-2xl p-3 text-xs"
+          className="nb-glass nb-pop z-(--z-dropdown) w-64 space-y-3 rounded-2xl p-3 text-xs"
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">

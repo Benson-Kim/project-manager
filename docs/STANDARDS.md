@@ -247,7 +247,7 @@ instructions — anywhere. Clarity comes from: visible labels, sensible defaults
 logical grouping, empty states that state the one next action, and immediate
 validation feedback. If a screen needs explanation, redesign the screen.
 
-Three documented exceptions, all requested by the client:
+Four documented exceptions, all requested by the client:
 
 - [ADR-0023](adr/ADR-0023-dataview-datasheet-mode.md): the datasheet's empty
   new-entry cells show ghost placeholders ("[New project name…]", from
@@ -256,6 +256,9 @@ Three documented exceptions, all requested by the client:
   shows each control's name and shortcut on hover and keyboard focus ("Bold
   (Ctrl+B)"), built from its `aria-label` and `aria-keyshortcuts`. Names only,
   never instructions, and nowhere else.
+- [ADR-0087](adr/ADR-0087-picture-markup.md) (client request, 2026-12-11): the notes picture
+  editor's toolbar and its Shapes gallery show each control's or shape's name, and its key, on
+  hover and keyboard focus, with the same `ToolbarHint` as ADR-0042. Names only.
 - Client feedback on 1.0.12 (2026-10-26): a requirement on a WBS box keeps to one
   line, and hovering or focusing it shows its whole wording in a bubble. The
   bubble repeats the requirement, never explains it.
