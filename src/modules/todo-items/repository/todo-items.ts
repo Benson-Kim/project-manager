@@ -73,6 +73,14 @@ export async function getTodoItemById(
   return todoItemRowSchema.parse(rows[0]);
 }
 
+/** Notes that the actor added one to-do to their calendar as a file (ADR-0086 step 1). */
+export async function recordTodoCalendarAdd(todoItemId: number, actorUserId: number) {
+  await execProc("usp_TodoItem_RecordCalendarAdd", {
+    TodoItemId: todoItemId,
+    ActorUserId: actorUserId,
+  });
+}
+
 /** Module-specific filter params forwarded to usp_TodoItem_List. */
 export interface TodoListFilters {
   status?: string | null;

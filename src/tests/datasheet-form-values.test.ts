@@ -382,6 +382,7 @@ describe("datasheet form values round-trip through each update form schema", () 
         AutoShiftOnSlip: true,
         Notes: null,
         SortKey: 3,
+        InMyCalendar: false,
         ...audit,
       }),
     );

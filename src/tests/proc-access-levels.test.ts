@@ -465,6 +465,9 @@ const VERB_BY_PROC: Record<string, string> = {
   // Project Math inputs (one row per project, under financials).
   usp_ProjectMathState_Get: "read",
   usp_ProjectMathState_Save: "update",
+  // Noting that the reader downloaded a to-do to their own calendar changes only their own row,
+  // never the to-do: anyone who can read it may add it (ADR-0086 step 1).
+  usp_TodoItem_RecordCalendarAdd: "read",
 };
 
 const verbOf = (name: string) => {
@@ -633,7 +636,8 @@ const UNSCOPED: Record<string, string> = {
   licence:
     "per-install licence state keyed by machine hash, read by the licence gate outside any user session",
   "login-attempt": "pre-authentication lockout counters keyed by IP; there is no actor yet",
-  "lookup-list": "global dropdown lists; usp_LookupList_Set is Admin-only in-proc",
+  "lookup-list":
+    "global dropdown lists; usp_LookupList_Set lets Admins and Managers of a live project through in-proc (ufn_LookupList_CanEdit)",
   "non-working-day":
     "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc; someone's time off is gated by ufn_Person_CanSetTimeOff (ADR-0085)",
   person:

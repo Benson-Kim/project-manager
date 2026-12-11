@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 import { escapeRegExp, waitForHydrated } from "./support/datasheet";
 import { expectFocusOnInvalid } from "./support/form";
+import { tool } from "./support/tools";
 
 /**
  * Datasheet mode of the DataView (ADR-0023) and the dropdown-list editor
@@ -56,7 +57,7 @@ async function moveThirdColumnUp(page: Page): Promise<{ before: string[]; after:
   const [third] = after.splice(2, 1);
   after.splice(1, 0, third!);
 
-  await page.getByTestId("table-layout").click();
+  await (await tool(page, "table-layout")).click();
   const dialog = layoutDialog(page);
   await expect(dialog.getByTestId("column-order-list")).toBeVisible();
   await dialog.getByRole("button", { name: messages.datasheet.moveColumnUp(before[2]!) }).click();
@@ -69,7 +70,7 @@ async function moveThirdColumnUp(page: Page): Promise<{ before: string[]; after:
 
 /** "Reset to default" puts the module's own order back, on the page and stored. */
 async function restoreDefaultLayout(page: Page, before: readonly string[]): Promise<void> {
-  await page.getByTestId("table-layout").click();
+  await (await tool(page, "table-layout")).click();
   const dialog = layoutDialog(page);
   const saved = layoutSaved(page);
   await dialog.getByRole("button", { name: messages.datasheet.resetLayout }).click();
@@ -331,7 +332,7 @@ test("table layout: a column edge resizes by keyboard and persists; Reset restor
     ).toHaveAttribute("aria-valuenow", width!);
   }).toPass({ timeout: 45_000 });
 
-  await page.getByTestId("table-layout").click();
+  await (await tool(page, "table-layout")).click();
   const dialog = page.getByRole("dialog", { name: messages.datasheet.tableLayout });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: messages.datasheet.resetLayout }).click();

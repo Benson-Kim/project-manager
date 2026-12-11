@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEFAULT_PAGE_SIZE } from "../src/lib/list-params";
 import { messages } from "../src/lib/messages";
+import { tool } from "./support/tools";
 
 /**
  * Every register prints its whole list, not the page that is open, and the stakeholder register
@@ -63,7 +64,7 @@ async function pageCount(page: Page) {
 for (const [path, moduleKey] of REGISTERS) {
   test(`${path} offers Print`, async ({ page }) => {
     await page.goto(path);
-    const print = page.getByTestId(`${moduleKey}-print`);
+    const print = await tool(page, `${moduleKey}-print`);
     await expect(print).toBeVisible();
     await expect(print).toHaveText(messages.list.print);
   });

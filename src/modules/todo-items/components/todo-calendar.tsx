@@ -3,16 +3,22 @@
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { BELL_TONES, BellIcon, useBellTone } from "@/components/ui/alert-bell";
-import { ProjectFilter } from "@/components/ui/data-view/project-filter";
+import { Chevron } from "@/components/ui/chevron";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { Dialog } from "@/components/ui/dialog";
 import { useListValueClass } from "@/components/ui/lookup-lists";
-import { Toolbar } from "@/components/ui/toolbar";
+import { MenuLink } from "@/components/ui/menu";
 import { canInProject } from "@/lib/auth/rbac";
 import { isCalendarMonth } from "@/lib/day-input";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
-import { entryHasAlert, hiddenAlerted, type CalendarEntry, type MonthGrid } from "../calendar";
+import {
+  entryHasAlert,
+  hiddenAlerted,
+  matchesCalendarFilters,
+  type CalendarEntry,
+  type MonthGrid,
+} from "../calendar";
 import { nonWorkingDaysByDay, whoIsOut } from "../non-working-days";
 import { plannerStartFor } from "../planner";
 import type { NonWorkingDay } from "../schemas/non-working-day";
@@ -31,54 +37,25 @@ import { NonWorkingDayMark } from "./non-working-day-mark";
 import { TimeOffBadge, WhoIsOut } from "./time-off";
 import { NonWorkingDaysButton } from "./non-working-days-button";
 import { TodoOccurrenceDialog } from "./todo-occurrence-dialog";
+import { TodoViewBar } from "./todo-view-bar";
 
 const C = messages.todoItems.calendar;
 const N = messages.todoItems.nonWorkingDays;
 const WEEKDAYS = messages.todoItems.repeat.weekdays;
 const SHOWN_PER_DAY = 3;
 
-const navButton =
-  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-line px-3 text-sm text-ink hover:bg-surface-raised";
+/** ‹ Today › as one joined control, and the month as a heading-weight field (the prototype). */
+export const stepperClass =
+  "inline-flex h-8 items-stretch overflow-hidden rounded-md border border-line bg-surface";
+export const stepClass =
+  "flex w-8 items-center justify-center text-ink-muted transition-colors hover:bg-surface-raised hover:text-ink";
+export const todayClass =
+  "border-x border-line px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised";
+/** The row's one filled button, in the same 32 px, small-text scale as the controls beside it. */
+export const newButtonClass =
+  "inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium whitespace-nowrap text-on-primary shadow-sm transition-colors duration-(--duration-fast) hover:bg-primary-hover";
 const monthField =
-  "min-h-11 rounded-md border border-line bg-surface px-2 text-center text-sm font-semibold tabular-nums text-ink";
-
-/** Switches a to-do page between its list and the calendar; leaving restores the saved view. */
-export function CalendarSwitch({ on }: { on: boolean }) {
-  const { update } = useListUrlState();
-  return (
-    <button
-      type="button"
-      data-testid="view-calendar"
-      onClick={() =>
-        update(
-          on
-            ? { view: null, month: null, days: null }
-            : { view: "calendar", q: null, status: null, priority: null, projectOrActivity: null },
-        )
-      }
-      className={`inline-flex min-h-11 items-center gap-2 rounded-md border border-line px-3 text-sm ${on ? "bg-accent-soft text-accent" : "text-ink-muted hover:bg-surface-raised"}`}
-    >
-      <svg
-        viewBox="0 0 16 16"
-        className="size-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        aria-hidden="true"
-      >
-        {on ? (
-          <path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" strokeLinecap="round" />
-        ) : (
-          <>
-            <rect x="1.5" y="2.5" width="13" height="12" rx="1.5" />
-            <path d="M1.5 6.5h13M5 1v3M11 1v3" strokeLinecap="round" />
-          </>
-        )}
-      </svg>
-      {on ? C.backToList : C.view}
-    </button>
-  );
-}
+  "h-8 rounded-md border border-transparent bg-transparent px-1.5 text-sm font-semibold tabular-nums text-ink hover:border-line";
 
 function groupByDay(entries: readonly CalendarEntry[]): Map<string, CalendarEntry[]> {
   const byDay = new Map<string, CalendarEntry[]>();
@@ -294,7 +271,7 @@ export function TodoCalendar({
   month,
   grid,
   today,
-  entries,
+  entries: allEntries,
   cut,
   nonWorkingDays,
   canSetHoliday = false,
@@ -321,8 +298,14 @@ export function TodoCalendar({
   /** False on a page that is only the calendar: no switch back to the list. */
   switchable?: boolean;
 }) {
-  const { update } = useListUrlState();
+  const { searchParams, update } = useListUrlState();
   const addOn = (day: string | null) => update({ id: "new", day });
+  const filters = {
+    q: searchParams.get("q"),
+    status: searchParams.get("status"),
+    priority: searchParams.get("priority"),
+  };
+  const entries = allEntries.filter((entry) => matchesCalendarFilters(entry, filters));
   const [openDay, setOpenDay] = useState<string | null>(null);
   const find = useCalendarFind({
     entries,
@@ -360,18 +343,58 @@ export function TodoCalendar({
   return (
     <CalendarFindMarksProvider marks={find.marks}>
       <div className="flex flex-col gap-3" data-testid="todo-calendar">
-        <Toolbar>
-          {projectFilterOptions ? <ProjectFilter options={projectFilterOptions} /> : null}
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label={C.previous}
-              data-testid="calendar-previous"
-              onClick={() => update({ month: grid.previous })}
-              className={navButton}
-            >
-              <span aria-hidden="true">‹</span>
-            </button>
+        <TodoViewBar
+          view="calendar"
+          projectFilterOptions={projectFilterOptions}
+          switchable={switchable}
+          more={
+            <>
+              {canAdd ? (
+                <NonWorkingDaysButton
+                  asMenuItem
+                  testId="calendar-days-off"
+                  month={month}
+                  canSetHoliday={canSetHoliday}
+                  days={nonWorkingDays}
+                />
+              ) : null}
+              <CalendarExportLink month={month} />
+            </>
+          }
+        />
+        <div
+          className="flex flex-wrap items-center justify-between gap-2"
+          data-testid="calendar-header"
+        >
+          <div className="flex items-center gap-2">
+            <div className={stepperClass}>
+              <button
+                type="button"
+                aria-label={C.previous}
+                data-testid="calendar-previous"
+                onClick={() => update({ month: grid.previous })}
+                className={stepClass}
+              >
+                <Chevron direction="left" size={16} />
+              </button>
+              <button
+                type="button"
+                data-testid="calendar-today"
+                onClick={() => update({ month: null })}
+                className={todayClass}
+              >
+                {C.today}
+              </button>
+              <button
+                type="button"
+                aria-label={C.next}
+                data-testid="calendar-next"
+                onClick={() => update({ month: grid.next })}
+                className={stepClass}
+              >
+                <Chevron direction="right" size={16} />
+              </button>
+            </div>
             <input
               type="month"
               aria-label={C.goToMonth}
@@ -387,49 +410,21 @@ export function TodoCalendar({
             <span aria-live="polite" className="sr-only">
               {month}
             </span>
-            <button
-              type="button"
-              aria-label={C.next}
-              data-testid="calendar-next"
-              onClick={() => update({ month: grid.next })}
-              className={navButton}
-            >
-              <span aria-hidden="true">›</span>
-            </button>
           </div>
-          <button
-            type="button"
-            data-testid="calendar-today"
-            onClick={() => update({ month: null })}
-            className={navButton}
-          >
-            {C.today}
-          </button>
-          <CalendarModeSwitch mode="month" day={plannerStartFor(month, today)} />
-          <div className="ml-auto flex items-center gap-2">
-            {canAdd ? (
-              <NonWorkingDaysButton
-                testId="calendar-days-off"
-                month={month}
-                canSetHoliday={canSetHoliday}
-                days={nonWorkingDays}
-                className={navButton}
-              />
-            ) : null}
+          <div className="flex items-center gap-2">
+            <CalendarModeSwitch mode="month" day={plannerStartFor(month, today)} />
             {canAdd ? (
               <button
                 type="button"
                 data-testid="calendar-new"
                 onClick={() => addOn(null)}
-                className={navButton}
+                className={newButtonClass}
               >
                 {messages.todoItems.newTodoItem}
               </button>
             ) : null}
-            <CalendarExportLink month={month} className={navButton} />
-            {switchable ? <CalendarSwitch on /> : null}
           </div>
-        </Toolbar>
+        </div>
 
         {find.open ? (
           <CalendarFindBar
@@ -565,20 +560,19 @@ export function TodoCalendar({
 }
 
 /** The month shown as an iCalendar file (ADR-0086 §2.1), under the same project filter. */
-function CalendarExportLink({ month, className }: { month: string; className: string }) {
+function CalendarExportLink({ month }: { month: string }) {
   const pathname = usePathname();
   const { searchParams } = useListUrlState();
   const query = new URLSearchParams({ month });
   const project = searchParams.get("project");
   if (project) query.set("project", project);
   return (
-    <a
+    <MenuLink
       href={`${pathname}/export/ics?${query.toString()}`}
       download
-      data-testid="calendar-export-ics"
-      className={`${className} print:hidden`}
+      testId="calendar-export-ics"
     >
       {C.exportIcs}
-    </a>
+    </MenuLink>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { menuItemClass } from "@/components/ui/menu";
 import { messages } from "@/lib/messages";
 import { listNonWorkingDaysAction } from "../actions/non-working-days";
 import { monthGrid } from "../calendar";
@@ -20,6 +21,7 @@ export function NonWorkingDaysButton({
   days,
   className,
   testId,
+  asMenuItem = false,
 }: {
   /** "YYYY-MM": the month the dialog opens on. */
   month: string;
@@ -28,6 +30,8 @@ export function NonWorkingDaysButton({
   days?: readonly NonWorkingDay[];
   className?: string;
   testId: string;
+  /** Opened from a ⋯ menu (Menu keeps its panel mounted, so the dialog outlives the menu). */
+  asMenuItem?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<readonly NonWorkingDay[]>([]);
@@ -48,8 +52,10 @@ export function NonWorkingDaysButton({
     <>
       <button
         type="button"
+        role={asMenuItem ? "menuitem" : undefined}
+        tabIndex={asMenuItem ? -1 : undefined}
         data-testid={testId}
-        className={className}
+        className={asMenuItem ? menuItemClass : className}
         onClick={() => setOpen(true)}
       >
         {N.open}

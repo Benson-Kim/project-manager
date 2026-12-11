@@ -9,14 +9,13 @@ import {
   type DragEvent,
   type PointerEvent as ReactPointerEvent,
   type PointerEvent,
-  type ReactNode,
   type Ref,
 } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Chevron } from "@/components/ui/chevron";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useListValueClass } from "@/components/ui/lookup-lists";
-import { Toolbar } from "@/components/ui/toolbar";
 import { canInProject } from "@/lib/auth/rbac";
 import { notifySaved } from "@/lib/cross-window";
 import { isCalendarDay } from "@/lib/day-input";
@@ -52,13 +51,15 @@ import {
   type HeldEntry,
   type Slot,
 } from "../planner";
+import { matchesTodoFilters } from "../calendar";
 import type { TodoPlannerData } from "../queries/load-todo-planner";
 import { slotProblem } from "../schemas/todo-schedule";
 import type { PlannerBlock as PlannerEntry } from "../planner";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
 import { NonWorkingDaysButton } from "./non-working-days-button";
 import { TimeOffBadge } from "./time-off";
-import { CalendarSwitch } from "./todo-calendar";
+import { newButtonClass, stepClass, stepperClass, todayClass } from "./todo-calendar";
+import { TodoViewBar } from "./todo-view-bar";
 
 const P = messages.todoItems.planner;
 const DRAG_TYPE = "application/x-planner-todo";
@@ -71,6 +72,11 @@ const navButton =
   "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-line px-3 text-sm text-ink hover:bg-surface-raised disabled:opacity-50";
 const accentButton =
   "inline-flex min-h-11 items-center justify-center rounded-md border border-accent/40 bg-accent-soft px-3 text-sm font-medium text-accent disabled:opacity-50";
+/** The planner header's day fields and its to-do panel toggle, in the bar's 32 px row. */
+const headerField =
+  "h-8 rounded-md border border-line bg-surface px-2 text-xs tabular-nums text-ink";
+const toggleButton =
+  "inline-flex h-8 items-center justify-center rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised";
 const field = "min-h-11 rounded-md border border-line bg-surface px-2 text-sm text-ink";
 const labelClass = "flex flex-col gap-1 text-xs text-ink-muted";
 const columnsClass = "grid grid-cols-[3.5rem_repeat(3,minmax(0,1fr))]";
@@ -224,7 +230,7 @@ export function TodoPlanner({
   canDelete = false,
   canSetHoliday = false,
   switchable = true,
-  filter,
+  projectFilterOptions,
 }: {
   data: TodoPlannerData;
   projectId: number | null;
@@ -233,10 +239,16 @@ export function TodoPlanner({
   canDelete?: boolean;
   canSetHoliday?: boolean;
   switchable?: boolean;
-  filter?: ReactNode;
+  /** /todo's project filter; omitted on a project page. */
+  projectFilterOptions?: readonly { id: number; name: string }[];
 }) {
   const router = useRouter();
-  const { update } = useListUrlState();
+  const { searchParams, update } = useListUrlState();
+  const filters = {
+    q: searchParams.get("q"),
+    status: searchParams.get("status"),
+    priority: searchParams.get("priority"),
+  };
   const statusClass = useListValueClass("todo-item.status");
   const { days } = data.window;
   const firstDay = days.includes(data.today) ? data.today : days[0];
@@ -298,14 +310,17 @@ export function TodoPlanner({
     if (drawing) editor.current?.scrollIntoView({ block: "center" });
   }, [drawing]);
 
-  const shown = withHeld(data.entries, data.unplaced, Object.values(held)).map((entry) => {
-    if (entry.occursAt) return entry;
-    if (preview?.id === entry.todoItemId) return { ...entry, ...preview.slot };
-    const mark = saved[entry.todoItemId];
-    return mark && (mark.until === undefined || entry.rowVer < mark.until)
-      ? { ...entry, ...mark.edit }
-      : entry;
-  });
+  const shown = withHeld(data.entries, data.unplaced, Object.values(held))
+    .map((entry) => {
+      if (entry.occursAt) return entry;
+      if (preview?.id === entry.todoItemId) return { ...entry, ...preview.slot };
+      const mark = saved[entry.todoItemId];
+      return mark && (mark.until === undefined || entry.rowVer < mark.until)
+        ? { ...entry, ...mark.edit }
+        : entry;
+    })
+    // The bar's search, status and priority, as the list, board and month apply them.
+    .filter((entry) => matchesTodoFilters(entry, filters));
   const selected = shown.find((entry) => entry.todoItemId === selectedId) ?? null;
   const drawn = newEntry ? draftSpan(newEntry) : null;
   const editable = (entry: PlannerEntry) =>
@@ -720,18 +735,54 @@ export function TodoPlanner({
 
   return (
     <div className="flex flex-col gap-3" data-testid="todo-planner">
-      <Toolbar>
-        {filter}
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className={navButton}
-            aria-label={P.previous}
-            data-testid="planner-previous"
-            onClick={() => update({ days: shiftWindow(data.window.from, -1) })}
-          >
-            ‹
-          </button>
+      <TodoViewBar
+        view="calendar"
+        projectFilterOptions={projectFilterOptions}
+        switchable={switchable}
+        more={
+          canAdd ? (
+            <NonWorkingDaysButton
+              asMenuItem
+              testId="planner-days-off"
+              month={firstDay.slice(0, 7)}
+              canSetHoliday={canSetHoliday}
+            />
+          ) : null
+        }
+      />
+      <div
+        className="flex flex-wrap items-center justify-between gap-2"
+        data-testid="planner-header"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={stepperClass}>
+            <button
+              type="button"
+              className={stepClass}
+              aria-label={P.previous}
+              data-testid="planner-previous"
+              onClick={() => update({ days: shiftWindow(data.window.from, -1) })}
+            >
+              <Chevron direction="left" size={16} />
+            </button>
+            <button
+              type="button"
+              className={todayClass}
+              data-testid="planner-today"
+              onClick={() => update({ days: null })}
+            >
+              {P.today}
+            </button>
+            <button
+              type="button"
+              className={stepClass}
+              aria-label={P.next}
+              data-testid="planner-next"
+              onClick={() => update({ days: shiftWindow(data.window.from, 1) })}
+            >
+              <Chevron direction="right" size={16} />
+            </button>
+          </div>
           <input
             type="date"
             aria-label={P.goToDay}
@@ -742,7 +793,7 @@ export function TodoPlanner({
               const next = event.target.value;
               if (isCalendarDay(next)) update({ days: next });
             }}
-            className={`${field} text-center font-semibold tabular-nums`}
+            className={`${headerField} font-semibold`}
           />
           <span aria-hidden className="text-sm text-ink-muted">
             –
@@ -754,63 +805,39 @@ export function TodoPlanner({
             key={data.window.to}
             defaultValue={data.window.to}
             disabled
-            className={field + " text-center tabular-nums text-ink-muted"}
+            className={`${headerField} text-ink-muted`}
           />
           <span aria-live="polite" data-testid="planner-range" className="sr-only">
             {data.window.from} – {data.window.to}
           </span>
-          <button
-            type="button"
-            className={navButton}
-            aria-label={P.next}
-            data-testid="planner-next"
-            onClick={() => update({ days: shiftWindow(data.window.from, 1) })}
-          >
-            ›
-          </button>
         </div>
-        <button
-          type="button"
-          className={navButton}
-          data-testid="planner-today"
-          onClick={() => update({ days: null })}
-        >
-          {P.today}
-        </button>
-        <CalendarModeSwitch mode="planner" day={data.window.from} />
-        {switchable ? <CalendarSwitch on /> : null}
-        {canAdd ? (
-          <NonWorkingDaysButton
-            testId="planner-days-off"
-            month={firstDay.slice(0, 7)}
-            canSetHoliday={canSetHoliday}
-            className={navButton}
-          />
-        ) : null}
-        {canAdd ? (
+        <div className="flex items-center gap-2">
+          <CalendarModeSwitch mode="planner" day={data.window.from} />
           <button
             type="button"
-            className={accentButton}
-            data-testid="planner-new-entry"
-            onClick={() => {
-              setSelectedId(null);
-              setNewEntry({ ...draftAt(firstDay, 9 * 60), title: "" });
-            }}
+            className={toggleButton}
+            aria-expanded={panelOpen}
+            aria-controls="planner-todos"
+            data-testid="planner-toggle-todos"
+            onClick={() => setPanelOpen((open) => !open)}
           >
-            {P.newEntry}
+            {panelOpen ? P.hideTodos : P.showTodos}
           </button>
-        ) : null}
-        <button
-          type="button"
-          className={navButton}
-          aria-expanded={panelOpen}
-          aria-controls="planner-todos"
-          data-testid="planner-toggle-todos"
-          onClick={() => setPanelOpen((open) => !open)}
-        >
-          {panelOpen ? P.hideTodos : P.showTodos}
-        </button>
-      </Toolbar>
+          {canAdd ? (
+            <button
+              type="button"
+              className={newButtonClass}
+              data-testid="planner-new-entry"
+              onClick={() => {
+                setSelectedId(null);
+                setNewEntry({ ...draftAt(firstDay, 9 * 60), title: "" });
+              }}
+            >
+              {P.newEntry}
+            </button>
+          ) : null}
+        </div>
+      </div>
 
       {error ? (
         <p role="alert" data-testid="planner-error" className="text-sm text-danger">

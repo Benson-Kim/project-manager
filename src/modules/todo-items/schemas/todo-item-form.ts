@@ -64,11 +64,7 @@ const todoItemFields = z.object({
     .optional()
     .transform((v) => (v === "" || v == null ? null : Number(v)))
     .pipe(z.number().int().positive().nullable()),
-  todoType: z
-    .enum(["Deliverable", "Milestone", "Approval", "Follow-up"])
-    .or(z.literal(""))
-    .optional()
-    .transform((v) => (v ? v : null)),
+  todoType: listChoice,
   effortHours: z
     .union([z.string(), z.number()])
     .optional()

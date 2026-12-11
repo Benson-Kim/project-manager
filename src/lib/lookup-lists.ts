@@ -45,6 +45,8 @@ export const LOOKUP_LISTS = [
   "daily-activity.task-type",
   "todo-item.status",
   "todo-item.priority",
+  // A to-do's type (migration 125): fixed at four by migration 112, now Admin-editable.
+  "todo-item.type",
   // Team titles (migration 021, ADR-0024): display only; access comes from the level + overrides.
   "project-assignee.title",
   // Parking lot status (migration 031): Active and Resolved are locked.

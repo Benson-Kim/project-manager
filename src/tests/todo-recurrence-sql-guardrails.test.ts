@@ -71,12 +71,14 @@ describe("recurring to-dos: TS limits match the database", () => {
     );
   });
 
-  it("the calendar marks an alert on the same terms the alert fires on", () => {
+  it("the calendar and the list mark an alert on the same terms the alert fires on", () => {
     const terms = (name: string) =>
       proc(name)
         .replace(/\s+/g, " ")
-        .replace(/\b(?:al|a)\./g, "alert.");
+        .replace(/\b(?:al|a)\./g, "alert.")
+        .replace(/\bTodoItem\.(?=\[Status\]|CreatedBy)/g, "t.");
     const calendar = terms("usp_Todo_ListCalendar");
+    const list = terms("usp_TodoItem_List");
     const due = terms("usp_Todo_GetDueAlerts");
     for (const term of [
       "alert.IsDeleted = 0",
@@ -85,6 +87,7 @@ describe("recurring to-dos: TS limits match the database", () => {
       "(alert.RecipientUserId = @ActorUserId OR (alert.RecipientUserId IS NULL AND (alert.CreatedBy = @ActorUserId OR t.CreatedBy = @ActorUserId)))",
     ]) {
       expect(calendar, term).toContain(term);
+      expect(list, term).toContain(term);
       expect(due, term).toContain(term);
     }
   });

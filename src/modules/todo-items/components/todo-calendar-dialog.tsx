@@ -32,9 +32,12 @@ type Form = CalendarForm & { dueDate: string };
 export function TodoCalendarButton({
   row,
   children,
+  fill = false,
 }: {
   row: TodoItemListRow;
   children?: React.ReactNode;
+  /** Fills a list cell, tinted on hover as the cells beside it are. */
+  fill?: boolean;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
@@ -126,10 +129,14 @@ export function TodoCalendarButton({
         type="button"
         onClick={open}
         aria-label={P.openCalendar(title)}
-        className="rounded-md px-1 text-xs text-ink-muted hover:bg-hover"
+        className={
+          fill
+            ? `flex h-full min-w-0 flex-1 items-center px-3 text-left text-sm hover:bg-surface-sunken ${booked ? "text-inherit" : "text-ink-muted"}`
+            : "rounded-md px-1 text-xs text-ink-muted hover:bg-hover"
+        }
         data-testid={`todo-calendar-open-${row.TodoItemId}`}
       >
-        {booked ? children : P.addToCalendar}
+        {booked ? children : P.add}
       </button>
       <Dialog
         open={form !== null}

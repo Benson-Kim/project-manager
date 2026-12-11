@@ -141,12 +141,14 @@ test("priority filter narrows the list", async ({ page }) => {
   await expect(page.getByTestId("filter-priority")).toHaveValue("Critical");
 });
 
-test("type (projectOrActivity) filter renders in the toolbar", async ({ page }) => {
+test("type (projectOrActivity) filter sits behind the bar's ⋯", async ({ page }) => {
   await page.goto("/projects/2/todos");
   await expect(page.getByRole("heading", { name: messages.todoItems.title })).toBeVisible();
-  await expect(page.getByTestId("filter-type")).toBeVisible();
-  await page.getByTestId("filter-type").selectOption("Project");
-  await expect(page.getByTestId("filter-type")).toHaveValue("Project");
+  await page.getByTestId("todo-more").click();
+  await page.getByTestId("filter-type-Project").click();
+  await expect(page).toHaveURL(/projectOrActivity=Project/);
+  await page.getByTestId("todo-more").click();
+  await expect(page.getByTestId("filter-type-Project")).toHaveAttribute("aria-checked", "true");
 });
 
 test("alert snooze — snooze buttons visible for a saved alert", async ({ page }) => {
@@ -216,7 +218,7 @@ test("calendar — one day of a daily series is marked done; the series stays li
 
     await page.goto("/projects/2/todos");
     await closeAlarmToast(page);
-    await page.getByTestId("view-calendar").click();
+    await page.getByTestId("todo-view-calendar").click();
     await expect(page.getByTestId("todo-calendar")).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
 
@@ -230,12 +232,10 @@ test("calendar — one day of a daily series is marked done; the series stays li
     await expect(await calendarEntry(page, today, title)).toHaveClass(/line-through/);
     if (await page.getByRole("dialog").first().isVisible()) await page.keyboard.press("Escape");
 
-    await expect(page.getByTestId("view-calendar")).toHaveText(
-      messages.todoItems.calendar.backToList,
-    );
-    await page.getByTestId("view-calendar").click();
+    await expect(page.getByTestId("todo-view-calendar")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("todo-view-list").click();
     await expect(page.getByTestId("todo-calendar")).toHaveCount(0);
-    await expect(page.getByTestId("view-calendar")).toHaveText(messages.todoItems.calendar.view);
+    await expect(page.getByTestId("todo-view-list")).toHaveAttribute("aria-pressed", "true");
     await page.goto(listed);
     await expectListed(page, title);
 
@@ -270,7 +270,7 @@ test("project Calendar section — New to-do and a day's + start a to-do; a bad 
   await expect(
     page.getByRole("heading", { name: messages.projects.calendarSection }),
   ).toBeVisible();
-  await expect(page.getByTestId("view-calendar")).toHaveCount(0);
+  await expect(page.getByTestId("todo-view-calendar")).toHaveCount(0);
 
   await page.getByTestId("calendar-new").click();
   const form = page.getByTestId("todo-item-form");

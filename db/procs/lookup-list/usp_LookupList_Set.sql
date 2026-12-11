@@ -3,7 +3,8 @@
 --   [{"id": 12, "label": "High", "color": "red"}, {"id": null, "label": "Blocked"}]
 --   * "color" (migration 020) is a palette key — red, orange, yellow, green, blue, purple, gray —
 --     or absent/null for none. @TintRows sets whether rows take their value's colour (NULL = keep).
---   * Admin only (FORBIDDEN_ROW 50003): every project shares the lists.
+--   * Admins, and Managers of a live project (dbo.ufn_LookupList_CanEdit); anyone else is
+--     FORBIDDEN_ROW 50003, since every project shares the lists.
 --   * @RowVer is app.LookupList.RowVer as read (dbo.usp_LookupList_GetOptions); a mismatch is
 --     CONFLICT 50002, so two editors can't silently overwrite each other.
 --   * An id keeps that option; a new label renames it, and records that store the label as text
@@ -33,8 +34,8 @@ BEGIN
 
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
-    IF @ActorRole <> N'Admin'
-        THROW 50003, N'FORBIDDEN_ROW:Only administrators can edit dropdown lists', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.ufn_LookupList_CanEdit(@ActorRole, @ActorUserId) WHERE CanEdit = 1)
+        THROW 50003, N'FORBIDDEN_ROW:Only administrators and project managers can edit dropdown lists', 1;
 
     DECLARE @CurrentVer BIGINT;
     SELECT @CurrentVer = CAST(RowVer AS BIGINT) FROM app.LookupList WHERE ListKey = @ListKey;
@@ -215,6 +216,9 @@ BEGIN
         ELSE IF @ListKey = N'todo-item.priority'
             UPDATE t SET [Priority] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
             FROM app.TodoItem t JOIN @Renamed r ON t.[Priority] = r.OldLabel;
+        ELSE IF @ListKey = N'todo-item.type'
+            UPDATE t SET [TodoType] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+            FROM app.TodoItem t JOIN @Renamed r ON t.[TodoType] = r.OldLabel;
         ELSE IF @ListKey = N'project-assignee.title'
             UPDATE t SET [Role] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
             FROM app.ProjectAssignee t JOIN @Renamed r ON t.[Role] = r.OldLabel;

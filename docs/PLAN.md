@@ -371,3 +371,23 @@ The production backup is a host cron, not a workflow (ADR-0032).
   run and one approving review (a maintainer) required to merge.
 - `develop`: no direct pushes; PRs only, with a green `ci.yml` run.
 - Optional: require conversation resolution before merging.
+
+## 12. Later (raised, not yet scheduled)
+
+- **To-do reminder delivery channels.** A reminder now reaches people in the app
+  and as a desktop notification where allowed; there is no per-reminder choice.
+  Picking channels (email, phone, desktop only) may be needed. The Reminder tab's
+  "Delivery channels" block was removed (2026-12-11) until that is designed.
+- **Role × permission matrix (least privilege).** Raised 2026-12-11. The global
+  role is only Admin or User, so every workspace-wide ability (dropdown lists,
+  users, settings, templates, holidays, audit, backup) is all-or-nothing. Agreed
+  direction, for an ADR before building:
+  - Workspace roles an Admin assigns per person (e.g. "Project manager"), and a
+    matrix of what each role may do, edited in Settings.
+  - Project roles join the same matrix, replacing the fixed Viewer /
+    Contributor / Manager levels (the ⚙ per-person overrides stay on top).
+  - List editing is granted per module's lists (To-dos, Risks & issues, …),
+    not one switch for all lists.
+  - Stopgap until then (2026-12-11): Admins and anyone who is Manager on a live
+    project may edit every list (`dbo.ufn_LookupList_CanEdit`). Remove it when
+    the matrix lands.

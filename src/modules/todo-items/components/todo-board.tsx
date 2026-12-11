@@ -14,7 +14,7 @@ import {
   type LaneTone,
 } from "@/components/ui/kanban/kanban-lanes";
 import { useLookupLists } from "@/components/ui/lookup-lists";
-import { Menu, MenuButton } from "@/components/ui/menu";
+import { Menu, MenuButton, MenuSeparator } from "@/components/ui/menu";
 import { useToast } from "@/components/ui/toast";
 import { rowAllows } from "@/lib/auth/actor-access";
 import { notifySaved } from "@/lib/cross-window";
@@ -33,7 +33,9 @@ import {
 } from "../schemas/todo-item";
 import { todoItemFormValues } from "../schemas/todo-item-form";
 import { occupiedDay, TimeOffBadge } from "./time-off";
-import { TodoToolbar } from "./todo-toolbar";
+import { TodoExportMenuItem, TodoTypeMenuItems } from "./todo-toolbar";
+import { TodoAlertBell } from "./todo-alert-bell";
+import { TodoViewBar } from "./todo-view-bar";
 
 const B = messages.todoItems.board;
 type Row = TodoItemListRow;
@@ -132,7 +134,17 @@ export function TodoBoard({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3" data-testid="todo-board">
-      <TodoToolbar projectFilterOptions={projectFilterOptions} board />
+      <TodoViewBar
+        view="board"
+        projectFilterOptions={projectFilterOptions}
+        more={
+          <>
+            <TodoTypeMenuItems />
+            <MenuSeparator />
+            <TodoExportMenuItem />
+          </>
+        }
+      />
       {truncated ? <p className="text-xs text-ink-muted">{B.truncated}</p> : null}
       <KanbanLanes
         pending={pending}
@@ -239,7 +251,10 @@ function TodoCard({
         />
       </div>
       <div className="flex items-center justify-between gap-2 text-[11px]">
-        <span className={tone}>{dates.DueDate ? formatDate(dates.DueDate) : B.noDue}</span>
+        <span className="inline-flex items-center gap-1">
+          <span className={tone}>{dates.DueDate ? formatDate(dates.DueDate) : B.noDue}</span>
+          <TodoAlertBell todoItemId={row.TodoItemId} title={row.TodoItem} alertDay={row.AlertDay} />
+        </span>
         {row.Assignee ? (
           <span
             title={row.Assignee}

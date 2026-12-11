@@ -2,6 +2,7 @@ import { takeUserSlot } from "@/lib/rate-limit";
 import { isRowUnavailable } from "@/lib/row-access";
 import { messages } from "@/lib/messages";
 import { calendarMonth, monthGrid } from "@/modules/todo-items/calendar";
+import { recordTodoCalendarAdd } from "@/modules/todo-items/repository/todo-items";
 import { publicOrigin } from "./feed-origin";
 import { icsCalendar } from "./ics";
 import { loadTodoEvents } from "./load-todo-events";
@@ -61,6 +62,8 @@ export async function todoIcsResponse({
       origin: publicOrigin(),
     });
     if (todoItemId !== null && events.length === 0) return status(404);
+    // The drawer stops offering "Add to calendar" until the to-do next changes.
+    if (todoItemId !== null) await recordTodoCalendarAdd(todoItemId, userId);
     const fileName = todoItemId === null ? `${fileStem}-${month}.ics` : `todo-${todoItemId}.ics`;
     return icsResponse(
       icsCalendar({ name: messages.calendarSync.calendarName, events, now: new Date() }),

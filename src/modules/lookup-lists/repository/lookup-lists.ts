@@ -26,7 +26,18 @@ export async function getLookupLists(
 }
 
 /**
- * Saves one list as a whole (Admin only; the proc renames, retires, revives and
+ * Whether the actor may edit the lists: an Admin, or a Manager of a live project
+ * (dbo.ufn_LookupList_CanEdit, the same rule usp_LookupList_Set enforces).
+ */
+export async function getCanEditLookupLists(actorUserId: number): Promise<boolean> {
+  const rows = await execProc<{ CanEdit: boolean }>("usp_LookupList_GetCanEdit", {
+    ActorUserId: actorUserId,
+  });
+  return rows[0]?.CanEdit === true;
+}
+
+/**
+ * Saves one list as a whole (Admins and project Managers; the proc renames, retires, revives and
  * adds options, cascades renames to records and audits). Returns the saved list.
  */
 export async function saveLookupList(

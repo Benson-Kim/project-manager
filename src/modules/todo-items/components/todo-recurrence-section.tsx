@@ -78,6 +78,8 @@ export function TodoRecurrenceSection({
   const [pending, startTransition] = useTransition();
   // "Year(s)" is a month rule every 12, 24… months; this keeps the choice while "Every" is empty.
   const [yearUnit, setYearUnit] = useState(() => draftIsYearly(draft));
+  // Custom stays picked once chosen, even while the rule still matches a preset.
+  const [customPicked, setCustomPicked] = useState(false);
 
   if (!canEdit && saved === null) return null;
 
@@ -88,7 +90,7 @@ export function TodoRecurrenceSection({
   const rule = ruleOf(draft);
   const yearly = draftIsYearly(draft) || (yearUnit && draft.unit === "Month");
   // The chips follow the draft, so editing "Every" or the days lands on Custom, as in the prototype.
-  const preset: Preset = open ? presetOf(draft) : "None";
+  const preset: Preset = open ? (customPicked ? "Custom" : presetOf(draft)) : "None";
   const patternChanges = saved !== null && patternKey(rule) !== patternKey(saved);
   const valid = recurrenceRuleSchema.safeParse(rule).success;
   const nextDates =
@@ -147,6 +149,7 @@ export function TodoRecurrenceSection({
   };
 
   const choosePreset = (next: Preset) => {
+    setCustomPicked(next === "Custom");
     if (next === "None") {
       if (saved) setConfirmRemove(true);
       else onDirtyChange(false);
@@ -263,7 +266,7 @@ export function TodoRecurrenceSection({
               ) : null}
               {draft.unit === "Week" ? (
                 <fieldset className="flex flex-col gap-2">
-                  <legend className="text-[11px] font-medium text-ink-muted">{R.days}</legend>
+                  <legend className="mb-2 text-[11px] font-medium text-ink-muted">{R.days}</legend>
                   <div className="grid grid-cols-7 gap-1">
                     {WEEKDAYS.map((day) => (
                       <button
@@ -393,8 +396,11 @@ export function TodoRecurrenceSection({
               ) : null}
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-[11px] font-medium text-ink-muted">
-                {R.basis}
+              <Field
+                label={R.basis}
+                name="repeatRuleScheduleBasis"
+                labelClassName="text-[11px] font-medium text-ink-muted"
+              >
                 <Select
                   name="repeatRuleScheduleBasis"
                   value={draft.scheduleBasis}
@@ -403,14 +409,17 @@ export function TodoRecurrenceSection({
                       scheduleBasis: event.target.value as Draft["scheduleBasis"],
                     })
                   }
-                  className="px-2.5 py-1.5 text-xs"
+                  className="text-xs"
                 >
                   <option value="scheduled">{R.basisScheduled}</option>
                   <option value="completion">{R.basisCompletion}</option>
                 </Select>
-              </label>
-              <label className="flex flex-col gap-1 text-[11px] font-medium text-ink-muted">
-                {R.weekend}
+              </Field>
+              <Field
+                label={R.weekend}
+                name="repeatRuleWeekendHandling"
+                labelClassName="text-[11px] font-medium text-ink-muted"
+              >
                 <Select
                   name="repeatRuleWeekendHandling"
                   value={draft.weekendHandling}
@@ -419,16 +428,20 @@ export function TodoRecurrenceSection({
                       weekendHandling: event.target.value as Draft["weekendHandling"],
                     })
                   }
-                  className="px-2.5 py-1.5 text-xs"
+                  className="text-xs"
                 >
                   <option value="allow">{R.weekendAllow}</option>
                   <option value="prevFri">{R.weekendPrevFri}</option>
                   <option value="nextMon">{R.weekendNextMon}</option>
                 </Select>
-              </label>
+              </Field>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={R.ends} name="repeatRuleEnds">
+              <Field
+                label={R.ends}
+                name="repeatRuleEnds"
+                labelClassName="text-[11px] font-medium text-ink-muted"
+              >
                 <Select
                   name="repeatRuleEnds"
                   value={draft.ending}
@@ -441,7 +454,12 @@ export function TodoRecurrenceSection({
                 </Select>
               </Field>
               {draft.ending === "on" ? (
-                <Field label={R.endsOnDate} name="repeatRuleEndsOn" errors={fieldErrors("endsOn")}>
+                <Field
+                  label={R.endsOnDate}
+                  name="repeatRuleEndsOn"
+                  errors={fieldErrors("endsOn")}
+                  labelClassName="text-[11px] font-medium text-ink-muted"
+                >
                   <DatePicker
                     name="repeatRuleEndsOn"
                     min={startDate}
@@ -456,6 +474,7 @@ export function TodoRecurrenceSection({
                   label={R.endsAfterCount}
                   name="repeatRuleEndsAfter"
                   errors={fieldErrors("endsAfter")}
+                  labelClassName="text-[11px] font-medium text-ink-muted"
                 >
                   <Input
                     type="number"

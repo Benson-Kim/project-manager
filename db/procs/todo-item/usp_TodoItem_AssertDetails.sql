@@ -1,6 +1,5 @@
 -- usp_TodoItem_AssertDetails — checks the prototype Details fields (migration 112) before a to-do
 -- is written; shared by usp_TodoItem_Create and usp_TodoItem_Update.
---   * Type is one of the four the drawer offers.
 --   * The predecessor is another live to-do the actor can see, and following predecessors from it
 --     never comes back to this to-do (no loop). A to-do the actor cannot see gets the same answer
 --     as one that does not exist, so an id reveals nothing.
@@ -15,10 +14,6 @@ CREATE OR ALTER PROCEDURE dbo.usp_TodoItem_AssertDetails
 AS
 BEGIN
     SET NOCOUNT ON;
-
-    IF @TodoType IS NOT NULL
-       AND @TodoType NOT IN (N'Deliverable', N'Milestone', N'Approval', N'Follow-up')
-        THROW 50004, N'VALIDATION:Choose a type from the list', 1;
 
     IF @PredecessorTodoItemId IS NULL RETURN;
 

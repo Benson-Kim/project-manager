@@ -31,6 +31,7 @@ const migration = [
   "070_key_deliverable_blocked_status.sql",
   "075_bpmn_step_status.sql",
   "118_prince2_issue_control.sql",
+  "125_todo_type_list_and_calendar_adds.sql",
 ]
   .map((file) => read("db", "migrations", file))
   .join(String.fromCharCode(10));

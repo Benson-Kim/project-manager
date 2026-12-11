@@ -65,12 +65,18 @@ describe("saveLookupListAction (ADR-0022)", () => {
     expect(params.ActorUserId).toBe(1);
   });
 
-  it("is FORBIDDEN for a User before touching the database (lists are shared by all projects)", async () => {
+  it("lets a User through to the proc, which decides (Admins and project Managers may edit)", async () => {
     session = { userId: 7, username: "pm", role: "User" };
+    execProc.mockRejectedValue(
+      new AppError(
+        "FORBIDDEN_ROW",
+        "Only administrators and project managers can edit dropdown lists",
+      ),
+    );
     const result = await saveLookupListAction(input);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error.code).toBe("FORBIDDEN");
-    expect(execProc).not.toHaveBeenCalled();
+    expect(execProc).toHaveBeenCalledTimes(1);
+    expect(execProc.mock.calls[0]![1].ActorUserId).toBe(7);
   });
 
   it("returns VALIDATION for duplicate names without touching the database", async () => {

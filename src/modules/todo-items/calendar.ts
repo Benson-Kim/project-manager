@@ -212,3 +212,39 @@ export function monthGrid(month: string): MonthGrid {
     next: shift(1),
   };
 }
+
+/** The to-do bar's search, status and priority, as the calendar applies them (`?q`, `?status`, `?priority`). */
+export interface CalendarFilters {
+  q: string | null;
+  status: string | null;
+  priority: string | null;
+}
+
+const same = (a: string | null, b: string) => (a ?? "").toLowerCase() === b.toLowerCase();
+
+/**
+ * Whether an entry passes the bar's filters, so a view switch keeps showing the same to-dos: the
+ * title holds the search, and the status (this time's, for a series) and priority match.
+ */
+export function matchesCalendarFilters(entry: CalendarEntry, f: CalendarFilters): boolean {
+  return matchesTodoFilters(
+    {
+      title: entry.todo.title,
+      status: entry.status ?? entry.todo.status,
+      priority: entry.todo.priority,
+    },
+    f,
+  );
+}
+
+/** The same test for anything with a title, status and priority (a planner block). */
+export function matchesTodoFilters(
+  item: { title: string | null; status: string | null; priority: string | null },
+  f: CalendarFilters,
+): boolean {
+  const q = f.q?.trim().toLowerCase();
+  if (q && !(item.title ?? "").toLowerCase().includes(q)) return false;
+  if (f.status && !same(item.status, f.status)) return false;
+  if (f.priority && !same(item.priority, f.priority)) return false;
+  return true;
+}

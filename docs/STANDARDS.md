@@ -277,6 +277,10 @@ system/light/dark via `ThemeProvider`, applied pre-paint (no flash).
   (the `px-6` rule does not apply to them). Non-button interactive rows keep
   `min-h-11`. Accent token: `#102542` light / `#a9c4e8` dark (WCAG AA-verified
   pairings in `src/app/globals.css`).
+- Dense view toolbars may use the 32 px compact scale (`h-8`, small text), as the
+  boards' tool row does. The to-do views' shared bar and their calendar and planner header
+  rows follow the prototype this way (product owner, 2026-12-11). Less-used tools sit
+  behind one ⋯ menu, whose items keep the 40 px row.
 - Nav/shell controls (sidebar items, project section nav pills, header actions) use
   the 40 px shell scale (`min-h-10`); the 44 px `min-h-11` rule
   applies to non-button interactive rows in content, not to navigation chrome.

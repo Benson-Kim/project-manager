@@ -93,7 +93,6 @@ describe("todo alert UI review guardrails", () => {
       "RT.presets",
       "RT.offset",
       "RT.specific",
-      "RT.channels",
       "RT.snoozeChips",
       'data-testid="dismiss-alert"',
       'data-testid="todo-alert-remove"',

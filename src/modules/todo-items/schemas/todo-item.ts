@@ -20,6 +20,7 @@ import { alertTimeSchema, rowVerSchema } from "./todo-alert";
 export const TODO_ITEM_LISTS = [
   "todo-item.status",
   "todo-item.priority",
+  "todo-item.type",
 ] as const satisfies readonly LookupListKey[];
 
 /**
@@ -60,6 +61,11 @@ export const todoItemRowSchema = z.object({
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
+  /**
+   * Already in the reader's calendar (usp_TodoItem_GetById only, ADR-0086 step 1): carried by a
+   * subscription link a calendar app reads, or added as a file since its last change.
+   */
+  InMyCalendar: z.boolean().default(false),
 });
 
 export type TodoItemRow = z.infer<typeof todoItemRowSchema>;
@@ -70,6 +76,8 @@ export const todoItemListRowSchema = todoItemRowSchema
     ProjectName: z.string().nullable(),
     /** The to-do has a repeat rule (ADR-0059): the list shows a "Repeats" badge. */
     Repeats: z.boolean().default(false),
+    /** The day of the reader's alert still waiting on it (as the calendar marks it): the bell. */
+    AlertDay: z.date().nullable().default(null),
     /** The to-do's planner slot (wall clock); the list marks a placed to-do "Calendar". */
     ScheduledStart: z.date().nullable().default(null),
     ScheduledEnd: z.date().nullable().default(null),
@@ -113,7 +121,7 @@ export const createTodoItemInput = z.object({
   startDate: z.coerce.date().nullish(),
   dueDate: z.coerce.date().nullish(),
   assignee: z.string().trim().max(255).nullish(),
-  todoType: z.enum(["Deliverable", "Milestone", "Approval", "Follow-up"]).nullish(),
+  todoType: listValue.nullish(),
   assigneePersonId: z.number().int().positive().nullish(),
   effortHours: z.number().min(0).nullish(),
   predecessorTodoItemId: z.number().int().positive().nullish(),

@@ -7,7 +7,6 @@ import { viewerToday } from "@/lib/viewer-day";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNull } from "@/lib/row-access";
 import { calendarDay } from "@/modules/todo-items/calendar";
-import { ProjectFilter } from "@/components/ui/data-view/project-filter";
 import { TodoCalendar } from "@/modules/todo-items/components/todo-calendar";
 import { TodoPlanner } from "@/modules/todo-items/components/todo-planner";
 import { TodoView } from "@/modules/todo-items/components/todo-view";
@@ -193,7 +192,11 @@ export async function TodoScreen({
 
       <LookupListsScope {...lookup}>
         <TimeOffProvider days={timeOff}>
-          <div className="flex flex-col flex-1">
+          {/* One card for every view (the prototype's workspace): the shared bar, then the view. */}
+          <section
+            data-testid="todo-workspace"
+            className="mt-3 flex flex-1 flex-col rounded-xl border border-line bg-surface px-4 pb-4 shadow-xs"
+          >
             {planner ? (
               <TodoPlanner
                 data={planner}
@@ -203,7 +206,7 @@ export async function TodoScreen({
                 canDelete={canDelete}
                 canSetHoliday={session.role === "Admin"}
                 switchable={!calendarOnly}
-                filter={<ProjectFilter options={projectOptions} />}
+                projectFilterOptions={projectOptions}
               />
             ) : calendar ? (
               <TodoCalendar
@@ -239,7 +242,7 @@ export async function TodoScreen({
                 {...(columns ?? {})}
               />
             )}
-          </div>
+          </section>
 
           {/* Sheet: create (project-unscoped, projectId=null) or edit when canEdit */}
           <TodoItemSheet

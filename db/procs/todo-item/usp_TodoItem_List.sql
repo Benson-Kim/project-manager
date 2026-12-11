@@ -75,6 +75,19 @@ BEGIN
            [SortKey],
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.TodoRecurrence r WHERE r.TodoItemId = TodoItem.TodoItemId)
                      THEN 1 ELSE 0 END AS BIT) AS Repeats,
+           -- The day of the actor's alert still waiting on the to-do, on the terms it fires on
+           -- (usp_Todo_GetDueAlerts, as usp_Todo_ListCalendar marks it), else NULL: every view
+           -- draws the same bell from it.
+           (SELECT MIN(al.AlertDay)
+            FROM app.TodoAlert al
+            WHERE al.TodoItemId = TodoItem.TodoItemId
+              AND al.IsDeleted = 0
+              AND al.IsDismissed = 0
+              AND al.AlertDay IS NOT NULL
+              AND (TodoItem.[Status] IS NULL OR TodoItem.[Status] NOT IN (N'Completed', N'Cancelled'))
+              AND (al.RecipientUserId = @ActorUserId
+                   OR (al.RecipientUserId IS NULL
+                       AND (al.CreatedBy = @ActorUserId OR TodoItem.CreatedBy = @ActorUserId)))) AS AlertDay,
            rec.RepeatUnit, rec.RepeatEvery, rec.StartTime, rec.Weekdays, rec.MonthMode, rec.Ordinal,
            rec.[Weekday], rec.EndsOn, rec.EndsAfter, rec.MonthDay, rec.ScheduleBasis,
            rec.WeekendHandling, rec.YearMonth, rec.YearDay,

@@ -3,7 +3,7 @@
 -- THROW 50003 FORBIDDEN_ROW : no Contributor access to @ProjectId, or @DailyActivityId unreadable (ADR-0021).
 -- THROW 50004 VALIDATION : DueDate before StartDate; a planner slot (@ScheduledStart/@ScheduledEnd)
 --   not both set, ending before it starts or after the next midnight (as CK_TodoItem_Schedule).
--- Dropdown values (ADR-0022): Status and Priority must be live options of their lists (VALIDATION 50004),
+-- Dropdown values (ADR-0022): Status, Priority and Type must be live options of their lists (VALIDATION 50004),
 --   and are stored as listed.
 -- Entity app.TodoItem (source: tblTodoList). Module: database-schema-and-procs (#3).
 USE ProjectManager;
@@ -45,6 +45,8 @@ BEGIN
          @ListKey = N'todo-item.status', @Label = @Status OUTPUT;
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'todo-item.priority', @Label = @Priority OUTPUT;
+    EXEC dbo.usp_LookupList_AssertLabel
+         @ListKey = N'todo-item.type', @Label = @TodoType OUTPUT;
 
     EXEC dbo.usp_TodoItem_AssertDetails
          @TodoType = @TodoType, @PredecessorTodoItemId = @PredecessorTodoItemId,

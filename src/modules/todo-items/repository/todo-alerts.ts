@@ -1,4 +1,5 @@
 import { execProc } from "@/lib/db";
+import { MAX_SNOOZE_MINUTES } from "../reminder-draft";
 import { parseLocalWallClock } from "@/lib/local-time";
 import { z } from "zod";
 import {
@@ -20,7 +21,7 @@ import {
 /** Input schema for snooze (validated before the proc call). */
 const snoozeInput = z.object({
   todoAlertId: z.number().int().positive(),
-  snoozeMinutes: z.number().int().min(1).max(1440),
+  snoozeMinutes: z.number().int().min(1).max(MAX_SNOOZE_MINUTES),
   rowVer: rowVerSchema,
   /** The browser's wall clock ("YYYY-MM-DDTHH:mm:ss"): the snooze counts from the user's now. */
   localNow: z.string().optional(),

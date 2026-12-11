@@ -1,5 +1,6 @@
 "use server";
 
+import { MAX_SNOOZE_MINUTES } from "../reminder-draft";
 import { z } from "zod";
 import { action } from "@/lib/action";
 import { auth } from "@/lib/auth/provider";
@@ -206,7 +207,8 @@ export const snoozeTodoAlertAction = action({
   name: "todo-alerts.snooze",
   schema: z.object({
     todoAlertId: z.coerce.number().int().positive(),
-    snoozeMinutes: z.coerce.number().int().min(1).max(1440),
+    // Up to 30 days: the popover offers tomorrow, next Monday and a custom span (reminder-draft).
+    snoozeMinutes: z.coerce.number().int().min(1).max(MAX_SNOOZE_MINUTES),
     rowVer: rowVerSchema,
     localNow: z.string().max(19).optional(),
   }),

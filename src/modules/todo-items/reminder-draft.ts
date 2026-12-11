@@ -58,3 +58,36 @@ export function snoozeStored(labels: readonly string[]): string {
     .filter((value): value is number => value !== null)
     .join(",");
 }
+
+/** The longest snooze an alert takes from the snooze popover: 30 days (snoozeTodoAlertAction). */
+export const MAX_SNOOZE_MINUTES = 43_200;
+
+export const SNOOZE_UNITS = ["minutes", "hours", "days"] as const;
+export type SnoozeUnit = (typeof SNOOZE_UNITS)[number];
+
+/** Whole minutes from the browser's wall clock ("YYYY-MM-DDTHH:MM:SS") to `days` ahead at `time`. */
+export function minutesUntil(localNow: string, days: number, time: string = DUE_TIME): number {
+  const now = Date.parse(`${localNow}Z`);
+  const target = new Date(now);
+  target.setUTCDate(target.getUTCDate() + days);
+  const [hours, minutes] = time.split(":").map(Number);
+  target.setUTCHours(hours ?? 0, minutes ?? 0, 0, 0);
+  return Math.max(1, Math.round((target.getTime() - now) / 60_000));
+}
+
+/** The snooze popover's two fixed choices: tomorrow at 09:00 and the coming Monday at 09:00. */
+export function snoozeTargets(localNow: string): { tomorrow: number; nextMonday: number } {
+  const weekday = new Date(`${localNow}Z`).getUTCDay();
+  return {
+    tomorrow: minutesUntil(localNow, 1),
+    nextMonday: minutesUntil(localNow, (8 - weekday) % 7 || 7),
+  };
+}
+
+/** "2.5" hours to 150 minutes; null when it is not a snooze of 1 minute to 30 days. */
+export function customSnoozeMinutes(value: string, unit: SnoozeUnit): number | null {
+  const amount = Number(value);
+  if (!value.trim() || !Number.isFinite(amount) || amount <= 0) return null;
+  const minutes = Math.round(amount * (unit === "days" ? 1440 : unit === "hours" ? 60 : 1));
+  return minutes >= 1 && minutes <= MAX_SNOOZE_MINUTES ? minutes : null;
+}

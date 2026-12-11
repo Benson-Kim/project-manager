@@ -156,7 +156,11 @@ export async function ProjectTodosScreen({
       />
       <LookupListsScope {...lookup}>
         <TimeOffProvider days={timeOff}>
-          <div className="mt-3 flex flex-col flex-1">
+          {/* One card for every view (the prototype's workspace): the shared bar, then the view. */}
+          <section
+            data-testid="todo-workspace"
+            className="mt-3 flex flex-1 flex-col rounded-xl border border-line bg-surface px-4 pb-4 shadow-xs"
+          >
             {planner ? (
               <TodoPlanner
                 data={planner}
@@ -201,7 +205,7 @@ export async function ProjectTodosScreen({
                 newTodoAction={canCreate ? newTodoLink : undefined}
               />
             )}
-          </div>
+          </section>
           <TodoItemSheet
             todoItem={selected}
             todoAlert={selectedAlert}

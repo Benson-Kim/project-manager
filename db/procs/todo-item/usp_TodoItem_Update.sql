@@ -7,7 +7,7 @@
 --   inverted before the rule existed can still be edited); a repeating to-do's StartDate cleared,
 --   or moved after its repeat's EndsOn. @LocalNow is the user's wall clock (as in
 --   usp_TodoRecurrence_Set), which decides which occurrence rows are future; UTC when absent.
--- Dropdown values (ADR-0022): Status and Priority must be live options of their lists, or unchanged (VALIDATION 50004),
+-- Dropdown values (ADR-0022): Status, Priority and Type must be live options of their lists, or unchanged (VALIDATION 50004),
 --   and are stored as listed.
 -- Entity app.TodoItem (source: tblTodoList). Module: database-schema-and-procs (#3).
 USE ProjectManager;
@@ -49,8 +49,8 @@ BEGIN
              @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
 
     DECLARE @CurrentStatus NVARCHAR(255), @CurrentPriority NVARCHAR(255),
-            @CurrentStart DATETIME2, @CurrentDue DATETIME2;
-    SELECT @CurrentStatus = [Status], @CurrentPriority = [Priority],
+            @CurrentTodoType NVARCHAR(255), @CurrentStart DATETIME2, @CurrentDue DATETIME2;
+    SELECT @CurrentStatus = [Status], @CurrentPriority = [Priority], @CurrentTodoType = [TodoType],
            @CurrentStart = StartDate, @CurrentDue = DueDate
     FROM app.TodoItem WHERE TodoItemId = @TodoItemId;
     EXEC dbo.usp_LookupList_AssertLabel
@@ -59,6 +59,9 @@ BEGIN
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'todo-item.priority', @Label = @Priority OUTPUT,
          @CurrentLabel = @CurrentPriority;
+    EXEC dbo.usp_LookupList_AssertLabel
+         @ListKey = N'todo-item.type', @Label = @TodoType OUTPUT,
+         @CurrentLabel = @CurrentTodoType;
 
     EXEC dbo.usp_TodoItem_AssertDetails
          @TodoItemId = @TodoItemId, @TodoType = @TodoType,
