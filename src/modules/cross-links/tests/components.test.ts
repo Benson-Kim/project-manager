@@ -117,6 +117,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     href: "/projects/2/decisions?id=12#cl-row:12",
     posX: 120,
     posY: 80,
+    passage: null,
+    hidden: false,
   },
   there: {
     moduleKey: "risks-issues",
@@ -129,6 +131,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     href: "/projects/5/risks-issues?id=88#cl-row:88",
     posX: 240,
     posY: 160,
+    passage: null,
+    hidden: false,
   },
   endA: {
     moduleKey: "decisions",
@@ -141,6 +145,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     href: "/projects/2/decisions?id=12#cl-row:12",
     posX: 120,
     posY: 80,
+    passage: null,
+    hidden: false,
   },
   endB: {
     moduleKey: "risks-issues",
@@ -153,6 +159,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     href: "/projects/5/risks-issues?id=88#cl-row:88",
     posX: 240,
     posY: 160,
+    passage: null,
+    hidden: false,
   },
   linkTitle: "Linked mitigation",
   noteText: "Wait for Q3 SLA review",
@@ -180,6 +188,7 @@ const SAMPLE_NOTE: PageNoteItem = {
   createdBy: 4,
   createdAtUtc: "2026-11-27T09:00:00.000Z",
   updatedAtUtc: null,
+  isHidden: false,
   rowVer: 1,
 };
 
