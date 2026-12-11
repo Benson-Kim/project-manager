@@ -107,17 +107,20 @@ export function AlertTriage({
       {shown.length === 0 ? (
         <p className="px-4 py-3 text-xs text-ink-muted">{T.empty[tab]}</p>
       ) : (
-        <ul role="tabpanel" className="max-h-96 divide-y divide-line overflow-y-auto">
-          {shown.map((row) => (
-            <TriageRow
-              key={row.TodoItemId}
-              row={row}
-              bucket={tab}
-              canComplete={canComplete}
-              canUpdateAlert={canUpdateAlert}
-            />
-          ))}
-        </ul>
+        // The tab panel wraps the list: a role on the <ul> itself would hide that it is a list.
+        <div role="tabpanel" className="max-h-96 overflow-y-auto">
+          <ul className="divide-y divide-line">
+            {shown.map((row) => (
+              <TriageRow
+                key={row.TodoItemId}
+                row={row}
+                bucket={tab}
+                canComplete={canComplete}
+                canUpdateAlert={canUpdateAlert}
+              />
+            ))}
+          </ul>
+        </div>
       )}
     </Card>
   );

@@ -681,6 +681,7 @@ export const messages = {
     todoType: "Type",
     effort: "Effort (hours — preset or custom)",
     predecessor: "Upstream Dependency (Predecessor)",
+    noPredecessor: "None (Independent)",
     autoShift: "Auto-shift dates & alert me if predecessor slips",
     entity: "to-do",
     newTodoItem: "New to-do",

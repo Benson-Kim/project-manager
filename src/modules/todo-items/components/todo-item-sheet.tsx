@@ -801,15 +801,19 @@ export function TodoItemSheet({
                     />
                   ) : null}
                   <div className="space-y-2 rounded-xl border border-line bg-surface-raised p-3">
-                    <label className="block text-[11px] font-semibold text-ink">
+                    <label
+                      htmlFor="todo-predecessor"
+                      className="block text-[11px] font-semibold text-ink"
+                    >
                       {messages.todoItems.predecessor}
                     </label>
                     <Select
+                      id="todo-predecessor"
                       name="predecessorTodoItemId"
                       defaultValue={todoItem?.PredecessorTodoItemId ?? ""}
                       className="text-xs"
                     >
-                      <option value="">None (Independent)</option>
+                      <option value="">{messages.todoItems.noPredecessor}</option>
                       {predecessorOptions
                         .filter((item) => item.id !== todoItem?.TodoItemId)
                         .map((item) => (

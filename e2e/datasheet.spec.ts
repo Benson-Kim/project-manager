@@ -145,12 +145,12 @@ test("a refused save lands on the cell or new-entry field to fix", async ({ page
   await expectFocusOnInvalid(addRow.getByRole("textbox", { name: newEntry(KD.deliverable) }));
 });
 
-test("dropdown lists are edited by Admins only: no header carets for a project manager", async ({
-  page,
-}) => {
+test("a project manager edits dropdown lists: the header carets are there", async ({ page }) => {
+  // Admins and Managers of a live project may edit every list (dbo.ufn_LookupList_CanEdit), a
+  // stopgap until the role × permission matrix (docs/PLAN.md §12). e2e-pm is Manager on project 2.
   await page.goto("/projects/2/deliverables?view=list");
   await expect(page.getByTestId("data-view-table")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Edit dropdown list:/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Edit dropdown list:/ }).first()).toBeVisible();
 });
 
 test("datasheet list view has no serious or critical axe violations", async ({ page }) => {

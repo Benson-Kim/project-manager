@@ -20,6 +20,46 @@ async function axeClean(page: Page) {
   expect(results.violations).toEqual([]);
 }
 
+type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * A place on the board, the note's size, with no control under it: a note covers what it is
+ * dropped on, so a fixed spot would hide whatever the page puts there (and fail the axe scan's
+ * target-size check). Searched top-left first, on a 20 px grid.
+ */
+async function freeSpot(page: Page, board: Box, note: Box): Promise<{ x: number; y: number }> {
+  const spot = await page.evaluate(
+    ({ board, note }) => {
+      const controls = [
+        ...document.querySelectorAll<HTMLElement>(
+          "main a[href], main button, main input, main select, main textarea, main [role=button], main [tabindex]",
+        ),
+      ]
+        .filter((el) => !el.closest('[data-testid^="sticky-note-"]'))
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0);
+      const margin = 8;
+      const bottom = Math.min(board.y + board.height, window.innerHeight) - note.height;
+      for (let y = board.y + 20; y <= bottom; y += 20) {
+        for (let x = board.x + 20; x <= board.x + board.width - note.width; x += 20) {
+          const clear = controls.every(
+            (r) =>
+              r.right < x - margin ||
+              r.left > x + note.width + margin ||
+              r.bottom < y - margin ||
+              r.top > y + note.height + margin,
+          );
+          if (clear) return { x, y };
+        }
+      }
+      return null;
+    },
+    { board, note },
+  );
+  if (!spot) throw new Error("no free spot for the note on this page");
+  return spot;
+}
+
 test("writes, moves and removes a page note in place, and hides it in print", async ({ page }) => {
   // Three round trips to SQL and two reloads of the busiest screen in the app.
   test.slow();
@@ -66,7 +106,7 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   const board = (await page.getByTestId("sticky-board").boundingBox())!;
   const before = (await kept.boundingBox())!;
   const grabX = before.x + 20;
-  const target = { x: board.x + 60, y: board.y + 220 };
+  const target = await freeSpot(page, board, before);
   await page.mouse.move(grabX, before.y + 14);
   await page.mouse.down();
   await page.mouse.move(target.x + (grabX - before.x), target.y + 14, { steps: 12 });
@@ -226,7 +266,15 @@ test("hides a page note to a mark in its place, keeps it hidden, and opens it ag
   const note = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: noteBody }).first();
   await expect(note).toBeVisible({ timeout: 15_000 });
   const noteId = await note.getAttribute("data-testid");
+  // The note folds away at once and saves after: wait for the save before reloading.
+  const saveHide = page.waitForResponse(
+    (res) =>
+      res.request().method() === "POST" &&
+      Boolean(res.request().headers()["next-action"]) &&
+      (res.request().postData() ?? "").includes('"isHidden":true'),
+  );
   await note.getByRole("button", { name: S.hide }).click();
+  await saveHide;
   const mark = page.getByTestId(`${noteId}-mark`);
   await expect(mark).toBeVisible();
   await expect(page.getByTestId(noteId!)).toHaveCount(0);
@@ -280,7 +328,8 @@ test("links selected words and lands on them, opening the link's note at the oth
     }
     throw new Error("phrase not found");
   }, phrase);
-  await row.getByText(phrase, { exact: false }).click({ button: "right" });
+  // The cell also keeps its text in a hidden description for screen readers: click the words shown.
+  await row.locator("p").filter({ hasText: phrase }).first().click({ button: "right" });
   const linkItem = page.getByTestId("cl-menu-add-link");
   await expect(linkItem).toHaveText(C.addPassageLinkMenu);
   await linkItem.click();
