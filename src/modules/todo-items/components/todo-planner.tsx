@@ -43,11 +43,11 @@ import {
   moveSlot,
   pxToMinutes,
   resizeSlot,
+  retireHeld,
   shiftWindow,
   slotTimes,
   toMinutes,
   typedSlot,
-  releaseCarried,
   withHeld,
   type HeldEntry,
   type Slot,
@@ -235,7 +235,7 @@ export function TodoPlanner({
   filter?: ReactNode;
 }) {
   const router = useRouter();
-  const { update } = useListUrlState();
+  const { searchParams, update } = useListUrlState();
   const statusClass = useListValueClass("todo-item.status");
   const { days } = data.window;
   const firstDay = days.includes(data.today) ? data.today : days[0];
@@ -253,18 +253,6 @@ export function TodoPlanner({
   const [saved, setSaved] = useState<Record<number, Pending>>({});
   const [preview, setPreview] = useState<{ id: number; slot: Slot } | null>(null);
   const [held, setHeld] = useState<Record<number, HeldEntry<PlannerEntry>>>({});
-  /**
-   * A block is let go the moment the planner's own entries carry it. Held any longer, it would
-   * come back the next time the to-do went missing from them — and a to-do someone else has
-   * deleted goes missing exactly that way, leaving a deleted task on the grid that answers an
-   * edit with nothing found.
-   */
-  const [entriesSeen, setEntriesSeen] = useState(data.entries);
-  if (entriesSeen !== data.entries) {
-    setEntriesSeen(data.entries);
-    setHeld((all) => releaseCarried(all, data.entries));
-  }
-
   const versions = useRef(new Map<number, number>());
   const saving = useRef(new Map<number, Promise<unknown>>());
   const gesture = useRef<Gesture | null>(null);
@@ -296,6 +284,21 @@ export function TodoPlanner({
   useEffect(() => {
     if (drawing) editor.current?.scrollIntoView({ block: "center" });
   }, [drawing]);
+
+  // A block is let go the moment the server's own lists come back carrying it, and every block
+  // is let go when the grid moves to another project: each was put there under the project just
+  // left. Both are read as they arrive, so nothing is drawn from the stale set first.
+  // The whole filter makes the scope, not the project id alone: "every project" and "no project"
+  // are both a null id, and a block held under one does not belong on the other.
+  const scope = `${projectId ?? ""}|${searchParams.get("project") ?? ""}`;
+  const [listsRead, setListsRead] = useState(data);
+  const [scopeRead, setScopeRead] = useState(scope);
+  if (listsRead !== data || scopeRead !== scope) {
+    const scopeChanged = scopeRead !== scope;
+    setListsRead(data);
+    setScopeRead(scope);
+    setHeld((all) => retireHeld(data.entries, data.unplaced, all, { scopeChanged }));
+  }
 
   const shown = withHeld(data.entries, data.unplaced, Object.values(held)).map((entry) => {
     if (entry.occursAt) return entry;

@@ -17,7 +17,7 @@ import {
   snapMinutes,
   toMinutes,
   typedSlot,
-  releaseCarried,
+  retireHeld,
   withHeld,
 } from "../planner";
 import {
@@ -437,17 +437,32 @@ describe("withHeld", () => {
   });
 });
 
-describe("releaseCarried", () => {
+describe("retireHeld", () => {
   const block = (todoItemId: number) => ({ todoItemId, start: "2026-11-18T09:00" });
 
   it("lets go of a block the planner's own entries now carry", () => {
     const held = { 2: { entry: block(2), until: 5 } };
-    expect(releaseCarried(held, [block(1), block(2)])).toEqual({});
+    expect(retireHeld([block(1), block(2)], [], held)).toEqual({});
+  });
+
+  it("lets go of a confirmed block once the to-do list carries it at that version", () => {
+    const held = { 2: { entry: block(2), until: 5 } };
+    expect(retireHeld([block(1)], [{ todoItemId: 2, rowVer: 5 }], held)).toEqual({});
+  });
+
+  it("keeps a confirmed block while the lists are still behind it", () => {
+    const held = { 2: { entry: block(2), until: 5 } };
+    expect(retireHeld([block(1)], [{ todoItemId: 2, rowVer: 4 }], held)).toBe(held);
   });
 
   it("keeps a block the entries have not reached yet, and the map it was in", () => {
     const held = { 2: { entry: block(2), until: 5 } };
-    expect(releaseCarried(held, [block(1)])).toBe(held);
+    expect(retireHeld([block(1)], [], held)).toBe(held);
+  });
+
+  it("keeps a block whose booking has not come back yet", () => {
+    const held = { 2: { entry: block(2) } };
+    expect(retireHeld([block(1)], [], held)).toBe(held);
   });
 
   it("leaves a block gone for good once the entries have carried it", () => {
@@ -455,7 +470,29 @@ describe("releaseCarried", () => {
     // at once. Were it still held, that absence would read as a save on its way and put a
     // deleted task back on the grid.
     const held = { 2: { entry: block(2), until: 5 } };
-    const after = releaseCarried(held, [block(2)]);
+    const after = retireHeld([block(2)], [], held);
     expect(withHeld([block(1)], [], Object.values(after))).toEqual([block(1)]);
+  });
+
+  it("lets every block go when the grid moves to another project", () => {
+    // Before the carrying refresh arrives, a block missing from both lists reads the same as one
+    // whose booking is still in flight, so waiting for the lists can never tell them apart: the
+    // block came back on a grid it does not belong to. The scope change has to say so.
+    const held = { 2: { entry: block(2), until: 5 } };
+    const moved = retireHeld([], [], held, { scopeChanged: true });
+    expect(moved).toEqual({});
+    expect(withHeld([block(3)], [], Object.values(moved))).toEqual([block(3)]);
+  });
+
+  it("keeps the same held blocks it was given when there are none to let go of", () => {
+    const none = {};
+    expect(retireHeld([], [], none, { scopeChanged: true })).toBe(none);
+  });
+
+  it("does not put a block back on a grid that has moved to another project", () => {
+    // Choosing another project leaves the block out of both lists, which used to read as a
+    // refresh still in flight; the block was reinstated under a project it has nothing to do with.
+    const carried = retireHeld([block(1), block(2)], [], { 2: { entry: block(2), until: 5 } });
+    expect(withHeld([block(3)], [], Object.values(carried))).toEqual([block(3)]);
   });
 });
