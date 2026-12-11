@@ -157,7 +157,10 @@ const reportRow = z.object({
     .transform((json) =>
       json === null || json.trim() === ""
         ? []
-        : z.array(z.object({ uid })).parse(JSON.parse(json)).map((row) => lower(row.uid)),
+        : z
+            .array(z.object({ uid }))
+            .parse(JSON.parse(json))
+            .map((row) => lower(row.uid)),
     ),
   Title: z.string(),
   DocumentNumber: z.string(),
@@ -775,7 +778,9 @@ async function applyPlan(
       BodyJson: required(v.body),
       StageId: stageId(v.stageUid),
       WorkPackageIdsJson: JSON.stringify(
-        Array.isArray(v.workPackageIds) ? v.workPackageIds.filter((id) => typeof id === "number") : [],
+        Array.isArray(v.workPackageIds)
+          ? v.workPackageIds.filter((id) => typeof id === "number")
+          : [],
       ),
       PeriodStart: dayParam(v.periodStart),
       PeriodEnd: dayParam(v.periodEnd),

@@ -190,7 +190,10 @@ export const GOVERNANCE_PAYLOAD_MIGRATIONS: PayloadMigrations = {
       reports: reports.map((report: unknown) => {
         if (typeof report !== "object" || report === null) return report;
         const { deliverableUid, ...rest } = report as { deliverableUid?: unknown };
-        return { ...rest, workPackageUids: typeof deliverableUid === "string" ? [deliverableUid] : [] };
+        return {
+          ...rest,
+          workPackageUids: typeof deliverableUid === "string" ? [deliverableUid] : [],
+        };
       }),
     };
   },

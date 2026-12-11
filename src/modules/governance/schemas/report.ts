@@ -135,7 +135,10 @@ const base = {
    * The prose sections the author wants printed from the top of a fresh page, by field key. The
    * contents list follows them in every output, because its numbers come from the same layout.
    */
-  newPageBefore: z.array(z.string().regex(/^[a-zA-Z]{1,40}$/)).max(40).optional(),
+  newPageBefore: z
+    .array(z.string().regex(/^[a-zA-Z]{1,40}$/))
+    .max(40)
+    .optional(),
 };
 
 export const checkpointBodySchema = z.strictObject({

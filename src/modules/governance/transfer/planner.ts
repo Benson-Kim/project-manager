@@ -161,16 +161,13 @@ function resolveAll(input: GovernancePlanInput): Record<GovernanceTable, Resolve
 
   const reports = payload.reports.map(({ uid, stageUid: s, workPackageUids, ...rest }) => {
     const named = [...new Set(workPackageUids)];
-    const workPackageIds = [
-      ...new Set(named.flatMap((u) => deliverableId(u, local) ?? [])),
-    ];
+    const workPackageIds = [...new Set(named.flatMap((u) => deliverableId(u, local) ?? []))];
     const values = { ...rest, stageUid: stageUid(s, stagesInFile), workPackageIds };
     return {
       uid,
       label: rest.title,
       values,
-      lostRefs:
-        ref(s, values.stageUid) || workPackageIds.length < named.length,
+      lostRefs: ref(s, values.stageUid) || workPackageIds.length < named.length,
       drop: false,
     };
   });
