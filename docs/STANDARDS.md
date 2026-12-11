@@ -299,6 +299,13 @@ in-button spinner + double-submit guard; error summary focused on server failure
 success toast + announcer; unsaved-changes guard on dirty forms; optimistic updates
 only for harmless toggles/reorder.
 
+Saving an existing record: its Save is `SaveButton` (`src/components/ui/save-button.tsx`),
+filled (primary) only while something on screen differs from what was saved, and a plain,
+unavailable button otherwise. A filled button always means "changes are waiting".
+
+A document that comes as more than one file (Word, PDF, a page to print) gets one Download
+button, `DownloadMenu` (`src/components/ui/download-menu.tsx`), never a row of links.
+
 Rich text ([ADR-0025](adr/ADR-0025-rich-text-editor-and-sanitiser.md)): the form schema
 uses `richTextSchema({ max, required })` (`src/lib/rich-text/schema.ts`), the sheet uses
 `<RichTextEditor name=…>` inside a `Field`, and read-only and print views use

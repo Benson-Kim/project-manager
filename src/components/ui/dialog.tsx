@@ -136,7 +136,15 @@ export function Dialog({
   description,
   children,
   wide = false,
-}: OverlayProps & { wide?: boolean }) {
+  full = false,
+  onEscapeKeyDown,
+}: OverlayProps & {
+  /** Escape inside the dialog; call preventDefault to keep it open (to back out a step first). */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  wide?: boolean;
+  /** Nearly the whole window, its body filling what the title bar leaves (an editor). */
+  full?: boolean;
+}) {
   const focusReturn = useReturnFocusToOpener();
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
@@ -145,11 +153,14 @@ export function Dialog({
         <RadixDialog.Content
           {...focusReturn}
           onInteractOutside={keepOpenForToasts}
+          onEscapeKeyDown={onEscapeKeyDown}
           aria-describedby={description ? undefined : undefined}
-          className={`fixed top-1/2 left-1/2 z-(--z-dialog) w-[calc(100vw-2rem)] ${wide ? "max-w-[720px]" : "max-w-[480px]"} -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface shadow-xl`}
+          className={`fixed top-1/2 left-1/2 z-(--z-dialog) w-[calc(100vw-2rem)] ${full ? "flex h-[calc(100dvh-2rem)] max-w-[1400px] flex-col" : wide ? "max-w-[720px]" : "max-w-[480px]"} -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface shadow-xl`}
         >
           <Header title={title} description={description} className="rounded-t-lg" />
-          {children ? <div className="p-4">{children}</div> : null}
+          {children ? (
+            <div className={full ? "flex min-h-0 flex-1 flex-col" : "p-4"}>{children}</div>
+          ) : null}
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>
@@ -246,6 +257,7 @@ export function Sheet({
         <RadixDialog.Content
           {...focusReturn}
           onInteractOutside={keepOpenForToasts}
+          data-sheet={inspector ? "inspector" : wide ? "wide" : "narrow"}
           className={`fixed inset-x-0 bottom-0 z-(--z-dialog) max-h-[85dvh] overflow-y-auto rounded-t-lg border-t border-line bg-surface shadow-xl md:inset-x-auto md:inset-y-0 md:right-0 md:max-h-none md:max-w-full md:rounded-none md:border-t-0 md:border-l ${
             inspector
               ? "p-0 pb-[env(safe-area-inset-bottom)] md:flex md:w-1/3 md:max-w-none md:flex-col md:overflow-hidden"

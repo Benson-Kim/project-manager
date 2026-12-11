@@ -18,17 +18,22 @@ export function menuPoint(event: React.MouseEvent | MouseEvent): { x: number; y:
 /**
  * A menu opened at a point, as a right-click opens one. It takes the same <MenuButton> items as <Menu>:
  * arrows, Home and End move focus; Escape, Tab, a click elsewhere, the wheel or a resize closes it,
- * since the point it opened at no longer means anything; focus goes back where it was.
+ * since the point it opened at no longer means anything; focus goes back where it was. Inside a
+ * modal dialog pass the dialog's body as `container`, so the menu sits within what the dialog
+ * keeps usable.
  */
 export function ContextMenu({
   at,
   label,
   onClose,
+  container,
   children,
 }: {
   at: { x: number; y: number };
   label: string;
   onClose: () => void;
+  /** Where the menu is put in the page; the page's body unless given. */
+  container?: HTMLElement | null;
   children: React.ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -40,9 +45,14 @@ export function ContextMenu({
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    const { width, height } = panel.getBoundingClientRect();
-    panel.style.left = `${Math.max(EDGE, Math.min(at.x, window.innerWidth - width - EDGE))}px`;
-    panel.style.top = `${Math.max(EDGE, Math.min(at.y, window.innerHeight - height - EDGE))}px`;
+    panel.style.left = "0px";
+    panel.style.top = "0px";
+    // A transformed ancestor (a centred dialog) holds fixed boxes, so offsets start at its corner.
+    const { width, height, left, top } = panel.getBoundingClientRect();
+    const x = Math.max(EDGE, Math.min(at.x, window.innerWidth - width - EDGE));
+    const y = Math.max(EDGE, Math.min(at.y, window.innerHeight - height - EDGE));
+    panel.style.left = `${x - left}px`;
+    panel.style.top = `${y - top}px`;
   }, [at]);
 
   useEffect(() => {
@@ -69,7 +79,7 @@ export function ContextMenu({
       role="menu"
       aria-label={label}
       style={{ left: at.x, top: at.y }}
-      className="fixed z-(--z-dropdown) max-w-[calc(100vw-1rem)] min-w-48 overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
+      className="fixed z-(--z-dropdown) max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] min-w-48 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface shadow-lg"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -91,6 +101,6 @@ export function ContextMenu({
     >
       {children}
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }

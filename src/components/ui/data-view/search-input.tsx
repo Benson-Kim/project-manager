@@ -12,9 +12,12 @@ export function SearchInput({
   testId,
   placeholder,
   compact = false,
+  className,
 }: {
   testId?: string;
   placeholder?: string;
+  /** The box's own width classes, in place of the default ones (a row that shares its width). */
+  className?: string;
   /** A small, fixed-width box in a 32 px tools row (boards) instead of the full-width one. */
   compact?: boolean;
 }) {
@@ -38,7 +41,9 @@ export function SearchInput({
   };
 
   return (
-    <label className={`${compact ? "w-full min-w-0 sm:w-56" : "min-w-0 flex-1"} print:hidden`}>
+    <label
+      className={`${className ?? (compact ? "w-full min-w-0 sm:w-56" : "min-w-0 flex-1")} print:hidden`}
+    >
       <span className="sr-only">{placeholder ?? messages.list.search}</span>
       <input
         type="search"

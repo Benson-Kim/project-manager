@@ -76,7 +76,12 @@ export interface DataViewProps<Row> {
    * toggle button node so it can be embedded inside the module toolbar layout.
    * When omitted, the default toggle strip is rendered inline.
    */
-  renderToolbar?: (viewToggle: React.ReactNode) => React.ReactNode;
+  /**
+   * The module's own toolbar. `viewToggle` is the row of table tools; `menuItems` is the same
+   * tools as items for a ⋯ menu (Arrange columns, Table / Cards, Full screen, Print), for a
+   * toolbar that keeps them out of sight.
+   */
+  renderToolbar?: (viewToggle: React.ReactNode, menuItems: React.ReactNode) => React.ReactNode;
   /** Rendered when there is no data at all (no search/filter active). */
   empty: React.ReactNode;
   /**

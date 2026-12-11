@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { menuItemClass } from "@/components/ui/menu";
 import { buttonClass } from "@/components/ui/button-styles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { failureMessage } from "@/components/ui/data-view/datasheet";
@@ -121,6 +122,7 @@ export function CustomColumnsButton({
   builtIns,
   actions,
   title = M.title,
+  asMenuItem = false,
 }: {
   /** The space these columns belong to; null is the shared space of the records with no project. */
   projectId: number | null;
@@ -130,6 +132,8 @@ export function CustomColumnsButton({
   builtIns: readonly BuiltInColumn[];
   actions: CustomColumnActionSet;
   title?: string;
+  /** Opened from a ⋯ menu (Menu keeps its panel mounted, so the dialog outlives the menu). */
+  asMenuItem?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -162,7 +166,9 @@ export function CustomColumnsButton({
     <>
       <button
         type="button"
-        className={buttonClass("secondary")}
+        role={asMenuItem ? "menuitem" : undefined}
+        tabIndex={asMenuItem ? -1 : undefined}
+        className={asMenuItem ? menuItemClass : buttonClass("secondary")}
         data-testid="register-columns"
         onClick={() => {
           setError(null);

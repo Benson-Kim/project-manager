@@ -52,6 +52,7 @@ import { useListUrlState } from "./use-list-url-state";
 import { notifySaved } from "@/lib/cross-window";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
 import { Button } from "../button";
+import { MenuButton, MenuCheckbox, MenuSeparator } from "../menu";
 import { PrintButton, usePrintWhenReady } from "../print-button";
 import { usePrintFit } from "../use-print-fit";
 
@@ -473,6 +474,39 @@ export function DataView<Row>({
     </div>
   );
 
+  // The same tools for a toolbar's ⋯ menu (renderToolbar's second argument).
+  const menuItems = (
+    <>
+      <MenuButton checked={view === "list"} testId="view-list" onClick={() => setView("list")}>
+        {messages.list.viewList}
+      </MenuButton>
+      <MenuButton checked={view === "grid"} testId="view-grid" onClick={() => setView("grid")}>
+        {messages.list.viewGrid}
+      </MenuButton>
+      <MenuSeparator />
+      {view === "list" ? (
+        <MenuButton testId="table-layout" onClick={() => setArranging(true)}>
+          {messages.datasheet.tableLayout}
+        </MenuButton>
+      ) : null}
+      {fullscreen ? (
+        <MenuCheckbox
+          checked={fullPage.active}
+          testId={`${moduleKey}-fullscreen`}
+          onChange={() => void fullPage.toggle()}
+        >
+          {fullPage.label}
+        </MenuCheckbox>
+      ) : null}
+      <MenuButton
+        testId={`${moduleKey}-print`}
+        onClick={() => update({ print: "all", page: keptPage })}
+      >
+        {messages.list.print}
+      </MenuButton>
+    </>
+  );
+
   // Modules place this in their toolbar (renderToolbar); "Arrange columns" sits beside the toggle.
   const viewToggle = (
     <div className="flex items-center gap-2 print:hidden">
@@ -513,7 +547,7 @@ export function DataView<Row>({
       }
     >
       {renderToolbar ? (
-        renderToolbar(viewToggle)
+        renderToolbar(viewToggle, menuItems)
       ) : (
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-ink-muted" data-testid="result-count">

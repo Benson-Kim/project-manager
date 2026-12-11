@@ -56,6 +56,12 @@ export const messages = {
   home: {
     title: "Dashboard",
   },
+  downloads: {
+    download: "Download",
+    word: "Word document",
+    pdf: "PDF",
+    print: "Print view",
+  },
   actions: {
     save: "Save",
     cancel: "Cancel",

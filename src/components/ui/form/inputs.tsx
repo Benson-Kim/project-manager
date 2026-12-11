@@ -16,6 +16,15 @@ export const inputBase =
  * comes from <html>). Usernames, codes and identifiers opt out with
  * spellCheck={false}; browsers never check password, email or number inputs.
  */
+/** A caller's own width or minimum height replaces the base one rather than losing to it. */
+export function fieldClass(base: string, className?: string): string {
+  if (!className) return base;
+  let own = base;
+  if (/(^|\s)w-/.test(className)) own = own.replace(/(^|\s)w-full(?=\s|$)/, "$1");
+  if (/(^|\s)min-h-/.test(className)) own = own.replace(/(^|\s)min-h-10(?=\s|$)/, "$1");
+  return `${own} ${className}`;
+}
+
 const SPELLCHECKED_TYPES = new Set([undefined, "text", "search"]);
 
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
@@ -24,7 +33,7 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
     return (
       <input
         ref={ref}
-        className={`${inputBase} ${className ?? ""}`}
+        className={fieldClass(inputBase, className)}
         spellCheck={spellCheck ?? (SPELLCHECKED_TYPES.has(props.type) ? true : undefined)}
         {...aria}
         {...props}
@@ -43,7 +52,10 @@ export const Textarea = forwardRef<
       ref={ref}
       rows={props.rows ?? 4}
       spellCheck={spellCheck}
-      className={`w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink aria-invalid:border-danger ${className ?? ""}`}
+      className={fieldClass(
+        "w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink aria-invalid:border-danger",
+        className,
+      )}
       {...aria}
       {...props}
     />
@@ -54,7 +66,7 @@ export const Select = forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<H
   function Select({ className, children, ...props }, ref) {
     const aria = useFieldAria();
     return (
-      <select ref={ref} className={`${inputBase} ${className ?? ""}`} {...aria} {...props}>
+      <select ref={ref} className={fieldClass(inputBase, className)} {...aria} {...props}>
         {children}
       </select>
     );

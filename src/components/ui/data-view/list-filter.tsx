@@ -16,6 +16,7 @@ export function ListFilter({
   label,
   allLabel,
   testId,
+  className = "w-auto",
 }: {
   list: LookupListKey;
   /** URL parameter, e.g. "status". */
@@ -25,6 +26,8 @@ export function ListFilter({
   /** The "no filter" option, e.g. "All statuses". */
   allLabel: string;
   testId?: string;
+  /** The select's own classes; compact tool rows pass a smaller size. */
+  className?: string;
 }) {
   const { searchParams, update } = useListUrlState();
   const value = searchParams.get(param) ?? "";
@@ -36,7 +39,7 @@ export function ListFilter({
         data-testid={testId}
         value={value}
         onChange={(e) => update({ [param]: e.target.value || null, page: null })}
-        className="w-auto"
+        className={className}
       >
         <option value="">{allLabel}</option>
         <ListOptions list={list} current={value || null} />

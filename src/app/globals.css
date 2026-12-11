@@ -322,6 +322,19 @@ button:focus-visible {
   animation-timing-function: var(--ease-out-soft);
 }
 
+/* Toasts sit beside an open side sheet, never over its Save footer. */
+@media (min-width: 48rem) {
+  body:has([data-sheet="inspector"]) .toast-region {
+    right: 33.3333%;
+  }
+  body:has([data-sheet="wide"]) .toast-region {
+    right: 640px;
+  }
+  body:has([data-sheet="narrow"]) .toast-region {
+    right: 480px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
   ::view-transition-new(root) {

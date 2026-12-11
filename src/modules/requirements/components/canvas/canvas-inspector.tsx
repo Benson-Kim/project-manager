@@ -1,3 +1,4 @@
+import { EditIcon } from "@/components/ui/action-icons";
 import Link from "next/link";
 import type { ComponentProps } from "react";
 import { messages } from "@/lib/messages";
@@ -8,23 +9,6 @@ const M = messages.requirements.canvas;
 
 const iconButton =
   "inline-flex size-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-focus";
-
-function EditIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="size-4"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  );
-}
 
 function CloseIcon() {
   return (
