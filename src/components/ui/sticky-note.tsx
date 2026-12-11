@@ -107,16 +107,7 @@ export function StickyNote({
       } ${className}`}
     >
       <div
-        onPointerDown={
-          readOnly || !onDragStart
-            ? undefined
-            : (event) => {
-                // The head's own buttons (colour, hide, remove) are pressed, not dragged: a drag
-                // started here would save the note's place alongside the button's own save.
-                if ((event.target as Element).closest("button")) return;
-                onDragStart(event);
-              }
-        }
+        onPointerDown={readOnly ? undefined : onDragStart}
         className={`flex items-start justify-between gap-1 select-none ${
           onDragStart && !readOnly ? "cursor-grab" : ""
         }`}

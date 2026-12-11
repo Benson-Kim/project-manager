@@ -4,10 +4,11 @@ import { findPassage, passageAt, type Passage } from "../schemas/passage";
  * The page side of a passage (ADR-0074 §3.6): reading the words a person selected, and finding
  * and marking them again when a link lands on their page. The page's words are read once into
  * one spaceless string with, for every character, the text node and offset it came from.
- * Stickies, menus and the shell are not the page's words, so they are left out.
+ * Stickies, menus and the shell are not the page's words, so they are left out, and so are words
+ * not shown (a cell's hidden copy of its text for screen readers): a link must land on words seen.
  */
 const SKIPPED =
-  "script, style, noscript, nav, header, [data-sticky-area-skip], [data-testid='sticky-board'], [aria-hidden='true']";
+  "script, style, noscript, nav, header, [hidden], [data-sticky-area-skip], [data-testid='sticky-board'], [aria-hidden='true']";
 
 interface PageText {
   text: string;

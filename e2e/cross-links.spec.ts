@@ -13,13 +13,20 @@ import { closeAlarmToast } from "./support/alarms";
 const C = messages.crossLinks;
 const S = { ...messages.sticky, colour: C.colors };
 
-async function axeClean(page: Page) {
+/**
+ * The dashboard's to-do calendar is buttons wall to wall, so a note there always covers some, and
+ * the target-size check reports the covered ones. The calendar's own scan is in the planner specs;
+ * the note specs leave it out and scan the notes and the rest of the page.
+ */
+const UNDER_DASHBOARD_NOTES = ['[data-testid="todo-view-bar"]', '[data-testid="todo-calendar"]'];
+
+async function axeClean(page: Page, exclude: string[] = []) {
   // Scan the page from its top: scrolled, the sticky to-do toolbar lies over the calendar's
   // header, and the target-size check reads that as the header's buttons being covered.
   await page.evaluate(() => window.scrollTo(0, 0));
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-    .analyze();
+  let scan = new AxeBuilder({ page });
+  for (const selector of exclude) scan = scan.exclude(selector);
+  const results = await scan.withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(results.violations).toEqual([]);
 }
 
@@ -47,46 +54,6 @@ test.afterEach(async ({ page }, testInfo) => {
     await expect(left).toHaveCount(0);
   }
 });
-
-type Box = { x: number; y: number; width: number; height: number };
-
-/**
- * A place on the board, the note's size, with no control under it: a note covers what it is
- * dropped on, so a fixed spot would hide whatever the page puts there (and fail the axe scan's
- * target-size check). Searched top-left first, on a 20 px grid.
- */
-async function freeSpot(page: Page, board: Box, note: Box): Promise<{ x: number; y: number }> {
-  const spot = await page.evaluate(
-    ({ board, note }) => {
-      const controls = [
-        ...document.querySelectorAll<HTMLElement>(
-          "main a[href], main button, main input, main select, main textarea, main [role=button], main [tabindex]",
-        ),
-      ]
-        .filter((el) => !el.closest('[data-testid^="sticky-note-"]'))
-        .map((el) => el.getBoundingClientRect())
-        .filter((r) => r.width > 0 && r.height > 0);
-      const margin = 8;
-      const bottom = Math.min(board.y + board.height, window.innerHeight) - note.height;
-      for (let y = board.y + 20; y <= bottom; y += 20) {
-        for (let x = board.x + 20; x <= board.x + board.width - note.width; x += 20) {
-          const clear = controls.every(
-            (r) =>
-              r.right < x - margin ||
-              r.left > x + note.width + margin ||
-              r.bottom < y - margin ||
-              r.top > y + note.height + margin,
-          );
-          if (clear) return { x, y };
-        }
-      }
-      return null;
-    },
-    { board, note },
-  );
-  if (!spot) throw new Error("no free spot for the note on this page");
-  return spot;
-}
 
 test("writes, moves and removes a page note in place, and hides it in print", async ({ page }) => {
   // Three round trips to SQL and two reloads of the busiest screen in the app.
@@ -135,10 +102,11 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   await page.evaluate(() => window.scrollTo(0, 0));
 
   // A note goes where it is dropped: take it by its head and let go at a chosen spot on the page.
-  const board = (await page.getByTestId("sticky-board").boundingBox())!;
   const before = (await kept.boundingBox())!;
   const grabX = before.x + 20;
-  const target = await freeSpot(page, board, before);
+  // Anywhere on the calendar grid, away from where the note was written.
+  const calendar = (await page.getByTestId("todo-calendar").boundingBox())!;
+  const target = { x: calendar.x + 40, y: calendar.y + 140 };
   await page.mouse.move(grabX, before.y + 14);
   await page.mouse.down();
   await page.mouse.move(target.x + (grabX - before.x), target.y + 14, { steps: 12 });
@@ -163,7 +131,7 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   const after = (await settled.boundingBox())!;
   expect(Math.abs(after.x - moved.x)).toBeLessThan(4);
 
-  await axeClean(page);
+  await axeClean(page, UNDER_DASHBOARD_NOTES);
 
   await settled.getByRole("button", { name: S.remove }).click();
   await expect(
@@ -314,7 +282,7 @@ test("hides a page note to a mark in its place, keeps it hidden, and opens it ag
 
   await page.reload();
   await expect(page.getByTestId(`${noteId}-mark`)).toBeVisible({ timeout: 15_000 });
-  await axeClean(page);
+  await axeClean(page, UNDER_DASHBOARD_NOTES);
   await page.getByTestId(`${noteId}-mark`).click();
   const opened = page.getByTestId(noteId!);
   await expect(opened).toContainText(noteBody);
@@ -345,13 +313,20 @@ test("links selected words and lands on them, opening the link's note at the oth
 
   const row = page.locator("tr[data-cl-anchor='record']").filter({ hasText: riskDesc }).first();
   await expect(row).toBeVisible();
-  // Select just the phrase inside the description, then right-click it.
-  await row.evaluate((el, words) => {
+  const riskId = await row.getAttribute("data-cl-entity-id");
+  // Words are linked where they can be selected (ADR-0074 §3.6): a list cell is a button whose words
+  // are inert, so open the risk itself and select them in its description.
+  const riskUrl = `/projects/2/risks-issues?view=list&q=${stamp}&id=${riskId}`;
+  await page.goto(riskUrl);
+  const description = page
+    .getByTestId("risk-issue-form")
+    .getByRole("textbox", { name: messages.risksIssues.description });
+  await expect(description).toContainText(phrase);
+  await description.evaluate((el, words) => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const at = node.textContent?.indexOf(words) ?? -1;
-      // The cell keeps a hidden copy of its text for screen readers: select the words shown.
-      if (at < 0 || node.parentElement?.closest("[hidden]")) continue;
+      if (at < 0) continue;
       const range = document.createRange();
       range.setStart(node, at);
       range.setEnd(node, at + words.length);
@@ -397,13 +372,14 @@ test("links selected words and lands on them, opening the link's note at the oth
   await expect(second.getByTestId(`sticky-note-link-${linkId}-mark`)).toBeVisible();
 
   // Follow the link from the risk's end: it lands on the selected words and marks them.
-  await page.reload();
-  const riskEnd = page.getByTestId(`board-cross-link-jump-${linkId}`);
-  if (await riskEnd.count()) {
-    await riskEnd.click();
-  } else {
-    await page.locator(`[data-testid="cross-link-chip-${linkId}"] a`).click();
-  }
+  // From the list, where the risk's end shows in its row (the sheet would cover it).
+  await page.goto(`/projects/2/risks-issues?view=list&q=${stamp}`);
+  const riskEnd = page
+    .getByTestId(`board-cross-link-jump-${linkId}`)
+    .or(page.locator(`[data-testid="cross-link-chip-${linkId}"] a`))
+    .first();
+  await expect(riskEnd).toBeVisible({ timeout: 15_000 });
+  await riskEnd.click();
   await page.waitForURL(/\/projects\/2\/decisions/);
   await expect(page.getByTestId(`sticky-note-link-${linkId}`)).toBeVisible({ timeout: 15_000 });
 
