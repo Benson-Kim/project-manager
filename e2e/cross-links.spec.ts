@@ -14,11 +14,39 @@ const C = messages.crossLinks;
 const S = { ...messages.sticky, colour: C.colors };
 
 async function axeClean(page: Page) {
+  // Scan the page from its top: scrolled, the sticky to-do toolbar lies over the calendar's
+  // header, and the target-size check reads that as the header's buttons being covered.
+  await page.evaluate(() => window.scrollTo(0, 0));
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
     .analyze();
   expect(results.violations).toEqual([]);
 }
+
+/**
+ * The words of the dashboard note the running test wrote. A test that fails part-way leaves its
+ * note on the dashboard, where it covers what the retry (and later specs) press; this takes it off.
+ */
+let dashboardNote: string | null = null;
+
+test.afterEach(async ({ page }, testInfo) => {
+  const body = dashboardNote;
+  dashboardNote = null;
+  if (!body || testInfo.status === testInfo.expectedStatus) return;
+  await page.goto("/");
+  const left = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: body });
+  // A note folded to a mark is opened first, so that it can be removed.
+  const mark = page.locator(`[data-testid$="-mark"][aria-label*="${body.slice(0, 40)}"]`);
+  // The board is read after the page: give it a moment to show either form of the note.
+  await expect(left.or(mark).first())
+    .toBeVisible({ timeout: 15_000 })
+    .catch(() => undefined);
+  if (await mark.count()) await mark.first().click();
+  if (await left.count()) {
+    await left.first().getByRole("button", { name: S.remove }).click();
+    await expect(left).toHaveCount(0);
+  }
+});
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -65,6 +93,7 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   test.slow();
   const stamp = Date.now();
   const noteBody = `E2E page note ${stamp}`;
+  dashboardNote = noteBody;
 
   await page.goto("/");
   await expect(page.getByTestId("page-title")).toBeVisible();
@@ -101,6 +130,9 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   const kept = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: noteBody }).first();
   // The stickies are read from SQL after the page itself, which is slower than the default wait.
   await expect(kept).toBeVisible({ timeout: 15_000 });
+  // The reload keeps the scroll the right-click above caused: measure from the top, where the
+  // sticky toolbar is in its own place rather than over the calendar.
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   // A note goes where it is dropped: take it by its head and let go at a chosen spot on the page.
   const board = (await page.getByTestId("sticky-board").boundingBox())!;
@@ -251,6 +283,7 @@ test("hides a page note to a mark in its place, keeps it hidden, and opens it ag
 }) => {
   test.slow();
   const noteBody = `E2E hidden note ${Date.now()}`;
+  dashboardNote = noteBody;
   await page.goto("/");
   await expect(page.getByTestId("page-title")).toBeVisible();
   await closeAlarmToast(page);
@@ -317,7 +350,8 @@ test("links selected words and lands on them, opening the link's note at the oth
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const at = node.textContent?.indexOf(words) ?? -1;
-      if (at < 0) continue;
+      // The cell keeps a hidden copy of its text for screen readers: select the words shown.
+      if (at < 0 || node.parentElement?.closest("[hidden]")) continue;
       const range = document.createRange();
       range.setStart(node, at);
       range.setEnd(node, at + words.length);
@@ -328,8 +362,12 @@ test("links selected words and lands on them, opening the link's note at the oth
     }
     throw new Error("phrase not found");
   }, phrase);
-  // The cell also keeps its text in a hidden description for screen readers: click the words shown.
-  await row.locator("p").filter({ hasText: phrase }).first().click({ button: "right" });
+  // Right-click on the selected words themselves: pressing anywhere else would drop the selection.
+  const words = await page.evaluate(() => {
+    const r = window.getSelection()!.getRangeAt(0).getClientRects()[0]!;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.click(words.x, words.y, { button: "right" });
   const linkItem = page.getByTestId("cl-menu-add-link");
   await expect(linkItem).toHaveText(C.addPassageLinkMenu);
   await linkItem.click();

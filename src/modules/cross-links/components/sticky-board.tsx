@@ -69,7 +69,13 @@ export function StickyBoard({
   onHide?: (key: string, hidden: boolean) => void;
 }) {
   const board = useRef<HTMLDivElement>(null);
-  const grab = useRef<{ key: string; dx: number; dy: number } | null>(null);
+  const grab = useRef<{
+    key: string;
+    dx: number;
+    dy: number;
+    fromX: number;
+    fromY: number;
+  } | null>(null);
   const [held, setHeld] = useState<BoardSticky["key"] | null>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const atRef = useRef<{ x: number; y: number } | null>(null);
@@ -83,6 +89,8 @@ export function StickyBoard({
         key: note.key,
         dx: event.clientX - rect.left - note.x,
         dy: event.clientY - rect.top - note.y,
+        fromX: note.x,
+        fromY: note.y,
       };
       atRef.current = { x: note.x, y: note.y };
       setAt({ x: note.x, y: note.y });
@@ -114,7 +122,9 @@ export function StickyBoard({
       atRef.current = null;
       setHeld(null);
       setAt(null);
-      if (hold && landed) onMove(hold.key, landed.x, landed.y);
+      // A press that went nowhere is not a move: saving it would race any other save of the note.
+      if (hold && landed && (landed.x !== hold.fromX || landed.y !== hold.fromY))
+        onMove(hold.key, landed.x, landed.y);
     }
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", drop);
