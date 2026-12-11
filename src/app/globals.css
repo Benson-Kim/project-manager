@@ -771,6 +771,24 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* A drawing (ADR-0088): its own size, never wider than the text column, in proportion. */
+.rich-text div[data-drawing] {
+  margin: 0.75rem 0;
+  max-width: 100%;
+  break-inside: avoid;
+}
+
+.rich-text div[data-drawing] > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.rich-text .ProseMirror-selectednode > [data-drawing-frame] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* A picture being resized sits in the editor's own wrapper; it never grows past the text column. */
 .rich-text [data-resize-container],
 .rich-text [data-resize-wrapper] {

@@ -37,7 +37,8 @@ function currentSanitizer(): RichTextSanitizer {
  * "<h2></h2>", which is empty too.
  */
 export function isEmptyRichText(html: string): boolean {
-  if (/<(?:table|li|img)\b/i.test(html)) return false;
+  // A drawing (ADR-0088) is content even when none of its shapes holds a word.
+  if (/<(?:table|li|img)\b|\sdata-drawing=/i.test(html)) return false;
   return stripRepeatedly(html, /<[^>]*>|&nbsp;|\s/gi) === "";
 }
 

@@ -542,6 +542,8 @@ describe("sanitiser cost on hostile input at the size limit", () => {
     "numbered lists": '<ol type="i" start="7"><li>a</li></ol>'.repeat(5000),
     "shaded cells": '<table><tr><td data-shade="#123456">a</td></tr></table>'.repeat(3000),
     "page breaks": "<hr data-page-break>".repeat(10_000),
+    "drawings, many and nested":
+      '<div data-drawing="[]" data-width="400" data-height="200">'.repeat(4000),
     "unclosed tags": "<hr".repeat(N / 3),
     "a run of spaces before a letter": `<p>a${" ".repeat(N - 20)}b</p>`,
     "a run of tabs before a letter": `<p>a${"\t".repeat(N - 20)}b</p>`,
@@ -561,4 +563,66 @@ describe("sanitiser cost on hostile input at the size limit", () => {
       expect(sanitizeRichText(out)).toBe(out);
     });
   }
+});
+
+describe("drawings in text (ADR-0088)", () => {
+  const mark = {
+    kind: "shape",
+    id: "s1",
+    colour: "blue",
+    width: 2,
+    shape: "diamond",
+    fill: "tint",
+    text: "Approve?",
+    x: 0.25,
+    y: 0.25,
+    w: 0.5,
+    h: 0.5,
+  };
+  const drawing = (marks: unknown, inner = "", size = 'data-width="400" data-height="200"') =>
+    `<div data-drawing='${JSON.stringify(marks)}' ${size}>${inner}</div>`;
+
+  it("keeps a drawing's checked marks and size, and draws its picture from them", () => {
+    const out = sanitizeRichText(drawing([mark]));
+    expect(out).toMatch(
+      /^<div data-drawing="\[\{&quot;kind&quot;:&quot;shape&quot;.*" data-width="400" data-height="200"><svg /,
+    );
+    expect(out).toContain('aria-label="Drawing: Approve?"');
+    expect(out).toContain("<tspan");
+    expect(out.endsWith("</svg></div>")).toBe(true);
+    expect(sanitizeRichText(out)).toBe(out);
+  });
+
+  it("never keeps the picture it was given: only one drawn from the marks", () => {
+    const out = sanitizeRichText(
+      drawing(
+        [mark],
+        "<svg><script>alert(1)</script><text>planted</text><foreignObject><p>x</p></foreignObject></svg><p>also planted</p>",
+      ),
+    );
+    expect(out).not.toMatch(/planted|script|foreignObject|alert/);
+    expect(out).toContain("Approve?");
+  });
+
+  it("drops marks that do not read, and a drawing that does not, as an empty paragraph", () => {
+    const out = sanitizeRichText(drawing([mark, { kind: "shape", id: "x", onclick: "alert(1)" }]));
+    expect(out).not.toContain("onclick");
+    expect((out.match(/&quot;kind&quot;/g) ?? []).length).toBe(1);
+    expect(sanitizeRichText(drawing("not a list" as unknown))).toBe("<p></p>");
+    expect(sanitizeRichText(drawing([mark], "", 'data-width="wide" data-height="200"'))).toBe(
+      "<p></p>",
+    );
+    expect(sanitizeRichText('<div onclick="x">words</div>')).toBe("<p>words</p>");
+  });
+
+  it("keeps a size within the bounds a drawing may have", () => {
+    const out = sanitizeRichText(drawing([mark], "", 'data-width="99999" data-height="3"'));
+    expect(out).toContain('data-width="1600" data-height="60"');
+  });
+
+  it("gives search the words in a drawing", () => {
+    expect(htmlToPlainText(`<p>Before</p>${drawing([mark])}<p>After</p>`)).toBe(
+      "Before\nApprove?\nAfter",
+    );
+  });
 });

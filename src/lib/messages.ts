@@ -3136,8 +3136,18 @@ export const messages = {
       },
     },
   },
-  /** Shapes, lines and marks: picture markup (ADR-0087). */
+  /** Shapes, lines and marks: picture markup (ADR-0087) and drawings in text (ADR-0088). */
   markup: {
+    /** A drawing in text (ADR-0088): shapes on a blank surface among the words. */
+    drawing: {
+      label: (words: string) =>
+        words ? `Drawing: ${words.length > 60 ? `${words.slice(0, 59)}…` : words}` : "Drawing",
+      surface: "Drawing",
+      added: "Drawing added",
+      done: "Done",
+      resize: "Resize drawing",
+      resized: (width: number, height: number) => `Drawing ${width} by ${height}`,
+    },
     title: (name: string) => `Mark up ${name}`,
     untitled: "picture",
     tools: "Tools",

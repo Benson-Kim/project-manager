@@ -258,7 +258,9 @@ Four documented exceptions, all requested by the client:
   never instructions, and nowhere else.
 - [ADR-0087](adr/ADR-0087-picture-markup.md) (client request, 2026-12-11): the notes picture
   editor's toolbar and its Shapes gallery show each control's or shape's name, and its key, on
-  hover and keyboard focus, with the same `ToolbarHint` as ADR-0042. Names only.
+  hover and keyboard focus, with the same `ToolbarHint` as ADR-0042. Names only. The same
+  toolbar and gallery serve a drawing in text ([ADR-0088](adr/ADR-0088-drawings-in-text.md)), so
+  they show their names there too.
 - Client feedback on 1.0.12 (2026-10-26): a requirement on a WBS box keeps to one
   line, and hovering or focusing it shows its whole wording in a bubble. The
   bubble repeats the requirement, never explains it.

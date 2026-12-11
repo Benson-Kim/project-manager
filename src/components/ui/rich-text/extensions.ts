@@ -13,6 +13,7 @@ import {
   localPathPasteRanges,
 } from "@/lib/rich-text/links";
 import { CheckList, CheckListItem } from "./checklist-extensions";
+import { Drawing } from "./drawing-node";
 import { Mention } from "./mention-extensions";
 import { NamedHighlight, PageBreak, RichTextFormats, TextColorMark } from "./format-extensions";
 import { TypedLinks } from "./typed-links";
@@ -148,6 +149,7 @@ export const richTextExtensions = [
   TextColorMark,
   NamedHighlight,
   PageBreak,
+  Drawing,
   RichTextFormats,
   WordShortcuts,
   PictureResizeKeys,

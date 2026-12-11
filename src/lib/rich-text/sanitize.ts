@@ -1,5 +1,16 @@
 import sanitizeHtml from "sanitize-html";
 import {
+  DRAWING_ATTRIBUTE,
+  DRAWING_HEIGHT_ATTRIBUTE,
+  DRAWING_WIDTH_ATTRIBUTE,
+  drawingSide,
+  drawingSvg,
+  drawingWords,
+  parseDrawing,
+  svgMarkup,
+} from "@/lib/markup/drawing";
+import { messages } from "@/lib/messages";
+import {
   CELL_SHADES,
   CHECKED_VALUES,
   CHECKLIST_TYPE,
@@ -169,6 +180,74 @@ function picture(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHt
   return { tagName: "img", attribs: kept };
 }
 
+/**
+ * A drawing (ADR-0088) keeps its marks, checked one by one and written again, and its size in
+ * whole pixels; anything else in it (its SVG included) goes, and is drawn again from the marks
+ * after the pass (`withDrawings`). Any other <div> is a paragraph, as before.
+ */
+function division(tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
+  if (attribs[DRAWING_ATTRIBUTE] === undefined) return block("p", attribs);
+  const shapes = parseDrawing(attribs[DRAWING_ATTRIBUTE]);
+  const width = drawingSide(attribs[DRAWING_WIDTH_ATTRIBUTE], "width");
+  const height = drawingSide(attribs[DRAWING_HEIGHT_ATTRIBUTE], "height");
+  if (!shapes || width === null || height === null) return { tagName: "p", attribs: {} };
+  return {
+    tagName,
+    attribs: {
+      [DRAWING_ATTRIBUTE]: JSON.stringify(shapes),
+      [DRAWING_WIDTH_ATTRIBUTE]: String(width),
+      [DRAWING_HEIGHT_ATTRIBUTE]: String(height),
+    },
+  };
+}
+
+const DRAWING_OPEN = new RegExp(
+  `<div ${DRAWING_ATTRIBUTE}="([^"]*)" ${DRAWING_WIDTH_ATTRIBUTE}="(\\d+)" ${DRAWING_HEIGHT_ATTRIBUTE}="(\\d+)">`,
+  "g",
+);
+
+function decodeAttribute(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+/**
+ * Each drawing's picture, drawn from its checked marks into the sanitised HTML, in place of
+ * whatever it held: the SVG every reader of the text sees is only ever this function's.
+ */
+function withDrawings(html: string): string {
+  if (!html.includes(DRAWING_ATTRIBUTE)) return html;
+  let result = "";
+  let at = 0;
+  DRAWING_OPEN.lastIndex = 0;
+  for (let open = DRAWING_OPEN.exec(html); open; open = DRAWING_OPEN.exec(html)) {
+    if (open.index < at) continue;
+    // Its end: the </div> that closes it (only drawings are <div> once sanitised).
+    const tags = /<(\/?)div\b[^>]*>/g;
+    tags.lastIndex = open.index + open[0].length;
+    let depth = 1;
+    let end = html.length;
+    for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
+      depth += tag[1] ? -1 : 1;
+      if (depth === 0) {
+        end = tag.index + tag[0].length;
+        break;
+      }
+    }
+    const shapes = parseDrawing(decodeAttribute(open[1]!)) ?? [];
+    const size = { width: Number(open[2]), height: Number(open[3]) };
+    const words = drawingWords(shapes);
+    const svg = svgMarkup(drawingSvg(shapes, size, messages.markup.drawing.label(words)));
+    result += `${html.slice(at, open.index)}${open[0]}${svg}</div>`;
+    at = end;
+    DRAWING_OPEN.lastIndex = end;
+  }
+  return result + html.slice(at);
+}
+
 /** Only http/https/mailto links survive, always with rel; anything else keeps its text. */
 function link(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
   const href = attribs.href?.trim() ?? "";
@@ -211,6 +290,8 @@ const OPTIONS: sanitizeHtml.IOptions = {
     "span",
     "mark",
     "hr",
+    // Only a drawing (ADR-0088): any other <div> becomes a paragraph.
+    "div",
   ],
   // The transforms below check every value; these lists only name what may stay.
   allowedAttributes: {
@@ -224,6 +305,7 @@ const OPTIONS: sanitizeHtml.IOptions = {
     ul: ["data-type"],
     li: ["data-checked"],
     hr: ["data-page-break"],
+    div: [DRAWING_ATTRIBUTE, DRAWING_WIDTH_ATTRIBUTE, DRAWING_HEIGHT_ATTRIBUTE],
     p: ["style", "data-indent"],
     ...Object.fromEntries(HEADINGS.map((h) => [h, ["style", "data-indent"]])),
   },
@@ -259,7 +341,7 @@ const OPTIONS: sanitizeHtml.IOptions = {
     "math",
   ],
   transformTags: {
-    div: (_tagName, attribs) => block("p", attribs),
+    div: division,
     p: block,
     h1: (_tagName, attribs) => block("h2", attribs),
     ...Object.fromEntries(HEADINGS.map((h) => [h, block])),
@@ -295,7 +377,7 @@ export function sanitizeRichText(html: string): string {
     if (next === current) break;
     current = next;
   }
-  return current;
+  return withDrawings(current);
 }
 
 /**
@@ -308,6 +390,9 @@ export function htmlToPlainText(html: string): string {
     .replace(/<\/p>(?=<\/(?:li|td|th)>)/gi, "")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<hr[^>]*>/gi, "\n")
+    // A drawing's words (its shapes' and labels'), apart.
+    .replace(/<\/text>/gi, " ")
+    .replace(/<\/div>/gi, "\n")
     .replace(/<\/(?:p|h[2-6]|li|tr|blockquote)>/gi, "\n")
     .replace(/<\/(?:td|th)>/gi, "\t");
   return (

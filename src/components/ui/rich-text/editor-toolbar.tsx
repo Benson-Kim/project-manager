@@ -2,6 +2,8 @@
 
 import { type Editor, useEditorState } from "@tiptap/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRecentShapes } from "@/components/ui/markup/markup-board";
+import { ShapeGallery } from "@/components/ui/markup/shape-gallery";
 import { Menu, MenuButton } from "@/components/ui/menu";
 import {
   DEFAULT_HIGHLIGHT,
@@ -9,6 +11,7 @@ import {
   type HeadingLevel,
   type NumberingType,
 } from "@/lib/rich-text/formats";
+import { galleryItem, type GalleryItem } from "@/lib/markup/shape-catalogue";
 import { messages } from "@/lib/messages";
 import {
   AlignIcon,
@@ -63,8 +66,10 @@ const HEADINGS = HEADING_LEVELS.map((level) => ({ level, label: HEADING_LABELS[l
 
 const FONT_SIZE_OPTIONS = FONT_SIZES_PT.map((pt) => `${pt}pt`);
 
-// Toolbar stops: buttons and selects; items inside a menu are filtered out below.
+// Toolbar stops: buttons and selects; items inside a menu or the shapes gallery are filtered out
+// below (each moves through its own).
 const ITEMS = "button, select";
+const POPUPS = '[role="menu"], [role="dialog"]';
 
 const selectClass =
   "min-h-11 shrink-0 cursor-pointer rounded-md border border-line bg-surface px-2 text-sm text-ink";
@@ -165,11 +170,11 @@ export function EditorToolbar({
 
   const items = () =>
     Array.from(toolbarRef.current?.querySelectorAll<HTMLElement>(ITEMS) ?? []).filter(
-      (el) => !el.closest('[role="menu"]'),
+      (el) => !el.closest(POPUPS),
     );
   const controlOf = useCallback((target: EventTarget | null) => {
     const control = target instanceof Element ? target.closest<HTMLElement>(ITEMS) : null;
-    return control && !control.closest('[role="menu"]') && toolbarRef.current?.contains(control)
+    return control && !control.closest(POPUPS) && toolbarRef.current?.contains(control)
       ? control
       : null;
   }, []);
@@ -185,7 +190,7 @@ export function EditorToolbar({
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    if (target.closest('[role="menu"]')) return;
+    if (event.defaultPrevented || target.closest(POPUPS)) return;
     const list = items();
     const next = rovingIndex(list.indexOf(target), event.key, list.length);
     if (next === null) return;
@@ -450,6 +455,7 @@ export function EditorToolbar({
       </Menu>
       {state.inTable ? <ShadingMenu editor={editor} current={state.shade} /> : null}
       <InsertMenu editor={editor} />
+      <ShapesButton editor={editor} />
       <Divider />
 
       <ToolButton
@@ -510,6 +516,36 @@ function ToolButton({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * The shape gallery of the picture editor (ADR-0087), to put a shape or a line into the text: into
+ * the drawing that is selected, or a new drawing at the cursor (ADR-0088), which then takes the
+ * keys with the new shape selected.
+ */
+function ShapesButton({ editor }: { editor: Editor }) {
+  const [open, setOpen] = useState(false);
+  const [recent, remember] = useRecentShapes();
+  const [current, setCurrent] = useState<GalleryItem>(() => galleryItem("shape:rect")!);
+  return (
+    <ShapeGallery
+      current={current}
+      active={false}
+      recent={recent}
+      open={open}
+      onOpenChange={setOpen}
+      onPick={(item) => {
+        remember(item.key);
+        setCurrent(item);
+        editor.chain().focus().insertDrawingShape(item).run();
+      }}
+      className={buttonClass}
+      withTools={false}
+      showLabel={false}
+      triggerShortcut={null}
+      testId="rich-text-shapes"
+    />
   );
 }
 

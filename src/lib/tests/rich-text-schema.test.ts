@@ -41,6 +41,8 @@ describe("isEmptyRichText", () => {
     "<ul><li></li></ul>",
     '<img src="/api/files/5?owner=note" alt="">',
     '<p><img src="/api/files/5?owner=daily-activity" alt=""></p>',
+    // A drawing whose shapes hold no words (ADR-0088).
+    '<div data-drawing="[]" data-width="400" data-height="200"><svg></svg></div>',
   ])("%j has content", (html) => {
     expect(isEmptyRichText(html)).toBe(false);
   });
