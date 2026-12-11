@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { governancePayloadSchema, type GovernancePayload } from "../payload";
+import {
+  GOVERNANCE_PAYLOAD_MIGRATIONS,
+  governancePayloadSchema,
+  type GovernancePayload,
+} from "../payload";
 import { planGovernance, type GovernanceLocal, type LocalGovernanceRow } from "../planner";
 
 const STAGE = "11111111-1111-4111-8111-111111111111";
@@ -98,7 +102,7 @@ function report() {
     uid: ROW,
     reportType: "HGR" as const,
     stageUid: STAGE,
-    deliverableUid: null,
+    workPackageUids: [],
     title: "Highlight report",
     documentNumber: "HGR-001",
     versionLabel: "0.1",
@@ -180,6 +184,21 @@ describe("the governance payload", () => {
     const parsed = governancePayloadSchema.safeParse(payload({ stages: [stage()] }));
     expect(parsed.success).toBe(true);
     expect(governancePayloadSchema.safeParse({ ...payload(), extras: [] }).success).toBe(false);
+  });
+
+  it("brings a version 1 file's one work package forward as a list of one", () => {
+    const { workPackageUids: _, ...rest } = report();
+    void _;
+    const old = payload({ reports: [] });
+    const v1 = {
+      ...old,
+      reports: [
+        { ...rest, deliverableUid: STAGE },
+        { ...rest, uid: STAGE, deliverableUid: null },
+      ],
+    };
+    const parsed = governancePayloadSchema.parse(GOVERNANCE_PAYLOAD_MIGRATIONS[1]!(v1));
+    expect(parsed.reports.map((r) => r.workPackageUids)).toEqual([[STAGE], []]);
   });
 
   it("carries a report's cover tables inside the report", () => {

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
+import { projectToken } from "@/modules/governance/domain/doc-number";
 import { GovernanceReportsHub } from "@/modules/governance/components/governance-reports-hub";
 import { getGovernanceSettings } from "@/modules/governance/repository/governance-settings";
 import { listGovernanceReports } from "@/modules/governance/repository/reports";
@@ -39,10 +39,10 @@ export default async function GovernanceReportsPage({
   const project = await orNotFound(getProjectCached(projectId, session.userId));
   if (project.GovernanceMode !== "PRINCE2") notFound();
 
-  const [reports, stages, deliverables, issues, settings, allows] = await Promise.all([
+  const [reports, stages, workPackages, issues, settings, allows] = await Promise.all([
     listGovernanceReports(projectId, session.userId),
     listProjectStages(projectId, session.userId),
-    listDeliverableOptions(projectId, session.userId),
+    listDeliverableOptions(projectId, session.userId, { workPackagesOnly: true }),
     listRiskIssues(
       { q: undefined, dir: "asc", page: 1 },
       session.userId,
@@ -55,25 +55,20 @@ export default async function GovernanceReportsPage({
   ]);
 
   return (
-    <>
-      <PageHeader title={messages.governance.reports.title} />
-      <div className="mt-3">
-        <GovernanceReportsHub
-          projectId={projectId}
-          reports={reports}
-          stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
-          workPackages={deliverables}
-          registerEntries={issues.map((issue) => ({
-            id: issue.RiskIssueId,
-            label: issue.Description ?? String(issue.RiskIssueId),
-          }))}
-          documentNumberPattern={settings.documentNumberPattern}
-          documentPrefix={settings.documentPrefix}
-          projectToken={project.ProjectCode ?? project.ProjectName}
-          canCreate={allows("governance:create")}
-          canDelete={allows("governance:delete")}
-        />
-      </div>
-    </>
+    <GovernanceReportsHub
+      projectId={projectId}
+      reports={reports}
+      stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
+      workPackages={workPackages}
+      registerEntries={issues.map((issue) => ({
+        id: issue.RiskIssueId,
+        label: issue.Description ?? String(issue.RiskIssueId),
+      }))}
+      documentNumberPattern={settings.documentNumberPattern}
+      documentPrefix={settings.documentPrefix}
+      projectToken={projectToken(project.ProjectCode, project.ProjectName)}
+      canCreate={allows("governance:create")}
+      canDelete={allows("governance:delete")}
+    />
   );
 }

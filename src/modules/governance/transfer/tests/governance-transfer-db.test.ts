@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DbTransaction } from "@/lib/db";
 import { ENVELOPE_VERSION, sealEnvelope } from "@/modules/transfer/envelope";
-import type { GovernancePayload } from "../payload";
+import { GOVERNANCE_SCHEMA_VERSION, type GovernancePayload } from "../payload";
 
 vi.mock("@/lib/db", () => ({
   execProcSets: vi.fn(),
@@ -92,7 +92,7 @@ const reportRow = (over: Record<string, unknown> = {}) => ({
   ExportUid: REPORT.toUpperCase(),
   ReportType: "CKR",
   StageExportUid: STAGE.toUpperCase(),
-  DeliverableExportUid: null,
+  WorkPackageExportUidsJson: null,
   Title: "Checkpoint",
   DocumentNumber: "ALP-CKR-001",
   VersionLabel: "0.1",
@@ -192,7 +192,7 @@ const envelope = (payload: Partial<GovernancePayload>) =>
   sealEnvelope({
     modulus: ENVELOPE_VERSION,
     module: "governance",
-    schemaVersion: 1,
+    schemaVersion: GOVERNANCE_SCHEMA_VERSION,
     app: { name: "Modulus", version: "1.0.0" },
     exportedAtUtc: EXPORTED_AT,
     source: { projectName: "Alpha" },
@@ -435,7 +435,7 @@ describe("importing a governance file", () => {
           uid: REPORT,
           reportType: "CKR",
           stageUid: null,
-          deliverableUid: null,
+          workPackageUids: [],
           title: "Checkpoint",
           documentNumber: "ALP-CKR-001",
           versionLabel: "0.1",
@@ -494,7 +494,7 @@ describe("importing a governance file", () => {
           uid: REPORT,
           reportType: "ESR",
           stageUid: null,
-          deliverableUid: null,
+          workPackageUids: [],
           title: "End of stage one",
           documentNumber: "ALP-ESR-001",
           versionLabel: "2.0",
@@ -691,7 +691,7 @@ describe("importing a governance file", () => {
           uid: REPORT,
           reportType: "CKR",
           stageUid: STAGE,
-          deliverableUid: null,
+          workPackageUids: [],
           title: "Checkpoint",
           documentNumber: "ALP-CKR-001",
           versionLabel: "1.0",

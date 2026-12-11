@@ -13,12 +13,36 @@
 export interface DocumentNumberParts {
   /** The workspace's prefix. Empty by default. */
   prefix: string;
-  /** The project's own code, or its name where it has no code. */
+  /** The project's own code, or a short token made from its name (`projectToken`). */
   project: string;
   /** The report's three-letter code, e.g. `HGR`. */
   code: string;
   /** Which document of that type this is, counting from one. */
   seq: number;
+}
+
+/** The longest token made from a project's name. */
+export const PROJECT_TOKEN_MAX = 8;
+
+/** One word's letters and digits (plain ASCII, as the procedure reads them). */
+const alphanumerics = (word: string) => word.replace(/[^A-Za-z0-9]/g, "");
+
+/**
+ * What stands for the project in a document number. Its code when it has one. Without one, a
+ * short token from its name, never the name cut off part-way: the initials of its words
+ * ("Container Platform Migration (Kubernetes)" reads CPMK), or a one-word name itself ("ATLAS"),
+ * in capitals and at most eight characters. `usp_GovernanceReport_CreateDraft` makes the same
+ * token the same way, so the preview shows the number the report gets.
+ */
+export function projectToken(code: string | null | undefined, name: string): string {
+  const own = code?.trim() ?? "";
+  if (own !== "") return own;
+  const words = name.split(" ").filter((word) => /[A-Za-z0-9]/.test(word));
+  const token =
+    words.length === 1
+      ? alphanumerics(words[0]!)
+      : words.map((word) => alphanumerics(word).charAt(0)).join("");
+  return token.toUpperCase().slice(0, PROJECT_TOKEN_MAX);
 }
 
 /** The pattern used when a workspace has not set one. */

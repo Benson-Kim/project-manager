@@ -2,7 +2,8 @@
 --   to be made from (export) or matched against (import).
 -- Deleted rows come back too, marked IsDeleted: an import has to recognise a row deleted here by its
 --   ExportUid, so the file cannot bring it back. The export drops them; the importer reads them.
--- The stage and the work package travel by their own ExportUid. The author, the finaliser, the
+-- The stage and the work packages travel by their own ExportUid; WorkPackageExportUidsJson is the
+--   work packages' keys as a JSON array, in the order the author picked them (migration 126). The author, the finaliser, the
 --   approving user, the stakeholder a copy goes to and the issue a report answers have no key that
 --   crosses, so they do not travel; the names written on the cover do, because they are the
 --   document's own text. The issue's id comes back all the same, unexported: an import writes it
@@ -28,7 +29,13 @@ BEGIN
            CAST(g.ExportUid AS NVARCHAR(36)) AS ExportUid,
            g.ReportType,
            CAST(s.ExportUid AS NVARCHAR(36)) AS StageExportUid,
-           CAST(k.ExportUid AS NVARCHAR(36)) AS DeliverableExportUid,
+           (SELECT CAST(k.ExportUid AS NVARCHAR(36)) AS uid
+            FROM app.GovernanceReportWorkPackage AS w
+            JOIN app.KeyDeliverable AS k
+              ON k.KeyDeliverableId = w.KeyDeliverableId AND k.ProjectId = g.ProjectId
+            WHERE w.ReportId = g.ReportId
+            ORDER BY w.SortOrder, w.KeyDeliverableId
+            FOR JSON PATH) AS WorkPackageExportUidsJson,
            g.Title,
            g.DocumentNumber,
            g.VersionLabel,
@@ -50,8 +57,6 @@ BEGIN
     FROM app.GovernanceReport AS g
     LEFT JOIN app.ProjectStage AS s
         ON s.StageId = g.StageId AND s.ProjectId = g.ProjectId
-    LEFT JOIN app.KeyDeliverable AS k
-        ON k.KeyDeliverableId = g.WorkPackageDeliverableId AND k.ProjectId = g.ProjectId
     WHERE g.ProjectId = @ProjectId
     ORDER BY g.ReportId;
 

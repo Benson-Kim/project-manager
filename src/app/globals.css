@@ -1220,6 +1220,22 @@ button:focus-visible {
   }
 }
 
+/* ── Printed governance reports ─────────────────────────────────────────────
+   The PDF export's page: A4 portrait, its 36pt margins, and the 14pt its footer
+   takes at the foot, so a printed copy breaks where the PDF does and agrees with
+   the page numbers in its own contents list.
+   ──────────────────────────────────────────────────────────────────────────── */
+@page report {
+  size: A4 portrait;
+  margin: 12.7mm 12.7mm 17.6mm;
+}
+
+@media print {
+  [data-print-page="report"] {
+    page: report;
+  }
+}
+
 /* ── Printed meeting minutes ────────────────────────────────────────────────
    Portrait A4: a named page, so the Gantt keeps its landscape @page.
    ──────────────────────────────────────────────────────────────────────────── */

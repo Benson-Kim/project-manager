@@ -21,7 +21,8 @@ import type {
 /** One line of the contents list: a section, how deep it sits, and what it points at. */
 export interface ContentsEntry {
   text: string;
-  level: 1 | 2;
+  /** How deep it sits in the contents: 1 for the document's top rank, then 2 and 3. */
+  level: 1 | 2 | 3;
   anchor: string;
 }
 
@@ -59,24 +60,24 @@ function anchorFor(text: string, position: number): string {
 }
 
 /**
- * Give every section of a built document something to be pointed at, and return the list of them
- * in the order they are printed. The third level is left out: it is the detail inside a section,
- * not a place a reader navigates to.
+ * Give every heading of a built document something to be pointed at, and return the list of them
+ * in the order they are printed: every rank, as a word processor's contents lists them.
  */
 function indexSections(blocks: DocumentBlock[]): ContentsEntry[] {
-  const found: { text: string; level: 1 | 2; anchor: string }[] = [];
+  const found: { text: string; level: 1 | 2 | 3; anchor: string }[] = [];
   blocks.forEach((block, position) => {
-    if (block.kind !== "heading" || block.level === 3) return;
+    if (block.kind !== "heading") return;
     const anchor = anchorFor(block.text, position);
     block.anchor = anchor;
     found.push({ text: block.text, level: block.level, anchor });
   });
-  // A document whose sections are all of one rank gets a flat list, not one indented throughout.
-  const top = found.reduce<1 | 2>(
-    (lowest, entry) => (entry.level < lowest ? entry.level : lowest),
-    2,
-  );
-  return found.map((entry) => ({ ...entry, level: entry.level === top ? 1 : 2 }));
+  // Depth counts from the highest rank the document uses, so a document with no first-rank
+  // heading is not indented throughout.
+  const top = found.reduce((lowest, entry) => Math.min(lowest, entry.level), 3);
+  return found.map((entry) => ({
+    ...entry,
+    level: Math.min(3, entry.level - top + 1) as 1 | 2 | 3,
+  }));
 }
 
 const DASH = "—";
@@ -85,7 +86,16 @@ const show = (value: string | null | undefined): string =>
 
 const yesNo = (value: boolean): string => (value ? "Yes" : "No");
 
-function section(blocks: DocumentBlock[], heading: string, text: string): void {
+function section(
+  blocks: DocumentBlock[],
+  heading: string,
+  text: string,
+  freshPage = false,
+): void {
+  // A break straight after another would print an empty page.
+  if (freshPage && blocks.length > 0 && blocks[blocks.length - 1]!.kind !== "pageBreak") {
+    blocks.push({ kind: "pageBreak" });
+  }
   blocks.push({ kind: "heading", level: 2, text: heading });
   blocks.push(
     text.trim() === ""
@@ -244,10 +254,11 @@ const REGISTER_WIDTHS = [1300, 3426, 1500, 1400, 1400];
 /** The body of one document, by its type. */
 function bodyBlocks(body: ReportBody): DocumentBlock[] {
   const blocks: DocumentBlock[] = [];
+  const breaks = new Set(body.newPageBefore ?? []);
   switch (body.reportType) {
     case "CKR": {
-      section(blocks, "Period covered", body.periodNote);
-      section(blocks, "Follow-ups from previous reports", body.followUps);
+      section(blocks, "Period covered", body.periodNote, breaks.has("periodNote"));
+      section(blocks, "Follow-ups from previous reports", body.followUps, breaks.has("followUps"));
       tableSection(
         blocks,
         "This reporting period",
@@ -255,8 +266,8 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         body.thisPeriodProducts.map((line) => [line.reference, line.name, line.status, line.notes]),
         PRODUCT_WIDTHS,
       );
-      section(blocks, "Quality management", body.qualityManagement);
-      section(blocks, "Lessons identified", body.lessonsIdentified);
+      section(blocks, "Quality management", body.qualityManagement, breaks.has("qualityManagement"));
+      section(blocks, "Lessons identified", body.lessonsIdentified, breaks.has("lessonsIdentified"));
       tableSection(
         blocks,
         "Next reporting period",
@@ -264,7 +275,7 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         body.nextPeriodProducts.map((line) => [line.reference, line.name, line.status, line.notes]),
         PRODUCT_WIDTHS,
       );
-      section(blocks, "Work package tolerance status", body.toleranceStatus);
+      section(blocks, "Work package tolerance status", body.toleranceStatus, breaks.has("toleranceStatus"));
       tableSection(
         blocks,
         "Issues and risks",
@@ -281,7 +292,7 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
       break;
     }
     case "HGR": {
-      section(blocks, "Status summary", body.statusSummary);
+      section(blocks, "Status summary", body.statusSummary, breaks.has("statusSummary"));
       tableSection(
         blocks,
         "This reporting period: work packages",
@@ -296,7 +307,7 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         body.thisPeriodProducts.map((l) => [l.reference, l.name, l.status, l.notes]),
         PRODUCT_WIDTHS,
       );
-      section(blocks, "Corrective actions undertaken", body.correctiveActionsUndertaken);
+      section(blocks, "Corrective actions undertaken", body.correctiveActionsUndertaken, breaks.has("correctiveActionsUndertaken"));
       tableSection(
         blocks,
         "Next reporting period: work packages",
@@ -311,9 +322,9 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         body.nextPeriodProducts.map((l) => [l.reference, l.name, l.status, l.notes]),
         PRODUCT_WIDTHS,
       );
-      section(blocks, "Corrective actions planned", body.correctiveActionsPlanned);
-      section(blocks, "Project tolerance status", body.projectToleranceStatus);
-      section(blocks, "Stage tolerance status", body.stageToleranceStatus);
+      section(blocks, "Corrective actions planned", body.correctiveActionsPlanned, breaks.has("correctiveActionsPlanned"));
+      section(blocks, "Project tolerance status", body.projectToleranceStatus, breaks.has("projectToleranceStatus"));
+      section(blocks, "Stage tolerance status", body.stageToleranceStatus, breaks.has("stageToleranceStatus"));
       tableSection(
         blocks,
         "Requests for change",
@@ -340,12 +351,12 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         ]),
         REGISTER_WIDTHS,
       );
-      section(blocks, "Lessons", body.lessonsNote);
+      section(blocks, "Lessons", body.lessonsNote, breaks.has("lessonsNote"));
       break;
     }
     case "ESR":
     case "EPR": {
-      section(blocks, "Project manager's report", body.managersReport);
+      section(blocks, "Project manager's report", body.managersReport, breaks.has("managersReport"));
       blocks.push({ kind: "heading", level: 2, text: "Review of the business case" });
       blocks.push({
         kind: "fields",
@@ -357,12 +368,12 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
           ["Aggregated risk exposure", show(body.businessCaseReview.aggregatedRiskExposure)],
         ],
       });
-      section(blocks, "Review of project objectives", body.projectObjectivesReview);
+      section(blocks, "Review of project objectives", body.projectObjectivesReview, breaks.has("projectObjectivesReview"));
       if (body.reportType === "ESR") {
-        section(blocks, "Review of stage objectives", body.stageObjectivesReview);
+        section(blocks, "Review of stage objectives", body.stageObjectivesReview, breaks.has("stageObjectivesReview"));
       }
-      section(blocks, "Review of team performance", body.teamPerformanceReview);
-      section(blocks, "Lessons report", body.lessonsReport);
+      section(blocks, "Review of team performance", body.teamPerformanceReview, breaks.has("teamPerformanceReview"));
+      section(blocks, "Lessons report", body.lessonsReport, breaks.has("lessonsReport"));
       tableSection(
         blocks,
         "Issues and risks",
@@ -370,7 +381,7 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         body.issuesAndRisks.map((l) => [l.reference, l.description, l.category, l.status, l.owner]),
         REGISTER_WIDTHS,
       );
-      if (body.reportType === "ESR") section(blocks, "Forecast", body.forecast);
+      if (body.reportType === "ESR") section(blocks, "Forecast", body.forecast, breaks.has("forecast"));
       tableSection(
         blocks,
         "Review of products",
@@ -388,6 +399,7 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         blocks,
         body.reportType === "ESR" ? "Phased handover" : "Project product handover",
         body.reportType === "ESR" ? body.phasedHandover : body.projectProductHandover,
+        breaks.has(body.reportType === "ESR" ? "phasedHandover" : "projectProductHandover"),
       );
       tableSection(
         blocks,
@@ -405,12 +417,12 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
       break;
     }
     case "EXR": {
-      section(blocks, "Exception", body.exceptionTitle);
-      section(blocks, "Cause", body.cause);
-      section(blocks, "Consequences", body.consequences);
-      section(blocks, "Options", body.options);
-      section(blocks, "Recommendation", body.recommendation);
-      section(blocks, "Lessons", body.lessons);
+      section(blocks, "Exception", body.exceptionTitle, breaks.has("exceptionTitle"));
+      section(blocks, "Cause", body.cause, breaks.has("cause"));
+      section(blocks, "Consequences", body.consequences, breaks.has("consequences"));
+      section(blocks, "Options", body.options, breaks.has("options"));
+      section(blocks, "Recommendation", body.recommendation, breaks.has("recommendation"));
+      section(blocks, "Lessons", body.lessons, breaks.has("lessons"));
       break;
     }
     case "ISR": {
@@ -427,9 +439,9 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
           ["Severity", show(body.severity)],
         ],
       });
-      section(blocks, "Issue description", body.issueDescription);
-      section(blocks, "Impact analysis", body.impactAnalysis);
-      section(blocks, "Recommendation", body.recommendation);
+      section(blocks, "Issue description", body.issueDescription, breaks.has("issueDescription"));
+      section(blocks, "Impact analysis", body.impactAnalysis, breaks.has("impactAnalysis"));
+      section(blocks, "Recommendation", body.recommendation, breaks.has("recommendation"));
       blocks.push({ kind: "heading", level: 2, text: "Decision" });
       blocks.push({
         kind: "fields",
@@ -443,9 +455,9 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
       break;
     }
     case "LER": {
-      section(blocks, "Executive summary", body.executiveSummary);
-      section(blocks, "Overall review", body.overallReview);
-      section(blocks, "Review of useful measures", body.reviewOfUsefulMeasures);
+      section(blocks, "Executive summary", body.executiveSummary, breaks.has("executiveSummary"));
+      section(blocks, "Overall review", body.overallReview, breaks.has("overallReview"));
+      section(blocks, "Review of useful measures", body.reviewOfUsefulMeasures, breaks.has("reviewOfUsefulMeasures"));
       tableSection(
         blocks,
         "Significant lessons",
@@ -470,9 +482,9 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
       break;
     }
     case "PID": {
-      section(blocks, "Project definition", body.projectDefinition);
-      section(blocks, "Business case", body.businessCase);
-      section(blocks, "Project approach", body.projectApproach);
+      section(blocks, "Project definition", body.projectDefinition, breaks.has("projectDefinition"));
+      section(blocks, "Business case", body.businessCase, breaks.has("businessCase"));
+      section(blocks, "Project approach", body.projectApproach, breaks.has("projectApproach"));
       tableSection(
         blocks,
         "Project management team",
@@ -480,12 +492,12 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         body.managementTeam.map((role) => [role.role, role.name, role.responsibilities]),
         [2200, 2400, 4426],
       );
-      section(blocks, "Quality management approach", body.qualityApproach);
-      section(blocks, "Plan summary", body.planSummary);
-      section(blocks, "Risk management approach", body.riskApproach);
-      section(blocks, "Change control approach", body.changeApproach);
-      section(blocks, "Communication management approach", body.communicationApproach);
-      section(blocks, "Tailoring", body.tailoring);
+      section(blocks, "Quality management approach", body.qualityApproach, breaks.has("qualityApproach"));
+      section(blocks, "Plan summary", body.planSummary, breaks.has("planSummary"));
+      section(blocks, "Risk management approach", body.riskApproach, breaks.has("riskApproach"));
+      section(blocks, "Change control approach", body.changeApproach, breaks.has("changeApproach"));
+      section(blocks, "Communication management approach", body.communicationApproach, breaks.has("communicationApproach"));
+      section(blocks, "Tailoring", body.tailoring, breaks.has("tailoring"));
       break;
     }
   }

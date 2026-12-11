@@ -3,6 +3,7 @@ import {
   DEFAULT_DOCUMENT_NUMBER_PATTERN,
   expandDocumentNumber,
   formatSequence,
+  projectToken,
   sanitiseToken,
 } from "../domain/doc-number";
 
@@ -103,5 +104,38 @@ describe("expandDocumentNumber", () => {
 
   it("never comes back empty, even from a pattern with nothing in it", () => {
     expect(expandDocumentNumber("---", parts)).toBe("HGR-0003");
+  });
+});
+
+describe("projectToken", () => {
+  it("uses the project's code when it has one", () => {
+    expect(projectToken("  KUB-01 ", "Container Platform Migration")).toBe("KUB-01");
+  });
+
+  it("makes initials from a name with no code, never cutting the name off", () => {
+    expect(projectToken(null, "Container Platform Migration (Kubernetes)")).toBe("CPMK");
+    expect(projectToken("", "Phase 2 rollout - east")).toBe("P2RE");
+  });
+
+  it("keeps a one-word name whole, in capitals, up to eight characters", () => {
+    expect(projectToken(null, "Atlas")).toBe("ATLAS");
+    expect(projectToken(null, "Decommissioning!")).toBe("DECOMMIS");
+  });
+
+  it("stops at eight initials, and gives nothing for a name with no letters", () => {
+    expect(projectToken(null, "a b c d e f g h i j")).toBe("ABCDEFGH");
+    expect(projectToken(null, "— !")).toBe("");
+  });
+
+  it("gives a whole number for the project that showed the fault", () => {
+    const token = projectToken(null, "Container Platform Migration (Kubernetes)");
+    expect(
+      expandDocumentNumber(DEFAULT_DOCUMENT_NUMBER_PATTERN, {
+        prefix: "",
+        project: token,
+        code: "HGR",
+        seq: 1,
+      }),
+    ).toBe("CPMK-HGR-0001");
   });
 });
