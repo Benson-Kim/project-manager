@@ -1,6 +1,6 @@
 # ADR-0088: Drawings in Text
 
-- Status: Proposed
+- Status: Accepted (client approval, 2026-12-11)
 - Date: 2026-12-11
 - Modules: `components/ui` (rich text, markup), `lib/markup`, `lib/rich-text`, `notes`
 - Builds on: ADR-0025 (rich text), ADR-0042 (toolbar names on hover), ADR-0087 (picture markup)
