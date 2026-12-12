@@ -48,6 +48,16 @@ const wanted = [
     end: "2026-12-15T10:00",
   }),
   event("todo-8-20261215000000@modulus", { kind: "day", day: "2026-12-15" }),
+  event("todo-10-20261215090000@modulus", {
+    kind: "time",
+    start: "2026-12-15T09:00",
+    end: "2026-12-15T09:30",
+  }),
+  event("todo-10-20261215100000@modulus", {
+    kind: "time",
+    start: "2026-12-15T10:00",
+    end: "2026-12-15T10:30",
+  }),
 ];
 const mover = createTodoMover({
   actorUserId: 3,
@@ -70,7 +80,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("createTodoMover", () => {
   it("moves a one-off's planner slot, with the person's own clock for the past check", async () => {
     oneOff({});
-    await expect(mover.move({ todoItemId: 5, occursOn: null }, timed)).resolves.toBe(true);
+    await expect(mover.move({ todoItemId: 5, occursAt: null }, timed)).resolves.toBe(true);
     expect(scheduleTodoItem).toHaveBeenCalledWith(
       {
         todoItemId: 5,
@@ -86,7 +96,7 @@ describe("createTodoMover", () => {
   it("moves a due date and the start date by the same days", async () => {
     oneOff({ start: "2026-12-18", due: "2026-12-20" });
     const day: IcsWhen = { kind: "day", day: "2026-12-22" };
-    await expect(mover.move({ todoItemId: 5, occursOn: null }, day)).resolves.toBe(true);
+    await expect(mover.move({ todoItemId: 5, occursAt: null }, day)).resolves.toBe(true);
     expect(updateTodoItem).toHaveBeenCalledWith(
       expect.objectContaining({ startDate: "2026-12-20", dueDate: "2026-12-22" }),
       3,
@@ -96,16 +106,16 @@ describe("createTodoMover", () => {
   it("keeps a planned to-do when its event became all-day", async () => {
     oneOff({ due: "2026-12-14" });
     const day: IcsWhen = { kind: "day", day: "2026-12-22" };
-    await expect(mover.move({ todoItemId: 6, occursOn: null }, day)).resolves.toBe(false);
+    await expect(mover.move({ todoItemId: 6, occursAt: null }, day)).resolves.toBe(false);
     expect(updateTodoItem).not.toHaveBeenCalled();
   });
 
   it("answers false to a refusal and rethrows an outage", async () => {
     oneOff({});
     vi.mocked(scheduleTodoItem).mockRejectedValueOnce(new AppError("CONFLICT", "changed"));
-    await expect(mover.move({ todoItemId: 5, occursOn: null }, timed)).resolves.toBe(false);
+    await expect(mover.move({ todoItemId: 5, occursAt: null }, timed)).resolves.toBe(false);
     vi.mocked(scheduleTodoItem).mockRejectedValueOnce(new AppError("INTERNAL", "down"));
-    await expect(mover.move({ todoItemId: 5, occursOn: null }, timed)).rejects.toThrow("down");
+    await expect(mover.move({ todoItemId: 5, occursAt: null }, timed)).rejects.toThrow("down");
   });
 
   it("moves one timed occurrence and keeps its status", async () => {
@@ -116,7 +126,9 @@ describe("createTodoMover", () => {
       movedTo: null,
     };
     stored([{ ...row, rowVer: "AAAAAAAAB9F=" }]);
-    await expect(mover.move({ todoItemId: 7, occursOn: "2026-12-15" }, timed)).resolves.toBe(true);
+    await expect(
+      mover.move({ todoItemId: 7, occursAt: "2026-12-15T09:00:00" }, timed),
+    ).resolves.toBe(true);
     expect(setTodoOccurrence).toHaveBeenCalledWith(
       { ...row, movedTo: "2026-12-16T10:00:00", isSkipped: false, rowVer: "AAAAAAAAB9F=" },
       3,
@@ -126,7 +138,8 @@ describe("createTodoMover", () => {
   it("moves an all-day occurrence to another day at its own time of day", async () => {
     stored([]);
     const day: IcsWhen = { kind: "day", day: "2026-12-17" };
-    await expect(mover.move({ todoItemId: 8, occursOn: "2026-12-15" }, day)).resolves.toBe(true);
+    const key = { todoItemId: 8, occursAt: "2026-12-15T00:00:00" };
+    await expect(mover.move(key, day)).resolves.toBe(true);
     expect(setTodoOccurrence).toHaveBeenCalledWith(
       expect.objectContaining({ movedTo: "2026-12-17T00:00:00", status: null, rowVer: null }),
       3,
@@ -135,16 +148,18 @@ describe("createTodoMover", () => {
 
   it("takes a one-off off the planner, and puts back what it cannot take off", async () => {
     oneOff({});
-    await expect(mover.unplace({ todoItemId: 6, occursOn: null })).resolves.toBe(true);
+    await expect(mover.unplace({ todoItemId: 6, occursAt: null })).resolves.toBe(true);
     expect(unscheduleTodoItem).toHaveBeenCalledWith({ todoItemId: 6, rowVer: "AAAAAAAAB9E=" }, 3);
     vi.clearAllMocks();
-    await expect(mover.unplace({ todoItemId: 5, occursOn: null })).resolves.toBe(false);
+    await expect(mover.unplace({ todoItemId: 5, occursAt: null })).resolves.toBe(false);
     expect(getTodoItemById).not.toHaveBeenCalled();
   });
 
   it("brings a moved occurrence back and puts back one never moved", async () => {
     stored([]);
-    await expect(mover.unplace({ todoItemId: 7, occursOn: "2026-12-15" })).resolves.toBe(false);
+    await expect(mover.unplace({ todoItemId: 7, occursAt: "2026-12-15T09:00:00" })).resolves.toBe(
+      false,
+    );
     const row = {
       todoItemId: 7,
       occursAt: "2026-12-15T09:00:00",
@@ -152,8 +167,26 @@ describe("createTodoMover", () => {
       rowVer: "AAAAAAAAB9F=",
     };
     stored([{ ...row, movedTo: "2026-12-16T10:00:00" }]);
-    await expect(mover.unplace({ todoItemId: 7, occursOn: "2026-12-15" })).resolves.toBe(true);
+    await expect(mover.unplace({ todoItemId: 7, occursAt: "2026-12-15T09:00:00" })).resolves.toBe(
+      true,
+    );
     expect(setTodoOccurrence).toHaveBeenCalledWith({ ...row, movedTo: null, isSkipped: false }, 3);
-    await expect(mover.unplace({ todoItemId: 9, occursOn: "2026-12-15" })).resolves.toBe(false);
+    await expect(mover.unplace({ todoItemId: 9, occursAt: "2026-12-15T09:00:00" })).resolves.toBe(
+      false,
+    );
+  });
+
+  it("moves the one occurrence asked for when a to-do repeats within a day", async () => {
+    const row = { todoItemId: 10, occursAt: "2026-12-15T10:00:00", status: null, movedTo: null };
+    stored([
+      { ...row, occursAt: "2026-12-15T09:00:00", rowVer: "AAAAAAAAB9G=" },
+      { ...row, rowVer: "AAAAAAAAB9H=" },
+    ]);
+    const key = { todoItemId: 10, occursAt: "2026-12-15T10:00:00" };
+    await expect(mover.move(key, timed)).resolves.toBe(true);
+    expect(setTodoOccurrence).toHaveBeenCalledWith(
+      { ...row, movedTo: "2026-12-16T10:00:00", isSkipped: false, rowVer: "AAAAAAAAB9H=" },
+      3,
+    );
   });
 });

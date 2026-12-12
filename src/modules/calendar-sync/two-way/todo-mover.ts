@@ -14,7 +14,7 @@ import {
   updateTodoItemFormSchema,
 } from "@/modules/todo-items/schemas/todo-item-form";
 import type { IcsEvent, IcsWhen } from "../ics";
-import { type EventKey, eventKey } from "./sync-plan";
+import { eventKey, keyText } from "./sync-plan";
 import type { TodoMover } from "./sync-run";
 import { instantToWall } from "./wall-clock";
 
@@ -26,7 +26,6 @@ const REFUSED: readonly AppErrorCode[] = [
   "FORBIDDEN",
   "VALIDATION",
 ];
-const OCCURRENCE_UID = /^todo-\d+-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})@modulus$/;
 
 const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 const shiftDay = (day: string, days: number) =>
@@ -43,8 +42,6 @@ async function refusedAsFalse(change: () => Promise<boolean>): Promise<boolean> 
     throw error;
   }
 }
-
-type Occurrence = { occursAt: string; timed: boolean };
 
 /**
  * Applies what the person did to an event in their calendar app to the to-do it stands for,
@@ -65,20 +62,15 @@ export function createTodoMover({
   now: Date;
 }): TodoMover {
   const localNow = `${instantToWall(now.toISOString(), timeZone)}:00`;
-  const occurrences = new Map<string, Occurrence>();
+  const timedByOccurrence = new Map<string, boolean>();
   const placed = new Set<number>();
   for (const event of wanted) {
     const key = eventKey(event.uid);
-    if (key?.occursOn === null && event.when.kind === "time") placed.add(key.todoItemId);
-    const parts = OCCURRENCE_UID.exec(event.uid);
-    if (!key?.occursOn || !parts) continue;
-    const [, year, month, day, hour, minute, second] = parts;
-    occurrences.set(`${key.todoItemId}|${key.occursOn}`, {
-      occursAt: `${year}-${month}-${day}T${hour}:${minute}:${second}`,
-      timed: event.when.kind === "time",
-    });
+    if (key === null) continue;
+    const timed = event.when.kind === "time";
+    if (key.occursAt !== null) timedByOccurrence.set(keyText(key), timed);
+    else if (timed) placed.add(key.todoItemId);
   }
-  const occurrenceOf = (key: EventKey) => occurrences.get(`${key.todoItemId}|${key.occursOn}`);
 
   async function storedOccurrence(todoItemId: number, occursAt: string) {
     const day = occursAt.slice(0, 10);
@@ -146,21 +138,21 @@ export function createTodoMover({
   return {
     move: (key, when) =>
       refusedAsFalse(async () => {
-        if (key.occursOn === null) return moveOneOff(key.todoItemId, when);
-        const occurrence = occurrenceOf(key);
-        if (!occurrence) return false;
-        const { occursAt, timed } = occurrence;
+        const { todoItemId, occursAt } = key;
+        if (occursAt === null) return moveOneOff(todoItemId, when);
+        const timed = timedByOccurrence.get(keyText(key));
+        if (timed === undefined) return false;
         const movedTo =
           when.kind === "time" && timed
             ? `${when.start}:00`
             : `${when.kind === "time" ? when.start.slice(0, 10) : when.day}${occursAt.slice(10)}`;
-        return setMovedTo(key.todoItemId, occursAt, movedTo);
+        return setMovedTo(todoItemId, occursAt, movedTo);
       }),
     unplace: (key) =>
       refusedAsFalse(async () => {
-        if (key.occursOn === null) return unplaceOneOff(key.todoItemId);
-        const occurrence = occurrenceOf(key);
-        return occurrence ? setMovedTo(key.todoItemId, occurrence.occursAt, null) : false;
+        const { todoItemId, occursAt } = key;
+        if (occursAt === null) return unplaceOneOff(todoItemId);
+        return timedByOccurrence.has(keyText(key)) ? setMovedTo(todoItemId, occursAt, null) : false;
       }),
   };
 }

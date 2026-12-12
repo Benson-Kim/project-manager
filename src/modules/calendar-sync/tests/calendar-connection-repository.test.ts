@@ -140,12 +140,12 @@ describe("calendar connection repository", () => {
     execProc.mockResolvedValue([
       {
         TodoItemId: 11,
-        OccursOn: new Date("2027-03-14T00:00:00Z"),
+        OccursAt: new Date("2027-03-14T09:30:00Z"),
         ExternalEventId: "ev-1",
         ETag: '"3"',
         PushedHash: "h1",
       },
-      { TodoItemId: 12, OccursOn: null, ExternalEventId: "ev-2", ETag: null, PushedHash: "h2" },
+      { TodoItemId: 12, OccursAt: null, ExternalEventId: "ev-2", ETag: null, PushedHash: "h2" },
     ]);
     const links = await listEventLinks(7, 4);
     expect(execProc).toHaveBeenCalledWith("usp_CalendarEventLink_List", {
@@ -155,12 +155,12 @@ describe("calendar connection repository", () => {
     expect(links).toEqual([
       {
         todoItemId: 11,
-        occursOn: "2027-03-14",
+        occursAt: "2027-03-14T09:30:00",
         externalEventId: "ev-1",
         etag: '"3"',
         pushedHash: "h1",
       },
-      { todoItemId: 12, occursOn: null, externalEventId: "ev-2", etag: null, pushedHash: "h2" },
+      { todoItemId: 12, occursAt: null, externalEventId: "ev-2", etag: null, pushedHash: "h2" },
     ]);
   });
 
@@ -172,12 +172,12 @@ describe("calendar connection repository", () => {
     const changes = [
       {
         todoItemId: 11,
-        occursOn: "2027-03-14",
+        occursAt: "2027-03-14T09:30:00",
         externalEventId: "ev-1",
         etag: null,
         pushedHash: "h1",
       },
-      { todoItemId: 12, occursOn: null, remove: true as const },
+      { todoItemId: 12, occursAt: null, remove: true as const },
     ];
     await applyLinkChanges(7, 4, changes);
     expect(execProc).toHaveBeenCalledWith("usp_CalendarEventLink_Apply", {

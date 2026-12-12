@@ -15,7 +15,7 @@ BEGIN
     IF @OwnerId <> @ActorUserId
         THROW 50003, N'FORBIDDEN_ROW:You can only sync your own calendar', 1;
 
-    SELECT TodoItemId, OccursOn, ExternalEventId, ETag, PushedHash
+    SELECT TodoItemId, OccursAt, ExternalEventId, ETag, PushedHash
     FROM app.CalendarEventLink
     WHERE CalendarConnectionId = @CalendarConnectionId;
 END;

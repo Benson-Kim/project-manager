@@ -9,7 +9,7 @@ import { CALENDAR_PROVIDERS, type CalendarProvider } from "../two-way/sync-confi
 const STATUSES = ["active", "error", "reconnect"] as const;
 export type ConnectionStatus = (typeof STATUSES)[number];
 
-const day = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
+const wallClockOf = (value: Date | null) => value?.toISOString().slice(0, 19) ?? null;
 
 const summarySchema = z
   .object({
@@ -64,14 +64,14 @@ export type ConnectionForSync = z.output<typeof forSyncSchema>;
 const linkSchema = z
   .object({
     TodoItemId: z.number().int(),
-    OccursOn: z.date().nullable(),
+    OccursAt: z.date().nullable(),
     ExternalEventId: z.string(),
     ETag: z.string().nullable(),
     PushedHash: z.string(),
   })
   .transform((r): EventLink => ({
     todoItemId: r.TodoItemId,
-    occursOn: day(r.OccursOn),
+    occursAt: wallClockOf(r.OccursAt),
     externalEventId: r.ExternalEventId,
     etag: r.ETag,
     pushedHash: r.PushedHash,

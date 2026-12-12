@@ -1,12 +1,17 @@
 import type { CalendarWindow } from "@/modules/todo-items/recurrence";
 import type { IcsEvent, IcsWhen } from "../ics";
-import { type CalendarPort, CalendarError, type PullResult } from "./calendar-port";
+import {
+  type CalendarPort,
+  CalendarError,
+  type PullResult,
+  type SavedEvent,
+} from "./calendar-port";
 import { type EventKey, type EventLink, type PlannedSave, planSync } from "./sync-plan";
 
 /** One row for the link proc: a saved event's link, or `remove` to drop it. */
 export type LinkChange = {
   todoItemId: number;
-  occursOn: string | null;
+  occursAt: string | null;
   externalEventId?: string;
   etag?: string | null;
   pushedHash?: string;
@@ -28,10 +33,17 @@ export type SyncOutcome = {
   incomplete: boolean;
 };
 
-const removal = ({ todoItemId, occursOn }: EventKey): LinkChange => ({
+const removal = ({ todoItemId, occursAt }: EventKey): LinkChange => ({
   todoItemId,
-  occursOn,
+  occursAt,
   remove: true,
+});
+
+const linkTo = (key: EventKey, saved: SavedEvent, pushedHash: string): LinkChange => ({
+  ...key,
+  externalEventId: saved.id,
+  etag: saved.etag,
+  pushedHash,
 });
 
 async function pull(
@@ -90,7 +102,7 @@ export async function runSync({
         throw error;
       saved = await port.saveEvent(id, null, event);
     }
-    linkChanges.push({ ...key, externalEventId: saved.id, etag: saved.etag, pushedHash: hash });
+    linkChanges.push(linkTo(key, saved, hash));
   };
 
   const steps: (() => Promise<void>)[] = [
@@ -106,7 +118,10 @@ export async function runSync({
     ...plan.moves.map(({ key, when, pushedHash, restore }) => async () => {
       if (!(await mover.move(key, when))) return save(restore);
       const existing = restore.existing ?? { id: "", etag: null };
-      linkChanges.push({ ...key, externalEventId: existing.id, etag: existing.etag, pushedHash });
+      linkChanges.push(linkTo(key, existing, pushedHash));
+    }),
+    ...plan.relinks.map(({ key, existing, pushedHash }) => async () => {
+      linkChanges.push(linkTo(key, existing, pushedHash));
     }),
     ...plan.unplaces.map(({ key, restore }) => async () => {
       if (await mover.unplace(key)) linkChanges.push(removal(key));

@@ -76,8 +76,8 @@ function connection(provider: CalendarProvider, over: Record<string, unknown> = 
 const outcome = {
   calendarId: "cal-2",
   cursor: "cursor-2",
-  linkChanges: [{ todoItemId: 4, occursOn: null, externalEventId: "e-4" }],
-  movedBack: [{ todoItemId: 5, occursOn: null }],
+  linkChanges: [{ todoItemId: 4, occursAt: null, externalEventId: "e-4" }],
+  movedBack: [{ todoItemId: 5, occursAt: null }],
   incomplete: false,
 };
 

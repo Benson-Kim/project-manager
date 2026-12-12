@@ -17,7 +17,7 @@ const ONE = timed("todo-7@modulus", "2026-12-14T09:00", "2026-12-14T10:00");
 const hashOf = (event: IcsEvent) => pushedHash(outbound(event, ZONE));
 const link = (over: Partial<EventLink> = {}): EventLink => ({
   todoItemId: 7,
-  occursOn: null,
+  occursAt: null,
   externalEventId: "ev-7",
   etag: "e1",
   pushedHash: hashOf(ONE),
@@ -27,13 +27,25 @@ const plan = (over: Partial<Parameters<typeof planSync>[0]>) =>
   planSync({ wanted: [ONE], links: [link()], remote: [], timeZone: ZONE, window: WINDOW, ...over });
 
 describe("two-way sync plan", () => {
-  it("reads the to-do and occurrence day from the feed's event ids", () => {
-    expect(eventKey("todo-7@modulus")).toEqual({ todoItemId: 7, occursOn: null });
-    expect(eventKey("todo-7-202612140900@modulus")).toEqual({
+  it("reads the to-do and occurrence time from the feed's event ids", () => {
+    expect(eventKey("todo-7@modulus")).toEqual({ todoItemId: 7, occursAt: null });
+    expect(eventKey("todo-7-20261214090000@modulus")).toEqual({
       todoItemId: 7,
-      occursOn: "2026-12-14",
+      occursAt: "2026-12-14T09:00:00",
     });
     expect(eventKey("someone-else@example.com")).toBeNull();
+  });
+
+  it("sends every occurrence of a to-do that repeats within a day", () => {
+    const hourly = [
+      timed("todo-9-20261214090000@modulus", "2026-12-14T09:00", "2026-12-14T09:30"),
+      timed("todo-9-20261214100000@modulus", "2026-12-14T10:00", "2026-12-14T10:30"),
+    ];
+    const { saves } = plan({ wanted: hourly, links: [] });
+    expect(saves.map((save) => save.key)).toEqual([
+      { todoItemId: 9, occursAt: "2026-12-14T09:00:00" },
+      { todoItemId: 9, occursAt: "2026-12-14T10:00:00" },
+    ]);
   });
 
   it("sends a new to-do at the person's own wall clock", () => {
@@ -76,6 +88,19 @@ describe("two-way sync plan", () => {
     expect(result.saves).toEqual([]);
   });
 
+  it("keeps the calendar's new ETag when only the event's details changed there", () => {
+    const when = outbound(ONE, ZONE).when;
+    const result = plan({ remote: [{ id: "ev-7", removed: false, etag: "e2", when }] });
+    expect(result.relinks).toEqual([
+      {
+        key: { todoItemId: 7, occursAt: null },
+        existing: { id: "ev-7", etag: "e2" },
+        pushedHash: hashOf(ONE),
+      },
+    ]);
+    expect([...result.saves, ...result.moves]).toEqual([]);
+  });
+
   it("keeps the app's change when both sides changed", () => {
     const moved = {
       kind: "time" as const,
@@ -87,17 +112,17 @@ describe("two-way sync plan", () => {
       remote: [{ id: "ev-7", removed: false, etag: "e2", when: moved }],
     });
     expect(result.saves[0]?.existing).toEqual({ id: "ev-7", etag: "e2" });
-    expect(result.movedBack).toEqual([{ todoItemId: 7, occursOn: null }]);
+    expect(result.movedBack).toEqual([{ todoItemId: 7, occursAt: null }]);
   });
 
   it("takes a to-do off the planner when its event was deleted, never deleting it", () => {
     const result = plan({ remote: [{ id: "ev-7", removed: true }] });
-    expect(result.unplaces.map((u) => u.key)).toEqual([{ todoItemId: 7, occursOn: null }]);
+    expect(result.unplaces.map((u) => u.key)).toEqual([{ todoItemId: 7, occursAt: null }]);
     expect(result.deletes).toEqual([]);
   });
 
   it("removes events no longer wanted, but not occurrences from before the window", () => {
-    const old = link({ todoItemId: 8, occursOn: "2026-11-01", externalEventId: "ev-8" });
+    const old = link({ todoItemId: 8, occursAt: "2026-11-01T09:00:00", externalEventId: "ev-8" });
     const result = plan({ wanted: [], links: [link(), old] });
     expect(result.deletes.map((d) => d.key.todoItemId)).toEqual([7]);
   });
@@ -142,7 +167,7 @@ describe("two-way sync run", () => {
     const outcome = await run(fakePort({ ensureCalendar: vi.fn(async () => "cal-2") }), {
       links: [link()],
     });
-    expect(outcome.linkChanges[0]).toEqual({ todoItemId: 7, occursOn: null, remove: true });
+    expect(outcome.linkChanges[0]).toEqual({ todoItemId: 7, occursAt: null, remove: true });
     expect(outcome.linkChanges[1]).toMatchObject({ externalEventId: "new-ev" });
   });
 
@@ -165,6 +190,28 @@ describe("two-way sync run", () => {
       { id: "ev-7", etag: "e2" },
       expect.anything(),
     );
+  });
+
+  it("stores the new ETag of an event changed only in the calendar", async () => {
+    const when = outbound(ONE, ZONE).when;
+    const port = fakePort({
+      pullChanges: vi.fn(async () => ({
+        changes: [{ id: "ev-7", removed: false as const, etag: "e2", when }],
+        cursor: "n",
+      })),
+    });
+    const outcome = await run(port, { links: [link()] });
+    expect(port.saveEvent).not.toHaveBeenCalled();
+    expect(outcome.linkChanges).toEqual([
+      {
+        todoItemId: 7,
+        occursAt: null,
+        externalEventId: "ev-7",
+        etag: "e2",
+        pushedHash: hashOf(ONE),
+      },
+    ]);
+    expect(outcome.cursor).toBe("n");
   });
 
   it("stops at an outage, keeping the old cursor", async () => {

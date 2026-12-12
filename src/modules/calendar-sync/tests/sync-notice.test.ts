@@ -5,8 +5,8 @@ import { CONNECT_OUTCOMES, connectOutcomePath, readConnectOutcome } from "../con
 
 const M = messages.calendarSync.twoWay;
 const two = [
-  { todoItemId: 4, occursOn: null },
-  { todoItemId: 5, occursOn: "2026-12-14" },
+  { todoItemId: 4, occursAt: null },
+  { todoItemId: 5, occursAt: "2026-12-14T09:00:00" },
 ];
 
 describe("syncNotice", () => {

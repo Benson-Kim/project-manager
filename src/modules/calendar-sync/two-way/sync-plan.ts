@@ -4,7 +4,8 @@ import type { IcsEvent, IcsWhen } from "../ics";
 import type { OutboundEvent, RemoteChange, SavedEvent } from "./calendar-port";
 import { instantToWall, wallToInstant } from "./wall-clock";
 
-export type EventKey = { todoItemId: number; occursOn: string | null };
+/** `occursAt` is the occurrence's start on the person's wall clock (yyyy-mm-ddThh:mm:ss), null for a one-off. */
+export type EventKey = { todoItemId: number; occursAt: string | null };
 export type EventLink = EventKey & {
   externalEventId: string;
   etag: string | null;
@@ -24,22 +25,25 @@ export type SyncPlan = {
   deletes: { key: EventKey; existing: SavedEvent }[];
   /** `restore` puts the app's version back when the to-do cannot be changed. */
   moves: { key: EventKey; when: IcsWhen; pushedHash: string; restore: PlannedSave }[];
+  /** The calendar changed only what the app does not read, so only its new ETag is kept. */
+  relinks: { key: EventKey; existing: SavedEvent; pushedHash: string }[];
   unplaces: { key: EventKey; restore: PlannedSave }[];
   forgets: EventKey[];
   movedBack: EventKey[];
 };
 
-const UID = /^todo-(\d+)(?:-(\d{4})(\d{2})(\d{2})\d*)?@modulus$/;
+const UID = /^todo-(\d+)(?:-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2}))?@modulus$/;
 
-/** The to-do (and occurrence day) an event made by the to-do feed stands for. */
+/** The to-do (and occurrence) an event made by the to-do feed stands for. */
 export function eventKey(uid: string): EventKey | null {
   const match = UID.exec(uid);
   if (!match) return null;
-  const occursOn = match[2] ? `${match[2]}-${match[3]}-${match[4]}` : null;
-  return { todoItemId: Number(match[1]), occursOn };
+  const [, id, year, month, day, hour, minute, second] = match;
+  const occursAt = year ? `${year}-${month}-${day}T${hour}:${minute}:${second}` : null;
+  return { todoItemId: Number(id), occursAt };
 }
 
-const keyText = (key: EventKey) => `${key.todoItemId}|${key.occursOn ?? ""}`;
+export const keyText = (key: EventKey) => `${key.todoItemId}|${key.occursAt ?? ""}`;
 
 export function outbound(event: IcsEvent, timeZone: string): OutboundEvent {
   const when: IcsWhen =
@@ -93,6 +97,7 @@ export function planSync({
     deletes: [],
     moves: [],
     unplaces: [],
+    relinks: [],
     forgets: [],
     movedBack: [],
   };
@@ -110,7 +115,7 @@ export function planSync({
   const linked = new Set<string>();
 
   for (const link of links) {
-    const key: EventKey = { todoItemId: link.todoItemId, occursOn: link.occursOn };
+    const key: EventKey = { todoItemId: link.todoItemId, occursAt: link.occursAt };
     linked.add(keyText(key));
     const want = wantedByKey.get(keyText(key));
     const seen = changes.get(link.externalEventId);
@@ -121,7 +126,7 @@ export function planSync({
     const appChanged = want !== undefined && want.hash !== link.pushedHash;
 
     if (want === undefined) {
-      if (link.occursOn !== null && link.occursOn < window.from) continue;
+      if (link.occursAt !== null && link.occursAt.slice(0, 10) < window.from) continue;
       if (change?.removed) plan.forgets.push(key);
       else
         plan.deletes.push({
@@ -148,7 +153,11 @@ export function planSync({
     const remoteWall = wallWhen(change.when, timeZone);
     const fresh: SavedEvent = { id: link.externalEventId, etag: change.etag };
     const moved = !sameWhen(remoteWall, want.wall);
-    if (!moved && !appChanged) continue;
+    if (!moved && !appChanged) {
+      if (change.etag !== link.etag)
+        plan.relinks.push({ key, existing: fresh, pushedHash: link.pushedHash });
+      continue;
+    }
     if (appChanged) {
       plan.saves.push({ key, existing: fresh, event: want.event, hash: want.hash });
       if (moved) plan.movedBack.push(key);

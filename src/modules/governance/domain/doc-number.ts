@@ -112,7 +112,7 @@ export function longestDocumentNumber(pattern: string): number {
   let rest = pattern.trim();
   let longest = 0;
   for (const [token, width] of Object.entries(TOKEN_LONGEST)) {
-    const parts = rest.split(new RegExp(token.replace(/[{}]/g, "\\$&"), "i"));
+    const parts = rest.split(new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
     longest += (parts.length - 1) * width;
     rest = parts.join("");
   }

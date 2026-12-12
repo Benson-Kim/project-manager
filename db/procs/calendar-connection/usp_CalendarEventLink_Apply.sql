@@ -1,6 +1,6 @@
 -- usp_CalendarEventLink_Apply — record what one sync did to the actor's app calendar, in one go.
--- @Changes is a JSON array of { todoItemId, occursOn (yyyy-mm-dd or null), externalEventId, etag,
--- pushedHash, remove }. A removed entry drops the link of that to-do occurrence; any other entry
+-- @Changes is a JSON array of { todoItemId, occursAt (yyyy-mm-ddThh:mm:ss or null), externalEventId,
+-- etag, pushedHash, remove }. A removed entry drops the link of that to-do occurrence; any other entry
 -- adds or replaces it. A to-do that does not exist rejects the whole batch, and so does a link to a
 -- to-do the sync would not show the actor: deleted, unreadable, or one they neither created nor are
 -- assigned to (the @OnlyMine rule of usp_Todo_ListCalendar).
@@ -20,13 +20,13 @@ BEGIN
         THROW 50004, N'VALIDATION:Calendar changes are not valid', 1;
 
     DECLARE @Rows TABLE (
-        TodoItemId INT NOT NULL, OccursOn DATE NULL, ExternalEventId NVARCHAR(400) NULL,
+        TodoItemId INT NOT NULL, OccursAt DATETIME2(0) NULL, ExternalEventId NVARCHAR(400) NULL,
         ETag NVARCHAR(256) NULL, PushedHash CHAR(64) NULL, Remove BIT NOT NULL);
 
-    INSERT INTO @Rows (TodoItemId, OccursOn, ExternalEventId, ETag, PushedHash, Remove)
-    SELECT j.TodoItemId, j.OccursOn, j.ExternalEventId, j.ETag, j.PushedHash, COALESCE(j.Remove, 0)
+    INSERT INTO @Rows (TodoItemId, OccursAt, ExternalEventId, ETag, PushedHash, Remove)
+    SELECT j.TodoItemId, j.OccursAt, j.ExternalEventId, j.ETag, j.PushedHash, COALESCE(j.Remove, 0)
     FROM OPENJSON(@Changes) WITH (
-        TodoItemId INT '$.todoItemId', OccursOn DATE '$.occursOn', ExternalEventId NVARCHAR(400) '$.externalEventId',
+        TodoItemId INT '$.todoItemId', OccursAt DATETIME2(0) '$.occursAt', ExternalEventId NVARCHAR(400) '$.externalEventId',
         ETag NVARCHAR(256) '$.etag', PushedHash CHAR(64) '$.pushedHash', Remove BIT '$.remove') AS j;
 
     IF EXISTS (SELECT 1 FROM @Rows WHERE TodoItemId IS NULL
@@ -72,11 +72,11 @@ BEGIN
     DELETE l
     FROM app.CalendarEventLink AS l
     JOIN @Rows AS r ON r.TodoItemId = l.TodoItemId
-        AND (r.OccursOn = l.OccursOn OR (r.OccursOn IS NULL AND l.OccursOn IS NULL))
+        AND (r.OccursAt = l.OccursAt OR (r.OccursAt IS NULL AND l.OccursAt IS NULL))
     WHERE l.CalendarConnectionId = @CalendarConnectionId;
 
-    INSERT INTO app.CalendarEventLink (CalendarConnectionId, TodoItemId, OccursOn, ExternalEventId, ETag, PushedHash)
-    SELECT @CalendarConnectionId, r.TodoItemId, r.OccursOn, r.ExternalEventId, r.ETag, r.PushedHash
+    INSERT INTO app.CalendarEventLink (CalendarConnectionId, TodoItemId, OccursAt, ExternalEventId, ETag, PushedHash)
+    SELECT @CalendarConnectionId, r.TodoItemId, r.OccursAt, r.ExternalEventId, r.ETag, r.PushedHash
     FROM @Rows AS r
     WHERE r.Remove = 0;
 

@@ -333,7 +333,7 @@ const search = async (actor, text, kinds = null) =>
 
   const [[synced]] = await exec("usp_TodoItem_Create", { TodoItem: `${stamp} synced`, DueDate: d(3), ActorUserId: PM });
   const eventLink = {
-    todoItemId: synced.TodoItemId, occursOn: null, externalEventId: `${stamp}-event`, etag: "1",
+    todoItemId: synced.TodoItemId, occursAt: null, externalEventId: `${stamp}-event`, etag: "1",
     pushedHash: crypto.createHash("sha256").update(stamp).digest("hex"),
   };
   const apply = (actor, changes) =>
@@ -353,8 +353,17 @@ const search = async (actor, text, kinds = null) =>
   await apply(PM, [{ ...eventLink, etag: "2" }]);
   const linked = await links();
   ok(linked.length === 1 && linked[0].ETag === "2", "applying a link again replaces it");
-  await apply(PM, [{ todoItemId: synced.TodoItemId, occursOn: null, remove: true }]);
+  await apply(PM, [{ todoItemId: synced.TodoItemId, occursAt: null, remove: true }]);
   ok((await links()).length === 0, "a removed link is gone");
+  const at = (hour) => ({ ...eventLink, occursAt: `2026-12-14T${hour}:00:00`, externalEventId: `${stamp}-at-${hour}` });
+  await apply(PM, [at("09"), at("10")]);
+  ok((await links()).length === 2, "two occurrences of a to-do on one day keep a link each");
+  await apply(PM, [{ todoItemId: synced.TodoItemId, occursAt: "2026-12-14T09:00:00", remove: true }]);
+  const left = await links();
+  ok(left.length === 1 && left[0].ExternalEventId === `${stamp}-at-10`
+    && left[0].OccursAt.toISOString().slice(0, 19) === "2026-12-14T10:00:00",
+    "removing one occurrence's link keeps the other, at its own time");
+  await apply(PM, [{ todoItemId: synced.TodoItemId, occursAt: "2026-12-14T10:00:00", remove: true }]);
   await apply(PM, [eventLink]);
   const resaved = await saveConnection(PM);
   const read4 = await forSync(PM);
