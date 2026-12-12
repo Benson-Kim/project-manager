@@ -1,7 +1,15 @@
 import type { OptionColor } from "@/lib/lookup-lists";
+import type { VisibilityScope } from "@/lib/visibility";
 import type { MoSCoW } from "@/modules/requirements/schemas/moscow";
 import type { RequirementType } from "@/modules/requirements/schemas/requirement-types";
 import type { AssigneeEntry } from "./key-deliverable";
+import {
+  EVERY_DAY,
+  shiftWorkingDays,
+  workingDayDiff,
+  workingSpanDays,
+  type WorkCalendar,
+} from "./work-calendar";
 
 /**
  * The work breakdown (ADR-0027): a project's key deliverables as a tree that
@@ -74,8 +82,17 @@ export interface WbsItem {
   requirements: WbsRequirement[];
   /** The item's own planned amount (ADR-0052); a parent shows its sub-items' sum (rolledBudget). */
   budget: number | null;
+  /**
+   * Stated progress, 0 to 100 (migration 131). On an item without sub-items it overrides what the
+   * requirements or the status say; on a parent it is the value the procs last rolled up, which
+   * itemProgress recomputes rather than reads. Absent or null is "not stated".
+   */
+  percentComplete?: number | null;
+  /** Effort planned for an item without sub-items, in hours (migration 131); a parent sums its own. */
+  plannedHours?: number | null;
   /** The note pinned to its box (the paperclip). */
   note: string | null;
+  visibilityScope?: VisibilityScope;
   rowVer: number;
 }
 
@@ -360,7 +377,8 @@ export function applyMove(
 
 /**
  * What usp_KeyDeliverable_Reschedule does: an item without sub-items takes the
- * dates; a parent moves its whole branch by the same number of days.
+ * dates; a parent moves its whole branch by the same number of working days
+ * (every day on a Calendar-mode project).
  */
 export function applyReschedule(
   items: readonly WbsItem[],
@@ -368,6 +386,7 @@ export function applyReschedule(
   id: number,
   start: Date,
   end: Date,
+  calendar: WorkCalendar = EVERY_DAY,
 ): WbsItem[] {
   const node = wbs.nodes.get(id);
   if (!node) return [...items];
@@ -376,16 +395,11 @@ export function applyReschedule(
     return items.map((i) => (i.id === id ? { ...i, start, end: i.isMilestone ? start : end } : i));
   }
   if (!node.start) return [...items];
-  const shift = dayDiff(node.start, start);
+  const shift = workingDayDiff(node.start, start, calendar);
+  const move = (date: Date | null) => (date ? shiftWorkingDays(date, shift, calendar) : null);
   const branch = new Set([id, ...descendantIds(wbs, id)]);
   return items.map((i) =>
-    branch.has(i.id)
-      ? {
-          ...i,
-          start: i.start ? addDays(i.start, shift) : null,
-          end: i.end ? addDays(i.end, shift) : null,
-        }
-      : i,
+    branch.has(i.id) ? { ...i, start: move(i.start), end: move(i.end) } : i,
   );
 }
 
@@ -406,11 +420,12 @@ export function requestedDateClash(
   id: number,
   start: Date,
   end: Date,
+  calendar: WorkCalendar = EVERY_DAY,
 ): RequestedDateClash | null {
   const node = wbs.nodes.get(id);
   if (!node) return null;
   if (endsBefore(end, node.item.requestedDate)) return "item";
-  const next = buildWbs(applyReschedule(items, wbs, id, start, end));
+  const next = buildWbs(applyReschedule(items, wbs, id, start, end, calendar));
   const shiftedLate = (sub: number) => {
     const row = next.nodes.get(sub)?.item;
     return row !== undefined && endsBefore(row.end, row.requestedDate);
@@ -501,6 +516,9 @@ export interface WbsDetailsPatch {
   color?: OptionColor | null;
   budget?: number | null;
   actualDate?: Date | null;
+  visibilityScope?: VisibilityScope;
+  percentComplete?: number | null;
+  plannedHours?: number | null;
 }
 
 /** What usp_KeyDeliverable_Update does with a patch, applied to the rows on screen. */
@@ -520,6 +538,9 @@ export function applyDetails(
     if (patch.color !== undefined) next.color = patch.color;
     if (patch.budget !== undefined) next.budget = patch.budget;
     if (patch.actualDate !== undefined) next.actualDate = patch.actualDate;
+    if (patch.visibilityScope !== undefined) next.visibilityScope = patch.visibilityScope;
+    if (patch.percentComplete !== undefined) next.percentComplete = patch.percentComplete;
+    if (patch.plannedHours !== undefined) next.plannedHours = patch.plannedHours;
     return next;
   });
 }
@@ -545,6 +566,9 @@ export function detailsInput(item: WbsItem, projectId: number, patch: WbsDetails
     status: item.status,
     ...(patch.color !== undefined ? { color: patch.color } : {}),
     ...(patch.budget !== undefined ? { budget: patch.budget } : {}),
+    ...(patch.visibilityScope !== undefined ? { visibilityScope: patch.visibilityScope } : {}),
+    ...(patch.percentComplete !== undefined ? { percentComplete: patch.percentComplete } : {}),
+    ...(patch.plannedHours !== undefined ? { plannedHours: patch.plannedHours } : {}),
     rowVer: item.rowVer,
   };
 }
@@ -765,6 +789,53 @@ function average(values: readonly number[]): number {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
 
+/** A status that leaves the plan: its item counts in no parent's progress and not in the plan's. */
+export const CANCELLED_STATUS = "Cancelled";
+
+/** Must equal CK_Project_ProgressRollupMode in db/migrations/131. */
+export const PROGRESS_ROLLUP_MODES = ["Duration", "Effort", "Budget", "Equal"] as const;
+
+export type ProgressRollupMode = (typeof PROGRESS_ROLLUP_MODES)[number];
+
+/** Must equal DF_Project_ProgressRollupMode in db/migrations/131. */
+export const DEFAULT_ROLLUP_MODE: ProgressRollupMode = "Duration";
+
+export function isProgressRollupMode(value: unknown): value is ProgressRollupMode {
+  return typeof value === "string" && (PROGRESS_ROLLUP_MODES as readonly string[]).includes(value);
+}
+
+/** How a project rolls progress up: what a sub-item weighs, and the days its span counts. */
+export interface ProgressRollup {
+  mode: ProgressRollupMode;
+  calendar: WorkCalendar;
+}
+
+/** Every sub-item weighs the same, over every day: how the plan rolled up before migration 131. */
+export const EQUAL_ROLLUP: ProgressRollup = { mode: "Equal", calendar: EVERY_DAY };
+
+/**
+ * The weighted mean of some values (dbo.ufn_KeyDeliverable_Progress weighs the same way). A weight
+ * that is missing takes the mean of those present, so an unweighted entry neither vanishes nor
+ * dominates; with none present, or a total of zero, every entry weighs the same. Null when empty.
+ */
+export function weightedMean(
+  entries: readonly { value: number; weight: number | null }[],
+): number | null {
+  if (entries.length === 0) return null;
+  const present = entries.flatMap((e) => (e.weight === null ? [] : [e.weight]));
+  const fill = present.length > 0 ? average(present) : 1;
+  const weights = entries.map((e) => e.weight ?? fill);
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  if (!(total > 0)) return average(entries.map((e) => e.value));
+  return entries.reduce((sum, e, i) => sum + e.value * weights[i]!, 0) / total;
+}
+
+/** The sum of the values that are set, unrounded, or null when none is. */
+function totalOrNull(values: readonly (number | null)[]): number | null {
+  const set = values.filter((v): v is number => v !== null);
+  return set.length === 0 ? null : set.reduce((sum, v) => sum + v, 0);
+}
+
 /** The sum of the values that are set, rounded to `places` decimals, or null when none is. */
 function sumOrNull(values: readonly (number | null)[], places: number): number | null {
   const set = values.filter((v): v is number => v !== null);
@@ -777,8 +848,11 @@ function sumOrNull(values: readonly (number | null)[], places: number): number |
  * Percent done of the requirements allocated to one item, from their met ticks (ADR-0052), or null
  * when it has none. The allocated set is read as a tree by parentId: a requirement whose parent is
  * also allocated here nests under it. A leaf of that tree is 100 or 0 by its tick; one with
- * allocated sub-requirements is the average of them, whatever its own tick says, since the tick on
- * a parent restates what its children already answer. The item is the average of the tree's tops.
+ * allocated sub-requirements is the mean of them, whatever its own tick says, since the tick on a
+ * parent restates what its children already answer. The item is the mean of the tree's tops.
+ * Each mean weighs a requirement by its estimate in days, or by its sub-requirements' estimates
+ * when it has none of its own (weightedMean fills any still missing); with no estimates at all,
+ * every requirement weighs the same.
  */
 export function requirementsProgress(requirements: readonly WbsRequirement[]): number | null {
   if (requirements.length === 0) return null;
@@ -790,29 +864,50 @@ export function requirementsProgress(requirements: readonly WbsRequirement[]): n
     list.push(r);
     children.set(r.parentId, list);
   }
-  const done = (r: WbsRequirement, seen: ReadonlySet<number>): number => {
-    const kids = (children.get(r.id) ?? []).filter((k) => !seen.has(k.id));
-    if (kids.length === 0) return r.isMet ? 100 : 0;
+  const kidsOf = (r: WbsRequirement, seen: ReadonlySet<number>) =>
+    (children.get(r.id) ?? []).filter((k) => !seen.has(k.id));
+  const estimate = (r: WbsRequirement, seen: ReadonlySet<number>): number | null => {
+    if (r.estimateDays !== null) return r.estimateDays;
     const next = new Set(seen).add(r.id);
-    return average(kids.map((k) => done(k, next)));
+    return totalOrNull(kidsOf(r, next).map((k) => estimate(k, next)));
+  };
+  const done = (r: WbsRequirement, seen: ReadonlySet<number>): number => {
+    const next = new Set(seen).add(r.id);
+    const kids = kidsOf(r, next);
+    if (kids.length === 0) return r.isMet ? 100 : 0;
+    return weightedMean(kids.map((k) => ({ value: done(k, next), weight: estimate(k, next) })))!;
   };
   const tops = requirements.filter((r) => r.parentId === null || !ids.has(r.parentId));
-  return average(tops.map((r) => done(r, new Set())));
+  return weightedMean(
+    tops.map((r) => ({ value: done(r, new Set()), weight: estimate(r, new Set()) })),
+  );
 }
 
 /**
- * Percent done of every item, 0 to 100, unrounded (ADR-0052). A parent is the average of its
- * sub-items. A leaf with allocated requirements is requirementsProgress; one without falls back to
- * its status (statusToCompletion), so a plan with no requirements reads as it always has.
+ * Progress of an item read on its own, 0 to 100: its stated percent, else its requirements'
+ * progress, else its status (statusToCompletion), so a plan with neither reads as it always has.
  */
-export function itemProgress(wbs: Wbs): Map<number, number> {
-  const out = new Map<number, number>();
-  const visit = (id: number): number => {
+export function ownProgress(item: WbsItem): number {
+  return (
+    item.percentComplete ??
+    requirementsProgress(item.requirements) ??
+    statusToCompletion(item.status)
+  );
+}
+
+function isCancelled(node: WbsNode): boolean {
+  return node.item.status === CANCELLED_STATUS;
+}
+
+/** Every item's planned hours: a leaf's own, a parent's the sum of its sub-items', null for none. */
+export function rolledPlannedHours(wbs: Wbs): Map<number, number | null> {
+  const out = new Map<number, number | null>();
+  const visit = (id: number): number | null => {
     const node = wbs.nodes.get(id)!;
     const value =
-      node.childIds.length > 0
-        ? average(node.childIds.map(visit))
-        : (requirementsProgress(node.item.requirements) ?? statusToCompletion(node.item.status));
+      node.childIds.length === 0
+        ? (node.item.plannedHours ?? null)
+        : sumOrNull(node.childIds.map(visit), 2);
     out.set(id, value);
     return value;
   };
@@ -820,10 +915,75 @@ export function itemProgress(wbs: Wbs): Map<number, number> {
   return out;
 }
 
-/** The whole plan's percent done: the average of its top-level items, or 0 with none. */
-export function planProgress(wbs: Wbs, progress: ReadonlyMap<number, number>): number {
-  if (wbs.rootIds.length === 0) return 0;
-  return average(wbs.rootIds.map((id) => progress.get(id) ?? 0));
+/**
+ * What each item weighs in its parent's progress under the project's mode: the working days its
+ * span covers (Duration), its planned hours (Effort), its budget (Budget), each rolled up for a
+ * parent, or 1 (Equal). Null where the item has none, which weightedMean fills.
+ */
+export function rollupWeights(wbs: Wbs, rollup: ProgressRollup): Map<number, number | null> {
+  switch (rollup.mode) {
+    case "Effort":
+      return rolledPlannedHours(wbs);
+    case "Budget":
+      return rolledBudget(wbs);
+    case "Equal":
+      return new Map([...wbs.nodes.keys()].map((id) => [id, 1]));
+    case "Duration":
+      return new Map(
+        [...wbs.nodes].map(([id, node]) => [
+          id,
+          node.start && node.end ? workingSpanDays(node.start, node.end, rollup.calendar) : null,
+        ]),
+      );
+  }
+}
+
+/** The weighted progress of some sibling items, leaving the cancelled ones out. */
+function siblingsProgress(
+  wbs: Wbs,
+  ids: readonly number[],
+  progress: ReadonlyMap<number, number>,
+  weights: ReadonlyMap<number, number | null>,
+): number | null {
+  return weightedMean(
+    ids
+      .filter((id) => !isCancelled(wbs.nodes.get(id)!))
+      .map((id) => ({ value: progress.get(id) ?? 0, weight: weights.get(id) ?? null })),
+  );
+}
+
+/**
+ * Percent done of every item, 0 to 100, unrounded (ADR-0052), as internal.usp_KeyDeliverable_RollUp
+ * stores it for each parent. A leaf is ownProgress. A parent is the weighted mean of its sub-items
+ * (rollupWeights), leaving out the cancelled ones; a parent whose sub-items are all cancelled reads
+ * its own requirements or status. A 1-day item done beside a 120-day one not started is therefore
+ * under 1 % done, not 50 %.
+ */
+export function itemProgress(wbs: Wbs, rollup: ProgressRollup): Map<number, number> {
+  const out = new Map<number, number>();
+  const weights = rollupWeights(wbs, rollup);
+  const visit = (id: number): number => {
+    const node = wbs.nodes.get(id)!;
+    node.childIds.forEach(visit);
+    const value =
+      node.childIds.length === 0
+        ? ownProgress(node.item)
+        : (siblingsProgress(wbs, node.childIds, out, weights) ??
+          ownProgress({ ...node.item, percentComplete: null }));
+    out.set(id, value);
+    return value;
+  };
+  for (const id of wbs.rootIds) visit(id);
+  return out;
+}
+
+/** The whole plan's percent done: its top-level items weighed as a parent weighs them, else 0. */
+export function planProgress(
+  wbs: Wbs,
+  progress: ReadonlyMap<number, number>,
+  rollup: ProgressRollup,
+): number {
+  return siblingsProgress(wbs, wbs.rootIds, progress, rollupWeights(wbs, rollup)) ?? 0;
 }
 
 /**

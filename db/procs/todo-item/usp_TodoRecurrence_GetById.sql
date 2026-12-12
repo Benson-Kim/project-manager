@@ -14,7 +14,7 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_TodoItem_AssertAccess
-         @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'todo-items:read';
 
     SELECT r.TodoItemId, r.RepeatUnit, r.RepeatEvery, r.StartTime, r.Weekdays, r.MonthMode, r.Ordinal,
            r.[Weekday], r.EndsOn, r.EndsAfter, r.MonthDay, r.ScheduleBasis, r.WeekendHandling,

@@ -13,9 +13,20 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @DisplayName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope,
+           @DisplayName = COALESCE(LEFT(NULLIF(TRIM([Description]), N''), 255), LEFT(NULLIF(TRIM([Category]), N''), 255))
+    FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:RiskIssue not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:RiskIssue not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -58,8 +69,12 @@ BEGIN
         THROW 50002, N'CONFLICT:RiskIssue was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.RiskIssue', CAST(@RiskIssueId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.RiskIssue', CAST(@RiskIssueId AS NVARCHAR(64)), @RowProjectId, @DisplayName, @Before);
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.RiskIssue', @EntityId = @RiskIssueId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'risk-issue', @EntityId = @RiskIssueId;
 
     COMMIT;
 END;

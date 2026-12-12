@@ -34,11 +34,21 @@ BEGIN
     IF @PredecessorId = @SuccessorId
         THROW 50004, N'VALIDATION:An item cannot depend on itself', 1;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @PredName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope,
+           @PredName = LEFT(NULLIF(TRIM([KeyRequirement]), N''), 255)
     FROM app.KeyDeliverable
     WHERE KeyDeliverableId = @PredecessorId AND IsDeleted = 0;
     IF @RowProjectId IS NULL
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -49,6 +59,15 @@ BEGIN
 
     DECLARE @Locked INT;
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @RowProjectId;
+
+    IF EXISTS (
+        SELECT 1
+        FROM app.KeyDeliverable s
+        CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, s.ProjectId, s.VisibilityScope) svis
+        WHERE s.KeyDeliverableId = @SuccessorId AND s.IsDeleted = 0
+          AND svis.CanSee = 0
+    )
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     IF NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
                    WHERE KeyDeliverableId = @SuccessorId AND IsDeleted = 0
@@ -92,9 +111,14 @@ BEGIN
 
     DECLARE @DependencyId INT = CAST(SCOPE_IDENTITY() AS INT);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    DECLARE @SuccName NVARCHAR(255) =
+        (SELECT LEFT(NULLIF(TRIM([KeyRequirement]), N''), 255) FROM app.KeyDeliverable WHERE KeyDeliverableId = @SuccessorId);
+
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.KeyDeliverableDependency',
             CAST(@DependencyId AS NVARCHAR(64)),
+            @RowProjectId,
+            LEFT(CONCAT(@PredName, N' -> ', @SuccName), 255),
             (SELECT @PredecessorId AS predecessorId, @SuccessorId AS successorId,
                     @DependencyType AS dependencyType, @LagDays AS lagDays
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

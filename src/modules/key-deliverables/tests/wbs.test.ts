@@ -623,6 +623,12 @@ describe("requirements and status on screen (ADR-0037)", () => {
     expect(applyDetails(rows(), 2, { actualDate: d("2026-05-02") })[1]).toMatchObject({
       actualDate: d("2026-05-02"),
     });
+    expect(applyDetails(rows(), 2, { visibilityScope: "Internal" })[1]).toMatchObject({
+      visibilityScope: "Internal",
+    });
+    expect(detailsInput(reached, 24, { visibilityScope: "Internal" })).toMatchObject({
+      visibilityScope: "Internal",
+    });
   });
 
   it("sets one item's note", () => {

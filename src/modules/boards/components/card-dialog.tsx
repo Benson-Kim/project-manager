@@ -31,6 +31,7 @@ import { CardDeliverablePanel } from "./card-deliverable-panel";
 import { CardRequirementPanel } from "./card-requirement-panel";
 import { CardSourceSwitch, DeliverablePicker, type CardSource } from "./deliverable-source";
 import { notifySaved } from "@/lib/cross-window";
+import { ClientRecordAttachments } from "@/modules/file-storage/components/client-record-attachments";
 const M = messages.boards;
 const U = M.ui;
 export function CardDialog({
@@ -177,6 +178,9 @@ export function CardDialog({
           ]}
         />
       </BoardField>
+      {card ? (
+        <ClientRecordAttachments owner="board-card" ownerId={card.BoardCardId} canEdit={canEdit} />
+      ) : null}
     </BoardForm>
   );
 }

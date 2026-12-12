@@ -55,7 +55,7 @@ BEGIN
          @MinLevel = N'Contributor', @Permission = N'todo-items:update', @AllowProjectless = 1;
     IF @DailyActivityId IS NOT NULL
         EXEC dbo.usp_DailyActivity_AssertAccess
-             @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'daily-activities:read';
 
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'todo-item.status', @Label = @Status OUTPUT,
@@ -159,13 +159,19 @@ BEGIN
         END
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@TodoItem)), 255), N''),
+            @Before,
             (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
                     [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes],
                     [TodoType], [AssigneePersonId], [EffortHours]
              FROM app.TodoItem WHERE TodoItemId = @TodoItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @TodoItemId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @TodoItemId;
 
     COMMIT;
 
@@ -181,6 +187,7 @@ BEGIN
            [Assignee],
            [TodoType],
            [AssigneePersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = TodoItem.AssigneePersonId) AS AssigneePersonName,
            [EffortHours],
            [Notes],
            [SortKey],

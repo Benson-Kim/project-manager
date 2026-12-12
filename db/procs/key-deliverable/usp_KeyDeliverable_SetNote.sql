@@ -17,10 +17,20 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @VisibilityScope VARCHAR(10), @DisplayName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
+           @VisibilityScope = VisibilityScope, @DisplayName = LEFT(NULLIF(TRIM([KeyRequirement]), N''), 255)
     FROM app.KeyDeliverable WHERE KeyDeliverableId = @KeyDeliverableId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -52,9 +62,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:KeyDeliverable was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(64)),
-            @Before,
+            @RowProjectId, @DisplayName, @Before,
             (SELECT @Note AS Note FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
     COMMIT;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { messages } from "@/lib/messages";
+import { visibilityScopeSchema } from "@/lib/visibility";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 
 /**
@@ -51,6 +52,7 @@ export const notebookNoteSchema = z.object({
     .string()
     .nullish()
     .transform((v) => v ?? null),
+  VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
   RowVer: rowVerSchema,
 });
 

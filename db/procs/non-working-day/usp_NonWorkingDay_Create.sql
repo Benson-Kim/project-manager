@@ -1,12 +1,15 @@
 -- usp_NonWorkingDay_Create — marks a batch of days as not worked, picked together in the mini
 --   calendar. @Dates is a JSON array of "YYYY-MM-DD", at most 62 of them.
 -- Two scopes, neither of them a project's:
---   * a vacation day or a day off is the actor's own, so the row is keyed to @ActorUserId and
---     nobody else can see or remove it;
+--   * a vacation, sick, training or other day off is one person's (ADR-0089). @PersonId NULL
+--     means the actor's own days, kept on the account. Whoever sets someone's days must be allowed to
+--     (internal.usp_NonWorkingDay_AssertOwner). Several people away on one date is ordinary; one
+--     person keeps one mark a day;
 --   * a statutory holiday is set once for the whole app and shows on every project, so it is
---     Admin only, as the app-wide link settings are.
+--     Admin only, as the app-wide link settings are, and belongs to nobody.
 -- A day already marked in the same scope is left as it is, so re-saving a month is harmless.
--- THROW 50003 FORBIDDEN_ROW : access. THROW 50004 VALIDATION : the dates, kind or icon.
+-- THROW 50001 NOT_FOUND : the person. THROW 50003 FORBIDDEN_ROW : access.
+-- THROW 50004 VALIDATION : the dates, kind or icon.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_NonWorkingDay_Create
@@ -14,8 +17,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_NonWorkingDay_Create
     @Icon        NVARCHAR(20),
     @Note        NVARCHAR(120) = NULL,
     @Dates       NVARCHAR(MAX),
-    @PersonId    INT = NULL,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @PersonId    INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -33,18 +36,8 @@ BEGIN
     IF @DayKind = N'holiday' AND @ActorRole <> N'Admin'
         THROW 50003, N'FORBIDDEN_ROW:Only administrators can set a statutory holiday', 1;
 
-    -- ADR-0089: someone's time off. A holiday is no one's; whoever sets a person's days must be
-    -- allowed to (ufn_Person_CanSetTimeOff).
-    IF @PersonId IS NOT NULL
-    BEGIN
-        IF @DayKind = N'holiday'
-            THROW 50004, N'VALIDATION:A statutory holiday is everyone''s, not one person''s', 1;
-        IF NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @PersonId AND IsDeleted = 0)
-            THROW 50001, N'NOT_FOUND:That person is no longer in the list', 1;
-        IF NOT EXISTS (SELECT 1 FROM dbo.ufn_Person_CanSetTimeOff(@ActorRole, @ActorUserId, @PersonId)
-                       WHERE CanSet = 1)
-            THROW 50003, N'FORBIDDEN_ROW:You cannot set this person''s time off', 1;
-    END;
+    IF @DayKind = N'holiday' AND @PersonId IS NOT NULL
+        THROW 50004, N'VALIDATION:A statutory holiday is everyone''s, not one person''s', 1;
 
     SET @Note = NULLIF(LTRIM(RTRIM(@Note)), N'');
     IF @Note IS NOT NULL
@@ -67,6 +60,15 @@ BEGIN
     IF @Count = 0 OR @Count > 62
         THROW 50004, N'VALIDATION:Pick between 1 and 62 days', 1;
 
+    IF @PersonId IS NOT NULL
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @PersonId AND IsDeleted = 0)
+            THROW 50001, N'NOT_FOUND:That person is no longer in the list', 1;
+        EXEC internal.usp_NonWorkingDay_AssertOwner
+             @ActorUserId = @ActorUserId, @ActorRole = @ActorRole, @PersonId = @PersonId;
+    END;
+
+    -- One's own days carry the account, a person's days the person (CK_NonWorkingDay_Scope).
     DECLARE @OwnerUserId INT =
         CASE WHEN @DayKind = N'holiday' OR @PersonId IS NOT NULL THEN NULL ELSE @ActorUserId END;
 

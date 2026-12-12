@@ -25,19 +25,61 @@ function dbRow(overrides: Record<string, unknown> = {}) {
 describe("project assignees repository", () => {
   beforeEach(() => execProc.mockReset());
 
-  it("set serialises the full team, with access levels, as JSON for usp_ProjectAssignee_Set", async () => {
+  it("set serialises the full team, with access levels and external flags, as JSON for usp_ProjectAssignee_Set", async () => {
     execProc.mockResolvedValue([dbRow()]);
     const team = [
-      { role: "ProjectManager", personName: "Dana Roy", userId: 7, accessLevel: "Manager" },
-      { role: "Stakeholder", personName: "Mei Chen", userId: null, accessLevel: "Viewer" },
+      {
+        role: "ProjectManager",
+        personName: "Dana Roy",
+        userId: 7,
+        accessLevel: "Manager",
+        isExternal: false,
+      },
+      {
+        role: "Stakeholder",
+        personName: "Mei Chen",
+        userId: null,
+        accessLevel: "Viewer",
+        isExternal: false,
+      },
     ] as const;
     const rows = await setProjectAssignees({ projectId: 2, assignees: [...team] }, 7);
-    expect(rows[0]).toMatchObject({ RowVer: 77, AccessLevel: "Manager" });
+    expect(rows[0]).toMatchObject({ RowVer: 77, AccessLevel: "Manager", IsExternal: false });
     const [proc, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
     expect(proc).toBe("usp_ProjectAssignee_Set");
     expect(params.ProjectId).toBe(2);
     expect(params.ActorUserId).toBe(7);
     expect(JSON.parse(params.AssigneesJson as string)).toEqual(team);
+  });
+
+  it("set preserves explicit isExternal and defaults missing IsExternal on listed rows", async () => {
+    execProc.mockResolvedValue([dbRow({ UserId: 9, AccessLevel: "Viewer", IsExternal: 1 })]);
+    const rows = await setProjectAssignees(
+      {
+        projectId: 2,
+        assignees: [
+          {
+            role: "Sponsor",
+            personName: "Alex Guest",
+            userId: 9,
+            accessLevel: "Viewer",
+            isExternal: true,
+          },
+        ],
+      },
+      7,
+    );
+    expect(rows[0].IsExternal).toBe(true);
+    const [, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(JSON.parse(params.AssigneesJson as string)).toEqual([
+      {
+        role: "Sponsor",
+        personName: "Alex Guest",
+        userId: 9,
+        accessLevel: "Viewer",
+        isExternal: true,
+      },
+    ]);
   });
 
   it("set rejects a blank or over-long title before touching the database", async () => {

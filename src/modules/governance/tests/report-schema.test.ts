@@ -6,6 +6,7 @@ import {
   parseReportBody,
   parseReportSnapshot,
   portfolioReportRowSchema,
+  reportTypesFor,
   portfolioStageHealthRowSchema,
   reportApprovalRowSchema,
   reportBodySchema,
@@ -246,5 +247,91 @@ describe("the rows the procs return", () => {
         SortOrder: 0,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("status packs", () => {
+  const pack = draftBodyOf("PSR");
+
+  it("a project run without PRINCE2 issues status packs only; a PRINCE2 project issues every type", () => {
+    expect(reportTypesFor("Standard")).toEqual(["PSR"]);
+    expect(reportTypesFor("PRINCE2")).toEqual(REPORT_TYPES);
+  });
+
+  it("round-trips, and refuses a key a status pack does not have", () => {
+    expect(parseReportBody(serialiseReportBody(pack))).toEqual(pack);
+    expect(reportBodySchema.safeParse({ ...pack, statusPackSecret: "x" }).success).toBe(false);
+  });
+
+  it("holds progress to 0..100 and each area to green, amber, red or unset", () => {
+    expect(reportBodySchema.safeParse({ ...pack, progressPct: 101 }).success).toBe(false);
+    expect(reportBodySchema.safeParse({ ...pack, progressPct: -1 }).success).toBe(false);
+    expect(reportBodySchema.safeParse({ ...pack, scheduleRag: "Blue" }).success).toBe(false);
+    expect(reportBodySchema.safeParse({ ...pack, scheduleRag: null, riskRag: "Red" }).success).toBe(
+      true,
+    );
+  });
+
+  it("starts Shared; a save sends the overall status and audience it shows", () => {
+    expect(
+      startReportInput.parse({
+        projectId: 3,
+        reportType: "PSR",
+        title: "Pack",
+        reportDate: "2026-12-09",
+      }).visibilityScope,
+    ).toBe("Shared");
+    const saved = updateReportInput.parse({
+      reportId: 1,
+      rowVer: 2,
+      title: "Pack",
+      reportDate: "2026-12-09",
+      overallRag: "Red",
+      visibilityScope: "Internal",
+      body: pack,
+    });
+    expect([saved.overallRag, saved.visibilityScope]).toEqual(["Red", "Internal"]);
+    expect(updateReportInput.safeParse({ ...saved, visibilityScope: "Public" }).success).toBe(
+      false,
+    );
+  });
+
+  it("reads a row's overall status and audience, defaulting as the columns do", () => {
+    const row = {
+      ReportId: 1,
+      ProjectId: 3,
+      ReportType: "PSR",
+      StageId: null,
+      StageName: null,
+      WorkPackagesJson: null,
+      RiskIssueId: null,
+      RiskIssueDescription: null,
+      Title: "Pack",
+      DocumentNumber: "PSR-0001",
+      VersionLabel: "0.1",
+      ReleaseState: "Draft",
+      ReportDate: new Date("2026-12-09"),
+      PeriodStart: null,
+      PeriodEnd: null,
+      NextRevisionDate: null,
+      AuthorUserId: 3,
+      AuthorName: "A",
+      OwnerName: null,
+      ClientName: null,
+      DocumentLink: null,
+      FinalizedAtUtc: null,
+      FinalizedByUserId: null,
+      CreatedAtUtc: new Date("2026-12-09"),
+      UpdatedAtUtc: null,
+      RowVer: "5",
+    };
+    const parsed = governanceReportRowSchema.parse(row);
+    expect([parsed.overallRag, parsed.visibilityScope]).toEqual(["Green", "Shared"]);
+    const internal = governanceReportRowSchema.parse({
+      ...row,
+      OverallRag: "Amber",
+      VisibilityScope: "Internal",
+    });
+    expect([internal.overallRag, internal.visibilityScope]).toEqual(["Amber", "Internal"]);
   });
 });

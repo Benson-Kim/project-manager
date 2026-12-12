@@ -52,6 +52,9 @@ export async function updateBoardColumn(
     Category: parsed.category,
     WipLimit: parsed.wipLimit,
     ActorUserId: actorUserId,
+    ...(parsed.mappedDeliverableStatus === undefined
+      ? {}
+      : { MappedDeliverableStatus: parsed.mappedDeliverableStatus, MappedStatusSet: true }),
   });
   return boardColumnRowSchema.parse(rows[0]);
 }

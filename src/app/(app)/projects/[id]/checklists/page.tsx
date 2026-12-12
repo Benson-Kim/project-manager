@@ -48,6 +48,7 @@ export default async function ChecklistsPage({
     getProjectPermissions(projectId, session.userId),
     getListPreference(session.userId, "checklists").catch(() => null),
   ]);
+  if (!allows("checklists:read")) notFound();
   const can = {
     create: allows("checklists:create"),
     update: allows("checklists:update"),

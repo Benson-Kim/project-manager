@@ -182,8 +182,12 @@ BEGIN
             UPDATE t SET [Rating] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
             FROM app.Supplier t JOIN @Renamed r ON t.[Rating] = r.OldLabel;
         ELSE IF @ListKey = N'key-deliverable.status'
+        BEGIN
             UPDATE t SET [Status] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
             FROM app.KeyDeliverable t JOIN @Renamed r ON t.[Status] = r.OldLabel;
+            UPDATE t SET MappedDeliverableStatus = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+            FROM app.BoardColumn t JOIN @Renamed r ON t.MappedDeliverableStatus = r.OldLabel;
+        END
         ELSE IF @ListKey = N'key-deliverable.priority'
             UPDATE t SET [Priority] = r.NewLabel, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
             FROM app.KeyDeliverable t JOIN @Renamed r ON t.[Priority] = r.OldLabel;

@@ -72,6 +72,9 @@ function line(
     IsRecurrent: false,
     Comments: null,
     SortOrder: sortOrder,
+    SupplierId: null,
+    KeyDeliverableId: null,
+    WbsBudget: null,
     RowVer: String(100 + id),
   };
 }
@@ -168,7 +171,13 @@ export function migrationTemplateDocuments(): unknown {
   return JSON.parse(sql.slice(from + 2, to + 1).replace(/''/g, "'"));
 }
 
-function tx(id: number, lineId: number, amount: number, rate: number) {
+export function tx(
+  id: number,
+  lineId: number,
+  amount: number,
+  rate: number,
+  overrides: Record<string, unknown> = {},
+) {
   return {
     FinancialTransactionId: id,
     FinancialLineId: lineId,
@@ -178,6 +187,11 @@ function tx(id: number, lineId: number, amount: number, rate: number) {
     Description: null,
     Amount: amount,
     TaxRate: rate,
+    TransactionKind: "actual",
+    CommitmentId: null,
+    PurchaseOrderRef: null,
+    SupplierId: null,
     RowVer: String(200 + id),
+    ...overrides,
   };
 }

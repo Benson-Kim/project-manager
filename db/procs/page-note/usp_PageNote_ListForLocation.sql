@@ -45,9 +45,24 @@ BEGIN
         RETURN;
     END;
 
+    IF @LiveLocProjectId IS NOT NULL
+       AND EXISTS (
+           SELECT 1
+           FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @LiveLocProjectId, N'page-notes') cr
+           WHERE cr.CanRead = 0
+       )
+    BEGIN
+        SELECT TOP (0)
+               pn.PageNoteId, pn.ModuleKey, pn.ProjectId, pn.EntityId, pn.SubEntityId,
+               pn.AnchorKind, pn.AnchorKey, pn.AnchorLabel, pn.Body, pn.Color,
+               pn.PosX, pn.PosY, pn.CreatedBy, pn.CreatedAtUtc, pn.UpdatedAtUtc, CAST(pn.RowVer AS BIGINT) AS RowVer
+        FROM app.PageNote pn;
+        RETURN;
+    END;
+
     EXEC dbo.usp_PageNote_AssertAccess
          @ModuleKey = @ModuleKey, @StoredProjectId = @ProjectId, @EntityId = @EntityId,
-         @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'page-notes:read';
 
     DECLARE @IsWorkspaceScoped BIT = CASE WHEN @ModuleKey IN (
         N'note', N'board', N'meetings', N'checklists', N'whiteboard', N'bpmn',
@@ -80,6 +95,7 @@ BEGIN
     CROSS APPLY dbo.ufn_CrossLink_ResolveEndpoint(
         pn.ModuleKey, pn.ProjectId, pn.EntityId, pn.SubEntityId, pn.AnchorKey, @ActorRole, @ActorUserId
     ) res
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, res.LiveProjectId, N'page-notes') cr
     WHERE pn.IsDeleted = 0
       AND pn.CreatedBy = @ActorUserId
       AND pn.ModuleKey = @ModuleKey
@@ -90,6 +106,7 @@ BEGIN
       )
       AND ISNULL(res.LiveProjectId, -1) = ISNULL(@LiveLocProjectId, -1)
       AND res.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
     ORDER BY pn.CreatedAtUtc ASC, pn.PageNoteId ASC;
 END;
 GO

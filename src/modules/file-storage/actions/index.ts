@@ -9,6 +9,7 @@ import { SWEEP_GRACE_DAYS, sweepOrphanFiles } from "@/lib/files/sweep";
 import { SweepCooldownError, withSweepGuard } from "@/lib/files/sweep-guard";
 import {
   addLocationAttachment,
+  listAttachments,
   listRetainedHashes,
   removeAttachment,
   renameAttachment,
@@ -17,6 +18,7 @@ import { recordFileSweepAudit, withFileSweepLock } from "../repository/sweep";
 import { ownerConfig } from "../repository/owners";
 import {
   addLocationInput,
+  listAttachmentsInput,
   removeAttachmentInput,
   renameAttachmentInput,
 } from "../schemas/attachment";
@@ -27,6 +29,21 @@ import {
  * an attachment edits the record (user decision 2026-10-10) — and the owner's
  * proc enforces it per project. The sheets refresh with router.refresh().
  */
+
+/**
+ * One record's attachments for a sheet that opens on the client (a board card, a deliverable). The
+ * same owner config and list proc as the server-rendered panel; the proc checks the owner's read.
+ */
+export const listAttachmentsAction = action({
+  name: "attachments.list",
+  schema: listAttachmentsInput,
+  permission: (input) => ownerConfig(input.owner).permissions.read,
+  licence: "read",
+  handler: async (input, ctx) => ({
+    files: await listAttachments(input.owner, input.ownerId, ctx.session.userId),
+    uploadsEnabled: uploadsEnabled(),
+  }),
+});
 
 /** Rename an attachment; a file keeps its extension (the proc restores it). */
 export const renameAttachmentAction = action({

@@ -15,9 +15,12 @@ import { SaveDot } from "@/components/ui/save-dot";
 import { useToast } from "@/components/ui/toast";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
+import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
+import type { VisibilityScope } from "@/lib/visibility";
+import { RAG_STATUSES, type RagStatus } from "../schemas/stage-tolerance";
 import {
   finalizeGovernanceReportAction,
   setReportApprovalsAction,
@@ -96,7 +99,16 @@ const PROSE_BY_TYPE: Record<string, FieldKey[]> = {
     "communicationApproach",
     "tailoring",
   ],
+  PSR: [
+    "executiveSummary",
+    "statusComment",
+    "scheduleNotes",
+    "financialNotes",
+    "decisionsRequired",
+  ],
 };
+
+const STATUS_PACK_RAGS = ["scheduleRag", "budgetRag", "scopeRag", "riskRag"] as const;
 
 const BUSINESS_CASE_KEYS: FieldKey[] = [
   "benefitsAchieved",
@@ -168,6 +180,10 @@ export function GovernanceReportEditor({
   const [ownerName, setOwnerName] = useState(initialReport.ownerName ?? "");
   const [clientName, setClientName] = useState(initialReport.clientName ?? "");
   const [documentLink, setDocumentLink] = useState(initialReport.documentLink ?? "");
+  const [overallRag, setOverallRag] = useState<RagStatus>(initialReport.overallRag);
+  const [visibilityScope, setVisibilityScope] = useState<VisibilityScope>(
+    initialReport.visibilityScope,
+  );
   const [approvals, setApprovals] = useState<ApprovalRow[]>(
     initialApprovals.map((row) => ({
       approverUserId: idValue(row.approverUserId),
@@ -262,6 +278,17 @@ export function GovernanceReportEditor({
     });
   }
 
+  function setStatusPack(key: (typeof STATUS_PACK_RAGS)[number] | "progressPct", value: string) {
+    setBody((current) => {
+      if (current.reportType !== "PSR") return current;
+      if (key === "progressPct") {
+        const pct = value.trim() === "" ? null : Math.min(100, Math.max(0, Number(value)));
+        return { ...current, progressPct: pct === null || Number.isNaN(pct) ? null : pct };
+      }
+      return { ...current, [key]: value === "" ? null : (value as RagStatus) };
+    });
+  }
+
   function setBusinessCase(key: string, value: string) {
     setBody((current) => {
       if (current.reportType !== "ESR" && current.reportType !== "EPR") return current;
@@ -304,6 +331,8 @@ export function GovernanceReportEditor({
       ownerName: emptyToNull(ownerName),
       clientName: emptyToNull(clientName),
       documentLink: emptyToNull(documentLink),
+      overallRag,
+      visibilityScope,
       body,
     });
     if (!result.ok) {
@@ -539,6 +568,27 @@ export function GovernanceReportEditor({
                   />
                 </Field>
               </div>
+              <Field label={R.overallRag} name="overallRag">
+                <Select
+                  value={overallRag}
+                  disabled={!editable}
+                  onChange={(e) => setOverallRag(e.target.value as RagStatus)}
+                >
+                  {RAG_STATUSES.map((rag) => (
+                    <option key={rag} value={rag}>
+                      {messages.governance.rag[rag]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={messages.visibility.label} name="visibilityScope">
+                <VisibilitySelect
+                  value={visibilityScope}
+                  disabled={!editable}
+                  onChange={setVisibilityScope}
+                  testId="report-visibility"
+                />
+              </Field>
             </div>
             {report.workPackages.length > 0 ? (
               <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line pt-3">
@@ -554,6 +604,39 @@ export function GovernanceReportEditor({
               </div>
             ) : null}
           </Card>
+
+          {body.reportType === "PSR" ? (
+            <Card id="report-status-pack" title={R.statusPackAreas}>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <Field label={F.progressPct} name="progressPct">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={body.progressPct === null ? "" : String(body.progressPct)}
+                    disabled={!editable}
+                    onChange={(e) => setStatusPack("progressPct", e.target.value)}
+                  />
+                </Field>
+                {STATUS_PACK_RAGS.map((key) => (
+                  <Field key={key} label={F[key]} name={key}>
+                    <Select
+                      value={body[key] ?? ""}
+                      disabled={!editable}
+                      onChange={(e) => setStatusPack(key, e.target.value)}
+                    >
+                      <option value="">{messages.governance.rag.none}</option>
+                      {RAG_STATUSES.map((rag) => (
+                        <option key={rag} value={rag}>
+                          {messages.governance.rag[rag]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                ))}
+              </div>
+            </Card>
+          ) : null}
 
           <Card
             id="report-gate"

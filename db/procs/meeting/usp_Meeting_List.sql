@@ -37,7 +37,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'meetings:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -60,6 +60,7 @@ BEGIN
            m.[MeetingFormat],
            m.[MeetingLink],
            m.[NextMeetingLink],
+           m.VisibilityScope,
            ISNULL(pc.AttendeeCount, 0) AS AttendeeCount,
            ISNULL(pc.ApologyCount, 0) AS ApologyCount,
            m.CreatedAtUtc,
@@ -71,6 +72,8 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.Meeting AS m
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, m.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, m.ProjectId, N'meetings') cr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, m.ProjectId, m.VisibilityScope) vis
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, m.ProjectId, N'meetings') ov
     OUTER APPLY (SELECT SUM(CASE WHEN p.IsApology = 0 THEN 1 ELSE 0 END) AS AttendeeCount,
                         SUM(CASE WHEN p.IsApology = 1 THEN 1 ELSE 0 END) AS ApologyCount
@@ -79,6 +82,8 @@ BEGIN
     WHERE m.IsDeleted = 0
       AND (@ProjectId IS NULL OR m.ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
+      AND vis.CanSee = 1
       AND (@Search IS NULL
            OR m.[Subject]   LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR m.[Location]  LIKE N'%' + @Search + N'%' ESCAPE N'\'

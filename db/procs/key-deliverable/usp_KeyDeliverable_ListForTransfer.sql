@@ -19,11 +19,14 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'key-deliverables:read', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
     SELECT k.KeyDeliverableId,
            CAST(k.ExportUid AS NVARCHAR(36)) AS ExportUid,
-           CAST(p.ExportUid AS NVARCHAR(36)) AS ParentExportUid,
+           CAST(CASE WHEN pvis.CanSee = 1 THEN p.ExportUid END AS NVARCHAR(36)) AS ParentExportUid,
            k.SortOrder,
            k.KeyRequirement,
            CONVERT(CHAR(10), k.RequestedDate, 23) AS RequestedDate,
@@ -48,9 +51,12 @@ BEGIN
             FROM app.KeyDeliverableAssignee AS a
             WHERE a.KeyDeliverableId = k.KeyDeliverableId) AS AssigneeIds
     FROM app.KeyDeliverable AS k
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, k.ProjectId, k.VisibilityScope) kvis
     LEFT JOIN app.KeyDeliverable AS p
         ON p.KeyDeliverableId = k.ParentKeyDeliverableId AND p.ProjectId = k.ProjectId
+    OUTER APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, p.ProjectId, p.VisibilityScope) pvis
     WHERE k.ProjectId = @ProjectId
+      AND kvis.CanSee = 1
     ORDER BY k.KeyDeliverableId;
 
     SELECT CAST(a.ExportUid AS NVARCHAR(36)) AS PredecessorExportUid,
@@ -59,8 +65,11 @@ BEGIN
            d.LagDays
     FROM app.KeyDeliverableDependency AS d
     JOIN app.KeyDeliverable AS a ON a.KeyDeliverableId = d.PredecessorId AND a.ProjectId = d.ProjectId
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, a.ProjectId, a.VisibilityScope) avis
     JOIN app.KeyDeliverable AS b ON b.KeyDeliverableId = d.SuccessorId AND b.ProjectId = d.ProjectId
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, b.ProjectId, b.VisibilityScope) bvis
     WHERE d.ProjectId = @ProjectId AND d.IsDeleted = 0 AND a.IsDeleted = 0 AND b.IsDeleted = 0
+      AND avis.CanSee = 1 AND bvis.CanSee = 1
     ORDER BY d.DependencyId;
 END;
 GO

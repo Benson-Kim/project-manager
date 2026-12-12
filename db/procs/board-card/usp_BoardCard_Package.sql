@@ -93,11 +93,15 @@ BEGIN
            @Rank + ROW_NUMBER() OVER (ORDER BY Id) * 1048576, @ActorUserId
     FROM @Ids;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
     SELECT @ActorUserId, N'Create', N'app.BoardCard', CAST(c.BoardCardId AS NVARCHAR(64)),
+           @ProjectId, LEFT(NULLIF(TRIM(r.Requirement), N''), 255),
            (SELECT @BoardId AS BoardId, @BoardColumnId AS BoardColumnId, c.RequirementId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @Created AS c;
+    FROM @Created AS c
+    LEFT JOIN app.Requirement AS r ON r.RequirementId = c.RequirementId;
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board', @EntityId = @BoardId;
+
     COMMIT;
 
     SELECT @Adding AS AddedCards, @Selected - @Adding AS SkippedCards;

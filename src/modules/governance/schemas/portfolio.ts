@@ -1,0 +1,113 @@
+import { z } from "zod";
+import { actorAccessSchema } from "@/lib/auth/actor-access";
+import { RELEASE_STATES, REPORT_TYPES } from "./report";
+import { GOVERNANCE_MODES } from "./settings";
+
+export const HEALTH_RAGS = ["Red", "Amber", "Green"] as const;
+export type HealthRag = (typeof HEALTH_RAGS)[number];
+
+const id = z.coerce.number().int().positive();
+const nullableDate = z.coerce.date().nullable();
+const nullableString = z.string().nullable();
+const nullableNumber = z.preprocess(
+  (value) => (value === null || value === undefined || value === "" ? null : value),
+  z.coerce.number().nullable(),
+);
+const nullableCount = z.preprocess(
+  (value) => (value === null || value === undefined ? null : value),
+  z.coerce.number().int().nonnegative().nullable(),
+);
+const bit = z.preprocess(
+  (value) =>
+    value === 1 || value === "1" || value === "true"
+      ? true
+      : value === 0 || value === "0" || value === "false"
+        ? false
+        : value,
+  z.boolean(),
+);
+const nullableBit = z.preprocess((value) => (value === undefined ? null : value), bit.nullable());
+
+/**
+ * Project health as usp_Project_PortfolioSummary and usp_Project_HealthSummary return it, both
+ * from dbo.ufn_Project_HealthMetrics. A figure whose module the person may not read arrives as
+ * NULL, never as zero, so a view can leave it out rather than show a false "none".
+ */
+
+export const healthRag = z.enum(HEALTH_RAGS);
+
+const governanceMode = z
+  .enum(GOVERNANCE_MODES)
+  .nullable()
+  .transform((mode) => mode ?? "Standard");
+
+const healthFigures = {
+  WeightedProgressPct: nullableNumber,
+  OverdueDeliverablesCount: nullableCount,
+  OverdueMilestonesCount: nullableCount,
+  NextMilestoneName: nullableString,
+  NextMilestoneDate: nullableDate,
+  OpenHighRisksCount: nullableCount,
+  OpenActionsCount: nullableCount,
+  AuthorisedBudget: nullableNumber,
+  CommittedAmount: nullableNumber,
+  ActualSpent: nullableNumber,
+  /** The one currency every money figure above is in; money in several is never added. */
+  CurrencyCode: nullableString,
+  MixedCurrency: nullableBit,
+  BurnPct: nullableNumber,
+  LatestReportId: id.nullable(),
+  LatestReportType: z.enum(REPORT_TYPES).nullable(),
+  LatestReportRag: healthRag.nullable(),
+  LatestReportDate: nullableDate,
+  ComputedHealthRag: healthRag.nullable(),
+};
+
+export const portfolioProjectRowSchema = z.object({
+  ProjectId: id,
+  ProjectCode: nullableString,
+  ProjectName: z.string(),
+  ProjectStatus: nullableString,
+  ProjectPhase: nullableString,
+  ProjectPriority: nullableString,
+  ProjectManager: nullableString,
+  StartDate: nullableDate,
+  EndDate: nullableDate,
+  GovernanceMode: governanceMode,
+  ActorAccess: actorAccessSchema,
+  ...healthFigures,
+});
+
+export type PortfolioProjectRow = z.infer<typeof portfolioProjectRowSchema>;
+
+export const projectHealthSummarySchema = z.object({
+  ProjectId: id,
+  ProjectCode: nullableString,
+  ProjectName: z.string(),
+  ProjectStatus: nullableString,
+  ProjectPhase: nullableString,
+  StartDate: nullableDate,
+  EndDate: nullableDate,
+  GovernanceMode: governanceMode,
+  ActorAccess: actorAccessSchema,
+  CanReadDeliverables: bit,
+  CanReadFinancials: bit,
+  CanReadRisks: bit,
+  CanReadMeetings: bit,
+  CanReadGovernance: bit,
+  NextMilestoneId: id.nullable(),
+  BaselineDeltaDays: z.preprocess(
+    (value) => (value === undefined ? null : value),
+    z.coerce.number().int().nullable(),
+  ),
+  CriticalFinishDate: nullableDate,
+  WbsTotalBudget: nullableNumber,
+  CharterEstimateBudget: nullableNumber,
+  HasBudgetDrift: nullableBit,
+  LatestReportNumber: nullableString,
+  LatestReportReleaseState: z.enum(RELEASE_STATES).nullable(),
+  DraftReportsCount: nullableCount,
+  ...healthFigures,
+});
+
+export type ProjectHealthSummary = z.infer<typeof projectHealthSummarySchema>;

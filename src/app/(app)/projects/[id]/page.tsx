@@ -3,18 +3,31 @@ import { auth } from "@/lib/auth/provider";
 import { listParamsSchema } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
+import { viewerToday } from "@/lib/viewer-day";
+import { CapacityReport } from "@/modules/assignments/components/capacity-report";
 import { PageHeader } from "@/components/ui/page-header";
+import { ProjectAuditDrawer } from "@/modules/audit/components/project-audit-drawer";
+import { RecordAttachments } from "@/modules/file-storage/components/record-attachments";
+import { EscalationRulesPanel } from "@/modules/escalations/components/escalation-rules-panel";
+import { listEscalationRules } from "@/modules/escalations/repository/escalations";
+import { FinancialDriftCard } from "@/modules/financials/components/financial-drift-card";
+import { getReconciliation } from "@/modules/financials/repository/financials";
+import { ProjectHealthBanner } from "@/modules/governance/components/project-health-banner";
+import { getProjectHealthSummary } from "@/modules/governance/repository/portfolio-health";
 import { ProjectMilestones } from "@/modules/key-deliverables/components/project-milestones";
 import { getWbs } from "@/modules/key-deliverables/repository/key-deliverables";
 import { buildWbs } from "@/modules/key-deliverables/schemas/wbs";
 import { milestoneStrip } from "@/modules/key-deliverables/schemas/wbs-milestones";
 import { AssigneesEditor } from "@/modules/projects/components/assignees-editor";
 import { ProjectForm } from "@/modules/projects/components/project-form";
+import { ProjectTemplatePanel } from "@/modules/projects/components/project-template-panel";
 import { PROJECT_LISTS } from "@/modules/projects/schemas/project-form";
 import { listAssigneeOptions } from "@/modules/projects/repository/assignee-options";
+import { listPermissionTemplates } from "@/modules/projects/repository/permission-templates";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { listProjectAssignees } from "@/modules/projects/repository/project-assignees";
 import { listProjectPermissions } from "@/modules/projects/repository/project-permissions";
+import { RecycleBinDrawer } from "@/modules/recycle-bin/components/recycle-bin-drawer";
 import { GovernanceModeCard } from "@/modules/governance/components/governance-mode-card";
 import { PidReadinessCard } from "@/modules/governance/components/pid-readiness-card";
 import { ProjectBoardCard } from "@/modules/governance/components/project-board-card";
@@ -23,6 +36,7 @@ import { listObjectives } from "@/modules/objectives/repository/objectives";
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { listUserOptions } from "@/modules/projects/repository/user-options";
+import { listPeople } from "@/modules/people/repository/people";
 import { getProjectCached } from "./get-project";
 import { parseProjectId } from "./project-id";
 
@@ -39,19 +53,26 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const projectId = parseProjectId(id);
   if (projectId === null) notFound();
 
-  const [project, assignees, allows, titles, lists] = await Promise.all([
+  const [project, assignees, allows, titles, lists, health] = await Promise.all([
     orNotFound(getProjectCached(projectId, session.userId)),
     orNotFound(listProjectAssignees(projectId, session.userId)),
     getProjectPermissions(projectId, session.userId),
     // Team titles are a managed list (migration 021, ADR-0024).
     loadLookupLists(["project-assignee.title"], session),
     loadLookupLists(PROJECT_LISTS, session),
+    // The banner is a summary over other sections; without it the charter still works.
+    getProjectHealthSummary(projectId, session.userId).catch(() => null),
   ]);
 
   const canEdit = allows("projects:update");
+  const canAudit = allows("projects:audit");
   const wbs = allows("key-deliverables:read") ? await getWbs(projectId, session.userId) : null;
   const milestones = wbs ? milestoneStrip(buildWbs(wbs.items), new Date()) : null;
   const canDelete = allows("projects:delete");
+  // Like the banner, a summary over the financials: the charter works without it.
+  const reconciliation = allows("financials:read")
+    ? await getReconciliation(projectId, session.userId).catch(() => null)
+    : null;
 
   // The governance cards read what the project already holds; a Standard project loads none of it.
   const isPrince2 = project.GovernanceMode === "PRINCE2";
@@ -66,19 +87,51 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       ])
     : [[], []];
 
-  // People to add and the permission overrides are only needed by managers editing the team.
-  const [users, stakeholders, overrides] = canEdit
+  // People to add, permission overrides, and role presets are only needed by managers editing the team.
+  const [users, stakeholders, overrides, templates, directory] = canEdit
     ? await Promise.all([
         listUserOptions(session.userId),
         listAssigneeOptions(projectId, session.userId).catch(() => []),
         listProjectPermissions(projectId, session.userId),
+        listPermissionTemplates(session.userId).catch(() => []),
+        listPeople({}, session.userId).catch(() => []),
       ])
-    : [[], [], {}];
+    : [[], [], {}, [], []];
+  const today = await viewerToday();
+  // Escalation settings are a side panel; without them the charter still works.
+  const escalationRules = await listEscalationRules(projectId, session.userId).catch(() => null);
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 sm:px-6">
       {/* Like every other project section, the page names itself (ADR-0019). */}
-      <PageHeader title={messages.projects.charterSection} />
+      <PageHeader
+        title={messages.projects.charterSection}
+        action={
+          canAudit || canDelete ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {canAudit ? <ProjectAuditDrawer projectId={projectId} /> : null}
+              {canDelete ? <RecycleBinDrawer projectId={projectId} /> : null}
+            </div>
+          ) : undefined
+        }
+      />
+      {health ? (
+        <ProjectHealthBanner
+          projectId={projectId}
+          summary={health}
+          canReadReports={allows("governance:read")}
+          canCreateReport={allows("governance:create")}
+        />
+      ) : null}
+      {reconciliation && reconciliation.financials.length > 0 ? (
+        <div className="mb-6">
+          <FinancialDriftCard
+            reconciliation={reconciliation}
+            canSync={allows("financials:update")}
+            canSetCharter={canEdit}
+          />
+        </div>
+      ) : null}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_30rem]">
         <main className="min-w-0">
           {isPrince2 ? (
@@ -126,11 +179,48 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               stakeholders={stakeholders}
               canEdit={canEdit}
               overrides={overrides}
+              templates={templates}
               actorUserId={session.userId}
               isAdmin={session.role === "Admin"}
               canAddStakeholder={allows("stakeholders:create")}
+              directory={directory
+                .filter((person) => person.userId === null && person.isActive)
+                .map((person) => ({ personId: person.personId, displayName: person.displayName }))}
             />
           </LookupListsScope>
+          <div className="mt-6">
+            <CapacityReport
+              actorUserId={session.userId}
+              today={today}
+              weeks={4}
+              projectId={projectId}
+              heading={messages.capacity.teamHeading}
+              testId="team-workload"
+            />
+          </div>
+          {/* projects:update is Manager-only and never overridden, and an Admin holds Manager. */}
+          {canEdit ? (
+            <div className="mt-6">
+              <ProjectTemplatePanel
+                projectId={projectId}
+                isTemplate={project.IsTemplate === true}
+                rowVer={project.RowVer}
+              />
+            </div>
+          ) : null}
+          <div className="mt-6">
+            <RecordAttachments
+              owner="project"
+              ownerId={projectId}
+              actorUserId={session.userId}
+              canEdit={canEdit}
+            />
+          </div>
+          {escalationRules ? (
+            <div className="mt-6">
+              <EscalationRulesPanel rules={escalationRules} canEdit={canEdit} prince2={isPrince2} />
+            </div>
+          ) : null}
         </aside>
       </div>
     </div>

@@ -17,6 +17,9 @@ const line: LineDto = {
   costCategory: "Services",
   fundingSource: null,
   supplier: "Acme",
+  supplierId: 4,
+  keyDeliverableId: null,
+  wbsBudget: null,
   glAccount: null,
   taxProfileId: 3,
   isRecurrent: false,
@@ -34,6 +37,7 @@ describe("budget datasheet cells (ADR-0029 amendment)", () => {
       costCategory: "Services",
       fundingSource: "",
       supplier: "Acme",
+      supplierId: "4",
       glAccount: "",
       taxProfileId: "3",
       isRecurrent: false,
@@ -57,6 +61,8 @@ describe("budget datasheet cells (ADR-0029 amendment)", () => {
     expect(withCell(line, "taxProfileId", "")).toMatchObject({ taxProfileId: null });
     expect(withCell(line, "isRecurrent", "on")).toMatchObject({ isRecurrent: true });
     expect(withCell(line, "costCategory", "")).toMatchObject({ costCategory: null });
+    expect(withCell(line, "supplierId", "")).toMatchObject({ supplierId: null });
+    expect(withCell(line, "supplierId", "9")).toMatchObject({ supplierId: 9 });
     expect(withCell(line, "description", "PM")).toMatchObject({
       description: "PM",
       supplier: "Acme",
@@ -79,6 +85,7 @@ describe("budget datasheet cells (ADR-0029 amendment)", () => {
       costCategory: "Software",
       fundingSource: "",
       supplier: "",
+      supplierId: "",
       glAccount: "",
       taxProfileId: "3",
       isRecurrent: true,

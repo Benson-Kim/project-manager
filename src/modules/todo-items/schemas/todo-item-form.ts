@@ -7,6 +7,11 @@ import { LOCAL_WALL_CLOCK } from "@/lib/local-time";
 import { listChoice } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
 import { richTextSchema, RICH_TEXT_FIELD_MAX } from "@/lib/rich-text/schema";
+import {
+  optionalPersonId,
+  personCell,
+  personFormValues,
+} from "@/modules/people/schemas/person-ref";
 import { PROJECT_OR_ACTIVITY, type TodoItemRow } from "./todo-item";
 import { rowVerSchema } from "./todo-alert";
 
@@ -56,14 +61,10 @@ const todoItemFields = z.object({
   todoItem: z.string().trim().min(1, messages.todoItems.todoItemRequired).max(255),
   startDate: dateInput,
   dueDate: dateInput,
-  /** Who is doing it (migration 047): a typed name, not a stakeholder id. */
+  /** Who is doing it: a person from the directory, or a typed name, never both. */
   assignee: optionalText(255),
   /** The person picked from the directory (ADR-0089); a typed name goes in `assignee`. */
-  assigneePersonId: z
-    .union([z.string(), z.number()])
-    .optional()
-    .transform((v) => (v === "" || v == null ? null : Number(v)))
-    .pipe(z.number().int().positive().nullable()),
+  assigneePersonId: optionalPersonId,
   todoType: listChoice,
   effortHours: z
     .union([z.string(), z.number()])
@@ -104,8 +105,18 @@ export const updateTodoItemFormSchema = todoItemFields
 
 export type UpdateTodoItemFormValues = z.output<typeof updateTodoItemFormSchema>;
 
+/** Who a to-do is for, as it shows and the list's Assignee cell edits: a person, or a typed name. */
+export const TODO_ASSIGNEE = personCell<TodoItemRow>({
+  field: "assignee",
+  personField: "assigneePersonId",
+  personId: (row) => row.AssigneePersonId,
+  personName: (row) => row.AssigneePersonName,
+  text: (row) => row.Assignee,
+});
+
 /** A to-do as the update form's values — what a datasheet cell edit sends (ADR-0023). */
 export function todoItemFormValues(row: TodoItemRow): FormValues {
+  const assignee = personFormValues(row.AssigneePersonId, formText(row.Assignee));
   return {
     todoItemId: String(row.TodoItemId),
     rowVer: String(row.RowVer),
@@ -118,8 +129,8 @@ export function todoItemFormValues(row: TodoItemRow): FormValues {
     ...storedDates({ startDate: row.StartDate, dueDate: row.DueDate }),
     priority: formText(row.Priority),
     status: formText(row.Status),
-    assignee: formText(row.Assignee),
-    assigneePersonId: formText(row.AssigneePersonId),
+    assignee: assignee.text,
+    assigneePersonId: assignee.personId,
     todoType: formText(row.TodoType),
     effortHours: row.EffortHours == null ? "" : String(row.EffortHours),
     notes: formText(row.Notes),

@@ -65,7 +65,7 @@ function escape(text: string): string {
 
 describe("meeting SQL guardrails", () => {
   it("finds every meeting proc", () => {
-    expect(PROCS.size).toBe(43);
+    expect(PROCS.size).toBe(50);
   });
 
   it("labels participants the same way everywhere, guests included", () => {

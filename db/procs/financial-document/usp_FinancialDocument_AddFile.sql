@@ -98,8 +98,9 @@ BEGIN
     INSERT INTO app.FinancialDocumentFile (FinancialDocumentId, FileAttachmentId)
     VALUES (@FinancialDocumentId, @Id);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.FileAttachment', CAST(@Id AS NVARCHAR(64)),
+            @ProjectId, NULLIF(LEFT(@FileName, 255), N''),
             (SELECT f.FileAttachmentId, l.FinancialDocumentId, f.ProjectId, f.FileName, f.ContentType,
                     f.SizeBytes, f.Sha256, f.StorageLocation
              FROM app.FileAttachment f

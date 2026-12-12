@@ -6,6 +6,7 @@ import { buttonClass } from "@/components/ui/button-styles";
 import { Input } from "@/components/ui/form/inputs";
 import { messages } from "@/lib/messages";
 import { formatNumber } from "../../calc/project-format";
+import type { EvmSnapshotDto } from "../../schemas/control";
 import { savedOr, schemaLike } from "../../schemas/project-math-state";
 
 export type UseValue = (value: number | null, label: string, display?: string) => void;
@@ -19,6 +20,16 @@ export interface CardProps {
   /** Days nobody works, "YYYY-MM-DD": the statutory holidays and the viewer's own days. */
   nonWorkingDays?: readonly string[];
   onChange?: (values: unknown) => void;
+  /** The project's own figures today, for the cards that can read them; null when unavailable. */
+  live?: LiveProjectData | null;
+}
+
+/** What the cards can read from the project itself instead of typed examples. */
+export interface LiveProjectData {
+  projectId: number;
+  evm: EvmSnapshotDto | null;
+  /** The risk register, when the reader may open it. */
+  risksHref: string | null;
 }
 
 /** A card's saved values when they still have its examples' shape, else the examples. */

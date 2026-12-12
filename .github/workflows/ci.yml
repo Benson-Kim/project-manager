@@ -313,6 +313,11 @@ jobs:
           node db/tests/responsibility-matrix-procs.cjs
           node db/tests/global-search-procs.cjs
           node db/tests/cross-links-procs.cjs
+          node db/tests/governance-procs.cjs
+          node db/tests/people-procs.cjs
+          node db/tests/pmo-phase5-procs.cjs
+          node db/tests/pmo-phase6-procs.cjs
+          node db/tests/note-page-template-procs.cjs
 
   e2e-tests:
     name: Playwright E2E Smoke Tests

@@ -6,13 +6,16 @@ import {
   updateStakeholder,
   deleteStakeholder,
   getStakeholderById,
+  getStakeholderUsage,
   placeStakeholder,
 } from "../repository/stakeholders";
+import { listStakeholderOptions } from "../repository/stakeholder-options";
 import { stakeholderFormSchema, updateStakeholderFormSchema } from "../schemas/stakeholder-form";
 import {
   deleteStakeholderInput,
   mentionedStakeholderInput,
   placeStakeholderInput,
+  stakeholderUsageInput,
 } from "../schemas/stakeholder";
 
 /** Create a stakeholder (RBAC stakeholders:create — project level checked in-proc, ADR-0021; audited in-proc). */
@@ -50,8 +53,35 @@ export const deleteStakeholderAction = action({
   permission: "stakeholders:delete",
   revalidate: [],
   handler: async (input, ctx) => {
-    await deleteStakeholder(input.stakeholderId, input.rowVer, ctx.session.userId);
+    await deleteStakeholder(
+      input.stakeholderId,
+      input.rowVer,
+      ctx.session.userId,
+      input.reassignToStakeholderId ?? null,
+    );
     return { stakeholderId: input.stakeholderId };
+  },
+});
+
+/**
+ * Where a stakeholder is named, read before deleting it, with the project's other stakeholders who
+ * could take that work (RBAC stakeholders:read — both procs check the project in-proc).
+ */
+export const getStakeholderUsageAction = action({
+  name: "stakeholders.usage",
+  schema: stakeholderUsageInput,
+  permission: "stakeholders:read",
+  licence: "read",
+  revalidate: [],
+  handler: async (input, ctx) => {
+    const usage = await getStakeholderUsage(input.stakeholderId, ctx.session.userId);
+    const replacements =
+      usage.length === 0
+        ? []
+        : (await listStakeholderOptions(input.projectId, ctx.session.userId)).filter(
+            (option) => option.stakeholderId !== input.stakeholderId,
+          );
+    return { usage, replacements };
   },
 });
 

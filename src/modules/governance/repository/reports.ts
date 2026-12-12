@@ -98,6 +98,8 @@ export async function createGovernanceReport(
     OwnerName: input.ownerName,
     ClientName: input.clientName,
     DocumentLink: input.documentLink,
+    OverallRag: input.overallRag,
+    VisibilityScope: input.visibilityScope,
     ActorUserId: actorUserId,
   });
   return governanceReportRowSchema.parse(rows[0]);
@@ -124,6 +126,8 @@ export async function updateGovernanceReport(
     OwnerName: input.ownerName,
     ClientName: input.clientName,
     DocumentLink: input.documentLink,
+    OverallRag: input.overallRag,
+    VisibilityScope: input.visibilityScope,
     ActorUserId: actorUserId,
   });
   return governanceReportRowSchema.parse(rows[0]);

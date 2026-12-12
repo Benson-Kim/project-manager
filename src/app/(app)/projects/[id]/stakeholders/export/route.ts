@@ -5,6 +5,7 @@ import { safeErrorMeta } from "@/lib/log";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
 import { isRowUnavailable } from "@/lib/row-access";
+import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { stakeholderCsvRows } from "@/modules/stakeholders/export";
 import { listStakeholdersForExport } from "@/modules/stakeholders/repository/stakeholders";
 import { parseProjectId } from "../../project-id";
@@ -50,6 +51,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
 
   try {
+    const allows = await getProjectPermissions(projectId, session.userId);
+    if (!allows("stakeholders:read")) return status(404);
     const rows = await listStakeholdersForExport(session.userId, projectId);
     return new Response(toCsv(stakeholderCsvRows(rows)), {
       headers: {

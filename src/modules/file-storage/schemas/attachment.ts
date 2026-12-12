@@ -14,7 +14,19 @@ import { rowVerSchema } from "@/modules/projects/schemas/project";
  * its own folder (db/procs/<owner>/usp_<Owner>_{CanAddFile,AddFile,ListFiles,
  * GetFile,RenameFile,RemoveFile}) and an entry in repository/owners.ts.
  */
-export const ATTACHMENT_OWNERS = ["daily-activity", "financial-document", "note"] as const;
+export const ATTACHMENT_OWNERS = [
+  "daily-activity",
+  "financial-document",
+  "note",
+  "project",
+  "key-deliverable",
+  "requirement",
+  "supplier",
+  "meeting",
+  "decision",
+  "risk-issue",
+  "board-card",
+] as const;
 
 export const attachmentOwnerSchema = z.enum(ATTACHMENT_OWNERS);
 
@@ -156,6 +168,14 @@ export const removeAttachmentInput = z.object({
   fileAttachmentId,
   rowVer: rowVerSchema,
 });
+
+/** One record's attachments, read from a client sheet. */
+export const listAttachmentsInput = z
+  .object({
+    owner: attachmentOwnerSchema,
+    ownerId,
+  })
+  .strict();
 
 export const addLocationInput = z.object({
   owner: attachmentOwnerSchema,

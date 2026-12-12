@@ -39,8 +39,8 @@ BEGIN
     DECLARE @Locked INT;
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @RowProjectId;
 
-    DECLARE @RowType VARCHAR(3), @UpstreamType VARCHAR(3);
-    SELECT @RowType = RequirementType
+    DECLARE @RowType VARCHAR(3), @UpstreamType VARCHAR(3), @DisplayName NVARCHAR(255);
+    SELECT @RowType = RequirementType, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(Requirement)), 255), N'')
     FROM app.Requirement WHERE RequirementId = @RequirementId AND IsDeleted = 0;
     IF @RowType IS NULL
         THROW 50001, N'NOT_FOUND:Requirement not found', 1;
@@ -67,12 +67,16 @@ BEGIN
 
     EXEC dbo.usp_Requirement_AssertNoLinkLoop @RequirementId = @RequirementId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'LinkCreate', N'app.RequirementTrace',
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'LinkCreate', N'app.RequirementTrace',
             CAST(@RequirementId AS NVARCHAR(64)),
+            @DisplayName,
             (SELECT @RequirementId AS requirementId, @UpstreamRequirementId AS upstreamRequirementId,
                     @Rationale AS rationale, @LinkStatus AS linkStatus
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    -- A requirement's tick, estimate or allocation feeds its deliverables' progress (migration 131).
+    EXEC internal.usp_KeyDeliverable_RollUp @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
 
     COMMIT;
 

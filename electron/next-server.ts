@@ -48,6 +48,13 @@ export interface NextServerOptions {
   desktopToken?: string;
   /** Per-launch 256-bit secret enabling idle orphan-file sweeps via /api/internal/files/sweep. */
   sweepToken?: string;
+  /** Calendar sync: the sealed token key, the loopback port and the release's client IDs. */
+  calendar?: {
+    tokenKey: string | null;
+    loopbackPort: number;
+    googleClientId?: string;
+    microsoftClientId?: string;
+  };
   /** Optional resource-integrity gate verified before every server start/restart. */
   verifyIntegrity?: () => void | Promise<void>;
   /** Override utilityProcess.fork for unit testing without spawning Electron. */
@@ -97,7 +104,7 @@ function pickAllowedOsEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export function nextServerEnv(
   opts: Pick<
     NextServerOptions,
-    "db" | "authSecret" | "uploadsDir" | "backupStatusFile" | "licence" | "sweepToken"
+    "db" | "authSecret" | "uploadsDir" | "backupStatusFile" | "licence" | "sweepToken" | "calendar"
   >,
   port = 0,
   base: NodeJS.ProcessEnv = process.env,
@@ -126,6 +133,10 @@ export function nextServerEnv(
     // Empty in the web edition, where the backup status page is not offered.
     BACKUP_STATUS_FILE: opts.backupStatusFile ?? "",
     FILES_SWEEP_TOKEN: opts.sweepToken ?? "",
+    CALENDAR_TOKEN_KEY: opts.calendar?.tokenKey ?? "",
+    CALENDAR_LOOPBACK_PORT: opts.calendar ? String(opts.calendar.loopbackPort) : "",
+    CALENDAR_GOOGLE_CLIENT_ID: opts.calendar?.googleClientId ?? "",
+    CALENDAR_MICROSOFT_CLIENT_ID: opts.calendar?.microsoftClientId ?? "",
     TRUSTED_PROXY_COUNT: "0",
     NEXT_TELEMETRY_DISABLED: "1",
     PM_LICENCE_ENFORCE: opts.licence?.enforce ? "1" : "",

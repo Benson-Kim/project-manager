@@ -13,6 +13,17 @@ import { PriorityChip, PrioritySelect } from "./priority-select";
 
 const W = messages.keyDeliverables.wbs;
 const C = W.card;
+const S = messages.keyDeliverables.schedule;
+
+/** Where an item sat in the chosen baseline, against the card's own left edge (migration 131). */
+export interface BaselineGhost {
+  left: number;
+  width: number;
+  label: string;
+  /** Working days the start and the end moved since the baseline; null where either is undated. */
+  startDays: number | null;
+  endDays: number | null;
+}
 
 export interface GanttCardProps {
   node: WbsNode;
@@ -24,6 +35,12 @@ export interface GanttCardProps {
   selected: boolean;
   critical?: boolean;
   criticalIds?: ReadonlySet<number>;
+  /** On the path that sets its own key deliverable's end, drawn when branch-local slack is shown. */
+  branch?: boolean;
+  /** Working days the plan already overruns its finish through this item; absent with float. */
+  lateDays?: number;
+  /** Absent when no baseline is chosen; null when the item is newer than the baseline. */
+  baseline?: BaselineGhost | null;
   /** The requirements panel below the chart shows this card's. */
   listing: boolean;
   /** Its right edge drags its end: a dated leaf that is not a milestone, for editors. */
@@ -42,6 +59,26 @@ function datesText(node: WbsNode): string {
   const start = toDateInput(node.start);
   const end = toDateInput(node.end);
   return start === end ? start : `${start} – ${end}`;
+}
+
+/** How far the start and the end have moved from the baseline; nothing when neither has. */
+function BaselineVariance({ id, ghost }: { id: number; ghost: BaselineGhost }) {
+  const moves = [
+    { key: "start", days: ghost.startDays, words: S.startVariance },
+    { key: "end", days: ghost.endDays, words: S.endVariance },
+  ].filter((m): m is typeof m & { days: number } => m.days !== null && m.days !== 0);
+  return moves.map((m) => (
+    <span
+      key={m.key}
+      data-testid={`gantt-card-${id}-${m.key}-variance`}
+      title={m.words(m.days)}
+      aria-label={m.words(m.days)}
+      className={`shrink-0 font-semibold tabular-nums ${m.days > 0 ? "text-danger" : "text-ink"}`}
+    >
+      {m.key === "start" ? "▷" : "◁"}
+      {S.variance(m.days)}
+    </span>
+  ));
 }
 
 /** A checklist: the requirements chip's icon. */
@@ -75,6 +112,9 @@ export function GanttCard({
   selected,
   critical = false,
   criticalIds,
+  branch = false,
+  lateDays,
+  baseline,
   listing,
   resizable,
   dragging,
@@ -100,16 +140,28 @@ export function GanttCard({
       data-cl-anchor-label={name}
       data-testid={`gantt-card-${id}`}
       data-critical={critical ? "true" : undefined}
+      data-branch-critical={branch && !critical ? "true" : undefined}
       style={style}
       className={`relative flex shrink-0 flex-col text-left print:break-inside-avoid print:[print-color-adjust:exact] ${
         open
           ? `rounded-[10px] bg-surface p-1.5 ${critical ? "border-[3px] border-danger outline-2 outline-offset-1 outline-danger" : `border-2 ${line.border}`}`
           : critical
             ? "rounded-[10px] outline-2 outline-offset-1 outline-danger"
-            : ""
+            : branch
+              ? "rounded-[10px] outline-2 outline-offset-1 outline-warning outline-dashed"
+              : ""
       } ${selected ? "rounded-[10px] ring-[3px] ring-coral ring-offset-1 ring-offset-surface" : ""} ${dragging ? "z-10 opacity-90 shadow-lg" : ""}`}
       onPointerDown={onSelect}
     >
+      {baseline ? (
+        <span
+          aria-hidden="true"
+          data-testid={`gantt-card-${id}-baseline`}
+          title={baseline.label}
+          className="pointer-events-none absolute -bottom-2 h-1 rounded-full bg-ink-muted/45 print:[print-color-adjust:exact]"
+          style={{ left: baseline.left, width: baseline.width }}
+        />
+      ) : null}
       {resizable ? (
         <span
           aria-hidden="true"
@@ -133,7 +185,13 @@ export function GanttCard({
           type="button"
           data-gantt-handle={id}
           data-testid={`gantt-card-${id}-name`}
-          aria-label={critical ? `${node.code} ${name}, ${C.criticalPath}` : undefined}
+          aria-label={
+            critical
+              ? `${node.code} ${name}, ${C.criticalPath}`
+              : branch
+                ? `${node.code} ${name}, ${S.onBranchPath}`
+                : undefined
+          }
           title={name}
           onClick={onSelect}
           className={`min-w-0 flex-1 truncate text-left text-[13px] font-semibold text-ink focus-visible:outline-2 focus-visible:outline-focus ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
@@ -189,6 +247,23 @@ export function GanttCard({
           <span data-testid={`gantt-card-${id}-dates`} className="truncate tabular-nums">
             {datesText(node)}
           </span>
+        ) : null}
+        {lateDays !== undefined ? (
+          <span
+            data-testid={`gantt-card-${id}-late`}
+            title={S.negativeFloatOf(lateDays)}
+            aria-label={S.negativeFloatOf(lateDays)}
+            className="shrink-0 rounded-sm border border-danger px-1 font-semibold text-danger tabular-nums"
+          >
+            {S.negativeFloat(lateDays)}
+          </span>
+        ) : null}
+        {baseline === null ? (
+          <span data-testid={`gantt-card-${id}-new`} className="shrink-0 italic">
+            {S.newInBaseline}
+          </span>
+        ) : baseline ? (
+          <BaselineVariance id={id} ghost={baseline} />
         ) : null}
         {display.progress ? (
           <ProgressBar

@@ -21,6 +21,16 @@ describe("attachment quota SQL guardrails", () => {
     "daily-activity/usp_DailyActivity_AddFile",
     "note/usp_Note_AddFile",
     "financial-document/usp_FinancialDocument_AddFile",
+    "recycle-bin/usp_RecycleBin_Restore",
+    "project/usp_Project_AddFile",
+    "key-deliverable/usp_KeyDeliverable_AddFile",
+    "requirement/usp_Requirement_AddFile",
+    "supplier/usp_Supplier_AddFile",
+    "meeting/usp_Meeting_AddFile",
+    "decision/usp_Decision_AddFile",
+    "risk-issue/usp_RiskIssue_AddFile",
+    "board-card/usp_BoardCard_AddFile",
+    "board/usp_Board_SetProject",
   ])("%s takes the destination's quota lock inside its transaction", (proc) => {
     const text = sql(proc);
     expect(text).toContain("THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))");
@@ -36,6 +46,23 @@ describe("attachment quota SQL guardrails", () => {
       "daily-activity/usp_DailyActivity_CanAddFile",
       "note/usp_Note_AddFile",
       "note/usp_Note_CanAddFile",
+      "project/usp_Project_AddFile",
+      "project/usp_Project_CanAddFile",
+      "key-deliverable/usp_KeyDeliverable_AddFile",
+      "key-deliverable/usp_KeyDeliverable_CanAddFile",
+      "requirement/usp_Requirement_AddFile",
+      "requirement/usp_Requirement_CanAddFile",
+      "supplier/usp_Supplier_AddFile",
+      "supplier/usp_Supplier_CanAddFile",
+      "meeting/usp_Meeting_AddFile",
+      "meeting/usp_Meeting_CanAddFile",
+      "decision/usp_Decision_AddFile",
+      "decision/usp_Decision_CanAddFile",
+      "risk-issue/usp_RiskIssue_AddFile",
+      "risk-issue/usp_RiskIssue_CanAddFile",
+      "board-card/usp_BoardCard_AddFile",
+      "board-card/usp_BoardCard_CanAddFile",
+      "board/usp_Board_SetProject",
     ]) {
       expect(sql(proc), proc).toContain(
         "@ProjectId IS NULL AND ProjectId IS NULL AND CreatedBy = @ActorUserId",
@@ -111,6 +138,16 @@ describe("attachment quota SQL guardrails", () => {
     "daily-activity/usp_DailyActivity_Update",
     "note/usp_Note_AddFile",
     "financial-document/usp_FinancialDocument_AddFile",
+    "recycle-bin/usp_RecycleBin_Restore",
+    "project/usp_Project_AddFile",
+    "key-deliverable/usp_KeyDeliverable_AddFile",
+    "requirement/usp_Requirement_AddFile",
+    "supplier/usp_Supplier_AddFile",
+    "meeting/usp_Meeting_AddFile",
+    "decision/usp_Decision_AddFile",
+    "risk-issue/usp_RiskIssue_AddFile",
+    "board-card/usp_BoardCard_AddFile",
+    "board/usp_Board_SetProject",
   ])("%s refuses NULL or non-positive @QuotaBytes when adding or moving file bytes", (proc) => {
     expect(sql(proc)).toMatch(/IF @QuotaBytes IS NULL OR @QuotaBytes <= 0\s+THROW 50004/);
   });

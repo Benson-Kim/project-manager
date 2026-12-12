@@ -6,6 +6,7 @@ import {
   ipcMain,
   Menu,
   powerMonitor,
+  safeStorage,
   screen,
   session,
   shell,
@@ -14,6 +15,11 @@ import {
   type ContextMenuParams,
   type WebContents,
 } from "electron";
+import {
+  CALENDAR_LOOPBACK_PORT,
+  calendarCallbackListener,
+  loadCalendarTokenKey,
+} from "./calendar-loopback";
 import { spawn } from "child_process";
 import crypto from "crypto";
 import fs from "fs";
@@ -160,6 +166,14 @@ const grammar = new GrammarChecker({
 
 let config: MachineConfig | null = null;
 let server: NextServer | null = null;
+const calendarSignIn = calendarCallbackListener({
+  onCallback: (query) => {
+    if (!server || !mainWindow) return;
+    mainWindow.loadURL(`${server.url}/api/calendar-sync/callback?${query}`).catch(() => undefined);
+    showMain();
+  },
+  onError: (err) => log.warn(`[calendar-sync] sign-in listener: ${describeError(err)}`),
+});
 let databaseRecovery: DatabaseRecovery | null = null;
 let databaseRequest: Promise<boolean> | undefined;
 const showPrintPreview = createPrintPreview({
@@ -280,6 +294,7 @@ function guardContents(contents: WebContents, origin: string): void {
     } catch {
       return;
     }
+    void calendarSignIn.watch(target);
     if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
       shell.openExternal(target).catch(() => undefined);
   };
@@ -1519,6 +1534,13 @@ async function bootstrap(): Promise<void> {
       licence: licence.server,
       desktopToken,
       sweepToken,
+      calendar: {
+        tokenKey: loadCalendarTokenKey(
+          path.join(app.getPath("userData"), "calendar-key.bin"),
+          safeStorage,
+        ),
+        loopbackPort: CALENDAR_LOOPBACK_PORT,
+      },
       verifyIntegrity: () => {
         verifyResourceIntegrity();
       },

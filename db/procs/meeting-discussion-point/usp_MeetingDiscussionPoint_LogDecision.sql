@@ -17,13 +17,22 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @MeetingId INT, @MeetingDate DATETIME2, @Text NVARCHAR(MAX);
-    SELECT @ProjectId = m.ProjectId, @MeetingId = m.MeetingId, @MeetingDate = m.StartDate, @Text = dp.DiscussionPoint
+    DECLARE @ProjectId INT, @MeetingId INT, @MeetingDate DATETIME2, @Text NVARCHAR(MAX), @VisibilityScope VARCHAR(10);
+    SELECT @ProjectId = m.ProjectId, @MeetingId = m.MeetingId, @MeetingDate = m.StartDate, @Text = dp.DiscussionPoint, @VisibilityScope = m.VisibilityScope
     FROM app.MeetingDiscussionPoint AS dp
     JOIN app.MeetingAgendaItem AS a ON a.MeetingAgendaItemId = dp.AgendaItemId AND a.IsDeleted = 0
     JOIN app.Meeting AS m ON m.MeetingId = a.MeetingId AND m.IsDeleted = 0
     WHERE dp.MeetingDiscussionPointId = @MeetingDiscussionPointId AND dp.IsDeleted = 0;
     IF @ProjectId IS NULL
+        THROW 50001, N'NOT_FOUND:MeetingDiscussionPoint not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingDiscussionPoint not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -70,8 +79,8 @@ BEGIN
              @Now, @ActorUserId);
         SET @LinkedId = SCOPE_IDENTITY();
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'Create', N'app.Decision', CAST(@LinkedId AS NVARCHAR(64)),
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+        VALUES (@ActorUserId, N'Create', N'app.Decision', CAST(@LinkedId AS NVARCHAR(64)), @ProjectId, TRIM(@Title),
                 (SELECT DecisionId, [ProjectId], DecisionNumber, [Title], [DateLogged],
                         [ProblemContext], @MeetingDiscussionPointId AS FromDiscussionPointId
                  FROM app.Decision WHERE DecisionId = @LinkedId
@@ -81,13 +90,15 @@ BEGIN
         SET DecisionId = @LinkedId, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
         WHERE MeetingDiscussionPointId = @MeetingDiscussionPointId;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
         VALUES (@ActorUserId, N'Update', N'app.MeetingDiscussionPoint',
-                CAST(@MeetingDiscussionPointId AS NVARCHAR(64)),
+                CAST(@MeetingDiscussionPointId AS NVARCHAR(64)), @ProjectId, LEFT(TRIM(@Text), 255),
                 (SELECT @MeetingDiscussionPointId AS MeetingDiscussionPointId,
                         @LinkedId AS DecisionId
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'decision', @EntityId = @LinkedId;
 
     COMMIT;
 

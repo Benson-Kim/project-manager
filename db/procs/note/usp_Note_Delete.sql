@@ -15,13 +15,22 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Note WITH (UPDLOCK, HOLDLOCK) WHERE NoteId = @NoteId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @NoteTitle NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope, @NoteTitle = [Title] FROM app.Note WITH (UPDLOCK, HOLDLOCK) WHERE NoteId = @NoteId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
     IF @RowProjectId IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -75,8 +84,8 @@ BEGIN
         DeletedBy    = @ActorUserId
     WHERE NoteId = @NoteId AND IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Note', CAST(@NoteId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.Note', CAST(@NoteId AS NVARCHAR(64)), @RowProjectId, @NoteTitle, @Before);
 
     -- Its attachments go with it (ADR-0026 §2), each audited; the bytes stay for the sweep's grace period.
     DECLARE @Removed TABLE (FileAttachmentId INT PRIMARY KEY);
@@ -89,13 +98,17 @@ BEGIN
     JOIN app.NoteFile l ON l.FileAttachmentId = f.FileAttachmentId
     WHERE l.NoteId = @NoteId AND f.IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     SELECT @ActorUserId, N'Delete', N'app.FileAttachment', CAST(r.FileAttachmentId AS NVARCHAR(64)),
+           f.ProjectId, f.FileName,
            (SELECT f.FileAttachmentId, @NoteId AS NoteId, f.ProjectId, f.FileName,
                    f.ContentType, f.SizeBytes, f.Sha256, f.StorageLocation
             FROM app.FileAttachment f WHERE f.FileAttachmentId = r.FileAttachmentId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @Removed r;
+    FROM @Removed r
+    JOIN app.FileAttachment f ON f.FileAttachmentId = r.FileAttachmentId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'note', @EntityId = @NoteId;
 
     COMMIT;
 END;

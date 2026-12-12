@@ -65,6 +65,7 @@ export default async function RequirementCanvasPage({
     getProjectPermissions(projectId, session.userId),
     orNotFound(listDeliverableOptions(projectId, session.userId)),
   ]);
+  if (!allows("requirements:read")) notFound();
   const filter = parseWbsFilter(raw.wbs);
   const listed = filterCanvases(canvases, filter);
   const canvas = pickCanvas(canvases, listed, raw.canvas);

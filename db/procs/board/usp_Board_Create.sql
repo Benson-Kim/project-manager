@@ -79,8 +79,8 @@ BEGIN
            TRY_CAST(c.WipLimit AS INT), c.SortOrder, @ActorUserId
     FROM @Columns c;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Board', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.Board', CAST(@Id AS NVARCHAR(64)), @ProjectId, LEFT(LTRIM(RTRIM(@Name)), 255),
             (SELECT b.BoardId, b.ProjectId, b.[Name], b.[Description],
                     Columns = (SELECT c.BoardColumnId, c.[Name], c.Category, c.WipLimit, c.SortOrder
                                FROM app.BoardColumn c
@@ -89,6 +89,8 @@ BEGIN
                                FOR JSON PATH, INCLUDE_NULL_VALUES)
              FROM app.Board b WHERE b.BoardId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board', @EntityId = @Id;
 
     COMMIT;
 

@@ -24,9 +24,10 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @DisplayName NVARCHAR(255);
     SELECT @CurrentVer = CAST(RowVer AS BIGINT),
-           @RowProjectId = ProjectId
+           @RowProjectId = ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(COALESCE([Task], [Requester]))), 255), N'')
     FROM app.DailyActivity WITH (UPDLOCK, HOLDLOCK)
     WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
@@ -128,12 +129,16 @@ BEGIN
     WHERE DailyActivityId = @DailyActivityId AND (@ProjectId IS NULL OR ProjectId <> @ProjectId);
 
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT DailyActivityId, [ProjectId], [Task]
+        (SELECT DailyActivityId, [ProjectId], [Task], KeyDeliverableId, BoardCardId, FinancialLineId
          FROM app.DailyActivity WHERE DailyActivityId = @DailyActivityId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES);
 
+    -- What the activity was spent on belongs to the project it leaves.
     UPDATE app.DailyActivity SET
         [ProjectId]  = @ProjectId,
+        KeyDeliverableId = CASE WHEN ProjectId = @ProjectId THEN KeyDeliverableId END,
+        BoardCardId      = CASE WHEN ProjectId = @ProjectId THEN BoardCardId END,
+        FinancialLineId  = CASE WHEN ProjectId = @ProjectId THEN FinancialLineId END,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0
@@ -151,8 +156,9 @@ BEGIN
            OR (f.ProjectId IS NULL AND @ProjectId IS NOT NULL)
            OR (f.ProjectId IS NOT NULL AND @ProjectId IS NULL));
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    SELECT @ActorUserId, N'Move', N'app.FileAttachment', CAST(m.FileAttachmentId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    SELECT @ActorUserId, @ProjectId, N'Move', N'app.FileAttachment', CAST(m.FileAttachmentId AS NVARCHAR(64)),
+           NULLIF(LEFT(f2.FileName, 255), N''),
            (SELECT m.FileAttachmentId AS FileAttachmentId, @DailyActivityId AS DailyActivityId,
                    m.OldProjectId AS ProjectId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
@@ -160,13 +166,19 @@ BEGIN
                    f.SizeBytes, f.Sha256
             FROM app.FileAttachment f WHERE f.FileAttachmentId = m.FileAttachmentId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
-    FROM @MovedFiles m;
+    FROM @MovedFiles m
+    JOIN app.FileAttachment f2 ON f2.FileAttachmentId = m.FileAttachmentId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'SetProject', N'app.DailyActivity', CAST(@DailyActivityId AS NVARCHAR(64)), @Before,
-            (SELECT DailyActivityId, [ProjectId], [Task]
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'SetProject', N'app.DailyActivity', CAST(@DailyActivityId AS NVARCHAR(64)),
+            @DisplayName, @Before,
+            (SELECT DailyActivityId, [ProjectId], [Task], KeyDeliverableId, BoardCardId, FinancialLineId
              FROM app.DailyActivity WHERE DailyActivityId = @DailyActivityId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.DailyActivity', @EntityId = @DailyActivityId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'daily-activity', @EntityId = @DailyActivityId;
 
     COMMIT;
 
@@ -187,6 +199,11 @@ BEGIN
            [AssignedTo],
            [TaskType],
            [Progress],
+           KeyDeliverableId,
+           BoardCardId,
+           FinancialLineId,
+           IsBillable,
+           HourlyRateSnapshot,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

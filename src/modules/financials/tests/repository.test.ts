@@ -44,6 +44,8 @@ const savedLine = {
   CostCategory: null,
   FundingSource: null,
   Supplier: null,
+  SupplierId: null,
+  KeyDeliverableId: null,
   GlAccount: null,
   FinancialTaxProfileId: 1,
   IsRecurrent: false,
@@ -63,6 +65,10 @@ const savedTx = {
   Description: null,
   Amount: 5000,
   TaxRate: 0.056879,
+  TransactionKind: "actual",
+  CommitmentId: null,
+  PurchaseOrderRef: null,
+  SupplierId: null,
   RowVer: "16",
 };
 
@@ -263,6 +269,10 @@ describe("financials repository", () => {
       Reference: "F-1",
       Description: null,
       Amount: "5000.00",
+      TransactionKind: "actual",
+      CommitmentId: null,
+      PurchaseOrderRef: null,
+      SupplierId: null,
       IsForecast: false,
       ActorUserId: 7,
     });

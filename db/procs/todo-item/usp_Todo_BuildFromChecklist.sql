@@ -62,6 +62,7 @@ BEGIN
         INSERT INTO app.TodoItem ([ProjectId], [TodoItem], [DueDate], [Status], CreatedBy)
         VALUES (@ProjectId, LEFT(@Title, 255), @Due, N'Not Started', @ActorUserId);
         DECLARE @TodoId INT = SCOPE_IDENTITY();
+        EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @TodoId;
 
         UPDATE app.ChecklistCell SET TodoItemId = @TodoId, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE ChecklistItemId = @ChecklistItemId AND ChecklistColumnId = @ChecklistColumnId;
@@ -72,14 +73,16 @@ BEGIN
         UPDATE app.ChecklistItem SET UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE ChecklistItemId = @ChecklistItemId;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'BuildFromChecklist', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+        VALUES (@ActorUserId, @ProjectId, N'BuildFromChecklist', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
+                NULLIF(LEFT(LTRIM(RTRIM(@Title)), 255), N''),
                 (SELECT @TodoId AS TodoItemId, @ProjectId AS ProjectId, LEFT(@Title, 255) AS TodoItem,
                         @Due AS DueDate, N'Not Started' AS [Status]
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'Update', N'app.ChecklistCell',
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+        VALUES (@ActorUserId, @ProjectId, N'Update', N'app.ChecklistCell',
                 CAST(@ChecklistItemId AS NVARCHAR(30)) + N':' + CAST(@ChecklistColumnId AS NVARCHAR(30)),
+                NULLIF(LEFT(LTRIM(RTRIM(@Title)), 255), N''),
                 (SELECT @TodoId AS todoId FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END;
 

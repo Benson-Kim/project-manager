@@ -52,6 +52,8 @@ export function testReport(
     documentNumber: `Atlas-${reportType}-0001`,
     versionLabel: "0.1",
     releaseState: "Draft",
+    overallRag: "Green",
+    visibilityScope: "Shared",
     reportDate: "2026-12-09",
     periodStart: null,
     periodEnd: null,

@@ -8,6 +8,7 @@ import { logRefusal } from "@/lib/refusal-log";
 import { isRowUnavailable } from "@/lib/row-access";
 import { financialCsvRows } from "@/modules/financials/calc/export";
 import { getFinancialSheet } from "@/modules/financials/repository/financials";
+import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 
 /**
  * GET /projects/<id>/financials/<financialId>/export — the financial as CSV
@@ -58,6 +59,8 @@ export async function GET(
   }
 
   try {
+    const allows = await getProjectPermissions(projectId.data, session.userId);
+    if (!allows("financials:read")) return status(404);
     const sheet = await getFinancialSheet(sheetId.data, session.userId);
     if (sheet.financial.projectId !== projectId.data) return status(404);
     return new Response(toCsv(financialCsvRows(sheet)), {

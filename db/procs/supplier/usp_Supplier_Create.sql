@@ -47,8 +47,9 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Supplier', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.Supplier', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@SupplierName)), 255), N''),
             (SELECT SupplierId, [ProjectId], [SupplierName], [ContactPerson], [EmailAddress], [ContractStartDate], [ContractEndDate], [Rating], [Address], [ProvinceOrState], [Country], [PostalCode], [City]
              FROM app.Supplier WHERE SupplierId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

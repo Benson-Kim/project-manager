@@ -18,13 +18,17 @@ BEGIN
     DECLARE @ProjectId INT = (SELECT ProjectId FROM app.Board WHERE BoardId = @BoardId);
 
     DECLARE @Changed TABLE (
-        TodoItemId INT NOT NULL PRIMARY KEY,
-        Retire     BIT NOT NULL,
-        BeforeJson NVARCHAR(MAX) NOT NULL
+        TodoItemId  INT NOT NULL PRIMARY KEY,
+        ProjectId   INT NULL,
+        DisplayName NVARCHAR(255) NULL,
+        Retire      BIT NOT NULL,
+        BeforeJson  NVARCHAR(MAX) NOT NULL
     );
 
-    INSERT INTO @Changed (TodoItemId, Retire, BeforeJson)
+    INSERT INTO @Changed (TodoItemId, ProjectId, DisplayName, Retire, BeforeJson)
     SELECT t.TodoItemId,
+           CASE WHEN c.IsDeleted = 1 THEN COALESCE(@ProjectId, t.ProjectId) ELSE @ProjectId END,
+           NULLIF(LEFT(LTRIM(RTRIM(t.TodoItem)), 255), N''),
            c.IsDeleted,
            (SELECT t.TodoItemId, t.ProjectId, t.BoardCardId, t.TodoItem, t.DueDate, t.Status
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
@@ -50,11 +54,13 @@ BEGIN
     FROM app.TodoItem t
     JOIN @Changed x ON x.TodoItemId = t.TodoItemId AND x.Retire = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
     SELECT @ActorUserId,
+           x.ProjectId,
            CASE WHEN x.Retire = 1 THEN N'Delete' ELSE N'FollowBoard' END,
            N'app.TodoItem',
            CAST(x.TodoItemId AS NVARCHAR(64)),
+           x.DisplayName,
            x.BeforeJson,
            CASE WHEN x.Retire = 0 THEN
                (SELECT t.TodoItemId, t.ProjectId, t.BoardCardId, t.TodoItem, t.DueDate, t.Status
@@ -62,5 +68,12 @@ BEGIN
                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
            END
     FROM @Changed x;
+
+    DECLARE @SyncId INT = (SELECT MIN(TodoItemId) FROM @Changed);
+    WHILE @SyncId IS NOT NULL
+    BEGIN
+        EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @SyncId;
+        SET @SyncId = (SELECT MIN(TodoItemId) FROM @Changed WHERE TodoItemId > @SyncId);
+    END;
 END;
 GO

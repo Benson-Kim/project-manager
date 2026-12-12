@@ -22,7 +22,7 @@ describe("attachment schemas (ADR-0026)", () => {
   });
 
   it.each([
-    { owner: "project", ownerId: "1", name: "a.pdf" },
+    { owner: "lesson", ownerId: "1", name: "a.pdf" },
     { owner: "daily-activity", ownerId: "1.5", name: "a.pdf" },
     { owner: "daily-activity", ownerId: "1", name: "" },
     { owner: "daily-activity", ownerId: "1", name: "a.png", inline: "true" },

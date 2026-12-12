@@ -14,6 +14,25 @@ const stakeholderList = stripComments(
 const supplierList = stripComments(readFileSync("db/procs/supplier/usp_Supplier_List.sql", "utf8"));
 const browseProc = stripComments(readFileSync("db/procs/search/usp_Search_Browse.sql", "utf8"));
 
+/** The fifteen kinds read from app.SearchDocument (ADR-0091), in the allowlists' order. */
+const DOCUMENT_KINDS = [
+  "project",
+  "key-deliverable",
+  "requirement",
+  "risk-issue",
+  "decision",
+  "meeting",
+  "note",
+  "note-tab",
+  "board",
+  "board-card",
+  "todo-item",
+  "daily-activity",
+  "assumption-constraint",
+  "objective",
+  "checklist",
+];
+
 describe("global search SQL guardrails (ADR-0073)", () => {
   it("resolves actor role from auth.User before checking inputs or touching project tables", () => {
     const actorCall = globalProc.search(
@@ -49,7 +68,13 @@ describe("global search SQL guardrails (ADR-0073)", () => {
 
   it("validates @Kinds against the closed allowlist and rejects empty/unknown tokens", () => {
     expect(globalProc).toContain("STRING_SPLIT(@Kinds, N',')");
-    expect(globalProc).toContain("WHERE Kind NOT IN (N'keyword', N'stakeholder', N'supplier')");
+    const allowlist = globalProc.match(/WHERE Kind NOT IN \(([^)]*)\)/)?.[1] ?? "";
+    expect([...allowlist.matchAll(/N'([a-z-]+)'/g)].map((m) => m[1])).toEqual([
+      "keyword",
+      "stakeholder",
+      "supplier",
+      ...DOCUMENT_KINDS,
+    ]);
     expect(globalProc).toMatch(/THROW\s+50004,\s*N'VALIDATION:/);
   });
 
@@ -107,7 +132,7 @@ describe("browse SQL guardrails", () => {
       /EXEC\s+dbo\.usp_User_GetActorRole\s+@UserId\s*=\s*@ActorUserId\s*,\s*@Role\s*=\s*@ActorRole\s+OUTPUT/,
     );
     const kindCheck = browseProc.search(
-      /@Kind\s+NOT\s+IN\s+\(N'keyword',\s*N'stakeholder',\s*N'supplier'\)/,
+      /@Kind\s+NOT\s+IN\s+\(N'keyword',\s*N'stakeholder',\s*N'supplier',/,
     );
     const firstQuery = browseProc.search(/\bFROM\s+app\./);
     expect(actorCall).toBeGreaterThan(-1);
@@ -122,7 +147,7 @@ describe("browse SQL guardrails", () => {
     expect(browseProc).toMatch(/WHEN\s+@Page\s*>\s*100000\s+THEN\s+100000/);
     const pages =
       browseProc.match(/OFFSET\s+@Offset\s+ROWS\s+FETCH\s+NEXT\s+@PageSize\s+ROWS\s+ONLY/g) ?? [];
-    expect(pages).toHaveLength(3);
+    expect(pages).toHaveLength(4);
   });
 
   it("repeats the access predicates of the search proc on every kind", () => {
@@ -139,7 +164,7 @@ describe("browse SQL guardrails", () => {
 
   it("sorts every kind by title, project and id so a page is stable and carries the full count", () => {
     const totals = browseProc.match(/COUNT\(\*\)\s+OVER\s+\(\)\s+AS\s+Total/g) ?? [];
-    expect(totals).toHaveLength(3);
+    expect(totals).toHaveLength(4);
     expect(browseProc).toMatch(/k\.KeywordId\s+ASC\s+OFFSET/);
     expect(browseProc).toMatch(/s\.StakeholderId\s+ASC\s+OFFSET/);
     expect(browseProc).toMatch(/sp\.SupplierId\s+ASC\s+OFFSET/);

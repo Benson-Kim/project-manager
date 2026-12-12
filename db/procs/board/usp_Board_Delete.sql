@@ -20,8 +20,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @CurrentVer BIGINT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @CurrentVer BIGINT, @ProjectId INT, @BoardName NVARCHAR(200);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @ProjectId = ProjectId, @BoardName = [Name]
     FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
@@ -48,8 +48,12 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Board was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Board', CAST(@BoardId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.Board', CAST(@BoardId AS NVARCHAR(64)), @ProjectId, LEFT(@BoardName, 255), @Before);
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board', @EntityId = @BoardId;
 
     COMMIT;
 END;

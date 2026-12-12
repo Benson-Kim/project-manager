@@ -1,8 +1,8 @@
 // Behaviour checks for the non-working-day procs (vacation, days off, statutory holidays).
 // The table holds two scopes in one place, so the whole risk is that one scope's rule leaks into
 // the other: a statutory holiday is app-wide, shows on every project and only an administrator
-// may set or drop one, while a vacation day or a day off is one person's and nobody else's to
-// read or remove. These assertions pin both rules in the procs, where they are enforced, rather
+// may set or drop one, while a vacation day or a day off is one person's: only they read it, and
+// only they, an administrator or their project manager may mark or remove it. These assertions pin both rules in the procs, where they are enforced, rather
 // than in the dialog that calls them.
 //
 // Runs against the seeded database in the CI db-apply job (E2E_SEED=1: users 1 admin, 3 e2e-pm
@@ -90,8 +90,8 @@ const remove = (id, rowVer, actor) =>
   const [mine] = await create(MANAGER, { Dates: JSON.stringify([d(0), d(1)]) });
   ok(mine.length === 2, "a batch marks every day picked");
   ok(
-    mine.every((r) => r.UserId === MANAGER),
-    "a vacation day is stored under its owner",
+    mine.every((r) => r.UserId === MANAGER && r.PersonId !== null),
+    "a vacation day is stored under its owner and their person",
   );
 
   const [again] = await create(MANAGER, { Dates: JSON.stringify([d(0), d(2)]) });
@@ -106,14 +106,16 @@ const remove = (id, rowVer, actor) =>
   await expectCode(50003, "nobody else may take another person's day off the calendar", () =>
     remove(mine[0].NonWorkingDayId, mine[0].RowVer, VIEWER),
   );
-  await expectCode(50003, "not even an administrator may touch someone's own day", () =>
-    remove(mine[0].NonWorkingDayId, mine[0].RowVer, ADMIN),
-  );
   await expectCode(50002, "a stale row version refuses the delete", () =>
     remove(mine[0].NonWorkingDayId, Number(mine[0].RowVer) - 1, MANAGER),
   );
   await remove(mine[0].NonWorkingDayId, mine[0].RowVer, MANAGER);
   ok((await list(MANAGER, d(0), d(0)))[0].length === 0, "the owner's own delete took effect");
+  await remove(mine[1].NonWorkingDayId, mine[1].RowVer, ADMIN);
+  ok(
+    (await list(MANAGER, d(1), d(1)))[0].length === 0,
+    "an administrator may clear someone's day, as their manager may (ADR-0090)",
+  );
 
   // ---- a statutory holiday is everyone's, and the administrator's to set ----------------------
   await expectCode(50003, "a manager cannot set a holiday the whole app sees", () =>
@@ -162,12 +164,13 @@ const remove = (id, rowVer, actor) =>
   await expectCode(50004, "a window wider than the years the sums reach is refused", () =>
     list(MANAGER, d(0), d(1200)),
   );
+  await create(MANAGER, { Dates: JSON.stringify([d(999)]) });
   ok(
     (await list(MANAGER, d(0), d(1000)))[0].length >= 2,
     "a window of a few years comes back in one read",
   );
 
-  for (const row of [...mine.slice(1), ...again])
+  for (const row of [...mine.slice(2), ...again])
     await remove(row.NonWorkingDayId, row.RowVer, MANAGER).catch(() => {});
 
   console.log(`${passes} passed, ${failures} failed`);

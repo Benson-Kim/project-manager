@@ -11,14 +11,23 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:RiskIssue not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:RiskIssue not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'risks-issues:read', @AllowProjectless = 0;
 
     SELECT RiskIssueId,
            [ProjectId],
@@ -31,7 +40,10 @@ BEGIN
            [Probability],
            [MitigationPlan],
            [Owner],
+           [OwnerPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = RiskIssue.OwnerPersonId) AS OwnerPersonName,
            [DueDate],
+           VisibilityScope,
            [IssueType],
            [RaisedBy],
            [ReportAuthor],

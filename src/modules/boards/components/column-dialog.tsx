@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/form/inputs";
 import { Combobox } from "@/components/ui/form/combobox";
 import { Field } from "@/components/ui/form/field";
+import { useLookupLists } from "@/components/ui/lookup-lists";
 import { messages } from "@/lib/messages";
 import type { BoardView } from "../schemas/board-view";
 import {
@@ -11,6 +12,7 @@ import {
   deleteBoardColumnInput,
 } from "../schemas/board-column";
 import { BOARD_COLUMN_NAME_MAX, COLUMN_CATEGORIES, WIP_LIMIT_MAX } from "../schemas/board-rules";
+import { DELIVERABLE_STATUS_LIST, mappedStatusChoices } from "../schemas/board-flow";
 import { boardFormSchema } from "../schemas/board-form";
 import {
   createBoardColumnAction,
@@ -20,6 +22,7 @@ import {
 import { BoardForm, BoardField } from "./board-form";
 import { BoardConfirm } from "./board-confirm";
 const M = messages.boards;
+const S = messages.boardFlow.sync;
 export function ColumnDialog({
   board,
   id,
@@ -34,6 +37,7 @@ export function ColumnDialog({
   const column = board.columns.find((c) => c.BoardColumnId === id);
   const choices = board.columns.filter((c) => c.BoardColumnId !== id);
   const [target, setTarget] = useState<number | null>(choices[0]?.BoardColumnId ?? null);
+  const statusList = useLookupLists().lists[DELIVERABLE_STATUS_LIST];
   if (id && !column) return null;
   if (deleting && column)
     return (
@@ -103,6 +107,24 @@ export function ColumnDialog({
           defaultValue={column?.WipLimit ?? ""}
         />
       </BoardField>
+      {column ? (
+        <div className="flex flex-col gap-1">
+          <BoardField name="mappedDeliverableStatus" label={S.column}>
+            <Combobox
+              name="mappedDeliverableStatus"
+              defaultValue={column.MappedDeliverableStatus ?? ""}
+              options={[
+                { value: "", label: S.columnNone },
+                ...mappedStatusChoices(statusList, column.MappedDeliverableStatus).map((label) => ({
+                  value: label,
+                  label,
+                })),
+              ]}
+            />
+          </BoardField>
+          <p className="text-sm text-ink-muted">{S.columnHint}</p>
+        </div>
+      ) : null}
     </BoardForm>
   );
 }

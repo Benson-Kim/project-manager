@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LOOKUP_LABEL_MAX } from "@/lib/lookup-lists";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 import { BOARD_COLUMN_NAME_MAX, COLUMN_CATEGORIES, WIP_LIMIT_MAX } from "./board-rules";
 
@@ -40,6 +41,11 @@ export const updateBoardColumnInput = z.object({
   name: columnName,
   category: z.enum(COLUMN_CATEGORIES),
   wipLimit: wipLimit,
+  /**
+   * A label of the deliverable status list, or null for none; left out keeps the column's own.
+   * The proc checks the label against the live list.
+   */
+  mappedDeliverableStatus: z.string().trim().min(1).max(LOOKUP_LABEL_MAX).nullish(),
 });
 
 export type UpdateBoardColumnInput = z.input<typeof updateBoardColumnInput>;

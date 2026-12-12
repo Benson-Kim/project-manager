@@ -50,6 +50,7 @@ export const stakeholderRowSchema = z.object({
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
+  PersonId: z.number().int().positive().nullish(),
 });
 
 export type StakeholderRow = z.infer<typeof stakeholderRowSchema>;
@@ -105,10 +106,29 @@ export const mentionedStakeholderInput = z.object({
   stakeholderId: z.coerce.number().int().positive(),
 });
 
-export const deleteStakeholderInput = z.object({
+export const deleteStakeholderInput = z
+  .object({
+    stakeholderId: z.coerce.number().int().positive(),
+    rowVer: rowVerSchema,
+    /** Who takes the work that names this stakeholder; required by the proc when there is any. */
+    reassignToStakeholderId: z.coerce.number().int().positive().nullish(),
+  })
+  .refine((input) => input.reassignToStakeholderId !== input.stakeholderId, {
+    message: "Pick someone else",
+    path: ["reassignToStakeholderId"],
+  });
+
+/** Where a stakeholder is named before it is deleted, one row per register. */
+export const stakeholderUsageInput = z.object({
   stakeholderId: z.coerce.number().int().positive(),
-  rowVer: rowVerSchema,
+  projectId: z.coerce.number().int().positive(),
 });
+
+export const stakeholderUsageRowSchema = z
+  .object({ EntityName: z.string(), UsageCount: z.coerce.number().int().nonnegative() })
+  .transform((row) => ({ entityName: row.EntityName, usageCount: row.UsageCount }));
+
+export type StakeholderUsage = z.output<typeof stakeholderUsageRowSchema>;
 
 export type DeleteStakeholderInput = z.input<typeof deleteStakeholderInput>;
 

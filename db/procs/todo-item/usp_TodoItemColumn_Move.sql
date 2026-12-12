@@ -13,8 +13,8 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT;
-    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT, @DisplayName NVARCHAR(255);
+    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @DisplayName = NULLIF(LEFT(Name, 255), N'')
     FROM app.TodoItemColumn WHERE TodoItemColumnId = @TodoItemColumnId AND IsDeleted = 0;
     IF @Found = 0
         THROW 50001, N'NOT_FOUND:Column not found', 1;
@@ -53,8 +53,9 @@ BEGIN
         FROM app.TodoItemColumn c JOIN @Order o ON o.ColumnId = c.TodoItemColumnId
         WHERE c.SortOrder <> o.Place OR c.TodoItemColumnId IN (@TodoItemColumnId, @OtherId);
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'Move', N'app.TodoItemColumn', CAST(@TodoItemColumnId AS NVARCHAR(64)),
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+        VALUES (@ActorUserId, @ProjectId, N'Move', N'app.TodoItemColumn', CAST(@TodoItemColumnId AS NVARCHAR(64)),
+                @DisplayName,
                 (SELECT @Direction AS direction FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END;
 

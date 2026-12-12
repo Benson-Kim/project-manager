@@ -24,9 +24,9 @@ describe("minutes layout", () => {
   it("runs agenda, summary, added sections, conclusion, the carry-over, then the actions", () => {
     expectInOrder(source("minutes-editor.tsx"), [
       'sectionKey="Agenda"',
-      "{notes}",
+      "Summary: notes",
       "<CustomSections",
-      "{conclusion}",
+      "Conclusion: conclusion",
       'data-testid="carried-over"',
       "<ActionItemsTable",
     ]);
@@ -41,14 +41,20 @@ describe("minutes layout", () => {
   });
 
   it("prints in the same order, with the actions last", () => {
-    expectInOrder(printPage(), [
+    expectInOrder(source("minutes-document.tsx"), [
       'data-testid="print-agenda-item"',
       'data-testid="print-summary"',
       'data-testid="print-custom-section"',
-      "M.conclusion)}",
+      'data-testid="print-conclusion"',
       "<CarriedOverTable",
       'data-testid="print-action-items"',
     ]);
+  });
+
+  it("prints through the one minutes document", () => {
+    expect(printPage()).toContain("<MinutesPrintView");
+    expect(source("minutes-print-view.tsx")).toContain("<MinutesDocument");
+    expect(source("minutes-print-layout.tsx")).toContain("<MinutesDocument");
   });
 
   it("puts the Summary panel before the Conclusion panel", () => {

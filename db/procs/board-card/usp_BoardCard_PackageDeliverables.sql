@@ -60,17 +60,28 @@ BEGIN
     )
         THROW 50004, N'VALIDATION:That sprint cannot take cards', 1;
 
-    DECLARE @Id INT, @DeliverableProject INT;
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
+    DECLARE @Id INT, @DeliverableProject INT, @DeliverableScope VARCHAR(10);
     DECLARE deliverables CURSOR LOCAL FAST_FORWARD FOR SELECT Id FROM @Ids ORDER BY Id;
     OPEN deliverables;
     FETCH NEXT FROM deliverables INTO @Id;
     WHILE @@FETCH_STATUS = 0
     BEGIN
         SET @DeliverableProject = NULL;
-        SELECT @DeliverableProject = ProjectId
+        SET @DeliverableScope = NULL;
+        SELECT @DeliverableProject = ProjectId, @DeliverableScope = VisibilityScope
         FROM app.KeyDeliverable WITH (UPDLOCK, HOLDLOCK)
         WHERE KeyDeliverableId = @Id AND IsDeleted = 0;
         IF @DeliverableProject IS NULL THROW 50001, N'NOT_FOUND:Deliverable not found', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @DeliverableProject, @DeliverableScope)
+            WHERE CanSee = 0
+        )
+            THROW 50001, N'NOT_FOUND:Deliverable not found', 1;
 
         EXEC dbo.usp_Project_AssertAccess
             @ProjectId = @DeliverableProject, @ActorUserId = @ActorUserId,
@@ -102,11 +113,15 @@ BEGIN
            @Rank + ROW_NUMBER() OVER (ORDER BY Id) * 1048576, @ActorUserId
     FROM @Ids;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
     SELECT @ActorUserId, N'Create', N'app.BoardCard', CAST(c.BoardCardId AS NVARCHAR(64)),
+           @ProjectId, LEFT(NULLIF(TRIM(kd.[KeyRequirement]), N''), 255),
            (SELECT @BoardId AS BoardId, @BoardColumnId AS BoardColumnId, c.KeyDeliverableId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @Created AS c;
+    FROM @Created AS c
+    LEFT JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = c.KeyDeliverableId;
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board', @EntityId = @BoardId;
+
     COMMIT;
 
     SELECT @Adding AS AddedCards, @Selected - @Adding AS SkippedCards;

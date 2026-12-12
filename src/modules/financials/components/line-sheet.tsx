@@ -17,9 +17,11 @@ import { applyRate, formatMoney, formatMoneyField, parseFraction, parseMoney } f
 import { SECTION_VALUES } from "../schemas/fields";
 import type { LineDto, SheetDto } from "../schemas/financial";
 import { LabelCombobox } from "./label-combobox";
+import { supplierChoices } from "./transaction-choices";
 import { useFinancialAction } from "./use-financial-action";
 
 const M = messages.financials;
+const FC = messages.financialControl;
 
 /**
  * One budget line in full (ADR-0029), opened from its row in the budget
@@ -54,6 +56,7 @@ export function LineSheet({
     costCategory: line.costCategory ?? "",
     fundingSource: line.fundingSource ?? "",
     supplier: line.supplier ?? "",
+    supplierId: line.supplierId === null ? "" : String(line.supplierId),
     glAccount: line.glAccount ?? "",
     taxProfileId: String(line.taxProfileId ?? ""),
     isRecurrent: line.isRecurrent,
@@ -125,6 +128,7 @@ export function LineSheet({
           costCategory: state.costCategory,
           fundingSource: state.fundingSource,
           supplier: state.supplier,
+          supplierId: state.supplierId,
           glAccount: state.glAccount,
           taxProfileId: state.taxProfileId,
           isRecurrent: state.isRecurrent,
@@ -200,6 +204,19 @@ export function LineSheet({
                 value={state.fundingSource}
                 onChange={(fundingSource) => change({ fundingSource })}
               />
+            </Field>
+            <Field label={FC.po.supplierRecord} name="supplierId" errors={err.supplierId}>
+              <Select
+                value={state.supplierId}
+                onChange={(e) => change({ supplierId: e.target.value })}
+              >
+                <option value="">{FC.po.noSupplier}</option>
+                {supplierChoices(sheet, line.supplierId).map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
             </Field>
             <Field label={M.supplier} name="supplier" errors={err.supplier}>
               <Input

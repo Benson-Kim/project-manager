@@ -57,11 +57,15 @@ BEGIN
         THROW 50002, N'CONFLICT:Objective was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Objective', CAST(@ObjectiveId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Objective', CAST(@ObjectiveId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(COALESCE(@ObjectiveText, @QMeasurable))), 255), N''),
+            @Before,
             (SELECT ObjectiveId, [ProjectId], [QMeasurable], [QSuccess], [QAlignmentStrategy], [ObjectiveText]
              FROM app.Objective WHERE ObjectiveId = @ObjectiveId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'objective', @EntityId = @ObjectiveId;
 
     COMMIT;
 

@@ -28,6 +28,7 @@ import { MenuIcon } from "./shell-icons";
 import { SidebarContent } from "./sidebar-content";
 import { useSidebar } from "./sidebar-toggle";
 import { ProjectHeader, type ProjectOption } from "./project-header";
+import type { ShellEscalation } from "@/modules/escalations/components/escalation-alert-list";
 
 const SIDEBAR_ID = "app-sidebar";
 
@@ -46,6 +47,7 @@ export function AppShell({
   canCreateTodo,
   projectOptions,
   alerts,
+  escalations = [],
   pageSearch = "",
   stickies = null,
   children,
@@ -57,6 +59,7 @@ export function AppShell({
   canCreateTodo: boolean;
   projectOptions: ProjectOption[];
   alerts: ShellAlert[];
+  escalations?: ShellEscalation[];
   pageSearch?: string;
   stickies?: StickyPreload | null;
   children: React.ReactNode;
@@ -152,7 +155,7 @@ export function AppShell({
                   <HeaderSearch pathname={pathname} />
                   <UndoButtons />
                   <NewWindowButton />
-                  <NotificationsBell alerts={alerts} alarms={dueAlarms} />
+                  <NotificationsBell alerts={alerts} alarms={dueAlarms} escalations={escalations} />
                   <ThemeToggle />
                   <AvatarMenu username={username} />
                 </div>

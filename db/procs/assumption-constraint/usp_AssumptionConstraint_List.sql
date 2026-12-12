@@ -33,7 +33,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'assumptions-constraints:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -54,6 +54,7 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.AssumptionConstraint ac
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, ac.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, ac.ProjectId, N'assumptions-constraints') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, ac.ProjectId, N'assumptions-constraints') ov
     WHERE ac.IsDeleted = 0
       AND (@ProjectId IS NULL OR ac.ProjectId = @ProjectId)
@@ -61,6 +62,7 @@ BEGIN
       AND (@Search IS NULL OR ac.[Description] LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR ac.[Type] LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY
         CASE WHEN @SortBy = N'Type' AND @SortDir = 'asc'  THEN [Type] END ASC,
         CASE WHEN @SortBy = N'Type' AND @SortDir = 'desc' THEN [Type] END DESC,

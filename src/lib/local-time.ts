@@ -26,10 +26,21 @@ export function parseLocalWallClock(raw: string | null | undefined): Date | null
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function offsetFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = offsetFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" });
+    offsetFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 /** The wall clock in an IANA time zone as a Date whose UTC fields hold those values; null for an unknown zone. */
 export function wallClockInZone(timeZone: string, now: Date = new Date()): Date | null {
   try {
-    const name = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+    const name = offsetFormatter(timeZone)
       .formatToParts(now)
       .find((p) => p.type === "timeZoneName")?.value;
     const match = /^GMT(?:([+-])(\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(name ?? "");

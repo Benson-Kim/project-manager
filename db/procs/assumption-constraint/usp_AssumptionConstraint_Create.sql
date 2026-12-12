@@ -43,11 +43,14 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.AssumptionConstraint', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.AssumptionConstraint', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(COALESCE(@Description, @Type))), 255), N''),
             (SELECT AssumptionConstraintId, [ProjectId], [Type], [Description], [Validated], [IsValidated], [Impact], [MitigationPlan]
              FROM app.AssumptionConstraint WHERE AssumptionConstraintId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'assumption-constraint', @EntityId = @Id;
 
     COMMIT;
 

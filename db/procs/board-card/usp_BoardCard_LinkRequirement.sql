@@ -102,8 +102,11 @@ BEGIN
         UpdatedBy = @ActorUserId
     WHERE BoardCardId = @BoardCardId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'LinkRequirement', N'app.BoardCard', CAST(@BoardCardId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'LinkRequirement', N'app.BoardCard', CAST(@BoardCardId AS NVARCHAR(64)),
+            @ProjectId,
+            LEFT(COALESCE(NULLIF(TRIM(@Title), N''), (SELECT r.Requirement FROM app.Requirement r WHERE r.RequirementId = @RequirementId)), 255),
+            @Before,
             (SELECT RequirementId
              FROM app.BoardCard WHERE BoardCardId = @BoardCardId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));

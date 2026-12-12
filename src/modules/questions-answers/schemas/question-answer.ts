@@ -27,6 +27,8 @@ export const questionAnswerRowSchema = z.object({
   Category: z.string().nullable(),
   Priority: z.string().nullable(),
   AssignedTo: z.string().nullable(),
+  AssignedToPersonId: z.number().int().positive().nullish(),
+  AssignedToPersonName: z.string().nullish(),
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
@@ -50,6 +52,7 @@ export const createQuestionAnswerInput = z.object({
   category: listValue.nullish(),
   priority: listValue.nullish(),
   assignedTo: z.string().trim().max(255).nullish(),
+  assignedToPersonId: z.number().int().positive().nullish(),
 });
 
 export type CreateQuestionAnswerInput = z.input<typeof createQuestionAnswerInput>;

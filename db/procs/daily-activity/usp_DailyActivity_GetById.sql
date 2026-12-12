@@ -23,13 +23,15 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 1;
+         @MinLevel = N'Viewer', @Permission = N'daily-activities:read', @AllowProjectless = 1;
 
     SELECT DailyActivityId,
            [ProjectId],
            [ActivityStatusId],
            (SELECT Label FROM app.LookupOption WHERE LookupOptionId = DailyActivity.ActivityStatusId) AS ActivityStatus,
            [Requester],
+           [RequesterPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = DailyActivity.RequesterPersonId) AS RequesterPersonName,
            [Task],
            [MyActivity],
            [ActivityDate],
@@ -40,8 +42,15 @@ BEGIN
            [ContactMethod],
            [TimeSpent],
            [AssignedTo],
+           [AssignedToPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = DailyActivity.AssignedToPersonId) AS AssignedToPersonName,
            [TaskType],
            [Progress],
+           KeyDeliverableId,
+           BoardCardId,
+           FinancialLineId,
+           IsBillable,
+           HourlyRateSnapshot,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

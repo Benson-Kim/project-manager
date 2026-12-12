@@ -49,7 +49,8 @@ export const todoItemRowSchema = z.object({
   Assignee: z.string().nullable(),
   TodoType: z.string().nullable().default(null),
   /** The person it is for (ADR-0089); Assignee keeps their name, or a typed one. */
-  AssigneePersonId: z.number().int().nullable().default(null),
+  AssigneePersonId: z.number().int().positive().nullable().default(null),
+  AssigneePersonName: z.string().nullish(),
   EffortHours: z.number().nullable().default(null),
   Priority: z.string().nullable(),
   Status: z.string().nullable(),

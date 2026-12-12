@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Placement, Wbs } from "../schemas/wbs";
 import { DRAG_START_PX, dragDays, laneAt, laneDrop, type LaneEdge } from "./gantt-drag";
-import { shifted, type DragMode, type Span } from "./gantt-span";
+import { draggedWorkingDays, shifted, type DragMode, type Span } from "./gantt-span";
+import type { WorkCalendar } from "../schemas/work-calendar";
 
 /** What a card drag asks the editor to do; absent for viewers. */
 export interface GanttDragHandlers {
@@ -42,11 +43,14 @@ function lanesIn(root: HTMLElement): LaneEdge[] {
 export function useGanttDrag({
   wbs,
   pxPerDay,
+  calendar,
   scrollRef,
   drag,
 }: {
   wbs: Wbs;
   pxPerDay: number;
+  /** The project's working calendar: a drag moves dates by working days. */
+  calendar: WorkCalendar;
   scrollRef: RefObject<HTMLDivElement | null>;
   drag: GanttDragHandlers | undefined;
 }) {
@@ -119,10 +123,10 @@ export function useGanttDrag({
       s.started = true;
       setDragging(s.id);
     }
-    const days = s.span ? dragDays(pxPerDay, dx) : 0;
+    const days = s.span ? draggedWorkingDays(s.span, s.mode, dragDays(pxPerDay, dx), calendar) : 0;
     if (s.span && days !== s.days) {
       s.days = days;
-      drag.preview(s.id, shifted(s.span, s.mode, days));
+      drag.preview(s.id, shifted(s.span, s.mode, days, calendar));
     }
     const lane = target(event.clientY);
     setOverLane(lane ? String(lane.parentId ?? "") : null);
@@ -136,7 +140,7 @@ export function useGanttDrag({
       return;
     }
     const lane = target(event.clientY);
-    if (s.span && s.days !== 0) drag.commit(s.id, shifted(s.span, s.mode, s.days));
+    if (s.span && s.days !== 0) drag.commit(s.id, shifted(s.span, s.mode, s.days, calendar));
     else drag.preview(s.id, null);
     const placement = lane ? laneDrop(wbs, s.id, lane.parentId) : null;
     if (placement) drag.move(s.id, placement);

@@ -208,7 +208,8 @@ async function connectedPool(): Promise<sql.ConnectionPool> {
   throw new DatabaseUnavailableError();
 }
 
-export type ProcParams = Record<string, string | number | boolean | Date | null>;
+/** A Buffer binds as VARBINARY: a BINARY(n) parameter such as a hash. */
+export type ProcParams = Record<string, string | number | boolean | Date | Buffer | null>;
 
 export interface ProcResult<T> {
   rows: T[];

@@ -2,6 +2,9 @@ import { z } from "zod";
 import { execProcSets, execProcTx, type DbTransaction, type ProcParams } from "@/lib/db";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 import { defineTransfer } from "@/modules/transfer/registry";
+import { visibilityScopeSchema } from "@/lib/visibility";
+import { REPORT_TYPES } from "../schemas/report";
+import { RAG_STATUSES } from "../schemas/stage-tolerance";
 import {
   GOVERNANCE_PAYLOAD_MIGRATIONS,
   GOVERNANCE_SCHEMA_VERSION,
@@ -148,7 +151,9 @@ const lessonRow = z.object({
 const reportRow = z.object({
   ReportId: z.number().int(),
   ExportUid: uid,
-  ReportType: z.enum(["CKR", "HGR", "ESR", "EPR", "EXR", "ISR", "LER", "PID"]),
+  ReportType: z.enum(REPORT_TYPES),
+  OverallRag: z.enum(RAG_STATUSES),
+  VisibilityScope: visibilityScopeSchema,
   StageExportUid: optionalUid,
   /** The work packages' keys, as the proc's JSON array of { uid } (migration 126). */
   WorkPackageExportUidsJson: z
@@ -394,6 +399,8 @@ const reportValues = (row: z.infer<typeof reportRow>, registers: Registers) => {
   const key = lower(row.ExportUid);
   return {
     reportType: row.ReportType,
+    overallRag: row.OverallRag,
+    visibilityScope: row.VisibilityScope,
     title: row.Title,
     documentNumber: row.DocumentNumber,
     versionLabel: row.VersionLabel,
@@ -788,6 +795,8 @@ async function applyPlan(
       OwnerName: text(v.ownerName),
       ClientName: text(v.clientName),
       DocumentLink: text(v.documentLink),
+      OverallRag: required(v.overallRag),
+      VisibilityScope: required(v.visibilityScope),
     };
     const row =
       op.id === null

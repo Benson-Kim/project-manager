@@ -23,17 +23,19 @@ BEGIN
        OR (@UpstreamRequirementId IS NOT NULL AND @KeyDeliverableId IS NOT NULL)
         THROW 50004, N'VALIDATION:Pick one link', 1;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @OldRationale NVARCHAR(1000), @OldStatus VARCHAR(10);
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @OldRationale NVARCHAR(1000), @OldStatus VARCHAR(10), @DisplayName NVARCHAR(255);
     IF @UpstreamRequirementId IS NOT NULL
         SELECT @CurrentVer = CAST(t.RowVer AS BIGINT), @RowProjectId = t.ProjectId,
-               @OldRationale = t.Rationale, @OldStatus = t.LinkStatus
+               @OldRationale = t.Rationale, @OldStatus = t.LinkStatus,
+               @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(r.Requirement)), 255), N'')
         FROM app.RequirementTrace AS t
         JOIN app.Requirement AS r ON r.RequirementId = t.RequirementId AND r.IsDeleted = 0
         JOIN app.Requirement AS u ON u.RequirementId = t.ValidatesRequirementId AND u.IsDeleted = 0
         WHERE t.RequirementId = @RequirementId AND t.ValidatesRequirementId = @UpstreamRequirementId;
     ELSE
         SELECT @CurrentVer = CAST(d.RowVer AS BIGINT), @RowProjectId = d.ProjectId,
-               @OldRationale = d.Rationale, @OldStatus = d.LinkStatus
+               @OldRationale = d.Rationale, @OldStatus = d.LinkStatus,
+               @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(r.Requirement)), 255), N'')
         FROM app.RequirementDeliverable AS d
         JOIN app.Requirement AS r ON r.RequirementId = d.RequirementId AND r.IsDeleted = 0
         JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = d.KeyDeliverableId AND kd.IsDeleted = 0
@@ -44,6 +46,16 @@ BEGIN
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'requirements:update', @AllowProjectless = 0;
+
+    IF @KeyDeliverableId IS NOT NULL
+    BEGIN
+        DECLARE @ActorRole NVARCHAR(50);
+        EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+        IF NOT EXISTS (SELECT 1 FROM app.KeyDeliverable kd
+                       CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, kd.VisibilityScope) kvis
+                       WHERE kd.KeyDeliverableId = @KeyDeliverableId AND kvis.CanSee = 1)
+            THROW 50001, N'NOT_FOUND:Link not found', 1;
+    END;
 
     IF @LinkStatus IS NULL OR @LinkStatus NOT IN ('Proposed', 'Active', 'Retired')
         THROW 50004, N'VALIDATION:Pick a link status', 1;
@@ -72,17 +84,21 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Link was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'LinkUpdate',
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'LinkUpdate',
             CASE WHEN @KeyDeliverableId IS NULL THEN N'app.RequirementTrace'
                  ELSE N'app.RequirementDeliverable' END,
             CAST(@RequirementId AS NVARCHAR(64)),
+            @DisplayName,
             (SELECT @OldRationale AS rationale, @OldStatus AS linkStatus
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
             (SELECT @UpstreamRequirementId AS upstreamRequirementId,
                     @KeyDeliverableId AS keyDeliverableId,
                     @Rationale AS rationale, @LinkStatus AS linkStatus
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    -- A requirement's tick, estimate or allocation feeds its deliverables' progress (migration 131).
+    EXEC internal.usp_KeyDeliverable_RollUp @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
 
     COMMIT;
 

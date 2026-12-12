@@ -13,8 +13,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(COALESCE([ObjectiveText], [QMeasurable]))), 255), N'')
     FROM app.Objective WHERE ObjectiveId = @ObjectiveId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
         THROW 50001, N'NOT_FOUND:Objective not found', 1;
@@ -46,8 +47,10 @@ BEGIN
         THROW 50002, N'CONFLICT:Objective was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Objective', CAST(@ObjectiveId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Delete', N'app.Objective', CAST(@ObjectiveId AS NVARCHAR(64)), @DisplayName, @Before);
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'objective', @EntityId = @ObjectiveId;
 
     COMMIT;
 END;

@@ -38,7 +38,7 @@ test("validation failure — invalid timeSpent shows inline error", async ({ pag
   const timeSpent = form.getByLabel(new RegExp(messages.dailyActivities.timeSpent, "i"));
   await timeSpent.fill("99999");
   await timeSpent.blur();
-  await expect(page.getByText(messages.dailyActivities.invalidTimeSpent).first()).toBeVisible();
+  await expect(page.getByText(messages.financialControl.time.invalidHours).first()).toBeVisible();
   await page.getByTestId("daily-activity-save").click();
   const summary = page.getByRole("alert").filter({ hasText: messages.errors.summaryTitle });
   await expect(summary).toBeVisible();

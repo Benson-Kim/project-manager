@@ -5,6 +5,10 @@
 --   CommunicationFrequency must be live options of their lists (VALIDATION 50004),
 --   and are stored as listed.
 -- Entity app.Stakeholder (source: tblStakeholders). Module: stakeholders (#6).
+-- A stakeholder row is one person's membership of the project (ADR-0083). @PersonId names that
+--   person; without it the row joins the person who holds its email, or a new person is made from
+--   its name and email. A person has at most one live stakeholder row per project: named
+--   explicitly, a second one is DUPLICATE 50005; matched by email, the row is left unlinked.
 -- Power, Interest and Stance (migration 066) place the row on the stakeholder matrix: 0 to 100,
 --   and one of the five stances (VALIDATION 50004). NULL leaves it unplaced or unset.
 USE ProjectManager;
@@ -31,7 +35,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Stakeholder_Create
     @Power INT = NULL,
     @Interest INT = NULL,
     @Stance NVARCHAR(20) = NULL,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @PersonId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -62,14 +67,51 @@ BEGIN
 
     BEGIN TRAN;
 
-    INSERT INTO app.Stakeholder ([ProjectId], [FirstName], [LastName], [DepartmentOrganization], [ProjectRole], [RoleDescription], [PhoneNumber], [PhoneExt], [Mobile], [EmailAddress], [PhysicalLocation], [OrgTitle], [CommunicationPreference], [EngagementLevel], [CommunicationPurpose], [KeyMessageStrategy], [CommunicationFrequency], [AdditionalNotes], [Power], [Interest], [Stance], CreatedBy)
-    VALUES (@ProjectId, @FirstName, @LastName, @DepartmentOrganization, @ProjectRole, @RoleDescription, @PhoneNumber, @PhoneExt, @Mobile, @EmailAddress, @PhysicalLocation, @OrgTitle, @CommunicationPreference, @EngagementLevel, @CommunicationPurpose, @KeyMessageStrategy, @CommunicationFrequency, @AdditionalNotes, @Power, @Interest, @Stance, @ActorUserId);
+    DECLARE @Email NVARCHAR(320) = NULLIF(LTRIM(RTRIM(@EmailAddress)), N'');
+    IF @PersonId IS NOT NULL
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @PersonId AND IsDeleted = 0)
+            THROW 50004, N'VALIDATION:Choose someone from the people directory', 1;
+        IF EXISTS (SELECT 1 FROM app.Stakeholder WITH (UPDLOCK, HOLDLOCK)
+                   WHERE ProjectId = @ProjectId AND PersonId = @PersonId AND IsDeleted = 0)
+            THROW 50005, N'DUPLICATE:That person is already a stakeholder of this project', 1;
+    END
+    ELSE
+    BEGIN
+        DECLARE @Matched INT = NULL;
+        IF @Email IS NOT NULL
+            SELECT @Matched = PersonId FROM app.Person WITH (UPDLOCK, HOLDLOCK)
+            WHERE Email = @Email AND IsDeleted = 0;
+        IF @Matched IS NOT NULL
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM app.Stakeholder WITH (UPDLOCK, HOLDLOCK)
+                           WHERE ProjectId = @ProjectId AND PersonId = @Matched AND IsDeleted = 0)
+                SET @PersonId = @Matched;
+        END
+        ELSE
+        BEGIN
+            DECLARE @NewPerson TABLE (PersonId INT NOT NULL, DisplayName NVARCHAR(200) NOT NULL);
+            INSERT INTO app.Person (DisplayName, Email, CreatedBy)
+            OUTPUT inserted.PersonId, inserted.DisplayName INTO @NewPerson
+            VALUES (LEFT(LTRIM(RTRIM(CONCAT(LTRIM(RTRIM(@FirstName)), N' ', LTRIM(RTRIM(ISNULL(@LastName, N'')))))), 200),
+                    @Email, @ActorUserId);
+            SELECT @PersonId = PersonId FROM @NewPerson;
+            INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+            SELECT @ActorUserId, @ProjectId, N'Create', N'app.Person', CAST(n.PersonId AS NVARCHAR(64)), n.DisplayName,
+                   (SELECT n.PersonId, n.DisplayName, @Email AS Email FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+            FROM @NewPerson AS n;
+        END;
+    END;
+
+    INSERT INTO app.Stakeholder ([ProjectId], [FirstName], [LastName], [DepartmentOrganization], [ProjectRole], [RoleDescription], [PhoneNumber], [PhoneExt], [Mobile], [EmailAddress], [PhysicalLocation], [OrgTitle], [CommunicationPreference], [EngagementLevel], [CommunicationPurpose], [KeyMessageStrategy], [CommunicationFrequency], [AdditionalNotes], [Power], [Interest], [Stance], PersonId, CreatedBy)
+    VALUES (@ProjectId, @FirstName, @LastName, @DepartmentOrganization, @ProjectRole, @RoleDescription, @PhoneNumber, @PhoneExt, @Mobile, @EmailAddress, @PhysicalLocation, @OrgTitle, @CommunicationPreference, @EngagementLevel, @CommunicationPurpose, @KeyMessageStrategy, @CommunicationFrequency, @AdditionalNotes, @Power, @Interest, @Stance, @PersonId, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Stakeholder', CAST(@Id AS NVARCHAR(64)),
-            (SELECT StakeholderId, [ProjectId], [FirstName], [LastName], [DepartmentOrganization], [ProjectRole], [RoleDescription], [PhoneNumber], [PhoneExt], [Mobile], [EmailAddress], [PhysicalLocation], [OrgTitle], [CommunicationPreference], [EngagementLevel], [CommunicationPurpose], [KeyMessageStrategy], [CommunicationFrequency], [AdditionalNotes], [Power], [Interest], [Stance]
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.Stakeholder', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(CONCAT(ISNULL(@FirstName, N''), N' ', ISNULL(@LastName, N'')))), 255), N''),
+            (SELECT StakeholderId, [ProjectId], [FirstName], [LastName], [DepartmentOrganization], [ProjectRole], [RoleDescription], [PhoneNumber], [PhoneExt], [Mobile], [EmailAddress], [PhysicalLocation], [OrgTitle], [CommunicationPreference], [EngagementLevel], [CommunicationPurpose], [KeyMessageStrategy], [CommunicationFrequency], [AdditionalNotes], [Power], [Interest], [Stance], PersonId
              FROM app.Stakeholder WHERE StakeholderId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -99,7 +141,8 @@ BEGIN
            [Stance],
            CreatedAtUtc,
            UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           PersonId
     FROM app.Stakeholder
     WHERE StakeholderId = @Id;
 END;

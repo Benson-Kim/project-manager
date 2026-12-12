@@ -4,6 +4,13 @@ import { z } from "zod";
 import { action } from "@/lib/action";
 import { listTaskMeetingActions } from "../repository/task-meeting-actions";
 import {
+  captureBaseline,
+  deleteBaseline,
+  getBaselineItems,
+  listBaselines,
+} from "../repository/baselines";
+import { captureBaselineInput, deleteBaselineInput, readBaselineInput } from "../schemas/baseline";
+import {
   addCascadeRequirement,
   createKeyDeliverable,
   updateKeyDeliverable,
@@ -288,4 +295,34 @@ export const readTaskMeetingActionsAction = action({
   permission: "key-deliverables:read",
   licence: "read",
   handler: (input, ctx) => listTaskMeetingActions(input.keyDeliverableId, ctx.session.userId),
+});
+
+/** Freeze the plan as a named baseline (migration 131); answers with the project's baselines. */
+export const captureBaselineAction = action({
+  name: "key-deliverables.baseline-capture",
+  schema: captureBaselineInput,
+  permission: "key-deliverables:create",
+  revalidate: REVALIDATE_TARGETS,
+  handler: async (input, ctx) => {
+    const captured = await captureBaseline(input, ctx.session.userId);
+    return { captured, baselines: await listBaselines(captured.ProjectId, ctx.session.userId) };
+  },
+});
+
+/** Take a baseline out of use; the plan is not touched. Answers with the baselines left. */
+export const deleteBaselineAction = action({
+  name: "key-deliverables.baseline-delete",
+  schema: deleteBaselineInput,
+  permission: "key-deliverables:delete",
+  revalidate: REVALIDATE_TARGETS,
+  handler: async (input, ctx) => (await deleteBaseline(input, ctx.session.userId)).baselines,
+});
+
+/** The deliverables a baseline froze, for the Gantt's grey bars; the proc filters what is hidden. */
+export const readBaselineAction = action({
+  name: "key-deliverables.baseline-read",
+  schema: readBaselineInput,
+  permission: "key-deliverables:read",
+  licence: "read",
+  handler: (input, ctx) => getBaselineItems(input, ctx.session.userId),
 });

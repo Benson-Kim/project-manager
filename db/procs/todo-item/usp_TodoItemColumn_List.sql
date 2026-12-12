@@ -15,7 +15,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 1;
+         @MinLevel = N'Viewer', @Permission = N'todo-items:read', @AllowProjectless = 1;
 
     SELECT c.TodoItemColumnId, c.Name, c.Kind, c.SortOrder, CAST(c.RowVer AS BIGINT) AS RowVer,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.TodoItemCell v

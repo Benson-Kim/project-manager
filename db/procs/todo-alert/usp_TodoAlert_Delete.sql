@@ -15,10 +15,15 @@ BEGIN
     EXEC dbo.usp_TodoAlert_AssertAccess
          @TodoAlertId = @TodoAlertId, @ActorUserId = @ActorUserId, @MinLevel = N'Manager', @Permission = N'todo-alerts:delete';
 
-    DECLARE @CurrentVer BIGINT =
-        (SELECT CAST(RowVer AS BIGINT) FROM app.TodoAlert WHERE TodoAlertId = @TodoAlertId AND IsDeleted = 0);
+    DECLARE @CurrentVer BIGINT, @TodoItemId INT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @TodoItemId = TodoItemId
+    FROM app.TodoAlert WHERE TodoAlertId = @TodoAlertId AND IsDeleted = 0;
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:TodoAlert was modified by someone else', 1;
+
+    DECLARE @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(TodoItem)), 255), N'')
+    FROM app.TodoItem WHERE TodoItemId = @TodoItemId;
 
     BEGIN TRAN;
 
@@ -40,8 +45,8 @@ BEGIN
         THROW 50002, N'CONFLICT:TodoAlert was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.TodoAlert', CAST(@TodoAlertId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.TodoAlert', CAST(@TodoAlertId AS NVARCHAR(64)), @DisplayName, @Before);
 
     COMMIT;
 END;

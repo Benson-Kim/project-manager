@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { migratePayload } from "@/modules/transfer/migrate";
 import {
   GOVERNANCE_PAYLOAD_MIGRATIONS,
+  GOVERNANCE_SCHEMA_VERSION,
   governancePayloadSchema,
   type GovernancePayload,
 } from "../payload";
@@ -107,6 +109,8 @@ function report() {
     documentNumber: "HGR-001",
     versionLabel: "0.1",
     releaseState: "Draft" as const,
+    overallRag: "Green" as const,
+    visibilityScope: "Shared" as const,
     reportDate: "2026-11-30",
     periodStart: null,
     periodEnd: null,
@@ -205,6 +209,41 @@ describe("the governance payload", () => {
     const parsed = governancePayloadSchema.safeParse(payload({ reports: [report()] }));
     expect(parsed.success).toBe(true);
     expect(parsed.success && parsed.data.reports[0]?.approvals).toHaveLength(1);
+  });
+
+  it("brings a file saved before reports had an overall status and audience forward as Green and Shared", () => {
+    const older: Record<string, unknown> = report();
+    delete older.overallRag;
+    delete older.visibilityScope;
+    const migrated = migratePayload(
+      { ...payload(), reports: [older] },
+      1,
+      GOVERNANCE_SCHEMA_VERSION,
+      GOVERNANCE_PAYLOAD_MIGRATIONS,
+    );
+    const parsed = governancePayloadSchema.parse(migrated);
+    expect(parsed.reports[0]).toMatchObject({ overallRag: "Green", visibilityScope: "Shared" });
+  });
+
+  it("keeps a status pack's own overall status and audience", () => {
+    const pack = {
+      ...report(),
+      reportType: "PSR" as const,
+      overallRag: "Red" as const,
+      visibilityScope: "Internal" as const,
+    };
+    const parsed = governancePayloadSchema.parse(payload({ reports: [pack] }));
+    expect(parsed.reports[0]).toMatchObject({
+      reportType: "PSR",
+      overallRag: "Red",
+      visibilityScope: "Internal",
+    });
+    expect(
+      governancePayloadSchema.safeParse({
+        ...payload(),
+        reports: [{ ...pack, overallRag: "Blue" }],
+      }).success,
+    ).toBe(false);
   });
 });
 

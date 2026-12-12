@@ -11,6 +11,7 @@ import {
   minutesSectionKeySchema,
 } from "../minutes-sections";
 import { richTextSchema } from "@/lib/rich-text/schema";
+import { visibilityScopeSchema, type VisibilityScope } from "@/lib/visibility";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 import {
   DEFAULT_ACTION_STATUS,
@@ -81,6 +82,7 @@ const headerFields = {
   ),
   meetingLink: optionalText(500),
   nextMeetingLink: optionalText(500),
+  visibilityScope: visibilityScopeSchema.optional(),
 };
 
 /** The end time must come after the start time (the issue sits on endTime). */
@@ -120,7 +122,9 @@ export const deleteMeetingSchema = z.object({ meetingId: id, rowVer: rowVerSchem
  * A meeting as the update form's values: what a datasheet cell edit sends.
  * Access saved "no time" as 00:00, so a 00:00–00:00 pair reads as no times.
  */
-export function meetingFormValues(row: MeetingRow): FormValues {
+export function meetingFormValues(
+  row: Omit<MeetingRow, "VisibilityScope"> & { VisibilityScope?: VisibilityScope },
+): FormValues {
   const noTimes = row.StartTime === "00:00" && row.EndTime === "00:00";
   return {
     meetingId: String(row.MeetingId),
@@ -138,6 +142,7 @@ export function meetingFormValues(row: MeetingRow): FormValues {
     meetingFormat: row.MeetingFormat ?? "",
     meetingLink: formText(row.MeetingLink),
     nextMeetingLink: formText(row.NextMeetingLink),
+    visibilityScope: row.VisibilityScope ?? "Shared",
   };
 }
 

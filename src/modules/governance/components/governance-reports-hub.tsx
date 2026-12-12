@@ -15,13 +15,14 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-select";
+import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
+import type { VisibilityScope } from "@/lib/visibility";
 import { deleteGovernanceReportAction, startGovernanceReportAction } from "../actions";
 import { expandDocumentNumber } from "../domain/doc-number";
 import { reportMatches } from "../domain/report-search";
 import {
-  REPORT_TYPES,
   RELEASE_STATES,
   type GovernanceReport,
   type ReleaseState,
@@ -48,10 +49,15 @@ interface StartFormState {
   riskIssueId: string;
   ownerName: string;
   clientName: string;
+  visibilityScope: VisibilityScope;
 }
 
-const emptyStartForm = (): StartFormState => ({
-  reportType: "HGR",
+/**
+ * A new report starts as the type the link asked for when the project may issue it, else as a
+ * highlight report where it may, else as the first type it may.
+ */
+const emptyStartForm = (types: readonly ReportType[], asked?: string): StartFormState => ({
+  reportType: types.find((type) => type === asked) ?? (types.includes("HGR") ? "HGR" : types[0]!),
   title: "",
   reportDate: today(),
   periodStart: "",
@@ -61,6 +67,7 @@ const emptyStartForm = (): StartFormState => ({
   riskIssueId: "",
   ownerName: "",
   clientName: "",
+  visibilityScope: "Shared",
 });
 
 /**
@@ -71,6 +78,7 @@ const emptyStartForm = (): StartFormState => ({
 export function GovernanceReportsHub({
   projectId,
   reports: initialReports,
+  reportTypes,
   stages,
   workPackages,
   registerEntries,
@@ -79,9 +87,13 @@ export function GovernanceReportsHub({
   projectToken,
   canCreate,
   canDelete,
+  startOpen = false,
+  startType,
 }: {
   projectId: number;
   reports: GovernanceReport[];
+  /** The documents this project may issue, as reportTypesFor gives them. */
+  reportTypes: readonly ReportType[];
   stages: PickerOption[];
   workPackages: PickerOption[];
   registerEntries: PickerOption[];
@@ -90,11 +102,15 @@ export function GovernanceReportsHub({
   projectToken: string;
   canCreate: boolean;
   canDelete: boolean;
+  /** Open the start form on arrival, as the health banner's "New status pack" asks. */
+  startOpen?: boolean;
+  /** The type the start form opens on, as the health banner's link names it. */
+  startType?: string;
 }) {
   const [reports, setReports] = useState(initialReports);
   const [error, setError] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState<StartFormState>(emptyStartForm);
+  const [adding, setAdding] = useState(startOpen && canCreate);
+  const [form, setForm] = useState<StartFormState>(() => emptyStartForm(reportTypes, startType));
   const [removing, setRemoving] = useState<GovernanceReport | null>(null);
   const [typeFilter, setTypeFilter] = useState<"" | ReportType>("");
   const [releaseFilter, setReleaseFilter] = useState<"" | ReleaseState>("");
@@ -151,10 +167,11 @@ export function GovernanceReportsHub({
         riskIssueId: toId(form.riskIssueId),
         ownerName: emptyToNull(form.ownerName),
         clientName: emptyToNull(form.clientName),
+        visibilityScope: form.visibilityScope,
       });
       if (!result.ok) return setError(result.error.message);
       setReports((rows) => [result.data, ...rows]);
-      setForm(emptyStartForm());
+      setForm(emptyStartForm(reportTypes));
       setAdding(false);
     });
   }
@@ -200,7 +217,7 @@ export function GovernanceReportsHub({
                 value={form.reportType}
                 onChange={(e) => set("reportType", e.target.value as ReportType)}
               >
-                {REPORT_TYPES.map((type) => (
+                {reportTypes.map((type) => (
                   <option key={type} value={type}>
                     {R.types[type]}
                   </option>
@@ -237,45 +254,52 @@ export function GovernanceReportsHub({
                 />
               </Field>
             </div>
-            <Field label={R.stage} name="stageId">
-              <Select value={form.stageId} onChange={(e) => set("stageId", e.target.value)}>
-                <option value="">{R.noStage}</option>
-                {stages.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label={R.registerEntry} name="riskIssueId">
-              <Select value={form.riskIssueId} onChange={(e) => set("riskIssueId", e.target.value)}>
-                <option value="">{R.noRegisterEntry}</option>
-                {registerEntries.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <div className="sm:col-span-2">
-              <Field label={R.workPackages} name="workPackageIds[]">
-                <MultiSelect
-                  options={workPackages}
-                  selected={form.workPackages}
-                  disabled={false}
-                  inputName="workPackageIds[]"
-                  removeLabel={R.removeWorkPackage}
-                  emptyPlaceholder=""
-                  onAdd={(option) => set("workPackages", [...form.workPackages, option])}
-                  onRemove={(id) =>
-                    set(
-                      "workPackages",
-                      form.workPackages.filter((option) => option.id !== id),
-                    )
-                  }
-                />
-              </Field>
-            </div>
+            {form.reportType === "PSR" ? null : (
+              <>
+                <Field label={R.stage} name="stageId">
+                  <Select value={form.stageId} onChange={(e) => set("stageId", e.target.value)}>
+                    <option value="">{R.noStage}</option>
+                    {stages.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label={R.registerEntry} name="riskIssueId">
+                  <Select
+                    value={form.riskIssueId}
+                    onChange={(e) => set("riskIssueId", e.target.value)}
+                  >
+                    <option value="">{R.noRegisterEntry}</option>
+                    {registerEntries.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label={R.workPackages} name="workPackageIds[]">
+                    <MultiSelect
+                      options={workPackages}
+                      selected={form.workPackages}
+                      disabled={false}
+                      inputName="workPackageIds[]"
+                      removeLabel={R.removeWorkPackage}
+                      emptyPlaceholder=""
+                      onAdd={(option) => set("workPackages", [...form.workPackages, option])}
+                      onRemove={(id) =>
+                        set(
+                          "workPackages",
+                          form.workPackages.filter((option) => option.id !== id),
+                        )
+                      }
+                    />
+                  </Field>
+                </div>
+              </>
+            )}
             <Field label={R.owner} name="ownerName">
               <Input
                 value={form.ownerName}
@@ -288,6 +312,13 @@ export function GovernanceReportsHub({
                 value={form.clientName}
                 maxLength={255}
                 onChange={(e) => set("clientName", e.target.value)}
+              />
+            </Field>
+            <Field label={messages.visibility.label} name="visibilityScope">
+              <VisibilitySelect
+                value={form.visibilityScope}
+                onChange={(value) => set("visibilityScope", value)}
+                testId="new-report-visibility"
               />
             </Field>
           </div>
@@ -344,7 +375,7 @@ export function GovernanceReportsHub({
                 onChange={(e) => setTypeFilter(e.target.value as "" | ReportType)}
               >
                 <option value="">{R.allTypes}</option>
-                {REPORT_TYPES.map((type) => (
+                {reportTypes.map((type) => (
                   <option key={type} value={type}>
                     {R.types[type]}
                   </option>

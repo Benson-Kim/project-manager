@@ -50,6 +50,7 @@ import {
   setToleranceInput,
   updateStageInput,
 } from "../schemas/stage-tolerance";
+import { AppError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { getProjectById } from "@/modules/projects/repository/projects";
 import { qualityGatePassed, unmetCriteria } from "../domain/quality-criteria";
@@ -67,6 +68,7 @@ import {
 import {
   deleteReportInput,
   finalizeReportInput,
+  reportTypesFor,
   setApprovalsInput,
   setDistributionInput,
   startReportInput,
@@ -292,6 +294,9 @@ export const startGovernanceReportAction = action({
   revalidate: [REPORTS_PAGE],
   handler: async (input, ctx) => {
     const project = await getProjectById(input.projectId, ctx.session.userId);
+    if (!reportTypesFor(project.GovernanceMode).includes(input.reportType)) {
+      throw new AppError("VALIDATION", messages.governance.reports.typeNotOffered);
+    }
     const sources = await gatherReportSources(input.projectId, ctx.session.userId, project, {
       reportType: input.reportType,
       stageId: input.stageId,
@@ -302,7 +307,7 @@ export const startGovernanceReportAction = action({
     });
     const body = buildReportDraftFromRegisters(input.reportType, sources);
     return createGovernanceReport(
-      { ...input, nextRevisionDate: null, documentLink: null, body },
+      { ...input, nextRevisionDate: null, documentLink: null, overallRag: "Green", body },
       ctx.session.userId,
     );
   },

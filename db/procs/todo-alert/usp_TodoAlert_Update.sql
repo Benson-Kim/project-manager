@@ -67,8 +67,12 @@ BEGIN
         THROW 50002, N'CONFLICT:TodoAlert was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.TodoAlert', CAST(@TodoAlertId AS NVARCHAR(64)), @Before,
+    DECLARE @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(TodoItem)), 255), N'')
+    FROM app.TodoItem WHERE TodoItemId = @CurrentTodoItemId;
+
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.TodoAlert', CAST(@TodoAlertId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT TodoAlertId, [TodoItemId], [AlertDay], [AlertTime], [RepeatUnit], [RepeatInterval], [CurrentRepeatInterval], [SnoozeCount], [LastSnoozeTime], [MaxSnoozeCount], [SnoozeOptions], [IsDismissed]
              FROM app.TodoAlert WHERE TodoAlertId = @TodoAlertId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

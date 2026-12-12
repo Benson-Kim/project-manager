@@ -22,9 +22,18 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Meeting WHERE MeetingId = @MeetingId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @Subject NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope, @Subject = [Subject] FROM app.Meeting WHERE MeetingId = @MeetingId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Meeting not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -77,8 +86,8 @@ BEGIN
     JOIN @Siblings AS s ON s.Id = a.MeetingAgendaItemId
     WHERE a.SortOrder <> o.Position;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'ReorderAgenda', N'app.Meeting', CAST(@MeetingId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'ReorderAgenda', N'app.Meeting', CAST(@MeetingId AS NVARCHAR(64)), @RowProjectId, LEFT(NULLIF(TRIM(@Subject), N''), 255), @Before,
             (SELECT o.Id AS id, o.Position AS SortOrder FROM @Order AS o ORDER BY o.Position FOR JSON PATH));
 
     COMMIT;

@@ -49,8 +49,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Matrix was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.ResponsibilityMatrix', CAST(@ResponsibilityMatrixId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.ResponsibilityMatrix', CAST(@ResponsibilityMatrixId AS NVARCHAR(64)),
+            NULLIF(LEFT(@Name, 255), N''), @Before,
             (SELECT ResponsibilityMatrixId, ProjectId, Name
              FROM app.ResponsibilityMatrix WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

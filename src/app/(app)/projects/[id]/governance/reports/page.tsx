@@ -7,6 +7,7 @@ import { projectToken } from "@/modules/governance/domain/doc-number";
 import { GovernanceReportsHub } from "@/modules/governance/components/governance-reports-hub";
 import { getGovernanceSettings } from "@/modules/governance/repository/governance-settings";
 import { listGovernanceReports } from "@/modules/governance/repository/reports";
+import { reportTypesFor } from "@/modules/governance/schemas/report";
 import { listDeliverableOptions } from "@/modules/key-deliverables/repository/key-deliverables";
 import { listProjectStages } from "@/modules/governance/repository/stages-tolerances";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
@@ -22,26 +23,29 @@ export const metadata: Metadata = {
 const OPTION_PAGE_SIZE = 100;
 
 /**
- * Governance -> Governance reports. Like the other PRINCE2 surfaces it exists only while the
- * project runs under PRINCE2: a Standard project issues no management documents, so the route is
- * a 404 there rather than an empty page the menu never offers.
+ * Governance -> Governance reports. A PRINCE2 project issues every management document here; a
+ * Standard project issues status packs only, and reads no stage register to offer them. The
+ * management documents a project kept from when it ran PRINCE2 stay stored but are not listed.
  */
 export default async function GovernanceReportsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await auth.requireSession();
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const projectId = parseProjectId(id);
   if (projectId === null) notFound();
 
   const project = await orNotFound(getProjectCached(projectId, session.userId));
-  if (project.GovernanceMode !== "PRINCE2") notFound();
+  const prince2 = project.GovernanceMode === "PRINCE2";
+  const reportTypes = reportTypesFor(project.GovernanceMode);
 
   const [reports, stages, workPackages, issues, settings, allows] = await Promise.all([
     listGovernanceReports(projectId, session.userId),
-    listProjectStages(projectId, session.userId),
+    prince2 ? listProjectStages(projectId, session.userId) : Promise.resolve([]),
     listDeliverableOptions(projectId, session.userId, { workPackagesOnly: true }),
     listRiskIssues(
       { q: undefined, dir: "asc", page: 1 },
@@ -57,7 +61,8 @@ export default async function GovernanceReportsPage({
   return (
     <GovernanceReportsHub
       projectId={projectId}
-      reports={reports}
+      reports={reports.filter((row) => reportTypes.includes(row.reportType))}
+      reportTypes={reportTypes}
       stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
       workPackages={workPackages}
       registerEntries={issues.map((issue) => ({
@@ -68,6 +73,8 @@ export default async function GovernanceReportsPage({
       documentPrefix={settings.documentPrefix}
       projectToken={projectToken(project.ProjectCode, project.ProjectName)}
       canCreate={allows("governance:create")}
+      startOpen={query.new === "1"}
+      startType={typeof query.type === "string" ? query.type : undefined}
       canDelete={allows("governance:delete")}
     />
   );

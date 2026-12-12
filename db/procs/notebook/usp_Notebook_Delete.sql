@@ -16,8 +16,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @RowProjectId INT, @Found BIT = 0;
-    SELECT @RowProjectId = ProjectId, @Found = 1
+    DECLARE @RowProjectId INT, @NotebookTitle NVARCHAR(255), @Found BIT = 0;
+    SELECT @RowProjectId = ProjectId, @NotebookTitle = [Title], @Found = 1
     FROM app.Notebook WITH (UPDLOCK, HOLDLOCK)
     WHERE NotebookId = @NotebookId AND IsDeleted = 0;
     IF @Found = 0
@@ -55,8 +55,8 @@ BEGIN
         UpdatedBy    = @ActorUserId
     WHERE NotebookId = @NotebookId AND IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Notebook', CAST(@NotebookId AS NVARCHAR(64)), @Before, NULL);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Delete', N'app.Notebook', CAST(@NotebookId AS NVARCHAR(64)), @RowProjectId, @NotebookTitle, @Before, NULL);
 
     COMMIT;
 END;

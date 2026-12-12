@@ -8,6 +8,10 @@
 -- LIKE wildcards in @Search are escaped (\ first, then %, _, [) into @Escaped NVARCHAR(200)
 -- to avoid 100-char truncation. @Kinds is strictly allowlisted (no empty tokens, no dynamic SQL).
 -- Each kind executes as a derived SELECT TOP (@TopPerKind) branch combined via UNION ALL.
+-- The fifteen indexed kinds (ADR-0091) read app.SearchDocument in one branch: the same escaped LIKE
+-- on Title and Snippet, at most @TopPerKind rows per kind (ROW_NUMBER per EntityName), and the access
+-- rule of dbo.ufn_SearchDocument_CanSee (level, section read permission, visibility, the to-do rule,
+-- and a record with no project for its creator only).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Search_Global
@@ -39,6 +43,7 @@ BEGIN
     DECLARE @IncludeKeyword     BIT = 0;
     DECLARE @IncludeStakeholder BIT = 0;
     DECLARE @IncludeSupplier    BIT = 0;
+    DECLARE @DocumentKinds TABLE (Kind NVARCHAR(50) NOT NULL PRIMARY KEY);
 
     SET @Kinds = NULLIF(LTRIM(RTRIM(@Kinds)), N'');
     IF @Kinds IS NULL
@@ -46,6 +51,10 @@ BEGIN
         SET @IncludeKeyword     = 1;
         SET @IncludeStakeholder = 1;
         SET @IncludeSupplier    = 1;
+        INSERT INTO @DocumentKinds (Kind)
+        VALUES (N'project'), (N'key-deliverable'), (N'requirement'), (N'risk-issue'), (N'decision'),
+               (N'meeting'), (N'note'), (N'note-tab'), (N'board'), (N'board-card'), (N'todo-item'),
+               (N'daily-activity'), (N'assumption-constraint'), (N'objective'), (N'checklist');
     END
     ELSE
     BEGIN
@@ -58,13 +67,19 @@ BEGIN
            OR EXISTS (
                SELECT 1
                FROM @ParsedKinds
-               WHERE Kind NOT IN (N'keyword', N'stakeholder', N'supplier')
+               WHERE Kind NOT IN (N'keyword', N'stakeholder', N'supplier', N'project', N'key-deliverable',
+                                  N'requirement', N'risk-issue', N'decision', N'meeting', N'note', N'note-tab',
+                                  N'board', N'board-card', N'todo-item', N'daily-activity',
+                                  N'assumption-constraint', N'objective', N'checklist')
            )
             THROW 50004, N'VALIDATION:Invalid search kind', 1;
 
         IF EXISTS (SELECT 1 FROM @ParsedKinds WHERE Kind = N'keyword')     SET @IncludeKeyword     = 1;
         IF EXISTS (SELECT 1 FROM @ParsedKinds WHERE Kind = N'stakeholder') SET @IncludeStakeholder = 1;
         IF EXISTS (SELECT 1 FROM @ParsedKinds WHERE Kind = N'supplier')    SET @IncludeSupplier    = 1;
+        INSERT INTO @DocumentKinds (Kind)
+        SELECT DISTINCT Kind FROM @ParsedKinds
+        WHERE Kind NOT IN (N'keyword', N'stakeholder', N'supplier');
     END;
 
     DECLARE @DotSep NVARCHAR(3) = N' ' + NCHAR(183) + N' ';
@@ -85,6 +100,7 @@ BEGIN
           AND k.IsDeleted = 0
           AND (k.ProjectId IS NULL OR p.IsDeleted = 0)
           AND acc.AccessLevel IS NOT NULL
+          AND EXISTS (SELECT 1 FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, k.ProjectId, N'keywords') cr WHERE cr.CanRead = 1)
           AND (k.[Keyword] LIKE N'%' + @Escaped + N'%' ESCAPE N'\'
                OR k.[Definition] LIKE N'%' + @Escaped + N'%' ESCAPE N'\')
         ORDER BY
@@ -112,6 +128,7 @@ BEGIN
         WHERE @IncludeStakeholder = 1
           AND s.IsDeleted = 0
           AND acc.AccessLevel IS NOT NULL
+          AND EXISTS (SELECT 1 FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, p.ProjectId, N'stakeholders') cr WHERE cr.CanRead = 1)
           AND (s.[FirstName] LIKE N'%' + @Escaped + N'%' ESCAPE N'\'
                OR s.[LastName] LIKE N'%' + @Escaped + N'%' ESCAPE N'\'
                OR CONCAT(s.[FirstName], CASE WHEN s.[LastName] IS NOT NULL AND s.[LastName] <> N'' THEN N' ' + s.[LastName] ELSE N'' END) LIKE N'%' + @Escaped + N'%' ESCAPE N'\'
@@ -145,6 +162,7 @@ BEGIN
         WHERE @IncludeSupplier = 1
           AND sp.IsDeleted = 0
           AND acc.AccessLevel IS NOT NULL
+          AND EXISTS (SELECT 1 FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, p.ProjectId, N'suppliers') cr WHERE cr.CanRead = 1)
           AND (sp.[SupplierName] LIKE N'%' + @Escaped + N'%' ESCAPE N'\'
                OR sp.[ContactPerson] LIKE N'%' + @Escaped + N'%' ESCAPE N'\'
                OR sp.[EmailAddress] LIKE N'%' + @Escaped + N'%' ESCAPE N'\'
@@ -156,6 +174,34 @@ BEGIN
             sp.[SupplierName] ASC,
             p.ProjectName ASC,
             sp.SupplierId ASC
-    ) AS sp;
+    ) AS sp
+    UNION ALL
+    SELECT Kind, Id, ProjectId, ProjectName, Title, Snippet
+    FROM (
+        SELECT d.EntityName                               AS Kind,
+               d.EntityId                                 AS Id,
+               p.ProjectId                                AS ProjectId,
+               p.ProjectName                              AS ProjectName,
+               d.Title                                    AS Title,
+               d.Snippet                                  AS Snippet,
+               ROW_NUMBER() OVER (
+                   PARTITION BY d.EntityName
+                   ORDER BY CASE WHEN d.Title = @Search THEN 0
+                                 WHEN d.Title LIKE @Escaped + N'%' ESCAPE N'\' THEN 1
+                                 ELSE 2 END,
+                            d.Title ASC,
+                            CASE WHEN p.ProjectId IS NULL THEN 1 ELSE 0 END,
+                            p.ProjectName ASC,
+                            d.EntityId ASC)               AS KindRank
+        FROM app.SearchDocument AS d
+        JOIN @DocumentKinds AS dk ON dk.Kind = d.EntityName
+        LEFT JOIN app.Project AS p ON p.ProjectId = d.ProjectId
+        CROSS APPLY dbo.ufn_SearchDocument_CanSee(@ActorRole, @ActorUserId, d.EntityName, d.ProjectId, d.OwnerUserId, d.VisibilityScope) AS see
+        WHERE (d.ProjectId IS NULL OR p.IsDeleted = 0)
+          AND see.CanSee = 1
+          AND (d.Title LIKE N'%' + @Escaped + N'%' ESCAPE N'\'
+               OR d.Snippet LIKE N'%' + @Escaped + N'%' ESCAPE N'\')
+    ) AS doc
+    WHERE doc.KindRank <= @TopPerKind;
 END;
 GO

@@ -1,15 +1,19 @@
-import { execProc } from "@/lib/db";
+import { execProc, execProcSets } from "@/lib/db";
 import { uploadsQuotaBytes } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import { sanitizeRichText } from "@/lib/rich-text/sanitize";
+import { personRef } from "@/modules/people/schemas/person-ref";
 import {
   createDailyActivityInput,
   dailyActivityListRowSchema,
   dailyActivityRowSchema,
+  hundredthsText,
   setDailyActivityProjectInput,
+  toLinkOptions,
   updateDailyActivityInput,
   type CreateDailyActivityInput,
+  type DailyActivityLinkOptions,
   type CreateDailyActivityParsed,
   type DailyActivityListRow,
   type DailyActivityRow,
@@ -31,9 +35,11 @@ export interface DailyActivityListFilters {
  */
 
 function toProcParams(input: CreateDailyActivityParsed) {
+  const requester = personRef(input.requesterPersonId, input.requester);
+  const assignedTo = personRef(input.assignedToPersonId, input.assignedTo);
   return {
     ActivityStatusId: input.activityStatusId ?? null,
-    Requester: input.requester ?? null,
+    Requester: requester.text,
     Task: input.task ?? null,
     MyActivity: input.myActivity ?? null,
     ActivityDate: input.activityDate ?? null,
@@ -42,10 +48,17 @@ function toProcParams(input: CreateDailyActivityParsed) {
     Status: null, // legacy free-text column — excluded from usp_DailyActivity_Update SET clause; preserved as-is in DB
     CompleteDate: input.completeDate ?? null,
     ContactMethod: input.contactMethod ?? null,
-    TimeSpent: input.timeSpent ?? null,
-    AssignedTo: input.assignedTo ?? null,
+    TimeSpent: hundredthsText(input.timeSpent),
+    AssignedTo: assignedTo.text,
     TaskType: input.taskType ?? null,
     Progress: input.progress ?? null,
+    KeyDeliverableId: input.keyDeliverableId ?? null,
+    BoardCardId: input.boardCardId ?? null,
+    FinancialLineId: input.financialLineId ?? null,
+    IsBillable: input.isBillable ?? false,
+    HourlyRateSnapshot: hundredthsText(input.hourlyRateSnapshot),
+    AssignedToPersonId: assignedTo.personId,
+    RequesterPersonId: requester.personId,
   };
 }
 
@@ -129,6 +142,18 @@ export async function setDailyActivityProject(
     ActorUserId: actorUserId,
   });
   return cleanActivity(dailyActivityRowSchema.parse(rows[0]));
+}
+
+/** The WBS items, board cards and budget lines of one project that time can be logged against. */
+export async function listDailyActivityLinkOptions(
+  projectId: number,
+  actorUserId: number,
+): Promise<DailyActivityLinkOptions> {
+  const sets = await execProcSets("usp_DailyActivityLink_ListOptions", {
+    ProjectId: projectId,
+    ActorUserId: actorUserId,
+  });
+  return toLinkOptions(sets);
 }
 
 export async function deleteDailyActivity(

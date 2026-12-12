@@ -3,13 +3,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
+import { allowsWithOverrides } from "@/lib/auth/rbac";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { guardProjectScope } from "@/lib/project-page-helpers";
 import { orNotFound, orNull } from "@/lib/row-access";
-import { getProjectPermissions } from "@/modules/projects/repository/project-access";
+import { getProjectAccessInfo } from "@/modules/projects/repository/project-access";
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { DeliverablesView } from "@/modules/key-deliverables/components/deliverables-view";
@@ -59,7 +60,7 @@ export default async function DeliverablesPage({
   const dParam = flattenSearchParams(raw).d;
   const openId = dParam && /^\d+$/.test(dParam) ? Number(dParam) : null;
 
-  const [rows, preference, assigneeOptions, openRaw, allows, lookup] = await Promise.all([
+  const [rows, preference, assigneeOptions, openRaw, access, lookup] = await Promise.all([
     orNotFound(
       listForView(listParams, (p, size) =>
         listKeyDeliverables(projectId, p, session.userId, filters, size),
@@ -68,9 +69,12 @@ export default async function DeliverablesPage({
     getListPreference(session.userId, "key-deliverables").catch(() => null),
     listStakeholderOptions(projectId, session.userId),
     openId ? orNull(getKeyDeliverableById(openId, session.userId)) : null,
-    getProjectPermissions(projectId, session.userId),
+    getProjectAccessInfo(projectId, session.userId),
     loadLookupLists(KEY_DELIVERABLE_LISTS, session),
   ]);
+  const allows = (permission: Parameters<typeof allowsWithOverrides>[2]) =>
+    allowsWithOverrides(access.level, access.overrides, permission);
+  if (!allows("key-deliverables:read")) notFound();
   // A deep link to a deliverable from another project is treated as not found.
   const openDeliverable = guardProjectScope(openRaw, projectId) ?? undefined;
 
@@ -136,6 +140,7 @@ export default async function DeliverablesPage({
             canEdit={dParam === "new" ? canCreate : canEdit}
             canCreate={canCreate}
             canDelete={canDelete}
+            isExternal={access.isExternal}
             canPackage={allows("boards:create")}
             newAction={canCreate ? newDeliverableLink : undefined}
           />

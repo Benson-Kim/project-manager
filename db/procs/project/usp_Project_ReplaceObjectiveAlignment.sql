@@ -20,7 +20,10 @@ BEGIN
     IF @@TRANCOUNT = 0
         THROW 50004, N'VALIDATION:Objectives are only replaced inside a project write', 1;
 
-    IF NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @ProjectId AND IsDeleted = 0)
+    DECLARE @ProjectName NVARCHAR(255);
+    SELECT @ProjectName = NULLIF(LEFT(LTRIM(RTRIM([ProjectName])), 255), N'')
+    FROM app.Project WHERE ProjectId = @ProjectId AND IsDeleted = 0;
+    IF @ProjectName IS NULL AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:Project not found', 1;
 
     IF @Labels IS NULL OR ISJSON(@Labels) <> 1 OR LEFT(LTRIM(@Labels), 1) <> N'['
@@ -89,9 +92,9 @@ BEGIN
     SET @Changed = @Changed + @@ROWCOUNT;
 
     IF @Changed > 0
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-        VALUES (@ActorUserId, N'SetObjectiveAlignment', N'app.Project',
-                CAST(@ProjectId AS NVARCHAR(64)), @Before,
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+        VALUES (@ActorUserId, @ProjectId, N'SetObjectiveAlignment', N'app.Project',
+                CAST(@ProjectId AS NVARCHAR(64)), @ProjectName, @Before,
                 (SELECT a.Label AS label
                  FROM app.ProjectObjectiveAlignment AS a
                  WHERE a.ProjectId = @ProjectId

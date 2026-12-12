@@ -15,14 +15,15 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @FinancialId INT =
-        (SELECT FinancialId FROM app.FinancialDocument
-         WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0);
+    DECLARE @FinancialId INT, @DocName NVARCHAR(255);
+    SELECT @FinancialId = FinancialId, @DocName = NULLIF(LEFT(LTRIM(RTRIM([Name])), 255), N'')
+    FROM app.FinancialDocument
+    WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0;
     IF @FinancialId IS NULL
         THROW 50001, N'NOT_FOUND:Document not found', 1;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = FinancialId, @ProjectId = ProjectId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
@@ -52,16 +53,18 @@ BEGIN
     JOIN app.FinancialDocumentFile AS l ON l.FileAttachmentId = f.FileAttachmentId
     WHERE l.FinancialDocumentId = @FinancialDocumentId AND f.IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     SELECT @ActorUserId, N'Delete', N'app.FileAttachment', CAST(r.FileAttachmentId AS NVARCHAR(64)),
+           @ProjectId, NULLIF(LEFT(f2.FileName, 255), N''),
            (SELECT f.FileAttachmentId, @FinancialDocumentId AS FinancialDocumentId,
                    f.ProjectId, f.FileName, f.ContentType, f.SizeBytes, f.Sha256, f.StorageLocation
             FROM app.FileAttachment AS f WHERE f.FileAttachmentId = r.FileAttachmentId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @RemovedFiles AS r;
+    FROM @RemovedFiles AS r
+    JOIN app.FileAttachment AS f2 ON f2.FileAttachmentId = r.FileAttachmentId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.FinancialDocument', CAST(@FinancialDocumentId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.FinancialDocument', CAST(@FinancialDocumentId AS NVARCHAR(64)), @ProjectId, @DocName, @Before);
 
     COMMIT;
 END;

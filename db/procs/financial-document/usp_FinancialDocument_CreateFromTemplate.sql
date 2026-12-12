@@ -30,8 +30,9 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @Lock = FinancialId, @ProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(Title)), 255), N'')
+    FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
@@ -62,8 +63,9 @@ BEGIN
     FROM @Incoming;
 
     IF @Added > 0
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
         VALUES (@ActorUserId, N'CreateFromTemplate', N'app.Financial', CAST(@FinancialId AS NVARCHAR(64)),
+                @ProjectId, @DisplayName,
                 (SELECT @FinancialTemplateId AS FinancialTemplateId,
                         (SELECT [Name] FROM @Incoming ORDER BY Ordinal FOR JSON PATH) AS Documents
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

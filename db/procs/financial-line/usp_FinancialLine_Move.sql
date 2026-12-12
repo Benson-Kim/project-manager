@@ -19,14 +19,16 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @FinancialId INT, @Section VARCHAR(10);
-    SELECT @FinancialId = FinancialId, @Section = [Section] FROM app.FinancialLine
+    DECLARE @FinancialId INT, @Section VARCHAR(10), @DisplayName NVARCHAR(255);
+    SELECT @FinancialId = FinancialId, @Section = [Section],
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([Description])), 255), N'')
+    FROM app.FinancialLine
     WHERE FinancialLineId = @FinancialLineId AND IsDeleted = 0;
     IF @FinancialId IS NULL
         THROW 50001, N'NOT_FOUND:Budget line not found', 1;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = FinancialId, @ProjectId = ProjectId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
@@ -63,8 +65,9 @@ BEGIN
             UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE FinancialLineId IN (@FinancialLineId, @NeighbourId);
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
         VALUES (@ActorUserId, N'Move', N'app.FinancialLine', CAST(@FinancialLineId AS NVARCHAR(64)),
+                @ProjectId, @DisplayName,
                 (SELECT @Position AS SortOrder FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
                 (SELECT @Target AS SortOrder FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END;

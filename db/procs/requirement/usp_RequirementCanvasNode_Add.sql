@@ -37,12 +37,17 @@ BEGIN
     IF (@X IS NULL AND @Y IS NOT NULL) OR (@X IS NOT NULL AND @Y IS NULL)
         THROW 50004, N'VALIDATION:A position needs both numbers', 1;
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
     IF NOT EXISTS (SELECT 1 FROM app.Requirement
                    WHERE RequirementId = @RequirementId
                      AND ProjectId = @RowProjectId AND IsDeleted = 0)
-       AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
-                       WHERE KeyDeliverableId = @KeyDeliverableId
-                         AND ProjectId = @RowProjectId AND IsDeleted = 0)
+       AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable kd
+                       CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, kd.VisibilityScope) kvis
+                       WHERE kd.KeyDeliverableId = @KeyDeliverableId
+                         AND kd.ProjectId = @RowProjectId AND kd.IsDeleted = 0
+                         AND kvis.CanSee = 1)
         THROW 50004, N'VALIDATION:That item was not found', 1;
 
     INSERT INTO app.RequirementCanvasNode

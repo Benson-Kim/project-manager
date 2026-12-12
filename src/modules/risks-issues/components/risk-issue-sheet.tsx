@@ -4,12 +4,15 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
+import { useFormRecovery } from "@/components/ui/form/use-form-recovery";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Switch } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
+import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
@@ -29,6 +32,7 @@ import {
 import { createRiskIssueAction, deleteRiskIssueAction, updateRiskIssueAction } from "../actions";
 import { BoardDecisionPanel } from "./board-decision-panel";
 import { notifySaved } from "@/lib/cross-window";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 
 /** The record's own words, cut to fit a title or a confirmation. */
 function label(item: RiskIssueRow | null, max: number): string {
@@ -48,6 +52,8 @@ export function RiskIssueSheet({
   projectId,
   canEdit,
   canDelete,
+  isExternal = false,
+  attachments,
   showIssueControl = false,
   deliverables = [],
   decisions = [],
@@ -57,6 +63,9 @@ export function RiskIssueSheet({
   projectId: number;
   canEdit: boolean;
   canDelete: boolean;
+  isExternal?: boolean;
+  /** The saved record's files, loaded by the page. */
+  attachments?: React.ReactNode;
   /** The project runs under PRINCE2, so every record carries the issue-control fields. */
   showIssueControl?: boolean;
   deliverables?: { id: number; label: string }[];
@@ -82,6 +91,16 @@ export function RiskIssueSheet({
   const [pending, startTransition] = useTransition();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const { track, recovery } = useFormRecovery({
+    name: item ? label(item, 60) : messages.risksIssues.newItem,
+    identity: ["riskIssueId", "rowVer", "dateIdentifiedWas", "dueDateWas"],
+    create: createRiskIssueAction,
+    onCreated: () => {
+      setConflict(false);
+      setSummary(null);
+      close();
+    },
+  });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
@@ -191,6 +210,7 @@ export function RiskIssueSheet({
         title={item ? label(item, 60) : messages.risksIssues.newItem}
       >
         <form
+          ref={track}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
           onSubmit={onSubmit}
@@ -198,13 +218,7 @@ export function RiskIssueSheet({
           className="flex flex-col gap-5"
         >
           <ErrorSummary message={summary} />
-          {conflict ? (
-            <div>
-              <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-                {messages.risksIssues.reload}
-              </Button>
-            </div>
-          ) : null}
+          <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
 
           {/* Hidden fields */}
           <input type="hidden" name="projectId" value={item?.ProjectId ?? projectId} />
@@ -303,7 +317,13 @@ export function RiskIssueSheet({
             </Field>
 
             <Field label={messages.risksIssues.owner} name="owner" errors={form.errors.owner}>
-              <Input name="owner" maxLength={255} defaultValue={item?.Owner ?? ""} />
+              <PersonPicker
+                personIdName="ownerPersonId"
+                textName="owner"
+                defaultPersonId={item?.OwnerPersonId}
+                defaultPersonName={item?.OwnerPersonName}
+                defaultText={item?.Owner}
+              />
             </Field>
 
             <Field
@@ -323,13 +343,25 @@ export function RiskIssueSheet({
             </Field>
 
             <Field
+              label={messages.visibility.label}
+              name="visibilityScope"
+              errors={form.errors.visibilityScope}
+            >
+              <VisibilitySelect
+                name="visibilityScope"
+                defaultValue={item?.VisibilityScope ?? "Shared"}
+                isExternal={isExternal}
+                testId="risk-issue-visibility"
+              />
+            </Field>
+
+            <Field
               label={messages.risksIssues.mitigationPlan}
               name="mitigationPlan"
               errors={form.errors.mitigationPlan}
             >
               <RichTextEditor name="mitigationPlan" defaultValue={item?.MitigationPlan} />
             </Field>
-
             {issueControl ? (
               <>
                 <Field
@@ -437,6 +469,8 @@ export function RiskIssueSheet({
                 />
               </>
             ) : null}
+
+            {item ? attachments : null}
           </fieldset>
 
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">

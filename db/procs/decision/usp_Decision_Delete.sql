@@ -16,8 +16,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Decision WHERE DecisionId = @DecisionId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([Title])), 255), N'')
+    FROM app.Decision WHERE DecisionId = @DecisionId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Decision not found', 1;
 
@@ -62,8 +63,12 @@ BEGIN
         THROW 50002, N'CONFLICT:Decision was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Decision', CAST(@DecisionId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Delete', N'app.Decision', CAST(@DecisionId AS NVARCHAR(64)), @DisplayName, @Before);
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Decision', @EntityId = @DecisionId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'decision', @EntityId = @DecisionId;
 
     COMMIT;
 END;

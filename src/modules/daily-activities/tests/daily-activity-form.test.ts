@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import "@/lib/rich-text/sanitize";
+import { messages } from "@/lib/messages";
 import {
   dailyActivityFormSchema,
+  dailyActivityFormValues,
   updateDailyActivityFormSchema,
 } from "../schemas/daily-activity-form";
 
@@ -53,6 +56,88 @@ describe("dailyActivityFormSchema", () => {
   it("coerces empty timeSpent to null", () => {
     const parsed = dailyActivityFormSchema.parse({ ...minimal, timeSpent: "" });
     expect(parsed.timeSpent).toBeNull();
+  });
+
+  it("takes hours to the hundredth and refuses a third decimal, a sign or words", () => {
+    expect(dailyActivityFormSchema.parse({ ...minimal, timeSpent: "1.25" }).timeSpent).toBe(1.25);
+    expect(dailyActivityFormSchema.parse({ ...minimal, timeSpent: "9999.99" }).timeSpent).toBe(
+      9999.99,
+    );
+    for (const bad of ["1.255", "-1", "1e2", "two", "10000"]) {
+      const result = dailyActivityFormSchema.safeParse({ ...minimal, timeSpent: bad });
+      expect(result.success, bad).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe(messages.financialControl.time.invalidHours);
+    }
+  });
+
+  it("reads the links, the billable box and the rate", () => {
+    const parsed = dailyActivityFormSchema.parse({
+      ...minimal,
+      keyDeliverableId: "41",
+      boardCardId: "",
+      financialLineId: "8",
+      isBillable: "on",
+      hourlyRateSnapshot: "95.5",
+    });
+    expect(parsed).toMatchObject({
+      keyDeliverableId: 41,
+      boardCardId: null,
+      financialLineId: 8,
+      isBillable: true,
+      hourlyRateSnapshot: 95.5,
+    });
+    expect(dailyActivityFormSchema.parse(minimal).isBillable).toBe(false);
+    expect(dailyActivityFormSchema.safeParse({ ...minimal, keyDeliverableId: "-3" }).success).toBe(
+      false,
+    );
+    expect(
+      dailyActivityFormSchema.safeParse({ ...minimal, hourlyRateSnapshot: "1.001" }).success,
+    ).toBe(false);
+  });
+
+  it("sends a saved activity's time fields back unchanged from a cell edit", () => {
+    const values = dailyActivityFormValues({
+      DailyActivityId: 10,
+      ProjectId: 3,
+      ActivityStatusId: null,
+      ActivityStatus: null,
+      Requester: null,
+      Task: null,
+      MyActivity: null,
+      ActivityDate: null,
+      Comments: null,
+      RequestDate: null,
+      Status: null,
+      CompleteDate: null,
+      ContactMethod: null,
+      TimeSpent: 1.5,
+      AssignedTo: null,
+      TaskType: null,
+      Progress: null,
+      KeyDeliverableId: 41,
+      BoardCardId: null,
+      FinancialLineId: 8,
+      IsBillable: true,
+      HourlyRateSnapshot: 120,
+      CreatedAtUtc: new Date("2025-06-01T00:00:00Z"),
+      UpdatedAtUtc: null,
+      RowVer: 88,
+    });
+    expect(values).toMatchObject({
+      timeSpent: "1.5",
+      keyDeliverableId: "41",
+      boardCardId: "",
+      financialLineId: "8",
+      isBillable: "on",
+      hourlyRateSnapshot: "120",
+    });
+    expect(updateDailyActivityFormSchema.parse(values)).toMatchObject({
+      timeSpent: 1.5,
+      keyDeliverableId: 41,
+      financialLineId: 8,
+      isBillable: true,
+      hourlyRateSnapshot: 120,
+    });
   });
 
   it("coerces a valid progress to a number", () => {

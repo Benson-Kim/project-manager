@@ -46,8 +46,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = BoardId FROM app.Board WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = BoardId, @ProjectId = ProjectId FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Board not found', 1;
@@ -90,19 +90,26 @@ BEGIN
         UpdatedBy = @ActorUserId
     WHERE BoardCardId = @BoardCardId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.BoardCard', CAST(@BoardCardId AS NVARCHAR(64)), @Before,
+    DECLARE @CardDisplayName NVARCHAR(255) =
+        LEFT(COALESCE(@Title,
+                      (SELECT r.Requirement FROM app.Requirement r WHERE r.RequirementId = @RequirementId),
+                      (SELECT kd.[KeyRequirement] FROM app.KeyDeliverable kd WHERE kd.KeyDeliverableId = @KeyDeliverableId)), 255);
+
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.BoardCard', CAST(@BoardCardId AS NVARCHAR(64)), @ProjectId, @CardDisplayName, @Before,
             (SELECT Title, AssigneeUserId, DueDate, StoryPoints, Color
              FROM app.BoardCard WHERE BoardCardId = @BoardCardId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
-    DECLARE @TodoItemId INT, @TodoBefore NVARCHAR(MAX);
+    DECLARE @TodoItemId INT, @TodoProjectId INT, @TodoTitle NVARCHAR(255), @TodoBefore NVARCHAR(MAX);
     DECLARE @Alerts TABLE (
         TodoAlertId INT NOT NULL PRIMARY KEY,
         BeforeJson  NVARCHAR(MAX) NOT NULL
     );
     IF @DueDate IS NOT NULL AND (@OldDueDate IS NULL OR @OldDueDate <> @DueDate)
         SELECT @TodoItemId = t.TodoItemId,
+               @TodoProjectId = t.ProjectId,
+               @TodoTitle = LEFT(t.[TodoItem], 255),
                @TodoBefore = (SELECT t.TodoItemId, t.DueDate
                               FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
         FROM app.TodoItem t
@@ -125,20 +132,26 @@ BEGIN
             AlertDay = @DueDate, IsDismissed = 0, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         FROM app.TodoAlert a JOIN @Alerts x ON x.TodoAlertId = a.TodoAlertId;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
         VALUES (@ActorUserId, N'ShiftWithBoardCard', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)),
+                @TodoProjectId, @TodoTitle,
                 @TodoBefore,
                 (SELECT TodoItemId, DueDate FROM app.TodoItem WHERE TodoItemId = @TodoItemId
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
         SELECT @ActorUserId, N'ShiftWithBoardCard', N'app.TodoAlert', CAST(x.TodoAlertId AS NVARCHAR(64)),
+               @TodoProjectId, @TodoTitle,
                x.BeforeJson,
                (SELECT a.TodoAlertId, a.TodoItemId, a.AlertDay, a.IsDismissed
                 FROM app.TodoAlert a WHERE a.TodoAlertId = x.TodoAlertId
                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
         FROM @Alerts x;
     END;
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.BoardCard', @EntityId = @BoardCardId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board-card', @EntityId = @BoardCardId;
 
     COMMIT;
 

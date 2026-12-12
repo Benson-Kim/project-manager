@@ -35,6 +35,27 @@ export interface AttachmentOwnerConfig {
   inlineFiles?: true;
 }
 
+/**
+ * A register record whose procs follow the shared shape exactly: folder db/procs/<owner>,
+ * usp_<Proc>_{CanAddFile,AddFile,ListFiles,GetFile,RenameFile,RemoveFile}, @<Proc>Id, and the
+ * section's own read and update permission.
+ */
+function registerOwner(owner: string, proc: string, section: string): AttachmentOwnerConfig {
+  return {
+    folder: owner,
+    idParam: `${proc}Id`,
+    procs: {
+      canAdd: `usp_${proc}_CanAddFile`,
+      add: `usp_${proc}_AddFile`,
+      list: `usp_${proc}_ListFiles`,
+      get: `usp_${proc}_GetFile`,
+      rename: `usp_${proc}_RenameFile`,
+      remove: `usp_${proc}_RemoveFile`,
+    },
+    permissions: { read: `${section}:read`, update: `${section}:update` },
+  };
+}
+
 export const ATTACHMENT_OWNER_CONFIG: Record<AttachmentOwner, AttachmentOwnerConfig> = {
   "daily-activity": {
     folder: "daily-activity",
@@ -80,6 +101,14 @@ export const ATTACHMENT_OWNER_CONFIG: Record<AttachmentOwner, AttachmentOwnerCon
     accept: NOTE_ACCEPT_POLICY,
     inlineFiles: true,
   },
+  project: registerOwner("project", "Project", "projects"),
+  "key-deliverable": registerOwner("key-deliverable", "KeyDeliverable", "key-deliverables"),
+  requirement: registerOwner("requirement", "Requirement", "requirements"),
+  supplier: registerOwner("supplier", "Supplier", "suppliers"),
+  meeting: registerOwner("meeting", "Meeting", "meetings"),
+  decision: registerOwner("decision", "Decision", "decisions"),
+  "risk-issue": registerOwner("risk-issue", "RiskIssue", "risks-issues"),
+  "board-card": registerOwner("board-card", "BoardCard", "boards"),
 };
 
 export function ownerConfig(owner: AttachmentOwner): AttachmentOwnerConfig {

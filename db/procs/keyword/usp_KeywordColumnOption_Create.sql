@@ -47,8 +47,9 @@ BEGIN
     VALUES (@KeywordColumnId, @ProjectId, @Label, @Sort, @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.KeywordColumnOption', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.KeywordColumnOption', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(@Label, 255), N''),
             (SELECT @KeywordColumnId AS columnId, @Label AS label FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

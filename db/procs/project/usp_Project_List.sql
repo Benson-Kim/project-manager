@@ -1,4 +1,4 @@
--- usp_Project_List — paged/filtered list per ADR-0016. Search columns: ProjectName, ProjectManager, ProjectSponsor, Mandate. Sort whitelist: ProjectName, DateOfProject, StartDate, EndDate, ProjectStatus, ProjectPhase, ProjectPriority, ProjectManager. Filters: @Status, @Priority.
+-- usp_Project_List — paged/filtered list per ADR-0016. Search columns: ProjectName, ProjectCode, ProjectManager, ProjectSponsor, Mandate. Sort whitelist: ProjectName, DateOfProject, StartDate, EndDate, ProjectStatus, ProjectPhase, ProjectPriority, ProjectManager. Filters: @Status, @Priority.
 -- Row-level access (ADR-0021): non-Admins see only the projects they are assigned to.
 --   LIKE wildcards in @Search are escaped.
 -- ActorAccess (ADR-0023): the actor's access level on each row's project (dbo.ufn_AccessLevel_Resolve);
@@ -37,9 +37,15 @@ BEGIN
     SELECT ProjectId,
            [ProjectName],
            [ProjectManager],
+           [ProjectManagerPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.ProjectManagerPersonId) AS ProjectManagerPersonName,
            [BusinessAnalyst],
+           [BusinessAnalystPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.BusinessAnalystPersonId) AS BusinessAnalystPersonName,
            [ProjectDocs],
            [ProjectSponsor],
+           [ProjectSponsorPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.ProjectSponsorPersonId) AS ProjectSponsorPersonName,
            [DateOfProject],
            [ProblemStatement],
            [CurrentState],
@@ -76,20 +82,27 @@ BEGIN
            [EstimatedRoi],
            [ProjectScope],
            [KeyDependencies],
-           [GovernanceMode],
-           [ProjectCode],
-           [TailoringNotes],
+           ProjectCode,
+           GovernanceMode,
+           TailoringNotes,
+           ProgressRollupMode,
+           WorkingDaysMode,
+           WorkweekMask,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer,
            acc.AccessLevel AS ActorAccess,
-           TotalCount = COUNT(*) OVER ()
+           TotalCount = COUNT(*) OVER (),
+           IsTemplate
     FROM app.Project
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, Project.ProjectId, 0) acc
+    OUTER APPLY (SELECT lp.DisplayName AS ProjectManagerLinkedName FROM app.Person AS lp WHERE lp.PersonId = Project.ProjectManagerPersonId) AS managerp
+    OUTER APPLY (SELECT lp.DisplayName AS ProjectSponsorLinkedName FROM app.Person AS lp WHERE lp.PersonId = Project.ProjectSponsorPersonId) AS sponsorp
     WHERE IsDeleted = 0
       AND (@Search IS NULL OR [ProjectName] LIKE N'%' + @Search + N'%' ESCAPE N'\'
-           OR [ProjectManager] LIKE N'%' + @Search + N'%' ESCAPE N'\'
-           OR [ProjectSponsor] LIKE N'%' + @Search + N'%' ESCAPE N'\'
+           OR ProjectCode LIKE N'%' + @Search + N'%' ESCAPE N'\'
+           OR COALESCE(managerp.ProjectManagerLinkedName, Project.[ProjectManager]) LIKE N'%' + @Search + N'%' ESCAPE N'\'
+           OR COALESCE(sponsorp.ProjectSponsorLinkedName, Project.[ProjectSponsor]) LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR [Mandate] LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@Status IS NULL OR [ProjectStatus] = @Status)
       AND (@Priority IS NULL OR [ProjectPriority] = @Priority)
@@ -110,8 +123,8 @@ BEGIN
         CASE WHEN @SortBy = N'ProjectPhase' AND @SortDir = 'desc' THEN [ProjectPhase] END DESC,
         CASE WHEN @SortBy = N'ProjectPriority' AND @SortDir = 'asc'  THEN [ProjectPriority] END ASC,
         CASE WHEN @SortBy = N'ProjectPriority' AND @SortDir = 'desc' THEN [ProjectPriority] END DESC,
-        CASE WHEN @SortBy = N'ProjectManager' AND @SortDir = 'asc'  THEN [ProjectManager] END ASC,
-        CASE WHEN @SortBy = N'ProjectManager' AND @SortDir = 'desc' THEN [ProjectManager] END DESC,
+        CASE WHEN @SortBy = N'ProjectManager' AND @SortDir = 'asc'  THEN COALESCE(managerp.ProjectManagerLinkedName, Project.[ProjectManager]) END ASC,
+        CASE WHEN @SortBy = N'ProjectManager' AND @SortDir = 'desc' THEN COALESCE(managerp.ProjectManagerLinkedName, Project.[ProjectManager]) END DESC,
         ProjectId ASC
     OFFSET (@Page - 1) * @PageSize ROWS FETCH NEXT @PageSize ROWS ONLY;
 END;

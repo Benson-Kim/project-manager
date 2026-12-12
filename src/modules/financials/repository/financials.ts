@@ -6,6 +6,7 @@ import {
   financialRowSchema,
   importWbsResultSchema,
   savedLineRowSchema,
+  syncWbsResultSchema,
   toFinancialDto,
   toSheetDto,
   transactionRowSchema,
@@ -21,6 +22,13 @@ import {
   type updateLineInput,
   type updateTransactionInput,
 } from "../schemas/financial";
+import {
+  charterEstimateRowSchema,
+  toEvmSnapshotDto,
+  toReconciliationSets,
+  type EvmSnapshotDto,
+} from "../schemas/control";
+import { reconcile, type Reconciliation } from "../calc/reconciliation";
 
 /**
  * Project financials (ADR-0029) — stored procedures only. Every write resolves
@@ -143,6 +151,7 @@ function lineParams(p: LineFields) {
     CostCategory: p.costCategory,
     FundingSource: p.fundingSource,
     Supplier: p.supplier,
+    SupplierId: p.supplierId,
     GlAccount: p.glAccount,
     FinancialTaxProfileId: p.taxProfileId,
     IsRecurrent: p.isRecurrent,
@@ -169,6 +178,59 @@ export async function importWbs(financialId: number, actorUserId: number) {
   });
   const r = importWbsResultSchema.parse(rows[0]);
   return { added: r.Added, alreadyThere: r.AlreadyThere };
+}
+
+/** Brings the financial's WBS-linked lines back to their items' budgets (explicit, audited). */
+export async function syncLinesFromWbs(financialId: number, actorUserId: number) {
+  const rows = await execProc("usp_FinancialLine_SyncFromWbs", {
+    FinancialId: financialId,
+    ActorUserId: actorUserId,
+  });
+  const r = syncWbsResultSchema.parse(rows[0]);
+  return { updated: r.Updated, unchanged: r.Unchanged, skipped: r.Skipped };
+}
+
+/** The charter, WBS and financial figures side by side; null when the project is gone. */
+export async function getReconciliation(
+  projectId: number,
+  actorUserId: number,
+): Promise<Reconciliation | null> {
+  const sets = await execProcSets("usp_Financial_GetReconciliation", {
+    ProjectId: projectId,
+    ActorUserId: actorUserId,
+  });
+  const parsed = toReconciliationSets(sets);
+  return parsed ? reconcile(parsed) : null;
+}
+
+/** Sets the charter's cost estimate on its own; the amount is decimal text. */
+export async function setCharterEstimate(
+  projectId: number,
+  financingCost: string,
+  rowVer: number,
+  actorUserId: number,
+) {
+  const rows = await execProc("usp_Project_SetCharterEstimate", {
+    ProjectId: projectId,
+    FinancingCost: financingCost,
+    RowVer: rowVer,
+    ActorUserId: actorUserId,
+  });
+  return charterEstimateRowSchema.parse(rows[0]);
+}
+
+/** The project's earned value on a day ("YYYY-MM-DD"), from live data. */
+export async function getEvmSnapshot(
+  projectId: number,
+  asOf: string,
+  actorUserId: number,
+): Promise<EvmSnapshotDto | null> {
+  const sets = await execProcSets("usp_Financial_GetEvmSnapshot", {
+    ProjectId: projectId,
+    AsOfDate: asOf,
+    ActorUserId: actorUserId,
+  });
+  return toEvmSnapshotDto(sets);
 }
 
 export async function updateLine(p: z.output<typeof updateLineInput>, actorUserId: number) {
@@ -216,6 +278,10 @@ function transactionParams(p: z.output<typeof createTransactionInput>) {
     Reference: p.reference,
     Description: p.description,
     Amount: p.amount,
+    TransactionKind: p.kind,
+    CommitmentId: p.commitmentId,
+    PurchaseOrderRef: p.purchaseOrderRef,
+    SupplierId: p.supplierId,
     IsForecast: p.isForecast,
   };
 }

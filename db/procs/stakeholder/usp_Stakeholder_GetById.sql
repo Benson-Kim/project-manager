@@ -18,7 +18,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'stakeholders:read', @AllowProjectless = 0;
 
     SELECT StakeholderId,
            [ProjectId],
@@ -44,7 +44,8 @@ BEGIN
            [Stance],
            CreatedAtUtc,
            UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           PersonId
     FROM app.Stakeholder
     WHERE StakeholderId = @StakeholderId AND IsDeleted = 0;
 END;

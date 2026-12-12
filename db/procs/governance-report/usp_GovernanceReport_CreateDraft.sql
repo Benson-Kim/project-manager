@@ -7,9 +7,12 @@
 -- Project ownership check: @ActorUserId must reach @ProjectId at Manager (FORBIDDEN_ROW 50003).
 -- Every id the caller supplies is checked against @ProjectId under the project lock, so a report
 --   can never quote a stage, a work package or a register entry from another project.
+-- A status pack ('PSR') is the one type a project run without the method also writes.
+-- @OverallRag and @VisibilityScope default to the column defaults; an Internal report is hidden
+--   from the project's external members by every read proc.
 -- @WorkPackageIdsJson is a JSON array of the work packages' KeyDeliverableIds, in the order they
 --   were picked; none or many (app.GovernanceReportWorkPackage, migration 126).
--- Entity app.GovernanceReport (migration 121). Module: governance.
+-- Entity app.GovernanceReport (migrations 121, 126, 130). Module: governance.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_CreateDraft
@@ -27,6 +30,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_CreateDraft
     @OwnerName                NVARCHAR(255) = NULL,
     @ClientName               NVARCHAR(255) = NULL,
     @DocumentLink             NVARCHAR(500) = NULL,
+    @OverallRag               VARCHAR(10)   = 'Green',
+    @VisibilityScope          VARCHAR(10)   = 'Shared',
     -- The key a transfer file gave the row; NULL takes a fresh one. It is written here only.
     @ExportUid                UNIQUEIDENTIFIER = NULL,
     @ActorUserId              INT
@@ -39,8 +44,21 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'governance:create', @AllowProjectless = 0;
 
-    IF @ReportType NOT IN ('CKR', 'HGR', 'ESR', 'EPR', 'EXR', 'ISR', 'LER', 'PID')
+    IF @ReportType NOT IN ('CKR', 'HGR', 'ESR', 'EPR', 'EXR', 'ISR', 'LER', 'PID', 'PSR')
         THROW 50004, N'VALIDATION:That is not a governance report type', 1;
+
+    IF ISNULL(@OverallRag, '') NOT IN ('Green', 'Amber', 'Red')
+        THROW 50004, N'VALIDATION:The overall status must be green, amber or red', 1;
+
+    IF ISNULL(@VisibilityScope, '') NOT IN ('Internal', 'Shared')
+        THROW 50004, N'VALIDATION:A report is either internal or shared', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF @VisibilityScope = 'Internal'
+       AND EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, 'Internal')
+                   WHERE CanSee = 0)
+        THROW 50003, N'FORBIDDEN_ROW:An external member cannot mark a report internal', 1;
 
     IF NULLIF(TRIM(@Title), N'') IS NULL
         THROW 50004, N'VALIDATION:A report needs a title', 1;
@@ -172,12 +190,12 @@ BEGIN
         ([ProjectId], ReportType, StageId, RiskIssueId, Title,
          DocumentNumber, VersionLabel, ReleaseState, ReportDate, PeriodStart, PeriodEnd,
          NextRevisionDate, AuthorUserId, AuthorName, OwnerName, ClientName, DocumentLink,
-         BodyJson, ExportUid, CreatedAtUtc, CreatedBy)
+         BodyJson, OverallRag, VisibilityScope, ExportUid, CreatedAtUtc, CreatedBy)
     VALUES
         (@ProjectId, @ReportType, @StageId, @RiskIssueId, TRIM(@Title),
          @DocumentNumber, N'0.1', N'Draft', @ReportDate, @PeriodStart, @PeriodEnd,
          @NextRevisionDate, @ActorUserId, @AuthorName, @OwnerName, @ClientName, @DocumentLink,
-         @BodyJson, ISNULL(@ExportUid, NEWID()), @Now, @ActorUserId);
+         @BodyJson, @OverallRag, @VisibilityScope, ISNULL(@ExportUid, NEWID()), @Now, @ActorUserId);
 
     DECLARE @ReportId INT = SCOPE_IDENTITY();
 
@@ -191,7 +209,7 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.GovernanceReport', CAST(@ReportId AS NVARCHAR(64)),
             (SELECT ReportId, [ProjectId], ReportType, DocumentNumber, VersionLabel, ReleaseState,
-                    ReportDate, AuthorUserId
+                    ReportDate, AuthorUserId, OverallRag, VisibilityScope
              FROM app.GovernanceReport WHERE ReportId = @ReportId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -215,6 +233,8 @@ BEGIN
            g.DocumentNumber,
            g.VersionLabel,
            g.ReleaseState,
+           g.OverallRag,
+           g.VisibilityScope,
            g.ReportDate,
            g.PeriodStart,
            g.PeriodEnd,

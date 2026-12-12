@@ -13,8 +13,8 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @ProjectId INT, @CurrentVer BIGINT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @DisplayName = NULLIF(LEFT(Name, 255), N'')
     FROM app.ChecklistColumn WHERE ChecklistColumnId = @ChecklistColumnId AND IsDeleted = 0;
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Column not found', 1;
@@ -36,9 +36,12 @@ BEGIN
 
     DECLARE @Kept INT = (SELECT COUNT(*) FROM app.ChecklistCell WHERE ChecklistColumnId = @ChecklistColumnId);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Delete', N'app.ChecklistColumn', CAST(@ChecklistColumnId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.ChecklistColumn', CAST(@ChecklistColumnId AS NVARCHAR(64)),
+            @DisplayName,
             (SELECT @Kept AS valuesHidden FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
 
     COMMIT;
 END;

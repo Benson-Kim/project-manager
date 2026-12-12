@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
+import { useFormRecovery } from "@/components/ui/form/use-form-recovery";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
@@ -48,6 +50,16 @@ export function KeywordSheet({
   const [pending, startTransition] = useTransition();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const { track, recovery } = useFormRecovery({
+    name: keyword?.Keyword ?? messages.keywords.newKeyword,
+    identity: ["keywordId", "rowVer"],
+    create: createKeywordAction,
+    onCreated: () => {
+      setConflict(false);
+      setSummary(null);
+      close();
+    },
+  });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
@@ -150,6 +162,7 @@ export function KeywordSheet({
         title={keyword ? keyword.Keyword : messages.keywords.newKeyword}
       >
         <form
+          ref={track}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
           onSubmit={onSubmit}
@@ -157,13 +170,7 @@ export function KeywordSheet({
           className="flex flex-col gap-5"
         >
           <ErrorSummary message={summary} />
-          {conflict ? (
-            <div>
-              <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-                {messages.keywords.reload}
-              </Button>
-            </div>
-          ) : null}
+          <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
           <input type="hidden" name="projectId" value={keyword?.ProjectId ?? projectId} />
           {keyword ? (
             <>

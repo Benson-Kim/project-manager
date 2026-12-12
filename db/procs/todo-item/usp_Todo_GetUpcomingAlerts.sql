@@ -47,16 +47,20 @@ BEGIN
            CAST(t.RowVer AS BIGINT) AS RowVer
     FROM app.TodoItem AS t
     CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') cr
+    OUTER APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-alerts') acr
     LEFT JOIN app.TodoAlert AS a
         ON a.TodoItemId = t.TodoItemId
        AND a.IsDeleted = 0
        AND a.IsDismissed = 0
        AND a.[AlertDay] IS NOT NULL
+       AND acr.CanRead = 1
        AND (a.RecipientUserId = @ActorUserId
             OR (a.RecipientUserId IS NULL
                 AND (a.CreatedBy = @ActorUserId OR t.CreatedBy = @ActorUserId)))
     WHERE t.IsDeleted = 0
       AND acc.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
       AND (t.[Status] IS NULL OR t.[Status] NOT IN (N'Completed', N'Cancelled'))
       AND (a.TodoAlertId IS NOT NULL
            OR (t.CreatedBy = @ActorUserId

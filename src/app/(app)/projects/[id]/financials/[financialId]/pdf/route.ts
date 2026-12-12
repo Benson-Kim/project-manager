@@ -9,6 +9,7 @@ import { isRowUnavailable } from "@/lib/row-access";
 import { financialReport } from "@/modules/financials/calc/report";
 import { financialPdf } from "@/modules/financials/calc/report-pdf";
 import { getFinancialSheet } from "@/modules/financials/repository/financials";
+import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { viewerToday } from "@/lib/viewer-day";
 
 /**
@@ -61,6 +62,8 @@ export async function GET(
   }
 
   try {
+    const allows = await getProjectPermissions(projectId.data, session.userId);
+    if (!allows("financials:read")) return status(404);
     const sheet = await getFinancialSheet(sheetId.data, session.userId);
     if (sheet.financial.projectId !== projectId.data) return status(404);
     const bytes = financialPdf(financialReport(sheet), await viewerToday());

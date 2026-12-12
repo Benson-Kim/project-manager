@@ -50,8 +50,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @CurrentVer BIGINT, @State VARCHAR(10);
-    SELECT @CurrentVer = CAST(sp.RowVer AS BIGINT), @State = sp.[State]
+    DECLARE @CurrentVer BIGINT, @State VARCHAR(10), @ProjectId INT;
+    SELECT @CurrentVer = CAST(sp.RowVer AS BIGINT), @State = sp.[State], @ProjectId = b.ProjectId
     FROM app.Board b WITH (UPDLOCK, HOLDLOCK)
     JOIN app.BoardSprint sp ON sp.BoardId = b.BoardId
     WHERE b.BoardId = @BoardId AND b.IsDeleted = 0
@@ -92,8 +92,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:The sprint was changed by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.BoardSprint', CAST(@BoardSprintId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.BoardSprint', CAST(@BoardSprintId AS NVARCHAR(64)), @ProjectId, LEFT(@Name, 255), @Before,
             (SELECT BoardSprintId, BoardId, BoardPhaseId, [Name], Goal, StartDate, EndDate, [State]
              FROM app.BoardSprint WHERE BoardSprintId = @BoardSprintId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));

@@ -1,4 +1,5 @@
 import { execProc } from "@/lib/db";
+import { personRef } from "@/modules/people/schemas/person-ref";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import {
   createRiskIssueInput,
@@ -28,6 +29,7 @@ export interface RiskIssueListFilters {
 }
 
 function toProcParams(input: CreateRiskIssueParsed) {
+  const owner = personRef(input.ownerPersonId, input.owner);
   return {
     Description: input.description,
     Category: input.category ?? null,
@@ -37,8 +39,9 @@ function toProcParams(input: CreateRiskIssueParsed) {
     Impact: input.impact ?? null,
     Probability: input.probability ?? null,
     MitigationPlan: input.mitigationPlan ?? null,
-    Owner: input.owner ?? null,
+    Owner: owner.text,
     DueDate: input.dueDate ?? null,
+    OwnerPersonId: owner.personId,
     IssueType: input.issueType ?? null,
     RaisedBy: input.raisedBy ?? null,
     ReportAuthor: input.reportAuthor ?? null,
@@ -59,6 +62,7 @@ export async function createRiskIssue(
   const rows = await execProc<RiskIssueRow>("usp_RiskIssue_Create", {
     ProjectId: parsed.projectId,
     ...toProcParams(parsed),
+    VisibilityScope: parsed.visibilityScope ?? "Shared",
     ActorUserId: actorUserId,
   });
   if (rows.length === 0) {
@@ -111,6 +115,7 @@ export async function updateRiskIssue(
     RiskIssueId: parsed.riskIssueId,
     ProjectId: parsed.projectId,
     ...toProcParams(parsed),
+    VisibilityScope: parsed.visibilityScope ?? null,
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
   });

@@ -1,6 +1,6 @@
 import { toDateInput } from "@/lib/format";
 import { messages } from "@/lib/messages";
-import { itemProgress, type Wbs } from "../schemas/wbs";
+import { itemProgress, type ProgressRollup, type Wbs } from "../schemas/wbs";
 
 const W = messages.keyDeliverables.wbs;
 
@@ -9,8 +9,8 @@ const W = messages.keyDeliverables.wbs;
  * order, indented by level, with its progress, YYYY-MM-DD dates and priority. A milestone gives
  * its date instead.
  */
-export function ganttSummary(projectName: string, wbs: Wbs): string {
-  const progress = itemProgress(wbs);
+export function ganttSummary(projectName: string, wbs: Wbs, rollup: ProgressRollup): string {
+  const progress = itemProgress(wbs, rollup);
   const lines = [projectName];
   for (const id of wbs.order) {
     const { item, code, depth, start, end } = wbs.nodes.get(id)!;

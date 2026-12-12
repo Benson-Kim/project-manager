@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { visibilityScopeSchema } from "@/lib/visibility";
+import { RAG_STATUSES } from "./stage-tolerance";
 
 /**
  * Governance reports (migration 121): the eight management documents a PRINCE2 board reads, and
@@ -11,8 +13,24 @@ import { z } from "zod";
  */
 
 /** The eight documents, by the code their document number carries. */
-export const REPORT_TYPES = ["CKR", "HGR", "ESR", "EPR", "EXR", "ISR", "LER", "PID"] as const;
+/** The PRINCE2 documents, then the status pack any project may send its sponsor and client. */
+export const REPORT_TYPES = [
+  "CKR",
+  "HGR",
+  "ESR",
+  "EPR",
+  "EXR",
+  "ISR",
+  "LER",
+  "PID",
+  "PSR",
+] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
+
+/** The documents a project may issue: every one under PRINCE2, only the status pack otherwise. */
+export function reportTypesFor(governanceMode: string): readonly ReportType[] {
+  return governanceMode === "PRINCE2" ? REPORT_TYPES : ["PSR"];
+}
 
 export const RELEASE_STATES = ["Draft", "Final"] as const;
 export type ReleaseState = (typeof RELEASE_STATES)[number];
@@ -263,7 +281,29 @@ export const pidBodySchema = z.strictObject({
   tailoring: longText,
 });
 
-/** The body of any one of the eight documents. */
+const rag = z.enum(RAG_STATUSES).nullable();
+
+/** A status pack: where the project stands, for the sponsor and, when shared, the client. */
+export const statusPackBodySchema = z.strictObject({
+  ...base,
+  reportType: z.literal("PSR"),
+  executiveSummary: longText,
+  statusComment: longText,
+  progressPct: z.number().min(0).max(100).nullable(),
+  scheduleRag: rag,
+  budgetRag: rag,
+  scopeRag: rag,
+  riskRag: rag,
+  scheduleNotes: longText,
+  financialNotes: longText,
+  accomplishments: z.array(productLineSchema).max(200),
+  nextPeriodPlan: z.array(productLineSchema).max(200),
+  milestones: z.array(productLineSchema).max(200),
+  keyRisks: z.array(registerLineSchema).max(200),
+  decisionsRequired: longText,
+});
+
+/** The body of any one of the nine documents. */
 export const reportBodySchema = z.discriminatedUnion("reportType", [
   checkpointBodySchema,
   highlightBodySchema,
@@ -273,6 +313,7 @@ export const reportBodySchema = z.discriminatedUnion("reportType", [
   issueBodySchema,
   lessonsBodySchema,
   pidBodySchema,
+  statusPackBodySchema,
 ]);
 export type ReportBody = z.infer<typeof reportBodySchema>;
 
@@ -366,6 +407,8 @@ export const governanceReportRowSchema = z
     DocumentNumber: z.string(),
     VersionLabel: z.string(),
     ReleaseState: z.enum(RELEASE_STATES),
+    OverallRag: z.enum(RAG_STATUSES).optional().default("Green"),
+    VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
     ReportDate: dateFromDb,
     PeriodStart: dateFromDb,
     PeriodEnd: dateFromDb,
@@ -392,6 +435,8 @@ export const governanceReportRowSchema = z
     documentNumber: row.DocumentNumber,
     versionLabel: row.VersionLabel,
     releaseState: row.ReleaseState,
+    overallRag: row.OverallRag,
+    visibilityScope: row.VisibilityScope,
     reportDate: row.ReportDate,
     periodStart: row.PeriodStart,
     periodEnd: row.PeriodEnd,
@@ -424,6 +469,8 @@ export const governanceReportDetailRowSchema = z
     DocumentNumber: z.string(),
     VersionLabel: z.string(),
     ReleaseState: z.enum(RELEASE_STATES),
+    OverallRag: z.enum(RAG_STATUSES).optional().default("Green"),
+    VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
     ReportDate: dateFromDb,
     PeriodStart: dateFromDb,
     PeriodEnd: dateFromDb,
@@ -454,6 +501,8 @@ export const governanceReportDetailRowSchema = z
     documentNumber: row.DocumentNumber,
     versionLabel: row.VersionLabel,
     releaseState: row.ReleaseState,
+    overallRag: row.OverallRag,
+    visibilityScope: row.VisibilityScope,
     reportDate: row.ReportDate,
     periodStart: row.PeriodStart,
     periodEnd: row.PeriodEnd,
@@ -555,6 +604,8 @@ export const portfolioReportRowSchema = z
     DocumentNumber: z.string(),
     VersionLabel: z.string(),
     ReleaseState: z.enum(RELEASE_STATES),
+    OverallRag: z.enum(RAG_STATUSES).optional().default("Green"),
+    VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
     ReportDate: dateFromDb,
     PeriodStart: dateFromDb,
     PeriodEnd: dateFromDb,
@@ -575,6 +626,8 @@ export const portfolioReportRowSchema = z
     documentNumber: row.DocumentNumber,
     versionLabel: row.VersionLabel,
     releaseState: row.ReleaseState,
+    overallRag: row.OverallRag,
+    visibilityScope: row.VisibilityScope,
     reportDate: row.ReportDate,
     periodStart: row.PeriodStart,
     periodEnd: row.PeriodEnd,
@@ -700,6 +753,8 @@ export const createReportInput = z
     ownerName: optionalText,
     clientName: optionalText,
     documentLink: optionalText,
+    overallRag: z.enum(RAG_STATUSES).default("Green"),
+    visibilityScope: visibilityScopeSchema.default("Shared"),
     body: reportBodySchema,
   })
   .superRefine(periodRefinement);
@@ -722,6 +777,7 @@ export const startReportInput = z
     periodEnd: optionalDate,
     ownerName: optionalText,
     clientName: optionalText,
+    visibilityScope: visibilityScopeSchema.default("Shared"),
   })
   .superRefine(periodRefinement);
 export type StartReportParsed = z.output<typeof startReportInput>;
@@ -743,6 +799,8 @@ export const updateReportInput = z
     ownerName: optionalText,
     clientName: optionalText,
     documentLink: optionalText,
+    overallRag: z.enum(RAG_STATUSES).default("Green"),
+    visibilityScope: visibilityScopeSchema.default("Shared"),
     body: reportBodySchema,
   })
   .superRefine(periodRefinement);

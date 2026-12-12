@@ -23,10 +23,21 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @CurrentScope VARCHAR(10);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
+           @CurrentScope = VisibilityScope
     FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:RiskIssue not found', 1;
+
+    -- A record the actor cannot see is reported as missing, as the update does.
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @CurrentScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:RiskIssue not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -80,8 +91,11 @@ BEGIN
         THROW 50002, N'CONFLICT:RiskIssue was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.RiskIssue', CAST(@RiskIssueId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.RiskIssue', CAST(@RiskIssueId AS NVARCHAR(64)), @RowProjectId,
+            (SELECT COALESCE(LEFT(NULLIF(TRIM([Description]), N''), 255), LEFT(NULLIF(TRIM([Category]), N''), 255))
+             FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId),
+            @Before,
             (SELECT RiskIssueId, [ProjectId], [DecisionId], [DecisionSummary], [DecisionDate], [ApprovedBy]
              FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
@@ -99,7 +113,10 @@ BEGIN
            [Probability],
            [MitigationPlan],
            [Owner],
+           [OwnerPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = RiskIssue.OwnerPersonId) AS OwnerPersonName,
            [DueDate],
+           VisibilityScope,
            [IssueType],
            [RaisedBy],
            [ReportAuthor],

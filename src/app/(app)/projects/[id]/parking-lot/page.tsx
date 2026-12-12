@@ -70,6 +70,7 @@ export default async function ParkingLotPage({
     getProjectPermissions(projectId, session.userId),
     loadLookupLists(PARKING_LOT_LISTS, session),
   ]);
+  if (!allows("parking-lot:read")) notFound();
 
   // Cross-project leak guard: deep links to another project's item yield not-found.
   const selected = guardProjectScope(selectedRaw, projectId);

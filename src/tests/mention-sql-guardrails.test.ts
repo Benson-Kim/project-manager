@@ -37,9 +37,11 @@ describe("mention SQL guardrails", () => {
     expect(SET).toContain("A record may name at most 200 people");
   });
 
-  it("lists a mention only to the person it names", () => {
-    expect(flat(LIST)).toContain("NULLIF(TRIM(s.EmailAddress), N'') = @Email");
-    expect(LIST).toContain("IF @Email IS NULL");
+  it("lists a mention only to the person it names, by key and never by email (ADR-0083)", () => {
+    expect(flat(LIST)).toContain(
+      "JOIN app.Person AS pe ON pe.PersonId = s.PersonId AND pe.UserId = @ActorUserId AND pe.IsDeleted = 0",
+    );
+    expect(LIST).not.toMatch(/EmailAddress|@Email\b/);
   });
 
   it("lists a mention only from a project that reader can still open", () => {

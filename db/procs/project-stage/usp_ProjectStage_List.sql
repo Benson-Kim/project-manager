@@ -40,7 +40,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'governance:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -62,15 +62,7 @@ BEGIN
            s.AuthorizedAtUtc,
            (SELECT COUNT(*) FROM app.KeyDeliverable AS k
             WHERE k.StageId = s.StageId AND k.IsDeleted = 0) AS WorkPackageCount,
-           -- What the stage's own budget lines say it will have cost at completion: the amounts
-           -- already spent together with those still expected. A stage carrying neither stays
-           -- NULL, so nothing downstream prints a figure nobody entered.
-           (SELECT SUM(t.Amount)
-            FROM app.FinancialTransaction AS t
-            JOIN app.FinancialLine AS fl ON fl.FinancialLineId = t.FinancialLineId
-            WHERE fl.StageId = s.StageId
-              AND fl.IsDeleted = 0
-              AND t.IsDeleted = 0) AS ForecastSpend,
+           fs.ForecastSpend,
            s.CreatedAtUtc,
            s.UpdatedAtUtc,
            CAST(s.RowVer AS BIGINT) AS RowVer,
@@ -79,7 +71,9 @@ BEGIN
            ov.Revokes AS ActorRevokes,
            TotalCount = COUNT(*) OVER ()
     FROM app.ProjectStage s
+    CROSS APPLY dbo.ufn_ProjectStage_ForecastSpend(s.StageId) fs
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, s.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, s.ProjectId, N'governance') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, s.ProjectId, N'governance') ov
     WHERE s.IsDeleted = 0
       AND (@ProjectId IS NULL OR s.ProjectId = @ProjectId)
@@ -91,6 +85,7 @@ BEGIN
            OR N'SG-' + RIGHT(N'0' + CAST(s.StageNumber AS NVARCHAR(10)), 2)
               LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY
         CASE WHEN @SortBy = N'StageNumber' AND @SortDir = 'asc'  THEN StageNumber END ASC,
         CASE WHEN @SortBy = N'StageNumber' AND @SortDir = 'desc' THEN StageNumber END DESC,

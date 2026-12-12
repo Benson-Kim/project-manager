@@ -69,15 +69,12 @@ BEGIN
     IF @Global = 1
         SET @Level = N'Manager';
 
-    DECLARE @EffectivePermission NVARCHAR(64) =
-        CASE WHEN @MinLevel = N'Viewer' THEN NULL ELSE @Permission END;
-
     EXEC dbo.usp_Permission_Require
         @Level = @Level,
         @MinLevel = @MinLevel,
         @ProjectId = @LiveProjectId,
         @ActorUserId = @ActorUserId,
         @ActorRole = @ActorRole,
-        @Permission = @EffectivePermission;
+        @Permission = @Permission;
 END;
 GO

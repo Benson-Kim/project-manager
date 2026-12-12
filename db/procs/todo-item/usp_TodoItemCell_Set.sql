@@ -17,8 +17,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT;
-    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT, @ItemName NVARCHAR(255);
+    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT),
+           @ItemName = NULLIF(LEFT(LTRIM(RTRIM([TodoItem])), 200), N'')
     FROM app.TodoItem WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
     IF @Found = 0
         THROW 50001, N'NOT_FOUND:To-do not found', 1;
@@ -27,9 +28,9 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'todo-items:update', @AllowProjectless = 1;
 
-    DECLARE @Kind VARCHAR(20) = (
-        SELECT Kind FROM app.TodoItemColumn
-        WHERE TodoItemColumnId = @TodoItemColumnId AND ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0) AND IsDeleted = 0);
+    DECLARE @Kind VARCHAR(20), @ColName NVARCHAR(80);
+    SELECT @Kind = Kind, @ColName = Name FROM app.TodoItemColumn
+    WHERE TodoItemColumnId = @TodoItemColumnId AND ISNULL(ProjectId, 0) = ISNULL(@ProjectId, 0) AND IsDeleted = 0;
     IF @Kind IS NULL
         THROW 50001, N'NOT_FOUND:Column not found', 1;
     IF @CurrentVer <> @RowVer
@@ -104,9 +105,11 @@ BEGIN
             VALUES (@TodoItemId, @TodoItemColumnId, @ProjectId, @Text, @Date, @Link, @OptionId, @ActorUserId);
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.TodoItemCell',
+    DECLARE @CellDisplay NVARCHAR(255) = NULLIF(LEFT(CONCAT(COALESCE(@ItemName, N'To-do'), N' / ', @ColName), 255), N'');
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.TodoItemCell',
             CAST(@TodoItemId AS NVARCHAR(30)) + N':' + CAST(@TodoItemColumnId AS NVARCHAR(30)),
+            @CellDisplay,
             @Before,
             (SELECT @Value AS [value] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 

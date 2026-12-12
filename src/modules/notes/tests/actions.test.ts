@@ -160,8 +160,8 @@ describe("notes actions", () => {
     if (!result.ok) expect(result.error.code).toBe("FORBIDDEN_ROW");
   });
 
-  it("update forwards the rename with rowVer", async () => {
-    execProc.mockResolvedValue([noteRow({ Title: "Renamed" })]);
+  it("update forwards the rename with rowVer and visibilityScope", async () => {
+    execProc.mockResolvedValue([noteRow({ Title: "Renamed", VisibilityScope: "Internal" })]);
     const result = await updateNoteAction({
       noteId: 4,
       title: "Renamed",
@@ -169,6 +169,7 @@ describe("notes actions", () => {
       status: null,
       targetDate: null,
       tags: [],
+      visibilityScope: "Internal",
       rowVer: 42,
     });
     expect(result.ok).toBe(true);
@@ -179,6 +180,7 @@ describe("notes actions", () => {
       StatusKey: null,
       TargetDate: null,
       TagsJson: null,
+      VisibilityScope: "Internal",
       RowVer: 42,
       ActorUserId: 7,
     });

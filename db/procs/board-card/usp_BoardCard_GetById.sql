@@ -29,7 +29,8 @@ BEGIN
         THROW 50001, N'NOT_FOUND:Card not found', 1;
 
     EXEC dbo.usp_Board_AssertAccess
-         @BoardId = @BoardId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @BoardId = @BoardId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Viewer', @Permission = N'boards:read';
 
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
@@ -91,7 +92,9 @@ BEGIN
     FROM app.BoardCard c
     LEFT JOIN app.Requirement rq ON rq.RequirementId = c.RequirementId
     OUTER APPLY dbo.ufn_Requirement_AncestorPath(rq.RequirementId) rp
-    OUTER APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, rq.ProjectId, 0) ra
+    OUTER APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, rq.ProjectId, N'requirements') rcr
+    OUTER APPLY (SELECT CASE WHEN ISNULL(rcr.CanRead, 1) = 1 THEN a.AccessLevel END AS AccessLevel
+                 FROM dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, rq.ProjectId, 0) a) ra
     CROSS APPLY dbo.ufn_BoardCard_Deliverable(c.KeyDeliverableId, @ActorRole, @ActorUserId) dv
     LEFT JOIN auth.[User] u ON u.UserId = c.AssigneeUserId
     WHERE c.BoardCardId = @BoardCardId AND c.IsDeleted = 0;
@@ -115,9 +118,11 @@ BEGIN
     CROSS APPLY dbo.ufn_BoardCard_Deliverable(c.KeyDeliverableId, @ActorRole, @ActorUserId) dv
     JOIN app.RequirementDeliverable d ON d.KeyDeliverableId = dv.KeyDeliverableId
     JOIN app.Requirement r ON r.RequirementId = d.RequirementId AND r.IsDeleted = 0 AND d.LinkStatus <> 'Retired'
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, r.ProjectId, N'requirements') rcr
     CROSS APPLY dbo.ufn_Requirement_AncestorPath(r.RequirementId) ap
     WHERE c.BoardCardId = @BoardCardId AND c.IsDeleted = 0
       AND dv.DeliverableState = 'live'
+      AND rcr.CanRead = 1
     ORDER BY ap.SortPath, r.RequirementId;
 END;
 GO

@@ -13,8 +13,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @ChecklistId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @ChecklistId = ChecklistId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @ProjectId INT, @ChecklistId INT, @CurrentVer BIGINT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @ChecklistId = ChecklistId, @CurrentVer = CAST(RowVer AS BIGINT),
+           @DisplayName = NULLIF(LEFT(Name, 255), N'')
     FROM app.ChecklistColumn WHERE ChecklistColumnId = @ChecklistColumnId AND IsDeleted = 0;
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Column not found', 1;
@@ -55,8 +56,9 @@ BEGIN
         FROM app.ChecklistColumn c JOIN @Order o ON o.ColumnId = c.ChecklistColumnId
         WHERE c.SortOrder <> o.Place OR c.ChecklistColumnId IN (@ChecklistColumnId, @OtherId);
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'Move', N'app.ChecklistColumn', CAST(@ChecklistColumnId AS NVARCHAR(64)),
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+        VALUES (@ActorUserId, @ProjectId, N'Move', N'app.ChecklistColumn', CAST(@ChecklistColumnId AS NVARCHAR(64)),
+                @DisplayName,
                 (SELECT @Direction AS direction FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END;
 

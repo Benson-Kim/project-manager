@@ -338,6 +338,23 @@ describe("proxy and edge", () => {
     expect(proxied("/api/auth/session")).toBe(true);
   });
 
+  it("opens without a session only the sign-in, the two calendar feeds and the app shell files", () => {
+    const proxy = read("src/proxy.ts");
+    const list = proxy.match(/const PUBLIC_PATHS = \[([^\]]*)\]/);
+    const paths = [...(list?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(paths).toEqual([
+      "/login",
+      "/api/auth",
+      "/api/calendar-feed",
+      "/calendar/feed",
+      "/manifest.webmanifest",
+      "/sw.js",
+      "/favicon.ico",
+    ]);
+    expect(proxied("/api/calendar-feed/abc")).toBe(true);
+    expect(proxied("/calendar/feed/abc")).toBe(true);
+  });
+
   it("lets a client skip the gate with no header it can set", () => {
     const entry = (config.matcher as Array<{ missing?: Array<{ key: string }> }>)[0]!;
     const skippable = (entry.missing ?? []).map((m) => m.key.toLowerCase());
@@ -384,18 +401,24 @@ describe("route inventory", () => {
     "fileRoute",
     "hasDispatchToken",
     "hasSweepToken",
+    "resolveCalendarFeedToken(token)",
     "export const { GET, POST } = handlers",
   ];
 
   it("finds the routes this audit knows about", () => {
     expect(routes.map((r) => relative(apiRoot, r).split("\\").join("/")).sort()).toEqual([
       "auth/[...nextauth]/route.ts",
+      "calendar-feed/[token]/route.ts",
+      "calendar-sync/callback/route.ts",
       "cross-links/stickies/route.ts",
       "due-alerts/route.ts",
+      "edit-sessions/release/route.ts",
       "files/[id]/route.ts",
       "files/route.ts",
+      "internal/calendar-sync/run/route.ts",
       "internal/files/sweep/route.ts",
       "internal/todo-alerts/dispatch/route.ts",
+      "projects/[id]/calendar.ics/route.ts",
       "projects/[id]/governance/reports/[reportId]/docx/route.ts",
       "projects/[id]/governance/reports/[reportId]/pdf/route.ts",
       "projects/[id]/transfer/[module]/route.ts",
@@ -412,7 +435,9 @@ describe("route inventory", () => {
 
   it("every GET handler that returns per-user JSON from /api sets no-store", () => {
     const missing = routes
-      .filter((file) => /cross-links|due-alerts/.test(file))
+      .filter((file) =>
+        /cross-links|due-alerts|calendar-feed|calendar-sync|calendar\.ics|edit-sessions/.test(file),
+      )
       .filter((file) => {
         const source = readFileSync(file, "utf8");
         return !/no-store/.test(source) && !/files\/http/.test(source);

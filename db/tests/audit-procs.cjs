@@ -100,20 +100,23 @@ async function expectCode(code, label, fn, text) {
   // An Admin's list: TotalCount, newest first, paging, oldest first on request, no JSON.
   const search = `${stamp}50%`;
   const found = await list(ADMIN, { Search: search });
-  ok(found.length === 2 && found.every((r) => r.TotalCount === 2),
+  // Each create writes the account and then the person record it gets.
+  const accounts = (rows) => rows.filter((r) => r.EntityName === "auth.User").map((r) => r.EntityId);
+  ok(found.length === 4 && found.every((r) => r.TotalCount === 4),
     `a "%" is searched literally (${found.length} rows, TotalCount ${found[0]?.TotalCount})`);
   ok(found.every((r) => r.ActorUserId === percent && r.ActorName === `${stamp}50%done`),
     "the search finds the actor by display name, not the lookalike");
-  ok(found[0]?.EntityId === String(second) && found[1]?.EntityId === String(first),
+  ok(found[0]?.EntityId === String(second) && accounts(found).join() === [second, first].join(),
     "the list is newest first");
-  ok(found.every((r) => r.Action === "Create" && r.EntityName === "auth.User"),
+  ok(found.every((r) => r.Action === "Create" && ["auth.User", "app.Person"].includes(r.EntityName)) &&
+    accounts(found).length === 2,
     "each row names its action and record");
   ok(found.every((r) => !("BeforeJson" in r) && !("AfterJson" in r)), "the list carries no JSON");
-  const page2 = await list(ADMIN, { Search: search, PageSize: 1, Page: 2 });
-  ok(page2.length === 1 && page2[0].EntityId === String(first) && page2[0].TotalCount === 2,
-    "page 2 of 1 row each is the older entry, with the same TotalCount");
+  const page2 = await list(ADMIN, { Search: search, PageSize: 2, Page: 2 });
+  ok(page2.length === 2 && accounts(page2).join() === String(first) && page2.every((r) => r.TotalCount === 4),
+    "page 2 of 2 rows each is the older create, with the same TotalCount");
   const oldest = await list(ADMIN, { Search: search, SortBy: "OccurredAtUtc", SortDir: "asc" });
-  ok(oldest[0]?.EntityId === String(first), "oldest first when asked");
+  ok(accounts(oldest).join() === [first, second].join(), "oldest first when asked");
   ok((await list(ADMIN, { Search: `${stamp}50_done` })).length === 0, 'a "_" is searched literally');
   ok((await list(ADMIN, { Search: "create" })).length > 0, "a word of the action finds rows");
 

@@ -40,8 +40,10 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @StartDate DATETIME2;
-    SELECT @StartDate = StartDate FROM app.TodoItem WITH (HOLDLOCK)
+    DECLARE @StartDate DATETIME2, @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @StartDate = StartDate, @ProjectId = ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([TodoItem])), 255), N'')
+    FROM app.TodoItem WITH (HOLDLOCK)
     WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:TodoItem not found', 1;
@@ -85,8 +87,8 @@ BEGIN
         IF @Id IS NOT NULL
         BEGIN
             DELETE FROM app.TodoOccurrence WHERE TodoOccurrenceId = @Id;
-            INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-            VALUES (@ActorUserId, N'Delete', N'app.TodoOccurrence', CAST(@Id AS NVARCHAR(64)), @Before);
+            INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+            VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.TodoOccurrence', CAST(@Id AS NVARCHAR(64)), @DisplayName, @Before);
         END
     END
     ELSE
@@ -103,9 +105,9 @@ BEGIN
                 UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
             WHERE TodoOccurrenceId = @Id;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-        VALUES (@ActorUserId, CASE WHEN @Before IS NULL THEN N'Create' ELSE N'Update' END,
-                N'app.TodoOccurrence', CAST(@Id AS NVARCHAR(64)), @Before,
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+        VALUES (@ActorUserId, @ProjectId, CASE WHEN @Before IS NULL THEN N'Create' ELSE N'Update' END,
+                N'app.TodoOccurrence', CAST(@Id AS NVARCHAR(64)), @DisplayName, @Before,
                 (SELECT TodoOccurrenceId, TodoItemId, OccursAt, [Status], MovedTo, IsSkipped
                  FROM app.TodoOccurrence WHERE TodoOccurrenceId = @Id
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

@@ -45,7 +45,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'requirements:read', @AllowProjectless = 0;
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -127,7 +127,7 @@ BEGIN
            ov.Revokes      AS ActorRevokes
     FROM page AS p
     JOIN app.Requirement AS r ON r.RequirementId = p.RequirementId
-    OUTER APPLY dbo.ufn_Requirement_Links(r.RequirementId) AS l
+    OUTER APPLY dbo.ufn_Requirement_Links(r.RequirementId, @ActorRole, @ActorUserId) AS l
     OUTER APPLY (SELECT LTRIM(RTRIM(CONCAT(ISNULL(s.FirstName, N''), N' ', ISNULL(s.LastName, N'')))) AS OwnerName
                  FROM app.Stakeholder AS s
                  WHERE s.StakeholderId = r.OwnerStakeholderId AND s.IsDeleted = 0) AS o

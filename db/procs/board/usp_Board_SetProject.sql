@@ -28,6 +28,10 @@
 --   Unlinking takes no cards: a standalone board may legitimately hold several projects'
 --   requirements, which is what the read procs' per-reader 'restricted' redaction is for (ADR-0038
 --   decision 14), so there is nothing foreign to a board that belongs to no project.
+-- FILES (ADR-0091) — the live cards' attachments go with the board. When any of their bytes change
+--   project, the destination's quota lock is taken (after the board row) and a positive
+--   @QuotaBytes is required; a board whose card files would overflow the destination is refused
+--   with QUOTA_EXCEEDED 50006, and each moved attachment is audited. The search index follows.
 -- Entity app.Board. Module: boards (ADR-0038).
 USE ProjectManager;
 GO
@@ -36,7 +40,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Board_SetProject
     @RowVer             BIGINT,
     @ProjectId          INT = NULL,
     @RemoveForeignCards BIT = 0,
-    @ActorUserId        INT
+    @ActorUserId        INT,
+    @QuotaBytes         BIGINT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -44,8 +49,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @CurrentVer BIGINT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @CurrentVer BIGINT, @OldProjectId INT, @BoardName NVARCHAR(200);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @OldProjectId = ProjectId, @BoardName = [Name]
     FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
@@ -65,12 +70,14 @@ BEGIN
     -- Captured before anything is written, so BeforeJson is the card as it stood.
     DECLARE @Foreign TABLE (
         BoardCardId INT NOT NULL PRIMARY KEY,
+        DisplayName NVARCHAR(255) NULL,
         BeforeJson  NVARCHAR(MAX) NOT NULL
     );
 
     IF @ProjectId IS NOT NULL
-        INSERT INTO @Foreign (BoardCardId, BeforeJson)
+        INSERT INTO @Foreign (BoardCardId, DisplayName, BeforeJson)
         SELECT c.BoardCardId,
+               LEFT(COALESCE(c.Title, r.Requirement), 255),
                (SELECT c.BoardCardId, c.BoardId, c.BoardColumnId, c.BoardSprintId, c.Title,
                        c.RequirementId, c.AssigneeUserId, c.StoryPoints, c.SortKey
                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
@@ -92,11 +99,45 @@ BEGIN
         WHERE BoardCardId IN (SELECT BoardCardId FROM @Foreign)
           AND IsDeleted = 0;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
         SELECT @ActorUserId, N'Delete', N'app.BoardCard',
-               CAST(f.BoardCardId AS NVARCHAR(64)), f.BeforeJson
+               CAST(f.BoardCardId AS NVARCHAR(64)), @OldProjectId, f.DisplayName, f.BeforeJson
         FROM @Foreign f;
     END
+
+    DECLARE @MovingBytes BIGINT =
+        (SELECT SUM(f.SizeBytes)
+         FROM app.FileAttachment f
+         JOIN app.BoardCardFile l ON l.FileAttachmentId = f.FileAttachmentId
+         JOIN app.BoardCard c ON c.BoardCardId = l.BoardCardId
+         WHERE c.BoardId = @BoardId AND c.IsDeleted = 0 AND f.IsDeleted = 0
+           AND (f.ProjectId <> @ProjectId
+                OR (f.ProjectId IS NULL AND @ProjectId IS NOT NULL)
+                OR (f.ProjectId IS NOT NULL AND @ProjectId IS NULL)));
+    IF @MovingBytes > 0
+    BEGIN
+        IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
+            THROW 50004, N'VALIDATION:A positive attachment quota is required to move attachments', 1;
+
+        DECLARE @Bucket NVARCHAR(64) =
+            CASE WHEN @ProjectId IS NOT NULL
+                 THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))
+                 ELSE N'file-quota:user:' + CAST(@ActorUserId AS NVARCHAR(12))
+            END;
+        DECLARE @Lock INT;
+        EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
+                                   @LockOwner = 'Transaction', @LockTimeout = 15000;
+        IF @Lock < 0
+            THROW 50999, N'INTERNAL:The attachment quota is busy', 1;
+
+        DECLARE @Used BIGINT =
+            ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
+                    WHERE IsDeleted = 0
+                      AND ((@ProjectId IS NOT NULL AND ProjectId = @ProjectId)
+                           OR (@ProjectId IS NULL AND ProjectId IS NULL AND CreatedBy = @ActorUserId))), 0);
+        IF @Used + @MovingBytes > @QuotaBytes
+            THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this board''s attachments', 1;
+    END;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT BoardId, ProjectId, [Name], [Description]
@@ -112,13 +153,39 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Board was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'SetProject', N'app.Board', CAST(@BoardId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'SetProject', N'app.Board', CAST(@BoardId AS NVARCHAR(64)), @ProjectId, LEFT(@BoardName, 255), @Before,
             (SELECT BoardId, ProjectId, [Name], [Description], RemovedCards = @RemovedCards
              FROM app.Board WHERE BoardId = @BoardId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
+    DECLARE @MovedFiles TABLE (FileAttachmentId INT PRIMARY KEY, BoardCardId INT NOT NULL, OldProjectId INT NULL);
+    UPDATE f SET ProjectId = @ProjectId
+    OUTPUT inserted.FileAttachmentId, l.BoardCardId, deleted.ProjectId INTO @MovedFiles
+    FROM app.FileAttachment f
+    JOIN app.BoardCardFile l ON l.FileAttachmentId = f.FileAttachmentId
+    JOIN app.BoardCard c ON c.BoardCardId = l.BoardCardId
+    WHERE c.BoardId = @BoardId AND c.IsDeleted = 0 AND f.IsDeleted = 0
+      AND (f.ProjectId <> @ProjectId
+           OR (f.ProjectId IS NULL AND @ProjectId IS NOT NULL)
+           OR (f.ProjectId IS NOT NULL AND @ProjectId IS NULL));
+
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    SELECT @ActorUserId, @ProjectId, N'Move', N'app.FileAttachment', CAST(m.FileAttachmentId AS NVARCHAR(64)),
+           NULLIF(LEFT(f2.FileName, 255), N''),
+           (SELECT m.FileAttachmentId AS FileAttachmentId, m.BoardCardId AS BoardCardId,
+                   m.OldProjectId AS ProjectId
+            FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
+           (SELECT f.FileAttachmentId, m.BoardCardId AS BoardCardId, f.ProjectId, f.FileName,
+                   f.SizeBytes, f.Sha256
+            FROM app.FileAttachment f WHERE f.FileAttachmentId = m.FileAttachmentId
+            FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
+    FROM @MovedFiles m
+    JOIN app.FileAttachment f2 ON f2.FileAttachmentId = m.FileAttachmentId;
+
     EXEC internal.usp_Todo_FollowBoardCards @BoardId = @BoardId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board', @EntityId = @BoardId;
 
     COMMIT;
 

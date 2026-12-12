@@ -57,12 +57,17 @@ import {
   parseDay,
   requestedDateClash,
   rolledBudget,
+  rolledPlannedHours,
   visibleIds,
   wbsBounds,
   type Placement,
+  type ProgressRollup,
   type WbsDetailsPatch,
   type WbsItem,
 } from "../schemas/wbs";
+import type { BaselineRow } from "../schemas/baseline";
+import { calendarFor } from "../schemas/work-calendar";
+import { GanttBaselinePicker, useGanttBaseline } from "./gantt-baseline-picker";
 import { DeliverableForm } from "./deliverable-form";
 import { readIdSet, writeIdSet } from "./id-set-storage";
 import { dayAt, defaultScale, makeTimeline, xOf, type GanttScale } from "./gantt-scale";
@@ -71,7 +76,7 @@ import { GanttRequirementsPanel } from "./gantt-requirements-panel";
 import { ganttSummary } from "./gantt-summary";
 import { GanttTools } from "./gantt-tools";
 import { useGanttDisplay } from "./use-gantt-display";
-import { criticalPath, type CriticalPath } from "../schemas/critical-path";
+import { EMPTY_SCHEDULE, scheduleAnalysis } from "../schemas/critical-path";
 import type { Span } from "./gantt-span";
 import {
   WbsContextMenu,
@@ -145,7 +150,6 @@ const LINK_REFUSALS: Record<LinkRefusal, string> = {
 const NUDGE_SAVE_MS = 600;
 
 const NOTHING: ReadonlySet<number> = new Set();
-const EMPTY_CRITICAL: CriticalPath = { itemIds: NOTHING, linkIds: NOTHING };
 
 interface PendingOp {
   key: number;
@@ -195,6 +199,7 @@ export function WbsGantt({
   canCreate,
   canEdit,
   canDelete,
+  isExternal = false,
   requirementAccess,
   openDeliverable,
   sheetOpen,
@@ -202,6 +207,7 @@ export function WbsGantt({
   canAddStakeholder,
   needOptions,
   planNote,
+  baselines = [],
 }: {
   projectId: number;
   /** The top box of the diagram. */
@@ -218,6 +224,7 @@ export function WbsGantt({
   canCreate: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  isExternal?: boolean;
   /** Requirement create/update/delete in this project (requirements:*, ADR-0037); the cascade and
    *  its add controls follow these, not the deliverable permissions. */
   requirementAccess: RequirementAccess;
@@ -228,6 +235,8 @@ export function WbsGantt({
   canAddStakeholder: boolean;
   /** The project's business and stakeholder requirements a new requirement can meet. */
   needOptions: RequirementOption[];
+  /** The project's live baselines, newest first (migration 131). */
+  baselines?: readonly BaselineRow[];
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -287,6 +296,7 @@ export function WbsGantt({
   );
   const wbs = useMemo(() => buildWbs(items, statusColors), [items, statusColors]);
   const budgets = useMemo(() => rolledBudget(wbs), [wbs]);
+  const plannedHours = useMemo(() => rolledPlannedHours(wbs), [wbs]);
   const milestoneChips = useMemo(() => milestoneStrip(wbs, today), [wbs, today]);
 
   // Links are server state: a link write answers with the whole breakdown, so the arrows follow the
@@ -296,18 +306,31 @@ export function WbsGantt({
   useEffect(() => {
     linksRef.current = links;
   }, [links]);
-  const unmet = useMemo(() => violatedLinks(links, wbs).length, [links, wbs]);
+  const { workingDays } = data;
+  const calendar = useMemo(
+    () => calendarFor(workingDays.mode, workingDays.workweekMask, workingDays.holidays),
+    [workingDays],
+  );
+  const calendarRef = useRef(calendar);
+  useEffect(() => {
+    calendarRef.current = calendar;
+  }, [calendar]);
+  const rollup = useMemo<ProgressRollup>(
+    () => ({ mode: data.rollupMode, calendar }),
+    [data.rollupMode, calendar],
+  );
+  const unmet = useMemo(() => violatedLinks(links, wbs, calendar).length, [links, wbs, calendar]);
 
   const [preview, setPreview] = useState<{ id: number; span: Span } | null>(null);
   const shown = useMemo(
     () =>
       preview
         ? buildWbs(
-            applyReschedule(items, wbs, preview.id, preview.span.start, preview.span.end),
+            applyReschedule(items, wbs, preview.id, preview.span.start, preview.span.end, calendar),
             statusColors,
           )
         : wbs,
-    [preview, items, wbs, statusColors],
+    [preview, items, wbs, statusColors, calendar],
   );
 
   const [scale, setScale] = useState<GanttScale>(() => {
@@ -320,12 +343,16 @@ export function WbsGantt({
     return own.min ? own : { min: data.projectStart, max: data.projectEnd };
   }, [wbs, data.projectStart, data.projectEnd]);
   const timeline = useMemo(() => makeTimeline(scale, bounds, today), [scale, bounds, today]);
-  const progress = useMemo(() => itemProgress(shown), [shown]);
+  const progress = useMemo(() => itemProgress(shown, rollup), [shown, rollup]);
   const [display, changeDisplay] = useGanttDisplay();
   const critical = useMemo(
-    () => (display.criticalPath ? criticalPath(shown, links) : EMPTY_CRITICAL),
-    [display.criticalPath, shown, links],
+    () =>
+      display.criticalPath
+        ? scheduleAnalysis(shown, links, { calendar, finishBy: data.projectEnd })
+        : EMPTY_SCHEDULE,
+    [display.criticalPath, shown, links, calendar, data.projectEnd],
   );
+  const baseline = useGanttBaseline(baselines);
   const criticalUndated = useMemo(() => {
     if (!display.criticalPath) return 0;
     let count = 0;
@@ -448,7 +475,7 @@ export function WbsGantt({
         kind: op.kind ?? "change",
         // Every proc that can move a date later runs the scheduler before it commits, so the rows
         // shown while the save is in flight are pushed the same way (ADR-0046 decision 10).
-        apply: (rows) => cascadeSchedule(apply(rows), linksRef.current),
+        apply: (rows) => cascadeSchedule(apply(rows), linksRef.current, calendarRef.current),
       },
     ]);
     queue.current = queue.current
@@ -586,7 +613,7 @@ export function WbsGantt({
       });
       return;
     }
-    const clash = requestedDateClash(items, wbs, id, start, end);
+    const clash = requestedDateClash(items, wbs, id, start, end, calendar);
     if (clash) {
       toast({
         variant: "error",
@@ -602,10 +629,14 @@ export function WbsGantt({
       });
       return;
     }
-    const carried = cascadeEffect(applyReschedule(items, wbs, id, start, end), links);
+    const carried = cascadeEffect(
+      applyReschedule(items, wbs, id, start, end, calendar),
+      links,
+      calendar,
+    );
     const failed = putBack ?? remember(rescheduleBack(wbs, id, ++undoKey.current));
     enqueue({
-      apply: (rows) => applyReschedule(rows, buildWbs(rows), id, start, end),
+      apply: (rows) => applyReschedule(rows, buildWbs(rows), id, start, end, calendarRef.current),
       failed,
       send: (current) =>
         withRowVer(current, id, (rowVer) =>
@@ -679,9 +710,14 @@ export function WbsGantt({
   }
 
   // The byte-order mark is for files a spreadsheet opens, not for pasted text.
-  const copyCsv = () => copyText(wbsCsv(wbs).replace(/^﻿/, ""), W.csv.copied, W.csv.copyFailed);
+  const copyCsv = () =>
+    copyText(wbsCsv(wbs, rollup).replace(/^﻿/, ""), W.csv.copied, W.csv.copyFailed);
   const copySummary = () =>
-    copyText(ganttSummary(projectName, wbs), W.board.summaryCopied, W.board.summaryCopyFailed);
+    copyText(
+      ganttSummary(projectName, wbs, rollup),
+      W.board.summaryCopied,
+      W.board.summaryCopyFailed,
+    );
 
   /**
    * Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z (Cmd too) belong to the field being typed in; anywhere else in
@@ -1320,6 +1356,7 @@ export function WbsGantt({
             requirementAccess={cascade.access}
             onRequirement={cascade.handlers}
             statusColors={statusColors}
+            rollup={rollup}
             people={chart.people}
             details={chart.details}
             milestones={chart.milestones ? milestoneChips : undefined}
@@ -1338,6 +1375,10 @@ export function WbsGantt({
               milestones={milestoneChips}
               criticalIds={critical.itemIds}
               criticalLinkIds={critical.linkIds}
+              branchIds={display.branchSlack ? critical.localCriticalIds : undefined}
+              schedule={critical.items}
+              baseline={baseline.items}
+              calendar={calendar}
               selectedId={selectedId}
               listingId={listingId}
               on={boardHandlers}
@@ -1349,6 +1390,14 @@ export function WbsGantt({
                   display={display}
                   onDisplay={changeDisplay}
                   undatedCount={criticalUndated}
+                  baseline={
+                    <GanttBaselinePicker
+                      projectId={projectId}
+                      baseline={baseline}
+                      canCreate={canCreate}
+                      canDelete={canDelete}
+                    />
+                  }
                 />
               }
             />
@@ -1375,10 +1424,13 @@ export function WbsGantt({
             projectId={projectId}
             node={selected}
             canEdit={canEdit}
+            isExternal={isExternal}
             canDone={statuses.some((s) => s.label === DONE_STATUS)}
             assigneeOptions={assigneeOptions}
             canAddStakeholder={canAddStakeholder}
             rolledBudget={budgets.get(selected.item.id) ?? null}
+            progress={progress.get(selected.item.id) ?? null}
+            rolledHours={plannedHours.get(selected.item.id) ?? null}
             subItems={
               view === "wbs" && selected.childIds.length > 0
                 ? {
@@ -1501,6 +1553,7 @@ export function WbsGantt({
               canAddStakeholder={canAddStakeholder}
               canEdit={canEdit}
               canDelete={canDelete}
+              isExternal={isExternal}
               focusField={detailsFocus}
               onDone={closeDetails}
             />

@@ -195,4 +195,18 @@ describe("risk-issues repository", () => {
       ActorUserId: 7,
     });
   });
+
+  it("defaults VisibilityScope to Shared and forwards Internal when specified", async () => {
+    execProc.mockResolvedValueOnce([dbRow({ VisibilityScope: "Internal" })]);
+    const created = await createRiskIssue({ ...minimal, visibilityScope: "Internal" }, 7);
+    expect(created.VisibilityScope).toBe("Internal");
+    const [, createParams] = execProc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(createParams.VisibilityScope).toBe("Internal");
+
+    execProc.mockResolvedValueOnce([dbRow()]);
+    const updated = await updateRiskIssue({ ...minimal, riskIssueId: 1, rowVer: 42 }, 7);
+    expect(updated.VisibilityScope).toBe("Shared");
+    const [, updateParams] = execProc.mock.calls[1] as [string, Record<string, unknown>];
+    expect(updateParams.VisibilityScope).toBeNull();
+  });
 });

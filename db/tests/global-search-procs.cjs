@@ -229,7 +229,7 @@ const createSupplier = (projectId, name, extra = {}, actor = PM) =>
     await expectCode(50004, "NULL search rejected", () => searchGlobal(PM, null));
     await expectCode(50004, "1-char search rejected", () => searchGlobal(PM, "a"));
     await expectCode(50004, "1-char padded search rejected", () => searchGlobal(PM, " a "));
-    await expectCode(50004, "unknown @Kinds rejected", () => searchGlobal(PM, stamp, "decision"));
+    await expectCode(50004, "unknown @Kinds rejected", () => searchGlobal(PM, stamp, "no-such-kind"));
     await expectCode(50004, "trailing comma @Kinds rejected", () =>
       searchGlobal(PM, stamp, "keyword,"),
     );
@@ -522,7 +522,7 @@ const createSupplier = (projectId, name, extra = {}, actor = PM) =>
       upper.length > 0 && upper.every((r) => r.Kind === "stakeholder"),
       "browse: kind is case-insensitive and trimmed",
     );
-    await expectCode(50004, "browse rejects an unknown kind", () => browse(ADMIN, "project"));
+    await expectCode(50004, "browse rejects an unknown kind", () => browse(ADMIN, "no-such-kind"));
     await expectCode(50004, "browse rejects a NULL kind", () => browse(ADMIN, null));
     await expectCode(50003, "browse rejects a NULL actor", () => browse(null, "keyword"));
     await expectCode(50003, "browse rejects an unknown actor", () => browse(-9999, "keyword"));

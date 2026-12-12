@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
+import type { VisibilityScope } from "@/lib/visibility";
 import {
   createPageCommentAction,
   deletePageCommentAction,
@@ -36,6 +38,7 @@ export interface NoteMetadataFields {
   status: NoteStatus | "";
   targetDate: string;
   tags: string[];
+  visibilityScope: VisibilityScope;
 }
 
 /**
@@ -54,6 +57,7 @@ export function ReviewsDrawer({
   words,
   canUpdate,
   canDelete,
+  isExternal = false,
   onDeleteNote,
   onMoveToNotebook,
   metadata,
@@ -72,6 +76,7 @@ export function ReviewsDrawer({
   words: number;
   canUpdate: boolean;
   canDelete: boolean;
+  isExternal?: boolean;
   notebooks: NotebookWithNotes[];
   onDeleteNote: () => void;
   onMoveToNotebook: (notebookId: number | null) => void;
@@ -140,6 +145,7 @@ export function ReviewsDrawer({
           words={words}
           canUpdate={canUpdate}
           canDelete={canDelete}
+          isExternal={isExternal}
           metadata={metadata}
           onMetadata={onMetadata}
           onDeleteNote={onDeleteNote}
@@ -398,6 +404,7 @@ function Metadata({
   words,
   canUpdate,
   canDelete,
+  isExternal,
   metadata,
   onMetadata,
   onDeleteNote,
@@ -409,6 +416,7 @@ function Metadata({
   words: number;
   canUpdate: boolean;
   canDelete: boolean;
+  isExternal: boolean;
   metadata: NoteMetadataFields;
   onMetadata: (fields: NoteMetadataFields, save: boolean) => void;
   onDeleteNote: () => void;
@@ -494,6 +502,28 @@ function Metadata({
             ))}
           </select>
         </div>
+
+        {note.ProjectId !== null ? (
+          <div>
+            <label className="mb-1 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+              {messages.visibility.label}
+            </label>
+            <VisibilitySelect
+              value={metadata.visibilityScope}
+              disabled={!canUpdate}
+              isExternal={isExternal}
+              testId="note-visibility"
+              ariaLabel={messages.visibility.label}
+              onChange={(visibilityScope) => set({ visibilityScope })}
+              className="w-full rounded-lg border border-slate-200 bg-transparent px-2.5 py-1.5 dark:border-slate-700"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              {metadata.visibilityScope === "Internal"
+                ? messages.visibility.internalHint
+                : messages.visibility.sharedHint}
+            </p>
+          </div>
+        ) : null}
 
         <div>
           <label className="mb-1.5 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">

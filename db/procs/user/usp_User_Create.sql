@@ -1,6 +1,7 @@
 -- usp_User_Create — insert one auth.User row; audits in-transaction; returns the
 -- new row WITHOUT PasswordHash (only usp_User_GetByUsername exposes the hash,
 -- and only to the credentials authorize() path). Admin only (FORBIDDEN_ROW). Module: auth-and-rbac (#4).
+-- Every account has its person in the directory (ADR-0083), made in the same transaction.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_User_Create
@@ -49,19 +50,17 @@ BEGIN
 
     -- ADR-0089: every account has its person in the directory. A person already there under the
     -- same email (added before they had an account) becomes this account's person.
-    DECLARE @PersonId INT = (SELECT TOP (1) PersonId FROM app.Person
+    DECLARE @PersonId INT = (SELECT TOP (1) PersonId FROM app.Person WITH (UPDLOCK, HOLDLOCK)
                              WHERE IsDeleted = 0 AND UserId IS NULL
-                               AND @Email IS NOT NULL AND Email = @Email);
+                               AND @Email IS NOT NULL AND Email = @Email
+                             ORDER BY PersonId);
     IF @PersonId IS NOT NULL
-        UPDATE app.Person SET UserId = @Id, DisplayName = @DisplayName,
+        UPDATE app.Person SET UserId = @Id, DisplayName = LEFT(@DisplayName, 200),
                UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE PersonId = @PersonId;
     ELSE
-        INSERT INTO app.Person (DisplayName, Email, UserId, CreatedBy)
-        VALUES (@DisplayName,
-                CASE WHEN EXISTS (SELECT 1 FROM app.Person WHERE Email = @Email AND IsDeleted = 0)
-                     THEN NULL ELSE @Email END,
-                @Id, @ActorUserId);
+        EXEC internal.usp_Person_EnsureForUser
+             @UserId = @Id, @ActorUserId = @ActorUserId, @PersonId = @PersonId OUTPUT;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Create', N'auth.User', CAST(@Id AS NVARCHAR(64)),

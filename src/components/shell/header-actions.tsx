@@ -6,6 +6,10 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BELL_TONES, BellIcon, useBellTone } from "@/components/ui/alert-bell";
 import { Menu, MenuButton, MenuLink } from "@/components/ui/menu";
 import { messages } from "@/lib/messages";
+import {
+  EscalationAlertList,
+  type ShellEscalation,
+} from "@/modules/escalations/components/escalation-alert-list";
 import { SEARCH_MAX_LENGTH } from "@/modules/search/schemas/search";
 import { useTheme } from "../theme/theme-provider";
 import { initialsFrom } from "./initials";
@@ -245,25 +249,29 @@ export interface ShellAlarm {
  * controlled panel, Escape closes and returns focus, outside click closes.
  * Due to-do alarms come first ("Due now", each opens its to-do); while desktop
  * notifications are not decided yet, the panel offers to turn them on (the
- * browser only asks after a click).
+ * browser only asks after a click). Project escalations raised to the viewer
+ * follow, each opening its record and each dismissable.
  */
 export function NotificationsBell({
   alerts,
   alarms = [],
+  escalations = [],
 }: {
   alerts: ShellAlert[];
   alarms?: ShellAlarm[];
+  escalations?: ShellEscalation[];
 }) {
   const [open, setOpen] = useState(false);
   const [canAskDesktop, setCanAskDesktop] = useState(false);
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const count = alerts.length + alarms.length;
-  const tone = useBellTone(
+  const count = alerts.length + alarms.length + escalations.length;
+  const alertTone = useBellTone(
     alerts.map((alert) => alert.id),
     alarms.length > 0,
   );
+  const tone = alertTone === "idle" && escalations.length > 0 ? "set" : alertTone;
   const hasAlerts = tone !== "idle";
 
   // Notification.permission exists only in the browser: read it after mount (no hydration mismatch).
@@ -358,6 +366,7 @@ export function NotificationsBell({
             {messages.app.enableDesktopAlerts}
           </button>
         ) : null}
+        <EscalationAlertList alerts={escalations} onNavigate={() => setOpen(false)} />
         {alerts.length > 0 ? (
           <ul aria-label={messages.app.notifications}>
             {alerts.map((alert) => (
@@ -380,7 +389,7 @@ export function NotificationsBell({
               </li>
             ))}
           </ul>
-        ) : alarms.length === 0 ? (
+        ) : alarms.length === 0 && escalations.length === 0 ? (
           <p className="px-6 py-2 text-sm text-ink-muted">{messages.app.noNotifications}</p>
         ) : null}
       </div>

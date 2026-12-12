@@ -1,7 +1,8 @@
 -- usp_User_Deactivate — set IsActive = 0 and bump SessionVersion (revokes live
 -- JWT sessions immediately). Users are deactivated, not soft-deleted: their
 -- identity must survive for audit attribution. CONFLICT on @RowVer mismatch. Admin only, never
--- the actor themselves nor the last active Admin (usp_User_AssertAdminChange).
+-- the actor themselves nor the last active Admin (usp_User_AssertAdminChange). The linked person
+-- (ADR-0083) becomes inactive as well; their work is left where it is.
 -- Module: auth-and-rbac (#4).
 USE ProjectManager;
 GO
@@ -46,9 +47,11 @@ BEGIN
         THROW 50002, N'CONFLICT:User was changed by someone else — reload and retry', 1;
     END;
 
-    -- ADR-0089: the account's person leaves the pickers with the account.
-    UPDATE app.Person SET IsActive = 0, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
-    WHERE UserId = @UserId AND IsDeleted = 0;
+    -- The person behind the account is inactive too; the work they hold is handed on by
+    -- usp_Person_Offboard, never here.
+    UPDATE app.Person
+    SET IsActive = 0, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
+    WHERE UserId = @UserId AND IsDeleted = 0 AND IsActive = 1;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Deactivate', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,

@@ -17,12 +17,21 @@ BEGIN
     SET XACT_ABORT ON;
 
     DECLARE @ItemId INT = @MeetingActionItemId;
-    DECLARE @ProjectId INT, @MeetingId INT;
-    SELECT @ProjectId = m.ProjectId, @MeetingId = m.MeetingId
+    DECLARE @ProjectId INT, @MeetingId INT, @VisibilityScope VARCHAR(10), @ActionText NVARCHAR(MAX);
+    SELECT @ProjectId = m.ProjectId, @MeetingId = m.MeetingId, @VisibilityScope = m.VisibilityScope, @ActionText = ai.[Action]
     FROM app.MeetingActionItem AS ai
     JOIN app.Meeting AS m ON m.MeetingId = ai.MeetingId AND m.IsDeleted = 0
     WHERE ai.MeetingActionItemId = @ItemId AND ai.IsDeleted = 0;
     IF @ProjectId IS NULL
+        THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -41,8 +50,10 @@ BEGIN
     IF EXISTS (SELECT 1 FROM @Want AS w
                WHERE w.KeyDeliverableId IS NULL
                   OR NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS kd
+                                 CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, kd.VisibilityScope) kvis
                                  WHERE kd.KeyDeliverableId = w.KeyDeliverableId
-                                   AND kd.ProjectId = @ProjectId AND kd.IsDeleted = 0))
+                                   AND kd.ProjectId = @ProjectId AND kd.IsDeleted = 0
+                                   AND kvis.CanSee = 1))
         THROW 50004, N'VALIDATION:A task is not in this project', 1;
 
     DECLARE @Before NVARCHAR(MAX) =
@@ -67,8 +78,8 @@ BEGIN
     WHERE NOT EXISTS (SELECT 1 FROM app.MeetingActionWbsLink AS l
                       WHERE l.MeetingActionItemId = @ItemId AND l.KeyDeliverableId = w.KeyDeliverableId);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.MeetingActionWbsLink', CAST(@ItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.MeetingActionWbsLink', CAST(@ItemId AS NVARCHAR(64)), @ProjectId, LEFT(TRIM(@ActionText), 255), @Before,
             (SELECT l.KeyDeliverableId FROM app.MeetingActionWbsLink AS l
              WHERE l.MeetingActionItemId = @ItemId ORDER BY l.KeyDeliverableId FOR JSON PATH));
 

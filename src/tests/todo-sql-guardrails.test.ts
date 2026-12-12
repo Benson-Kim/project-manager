@@ -109,7 +109,9 @@ describe("to-do SQL guardrails", () => {
 
   it("the list searches the assignee with the escape every search column uses", () => {
     const text = sql("usp_TodoItem_List");
-    expect(text).toMatch(/\[Assignee\] LIKE N'%' \+ @Search \+ N'%' ESCAPE N'\\'/);
+    expect(text).toMatch(
+      /COALESCE\(assigneep\.AssigneeLinkedName, TodoItem\.\[Assignee\]\) LIKE N'%' \+ @Search \+ N'%' ESCAPE N'\\'/,
+    );
   });
 
   it("the create and update procs persist prototype Details fields", () => {

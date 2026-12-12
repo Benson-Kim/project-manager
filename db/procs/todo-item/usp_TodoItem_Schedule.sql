@@ -23,6 +23,10 @@ BEGIN
          @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Contributor', @Permission = N'todo-items:update';
     EXEC dbo.usp_TodoItem_AssertSlot @ScheduledStart = @ScheduledStart, @ScheduledEnd = @ScheduledEnd;
 
+    DECLARE @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([TodoItem])), 255), N'')
+    FROM app.TodoItem WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
+
     BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
@@ -46,11 +50,13 @@ BEGIN
         THROW 50002, N'CONFLICT:TodoItem was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT TodoItemId, ScheduledStart, ScheduledEnd
              FROM app.TodoItem WHERE TodoItemId = @TodoItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @TodoItemId;
 
     COMMIT;
 

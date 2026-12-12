@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProjectSectionNav } from "@/components/shell/project-section-nav";
+import { allowedModulesMap } from "@/components/shell/project-sections";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
+import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { getProjectCached } from "./get-project";
 import { parseProjectId } from "./project-id";
 
@@ -29,12 +31,19 @@ export default async function ProjectWorkspaceLayout({
   if (projectId === null) notFound();
 
   // An absent project, or one the actor is not on, is a 404 (ADR-0021).
-  const project = await orNotFound(getProjectCached(projectId, session.userId));
+  const [project, allows] = await Promise.all([
+    orNotFound(getProjectCached(projectId, session.userId)),
+    getProjectPermissions(projectId, session.userId),
+  ]);
 
   return (
     <div className="flex flex-col flex-1">
       <div className="px-4 pt-4 sm:px-6 sm:pt-6 print:hidden">
-        <ProjectSectionNav projectId={projectId} governanceMode={project.GovernanceMode} />
+        <ProjectSectionNav
+          projectId={projectId}
+          governanceMode={project.GovernanceMode}
+          allowedSections={allowedModulesMap(allows)}
+        />
       </div>
       <main data-print-bare className="flex flex-col flex-1 py-6 sm:py-8">
         {children}

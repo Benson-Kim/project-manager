@@ -53,8 +53,10 @@ BEGIN
         THROW 50002, N'CONFLICT:Keyword was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Keyword', CAST(@KeywordId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.Keyword', CAST(@KeywordId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Keyword)), 255), N''),
+            @Before,
             (SELECT KeywordId, [ProjectId], [Keyword], [Definition]
              FROM app.Keyword WHERE KeywordId = @KeywordId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

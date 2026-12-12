@@ -19,13 +19,22 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @MeetingId INT;
-    SELECT @RowProjectId = m.ProjectId, @MeetingId = ai.MeetingId
+    DECLARE @RowProjectId INT, @MeetingId INT, @VisibilityScope VARCHAR(10), @ActionText NVARCHAR(MAX);
+    SELECT @RowProjectId = m.ProjectId, @MeetingId = ai.MeetingId, @VisibilityScope = m.VisibilityScope, @ActionText = ai.[Action]
     FROM app.MeetingActionItem AS ai
     LEFT JOIN app.Meeting AS m ON m.MeetingId = ai.MeetingId
     WHERE ai.MeetingActionItemId = @MeetingActionItemId AND ai.IsDeleted = 0
       AND (ai.MeetingId IS NULL OR m.IsDeleted = 0);
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -81,9 +90,9 @@ BEGIN
     JOIN @Siblings AS s ON s.Id = fu.MeetingActionFollowUpId
     WHERE fu.SortOrder <> o.Position;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'ReorderActionFollowUps', N'app.MeetingActionItem',
-            CAST(@MeetingActionItemId AS NVARCHAR(64)), @Before,
+            CAST(@MeetingActionItemId AS NVARCHAR(64)), @RowProjectId, LEFT(TRIM(@ActionText), 255), @Before,
             (SELECT o.Id AS id, o.Position AS SortOrder FROM @Order AS o ORDER BY o.Position FOR JSON PATH));
 
     COMMIT;

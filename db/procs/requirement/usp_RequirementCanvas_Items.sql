@@ -24,7 +24,10 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'requirements:read', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
     SELECT i.Kind, i.ItemId, i.Ref, i.[Type], i.Title, i.Summary, i.[Status], i.ParentId,
            CAST(CASE WHEN n.RequirementCanvasNodeId IS NULL THEN 0 ELSE 1 END AS BIT) AS OnCanvas,
@@ -40,11 +43,15 @@ BEGIN
                NULL AS RequirementId, kd.KeyDeliverableId AS KeyDeliverableId,
                CAST(NULL AS NVARCHAR(200)) AS OwnerName
         FROM app.KeyDeliverable AS kd
+        CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @RowProjectId, N'key-deliverables') kcr
+        CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, kd.VisibilityScope) kvis
         LEFT JOIN dbo.ufn_KeyDeliverable_WbsCode(@RowProjectId) AS w
             ON w.KeyDeliverableId = kd.KeyDeliverableId
         LEFT JOIN app.KeyDeliverable AS p
             ON p.KeyDeliverableId = kd.ParentKeyDeliverableId AND p.IsDeleted = 0
+           AND EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, p.VisibilityScope) pv WHERE pv.CanSee = 1)
         WHERE kd.ProjectId = @RowProjectId AND kd.IsDeleted = 0
+          AND kcr.CanRead = 1 AND kvis.CanSee = 1
         UNION ALL
         SELECT 'Requirement', r.RequirementId, ap.Ref, r.RequirementType, LEFT(r.Requirement, 400),
                LEFT(r.AcceptanceCriteria, 400),

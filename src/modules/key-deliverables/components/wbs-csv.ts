@@ -7,6 +7,7 @@ import {
   requirementsProgress,
   rolledBudget,
   rolledEffort,
+  type ProgressRollup,
   type Wbs,
   type WbsRequirement,
 } from "../schemas/wbs";
@@ -20,8 +21,8 @@ const C = messages.keyDeliverables.wbs.csv;
  * from the plan rules (itemProgress, rolledEffort, rolledBudget), dates are YYYY-MM-DD, and toCsv
  * quotes and defuses spreadsheet formulas.
  */
-export function wbsCsv(wbs: Wbs): string {
-  const progress = itemProgress(wbs);
+export function wbsCsv(wbs: Wbs, rollup: ProgressRollup): string {
+  const progress = itemProgress(wbs, rollup);
   const effort = rolledEffort(wbs);
   const budgets = rolledBudget(wbs);
   const rows: CsvCell[][] = [[...C.headers]];

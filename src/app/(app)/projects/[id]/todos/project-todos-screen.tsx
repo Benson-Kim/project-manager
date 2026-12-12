@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { todoColumns } from "@/modules/todo-items/repository/columns";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
@@ -114,6 +115,7 @@ export async function ProjectTodosScreen({
     // Everyone's time off, for the "Away" warnings in every view (ADR-0089).
     listNonWorkingDays(timeOffWindow(today), session.userId).catch(() => []),
   ]);
+  if (!allows("todo-items:read")) notFound();
 
   // A deep link to a todo from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);

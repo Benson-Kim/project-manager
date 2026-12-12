@@ -46,8 +46,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Diagram was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.BpmnDiagram', CAST(@BpmnDiagramId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.BpmnDiagram', CAST(@BpmnDiagramId AS NVARCHAR(64)),
+            NULLIF(LEFT(@Name, 255), N''),
             (SELECT @OldName AS name FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
             (SELECT @Name AS name FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

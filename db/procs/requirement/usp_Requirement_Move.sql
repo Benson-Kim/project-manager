@@ -16,8 +16,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(d.RowVer AS BIGINT), @RowProjectId = d.ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(d.RowVer AS BIGINT), @RowProjectId = d.ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(kd.KeyRequirement)), 255), N'')
     FROM app.RequirementDeliverable AS d
     JOIN app.Requirement AS r ON r.RequirementId = d.RequirementId AND r.IsDeleted = 0
     JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = d.KeyDeliverableId AND kd.IsDeleted = 0
@@ -28,6 +29,13 @@ BEGIN
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'requirements:update', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF NOT EXISTS (SELECT 1 FROM app.KeyDeliverable kd
+                   CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, kd.VisibilityScope) kvis
+                   WHERE kd.KeyDeliverableId = @KeyDeliverableId AND kvis.CanSee = 1)
+        THROW 50001, N'NOT_FOUND:Requirement is not on this deliverable', 1;
 
     IF @Position IS NULL OR @Position < 1
         THROW 50004, N'VALIDATION:Position must be 1 or more', 1;
@@ -83,9 +91,9 @@ BEGIN
     WHERE d.KeyDeliverableId = @KeyDeliverableId
       AND d.SortOrder <> o.Position;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'ReorderRequirements', N'app.KeyDeliverable',
-            CAST(@KeyDeliverableId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'ReorderRequirements', N'app.KeyDeliverable',
+            CAST(@KeyDeliverableId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT RequirementId AS id, Position AS SortOrder FROM @Order ORDER BY Position FOR JSON PATH));
 
     COMMIT;

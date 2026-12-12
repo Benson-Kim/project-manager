@@ -15,7 +15,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_QuestionAnswer_Update
     @Priority         NVARCHAR(255)  = NULL,
     @AssignedTo       NVARCHAR(255)  = NULL,
     @RowVer           BIGINT,
-    @ActorUserId      INT
+    @ActorUserId      INT,
+    @AssignedToPersonId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -41,17 +42,20 @@ BEGIN
     BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT QuestionAnswerId, ProjectId, Question, Answer, Category, Priority, AssignedTo
+        (SELECT QuestionAnswerId, ProjectId, Question, Answer, Category, Priority, AssignedTo, AssignedToPersonId
          FROM app.QuestionAnswer WHERE QuestionAnswerId = @QuestionAnswerId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
     -- Atomic update: RowVer in the WHERE predicate eliminates the TOCTOU window.
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId, @Text = @AssignedTo OUTPUT;
+
     UPDATE app.QuestionAnswer SET
         Question         = @Question,
         Answer           = @Answer,
         Category         = @Category,
         Priority         = @Priority,
         AssignedTo       = @AssignedTo,
+        AssignedToPersonId = @AssignedToPersonId,
         UpdatedAtUtc     = SYSUTCDATETIME(),
         UpdatedBy        = @ActorUserId
     WHERE QuestionAnswerId = @QuestionAnswerId
@@ -61,11 +65,15 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Question/answer was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.QuestionAnswer', CAST(@QuestionAnswerId AS NVARCHAR(64)), @Before,
-            (SELECT QuestionAnswerId, ProjectId, Question, Answer, Category, Priority, AssignedTo
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.QuestionAnswer', CAST(@QuestionAnswerId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Question)), 255), N''),
+            @Before,
+            (SELECT QuestionAnswerId, ProjectId, Question, Answer, Category, Priority, AssignedTo, AssignedToPersonId
              FROM app.QuestionAnswer WHERE QuestionAnswerId = @QuestionAnswerId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.QuestionAnswer', @EntityId = @QuestionAnswerId;
 
     COMMIT;
 
@@ -76,6 +84,8 @@ BEGIN
            Category,
            Priority,
            AssignedTo,
+           AssignedToPersonId,
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = QuestionAnswer.AssignedToPersonId) AS AssignedToPersonName,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

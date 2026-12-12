@@ -3,7 +3,6 @@
 import type { Editor } from "@tiptap/react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { usePopoverPlacement } from "@/components/ui/popover-placement";
 import { SharedEditorToolbar, useSharedToolbar } from "@/components/ui/rich-text/shared-toolbar";
 import { useToast } from "@/components/ui/toast";
@@ -21,7 +20,6 @@ import {
 } from "../../schemas/page-layout";
 
 import { newImage } from "../../notebook/page-model";
-import { PAGE_TEMPLATES, type PageTemplate } from "../../notebook/templates";
 import { uploadNoteImage } from "../../notebook/upload-image";
 import { InlineRename } from "./inline-rename";
 import { useDismiss } from "./use-dismiss";
@@ -97,7 +95,10 @@ export interface FormatBarProps {
   onPageNumberStyle: (style: PageNumberStyle) => void;
   onAddSticky: () => void;
   onInsertImage: (image: PageImage) => void;
-  onApplyTemplate: (template: PageTemplate, mode: "replace" | "new-page") => void;
+  /** Opens Insert > Templates. */
+  onOpenTemplates: () => void;
+  /** Opens a new template made from this page. */
+  onSaveAsTemplate: () => void;
   onComment: (quote: string) => void;
   noteId: number;
 }
@@ -346,7 +347,8 @@ function Controls({
   onOpen,
   onAddSticky,
   onInsertImage,
-  onApplyTemplate,
+  onOpenTemplates,
+  onSaveAsTemplate,
   onComment,
   noteId,
 }: FormatBarProps & { popover: string | null; onOpen: (which: "font" | "insert") => void }) {
@@ -534,7 +536,26 @@ function Controls({
               >
                 {M.stickyNote}
               </button>
-              <TemplatesButton onApplyTemplate={onApplyTemplate} />
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTemplates();
+                  onOpen("insert");
+                }}
+                className="rounded-xl bg-slate-100/80 px-2.5 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {M.template}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveAsTemplate();
+                  onOpen("insert");
+                }}
+                className="col-span-2 rounded-xl bg-slate-100/80 px-2.5 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {messages.pageTemplates.saveFromPage}
+              </button>
             </div>
             <div className="border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
               <label className="block cursor-pointer rounded-xl bg-slate-100/80 px-2.5 py-2 text-center font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700">
@@ -551,89 +572,6 @@ function Controls({
         ) : null}
       </div>
     </div>
-  );
-}
-
-function TemplatesButton({
-  onApplyTemplate,
-}: {
-  onApplyTemplate: (template: PageTemplate, mode: "replace" | "new-page") => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="rounded-xl bg-slate-100/80 px-2.5 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
-      >
-        {M.template}
-      </button>
-      {open
-        ? // The Insert popover is frosted, and a frosted ancestor becomes the frame
-          // a fixed overlay is measured against, which would pin this dialog inside
-          // that small panel. It belongs to the page, so it is rendered there.
-          createPortal(
-            <div
-              onClick={() => setOpen(false)}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="nb-pop w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
-              >
-                <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
-                  <h3 className="text-sm font-semibold">{M.templates}</h3>
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    className="text-slate-400 hover:text-slate-700"
-                    aria-label={messages.actions.close}
-                  >
-                    ×
-                  </button>
-                </div>
-                <div className="grid max-h-[70vh] grid-cols-1 gap-3 overflow-y-auto p-5 sm:grid-cols-2">
-                  {PAGE_TEMPLATES.map((template) => (
-                    <div
-                      key={template.id}
-                      className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200/80 p-4 dark:border-slate-800"
-                    >
-                      <div>
-                        <h4 className="text-sm font-semibold">{template.name}</h4>
-                        <p className="mt-1 text-xs text-slate-500">{template.description}</p>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onApplyTemplate(template, "replace");
-                            setOpen(false);
-                          }}
-                          className="flex-1 rounded-lg bg-slate-900 py-1.5 text-xs font-medium text-white dark:bg-brand-600"
-                        >
-                          {messages.actions.confirm}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onApplyTemplate(template, "new-page");
-                            setOpen(false);
-                          }}
-                          className="flex-1 rounded-lg border border-slate-200 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-                        >
-                          {M.addPage}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
   );
 }
 

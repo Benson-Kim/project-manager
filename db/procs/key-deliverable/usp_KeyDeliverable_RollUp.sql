@@ -13,6 +13,15 @@
 -- usp_KeyDeliverable_CascadeDependencies: its fixpoint rolls up once per round, and one audit row
 -- per round per parent would record the walk rather than the change. The scheduler audits the net
 -- before and after itself (ADR-0046 decision 10).
+-- Progress (migration 131): with @Progress = 1 every parent in the project whose stored
+-- PercentComplete differs from dbo.ufn_KeyDeliverable_Progress takes the new value, rounded to two
+-- decimals, and each change is audited as 'RollUp' when @Audit = 1. The whole project is read, not
+-- only @FromKeyDeliverableId's branch, because a weight can change anywhere: a parent's span moves
+-- every sibling's share, and a requirement tick or a holiday changes progress without a call here.
+-- The scheduler's rounds pass @Progress = 0 and roll progress up once when they settle.
+-- @Emptied names an item that may just have lost its last sub-item (usp_KeyDeliverable_Move passes
+-- the old parent; for a deleted starting item it is that item's parent). Left with none, it is no
+-- summary any more, and the progress rolled into it, which nobody stated, is cleared.
 -- Checks no access itself.
 USE ProjectManager;
 GO
@@ -20,7 +29,9 @@ CREATE OR ALTER PROCEDURE internal.usp_KeyDeliverable_RollUp
     @ProjectId            INT,
     @ActorUserId          INT,
     @FromKeyDeliverableId INT = NULL,
-    @Audit                BIT = 1
+    @Audit                BIT = 1,
+    @Progress             BIT = 1,
+    @Emptied              INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -95,10 +106,58 @@ BEGIN
         THROW 50004, N'VALIDATION:A parent would end before its requested date', 1;
 
     IF @Audit = 1
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     SELECT @ActorUserId, N'RollUp', N'app.KeyDeliverable', CAST(c.KeyDeliverableId AS NVARCHAR(64)),
+           @ProjectId, LEFT(NULLIF(TRIM(kd.[KeyRequirement]), N''), 255),
            (SELECT c.OldStart AS StartDate, c.OldEnd AS Deadline FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
            (SELECT c.NewStart AS StartDate, c.NewEnd AS Deadline FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @Changed AS c;
+    FROM @Changed AS c
+    JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = c.KeyDeliverableId;
+
+    IF @Progress = 0
+        RETURN;
+
+    DECLARE @ProgressChanged TABLE (
+        KeyDeliverableId INT PRIMARY KEY,
+        OldPercent DECIMAL(5, 2) NULL,
+        NewPercent DECIMAL(5, 2) NULL
+    );
+
+    IF @Emptied IS NULL AND @FromKeyDeliverableId IS NOT NULL
+        SELECT @Emptied = ParentKeyDeliverableId
+        FROM app.KeyDeliverable
+        WHERE KeyDeliverableId = @FromKeyDeliverableId AND IsDeleted = 1;
+
+    UPDATE app.KeyDeliverable SET
+        PercentComplete = NULL,
+        UpdatedAtUtc    = SYSUTCDATETIME(),
+        UpdatedBy       = @ActorUserId
+    OUTPUT inserted.KeyDeliverableId, deleted.PercentComplete, inserted.PercentComplete
+    INTO @ProgressChanged (KeyDeliverableId, OldPercent, NewPercent)
+    WHERE KeyDeliverableId = @Emptied AND ProjectId = @ProjectId AND IsDeleted = 0
+      AND PercentComplete IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS c
+                      WHERE c.ParentKeyDeliverableId = @Emptied AND c.IsDeleted = 0);
+
+    UPDATE kd SET
+        PercentComplete = CAST(ROUND(p.Progress, 2) AS DECIMAL(5, 2)),
+        UpdatedAtUtc    = SYSUTCDATETIME(),
+        UpdatedBy       = @ActorUserId
+    OUTPUT inserted.KeyDeliverableId, deleted.PercentComplete, inserted.PercentComplete
+    INTO @ProgressChanged (KeyDeliverableId, OldPercent, NewPercent)
+    FROM app.KeyDeliverable AS kd
+    JOIN dbo.ufn_KeyDeliverable_Progress(@ProjectId) AS p ON p.KeyDeliverableId = kd.KeyDeliverableId
+    WHERE kd.ProjectId = @ProjectId AND kd.IsDeleted = 0 AND p.IsSummary = 1
+      AND (kd.PercentComplete IS NULL
+           OR kd.PercentComplete <> CAST(ROUND(p.Progress, 2) AS DECIMAL(5, 2)));
+
+    IF @Audit = 1
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    SELECT @ActorUserId, N'RollUp', N'app.KeyDeliverable', CAST(c.KeyDeliverableId AS NVARCHAR(64)),
+           @ProjectId, LEFT(NULLIF(TRIM(kd.[KeyRequirement]), N''), 255),
+           (SELECT c.OldPercent AS PercentComplete FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
+           (SELECT c.NewPercent AS PercentComplete FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
+    FROM @ProgressChanged AS c
+    JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = c.KeyDeliverableId;
 END;
 GO

@@ -40,8 +40,15 @@ BEGIN
         THROW 50002, N'CONFLICT:TodoAlert was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Dismiss', N'app.TodoAlert', CAST(@TodoAlertId AS NVARCHAR(64)), @Before,
+    DECLARE @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = t.ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(t.TodoItem)), 255), N'')
+    FROM app.TodoAlert a
+    JOIN app.TodoItem t ON t.TodoItemId = a.TodoItemId
+    WHERE a.TodoAlertId = @TodoAlertId;
+
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Dismiss', N'app.TodoAlert', CAST(@TodoAlertId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT TodoAlertId, IsDismissed FROM app.TodoAlert WHERE TodoAlertId = @TodoAlertId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

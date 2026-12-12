@@ -34,6 +34,11 @@ vi.mock("@/modules/projects/repository/projects", () => ({
   getProjectById: (...args: unknown[]) => getProjectById(...args),
 }));
 
+const getProjectPermissions = vi.fn();
+vi.mock("@/modules/projects/repository/project-access", () => ({
+  getProjectPermissions: (...args: unknown[]) => getProjectPermissions(...args),
+}));
+
 const listRequirementsForExport = vi.fn();
 vi.mock("@/modules/requirements/repository/requirements", () => ({
   listRequirementsForExport: (...args: unknown[]) => listRequirementsForExport(...args),
@@ -75,6 +80,7 @@ describe("project export and PDF routes security headers & failure handling", ()
     });
     listFinancials.mockResolvedValue([{ FinancialId: 10 }]);
     getProjectById.mockResolvedValue({ ProjectId: 2, Name: "Apollo" });
+    getProjectPermissions.mockResolvedValue(() => true);
     listRequirementsForExport.mockResolvedValue([]);
     listStakeholdersForExport.mockResolvedValue([]);
   });
@@ -164,4 +170,10 @@ describe("project export and PDF routes security headers & failure handling", ()
       }
     },
   );
+
+  it.each(cases)("$name returns 404 when section read permission is denied", async ({ run }) => {
+    getProjectPermissions.mockResolvedValueOnce(() => false);
+    const res = await run();
+    expect(res.status).toBe(404);
+  });
 });

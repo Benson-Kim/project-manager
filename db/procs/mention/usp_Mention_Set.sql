@@ -74,8 +74,8 @@ BEGIN
                       WHERE m.EntityName = @EntityName AND m.EntityId = @EntityId
                         AND m.StakeholderId = w.StakeholderId AND m.IsDeleted = 0);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'SetMentions', @EntityName, CAST(@EntityId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'SetMentions', @EntityName, CAST(@EntityId AS NVARCHAR(64)), @ProjectId, CONCAT(@EntityName, N' #', @EntityId), @Before,
             (SELECT StakeholderId FROM app.Mention
              WHERE EntityName = @EntityName AND EntityId = @EntityId AND IsDeleted = 0
              ORDER BY StakeholderId

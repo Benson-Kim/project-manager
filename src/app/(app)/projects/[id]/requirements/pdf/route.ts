@@ -6,6 +6,7 @@ import { PdfLimitError } from "@/lib/pdf";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
 import { isRowUnavailable, orNotFound } from "@/lib/row-access";
+import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { getProjectById } from "@/modules/projects/repository/projects";
 import { requirementPdf } from "@/modules/requirements/export";
 import { listRequirementsForExport } from "@/modules/requirements/repository/requirements";
@@ -59,6 +60,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const type = registerType(new URL(request.url).searchParams.get("type") ?? undefined);
 
   try {
+    const allows = await getProjectPermissions(projectId, session.userId);
+    if (!allows("requirements:read")) return status(404);
     const [project, rows] = await Promise.all([
       orNotFound(getProjectById(projectId, session.userId)),
       listRequirementsForExport(session.userId, projectId, type),

@@ -15,8 +15,11 @@ BEGIN
     EXEC dbo.usp_TodoItem_AssertAccess
          @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Manager', @Permission = N'todo-items:delete';
 
-    DECLARE @CurrentVer BIGINT =
-        (SELECT CAST(RowVer AS BIGINT) FROM app.TodoItem WHERE TodoItemId = @TodoItemId AND IsDeleted = 0);
+    DECLARE @ProjectId INT, @DisplayName NVARCHAR(255), @CurrentVer BIGINT;
+    SELECT @ProjectId = ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([TodoItem])), 255), N''),
+           @CurrentVer = CAST(RowVer AS BIGINT)
+    FROM app.TodoItem WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:TodoItem was modified by someone else', 1;
 
@@ -40,8 +43,12 @@ BEGIN
         THROW 50002, N'CONFLICT:TodoItem was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @DisplayName, @Before);
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @TodoItemId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @TodoItemId;
 
     COMMIT;
 END;

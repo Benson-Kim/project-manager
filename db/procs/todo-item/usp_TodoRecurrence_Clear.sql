@@ -34,6 +34,10 @@ BEGIN
         THROW 50002, N'CONFLICT:TodoItem was modified by someone else', 1;
     END
 
+    DECLARE @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([TodoItem])), 255), N'')
+    FROM app.TodoItem WHERE TodoItemId = @TodoItemId;
+
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT r.TodoItemId, r.RepeatUnit, r.RepeatEvery, r.StartTime, r.Weekdays, r.MonthMode, r.Ordinal,
                 r.[Weekday], r.EndsOn, r.EndsAfter,
@@ -48,8 +52,8 @@ BEGIN
         DELETE FROM app.TodoOccurrence WHERE TodoItemId = @TodoItemId;
         DELETE FROM app.TodoRecurrence WHERE TodoItemId = @TodoItemId;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-        VALUES (@ActorUserId, N'Delete', N'app.TodoRecurrence', CAST(@TodoItemId AS NVARCHAR(64)), @Before);
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+        VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.TodoRecurrence', CAST(@TodoItemId AS NVARCHAR(64)), @DisplayName, @Before);
     END
 
     COMMIT;

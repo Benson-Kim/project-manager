@@ -1,6 +1,9 @@
 "use server";
 
 import { action } from "@/lib/action";
+import { AppError } from "@/lib/errors";
+import { messages } from "@/lib/messages";
+import { charterEstimateFrom } from "../calc/reconciliation";
 import {
   createFinancial,
   createLine,
@@ -8,8 +11,11 @@ import {
   deleteFinancial,
   deleteLine,
   deleteTransaction,
+  getReconciliation,
   importWbs,
   moveLine,
+  setCharterEstimate,
+  syncLinesFromWbs,
   setLineStage,
   setTaxProfiles,
   updateFinancial,
@@ -46,7 +52,9 @@ import {
   updateFinancialInput,
   updateLineInput,
   updateTransactionInput,
+  syncWbsInput,
 } from "../schemas/financial";
+import { setCharterEstimateInput } from "../schemas/control";
 import { saveProjectMathStateInput } from "../schemas/project-math-state";
 import { deleteTemplateInput, saveTemplateInput } from "../schemas/template";
 
@@ -262,6 +270,37 @@ export const copyDocumentsAction = action({
   handler: async (input, ctx) => {
     const added = await copyDocumentsFromTemplate(input, ctx.session.userId);
     return { financialId: input.financialId, added };
+  },
+});
+
+export const syncLinesFromWbsAction = action({
+  name: "financials.syncLinesFromWbs",
+  schema: syncWbsInput,
+  permission: "financials:update",
+  handler: async (input, ctx) => syncLinesFromWbs(input.financialId, ctx.session.userId),
+});
+
+/**
+ * Copies the planned, authorised or WBS total into the charter's estimate. The amount is read
+ * again here, never taken from the browser, and is refused when the figure is unknown or the
+ * financials use several currencies. The charter's own version guards a stale card (409).
+ */
+export const setCharterEstimateAction = action({
+  name: "financials.setCharterEstimate",
+  schema: setCharterEstimateInput,
+  permission: "projects:update",
+  handler: async (input, ctx) => {
+    const reconciliation = await getReconciliation(input.projectId, ctx.session.userId);
+    if (!reconciliation) throw new AppError("NOT_FOUND", "Project not found");
+    const amount = charterEstimateFrom(reconciliation, input.source);
+    if (amount === null) throw new AppError("VALIDATION", messages.financialControl.drift.noFigure);
+    const saved = await setCharterEstimate(
+      input.projectId,
+      amount,
+      input.rowVer,
+      ctx.session.userId,
+    );
+    return { projectId: saved.ProjectId, rowVer: saved.RowVer };
   },
 });
 

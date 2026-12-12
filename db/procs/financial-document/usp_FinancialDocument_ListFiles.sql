@@ -15,7 +15,7 @@ BEGIN
 
     EXEC dbo.usp_FinancialDocument_AssertAccess
          @FinancialDocumentId = @FinancialDocumentId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer';
+         @MinLevel = N'Viewer', @Permission = N'financials:read';
 
     SELECT f.FileAttachmentId,
            f.FileName,

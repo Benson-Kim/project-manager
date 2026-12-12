@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   createThrottledLogger,
@@ -33,6 +34,22 @@ describe("redactSecrets", () => {
     );
     expect(redactSecrets("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature123")).toBe(
       "[REDACTED_JWT]",
+    );
+  });
+
+  it("masks OAuth tokens and codes in form bodies, query strings and JSON, and keeps the rest", () => {
+    const value = randomBytes(16).toString("hex");
+    const out = redactSecrets(
+      `code=${value}&grant_type=authorization_code&code_verifier=${value}&client_secret=${value} ` +
+        `{"access_token":"${value}","refresh_token": "${value}","id_token":"${value}","token_type":"Bearer","expires_in":3599} ` +
+        `/callback?state=s&code=${value}`,
+    );
+    expect(out).not.toContain(value);
+    expect(out).toContain("grant_type=authorization_code");
+    expect(out).toContain('"token_type":"Bearer","expires_in":3599');
+    expect(out).toContain('"refresh_token":[REDACTED]');
+    expect(redactSecrets("connect failed with code=ECONNRESET")).toBe(
+      "connect failed with code=ECONNRESET",
     );
   });
 });

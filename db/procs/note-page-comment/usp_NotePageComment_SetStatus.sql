@@ -35,8 +35,8 @@ BEGIN
     IF @Locked IS NULL
         THROW 50001, N'NOT_FOUND:Comment not found', 1;
 
-    DECLARE @RowProjectId INT, @Found BIT = 0;
-    SELECT @RowProjectId = n.ProjectId, @Found = 1
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @CommentBody NVARCHAR(2000), @Found BIT = 0;
+    SELECT @RowProjectId = n.ProjectId, @VisibilityScope = n.VisibilityScope, @CommentBody = c.Body, @Found = 1
     FROM app.NotePageComment AS c
     JOIN app.NoteTab AS t ON t.NoteTabId = c.NoteTabId AND t.IsDeleted = 0
     JOIN app.Note AS n ON n.NoteId = t.NoteId AND n.IsDeleted = 0
@@ -46,6 +46,15 @@ BEGIN
 
     IF @RowProjectId IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Comment not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Comment not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -70,8 +79,8 @@ BEGIN
         THROW 50002, N'CONFLICT:Comment was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.NotePageComment', CAST(@NotePageCommentId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.NotePageComment', CAST(@NotePageCommentId AS NVARCHAR(64)), @RowProjectId, LEFT(@CommentBody, 255), @Before,
             (SELECT NotePageCommentId, NoteTabId, StatusKey FROM app.NotePageComment
              WHERE NotePageCommentId = @NotePageCommentId FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

@@ -440,7 +440,9 @@ test("planner — a to-do dropped on a past hour stays put until its time is fix
   }
 });
 
-test("to-do list — the Calendar cell books a slot and warns before a clash", async ({ page }) => {
+test("to-do list — the Calendar cell books a slot and names what else is at that time", async ({
+  page,
+}) => {
   test.slow();
   test.skip(new Date().getHours() >= 23, "no free slot left today");
   const stamp = Date.now();
@@ -452,28 +454,21 @@ test("to-do list — the Calendar cell books a slot and warns before a clash", a
     await page.goto(`/projects/2/todos?q=${encodeURIComponent(`E2E cal ${stamp}`)}`);
     await closeAlarmToast(page);
     const dialog = page.getByRole("dialog");
-    async function book(title: string) {
+    async function pick(title: string) {
       await page.getByRole("button", { name: P.openCalendar(title) }).click();
       const form = page.getByTestId("todo-calendar-form");
       await form.getByLabel(messages.todoItems.startDate).fill(today());
       await form.getByLabel(P.startTime).fill("23:20");
       await form.getByLabel(P.endTime).fill("23:50");
-      await form.getByRole("button", { name: P.addToCalendar }).click();
+      return form;
     }
-    await book(first);
+    await (await pick(first)).getByRole("button", { name: P.addToCalendar }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-    await book(second);
-    const clash = page.getByTestId("todo-calendar-conflict");
-    await expect(clash).toContainText(P.conflictBody);
-    await clash.getByRole("button", { name: messages.actions.cancel }).click();
-    await expect(page.getByTestId("todo-calendar-form").getByLabel(P.startTime)).toHaveValue(
-      "23:20",
+    const form = await pick(second);
+    await expect(form.getByTestId("todo-calendar-overlaps")).toContainText(
+      P.alsoAtThisTime(`${first} 23:20-23:50`),
     );
-    await page
-      .getByTestId("todo-calendar-form")
-      .getByRole("button", { name: P.addToCalendar })
-      .click();
-    await clash.getByRole("button", { name: P.continue }).click();
+    await form.getByRole("button", { name: P.addToCalendar }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByRole("button", { name: P.openCalendar(second) })).toContainText("23:20");
   } finally {

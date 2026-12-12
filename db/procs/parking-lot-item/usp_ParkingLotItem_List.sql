@@ -39,7 +39,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'parking-lot:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -61,10 +61,12 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.ParkingLotItem
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, ParkingLotItem.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, ParkingLotItem.ProjectId, N'parking-lot') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, ParkingLotItem.ProjectId, N'parking-lot') ov
     WHERE IsDeleted = 0
       AND (@ProjectId IS NULL OR ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
       AND (@Search IS NULL OR [ParkingLotItem] LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@IsStrikethrough IS NULL OR [IsStrikethrough] = @IsStrikethrough)
       AND (@Status IS NULL OR [Status] = @Status)

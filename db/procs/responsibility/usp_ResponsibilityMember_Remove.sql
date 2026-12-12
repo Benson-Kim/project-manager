@@ -19,8 +19,10 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'stakeholders:update', @AllowProjectless = 0;
 
-    IF NOT EXISTS (SELECT 1 FROM app.ResponsibilityMatrix
-                   WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId AND ProjectId = @ProjectId AND IsDeleted = 0)
+    DECLARE @MatrixName NVARCHAR(100);
+    SELECT @MatrixName = Name FROM app.ResponsibilityMatrix
+    WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId AND ProjectId = @ProjectId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Matrix not found', 1;
 
     BEGIN TRAN;
@@ -51,9 +53,13 @@ BEGIN
     UPDATE app.ResponsibilityMatrix SET UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
     WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Delete', N'app.ResponsibilityMember',
-            CONCAT(@ResponsibilityMatrixId, N':', @StakeholderId), @Before, NULL);
+    DECLARE @MemberDisplay NVARCHAR(255) =
+        (SELECT NULLIF(LEFT(CONCAT(@MatrixName, N' — ', NULLIF(LTRIM(RTRIM(CONCAT(ISNULL(FirstName, N''), N' ', ISNULL(LastName, N'')))), N'')), 255), N'')
+         FROM app.Stakeholder WHERE StakeholderId = @StakeholderId);
+
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.ResponsibilityMember',
+            CONCAT(@ResponsibilityMatrixId, N':', @StakeholderId), @MemberDisplay, @Before, NULL);
 
     COMMIT;
 

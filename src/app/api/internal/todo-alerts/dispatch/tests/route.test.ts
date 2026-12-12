@@ -51,6 +51,11 @@ vi.mock("@/lib/push/sender", () => ({
   isExpiredPushSubscription: (...args: unknown[]) => isExpiredPushSubscription(...args),
 }));
 
+const evaluateEscalationsWhenDue = vi.fn();
+vi.mock("@/modules/escalations/evaluate-when-due", () => ({
+  evaluateEscalationsWhenDue: (...args: unknown[]) => evaluateEscalationsWhenDue(...args),
+}));
+
 // ── Import under test (after mocks are registered) ───────────────────────────
 import { POST } from "../route";
 
@@ -90,6 +95,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     recordAlertSubscriptionDelivery.mockResolvedValue(undefined);
     deactivateAlertSubscription.mockResolvedValue(undefined);
     isExpiredPushSubscription.mockReturnValue(false);
+    evaluateEscalationsWhenDue.mockResolvedValue(undefined);
   });
 
   // ── Configuration guard ──────────────────────────────────────────────────
@@ -140,6 +146,18 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     listDuePushDeliveries.mockResolvedValue(due([]));
     await POST(makeRequest(VALID_TOKEN));
     expect(logRefusal).not.toHaveBeenCalled();
+  });
+
+  it("wakes the escalation run with the right token only, before the pushes", async () => {
+    listDuePushDeliveries.mockResolvedValue(due([]));
+    await POST(makeRequest("wrong"));
+    expect(evaluateEscalationsWhenDue).not.toHaveBeenCalled();
+
+    evaluateEscalationsWhenDue.mockResolvedValue(undefined);
+    const res = await POST(makeRequest(VALID_TOKEN));
+    expect(res.status).toBe(200);
+    expect(evaluateEscalationsWhenDue).toHaveBeenCalledTimes(1);
+    expect(listDuePushDeliveries).toHaveBeenCalledTimes(1);
   });
 
   // ── Empty queue ──────────────────────────────────────────────────────────

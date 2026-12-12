@@ -1,5 +1,9 @@
+import { OVERRIDABLE_MODULES, type OverridableModule } from "@/lib/auth/rbac";
+import type { Permission } from "@/lib/auth/types";
 import { messages } from "@/lib/messages";
 import { projectOverviewHref } from "@/modules/projects/project-links";
+
+export type SectionModule = OverridableModule | "projects";
 
 /**
  * Project section registry: every built page of a project workspace, then the
@@ -10,6 +14,8 @@ export interface ProjectSection {
   /** Route segment under /projects/[id]; "." is the overview index route. */
   segment: string;
   label: string;
+  /** RBAC module whose `:read` permission gates this section. */
+  module: SectionModule;
   /** "exact" for the index, "prefix" for sections with nested routes. */
   match: "exact" | "prefix";
   /** A labelled sub-list inside the group panel (the Financials views). */
@@ -34,65 +40,120 @@ const F = messages.financials;
 const financialsView = (segment: string, label: string): ProjectSection => ({
   segment: `financials/${segment}`,
   label,
+  module: "financials",
   match: "prefix",
   subgroup: P.financialsSection,
 });
 
 export const projectSections: ProjectSection[] = [
-  { segment: ".", label: P.charterSection, match: "exact" },
-  { segment: "requirements", label: P.requirementsSection, match: "prefix" },
-  { segment: "objectives", label: P.objectivesSection, match: "prefix" },
-  { segment: "deliverables", label: P.deliverablesSection, match: "prefix" },
-  { segment: "deliverables/canvas", label: P.requirementsBoardSection, match: "prefix" },
-  { segment: "stakeholders", label: P.stakeholderCommsSection, match: "prefix" },
-  { segment: "stakeholders/matrix", label: messages.stakeholders.matrix.title, match: "prefix" },
-  { segment: "responsibility", label: P.responsibilitySection, match: "prefix" },
-  { segment: "suppliers", label: P.suppliersSection, match: "prefix" },
-  { segment: "daily-activities", label: P.dailyActivitiesSection, match: "prefix" },
-  { segment: "todos", label: P.todoAlertsMenuSection, match: "prefix" },
-  { segment: "calendar", label: P.calendarSection, match: "prefix" },
-  { segment: "keywords", label: P.keywordsSection, match: "prefix" },
-  { segment: "questions-answers", label: P.questionsAnswersSection, match: "prefix" },
-  { segment: "parking-lot", label: P.parkingLotSection, match: "prefix" },
-  { segment: "assumptions-constraints", label: P.assumptionsConstraintsSection, match: "prefix" },
-  { segment: "risks-issues", label: P.risksIssuesSection, match: "prefix" },
-  { segment: "decisions", label: P.decisionsSection, match: "prefix" },
+  { segment: ".", label: P.charterSection, module: "projects", match: "exact" },
+  {
+    segment: "requirements",
+    label: P.requirementsSection,
+    module: "requirements",
+    match: "prefix",
+  },
+  { segment: "objectives", label: P.objectivesSection, module: "objectives", match: "prefix" },
+  {
+    segment: "deliverables",
+    label: P.deliverablesSection,
+    module: "key-deliverables",
+    match: "prefix",
+  },
+  {
+    segment: "deliverables/canvas",
+    label: P.requirementsBoardSection,
+    module: "requirements",
+    match: "prefix",
+  },
+  {
+    segment: "stakeholders",
+    label: P.stakeholderCommsSection,
+    module: "stakeholders",
+    match: "prefix",
+  },
+  {
+    segment: "stakeholders/matrix",
+    label: messages.stakeholders.matrix.title,
+    module: "stakeholders",
+    match: "prefix",
+  },
+  {
+    segment: "responsibility",
+    label: P.responsibilitySection,
+    module: "stakeholders",
+    match: "prefix",
+  },
+  { segment: "suppliers", label: P.suppliersSection, module: "suppliers", match: "prefix" },
+  {
+    segment: "daily-activities",
+    label: P.dailyActivitiesSection,
+    module: "daily-activities",
+    match: "prefix",
+  },
+  { segment: "todos", label: P.todoAlertsMenuSection, module: "todo-items", match: "prefix" },
+  { segment: "calendar", label: P.calendarSection, module: "todo-items", match: "prefix" },
+  { segment: "keywords", label: P.keywordsSection, module: "keywords", match: "prefix" },
+  {
+    segment: "questions-answers",
+    label: P.questionsAnswersSection,
+    module: "questions-answers",
+    match: "prefix",
+  },
+  { segment: "parking-lot", label: P.parkingLotSection, module: "parking-lot", match: "prefix" },
+  {
+    segment: "assumptions-constraints",
+    label: P.assumptionsConstraintsSection,
+    module: "assumptions-constraints",
+    match: "prefix",
+  },
+  {
+    segment: "risks-issues",
+    label: P.risksIssuesSection,
+    module: "risks-issues",
+    match: "prefix",
+  },
+  { segment: "decisions", label: P.decisionsSection, module: "decisions", match: "prefix" },
   {
     segment: "governance/stages",
     label: messages.governance.stages.section,
+    module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/quality",
     label: messages.governance.quality.section,
+    module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/benefits",
     label: messages.governance.benefits.section,
+    module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/lessons",
     label: messages.governance.lessons.section,
+    module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/reports",
     label: messages.governance.reports.section,
+    module: "governance",
     match: "prefix",
-    requiresPrince2: true,
   },
-  { segment: "whiteboard", label: P.whiteboardSection, match: "prefix" },
-  { segment: "bpmn", label: P.bpmnSection, match: "prefix" },
-  { segment: "meetings", label: P.meetingsSection, match: "prefix" },
-  { segment: "boards", label: P.boardsSection, match: "prefix" },
-  { segment: "checklists", label: P.checklistsSection, match: "prefix" },
-  { segment: "notes", label: P.notesSection, match: "prefix" },
+  { segment: "whiteboard", label: P.whiteboardSection, module: "whiteboard", match: "prefix" },
+  { segment: "bpmn", label: P.bpmnSection, module: "bpmn", match: "prefix" },
+  { segment: "meetings", label: P.meetingsSection, module: "meetings", match: "prefix" },
+  { segment: "boards", label: P.boardsSection, module: "boards", match: "prefix" },
+  { segment: "checklists", label: P.checklistsSection, module: "checklists", match: "prefix" },
+  { segment: "notes", label: P.notesSection, module: "notes", match: "prefix" },
   financialsView("budget", F.budgetTab),
   financialsView("monitoring", F.monitoringTab),
   financialsView("documents", F.documentsTab),
@@ -246,4 +307,23 @@ export function isGroupActive(
   group: ProjectSectionGroup,
 ): boolean {
   return group.sections.some((s) => isCurrentSection(pathname, projectId, s));
+}
+
+/** Serialisable map of overridable modules → whether the actor has `<module>:read`. */
+export function allowedModulesMap(allows: (p: Permission) => boolean): Record<string, boolean> {
+  return Object.fromEntries(OVERRIDABLE_MODULES.map((m) => [m, allows(`${m}:read`)]));
+}
+
+/** Filters project nav groups by allowed `<module>:read`, dropping empty groups. */
+export function visibleSectionGroups(
+  allowedSections?: Readonly<Record<string, boolean>>,
+  groups: readonly ProjectSectionGroup[] = projectSectionGroups,
+): ProjectSectionGroup[] {
+  if (!allowedSections) return [...groups];
+  return groups
+    .map((group) => ({
+      ...group,
+      sections: group.sections.filter((s) => allowedSections[s.module] !== false),
+    }))
+    .filter((group) => group.sections.length > 0);
 }

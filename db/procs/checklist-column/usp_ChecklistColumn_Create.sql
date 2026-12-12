@@ -55,8 +55,9 @@ BEGIN
     VALUES (@ChecklistId, @ProjectId, @Name, @Kind, @ActionKind, @Sort, @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.ChecklistColumn', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.ChecklistColumn', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(@Name, 255), N''),
             (SELECT @ChecklistId AS checklistId, @Name AS name, @Kind AS kind, @ActionKind AS actionKind
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

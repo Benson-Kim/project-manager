@@ -5,8 +5,10 @@ import { auth } from "@/lib/auth/provider";
 import { can } from "@/lib/auth/rbac";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
+import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { getListPreference } from "@/lib/repositories/view-preference";
+import { getPortfolioSummary } from "@/modules/governance/repository/portfolio-health";
 import { ProjectsView } from "@/modules/projects/components/projects-view";
 import { listProjects } from "@/modules/projects/repository/projects";
 import { PROJECT_SORT, projectFiltersSchema } from "@/modules/projects/schemas/project";
@@ -24,6 +26,16 @@ const newProjectLink = (
   </Link>
 );
 
+const fromTemplateLink = (
+  <Link
+    href="/projects/new/template"
+    data-testid="new-from-template"
+    className={buttonClass("secondary")}
+  >
+    {messages.projectTemplates.newFromTemplate}
+  </Link>
+);
+
 export default async function ProjectsPage({
   searchParams,
 }: {
@@ -36,10 +48,15 @@ export default async function ProjectsPage({
   const filtersParsed = projectFiltersSchema.safeParse(flattenSearchParams(raw));
   const filters = filtersParsed.success ? filtersParsed.data : {};
 
-  const [rows, preference, lookup] = await Promise.all([
+  const [rows, preference, lookup, portfolioHealth] = await Promise.all([
     listForView(params, (p, size) => listProjects(p, session.userId, filters, size)),
     getListPreference(session.userId, "projects").catch(() => null),
     loadLookupLists(PROJECT_LISTS, session),
+    // The health toggle is extra; the list still works when the summary cannot load.
+    getPortfolioSummary(session.userId).catch((err: unknown) => {
+      console.error("[projects.portfolio-health] failed:", safeErrorMeta(err));
+      return null;
+    }),
   ]);
 
   const totalCount = rows[0]?.TotalCount ?? 0;
@@ -63,6 +80,8 @@ export default async function ProjectsPage({
             filtersActive={filtersActive}
             canCreate={canCreate}
             newProjectAction={canCreate ? newProjectLink : undefined}
+            fromTemplateAction={canCreate ? fromTemplateLink : undefined}
+            portfolioHealth={portfolioHealth}
           />
         </div>
       </LookupListsScope>

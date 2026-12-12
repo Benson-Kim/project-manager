@@ -748,11 +748,13 @@ export function TodoItemSheet({
                       labelClassName="text-[11px] font-medium text-ink-muted"
                     >
                       <PersonPicker
-                        name="assigneePersonId"
-                        freeTextName="assignee"
+                        personIdName="assigneePersonId"
+                        textName="assignee"
                         className="text-xs"
-                        defaultPersonId={todoItem?.AssigneePersonId ?? null}
-                        defaultName={todoItem?.Assignee ?? null}
+                        allowAdd
+                        defaultPersonId={todoItem?.AssigneePersonId}
+                        defaultPersonName={todoItem?.AssigneePersonName}
+                        defaultText={todoItem?.Assignee}
                       />
                     </Field>
                     <Field

@@ -14,7 +14,15 @@ import { getUpcomingAlerts, type UpcomingAlert } from "@/lib/repositories/upcomi
 import { getUserPreference, type UserPreference } from "@/lib/repositories/user-preference";
 import { ViewerTimeZone } from "@/components/shell/viewer-time-zone";
 import { IdleSignOut } from "@/modules/auth/components/idle-sign-out";
+import { CalendarAutoSync } from "@/modules/calendar-sync/components/calendar-auto-sync";
+import { calendarSyncRuntime } from "@/modules/calendar-sync/sync-runtime";
 import { listProjectOptions } from "@/modules/projects/repository/projects";
+import type { ShellEscalation } from "@/modules/escalations/components/escalation-alert-list";
+import { listEscalationAlerts } from "@/modules/escalations/repository/escalations";
+import {
+  escalationAlertHref,
+  type EscalationAlert,
+} from "@/modules/escalations/schemas/escalation";
 import { splitHref } from "@/modules/cross-links/schemas/location";
 import { readPageStickies } from "@/modules/cross-links/server/page-stickies";
 import type { StickyPreload } from "@/modules/cross-links/schemas/sticky-preload";
@@ -62,11 +70,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let projectOptions: ProjectOption[] = [];
   let stickies: StickyPreload | null = null;
   let preference: UserPreference | null = null;
-  [upcoming, projectOptions, preference, stickies] = await Promise.all([
+  let raised: EscalationAlert[] = [];
+  [upcoming, projectOptions, preference, stickies, raised] = await Promise.all([
     getUpcomingAlerts(session.userId).catch(() => []),
     listProjectOptions(session.userId).catch(() => []),
     getUserPreference(session.userId).catch(() => null),
     readPageStickies(pageUrl, session),
+    listEscalationAlerts(session.userId).catch(() => []),
   ]);
   const idleTimeoutMinutes = preference?.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
   const alerts: ShellAlert[] = upcoming.map((alert) => ({
@@ -74,6 +84,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     title: alert.title ?? messages.app.untitled,
     dueDate: alert.dueDate === null ? null : formatDate(alert.dueDate),
     alertDay: alert.alertDay === null ? null : formatDate(alert.alertDay),
+  }));
+  const escalations: ShellEscalation[] = raised.map((alert) => ({
+    id: alert.escalationAlertId,
+    title: alert.title,
+    rule: messages.escalations.rules[alert.ruleKind],
+    projectName: alert.projectName,
+    raisedOn: formatDate(alert.raisedAtUtc),
+    href: escalationAlertHref(alert),
   }));
 
   return (
@@ -85,13 +103,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       canCreateTodo={canCreateTodo}
       projectOptions={projectOptions}
       alerts={alerts}
+      escalations={escalations}
       pageSearch={pageUrl ? splitHref(pageUrl).search : ""}
       stickies={stickies}
     >
       <ViewerTimeZone />
       <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} />
+      {desktopCalendarSync() ? <CalendarAutoSync /> : null}
       {children}
       <RichTextLinkHandler />
     </AppShell>
   );
+}
+
+function desktopCalendarSync(): boolean {
+  const runtime = calendarSyncRuntime();
+  return runtime.cipher !== null && runtime.config.keyPerComputer;
 }

@@ -21,8 +21,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT, @CurrentPriority NVARCHAR(255);
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @CurrentPriority = Priority
+    DECLARE @ProjectId INT, @CurrentVer BIGINT, @CurrentPriority NVARCHAR(255), @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @CurrentPriority = Priority,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(Title)), 255), N'')
     FROM app.ChecklistItem WHERE ChecklistItemId = @ChecklistItemId AND IsDeleted = 0;
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Row not found', 1;
@@ -64,8 +65,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Row was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.ChecklistItem', CAST(@ChecklistItemId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.ChecklistItem', CAST(@ChecklistItemId AS NVARCHAR(64)),
+            @DisplayName,
             @Before,
             (SELECT @StartDate AS StartDate, @DueDate AS DueDate, @AssigneeStakeholderId AS AssigneeStakeholderId,
                     @Priority AS Priority, @Notes AS Notes
@@ -102,12 +104,15 @@ BEGIN
             RecipientUserId = COALESCE(@Recipient, @TodoCreator)
         WHERE TodoItemId = @TodoId AND IsDeleted = 0;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'SyncFromChecklist', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+        VALUES (@ActorUserId, @ProjectId, N'SyncFromChecklist', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
+                @DisplayName,
                 (SELECT @ChecklistItemId AS ChecklistItemId, @StartDate AS StartDate, @DueDate AS DueDate,
                         COALESCE(@Recipient, @TodoCreator) AS RecipientUserId
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
     END;
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.ChecklistItem', @EntityId = @ChecklistItemId;
 
     COMMIT;
 

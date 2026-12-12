@@ -1,15 +1,28 @@
 "use client";
 
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFullPage } from "@/components/shell/use-full-page";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
+import {
+  copyFileName,
+  saveTwoStepCopy,
+  type ConflictRecovery,
+} from "@/components/ui/conflict-recovery";
 import { useDragGesture } from "@/components/ui/drag/use-pointer-drag";
 import { SaveDot } from "@/components/ui/save-dot";
 import { HistoryButtons } from "@/components/undo/history-buttons";
 import { useLendHistory } from "@/components/undo/page-history";
+import { notifySaved } from "@/lib/cross-window";
 import { messages } from "@/lib/messages";
-import { readDiagram, type FlowKind } from "../model/diagram";
+import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
+import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
+import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
+import { createDiagramAction, saveDiagramAction } from "../actions";
+import { diagramToBpmnXml } from "../model/bpmn-xml";
+import { DIAGRAM_NAME_MAX, readDiagram, type FlowKind } from "../model/diagram";
 import { addPool, addShape, connectShapes, NEW_POOL, type Point } from "../model/edit";
 import { diagramSvg } from "../model/svg";
 import type { DiagramRow, DiagramSummary } from "../schemas/bpmn";
@@ -33,7 +46,7 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   unsaved: M.unsaved,
   saving: M.saving,
   failed: M.saveFailed,
-  conflict: M.conflict,
+  conflict: messages.conflictRecovery.status,
   tooLarge: M.tooLarge,
 };
 
@@ -55,7 +68,14 @@ export function BpmnWorkspace(props: WorkspaceProps) {
 
 function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
   const [{ diagram: initial, readable }] = useState(() => readDiagram(row.DiagramJson));
-  const canEdit = can.update && readable;
+  const presence = useEditSession({
+    entity: EDIT_SESSION_ENTITIES.bpmnDiagram.name,
+    entityId: row.BpmnDiagramId,
+    canEdit: can.update && readable,
+  });
+  const canEdit = can.update && readable && !presence.viewOnly;
+  const router = useRouter();
+  const unfilledCopy = useRef<DiagramSummary | null>(null);
   const editor = useDiagramEditor(initial);
   const saver = useDiagramSave(row.BpmnDiagramId, row.RowVer, editor.diagram, canEdit);
   useLendHistory(canEdit ? { label: M.diagramChange, ...editor } : null);
@@ -159,6 +179,34 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
   const palette = canEdit && layout === "canvas";
 
   const notice = !readable ? M.unreadable : !can.update ? M.readOnly : null;
+  const recovery: ConflictRecovery = {
+    unsavedCopy: () => ({
+      fileName: copyFileName(messages.conflictRecovery.fileName(row.Name), "bpmn"),
+      type: "application/xml",
+      content: diagramToBpmnXml(editor.diagram, row.Name),
+    }),
+    saveAsNew: can.create
+      ? async () => {
+          const copy = await saveTwoStepCopy(unfilledCopy, {
+            create: () =>
+              createDiagramAction({
+                projectId,
+                name: messages.conflictRecovery.copyOf(row.Name).slice(0, DIAGRAM_NAME_MAX),
+              }),
+            fill: (created) =>
+              saveDiagramAction({
+                diagramId: created.BpmnDiagramId,
+                diagram: editor.diagram,
+                rowVer: created.RowVer,
+              }),
+          });
+          if (!copy.ok) return copy;
+          notifySaved();
+          router.push(`?diagram=${copy.created.BpmnDiagramId}`);
+          return { ok: true };
+        }
+      : undefined,
+  };
   const problem =
     saver.status === "failed" || saver.status === "conflict" || saver.status === "tooLarge";
 
@@ -202,6 +250,7 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
           />
         ) : null}
         {!canEdit && notice ? <p className="text-xs text-ink-muted">{notice}</p> : null}
+        <EditPresence session={presence} />
         {view !== "preview" ? (
           <div role="group" aria-label={M.layouts.label} className="flex items-center gap-1">
             {LAYOUTS.map((each) => (
@@ -244,9 +293,12 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
                   status={saver.status}
                 />
               ) : null}
-              {saver.status === "conflict"
-                ? viewButton("bpmn-reload", M.reload, () => window.location.reload())
-                : null}
+              <ConflictRecoveryButton
+                conflict={saver.status === "conflict"}
+                recovery={recovery}
+                size="compact"
+                testId="bpmn-reload"
+              />
               {canEdit ? viewButton("bpmn-save", M.save, () => void saver.saveNow()) : null}
               {viewButton(
                 "bpmn-export-png",

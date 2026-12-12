@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
@@ -39,16 +40,28 @@ export function ObjectiveSheet({
 
   const close = () => update({ id: null });
 
-  const { pending, summary, conflict, confirmDelete, setConfirmDelete, onSubmit, onDelete } =
-    useSheetFormActions({
-      isEdit: objective !== null,
-      onSuccess: close,
-      form,
-      createAction: createObjectiveAction,
-      updateAction: updateObjectiveAction,
-      deleteAction: ({ objectiveId, rowVer }: { objectiveId: number; rowVer: number }) =>
-        deleteObjectiveAction({ objectiveId, rowVer }),
-    });
+  const {
+    pending,
+    summary,
+    conflict,
+    recovery,
+    confirmDelete,
+    setConfirmDelete,
+    onSubmit,
+    onDelete,
+  } = useSheetFormActions({
+    isEdit: objective !== null,
+    onSuccess: close,
+    form,
+    createAction: createObjectiveAction,
+    copy: {
+      name: objective?.ObjectiveText ?? messages.objectives.newObjective,
+      identity: ["objectiveId", "rowVer"],
+    },
+    updateAction: updateObjectiveAction,
+    deleteAction: ({ objectiveId, rowVer }: { objectiveId: number; rowVer: number }) =>
+      deleteObjectiveAction({ objectiveId, rowVer }),
+  });
 
   const open = isNew || objective !== null;
 
@@ -72,13 +85,7 @@ export function ObjectiveSheet({
         className="flex flex-col gap-5"
       >
         <ErrorSummary message={summary} />
-        {conflict ? (
-          <div>
-            <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-              {messages.objectives.reload}
-            </Button>
-          </div>
-        ) : null}
+        <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
         <input type="hidden" name="projectId" value={objective?.ProjectId ?? projectId} />
         {objective ? (
           <>

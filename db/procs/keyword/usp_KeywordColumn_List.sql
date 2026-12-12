@@ -14,7 +14,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'keywords:read', @AllowProjectless = 0;
 
     SELECT c.KeywordColumnId, c.Name, c.Kind, c.SortOrder, CAST(c.RowVer AS BIGINT) AS RowVer,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeywordCell v

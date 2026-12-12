@@ -1,3 +1,4 @@
+import { RecordAttachments } from "@/modules/file-storage/components/record-attachments";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -79,6 +80,7 @@ export default async function DecisionsPage({
       listStakeholderOptions(projectId, session.userId),
       listDecisionOptions(projectId, session.userId, selectedId),
     ]);
+  if (!allows("decisions:read")) notFound();
 
   // Cross-project leak guard: deep links to another project's record yield not-found.
   const selected = guardProjectScope(selectedRaw, projectId);
@@ -127,6 +129,16 @@ export default async function DecisionsPage({
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
           canAddStakeholder={allows("stakeholders:create")}
+          attachments={
+            selected ? (
+              <RecordAttachments
+                owner="decision"
+                ownerId={selected.DecisionId}
+                actorUserId={session.userId}
+                canEdit={canEdit}
+              />
+            ) : null
+          }
         />
       </LookupListsScope>
     </>

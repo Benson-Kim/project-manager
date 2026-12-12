@@ -24,9 +24,11 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    DECLARE @ProjectId INT;
     EXEC dbo.usp_Financial_AssertAccess
          @FinancialId = @FinancialId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Manager', @Permission = N'financial-tax-invoices:update';
+         @MinLevel = N'Manager', @Permission = N'financial-tax-invoices:update',
+         @ProjectId = @ProjectId OUTPUT;
 
     IF @ProfilesJson IS NULL OR ISJSON(@ProfilesJson) <> 1 OR LEFT(LTRIM(@ProfilesJson), 1) <> N'['
         THROW 50004, N'VALIDATION:Tax profiles must be a list', 1;
@@ -123,8 +125,12 @@ BEGIN
     INSERT INTO app.FinancialTaxProfileRate (FinancialTaxProfileId, FromFiscalYear, Rate)
     SELECT i.Id, s.FromFiscalYear, s.Rate FROM @Steps AS s JOIN @Ids AS i ON i.Ordinal = s.Ordinal;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'SetTaxProfiles', N'app.Financial', CAST(@FinancialId AS NVARCHAR(64)), @Before,
+    DECLARE @DisplayName NVARCHAR(255) =
+        (SELECT NULLIF(LEFT(LTRIM(RTRIM(Title)), 255), N'') FROM app.Financial WHERE FinancialId = @FinancialId);
+
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'SetTaxProfiles', N'app.Financial', CAST(@FinancialId AS NVARCHAR(64)),
+            @ProjectId, @DisplayName, @Before,
             (SELECT p.FinancialTaxProfileId, p.[Name], p.Rate, p.SortOrder,
                     (SELECT r.FromFiscalYear, r.Rate FROM app.FinancialTaxProfileRate AS r
                      WHERE r.FinancialTaxProfileId = p.FinancialTaxProfileId ORDER BY r.FromFiscalYear FOR JSON PATH) AS Steps

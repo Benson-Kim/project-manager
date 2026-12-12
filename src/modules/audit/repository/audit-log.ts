@@ -4,9 +4,15 @@ import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list
 import {
   auditEntrySchema,
   auditLogRowSchema,
+  listProjectAuditInput,
+  projectAuditEntrySchema,
+  projectAuditLogRowSchema,
   type AuditEntry,
   type AuditListFilters,
   type AuditLogRow,
+  type ListProjectAuditInput,
+  type ProjectAuditEntry,
+  type ProjectAuditLogRow,
 } from "../schemas/audit-log";
 
 /**
@@ -44,4 +50,45 @@ export async function getAuditEntry(auditLogId: number, actorUserId: number): Pr
   });
   if (!rows[0]) throw new AppError("NOT_FOUND", "Audit entry not found");
   return auditEntrySchema.parse(rows[0]);
+}
+
+/** Lists project-scoped audit history for project Managers (omits IpAddress). */
+export async function listProjectAuditLog(
+  input: ListProjectAuditInput,
+  actorUserId: number,
+): Promise<{ rows: ProjectAuditLogRow[]; totalCount: number }> {
+  const parsed = listProjectAuditInput.parse(input);
+  const rows = await execProc<ProjectAuditLogRow & { TotalCount?: number }>(
+    "usp_Audit_ListForProject",
+    {
+      ProjectId: parsed.projectId,
+      ActorUserId: actorUserId,
+      Search: parsed.search || null,
+      Action: parsed.action || null,
+      EntityName: parsed.entityName || null,
+      FromUtc: parsed.fromUtc ?? null,
+      ToUtc: parsed.toUtc ?? null,
+      Page: parsed.page,
+      PageSize: parsed.pageSize,
+    },
+  );
+  return {
+    rows: rows.map((r) => projectAuditLogRowSchema.parse(r)),
+    totalCount: Number(rows[0]?.TotalCount ?? 0),
+  };
+}
+
+/** Fetches one project-scoped audit entry with before/after JSON (omits IpAddress). */
+export async function getProjectAuditEntry(
+  projectId: number,
+  auditLogId: number,
+  actorUserId: number,
+): Promise<ProjectAuditEntry> {
+  const rows = await execProc<ProjectAuditEntry>("usp_Audit_GetByIdForProject", {
+    ProjectId: projectId,
+    AuditLogId: auditLogId,
+    ActorUserId: actorUserId,
+  });
+  if (!rows[0]) throw new AppError("NOT_FOUND", "Audit entry not found");
+  return projectAuditEntrySchema.parse(rows[0]);
 }

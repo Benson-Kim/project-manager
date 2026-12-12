@@ -9,6 +9,7 @@ import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
 import { NotebookPrint } from "@/modules/notes/components/notebook-print";
 import { getNoteWorkspace } from "@/modules/notes/repository/notes";
+import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 
 type Params = Promise<{ id: string; noteId: string }>;
 
@@ -20,7 +21,11 @@ const load = cache(async (rawProjectId: string, rawNoteId: string) => {
   if (projectId === null || noteId === null) notFound();
   if (!takeUserSlot("exports", session.userId).allowed) return null;
 
-  const workspace = await orNotFound(getNoteWorkspace(noteId, session.userId));
+  const [workspace, allows] = await Promise.all([
+    orNotFound(getNoteWorkspace(noteId, session.userId)),
+    getProjectPermissions(projectId, session.userId),
+  ]);
+  if (!allows("notes:read")) notFound();
   if (!guardProjectScope(workspace.note, projectId)) notFound();
   return workspace;
 });

@@ -14,7 +14,9 @@ import { projectFormSchema, updateProjectFormSchema } from "../schemas/project-f
 import { deleteProjectInput, setProjectAssigneesInput } from "../schemas/project";
 import { setProjectAssignees } from "../repository/project-assignees";
 import { setProjectPermissions } from "../repository/project-permissions";
+import { cloneProject, setProjectTemplate } from "../repository/project-templates";
 import { setProjectPermissionsInput } from "../schemas/project-permission";
+import { cloneProjectInput, setProjectTemplateInput } from "../schemas/project-template";
 
 /** Create a project (RBAC projects:create — project level checked in-proc, ADR-0021). */
 export const createProjectAction = action({
@@ -79,4 +81,25 @@ export const setProjectPermissionsAction = action({
   permission: "projects:update",
   handler: async (input, ctx) =>
     setProjectPermissions(input, ctx.session.userId, await getClientIp()),
+});
+
+/** Mark a project as a template for new projects, or stop it being one (project Manager or Admin). */
+export const setProjectTemplateAction = action({
+  name: "projects.setTemplate",
+  schema: setProjectTemplateInput,
+  permission: "projects:update",
+  revalidate: ["/projects"],
+  handler: (input, ctx) => setProjectTemplate(input, ctx.session.userId),
+});
+
+/**
+ * Start a new project from one the actor can read. The same gate as creating a project; the proc
+ * also asks read on every part chosen and makes the actor the new project's Manager.
+ */
+export const cloneProjectAction = action({
+  name: "projects.clone",
+  schema: cloneProjectInput,
+  permission: "projects:create",
+  revalidate: ["/projects"],
+  handler: (input, ctx) => cloneProject(input, ctx.session.userId),
 });

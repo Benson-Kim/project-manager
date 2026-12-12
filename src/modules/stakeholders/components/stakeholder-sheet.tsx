@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
+import { useFormRecovery } from "@/components/ui/form/use-form-recovery";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
@@ -32,6 +34,7 @@ import {
   stakeholderFormValues,
 } from "../schemas/stakeholder-form";
 import { fullName } from "./stakeholders-view";
+import { StakeholderDeleteUsage, type DeleteUsageState } from "./stakeholder-delete-usage";
 import { notifySaved } from "@/lib/cross-window";
 
 /**
@@ -78,9 +81,25 @@ export function StakeholderSheet({
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [usage, setUsage] = useState<DeleteUsageState>({ total: null, reassignTo: null });
+  const [needsReplacement, setNeedsReplacement] = useState(false);
+  const onUsage = useCallback((next: DeleteUsageState) => {
+    setUsage(next);
+    setNeedsReplacement(false);
+  }, []);
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const pendingNavRef = useRef<(() => void) | null>(null);
+  const { track, recovery } = useFormRecovery({
+    name: stakeholder ? fullName(stakeholder) : messages.stakeholders.newStakeholder,
+    identity: ["stakeholderId", "rowVer"],
+    create: createStakeholderAction,
+    onCreated: () => {
+      setConflict(false);
+      setSummary(null);
+      close();
+    },
+  });
   useUnsavedChangesGuard(isDirty);
 
   // Intercept same-document navigations (e.g. browser Back) when form is dirty (C11-7).
@@ -151,11 +170,16 @@ export function StakeholderSheet({
   };
 
   const onDelete = () => {
-    if (!stakeholder) return;
+    if (!stakeholder || usage.total === null) return;
+    if (usage.total > 0 && usage.reassignTo === null) {
+      setNeedsReplacement(true);
+      return;
+    }
     startTransition(async () => {
       const result = await deleteStakeholderAction({
         stakeholderId: stakeholder.StakeholderId,
         rowVer: stakeholder.RowVer,
+        reassignToStakeholderId: usage.reassignTo,
       });
       setConfirmDelete(false);
       if (result.ok) {
@@ -183,6 +207,7 @@ export function StakeholderSheet({
         title={stakeholder ? fullName(stakeholder) : messages.stakeholders.newStakeholder}
       >
         <form
+          ref={track}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
           onSubmit={onSubmit}
@@ -191,13 +216,7 @@ export function StakeholderSheet({
           onChange={() => setIsDirty(true)}
         >
           <ErrorSummary message={summary} />
-          {conflict ? (
-            <div>
-              <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-                {messages.stakeholders.reload}
-              </Button>
-            </div>
-          ) : null}
+          <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
           {/* Project scope always comes from the route */}
           <input type="hidden" name="projectId" value={stakeholder?.ProjectId ?? projectId} />
           {stakeholder ? (
@@ -502,7 +521,21 @@ export function StakeholderSheet({
             confirmLabel={messages.actions.delete}
             onConfirm={onDelete}
             pending={pending}
-          />
+          >
+            {confirmDelete ? (
+              <StakeholderDeleteUsage
+                stakeholderId={stakeholder.StakeholderId}
+                projectId={projectId}
+                disabled={pending}
+                onChange={onUsage}
+              />
+            ) : null}
+            {needsReplacement ? (
+              <p className="mt-2 text-sm text-danger" role="alert">
+                {messages.people.stakeholderDelete.pickFirst}
+              </p>
+            ) : null}
+          </ConfirmDialog>
         ) : null}
       </Sheet>
       <ConfirmDialog

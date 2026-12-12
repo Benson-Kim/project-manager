@@ -1,4 +1,5 @@
 import { execProc, execProcSets } from "@/lib/db";
+import { uploadsQuotaBytes } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
@@ -133,6 +134,9 @@ export async function updateBoard(input: UpdateBoardInput, actorUserId: number):
     Name: parsed.name,
     Description: parsed.description ?? null,
     ActorUserId: actorUserId,
+    ...(parsed.syncDeliverableStatus === undefined
+      ? {}
+      : { SyncDeliverableStatus: parsed.syncDeliverableStatus }),
   });
   return boardRowSchema.parse(rows[0]);
 }
@@ -153,7 +157,8 @@ export async function deleteBoard(
  * Link a board to a project, move it, or unlink it (projectId null). The proc
  * asks two projects' access, not one, and refuses while cards hold another
  * project's requirements unless removeForeignCards confirms their removal; it
- * reports how many went as RemovedCards.
+ * reports how many went as RemovedCards. Card files move with the board, so the
+ * new project's file quota is passed too.
  */
 export async function setBoardProject(
   input: SetBoardProjectInput,
@@ -166,6 +171,7 @@ export async function setBoardProject(
     ProjectId: parsed.projectId,
     RemoveForeignCards: parsed.removeForeignCards,
     ActorUserId: actorUserId,
+    QuotaBytes: uploadsQuotaBytes(),
   });
   return boardProjectSetRowSchema.parse(rows[0]);
 }

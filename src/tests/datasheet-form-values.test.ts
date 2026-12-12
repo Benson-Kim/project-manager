@@ -120,6 +120,11 @@ describe("datasheet form values round-trip through each update form schema", () 
         AssignedTo: null,
         TaskType: "Technical",
         Progress: 50,
+        KeyDeliverableId: null,
+        BoardCardId: null,
+        FinancialLineId: null,
+        IsBillable: true,
+        HourlyRateSnapshot: 42.5,
         ...audit,
       }),
     );
@@ -134,6 +139,9 @@ describe("datasheet form values round-trip through each update form schema", () 
       timeSpent: 2,
       taskType: "Technical",
       progress: 50,
+      keyDeliverableId: null,
+      isBillable: true,
+      hourlyRateSnapshot: 42.5,
     });
   });
 
@@ -393,8 +401,34 @@ describe("datasheet form values round-trip through each update form schema", () 
       dueDate: day("2026-10-20"),
       priority: "High",
       status: "In Review",
-      assignee: "Ada",
+      assignee: null,
+      assigneePersonId: 5,
     });
+  });
+
+  it("a to-do for someone outside the directory keeps the typed name", () => {
+    const parsed = updateTodoItemFormSchema.parse(
+      todoItemFormValues({
+        TodoItemId: 4,
+        ProjectId: 2,
+        DailyActivityId: null,
+        ProjectOrActivity: "Project",
+        TodoItem: "Call",
+        StartDate: null,
+        DueDate: null,
+        Priority: "High",
+        Status: "In Review",
+        Assignee: "Ada",
+        AssigneePersonId: null,
+        TodoType: null,
+        EffortHours: null,
+        Notes: null,
+        SortKey: 3,
+        InMyCalendar: false,
+        ...audit,
+      }),
+    );
+    expect(parsed).toMatchObject({ assignee: "Ada", assigneePersonId: null });
   });
 
   it("projects keep the charter's flags, money and dates", () => {
@@ -496,6 +530,7 @@ describe("datasheet form values round-trip through each update form schema", () 
         MeetingFormat: null,
         MeetingLink: null,
         NextMeetingLink: null,
+        PrintLayoutJson: null,
         ...audit,
       }),
       location: "Room 2",

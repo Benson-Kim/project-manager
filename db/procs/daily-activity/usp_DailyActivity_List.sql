@@ -42,7 +42,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'daily-activities:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -53,6 +53,8 @@ BEGIN
            da.[ActivityStatusId],
            st.Label AS ActivityStatus,
            da.[Requester],
+           da.[RequesterPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = da.RequesterPersonId) AS RequesterPersonName,
            da.[Task],
            da.[MyActivity],
            da.[ActivityDate],
@@ -63,8 +65,15 @@ BEGIN
            da.[ContactMethod],
            da.[TimeSpent],
            da.[AssignedTo],
+           da.[AssignedToPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = da.AssignedToPersonId) AS AssignedToPersonName,
            da.[TaskType],
            da.[Progress],
+           da.KeyDeliverableId,
+           da.BoardCardId,
+           da.FinancialLineId,
+           da.IsBillable,
+           da.HourlyRateSnapshot,
            da.CreatedAtUtc,
            da.UpdatedAtUtc,
            CAST(da.RowVer AS BIGINT) AS RowVer,
@@ -75,18 +84,21 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.DailyActivity da
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, da.ProjectId, 1) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, da.ProjectId, N'daily-activities') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, da.ProjectId, N'daily-activities') ov
     LEFT JOIN app.LookupOption st ON st.LookupOptionId = da.ActivityStatusId
     LEFT JOIN app.Project p ON p.ProjectId = da.ProjectId
+    OUTER APPLY (SELECT lp.DisplayName AS RequesterLinkedName FROM app.Person AS lp WHERE lp.PersonId = da.RequesterPersonId) AS requesterp
     WHERE da.IsDeleted = 0
       AND (@ProjectId IS NULL OR da.ProjectId = @ProjectId)
       AND (ISNULL(@WithoutProject, 0) = 0 OR da.ProjectId IS NULL)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
       AND (@ActivityStatusId IS NULL OR da.ActivityStatusId = @ActivityStatusId)
       AND (@TaskType         IS NULL OR da.[TaskType]       = @TaskType)
       AND (@Search IS NULL
            OR da.[Task]       LIKE N'%' + @Search + N'%' ESCAPE N'\'
-           OR da.[Requester]  LIKE N'%' + @Search + N'%' ESCAPE N'\'
+           OR COALESCE(requesterp.RequesterLinkedName, da.[Requester]) LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR da.[MyActivity] LIKE N'%' + @Search + N'%' ESCAPE N'\')
     ORDER BY
         CASE WHEN @SortBy = N'RequestDate'  AND @SortDir = 'asc'  THEN da.[RequestDate]  END ASC,

@@ -17,6 +17,14 @@
 --   another violated successor, only the upper one moves this round — the shift of the branch
 --   carries the lower one, and the next round re-reads where it landed.
 --   A link whose ends lack the dates its type needs is skipped: an undated item is not scheduled.
+--   Working days (migration 131): lags and shifts count working days on the project's calendar
+--   (dbo.ufn_WorkCalendar_AddDays and _DiffDays), and the earliest day a link allows is moved on
+--   to the first working day on or after it, so FS+1 after a Friday is the Monday. A shifted branch
+--   keeps the working days each of its bars covers. In 'Calendar' mode every day works and this is
+--   exactly the day arithmetic it always was. cascadeSchedule in schemas/wbs-dependencies.ts
+--   mirrors it.
+--   Progress: the rounds roll dates up without progress; once they settle, one more roll-up brings
+--   every parent's progress up to date with the moved spans.
 -- Called by the key-deliverable write procs AFTER their own usp_KeyDeliverable_RollUp, inside their
 --   transaction and after their access check, holding the app.Project (UPDLOCK, HOLDLOCK) that
 --   ADR-0027 decision 4 requires. It checks no access itself.
@@ -59,6 +67,10 @@ BEGIN
     FROM app.KeyDeliverable
     WHERE ProjectId = @ProjectId AND IsDeleted = 0;
 
+    DECLARE @WorkingDaysMode VARCHAR(12), @WorkweekMask TINYINT;
+    SELECT @WorkingDaysMode = WorkingDaysMode, @WorkweekMask = WorkweekMask
+    FROM app.Project WHERE ProjectId = @ProjectId;
+
     DECLARE @Shifts TABLE (KeyDeliverableId INT PRIMARY KEY, ShiftDays INT NOT NULL);
     DECLARE @Round INT = 0;
     DECLARE @MaxRounds INT = 50;
@@ -78,15 +90,22 @@ BEGIN
         JOIN app.KeyDeliverable AS s
             ON s.KeyDeliverableId = d.SuccessorId AND s.IsDeleted = 0
         CROSS APPLY (
-            SELECT DATEDIFF(
-                       DAY,
-                       CASE WHEN d.DependencyType IN ('FS', 'SS') THEN s.StartDate ELSE s.[Deadline] END,
-                       CASE d.DependencyType
-                           WHEN 'FS' THEN DATEADD(DAY, 1 + d.LagDays, p.[Deadline])
-                           WHEN 'SS' THEN DATEADD(DAY, d.LagDays, p.StartDate)
-                           WHEN 'FF' THEN DATEADD(DAY, d.LagDays, p.[Deadline])
-                           WHEN 'SF' THEN DATEADD(DAY, d.LagDays, p.StartDate)
-                       END
+            SELECT CAST(CASE WHEN d.DependencyType IN ('FS', 'FF') THEN p.[Deadline] ELSE p.StartDate END
+                        AS DATE) AS Base,
+                   CASE WHEN d.DependencyType = 'FS' THEN 1 + d.LagDays ELSE d.LagDays END AS DayOffset
+        ) AS b
+        CROSS APPLY (
+            SELECT dbo.ufn_WorkCalendar_AddDays(@WorkingDaysMode, @WorkweekMask,
+                       DATEADD(DAY, -1, dbo.ufn_WorkCalendar_AddDays(@WorkingDaysMode, @WorkweekMask,
+                                                                     b.Base, b.DayOffset)),
+                       1) AS Earliest
+        ) AS e
+        CROSS APPLY (
+            SELECT dbo.ufn_WorkCalendar_DiffDays(
+                       @WorkingDaysMode, @WorkweekMask,
+                       CAST(CASE WHEN d.DependencyType IN ('FS', 'SS') THEN s.StartDate ELSE s.[Deadline] END
+                            AS DATE),
+                       e.Earliest
                    ) AS ShiftDays
         ) AS v
         WHERE d.ProjectId = @ProjectId
@@ -114,8 +133,10 @@ BEGIN
         );
 
         UPDATE kd SET
-            StartDate    = DATEADD(DAY, sh.ShiftDays, kd.StartDate),
-            [Deadline]   = DATEADD(DAY, sh.ShiftDays, kd.[Deadline]),
+            StartDate    = dbo.ufn_WorkCalendar_AddDays(@WorkingDaysMode, @WorkweekMask,
+                                                        CAST(kd.StartDate AS DATE), sh.ShiftDays),
+            [Deadline]   = dbo.ufn_WorkCalendar_AddDays(@WorkingDaysMode, @WorkweekMask,
+                                                        CAST(kd.[Deadline] AS DATE), sh.ShiftDays),
             UpdatedAtUtc = SYSUTCDATETIME(),
             UpdatedBy    = @ActorUserId
         FROM app.KeyDeliverable AS kd
@@ -132,7 +153,7 @@ BEGIN
 
         -- A moved child changes its parents' span, which may push the parents' own successors.
         EXEC internal.usp_KeyDeliverable_RollUp
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @Audit = 0;
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @Audit = 0, @Progress = 0;
 
         SET @Round = @Round + 1;
     END
@@ -142,9 +163,14 @@ BEGIN
     IF @Converged = 0
         THROW 50004, N'VALIDATION:These dependencies cannot all be satisfied', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    IF @Round > 0
+        EXEC internal.usp_KeyDeliverable_RollUp
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @Audit = 1, @Progress = 1;
+
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     SELECT @ActorUserId, N'Cascade', N'app.KeyDeliverable',
            CAST(kd.KeyDeliverableId AS NVARCHAR(64)),
+           @ProjectId, LEFT(NULLIF(TRIM(kd.[KeyRequirement]), N''), 255),
            (SELECT b.StartDate AS StartDate, b.Deadline AS [Deadline]
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
            (SELECT kd.StartDate AS StartDate, kd.[Deadline] AS [Deadline]

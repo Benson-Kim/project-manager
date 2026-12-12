@@ -258,20 +258,40 @@ describe("session cookie and sign-in gate", () => {
     const routes = APP.filter((p) => /^src\/app\/api\/.+\/route\.ts$/.test(p));
     const unguarded = routes.filter((p) => {
       if (/^src\/app\/api\/(auth|internal)\//.test(p)) return false;
-      return !/auth\.getSession\(\)|requireSession|getSession\(|\bfileRoute\b/.test(
-        withoutComments(read(p)),
-      );
+      const source = withoutComments(read(p));
+      // The calendar feed has no session by design: its secret link is its only key.
+      if (p === "src/app/api/calendar-feed/[token]/route.ts") {
+        return !/resolveCalendarFeedToken\(token\)/.test(source);
+      }
+      return !/auth\.getSession\(\)|requireSession|getSession\(|\bfileRoute\b/.test(source);
     });
     expect(unguarded).toEqual([]);
   });
 });
 
 describe("machine-to-machine route", () => {
-  it("the push dispatch compares its bearer token in constant time and refuses without one", () => {
-    const route = withoutComments(read("src/app/api/internal/todo-alerts/dispatch/route.ts"));
-    expect(route).toMatch(/timingSafeEqual\(supplied, target\)/);
-    expect(route).toMatch(/supplied\.length === target\.length/);
+  it("the shared dispatch token check compares in constant time", () => {
+    const check = withoutComments(read("src/lib/dispatch-auth.ts"));
+    expect(check).toMatch(/timingSafeEqual\(supplied, target\)/);
+    expect(check).toMatch(/supplied\.length === target\.length/);
+  });
+
+  it.each([
+    "src/app/api/internal/todo-alerts/dispatch/route.ts",
+    "src/app/api/internal/calendar-sync/run/route.ts",
+  ])("%s refuses without the shared dispatch token check", (file) => {
+    const route = withoutComments(read(file));
+    expect(route).toMatch(/from "@\/lib\/dispatch-auth"/);
     expect(route).toMatch(/hasDispatchToken\(request,/);
+    expect(route).not.toMatch(/function hasDispatchToken|timingSafeEqual/);
+  });
+
+  it("the background calendar sync moves no to-do while the licence is read-only", () => {
+    const route = withoutComments(read("src/app/api/internal/calendar-sync/run/route.ts"));
+    expect(route.indexOf("await refuseIfReadOnly()")).toBeGreaterThan(-1);
+    expect(route.indexOf("await refuseIfReadOnly()")).toBeLessThan(
+      route.indexOf("syncAllConnections("),
+    );
   });
 
   it("the orphan file sweep compares its bearer token in constant time and refuses without one", () => {
@@ -355,6 +375,17 @@ describe("shipped configuration examples", () => {
   it("the push dispatch and orphan sweep token placeholders are empty, so both stay off until generated", () => {
     expect(exampleValue("ALERT_PUSH_DISPATCH_TOKEN")).toBe("");
     expect(exampleValue("FILES_SWEEP_TOKEN")).toBe("");
+  });
+
+  it("the calendar sync key, client secrets and run token are listed empty, so calendar sync stays off until set", () => {
+    for (const key of [
+      "CALENDAR_TOKEN_KEY",
+      "CALENDAR_GOOGLE_CLIENT_SECRET",
+      "CALENDAR_MICROSOFT_CLIENT_SECRET",
+      "CALENDAR_SYNC_DISPATCH_TOKEN",
+    ]) {
+      expect(read(".env.example"), key).toMatch(new RegExp(`^${key}=$`, "m"));
+    }
   });
 
   it("local scratch notes cannot be committed from a fresh clone", () => {

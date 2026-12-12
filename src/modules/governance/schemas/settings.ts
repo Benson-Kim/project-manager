@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DOCUMENT_NUMBER_MAX, longestDocumentNumber } from "../domain/doc-number";
 
 /**
  * Governance settings (app.GovernanceSettings, migration 116) — zod contracts for the governance
@@ -77,8 +78,17 @@ export const updateGovernanceSettingsInput = z.object({
     .max(DOCUMENT_PATTERN_MAX)
     .refine((pattern) => pattern.includes(SEQUENCE_TOKEN), {
       message: `The numbering pattern must include ${SEQUENCE_TOKEN}`,
+    })
+    .refine((pattern) => longestDocumentNumber(pattern) <= DOCUMENT_NUMBER_MAX, {
+      message: `The numbering pattern can make a document number longer than ${DOCUMENT_NUMBER_MAX} characters`,
     }),
-  documentLinkBase: z.string().trim().max(DOCUMENT_LINK_BASE_MAX),
+  documentLinkBase: z
+    .string()
+    .trim()
+    .max(DOCUMENT_LINK_BASE_MAX)
+    .refine((base) => base === "" || /^https?:\/\/[^\s<>"]+$/i.test(base), {
+      message: "The document link must start with http:// or https://",
+    }),
   reportFooterNotice: z.string().trim().max(FOOTER_NOTICE_MAX),
   includeOverviewAdviceByDefault: z.boolean(),
   rowVer: z.coerce.number().int().nonnegative(),

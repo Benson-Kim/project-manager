@@ -15,9 +15,10 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @OldRationale NVARCHAR(1000), @OldStatus VARCHAR(10);
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @OldRationale NVARCHAR(1000), @OldStatus VARCHAR(10), @DisplayName NVARCHAR(255);
     SELECT @CurrentVer = CAST(t.RowVer AS BIGINT), @RowProjectId = t.ProjectId,
-           @OldRationale = t.Rationale, @OldStatus = t.LinkStatus
+           @OldRationale = t.Rationale, @OldStatus = t.LinkStatus,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(r.Requirement)), 255), N'')
     FROM app.RequirementTrace AS t
     JOIN app.Requirement AS r ON r.RequirementId = t.RequirementId AND r.IsDeleted = 0
     JOIN app.Requirement AS u ON u.RequirementId = t.ValidatesRequirementId AND u.IsDeleted = 0
@@ -40,9 +41,10 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Link was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'LinkDelete', N'app.RequirementTrace',
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @RowProjectId, N'LinkDelete', N'app.RequirementTrace',
             CAST(@RequirementId AS NVARCHAR(64)),
+            @DisplayName,
             (SELECT @RequirementId AS requirementId, @UpstreamRequirementId AS upstreamRequirementId,
                     @OldRationale AS rationale, @OldStatus AS linkStatus
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));

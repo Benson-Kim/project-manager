@@ -21,8 +21,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @ChecklistId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @ChecklistId = ChecklistId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @ProjectId INT, @ChecklistId INT, @CurrentVer BIGINT, @ItemTitle NVARCHAR(200);
+    SELECT @ProjectId = ProjectId, @ChecklistId = ChecklistId, @CurrentVer = CAST(RowVer AS BIGINT),
+           @ItemTitle = NULLIF(LEFT(LTRIM(RTRIM(Title)), 200), N'')
     FROM app.ChecklistItem WHERE ChecklistItemId = @ChecklistItemId AND IsDeleted = 0;
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Row not found', 1;
@@ -31,8 +32,8 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'checklists:update', @AllowProjectless = 0;
 
-    DECLARE @Kind VARCHAR(20), @ActionKind VARCHAR(20);
-    SELECT @Kind = Kind, @ActionKind = ActionKind
+    DECLARE @Kind VARCHAR(20), @ActionKind VARCHAR(20), @ColName NVARCHAR(80);
+    SELECT @Kind = Kind, @ActionKind = ActionKind, @ColName = Name
     FROM app.ChecklistColumn
     WHERE ChecklistColumnId = @ChecklistColumnId AND ChecklistId = @ChecklistId AND IsDeleted = 0;
     IF @Kind IS NULL
@@ -97,9 +98,11 @@ BEGIN
                     @SignedAt, @SignedBy, @ActorUserId);
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.ChecklistCell',
+    DECLARE @CellDisplay NVARCHAR(255) = NULLIF(LEFT(CONCAT(COALESCE(@ItemTitle, N'Item'), N' / ', @ColName), 255), N'');
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.ChecklistCell',
             CAST(@ChecklistItemId AS NVARCHAR(30)) + N':' + CAST(@ChecklistColumnId AS NVARCHAR(30)),
+            @CellDisplay,
             @Before,
             (SELECT @Value AS [value] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 

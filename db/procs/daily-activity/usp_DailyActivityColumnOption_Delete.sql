@@ -13,8 +13,8 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Found BIT = 0, @ProjectId INT, @ColumnId INT, @CurrentVer BIGINT;
-    SELECT @Found = 1, @ProjectId = ProjectId, @ColumnId = DailyActivityColumnId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @Found BIT = 0, @ProjectId INT, @ColumnId INT, @CurrentVer BIGINT, @DisplayName NVARCHAR(255);
+    SELECT @Found = 1, @ProjectId = ProjectId, @ColumnId = DailyActivityColumnId, @CurrentVer = CAST(RowVer AS BIGINT), @DisplayName = NULLIF(LEFT(Label, 255), N'')
     FROM app.DailyActivityColumnOption
     WHERE DailyActivityColumnOptionId = @DailyActivityColumnOptionId AND IsDeleted = 0;
     IF @Found = 0
@@ -52,8 +52,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Someone else changed this choice', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId)
-    VALUES (@ActorUserId, N'Delete', N'app.DailyActivityColumnOption', CAST(@DailyActivityColumnOptionId AS NVARCHAR(64)));
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.DailyActivityColumnOption', CAST(@DailyActivityColumnOptionId AS NVARCHAR(64)), @DisplayName);
 
     COMMIT;
 END;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildWbs,
+  EQUAL_ROLLUP,
   itemEffort,
   itemProgress,
   planBudget,
@@ -9,9 +10,12 @@ import {
   rolledBudget,
   rolledEffort,
   statusToCompletion,
+  weightedMean,
+  type ProgressRollup,
   type WbsItem,
   type WbsRequirement,
 } from "../schemas/wbs";
+import { calendarFor, EVERY_DAY } from "../schemas/work-calendar";
 
 /** Progress from met ticks, budget roll-up and effort (ADR-0052). */
 
@@ -104,7 +108,7 @@ describe("itemProgress", () => {
       item(2, null, { status: "In Progress" }),
       item(3, null),
     ]);
-    const progress = itemProgress(wbs);
+    const progress = itemProgress(wbs, EQUAL_ROLLUP);
     expect(progress.get(1)).toBe(50);
     expect(progress.get(2)).toBe(statusToCompletion("In Progress"));
     expect(progress.get(3)).toBe(0);
@@ -118,15 +122,15 @@ describe("itemProgress", () => {
       item(4, 3),
       item(5, 3, { status: "Completed" }),
     ]);
-    const progress = itemProgress(wbs);
+    const progress = itemProgress(wbs, EQUAL_ROLLUP);
     expect(progress.get(3)).toBe(50);
     expect(progress.get(1)).toBe(75);
-    expect(planProgress(wbs, progress)).toBe(75);
+    expect(planProgress(wbs, progress, EQUAL_ROLLUP)).toBe(75);
   });
 
   it("reads an empty plan as 0", () => {
     const wbs = buildWbs([]);
-    expect(planProgress(wbs, itemProgress(wbs))).toBe(0);
+    expect(planProgress(wbs, itemProgress(wbs, EQUAL_ROLLUP), EQUAL_ROLLUP)).toBe(0);
   });
 });
 
@@ -198,5 +202,110 @@ describe("statusToCompletion", () => {
   it("counts Blocked as far along as On Hold", () => {
     expect(statusToCompletion("Blocked")).toBe(statusToCompletion("On Hold"));
     expect(statusToCompletion("Blocked")).toBe(20);
+  });
+});
+
+describe("weighted progress (migration 131)", () => {
+  const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
+  const duration: ProgressRollup = { mode: "Duration", calendar: EVERY_DAY };
+
+  it("does not read a 1-day item done beside a 120-day one not started as half done", () => {
+    const wbs = buildWbs([
+      item(1, null),
+      item(2, 1, { start: day("2026-01-01"), end: day("2026-01-01"), status: "Completed" }),
+      item(3, 1, { start: day("2026-01-02"), end: day("2026-05-01") }),
+    ]);
+    const progress = itemProgress(wbs, duration);
+    expect(progress.get(1)).toBeCloseTo(100 / 121, 6);
+    expect(progress.get(1)).not.toBe(50);
+    expect(itemProgress(wbs, EQUAL_ROLLUP).get(1)).toBe(50);
+  });
+
+  it("leaves a cancelled sub-item out of its parent and out of the plan", () => {
+    const wbs = buildWbs([
+      item(1, null),
+      item(2, 1, { status: "Completed" }),
+      item(3, 1, { status: "Cancelled" }),
+      item(4, null, { status: "Cancelled" }),
+    ]);
+    const progress = itemProgress(wbs, EQUAL_ROLLUP);
+    expect(progress.get(1)).toBe(100);
+    expect(planProgress(wbs, progress, EQUAL_ROLLUP)).toBe(100);
+  });
+
+  it("reads a parent whose sub-items are all cancelled by its own status", () => {
+    const wbs = buildWbs([
+      item(1, null, { status: "In Progress", percentComplete: 90 }),
+      item(2, 1, { status: "Cancelled" }),
+    ]);
+    expect(itemProgress(wbs, EQUAL_ROLLUP).get(1)).toBe(50);
+  });
+
+  it("takes a stated percent over the requirements and the status", () => {
+    const wbs = buildWbs([
+      item(1, null, {
+        status: "Completed",
+        requirements: [req(1, { isMet: true })],
+        percentComplete: 30,
+      }),
+      item(2, null, { status: "Completed", percentComplete: null }),
+    ]);
+    const progress = itemProgress(wbs, EQUAL_ROLLUP);
+    expect(progress.get(1)).toBe(30);
+    expect(progress.get(2)).toBe(100);
+  });
+
+  it("weighs by planned hours or by budget, filling a missing weight with the mean of the rest", () => {
+    const items = [
+      item(1, null),
+      item(2, 1, { percentComplete: 100, plannedHours: 30, budget: 100 }),
+      item(3, 1, { percentComplete: 0, plannedHours: 10, budget: 300 }),
+      item(4, 1, { percentComplete: 0, plannedHours: null, budget: null }),
+    ];
+    const wbs = buildWbs(items);
+    // Hours 30, 10 and the mean 20: 3000 / 60.
+    expect(itemProgress(wbs, { mode: "Effort", calendar: EVERY_DAY }).get(1)).toBe(50);
+    // Budgets 100, 300 and the mean 200: 10000 / 600.
+    expect(itemProgress(wbs, { mode: "Budget", calendar: EVERY_DAY }).get(1)).toBeCloseTo(
+      100 / 6,
+      6,
+    );
+  });
+
+  it("counts only working days when the project works Monday to Friday", () => {
+    const wbs = buildWbs([
+      item(1, null),
+      // Friday to Monday: two working days, four calendar days.
+      item(2, 1, { start: day("2026-01-02"), end: day("2026-01-05"), percentComplete: 100 }),
+      item(3, 1, { start: day("2026-01-06"), end: day("2026-01-07"), percentComplete: 0 }),
+    ]);
+    const monFri = { mode: "Duration" as const, calendar: calendarFor("MonFri", 62, []) };
+    expect(itemProgress(wbs, monFri).get(1)).toBe(50);
+    expect(itemProgress(wbs, duration).get(1)).toBeCloseTo(200 / 3, 6);
+  });
+
+  it("weighs requirements by their estimates", () => {
+    expect(
+      requirementsProgress([
+        req(1, { isMet: true, estimateDays: 3 }),
+        req(2, { isMet: false, estimateDays: 1 }),
+      ]),
+    ).toBe(75);
+  });
+
+  it("falls back to equal weights when every weight is missing or zero", () => {
+    expect(weightedMean([])).toBeNull();
+    expect(
+      weightedMean([
+        { value: 100, weight: 0 },
+        { value: 0, weight: 0 },
+      ]),
+    ).toBe(50);
+    expect(
+      weightedMean([
+        { value: 100, weight: null },
+        { value: 0, weight: null },
+      ]),
+    ).toBe(50);
   });
 });

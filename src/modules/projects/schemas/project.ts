@@ -4,6 +4,8 @@ import { LOOKUP_LABEL_MAX } from "@/lib/lookup-lists";
 import { actorAccessSchema } from "@/lib/auth/actor-access";
 import { ACCESS_LEVELS } from "@/lib/auth/types";
 import { projectGovernanceModeColumn } from "@/modules/governance/schemas/settings";
+import { PROGRESS_ROLLUP_MODES } from "@/modules/key-deliverables/schemas/wbs";
+import { WORKING_DAYS_MODES } from "@/modules/key-deliverables/schemas/work-calendar";
 
 /**
  * Project (app.Project ← tblProjectFramework) — zod contracts for the
@@ -34,6 +36,12 @@ export const projectRowSchema = z.object({
   BusinessAnalyst: z.string().nullable(),
   ProjectDocs: z.string().nullable(),
   ProjectSponsor: z.string().nullable(),
+  ProjectManagerPersonId: z.number().int().positive().nullish(),
+  BusinessAnalystPersonId: z.number().int().positive().nullish(),
+  ProjectSponsorPersonId: z.number().int().positive().nullish(),
+  ProjectManagerPersonName: z.string().nullish(),
+  BusinessAnalystPersonName: z.string().nullish(),
+  ProjectSponsorPersonName: z.string().nullish(),
   DateOfProject: z.date().nullable(),
   ProblemStatement: z.string().nullable(),
   CurrentState: z.string().nullable(),
@@ -81,6 +89,12 @@ export const projectRowSchema = z.object({
   /** The work breakdown's sticky note (ADR-0052). usp_Project_GetById only; written by
    *  usp_KeyDeliverable_SetPlanNote, never by the project form. */
   PlanNote: z.string().nullable().optional(),
+  /** Schedule settings (migration 131); optional, so a row from a proc without them parses. */
+  ProgressRollupMode: z.enum(PROGRESS_ROLLUP_MODES).optional(),
+  WorkingDaysMode: z.enum(WORKING_DAYS_MODES).optional(),
+  WorkweekMask: z.number().int().min(1).max(127).optional(),
+  /** A starting point for new projects (migration 138): usp_Project_{GetById,List} only. */
+  IsTemplate: z.boolean().optional(),
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
@@ -110,6 +124,9 @@ export const createProjectInput = z.object({
   businessAnalyst: z.string().trim().max(255).nullish(),
   projectDocs: z.string().nullish(),
   projectSponsor: z.string().trim().max(255).nullish(),
+  projectManagerPersonId: z.number().int().positive().nullish(),
+  businessAnalystPersonId: z.number().int().positive().nullish(),
+  projectSponsorPersonId: z.number().int().positive().nullish(),
   dateOfProject: z.coerce.date().nullish(),
   problemStatement: z.string().nullish(),
   currentState: z.string().nullish(),
@@ -147,6 +164,9 @@ export const createProjectInput = z.object({
   /** The strategic objectives, replaced as a set. null leaves the project's own set alone:
    *  a write that never showed the field (a datasheet cell edit) must not clear it. */
   objectiveAlignment: z.array(z.string().trim().max(LOOKUP_LABEL_MAX)).nullish(),
+  /** Omitted keeps the stored setting (update) or takes the default (create). */
+  progressRollupMode: z.enum(PROGRESS_ROLLUP_MODES).optional(),
+  workingDaysMode: z.enum(WORKING_DAYS_MODES).optional(),
 });
 
 /** What callers may pass (defaults still optional). */
@@ -195,7 +215,10 @@ export const projectAssigneeRowSchema = z.object({
   Role: z.string(),
   PersonName: z.string(),
   UserId: z.number().int().nullable(),
+  /** The directory entry for this member, when the list proc returns it; it grants nothing. */
+  PersonId: z.number().int().positive().nullish(),
   AccessLevel: z.enum(ACCESS_LEVELS),
+  IsExternal: z.coerce.boolean().optional().default(false),
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
@@ -207,8 +230,11 @@ export const assigneeInput = z.object({
   role: assigneeTitle,
   personName: z.string().trim().min(1).max(255),
   userId: z.number().int().positive().nullish(),
+  /** The member's directory entry, kept through a save; access still comes from the level. */
+  personId: z.number().int().positive().nullish(),
   /** Ignored for rows without a user account: they grant nothing (stored as Viewer). */
   accessLevel: z.enum(ACCESS_LEVELS),
+  isExternal: z.boolean().default(false),
 });
 
 export const setProjectAssigneesInput = z.object({

@@ -41,14 +41,30 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Meeting WHERE MeetingId = @MeetingId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope FROM app.Meeting WHERE MeetingId = @MeetingId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Meeting not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'meetings:read', @AllowProjectless = 0;
+
+    DECLARE @CanReadDecisions BIT = ISNULL((SELECT CanRead FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @RowProjectId, N'decisions')), 0);
+    DECLARE @CanReadAssumptions BIT = ISNULL((SELECT CanRead FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @RowProjectId, N'assumptions-constraints')), 0);
+    DECLARE @CanReadRisksIssues BIT = ISNULL((SELECT CanRead FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @RowProjectId, N'risks-issues')), 0);
+    DECLARE @CanReadQuestions BIT = ISNULL((SELECT CanRead FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @RowProjectId, N'questions-answers')), 0);
+    DECLARE @CanReadParkingLot BIT = ISNULL((SELECT CanRead FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @RowProjectId, N'parking-lot')), 0);
+    DECLARE @CanReadDeliverables BIT = ISNULL((SELECT CanRead FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @RowProjectId, N'key-deliverables')), 0);
 
     DECLARE @Stamp BIGINT = CAST(MIN_ACTIVE_ROWVERSION() AS BIGINT);
     -- The app's MEETING_CARRY_OVER_MAX; a project with more unfinished actions than this is
@@ -73,6 +89,7 @@ BEGIN
            m.[MeetingFormat],
            m.[MeetingLink],
            m.[NextMeetingLink],
+           m.VisibilityScope,
            m.CreatedAtUtc,
            m.UpdatedAtUtc,
            CAST(m.RowVer AS BIGINT) AS RowVer,
@@ -82,8 +99,10 @@ BEGIN
             ORDER BY a.SortOrder, a.MeetingAgendaItemId
             FOR JSON PATH, INCLUDE_NULL_VALUES) AS AgendaItemsJson,
            (SELECT dp.MeetingDiscussionPointId, dp.AgendaItemId, dp.DiscussionPoint, dp.SortOrder,
-                   CAST(dp.RowVer AS BIGINT) AS RowVer, d.DecisionId, d.DecisionNumber,
-                   ac.AssumptionConstraintId
+                   CAST(dp.RowVer AS BIGINT) AS RowVer,
+                   CASE WHEN @CanReadDecisions = 1 THEN d.DecisionId END AS DecisionId,
+                   CASE WHEN @CanReadDecisions = 1 THEN d.DecisionNumber END AS DecisionNumber,
+                   CASE WHEN @CanReadAssumptions = 1 THEN ac.AssumptionConstraintId END AS AssumptionConstraintId
             FROM app.MeetingDiscussionPoint AS dp
             LEFT JOIN app.Decision AS d ON d.DecisionId = dp.DecisionId AND d.IsDeleted = 0
             LEFT JOIN app.AssumptionConstraint AS ac
@@ -102,15 +121,16 @@ BEGIN
                    (SELECT l.LogKind, l.RecordId
                     FROM app.MeetingActionLogLink AS l
                     WHERE l.MeetingActionItemId = ai.MeetingActionItemId
-                      AND (   (l.LogKind = N'Decision' AND EXISTS (SELECT 1 FROM app.Decision AS r
+                      AND (   (l.LogKind = N'Decision' AND @CanReadDecisions = 1 AND EXISTS (SELECT 1 FROM app.Decision AS r
                                    WHERE r.DecisionId = l.RecordId AND r.IsDeleted = 0))
-                           OR (l.LogKind = N'AssumptionConstraint' AND EXISTS (SELECT 1 FROM app.AssumptionConstraint AS r
+                           OR (l.LogKind = N'AssumptionConstraint' AND @CanReadAssumptions = 1 AND EXISTS (SELECT 1 FROM app.AssumptionConstraint AS r
                                    WHERE r.AssumptionConstraintId = l.RecordId AND r.IsDeleted = 0))
-                           OR (l.LogKind = N'RiskIssue' AND EXISTS (SELECT 1 FROM app.RiskIssue AS r
-                                   WHERE r.RiskIssueId = l.RecordId AND r.IsDeleted = 0))
-                           OR (l.LogKind = N'QuestionAnswer' AND EXISTS (SELECT 1 FROM app.QuestionAnswer AS r
+                           OR (l.LogKind = N'RiskIssue' AND @CanReadRisksIssues = 1 AND EXISTS (SELECT 1 FROM app.RiskIssue AS r
+                                   CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, r.ProjectId, r.VisibilityScope) rvis
+                                   WHERE r.RiskIssueId = l.RecordId AND r.IsDeleted = 0 AND rvis.CanSee = 1))
+                           OR (l.LogKind = N'QuestionAnswer' AND @CanReadQuestions = 1 AND EXISTS (SELECT 1 FROM app.QuestionAnswer AS r
                                    WHERE r.QuestionAnswerId = l.RecordId AND r.IsDeleted = 0))
-                           OR (l.LogKind = N'ParkingLotItem' AND EXISTS (SELECT 1 FROM app.ParkingLotItem AS r
+                           OR (l.LogKind = N'ParkingLotItem' AND @CanReadParkingLot = 1 AND EXISTS (SELECT 1 FROM app.ParkingLotItem AS r
                                    WHERE r.ParkingLotItemId = l.RecordId AND r.IsDeleted = 0)))
                     ORDER BY l.LogKind
                     FOR JSON PATH) AS LogLinksJson,
@@ -118,7 +138,10 @@ BEGIN
                     FROM app.MeetingActionWbsLink AS w
                     JOIN app.KeyDeliverable AS kd
                         ON kd.KeyDeliverableId = w.KeyDeliverableId AND kd.IsDeleted = 0
+                    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) kvis
                     WHERE w.MeetingActionItemId = ai.MeetingActionItemId
+                      AND @CanReadDeliverables = 1
+                      AND kvis.CanSee = 1
                     ORDER BY w.KeyDeliverableId
                     FOR JSON PATH) AS WbsLinksJson
             FROM app.MeetingActionItem AS ai
@@ -154,8 +177,10 @@ BEGIN
                    CAST(src.StartDate AS DATE) AS FromStartDate
             FROM app.MeetingActionItem AS ai
             JOIN app.Meeting AS src ON src.MeetingId = ai.MeetingId AND src.IsDeleted = 0
+            CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, src.ProjectId, src.VisibilityScope) svis
             LEFT JOIN app.Stakeholder AS s ON s.StakeholderId = ai.AssignedToStakeholderId
             WHERE ai.IsDeleted = 0 AND ai.[Status] <> 'completed'
+              AND svis.CanSee = 1
               AND src.ProjectId = m.ProjectId AND src.MeetingId <> m.MeetingId
               AND (ISNULL(CAST(src.StartDate AS DATE), @Undated) < ISNULL(CAST(m.StartDate AS DATE), @Undated)
                    OR (ISNULL(CAST(src.StartDate AS DATE), @Undated) = ISNULL(CAST(m.StartDate AS DATE), @Undated)
@@ -173,7 +198,8 @@ BEGIN
             FOR JSON PATH, INCLUDE_NULL_VALUES) AS ParticipantsJson,
            ISNULL((SELECT MAX(CAST(p.RowVer AS BIGINT)) FROM app.MeetingParticipant AS p
                    WHERE p.MeetingId = m.MeetingId), 0) AS ParticipantsStamp,
-           @Stamp AS Stamp
+           @Stamp AS Stamp,
+           m.PrintLayoutJson
     FROM app.Meeting AS m
     WHERE m.MeetingId = @MeetingId AND m.IsDeleted = 0;
 END;

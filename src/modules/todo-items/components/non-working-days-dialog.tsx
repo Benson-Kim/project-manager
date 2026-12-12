@@ -304,7 +304,7 @@ function DayPicker({
             <option value="me">{N.me}</option>
             {people.map((person) => (
               <option key={person.personId} value={person.personId}>
-                {person.name}
+                {person.displayName}
               </option>
             ))}
           </Select>

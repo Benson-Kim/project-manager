@@ -12,8 +12,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @ProjectId INT, @CurrentVer BIGINT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT),
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(Name)), 255), N'')
     FROM app.Checklist WHERE ChecklistId = @ChecklistId AND IsDeleted = 0;
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Checklist not found', 1;
@@ -38,8 +39,12 @@ BEGIN
     UPDATE app.ChecklistItem SET IsDeleted = 1, DeletedAtUtc = @Now, DeletedBy = @ActorUserId
     WHERE ChecklistId = @ChecklistId AND IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId)
-    VALUES (@ActorUserId, N'Delete', N'app.Checklist', CAST(@ChecklistId AS NVARCHAR(64)));
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.Checklist', CAST(@ChecklistId AS NVARCHAR(64)), @DisplayName);
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'checklist', @EntityId = @ChecklistId;
 
     COMMIT;
 END;

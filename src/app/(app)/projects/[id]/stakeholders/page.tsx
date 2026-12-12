@@ -73,6 +73,7 @@ export default async function StakeholdersPage({
     getProjectPermissions(projectId, session.userId),
     loadLookupLists(STAKEHOLDER_LISTS, session),
   ]);
+  if (!allows("stakeholders:read")) notFound();
 
   // A deep link to a stakeholder from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);

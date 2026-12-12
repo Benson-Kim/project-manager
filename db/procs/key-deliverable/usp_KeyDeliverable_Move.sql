@@ -20,11 +20,31 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @VisibilityScope VARCHAR(10), @DisplayName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
+           @VisibilityScope = VisibilityScope, @DisplayName = LEFT(NULLIF(TRIM([KeyRequirement]), N''), 255)
     FROM app.KeyDeliverable WHERE KeyDeliverableId = @KeyDeliverableId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    IF @ParentKeyDeliverableId IS NOT NULL
+       AND EXISTS (
+           SELECT 1
+           FROM app.KeyDeliverable p
+           CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, p.VisibilityScope) pvis
+           WHERE p.KeyDeliverableId = @ParentKeyDeliverableId AND p.ProjectId = @RowProjectId AND p.IsDeleted = 0
+             AND pvis.CanSee = 0
+       )
+        THROW 50001, N'NOT_FOUND:Parent KeyDeliverable not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
@@ -87,8 +107,8 @@ BEGIN
         UPDATE former SET SortOrder = Rn WHERE SortOrder <> Rn;
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Move', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Move', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(64)), @RowProjectId, @DisplayName, @Before,
             (SELECT ParentKeyDeliverableId, SortOrder
              FROM app.KeyDeliverable WHERE KeyDeliverableId = @KeyDeliverableId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
@@ -97,10 +117,13 @@ BEGIN
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @KeyDeliverableId;
     IF @OldParent IS NOT NULL AND @OldParent <> ISNULL(@ParentKeyDeliverableId, 0)
         EXEC internal.usp_KeyDeliverable_RollUp
-             @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @OldParent;
+             @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @Emptied = @OldParent,
+             @FromKeyDeliverableId = @OldParent;
 
     EXEC internal.usp_KeyDeliverable_CascadeDependencies
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
 
     COMMIT;
 

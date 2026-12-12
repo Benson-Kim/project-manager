@@ -262,7 +262,9 @@ function reqsOf(rows, kdId) {
     exec("usp_Requirement_Delete", { RequirementId: br1.RequirementId, RowVer: br1.RowVer, ActorUserId: CONTRIB }));
 
   // Deleting a deliverable keeps the requirements; it only loses that allocation.
-  await exec("usp_KeyDeliverable_Delete", { KeyDeliverableId: D1.KeyDeliverableId, RowVer: D1.RowVer, ActorUserId: PM });
+  // D1 took D1a's rolled-up progress when D1a went under it, so its version has moved on.
+  const [[D1now]] = await exec("usp_KeyDeliverable_GetById", { KeyDeliverableId: D1.KeyDeliverableId, ActorUserId: PM });
+  await exec("usp_KeyDeliverable_Delete", { KeyDeliverableId: D1.KeyDeliverableId, RowVer: D1now.RowVer, ActorUserId: PM });
   const stillThere = (await exec("usp_Requirement_GetById", { RequirementId: fr1.RequirementId, ActorUserId: PM }))[0][0];
   ok(stillThere && links(stillThere, "DeliverablesJson").length === 1, "a deliverable delete keeps the requirement, drops its allocation");
   g = await gantt(P);

@@ -31,8 +31,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = BoardId FROM app.Board WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = BoardId, @ProjectId = ProjectId FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Board not found', 1;
@@ -70,8 +70,11 @@ BEGIN
             UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE BoardColumnId IN (@BoardColumnId, @NeighbourId);
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-        VALUES (@ActorUserId, N'Move', N'app.BoardColumn', CAST(@BoardColumnId AS NVARCHAR(64)),
+        DECLARE @ColName NVARCHAR(255) =
+            (SELECT LEFT([Name], 255) FROM app.BoardColumn WHERE BoardColumnId = @BoardColumnId);
+
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+        VALUES (@ActorUserId, N'Move', N'app.BoardColumn', CAST(@BoardColumnId AS NVARCHAR(64)), @ProjectId, @ColName,
                 (SELECT @Position AS SortOrder FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
                 (SELECT @Target AS SortOrder FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END;

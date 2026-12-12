@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { criticalPath } from "../schemas/critical-path";
+import { scheduleAnalysis, type ScheduleOptions } from "../schemas/critical-path";
 import { buildWbs, type WbsItem } from "../schemas/wbs";
 import type { DependencyType, WbsLink } from "../schemas/wbs-dependencies";
+import { calendarFor } from "../schemas/work-calendar";
 
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
@@ -39,11 +40,24 @@ function link(
 }
 
 function path(items: WbsItem[], links: WbsLink[]) {
-  const result = criticalPath(buildWbs(items), links);
+  const result = scheduleAnalysis(buildWbs(items), links);
   return { items: [...result.itemIds].sort((a, b) => a - b), links: [...result.linkIds] };
 }
 
-describe("criticalPath", () => {
+function local(items: WbsItem[], links: WbsLink[]) {
+  const result = scheduleAnalysis(buildWbs(items), links);
+  return {
+    items: [...result.localCriticalIds].sort((a, b) => a - b),
+    links: [...result.localLinkIds],
+  };
+}
+
+function floats(items: WbsItem[], links: WbsLink[], options?: ScheduleOptions) {
+  const result = scheduleAnalysis(buildWbs(items), links, options);
+  return (id: number) => result.items.get(id)!;
+}
+
+describe("scheduleAnalysis", () => {
   it("follows a finish-to-start chain to the last finish and leaves parallel work out", () => {
     const ab = link(1, 2);
     const result = path(
@@ -179,40 +193,101 @@ describe("criticalPath", () => {
     ).toEqual({ items: [1, 2, 3, 4], links: [first.id, second.id] });
   });
 
-  it("gives each key deliverable the path that sets its own end", () => {
+  it("keeps a deliverable's own path off the critical path and reports it as branch-local", () => {
     const longer = link(2, 3);
     const shorter = link(6, 7);
-    expect(
-      path(
-        [
-          item(1, null),
-          item(2, 1, "2026-01-01", "2026-01-05"),
-          item(3, 1, "2026-01-06", "2026-01-20"),
-          item(4, 1, "2026-01-01", "2026-01-03"),
-          item(5, null),
-          item(6, 5, "2026-01-01", "2026-01-04"),
-          item(7, 5, "2026-01-05", "2026-01-10"),
-          item(8, 5, "2026-01-01", "2026-01-06"),
-        ],
-        [longer, shorter],
-      ),
-    ).toEqual({ items: [1, 2, 3, 6, 7], links: [longer.id, shorter.id] });
+    const items = [
+      item(1, null),
+      item(2, 1, "2026-01-01", "2026-01-05"),
+      item(3, 1, "2026-01-06", "2026-01-20"),
+      item(4, 1, "2026-01-01", "2026-01-03"),
+      item(5, null),
+      item(6, 5, "2026-01-01", "2026-01-04"),
+      item(7, 5, "2026-01-05", "2026-01-10"),
+      item(8, 5, "2026-01-01", "2026-01-06"),
+    ];
+    expect(path(items, [longer, shorter])).toEqual({ items: [1, 2, 3], links: [longer.id] });
+    expect(local(items, [longer, shorter])).toEqual({ items: [5, 6, 7], links: [shorter.id] });
+    expect(floats(items, [longer, shorter])(7).totalFloatDays).toBe(10);
   });
 
-  it("marks work in another deliverable that holds up a deliverable's end", () => {
+  it("reports work in another deliverable that holds up a deliverable's end as branch-local", () => {
     const across = link(2, 5);
-    expect(
-      path(
-        [
-          item(1, null),
-          item(2, 1, "2026-01-01", "2026-01-05"),
-          item(3, 1, "2026-01-01", "2026-01-12"),
-          item(4, null),
-          item(5, 4, "2026-01-06", "2026-01-10"),
-        ],
-        [across],
-      ),
-    ).toEqual({ items: [1, 2, 3, 5], links: [across.id] });
+    const items = [
+      item(1, null),
+      item(2, 1, "2026-01-01", "2026-01-05"),
+      item(3, 1, "2026-01-01", "2026-01-12"),
+      item(4, null),
+      item(5, 4, "2026-01-06", "2026-01-10"),
+    ];
+    expect(path(items, [across])).toEqual({ items: [1, 3], links: [] });
+    expect(local(items, [across])).toEqual({ items: [2, 4, 5], links: [across.id] });
+  });
+
+  it("marks a top-level deliverable critical when the work inside it is", () => {
+    const result = path(
+      [
+        item(1, null),
+        item(2, 1, "2026-01-01", "2026-01-10"),
+        item(3, null, "2026-01-01", "2026-01-04"),
+      ],
+      [],
+    );
+    expect(result).toEqual({ items: [1, 2], links: [] });
+  });
+
+  it("gives early and late dates, total float and free float", () => {
+    const at = floats(
+      [
+        item(1, null, "2026-01-01", "2026-01-02"),
+        item(2, null, "2026-01-05", "2026-01-06"),
+        item(3, null, "2026-01-09", "2026-01-10"),
+      ],
+      [link(1, 2), link(2, 3)],
+    );
+    expect(at(1)).toEqual({
+      earlyStart: d("2026-01-01"),
+      earlyFinish: d("2026-01-02"),
+      lateStart: d("2026-01-05"),
+      lateFinish: d("2026-01-06"),
+      totalFloatDays: 4,
+      freeFloatDays: 2,
+      isNegativeFloat: false,
+    });
+    expect(at(3).totalFloatDays).toBe(0);
+  });
+
+  it("keeps negative float negative and flags it", () => {
+    const at = floats(
+      [item(1, null, "2026-01-01", "2026-01-05"), item(2, null, "2026-01-03", "2026-01-10")],
+      [link(1, 2)],
+    );
+    expect(at(1).totalFloatDays).toBe(-3);
+    expect(at(1).isNegativeFloat).toBe(true);
+    expect(at(2).isNegativeFloat).toBe(false);
+  });
+
+  it("measures float against a finish the plan must meet", () => {
+    const at = floats([item(1, null, "2026-01-01", "2026-01-10")], [], {
+      finishBy: d("2026-01-08"),
+    });
+    expect(at(1).totalFloatDays).toBe(-2);
+    expect(at(1).lateFinish).toEqual(d("2026-01-08"));
+  });
+
+  it("counts float in working days, so a weekend between linked items is no slack", () => {
+    const items = [
+      item(1, null, "2026-01-05", "2026-01-09"),
+      item(2, null, "2026-01-12", "2026-01-16"),
+    ];
+    const ab = link(1, 2);
+    expect(floats(items, [ab])(1).totalFloatDays).toBe(2);
+    const monFri = calendarFor("MonFri", 62, []);
+    const at = floats(items, [ab], { calendar: monFri });
+    expect(at(1).totalFloatDays).toBe(0);
+    expect(at(1).lateFinish).toEqual(d("2026-01-09"));
+    const withHoliday = calendarFor("MonFri", 62, ["2026-01-12"]);
+    expect(floats(items, [ab], { calendar: withHoliday })(1).totalFloatDays).toBe(0);
   });
 
   it("counts a loop that cannot be met as critical, with the item waiting on it", () => {
@@ -249,6 +324,6 @@ describe("criticalPath", () => {
       item(i + 1, null, "2026-01-05", "2026-01-05"),
     );
     const links = items.map(({ id }) => link(id, (id % size) + 1));
-    expect(criticalPath(buildWbs(items), links).itemIds.size).toBe(size);
+    expect(scheduleAnalysis(buildWbs(items), links).itemIds.size).toBe(size);
   });
 });

@@ -149,21 +149,27 @@ describe("projects actions", () => {
     if (!result.ok) expect(result.error.code).toBe("CONFLICT");
   });
 
-  it("setAssignees passes the whole team, with access levels, through in one call", async () => {
+  it("setAssignees passes the whole team, with access levels and isExternal, through in one call", async () => {
     execProc.mockResolvedValue([]);
     const result = await setProjectAssigneesAction({
       projectId: 2,
       assignees: [
         { role: "ProjectManager", personName: "Dana Roy", userId: 7, accessLevel: "Manager" },
-        { role: "Sponsor", personName: "Mei Chen", accessLevel: "Viewer" },
+        { role: "Sponsor", personName: "Mei Chen", accessLevel: "Viewer", isExternal: true },
       ],
     });
     expect(result.ok).toBe(true);
     const [proc, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
     expect(proc).toBe("usp_ProjectAssignee_Set");
     expect(JSON.parse(params.AssigneesJson as string)).toEqual([
-      { role: "ProjectManager", personName: "Dana Roy", userId: 7, accessLevel: "Manager" },
-      { role: "Sponsor", personName: "Mei Chen", accessLevel: "Viewer" },
+      {
+        role: "ProjectManager",
+        personName: "Dana Roy",
+        userId: 7,
+        accessLevel: "Manager",
+        isExternal: false,
+      },
+      { role: "Sponsor", personName: "Mei Chen", accessLevel: "Viewer", isExternal: true },
     ]);
   });
 

@@ -25,6 +25,7 @@ export default async function Page({
     listProjectOptions(session.userId),
   ]);
   const allows = await orNotFound(getProjectPermissions(id, session.userId));
+  if (!allows("boards:read")) notFound();
   return (
     <BoardsList
       scoped

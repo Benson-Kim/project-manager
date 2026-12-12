@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
@@ -30,12 +31,15 @@ export function SupplierSheet({
   projectId,
   canEdit,
   canDelete,
+  attachments,
 }: {
   supplier: SupplierRow | null;
   isNew: boolean;
   projectId: number;
   canEdit: boolean;
   canDelete: boolean;
+  /** The saved record's files, loaded by the page. */
+  attachments?: React.ReactNode;
 }) {
   const { update } = useListUrlState();
   const schema = supplier ? updateSupplierFormSchema : supplierFormSchema;
@@ -43,16 +47,28 @@ export function SupplierSheet({
 
   const close = () => update({ id: null });
 
-  const { pending, summary, conflict, confirmDelete, setConfirmDelete, onSubmit, onDelete } =
-    useSheetFormActions({
-      isEdit: supplier !== null,
-      onSuccess: close,
-      form,
-      createAction: createSupplierAction,
-      updateAction: updateSupplierAction,
-      deleteAction: ({ supplierId, rowVer }: { supplierId: number; rowVer: number }) =>
-        deleteSupplierAction({ supplierId, rowVer }),
-    });
+  const {
+    pending,
+    summary,
+    conflict,
+    recovery,
+    confirmDelete,
+    setConfirmDelete,
+    onSubmit,
+    onDelete,
+  } = useSheetFormActions({
+    isEdit: supplier !== null,
+    onSuccess: close,
+    form,
+    createAction: createSupplierAction,
+    copy: {
+      name: supplier?.SupplierName ?? messages.suppliers.newSupplier,
+      identity: ["supplierId", "rowVer"],
+    },
+    updateAction: updateSupplierAction,
+    deleteAction: ({ supplierId, rowVer }: { supplierId: number; rowVer: number }) =>
+      deleteSupplierAction({ supplierId, rowVer }),
+  });
 
   const open = isNew || supplier !== null;
 
@@ -72,13 +88,7 @@ export function SupplierSheet({
         className="flex flex-col gap-5"
       >
         <ErrorSummary message={summary} />
-        {conflict ? (
-          <div>
-            <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-              {messages.suppliers.reload}
-            </Button>
-          </div>
-        ) : null}
+        <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
         <input type="hidden" name="projectId" value={supplier?.ProjectId ?? projectId} />
         {supplier ? (
           <>
@@ -200,6 +210,7 @@ export function SupplierSheet({
               </Field>
             </div>
           </section>
+          {supplier ? attachments : null}
         </fieldset>
 
         <div className="flex flex-wrap items-center gap-2 px-4 py-2">

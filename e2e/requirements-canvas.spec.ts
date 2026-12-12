@@ -784,6 +784,7 @@ test("Undo takes back a move, a link and a removal from the canvas, and they sta
   await expect(undo).toBeDisabled();
 
   const actions = countActions(page);
+  const settled = savesSettled(page);
   const laidOut = await transform();
   await node.click();
   await node.focus();
@@ -814,6 +815,7 @@ test("Undo takes back a move, a link and a removal from the canvas, and they sta
   await undo.click();
   await expect(nodes).toHaveCount(2);
   await expect(undo).toBeDisabled();
+  await settled();
 
   await page.reload();
   await expect(nodes).toHaveCount(2);

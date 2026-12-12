@@ -24,6 +24,8 @@ BEGIN
     IF @TodoItem IS NULL
         THROW 50004, N'VALIDATION:TodoItem is required', 1;
 
+    DECLARE @ProjectId INT = (SELECT ProjectId FROM app.TodoItem WHERE TodoItemId = @TodoItemId AND IsDeleted = 0);
+
     BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
@@ -46,11 +48,15 @@ BEGIN
         THROW 50002, N'CONFLICT:TodoItem was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), LEFT(@TodoItem, 255), @Before,
             (SELECT TodoItemId, TodoItem
              FROM app.TodoItem WHERE TodoItemId = @TodoItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @TodoItemId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @TodoItemId;
 
     COMMIT;
 

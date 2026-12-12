@@ -41,6 +41,7 @@ import { BoardManagement } from "./board-management";
 import { CardDialog, CardMoveDialog } from "./card-dialog";
 import { KanbanCardBody, KanbanCardTags, hasCardTags } from "./kanban-card";
 import { CopyJsonButton, KanbanFilterBar, KanbanStatsRow } from "./kanban-toolbar";
+import { FlowDrawer } from "./flow-drawer";
 import { PackageRequirementsButton } from "./package-requirements";
 import { notifySaved } from "@/lib/cross-window";
 
@@ -55,6 +56,7 @@ export function BoardWorkspace({
   planning = false,
   canSetTodoAlert = false,
   basePath = `/boards/${board.header.BoardId}`,
+  today,
 }: {
   board: BoardView;
   assignees: BoardAssigneeRow[];
@@ -62,6 +64,8 @@ export function BoardWorkspace({
   planning?: boolean;
   canSetTodoAlert?: boolean;
   basePath?: string;
+  /** The viewer's day, which the flow drawer's range ends on. */
+  today: string;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -260,6 +264,7 @@ export function BoardWorkspace({
         >
           {U.refresh}
         </Button>
+        <FlowDrawer boardId={board.header.BoardId} sprints={board.sprints} today={today} />
         <CopyJsonButton copyJson={json} />
         <BoardManagement board={board} projects={projects} />
       </div>

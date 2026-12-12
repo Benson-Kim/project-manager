@@ -26,7 +26,7 @@ BEGIN
 
     EXEC dbo.usp_DailyActivity_AssertAccess
          @DailyActivityId = @DailyActivityId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer';
+         @MinLevel = N'Viewer', @Permission = N'daily-activities:read';
 
     SELECT FileAttachmentId,
            FileName,

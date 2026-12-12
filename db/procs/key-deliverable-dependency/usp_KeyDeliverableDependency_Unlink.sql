@@ -18,13 +18,26 @@ BEGIN
     SET XACT_ABORT ON;
 
     DECLARE @CurrentVer BIGINT, @RowProjectId INT, @PredecessorId INT, @SuccessorId INT,
-            @DependencyType CHAR(2), @LagDays INT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
-           @PredecessorId = PredecessorId, @SuccessorId = SuccessorId,
-           @DependencyType = DependencyType, @LagDays = LagDays
-    FROM app.KeyDeliverableDependency
-    WHERE DependencyId = @DependencyId AND IsDeleted = 0;
+            @DependencyType CHAR(2), @LagDays INT,
+            @PredScope VARCHAR(10), @SuccScope VARCHAR(10), @PredProj INT, @SuccProj INT,
+            @DisplayName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(d.RowVer AS BIGINT), @RowProjectId = d.ProjectId,
+           @PredecessorId = d.PredecessorId, @SuccessorId = d.SuccessorId,
+           @DependencyType = d.DependencyType, @LagDays = d.LagDays,
+           @PredScope = p.VisibilityScope, @SuccScope = s.VisibilityScope,
+           @PredProj = p.ProjectId, @SuccProj = s.ProjectId,
+           @DisplayName = LEFT(CONCAT(NULLIF(TRIM(p.[KeyRequirement]), N''), N' -> ', NULLIF(TRIM(s.[KeyRequirement]), N'')), 255)
+    FROM app.KeyDeliverableDependency AS d
+    LEFT JOIN app.KeyDeliverable AS p ON p.KeyDeliverableId = d.PredecessorId
+    LEFT JOIN app.KeyDeliverable AS s ON s.KeyDeliverableId = d.SuccessorId
+    WHERE d.DependencyId = @DependencyId AND d.IsDeleted = 0;
     IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:Dependency not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @PredProj, @PredScope) WHERE CanSee = 0)
+       OR EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @SuccProj, @SuccScope) WHERE CanSee = 0)
         THROW 50001, N'NOT_FOUND:Dependency not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -48,9 +61,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Dependency was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     VALUES (@ActorUserId, N'Delete', N'app.KeyDeliverableDependency',
-            CAST(@DependencyId AS NVARCHAR(64)),
+            CAST(@DependencyId AS NVARCHAR(64)), @RowProjectId, @DisplayName,
             (SELECT @PredecessorId AS predecessorId, @SuccessorId AS successorId,
                     @DependencyType AS dependencyType, @LagDays AS lagDays
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

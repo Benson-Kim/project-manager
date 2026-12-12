@@ -22,6 +22,13 @@ BEGIN
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
     SELECT @Level AS AccessLevel,
+           CAST(CASE WHEN @Level IS NOT NULL AND @ActorRole <> N'Admin'
+                          AND EXISTS (SELECT 1 FROM app.ProjectAssignee pa
+                                      WHERE pa.ProjectId = @ProjectId
+                                        AND pa.UserId = @ActorUserId
+                                        AND pa.IsDeleted = 0
+                                        AND pa.IsExternal = 1)
+                     THEN 1 ELSE 0 END AS BIT) AS IsExternal,
            CASE WHEN @Level IS NOT NULL AND @ActorRole <> N'Admin' THEN
                (SELECT o.[Module], o.Verb, o.Allowed
                 FROM app.ProjectPermissionOverride o

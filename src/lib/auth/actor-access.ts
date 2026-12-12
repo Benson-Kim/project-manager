@@ -44,8 +44,9 @@ const has = (list: string | null | undefined, verb: string) =>
 export function rowAllows(permission: Permission) {
   const verb = permission.split(":")[1] ?? "";
   return (row: AccessRow) => {
+    if (row.ActorAccess && has(row.ActorRevokes, "read")) return false;
     if (row.ActorAccess && has(row.ActorRevokes, verb)) return false;
-    if (row.ActorAccess && has(row.ActorGrants, verb)) return true;
+    if (verb !== "read" && row.ActorAccess && has(row.ActorGrants, verb)) return true;
     return canInProject(row.ActorAccess, permission);
   };
 }

@@ -3,7 +3,8 @@
 --   Sort whitelist: Title, Category, Status, NextReviewDate.
 -- Row-level access: a supplied @ProjectId must be accessible (dbo.usp_Project_AssertAccess ->
 --   FORBIDDEN_ROW 50003); a cross-project read (@ProjectId NULL) returns only rows of projects the
---   actor is assigned to (Admin sees all). LIKE wildcards in @Search are escaped.
+--   actor is assigned to (Admin sees all) and whose governance no per-person
+--   override hides (dbo.ufn_Permission_CanRead). LIKE wildcards in @Search are escaped.
 -- ActorAccess (ADR-0023) and ActorGrants / ActorRevokes (ADR-0024) of 'governance'.
 -- Entity app.ProjectBenefit (migration 119). Module: governance.
 USE ProjectManager;
@@ -32,7 +33,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'governance:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -64,6 +65,7 @@ BEGIN
     LEFT JOIN app.Objective o ON o.ObjectiveId = b.ObjectiveId AND o.IsDeleted = 0
     LEFT JOIN app.Stakeholder ow ON ow.StakeholderId = b.OwnerStakeholderId AND ow.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, b.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, b.ProjectId, N'governance') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, b.ProjectId, N'governance') ov
     WHERE b.IsDeleted = 0
       AND (@ProjectId IS NULL OR b.ProjectId = @ProjectId)
@@ -76,6 +78,7 @@ BEGIN
            OR b.TargetValue LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR b.AchievedToDate LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY
         CASE WHEN @SortBy = N'Title' AND @SortDir = 'asc'  THEN b.Title END ASC,
         CASE WHEN @SortBy = N'Title' AND @SortDir = 'desc' THEN b.Title END DESC,

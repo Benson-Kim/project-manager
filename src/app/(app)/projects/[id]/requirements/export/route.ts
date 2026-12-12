@@ -5,6 +5,7 @@ import { safeErrorMeta } from "@/lib/log";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
 import { isRowUnavailable } from "@/lib/row-access";
+import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { requirementCsvRows } from "@/modules/requirements/export";
 import { listRequirementsForExport } from "@/modules/requirements/repository/requirements";
 import { registerType } from "@/modules/requirements/components/register-model";
@@ -57,6 +58,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const type = registerType(new URL(request.url).searchParams.get("type") ?? undefined);
 
   try {
+    const allows = await getProjectPermissions(projectId, session.userId);
+    if (!allows("requirements:read")) return status(404);
     const rows = await listRequirementsForExport(session.userId, projectId, type);
     return new Response(toCsv(requirementCsvRows(rows)), {
       headers: {

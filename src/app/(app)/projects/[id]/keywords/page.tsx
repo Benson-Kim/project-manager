@@ -58,6 +58,7 @@ export default async function KeywordsPage({
     orNotFound(keywordColumns.listLabels(projectId, session.userId)),
     orNotFound(keywordColumns.listColumns(projectId, session.userId)),
   ]);
+  if (!allows("keywords:read")) notFound();
 
   // A deep link to a keyword from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);

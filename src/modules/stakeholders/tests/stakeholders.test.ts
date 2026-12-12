@@ -266,6 +266,7 @@ describe("stakeholders repository", () => {
       StakeholderId: 1,
       RowVer: 2001,
       ActorUserId: 7,
+      ReassignToStakeholderId: null,
     });
   });
 });

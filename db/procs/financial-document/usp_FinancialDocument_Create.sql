@@ -34,8 +34,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = FinancialId, @ProjectId = ProjectId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
@@ -54,8 +54,9 @@ BEGIN
             @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.FinancialDocument', CAST(@Id AS NVARCHAR(64)),
+            @ProjectId, NULLIF(LEFT(@Name, 255), N''),
             (SELECT * FROM dbo.ufn_FinancialDocument_Row(@Id) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

@@ -38,8 +38,8 @@ BEGIN
 
     DECLARE @NotebookId INT = CAST(SCOPE_IDENTITY() AS INT);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Notebook', CAST(@NotebookId AS NVARCHAR(64)), NULL,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.Notebook', CAST(@NotebookId AS NVARCHAR(64)), @ProjectId, @Title, NULL,
             (SELECT NotebookId, ProjectId, [Title], [SortOrder]
              FROM app.Notebook WHERE NotebookId = @NotebookId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

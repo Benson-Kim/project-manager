@@ -37,6 +37,15 @@ describe("required project access level", () => {
     expect(requiredLevel("suppliers:delete")).toBe("Manager");
   });
 
+  it("governance: Viewer reads, only a Manager writes", () => {
+    expect(requiredLevel("governance:read")).toBe("Viewer");
+    expect(requiredLevel("governance:create")).toBe("Manager");
+    expect(requiredLevel("governance:update")).toBe("Manager");
+    expect(requiredLevel("governance:delete")).toBe("Manager");
+    expect(canInProject("Contributor", "governance:update")).toBe(false);
+    expect(canInProject("Manager", "governance:create")).toBe(true);
+  });
+
   it.each(CONTRIBUTOR_WRITE_MODULES)(
     "operational module %s: Contributor creates and updates",
     (module) => {

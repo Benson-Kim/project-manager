@@ -3,7 +3,8 @@
 --   Sort whitelist: DateLogged, LoggedBy, Audience, Polarity, ActionStatus.
 -- Row-level access: a supplied @ProjectId must be accessible (dbo.usp_Project_AssertAccess ->
 --   FORBIDDEN_ROW 50003); a cross-project read (@ProjectId NULL) returns only rows of projects the
---   actor is assigned to (Admin sees all). LIKE wildcards in @Search are escaped.
+--   actor is assigned to (Admin sees all) and whose governance no per-person
+--   override hides (dbo.ufn_Permission_CanRead). LIKE wildcards in @Search are escaped.
 -- ActorAccess (ADR-0023) and ActorGrants / ActorRevokes (ADR-0024) of 'governance'.
 -- Entity app.Lesson (migration 120). Module: governance.
 USE ProjectManager;
@@ -33,7 +34,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'governance:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -67,6 +68,7 @@ BEGIN
     LEFT JOIN app.ProjectStage s ON s.StageId = l.StageId AND s.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = l.RiskIssueId AND r.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, l.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, l.ProjectId, N'governance') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, l.ProjectId, N'governance') ov
     WHERE l.IsDeleted = 0
       AND (@ProjectId IS NULL OR l.ProjectId = @ProjectId)
@@ -79,6 +81,7 @@ BEGIN
            OR l.LoggedBy LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR l.ActionOwner LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY
         CASE WHEN @SortBy = N'DateLogged' AND @SortDir = 'asc'  THEN l.DateLogged END ASC,
         CASE WHEN @SortBy = N'DateLogged' AND @SortDir = 'desc' THEN l.DateLogged END DESC,

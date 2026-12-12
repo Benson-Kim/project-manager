@@ -17,11 +17,13 @@ import type { FormValues } from "@/components/ui/data-view/datasheet";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { DatePicker, Input } from "@/components/ui/form/inputs";
+import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { useToast } from "@/components/ui/toast";
 import { messages } from "@/lib/messages";
+import type { VisibilityScope } from "@/lib/visibility";
 import { formEditStep, recordKey, stepName } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import { PANEL_BODY, PANEL_SHELL } from "@/components/ui/panel-styles";
@@ -34,6 +36,7 @@ import {
   updateMeetingFormSchema,
 } from "../schemas/meeting-form";
 import { notifySaved } from "@/lib/cross-window";
+import { useEditGate } from "@/modules/edit-sessions/components/edit-presence";
 import { useMinutes } from "./minutes-context";
 import { SectionHeading } from "./minutes-sections";
 
@@ -56,6 +59,7 @@ const FIELD_LABELS: Record<string, string> = {
   description: M.description,
   conclusion: M.conclusion,
   dateReceived: M.dateReceived,
+  visibilityScope: messages.visibility.label,
 };
 
 function computeDuration(startTime?: string | null, endTime?: string | null): string {
@@ -82,6 +86,7 @@ function shortTitle(subject: string | null): string {
 type MeetingForm = {
   meeting: MeetingRow;
   canEdit: boolean;
+  isExternal: boolean;
   formKey: string;
   errors: Errors;
   summary: { part: Part; message: string } | null;
@@ -114,13 +119,16 @@ function useMeetingForm(): MeetingForm {
  */
 export function MeetingFormScope({
   meeting,
-  canEdit,
+  canEdit: mayEdit,
+  isExternal = false,
   children,
 }: {
   meeting: MeetingRow;
   canEdit: boolean;
+  isExternal?: boolean;
   children: React.ReactNode;
 }) {
+  const canEdit = useEditGate(mayEdit);
   const router = useRouter();
   const { toast } = useToast();
   const { announce } = useAnnouncer();
@@ -240,6 +248,7 @@ export function MeetingFormScope({
   const value: MeetingForm = {
     meeting,
     canEdit,
+    isExternal,
     formKey,
     errors: form.errors,
     summary,
@@ -395,7 +404,7 @@ function MeetingPartForm({
  * feedback 2026-10-23 and 2026-11-19).
  */
 function MeetingHeaderFields({ values, errors }: { values: FormValues; errors: Errors }) {
-  const { canEdit, markDirty } = useMeetingForm();
+  const { canEdit, isExternal, markDirty } = useMeetingForm();
   const [format, setFormat] = useState<MeetingFormat | null>(
     (values.meetingFormat as MeetingFormat) || null,
   );
@@ -539,6 +548,19 @@ function MeetingHeaderFields({ values, errors }: { values: FormValues; errors: E
           />
         </Field>
       </div>
+
+      <Field
+        label={messages.visibility.label}
+        name="visibilityScope"
+        errors={errors.visibilityScope}
+      >
+        <VisibilitySelect
+          name="visibilityScope"
+          defaultValue={(values.visibilityScope as VisibilityScope) || "Shared"}
+          isExternal={isExternal}
+          testId="meeting-visibility"
+        />
+      </Field>
     </>
   );
 }

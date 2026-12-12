@@ -14,7 +14,8 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_Board_AssertAccess
-         @BoardId = @BoardId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @BoardId = @BoardId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Viewer', @Permission = N'boards:read';
 
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
@@ -30,7 +31,8 @@ BEGIN
            CAST(b.RowVer AS BIGINT) AS RowVer,
            acc.AccessLevel AS ActorAccess,
            ov.Grants AS ActorGrants,
-           ov.Revokes AS ActorRevokes
+           ov.Revokes AS ActorRevokes,
+           b.SyncDeliverableStatus
     FROM app.Board b
     CROSS APPLY dbo.ufn_Board_AccessLevel(@ActorRole, @ActorUserId, b.ProjectId, b.CreatedBy) acc
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, b.ProjectId, N'boards') ov

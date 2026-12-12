@@ -26,8 +26,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = BoardId FROM app.Board WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = BoardId, @ProjectId = ProjectId FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Board not found', 1;
@@ -50,16 +50,28 @@ BEGIN
          FROM app.BoardCard WHERE BoardCardId = @BoardCardId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES);
 
+    DECLARE @CardDisplayName NVARCHAR(255) = (
+        SELECT LEFT(COALESCE(c.Title, r.Requirement, kd.[KeyRequirement]), 255)
+        FROM app.BoardCard c
+        LEFT JOIN app.Requirement r ON r.RequirementId = c.RequirementId
+        LEFT JOIN app.KeyDeliverable kd ON kd.KeyDeliverableId = c.KeyDeliverableId
+        WHERE c.BoardCardId = @BoardCardId
+    );
+
     UPDATE app.BoardCard SET
         IsDeleted = 1,
         DeletedAtUtc = SYSUTCDATETIME(),
         DeletedBy = @ActorUserId
     WHERE BoardCardId = @BoardCardId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.BoardCard', CAST(@BoardCardId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.BoardCard', CAST(@BoardCardId AS NVARCHAR(64)), @ProjectId, @CardDisplayName, @Before);
 
     EXEC internal.usp_Todo_FollowBoardCards @BoardId = @BoardId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.BoardCard', @EntityId = @BoardCardId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board-card', @EntityId = @BoardCardId;
 
     COMMIT;
 END;

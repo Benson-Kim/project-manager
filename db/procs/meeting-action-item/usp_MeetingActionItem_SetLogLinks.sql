@@ -19,12 +19,21 @@ BEGIN
     SET XACT_ABORT ON;
 
     DECLARE @ItemId INT = @MeetingActionItemId;
-    DECLARE @ProjectId INT, @MeetingId INT, @MeetingDate DATETIME2, @Text NVARCHAR(MAX);
-    SELECT @ProjectId = m.ProjectId, @MeetingId = m.MeetingId, @MeetingDate = m.StartDate, @Text = ai.[Action]
+    DECLARE @ProjectId INT, @MeetingId INT, @MeetingDate DATETIME2, @Text NVARCHAR(MAX), @VisibilityScope VARCHAR(10);
+    SELECT @ProjectId = m.ProjectId, @MeetingId = m.MeetingId, @MeetingDate = m.StartDate, @Text = ai.[Action], @VisibilityScope = m.VisibilityScope
     FROM app.MeetingActionItem AS ai
     JOIN app.Meeting AS m ON m.MeetingId = ai.MeetingId AND m.IsDeleted = 0
     WHERE ai.MeetingActionItemId = @ItemId AND ai.IsDeleted = 0;
     IF @ProjectId IS NULL
+        THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -135,11 +144,14 @@ BEGIN
 
     IF EXISTS (SELECT 1 FROM @Want WHERE LogKind = N'RiskIssue')
     BEGIN
+        DECLARE @CanSeeRisk BIT = 1;
         SELECT @Rec = NULL, @Ver = NULL, @Synced = NULL;
-        SELECT @Rec = r.RiskIssueId, @Ver = CAST(r.RowVer AS BIGINT), @Synced = l.SyncedRowVer
+        SELECT @Rec = r.RiskIssueId, @Ver = CAST(r.RowVer AS BIGINT), @Synced = l.SyncedRowVer,
+               @CanSeeRisk = rvis.CanSee
         FROM app.MeetingActionLogLink AS l
         JOIN app.RiskIssue AS r WITH (UPDLOCK)
           ON r.RiskIssueId = l.RecordId AND r.ProjectId = @ProjectId AND r.IsDeleted = 0
+        CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, r.VisibilityScope) rvis
         WHERE l.MeetingActionItemId = @ItemId AND l.LogKind = N'RiskIssue';
         IF @Rec IS NULL
         BEGIN
@@ -152,7 +164,7 @@ BEGIN
             INSERT INTO @Done SELECT N'RiskIssue', @Rec, CAST(RowVer AS BIGINT), N'Create'
             FROM app.RiskIssue WHERE RiskIssueId = @Rec;
         END
-        ELSE IF @Ver = @Synced
+        ELSE IF @Ver = @Synced AND @CanSeeRisk = 1
         BEGIN
             UPDATE app.RiskIssue
             SET [Description] = @Text, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
@@ -262,16 +274,20 @@ BEGIN
         SET UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
         WHERE MeetingActionItemId = @ItemId;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
         SELECT @ActorUserId,
                CASE WHEN d.Action = N'Unlink' THEN N'Update' ELSE d.Action END,
                CASE WHEN d.Action = N'Unlink' THEN N'app.MeetingActionItem' ELSE N'app.' + d.LogKind END,
                CAST(CASE WHEN d.Action = N'Unlink' THEN @ItemId ELSE d.RecordId END AS NVARCHAR(64)),
+               @ProjectId,
+               LEFT(CASE WHEN d.Action = N'Unlink' THEN TRIM(@Text) ELSE COALESCE(NULLIF(TRIM(@Title), N''), TRIM(@Text)) END, 255),
                (SELECT @ItemId AS FromActionItemId, d.LogKind AS LogKind, d.RecordId AS RecordId,
                        d.Action AS LinkAction
                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
         FROM @Done AS d;
     END;
+
+    EXEC internal.usp_SearchDocument_SyncProject @ProjectId = @ProjectId;
 
     COMMIT;
 

@@ -1,5 +1,5 @@
 import { fiscalYearOf } from "../calc/fiscal";
-import type { TransactionDto } from "../schemas/financial";
+import { TRANSACTION_KINDS, type TransactionDto, type TransactionKind } from "../schemas/financial";
 
 /**
  * The transactions datasheet's cells (ADR-0029 amendment): a cell edits one
@@ -16,9 +16,18 @@ export interface TransactionValues {
   reference: string;
   description: string;
   amount: string;
+  kind: TransactionKind;
+  /** "" draws down no purchase order. */
+  commitmentId: string;
+  purchaseOrderRef: string;
+  /** "" names no supplier (the line's own is used for spend by supplier). */
+  supplierId: string;
   /** "on" when the amount is still expected rather than already moved. */
   isForecast: string;
 }
+
+const kindOf = (value: string | undefined): TransactionKind =>
+  TRANSACTION_KINDS.find((k) => k === value) ?? "actual";
 
 /**
  * A transaction's values for its update action. A fiscal year that is the one
@@ -32,6 +41,10 @@ export function transactionValues(t: TransactionDto, startMonth: number): Transa
     reference: t.reference ?? "",
     description: t.description ?? "",
     amount: t.amount,
+    kind: t.kind,
+    commitmentId: t.commitmentId === null ? "" : String(t.commitmentId),
+    purchaseOrderRef: t.purchaseOrderRef ?? "",
+    supplierId: t.supplierId === null ? "" : String(t.supplierId),
     isForecast: t.isForecast ? "on" : "",
   };
 }
@@ -58,9 +71,18 @@ export function withTransactionCell(
       return { ...t, fiscalYear: value ? Number(value) : fromDate(t.date) };
     case "reference":
     case "description":
+    case "purchaseOrderRef":
       return { ...t, [field]: value || null };
     case "amount":
       return { ...t, amount: value };
+    case "kind": {
+      const kind = kindOf(value);
+      if (kind !== "committed") return { ...t, kind };
+      return { ...t, kind, commitmentId: null, isForecast: false };
+    }
+    case "commitmentId":
+    case "supplierId":
+      return { ...t, [field]: value ? Number(value) : null };
     case "isForecast":
       return { ...t, isForecast: value === "on" };
     default:
@@ -77,6 +99,10 @@ export function newTransactionValues(draft: Record<string, string>): Transaction
     reference: draft.reference ?? "",
     description: draft.description ?? "",
     amount: draft.amount ?? "",
-    isForecast: draft.isForecast ?? "",
+    kind: kindOf(draft.kind),
+    commitmentId: kindOf(draft.kind) === "committed" ? "" : (draft.commitmentId ?? ""),
+    purchaseOrderRef: draft.purchaseOrderRef ?? "",
+    supplierId: draft.supplierId ?? "",
+    isForecast: kindOf(draft.kind) === "committed" ? "" : (draft.isForecast ?? ""),
   };
 }

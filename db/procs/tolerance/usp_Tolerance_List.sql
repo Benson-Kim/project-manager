@@ -4,7 +4,8 @@
 --   Sort whitelist: StageNumber, ScopeName, ManualStatus, UpdatedAtUtc.
 -- Row-level access: a supplied @ProjectId must be accessible (dbo.usp_Project_AssertAccess ->
 --   FORBIDDEN_ROW 50003); a cross-project read (@ProjectId NULL) returns only rows of projects the
---   actor is assigned to (Admin sees all). LIKE wildcards in @Search are escaped.
+--   actor is assigned to (Admin sees all) and whose governance no per-person
+--   override hides (dbo.ufn_Permission_CanRead). LIKE wildcards in @Search are escaped.
 -- The row carries what the pure evaluator needs: the tolerance figures, and the planned end,
 --   forecast end and baseline budget of whatever the tolerance is held against. The project's own
 --   tolerance (both ids NULL) reads the project's dates. The RAG itself is computed in TypeScript
@@ -35,7 +36,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'governance:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -76,6 +77,7 @@ BEGIN
     LEFT JOIN app.ProjectStage s ON s.StageId = t.StageId AND s.IsDeleted = 0
     LEFT JOIN app.KeyDeliverable k ON k.KeyDeliverableId = t.KeyDeliverableId AND k.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, t.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'governance') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, t.ProjectId, N'governance') ov
     WHERE t.IsDeleted = 0
       AND (@ProjectId IS NULL OR t.ProjectId = @ProjectId)
@@ -89,6 +91,7 @@ BEGIN
            OR t.BenefitTolerance LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR t.StatusNotes LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY
         CASE WHEN @SortBy = N'StageNumber' AND @SortDir = 'asc'  THEN s.StageNumber END ASC,
         CASE WHEN @SortBy = N'StageNumber' AND @SortDir = 'desc' THEN s.StageNumber END DESC,

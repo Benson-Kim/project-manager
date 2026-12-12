@@ -3,10 +3,14 @@
 import { useCallback, useMemo, useState, type RefObject } from "react";
 import { toDateInput } from "@/lib/format";
 import { messages } from "@/lib/messages";
-import type { Wbs, WbsNode } from "../schemas/wbs";
+import { addDays, type Wbs, type WbsNode } from "../schemas/wbs";
+import type { BaselineItem } from "../schemas/baseline";
+import { baselineVariance } from "../schemas/baseline";
+import type { ItemSchedule } from "../schemas/critical-path";
+import { nonWorkingRuns, type WorkCalendar } from "../schemas/work-calendar";
 import type { WbsLink } from "../schemas/wbs-dependencies";
 import type { MilestoneChip } from "../schemas/wbs-milestones";
-import { GanttCard, GanttMilestone } from "./gantt-card";
+import { GanttCard, GanttMilestone, type BaselineGhost } from "./gantt-card";
 import {
   cardOf,
   cardTiles,
@@ -17,11 +21,13 @@ import {
   type GanttLayout,
 } from "./gantt-layout";
 import {
+  barBox,
   dayCells,
   dayCentre,
   groupRows,
   periodCells,
   todayLeft,
+  xOf,
   type HeaderCell,
   type Timeline,
 } from "./gantt-scale";
@@ -57,14 +63,53 @@ export interface GanttBoardHandlers {
   drag?: GanttDragHandlers;
 }
 
-/** ← → move a card a day; with Shift they move its end. Milestones and parents only move. */
-function nudged(node: WbsNode, event: React.KeyboardEvent): Span | null {
+/** ← → move a card a working day; with Shift they move its end. Milestones and parents only move. */
+function nudged(node: WbsNode, event: React.KeyboardEvent, calendar: WorkCalendar): Span | null {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return null;
   if (!node.start || !node.end || event.altKey || event.ctrlKey || event.metaKey) return null;
   const fixed = node.item.isMilestone || node.childIds.length > 0;
   if (event.shiftKey && fixed) return null;
   const days = event.key === "ArrowLeft" ? -1 : 1;
-  return shifted({ start: node.start, end: node.end }, event.shiftKey ? "end" : "move", days);
+  return shifted(
+    { start: node.start, end: node.end },
+    event.shiftKey ? "end" : "move",
+    days,
+    calendar,
+  );
+}
+
+/** Shading the days off is noise once a day is narrower than this. */
+const SHADE_MIN_PX_PER_DAY = 4;
+
+/** The card's bar in a baseline, against the card's own left edge, with how far it has moved. */
+function ghostOf(
+  node: WbsNode,
+  base: BaselineItem | undefined,
+  timeline: Timeline,
+  calendar: WorkCalendar,
+): BaselineGhost | null {
+  if (!base) return null;
+  const variance = baselineVariance(node, base, calendar);
+  const box = base.start && base.end ? barBox(timeline, base.start, base.end) : null;
+  const own = node.start ? xOf(timeline, node.start) : null;
+  return {
+    left: box && own !== null ? box.left - own : 0,
+    width: box && own !== null ? box.width : 0,
+    label:
+      base.start && base.end
+        ? messages.keyDeliverables.schedule.baselineBar(
+            toDateInput(base.start),
+            toDateInput(base.end),
+          )
+        : messages.keyDeliverables.schedule.baseline,
+    startDays: variance.startDays,
+    endDays: variance.endDays,
+  };
+}
+
+/** The overrun in working days, for an item with negative float only. */
+function lateOf(schedule: ItemSchedule | undefined): number | undefined {
+  return schedule?.isNegativeFloat ? -schedule.totalFloatDays : undefined;
 }
 
 function nameOf(node: WbsNode): string {
@@ -112,6 +157,10 @@ export function GanttBoard({
   milestones,
   criticalIds,
   criticalLinkIds,
+  branchIds,
+  schedule,
+  baseline,
+  calendar,
   selectedId,
   listingId,
   on,
@@ -129,6 +178,14 @@ export function GanttBoard({
   milestones: readonly MilestoneChip[];
   criticalIds?: ReadonlySet<number>;
   criticalLinkIds?: ReadonlySet<number>;
+  /** Items with no slack against their own key deliverable's end, when that is asked for. */
+  branchIds?: ReadonlySet<number>;
+  /** Each dated item's float, for the badge on an item the plan already overruns through. */
+  schedule?: ReadonlyMap<number, ItemSchedule>;
+  /** The chosen baseline's items, drawn as grey bars under the cards. */
+  baseline?: ReadonlyMap<number, BaselineItem> | null;
+  /** The project's working days: the days off are shaded and moves count working days. */
+  calendar: WorkCalendar;
   selectedId: number | null;
   /** The card whose requirements the panel under the chart shows. */
   listingId: number | null;
@@ -157,7 +214,20 @@ export function GanttBoard({
   const geometryKey = geometryOf(layout, open, display);
   const anchorOf = useCallback((id: number) => cardOf(wbs, id), [wbs]);
   const setPriority = on.priority;
-  const dragger = useGanttDrag({ wbs, pxPerDay: timeline.pxPerDay, scrollRef, drag: on.drag });
+  const dragger = useGanttDrag({
+    wbs,
+    pxPerDay: timeline.pxPerDay,
+    scrollRef,
+    drag: on.drag,
+    calendar,
+  });
+  const daysOff = useMemo(
+    () =>
+      timeline.pxPerDay < SHADE_MIN_PX_PER_DAY
+        ? []
+        : nonWorkingRuns(timeline.start, addDays(timeline.start, timeline.days - 1), calendar),
+    [timeline, calendar],
+  );
   usePrintFit(scrollRef);
 
   function toggle(id: number) {
@@ -188,7 +258,7 @@ export function GanttBoard({
     const node = wbs.nodes.get(at.id);
     const handle = (event.target as HTMLElement).closest("[data-gantt-handle]");
     const nudge = on.nudge;
-    const span = handle && node && nudge ? nudged(node, event) : null;
+    const span = handle && node && nudge ? nudged(node, event, calendar) : null;
     if (!span || !nudge) return;
     event.preventDefault();
     on.select(at.id);
@@ -294,6 +364,11 @@ export function GanttBoard({
                       selected={id === selectedId}
                       critical={criticalIds?.has(id) ?? false}
                       criticalIds={criticalIds}
+                      branch={branchIds?.has(id) ?? false}
+                      lateDays={lateOf(schedule?.get(id))}
+                      baseline={
+                        baseline ? ghostOf(node, baseline.get(id), timeline, calendar) : undefined
+                      }
                       listing={id === listingId}
                       resizable={
                         on.drag !== undefined &&
@@ -439,6 +514,14 @@ export function GanttBoard({
               className="pointer-events-none absolute bottom-0"
               style={{ top: headerPx, left: GANTT_GUTTER_PX, width: layout.width }}
             >
+              {daysOff.map((run) => (
+                <span
+                  key={run.start.getTime()}
+                  data-testid="gantt-day-off"
+                  className="absolute inset-y-0 bg-ink/[0.05] print:[print-color-adjust:exact]"
+                  style={{ left: xOf(timeline, run.start), width: run.days * timeline.pxPerDay }}
+                />
+              ))}
               {periods.map((cell) => (
                 <span
                   key={cell.key}

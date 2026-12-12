@@ -13,8 +13,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.ParkingLotItem WHERE ParkingLotItemId = @ParkingLotItemId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([ParkingLotItem])), 255), N'')
+    FROM app.ParkingLotItem WHERE ParkingLotItemId = @ParkingLotItemId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:ParkingLotItem not found', 1;
 
@@ -43,11 +44,13 @@ BEGIN
         THROW 50002, N'CONFLICT:ParkingLotItem was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Delete', N'app.ParkingLotItem', CAST(@ParkingLotItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Delete', N'app.ParkingLotItem', CAST(@ParkingLotItemId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT ParkingLotItemId, IsDeleted, DeletedAtUtc, DeletedBy
              FROM app.ParkingLotItem WHERE ParkingLotItemId = @ParkingLotItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.ParkingLotItem', @EntityId = @ParkingLotItemId;
 
     COMMIT;
 END;

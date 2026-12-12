@@ -56,3 +56,10 @@ The menu had six other groups (Overview, Requirements, Planning, People & Resour
   names them and their order as it names the rest.
 - A unit test checks every built page appears in exactly one group, the six names and orders, and the
   nested-route rule; e2e checks the group buttons, the Financials sub-list and the two new entries.
+
+## Amendment (2026-12-10): Governance status packs
+
+- Added `{ segment: "governance/reports", label: P.statusPacksSection, module: "governance", match: "prefix" }`
+  at the start of the `Governance` group (`Status packs`, followed by `Decision log`, `Risks & issues`,
+  `Assumptions & constraints`, `Parking lot`, and `Q&A`).
+- Gated on the overridable `governance` module (`governance:read`).

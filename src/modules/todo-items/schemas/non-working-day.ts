@@ -72,7 +72,16 @@ export const createNonWorkingDaysInput = z
     /** Someone's time off (ADR-0089); left out, the days are the signed-in person's own. */
     personId: z.number().int().positive().nullish(),
   })
-  .transform((input) => ({ ...input, dates: [...new Set(input.dates)].sort() }));
+  .refine((input) => input.personId == null || input.kind !== "holiday", {
+    message: "A statutory holiday is everyone's",
+    path: ["kind"],
+  })
+  .transform((input) => ({
+    ...input,
+    personId: input.personId ?? null,
+    note: input.personId == null ? input.note : null,
+    dates: [...new Set(input.dates)].sort(),
+  }));
 
 export type CreateNonWorkingDaysInput = z.input<typeof createNonWorkingDaysInput>;
 

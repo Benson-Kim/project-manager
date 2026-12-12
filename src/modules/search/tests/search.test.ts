@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { messages } from "@/lib/messages";
 import {
+  INDEXED_SEARCH_KINDS,
   SEARCH_DEFAULT_TOP_PER_KIND,
   SEARCH_KINDS,
   SEARCH_KIND_REGISTRY,
   SEARCH_BROWSE_MAX_PAGE,
+  buildIndexedHref,
   buildSearchBrowseHref,
   buildSearchHref,
   buildSearchPageHref,
@@ -37,7 +39,7 @@ describe("search schemas and registry", () => {
     });
     expect(parsed.kinds).toEqual(["keyword", "supplier"]);
     expect(globalSearchInput.safeParse({ q: "acme", kinds: [] }).success).toBe(false);
-    expect(globalSearchInput.safeParse({ q: "acme", kinds: ["decision"] }).success).toBe(false);
+    expect(globalSearchInput.safeParse({ q: "acme", kinds: ["lesson"] }).success).toBe(false);
   });
 
   it("buildSearchHref encodes query params safely and rejects invalid ids or projectless non-keywords", () => {
@@ -172,9 +174,7 @@ describe("search schemas and registry", () => {
     expect(buildSearchPageHref("  Gary ", ["stakeholder"])).toBe(
       "/search?q=Gary&kinds=stakeholder",
     );
-    expect(buildSearchPageHref("Gary", ["keyword", "stakeholder", "supplier"])).toBe(
-      "/search?q=Gary",
-    );
+    expect(buildSearchPageHref("Gary", SEARCH_KINDS)).toBe("/search?q=Gary");
   });
 });
 
@@ -193,7 +193,7 @@ describe("search browse params", () => {
   it("is not a browse for a missing or unknown kind", () => {
     expect(parseBrowseParams({})).toBeNull();
     expect(parseBrowseParams({ browse: "" })).toBeNull();
-    expect(parseBrowseParams({ browse: "project" })).toBeNull();
+    expect(parseBrowseParams({ browse: "lesson" })).toBeNull();
     expect(parseBrowseParams({ browse: "Stakeholder" })).toBeNull();
     expect(parseBrowseParams({ browse: "constructor" })).toBeNull();
   });
@@ -224,7 +224,7 @@ describe("search browse params", () => {
       page: 1,
       pageSize: 25,
     });
-    expect(searchBrowseInput.safeParse({ kind: "project" }).success).toBe(false);
+    expect(searchBrowseInput.safeParse({ kind: "lesson" }).success).toBe(false);
     expect(searchBrowseInput.safeParse({ kind: "keyword", page: 0 }).success).toBe(false);
     expect(searchBrowseInput.safeParse({ kind: "keyword", pageSize: 51 }).success).toBe(false);
     expect(searchBrowseInput.safeParse({ kind: "keyword", pageSize: 0 }).success).toBe(false);
@@ -235,5 +235,107 @@ describe("search browse params", () => {
     expect(searchBrowsePageCount(25, 25)).toBe(1);
     expect(searchBrowsePageCount(26, 25)).toBe(2);
     expect(searchBrowsePageCount(100, 10)).toBe(10);
+  });
+});
+
+describe("indexed search kinds", () => {
+  it("lists exactly the fifteen indexed kinds after the three existing ones", () => {
+    expect(INDEXED_SEARCH_KINDS).toEqual([
+      "project",
+      "key-deliverable",
+      "requirement",
+      "risk-issue",
+      "decision",
+      "meeting",
+      "note",
+      "note-tab",
+      "board",
+      "board-card",
+      "todo-item",
+      "daily-activity",
+      "assumption-constraint",
+      "objective",
+      "checklist",
+    ]);
+    expect(SEARCH_KINDS.slice(0, 3)).toEqual(["keyword", "stakeholder", "supplier"]);
+    expect(new Set(SEARCH_KINDS).size).toBe(18);
+  });
+
+  it("gives every kind a label and a group heading", () => {
+    for (const kind of SEARCH_KINDS) {
+      expect(SEARCH_KIND_REGISTRY[kind].kind).toBe(kind);
+      expect(SEARCH_KIND_REGISTRY[kind].label()).toBe(messages.search.kinds[kind]);
+    }
+  });
+
+  it.each([
+    ["project", 4, 4, "/projects/4"],
+    ["key-deliverable", 4, 9, "/projects/4/deliverables?d=9"],
+    ["requirement", 4, 9, "/projects/4/requirements?id=9"],
+    ["risk-issue", 4, 9, "/projects/4/risks-issues?id=9"],
+    ["decision", 4, 9, "/projects/4/decisions?id=9"],
+    ["meeting", 4, 9, "/projects/4/meetings/9"],
+    ["note", 4, 9, "/projects/4/notes/9"],
+    ["note-tab", 4, 9, "/projects/4/notes"],
+    ["board", 4, 9, "/projects/4/boards/9"],
+    ["board-card", 4, 9, "/projects/4/boards"],
+    ["todo-item", 4, 9, "/projects/4/todos?id=9"],
+    ["daily-activity", 4, 9, "/projects/4/daily-activities?id=9"],
+    ["assumption-constraint", 4, 9, "/projects/4/assumptions-constraints?id=9"],
+    ["objective", 4, 9, "/projects/4/objectives?id=9"],
+    ["checklist", 4, 9, "/projects/4/checklists?checklist=9"],
+  ] as const)("links a %s hit to its page", (kind, projectId, id, href) => {
+    expect(buildIndexedHref(kind, projectId, id)).toBe(href);
+    expect(
+      searchHitSchema.safeParse({
+        kind,
+        id,
+        projectId,
+        projectName: "Alpha",
+        title: "Hit",
+        snippet: null,
+        href,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("links a record with no project to the page that exists outside projects", () => {
+    expect(buildIndexedHref("todo-item", null, 5)).toBe("/todo?id=5");
+    expect(buildIndexedHref("daily-activity", null, 5)).toBe("/daily-activities?id=5");
+    expect(buildIndexedHref("note", null, 5)).toBe("/notes/5");
+    expect(buildIndexedHref("board", null, 5)).toBe("/boards/5");
+    expect(buildIndexedHref("meeting", null, 5)).toBeNull();
+    expect(() => buildIndexedHref("decision", null, 5)).toThrow();
+    expect(() => buildIndexedHref("objective", 2, 0)).toThrow();
+  });
+
+  it("refuses a hit whose link leaves its project or the app", () => {
+    const base = { kind: "decision", id: 9, projectName: "Alpha", title: "Hit", snippet: null };
+    expect(
+      searchHitSchema.safeParse({ ...base, projectId: 2, href: "/projects/23/decisions?id=9" })
+        .success,
+    ).toBe(false);
+    expect(
+      searchHitSchema.safeParse({ ...base, projectId: 2, href: "//evil.test/x" }).success,
+    ).toBe(false);
+    expect(
+      searchHitSchema.safeParse({
+        ...base,
+        kind: "todo-item",
+        projectId: null,
+        projectName: null,
+        href: "/projects/2/todos?id=9",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts the new kinds in the URL and the search input", () => {
+    expect(parseKindsParam("note-tab,project")).toEqual({
+      ok: true,
+      kinds: ["project", "note-tab"],
+    });
+    expect(globalSearchInput.parse({ q: "plan", kinds: ["checklist"] }).kinds).toEqual([
+      "checklist",
+    ]);
   });
 });

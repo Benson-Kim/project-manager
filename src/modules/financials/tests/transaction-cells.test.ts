@@ -18,6 +18,10 @@ const invoice: TransactionDto = {
   description: null,
   amount: "150.00",
   taxRate: "0.056879",
+  kind: "actual",
+  commitmentId: 3,
+  purchaseOrderRef: null,
+  supplierId: null,
   isForecast: false,
   rowVer: 9,
 };
@@ -31,6 +35,10 @@ describe("transactions datasheet cells (ADR-0029 amendment)", () => {
       reference: "F-1",
       description: "",
       amount: "150.00",
+      kind: "actual",
+      commitmentId: "3",
+      purchaseOrderRef: "",
+      supplierId: "",
       isForecast: "",
     });
     expect(transactionValues({ ...invoice, fiscalYear: 2024 }, APRIL).fiscalYear).toBe("2024");
@@ -53,6 +61,39 @@ describe("transactions datasheet cells (ADR-0029 amendment)", () => {
     });
     expect(withTransactionCell(invoice, "reference", "", APRIL).reference).toBeNull();
     expect(withTransactionCell(invoice, "amount", "1,200", APRIL).amount).toBe("1,200");
+    expect(withTransactionCell(invoice, "supplierId", "4", APRIL).supplierId).toBe(4);
+    expect(withTransactionCell(invoice, "commitmentId", "", APRIL).commitmentId).toBeNull();
+    expect(withTransactionCell(invoice, "purchaseOrderRef", "PO-9", APRIL)).toMatchObject({
+      purchaseOrderRef: "PO-9",
+    });
+  });
+
+  it("drops the drawdown when a row becomes a purchase order, and reads unknown kinds as invoices", () => {
+    expect(withTransactionCell(invoice, "kind", "committed", APRIL)).toMatchObject({
+      kind: "committed",
+      commitmentId: null,
+    });
+    expect(withTransactionCell(invoice, "kind", "refund", APRIL)).toMatchObject({
+      kind: "actual",
+      commitmentId: 3,
+    });
+    expect(
+      newTransactionValues({ kind: "committed", commitmentId: "3", amount: "500" }),
+    ).toMatchObject({ kind: "committed", commitmentId: "" });
+  });
+
+  it("never leaves a purchase order marked as still expected", () => {
+    const expected = { ...invoice, isForecast: true };
+    expect(withTransactionCell(expected, "kind", "committed", APRIL)).toMatchObject({
+      kind: "committed",
+      isForecast: false,
+    });
+    expect(withTransactionCell(expected, "kind", "actual", APRIL)).toMatchObject({
+      isForecast: true,
+    });
+    expect(
+      newTransactionValues({ kind: "committed", isForecast: "on", amount: "500" }),
+    ).toMatchObject({ isForecast: "" });
   });
 
   it("builds a new transaction from the new-entry row", () => {
@@ -63,6 +104,10 @@ describe("transactions datasheet cells (ADR-0029 amendment)", () => {
       reference: "",
       description: "",
       amount: "80",
+      kind: "actual",
+      commitmentId: "",
+      purchaseOrderRef: "",
+      supplierId: "",
       isForecast: "",
     });
   });

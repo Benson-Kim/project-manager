@@ -3,6 +3,7 @@ import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { OPTION_COLORS, type LookupListKey } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
+import { visibilityScopeSchema } from "@/lib/visibility";
 import { moscowSchema } from "@/modules/requirements/schemas/moscow";
 import { requirementText } from "@/modules/requirements/schemas/requirement-form";
 import {
@@ -10,7 +11,21 @@ import {
   solutionTypeSchema,
 } from "@/modules/requirements/schemas/requirement-types";
 import { DEPENDENCY_TYPES, LAG_MAX_DAYS, LAG_MIN_DAYS, type WbsLink } from "./wbs-dependencies";
-import { utcDay, type WbsItem, type WbsRequirement } from "./wbs";
+import {
+  DEFAULT_ROLLUP_MODE,
+  PROGRESS_ROLLUP_MODES,
+  utcDay,
+  type ProgressRollupMode,
+  type WbsItem,
+  type WbsRequirement,
+} from "./wbs";
+import {
+  DEFAULT_WORKWEEK_MASK,
+  WORKING_DAYS_MODES,
+  WORKWEEK_MASK_MAX,
+  WORKWEEK_MASK_MIN,
+  type WorkingDaysMode,
+} from "./work-calendar";
 
 /**
  * KeyDeliverable (app.KeyDeliverable ← tblKeyRequirementsDeliverable) — zod
@@ -169,7 +184,11 @@ export const keyDeliverableRowSchema = z
     SubItemCount: z.number().int().nonnegative().optional(),
     /** Migration 051 (ADR-0052); optional, as the work breakdown columns are. */
     Budget: z.number().nonnegative().nullable().optional(),
+    /** Migration 131; optional, so a row from a database before it still parses. */
+    PercentComplete: z.number().min(0).max(100).nullable().optional(),
+    PlannedHours: z.number().nonnegative().nullable().optional(),
     Note: z.string().nullable().optional(),
+    VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
     CreatedAtUtc: z.date(),
     UpdatedAtUtc: z.date().nullable(),
     RowVer: rowVerSchema,
@@ -219,7 +238,11 @@ export const wbsRowSchema = z
     PredecessorsJson: z.unknown().optional(),
     /** Optional, so a row from a database before migration 051 still parses (ADR-0052). */
     Budget: z.number().nonnegative().nullable().optional(),
+    /** Optional, so a row from a database before migration 131 still parses as not stated. */
+    PercentComplete: z.number().min(0).max(100).nullable().optional(),
+    PlannedHours: z.number().nonnegative().nullable().optional(),
     Note: z.string().nullable().optional(),
+    VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
     CreatedAtUtc: z.date(),
     RowVer: rowVerSchema,
   })
@@ -240,7 +263,10 @@ export const wbsRowSchema = z
     assignees: parseAssigneesJson(r.AssigneesJson),
     requirements: parseRequirementsJson(r.RequirementsJson),
     budget: r.Budget ?? null,
+    percentComplete: r.PercentComplete ?? null,
+    plannedHours: r.PlannedHours ?? null,
     note: r.Note ?? null,
+    visibilityScope: r.VisibilityScope,
     rowVer: r.RowVer,
   }));
 
@@ -252,7 +278,52 @@ export const wbsWindowSchema = z.object({
   ProjectStartDate: z.date().nullable(),
   ProjectEndDate: z.date().nullable(),
   Stamp: z.coerce.number().int().nonnegative(),
+  /** Migration 131; optional, so a database before it reads as every day, rolled by duration. */
+  ProgressRollupMode: z.enum(PROGRESS_ROLLUP_MODES).optional(),
+  WorkingDaysMode: z.enum(WORKING_DAYS_MODES).optional(),
+  WorkweekMask: z.number().int().min(WORKWEEK_MASK_MIN).max(WORKWEEK_MASK_MAX).optional(),
+  /** On the first row only: the statutory holidays, a JSON array of YYYY-MM-DD strings. */
+  HolidaysJson: z.string().nullable().optional(),
 });
+
+/** usp_KeyDeliverable_GanttData sends at most this many holidays (its TOP). */
+export const MAX_GANTT_HOLIDAYS = 4000;
+
+const holidayList = z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(MAX_GANTT_HOLIDAYS);
+
+/** NULL is none; malformed JSON throws, as in parseAssigneesJson. */
+export function parseHolidaysJson(raw: string | null | undefined): string[] {
+  if (raw === null || raw === undefined || raw === "") return [];
+  return holidayList.parse(JSON.parse(raw));
+}
+
+/** The project's working week and statutory holidays, as calendarFor takes them. */
+export interface WbsWorkingDays {
+  mode: WorkingDaysMode;
+  workweekMask: number;
+  holidays: string[];
+}
+
+export const EVERY_DAY_WORKING: WbsWorkingDays = {
+  mode: "Calendar",
+  workweekMask: DEFAULT_WORKWEEK_MASK,
+  holidays: [],
+};
+
+/** The schedule settings on a GanttData row, with a database before migration 131 read as before. */
+export function scheduleSettingsOf(
+  row: z.infer<typeof wbsWindowSchema> | undefined,
+  holidays: string[],
+): { rollupMode: ProgressRollupMode; workingDays: WbsWorkingDays } {
+  return {
+    rollupMode: row?.ProgressRollupMode ?? DEFAULT_ROLLUP_MODE,
+    workingDays: {
+      mode: row?.WorkingDaysMode ?? "Calendar",
+      workweekMask: row?.WorkweekMask ?? DEFAULT_WORKWEEK_MASK,
+      holidays,
+    },
+  };
+}
 
 /** The project's breakdown and its window (for a first item's default dates). */
 export interface WbsData {
@@ -266,6 +337,10 @@ export interface WbsData {
   projectEnd: Date | null;
   /** Orders two reads of the breakdown: the larger one is the newer. */
   stamp: number;
+  /** How a parent weighs its sub-items' progress (migration 131). */
+  rollupMode: ProgressRollupMode;
+  /** The working calendar the schedule counts in; plain data, so it crosses to the client. */
+  workingDays: WbsWorkingDays;
 }
 
 /** Lives with the progress rule it feeds (schemas/wbs.ts); re-exported for the list views. */
@@ -284,6 +359,33 @@ export const budgetSchema = z.preprocess(
     .min(0, messages.keyDeliverables.budgetInvalid)
     .max(MAX_BUDGET, messages.keyDeliverables.budgetInvalid)
     .refine(twoDecimals, messages.keyDeliverables.budgetInvalid)
+    .nullable(),
+);
+
+/** DECIMAL(9, 2): CK_KeyDeliverable_PlannedHours keeps it at 0 or more. */
+export const MAX_PLANNED_HOURS = 9_999_999.99;
+
+const blankIsNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
+
+/** A blank form value is "not stated", never 0 (CK_KeyDeliverable_PercentComplete). */
+export const percentCompleteSchema = z.preprocess(
+  blankIsNull,
+  z.coerce
+    .number({ error: messages.keyDeliverables.schedule.percentInvalid })
+    .min(0, messages.keyDeliverables.schedule.percentInvalid)
+    .max(100, messages.keyDeliverables.schedule.percentInvalid)
+    .refine(twoDecimals, messages.keyDeliverables.schedule.percentInvalid)
+    .nullable(),
+);
+
+/** A blank form value is no planned effort, never 0. */
+export const plannedHoursSchema = z.preprocess(
+  blankIsNull,
+  z.coerce
+    .number({ error: messages.keyDeliverables.schedule.hoursInvalid })
+    .min(0, messages.keyDeliverables.schedule.hoursInvalid)
+    .max(MAX_PLANNED_HOURS, messages.keyDeliverables.schedule.hoursInvalid)
+    .refine(twoDecimals, messages.keyDeliverables.schedule.hoursInvalid)
     .nullable(),
 );
 
@@ -307,6 +409,10 @@ const deliverableFields = {
   color: wbsColorSchema.optional(),
   /** Omitted = keep the budget (update) or none (create); null clears it (ADR-0052). */
   budget: budgetSchema.optional(),
+  /** Omitted = keep (update) or not stated (create); null clears it (migration 131). */
+  percentComplete: percentCompleteSchema.optional(),
+  plannedHours: plannedHoursSchema.optional(),
+  visibilityScope: visibilityScopeSchema.optional(),
 };
 
 const itemId = z.number().int().positive();

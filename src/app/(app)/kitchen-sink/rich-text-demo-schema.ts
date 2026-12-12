@@ -15,6 +15,6 @@ export const richTextDemoSample =
   'and <s>struck</s> text in <span style="font-family: Cambria; font-size: 14pt">Cambria 14</span>.</p>' +
   "<ul><li><p>First point</p></li><li><p>Second point</p></li></ul>";
 
-/** Seeded Access HTML (db/seed/018_it_resource_item.sql, item 10): legacy markup to convert. */
+/** Legacy Access HTML: markup to convert. */
 export const accessLegacySample =
   '<div>T<u>his </u>field support <strong>rich </strong>text <font\r\nface="Arial Rounded MT Bold" size=5><em>editing</em></font></div>';

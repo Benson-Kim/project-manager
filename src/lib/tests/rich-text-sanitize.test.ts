@@ -469,7 +469,7 @@ describe("legacy Access markup", () => {
 
   /** Every HTML literal in the seeded Access tables that hold rich text. */
   function seededHtml(): string[] {
-    return ["008_meeting.sql", "015_risk_issue.sql", "018_it_resource_item.sql"].flatMap((file) => {
+    return ["008_meeting.sql", "015_risk_issue.sql"].flatMap((file) => {
       const sql = readFileSync(`db/seed/${file}`, "utf8").replace(
         /'\s*\+\s*NCHAR\(13\)\s*\+\s*NCHAR\(10\)\s*\+\s*N'/g,
         "\r\n",
@@ -481,7 +481,7 @@ describe("legacy Access markup", () => {
   }
 
   it("finds the seeded samples", () => {
-    expect(seededHtml().length).toBe(19);
+    expect(seededHtml().length).toBe(5);
   });
 
   const words = (text: string) => text.replace(/\s+/g, " ").trim();

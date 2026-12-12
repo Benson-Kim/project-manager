@@ -21,11 +21,20 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT;
-    SELECT @ProjectId = m.ProjectId
+    DECLARE @ProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @ProjectId = m.ProjectId, @VisibilityScope = m.VisibilityScope
     FROM app.Meeting AS m
     WHERE m.MeetingId = @MeetingId AND m.IsDeleted = 0;
     IF @ProjectId IS NULL
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Meeting not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -81,9 +90,9 @@ BEGIN
         END
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, CASE WHEN @Before IS NULL THEN N'Create' ELSE N'Update' END,
-            N'app.MeetingMinutesSection', CAST(@Id AS NVARCHAR(64)), @Before,
+            N'app.MeetingMinutesSection', CAST(@Id AS NVARCHAR(64)), @ProjectId, LEFT(TRIM(@Title), 255), @Before,
             (SELECT MeetingMinutesSectionId, MeetingId, SectionKey, Title, Body, SortOrder
              FROM app.MeetingMinutesSection WHERE MeetingMinutesSectionId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

@@ -18,7 +18,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 1;
+         @MinLevel = N'Viewer', @Permission = N'keywords:read', @AllowProjectless = 1;
 
     SELECT KeywordId,
            [ProjectId],

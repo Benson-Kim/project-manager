@@ -14,6 +14,8 @@ RETURN
            l.CostCategory,
            l.FundingSource,
            l.Supplier,
+           l.SupplierId,
+           l.KeyDeliverableId,
            l.GlAccount,
            l.FinancialTaxProfileId,
            l.IsRecurrent,

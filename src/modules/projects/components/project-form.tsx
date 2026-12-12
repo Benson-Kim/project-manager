@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { StoredDates } from "@/components/ui/form/stored-dates";
-import { DatePicker, Input, Switch, Textarea } from "@/components/ui/form/inputs";
+import { DatePicker, Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
 import { LabelMultiSelect } from "@/components/ui/form/label-multi-select";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
@@ -20,8 +20,11 @@ import { Panel } from "@/components/ui/panel";
 import { createProjectAction, deleteProjectAction, updateProjectAction } from "../actions";
 import type { ProjectRow } from "../schemas/project";
 import { projectFormSchema, updateProjectFormSchema } from "../schemas/project-form";
+import { PROGRESS_ROLLUP_MODES } from "@/modules/key-deliverables/schemas/wbs";
+import { WORKING_DAYS_MODES } from "@/modules/key-deliverables/schemas/work-calendar";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { notifySaved } from "@/lib/cross-window";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 
 /**
  * The charter workspace form (ADR-0010 full-route exception):
@@ -200,21 +203,39 @@ export function ProjectForm({
               name="projectManager"
               errors={form.errors.projectManager}
             >
-              <Input name="projectManager" defaultValue={project?.ProjectManager ?? ""} />
+              <PersonPicker
+                personIdName="projectManagerPersonId"
+                textName="projectManager"
+                defaultPersonId={project?.ProjectManagerPersonId}
+                defaultPersonName={project?.ProjectManagerPersonName}
+                defaultText={project?.ProjectManager}
+              />
             </Field>
             <Field
               label={messages.projects.businessAnalyst}
               name="businessAnalyst"
               errors={form.errors.businessAnalyst}
             >
-              <Input name="businessAnalyst" defaultValue={project?.BusinessAnalyst ?? ""} />
+              <PersonPicker
+                personIdName="businessAnalystPersonId"
+                textName="businessAnalyst"
+                defaultPersonId={project?.BusinessAnalystPersonId}
+                defaultPersonName={project?.BusinessAnalystPersonName}
+                defaultText={project?.BusinessAnalyst}
+              />
             </Field>
             <Field
               label={messages.projects.sponsor}
               name="projectSponsor"
               errors={form.errors.projectSponsor}
             >
-              <Input name="projectSponsor" defaultValue={project?.ProjectSponsor ?? ""} />
+              <PersonPicker
+                personIdName="projectSponsorPersonId"
+                textName="projectSponsor"
+                defaultPersonId={project?.ProjectSponsorPersonId}
+                defaultPersonName={project?.ProjectSponsorPersonName}
+                defaultText={project?.ProjectSponsor}
+              />
             </Field>
             <Field
               label={messages.projects.dateOfProject}
@@ -388,6 +409,40 @@ export function ProjectForm({
                 name="estimatedCompletionDate"
                 defaultValue={toDateInput(project?.EstimatedCompletionDate)}
               />
+            </Field>
+            <Field
+              label={messages.keyDeliverables.schedule.workingDays}
+              name="workingDaysMode"
+              errors={form.errors.workingDaysMode}
+            >
+              <Select
+                name="workingDaysMode"
+                data-testid="project-working-days"
+                defaultValue={project?.WorkingDaysMode ?? "Calendar"}
+              >
+                {WORKING_DAYS_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {messages.keyDeliverables.schedule.workingDaysModes[mode]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              label={messages.keyDeliverables.schedule.rollupMode}
+              name="progressRollupMode"
+              errors={form.errors.progressRollupMode}
+            >
+              <Select
+                name="progressRollupMode"
+                data-testid="project-rollup-mode"
+                defaultValue={project?.ProgressRollupMode ?? "Duration"}
+              >
+                {PROGRESS_ROLLUP_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {messages.keyDeliverables.schedule.rollupModes[mode]}
+                  </option>
+                ))}
+              </Select>
             </Field>
           </div>
           <Field label={messages.projects.statusComments} name="projectStatusCom">

@@ -17,7 +17,7 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'governance:read';
 
     SELECT k.KeyDeliverableId,
            k.[KeyRequirement] AS ProductName,

@@ -6,6 +6,12 @@ import { toDateInput } from "@/lib/format";
 import { listChoice } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
 import { richTextSchema, RICH_TEXT_FIELD_MAX } from "@/lib/rich-text/schema";
+import { visibilityScopeSchema, type VisibilityScope } from "@/lib/visibility";
+import {
+  optionalPersonId,
+  personCell,
+  personFormValues,
+} from "@/modules/people/schemas/person-ref";
 import type { RiskIssueRow } from "./risk-issue";
 
 /**
@@ -59,7 +65,9 @@ const riskIssueFields = z.object({
     .max(255)
     .optional()
     .transform((v) => (v ? v : null)),
+  ownerPersonId: optionalPersonId,
   dueDate: dateInput,
+  visibilityScope: visibilityScopeSchema.optional(),
   issueType: listChoice,
   raisedBy: z
     .string()
@@ -105,8 +113,20 @@ export const updateRiskIssueFormSchema = riskIssueFields
 
 export type UpdateRiskIssueFormValues = z.output<typeof updateRiskIssueFormSchema>;
 
+/** The owner a record shows and the list's Owner cell edits: a linked person, or a typed name. */
+export const RISK_ISSUE_OWNER = personCell<RiskIssueRow>({
+  field: "owner",
+  personField: "ownerPersonId",
+  personId: (row) => row.OwnerPersonId,
+  personName: (row) => row.OwnerPersonName,
+  text: (row) => row.Owner,
+});
+
 /** A record as the update form's values — what a datasheet cell edit sends (ADR-0023). */
-export function riskIssueFormValues(row: RiskIssueRow): FormValues {
+export function riskIssueFormValues(
+  row: Omit<RiskIssueRow, "VisibilityScope"> & { VisibilityScope?: VisibilityScope },
+): FormValues {
+  const owner = personFormValues(row.OwnerPersonId, formText(row.Owner));
   return {
     riskIssueId: String(row.RiskIssueId),
     rowVer: String(row.RowVer),
@@ -119,8 +139,10 @@ export function riskIssueFormValues(row: RiskIssueRow): FormValues {
     impact: formText(row.Impact),
     probability: formText(row.Probability),
     mitigationPlan: formText(row.MitigationPlan),
-    owner: formText(row.Owner),
+    owner: owner.text,
+    ownerPersonId: owner.personId,
     dueDate: toDateInput(row.DueDate),
+    visibilityScope: row.VisibilityScope ?? "Shared",
     issueType: formText(row.IssueType),
     raisedBy: formText(row.RaisedBy),
     reportAuthor: formText(row.ReportAuthor),

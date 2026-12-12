@@ -136,7 +136,9 @@ describe("the notebook workspace", () => {
     // was lost: the page kept the template's title and none of its words.
     const start = source.indexOf('if (mode === "new-page") {');
     expect(start).toBeGreaterThan(-1);
-    const newPage = source.slice(start, source.indexOf("setTitle(template.title);", start));
+    const end = source.indexOf("if (filled.title) setTitle(filled.title);", start);
+    expect(end).toBeGreaterThan(start);
+    const newPage = source.slice(start, end);
     expect(newPage).toContain("createNoteTabAction");
     expect(newPage).toContain("updateNoteTabAction");
     expect(newPage).toContain("rowVer: created.data.RowVer");

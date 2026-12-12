@@ -14,7 +14,9 @@ USE ProjectManager;
 GO
 CREATE OR ALTER FUNCTION dbo.ufn_Requirement_Links
 (
-    @RequirementId INT
+    @RequirementId INT,
+    @ActorRole     NVARCHAR(50) = N'Admin',
+    @ActorUserId   INT          = 0
 )
 RETURNS TABLE
 AS
@@ -54,7 +56,10 @@ RETURN
             FROM app.RequirementDeliverable AS d
             JOIN app.KeyDeliverable AS kd
                 ON kd.KeyDeliverableId = d.KeyDeliverableId AND kd.IsDeleted = 0
+            CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, kd.ProjectId, N'key-deliverables') kcr
+            CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) kvis
             WHERE d.RequirementId = @RequirementId AND d.LinkStatus <> 'Retired'
+              AND kcr.CanRead = 1 AND kvis.CanSee = 1
             ORDER BY d.SortOrder, d.KeyDeliverableId
             FOR JSON PATH, INCLUDE_NULL_VALUES
         );

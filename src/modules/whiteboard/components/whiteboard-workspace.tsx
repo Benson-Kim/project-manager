@@ -1,13 +1,31 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
+import {
+  copyFileName,
+  saveTwoStepCopy,
+  type ConflictRecovery,
+} from "@/components/ui/conflict-recovery";
 import { usePrintWhenReady } from "@/components/ui/print-button";
 import { SaveDot } from "@/components/ui/save-dot";
+import { notifySaved } from "@/lib/cross-window";
 import { messages } from "@/lib/messages";
-import { readBoardScene, type WhiteboardRow, type WhiteboardSummary } from "../schemas/whiteboard";
+import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
+import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
+import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
+import { createWhiteboardAction, saveWhiteboardAction } from "../actions";
+import type { BoardScene } from "../model/scene";
+import {
+  readBoardScene,
+  WHITEBOARD_NAME_MAX,
+  type WhiteboardRow,
+  type WhiteboardSummary,
+} from "../schemas/whiteboard";
 import { useWhiteboardSave, type SaveStatus } from "./use-whiteboard-save";
 import type { BoardControls } from "./whiteboard-canvas";
 import { WhiteboardMenu } from "./whiteboard-menu";
@@ -21,7 +39,7 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   unsaved: M.unsaved,
   saving: M.saving,
   failed: M.saveFailed,
-  conflict: M.conflict,
+  conflict: messages.conflictRecovery.status,
   tooLarge: M.tooLarge,
 };
 
@@ -61,14 +79,50 @@ export function WhiteboardWorkspace({
   can: { create: boolean; update: boolean; delete: boolean };
 }) {
   const [{ scene: initial, readable }] = useState(() => readBoardScene(row.BoardJson));
-  const canEdit = can.update && readable;
+  const presence = useEditSession({
+    entity: EDIT_SESSION_ENTITIES.whiteboard.name,
+    entityId: row.WhiteboardId,
+    canEdit: can.update && readable,
+  });
+  const canEdit = can.update && readable && !presence.viewOnly;
   const [scene, setScene] = useState(initial);
   const saver = useWhiteboardSave(row.WhiteboardId, row.RowVer, scene, canEdit);
+  const router = useRouter();
+  const unfilledCopy = useRef<WhiteboardSummary | null>(null);
   const problem =
     saver.status === "failed" || saver.status === "conflict" || saver.status === "tooLarge";
   const fullscreen = useFullscreen();
   const [board, setBoard] = useState<BoardControls | null>(null);
   const printing = usePrintBoard(board);
+  const drawn = (): BoardScene => board?.flush() ?? scene;
+  const recovery: ConflictRecovery = {
+    unsavedCopy: () => ({
+      fileName: copyFileName(messages.conflictRecovery.fileName(row.Name), "json"),
+      type: "application/json",
+      content: JSON.stringify(drawn()),
+    }),
+    saveAsNew: can.create
+      ? async () => {
+          const copy = await saveTwoStepCopy(unfilledCopy, {
+            create: () =>
+              createWhiteboardAction({
+                projectId,
+                name: messages.conflictRecovery.copyOf(row.Name).slice(0, WHITEBOARD_NAME_MAX),
+              }),
+            fill: (created) =>
+              saveWhiteboardAction({
+                whiteboardId: created.WhiteboardId,
+                board: drawn(),
+                rowVer: created.RowVer,
+              }),
+          });
+          if (!copy.ok) return copy;
+          notifySaved();
+          router.push(`?board=${copy.created.WhiteboardId}`);
+          return { ok: true };
+        }
+      : undefined,
+  };
   const toolButton = (testId: string, label: string, onClick: () => void) => (
     <Button
       type="button"
@@ -104,7 +158,10 @@ export function WhiteboardWorkspace({
           rowVer={saver.rowVer}
           withRowVer={saver.withRowVer}
         />
-        {!canEdit ? <p className="text-xs text-ink-muted">{M.readOnly}</p> : null}
+        {!canEdit && !presence.viewOnly ? (
+          <p className="text-xs text-ink-muted">{M.readOnly}</p>
+        ) : null}
+        <EditPresence session={presence} />
         <div className="ml-auto flex flex-wrap items-center gap-1">
           {canEdit && problem ? (
             <p
@@ -123,17 +180,12 @@ export function WhiteboardWorkspace({
               status={saver.status}
             />
           ) : null}
-          {saver.status === "conflict" ? (
-            <Button
-              type="button"
-              size="compact"
-              variant="secondary"
-              data-testid="whiteboard-reload"
-              onClick={() => window.location.reload()}
-            >
-              {M.reload}
-            </Button>
-          ) : null}
+          <ConflictRecoveryButton
+            conflict={saver.status === "conflict"}
+            recovery={recovery}
+            size="compact"
+            testId="whiteboard-reload"
+          />
           {toolButton("whiteboard-back-to-content", M.backToContent, () =>
             board?.scrollToContent(),
           )}

@@ -14,6 +14,7 @@ export const DAILY_ACTIVITY_BUILT_IN_COLUMNS = [
   { key: "ActivityStatus", name: M.activityStatus },
   { key: "Comments", name: M.comments },
   { key: "CompleteDate", name: M.columns.completeDate },
+  { key: "TimeSpent", name: M.timeSpent },
 ] as const;
 
 export const dailyActivityColumnSchema = columnSchemaFor("DailyActivity");

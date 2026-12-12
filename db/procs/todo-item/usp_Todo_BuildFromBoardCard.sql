@@ -34,7 +34,7 @@ BEGIN
         THROW 50001, N'NOT_FOUND:Card not found', 1;
 
     EXEC dbo.usp_Board_AssertAccess
-         @BoardId = @BoardId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @BoardId = @BoardId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'boards:read';
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'todo-items:create', @AllowProjectless = 1;
@@ -49,12 +49,13 @@ BEGIN
                NULLIF(LTRIM(RTRIM(c.Title)), N''),
                CASE WHEN dv.DeliverableState = 'live'
                     THEN NULLIF(LTRIM(RTRIM(dv.DeliverableTitle)), N'') END,
-               CASE WHEN ra.AccessLevel IS NOT NULL AND rq.IsDeleted = 0
+               CASE WHEN ra.AccessLevel IS NOT NULL AND rcr.CanRead = 1 AND rq.IsDeleted = 0
                     THEN NULLIF(LTRIM(RTRIM(rq.Requirement)), N'') END,
                N'(untitled card)')
     FROM app.BoardCard c
     LEFT JOIN app.Requirement rq ON rq.RequirementId = c.RequirementId
     OUTER APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, rq.ProjectId, 0) ra
+    OUTER APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, rq.ProjectId, N'requirements') rcr
     CROSS APPLY dbo.ufn_BoardCard_Deliverable(c.KeyDeliverableId, @ActorRole, @ActorUserId) dv
     WHERE c.BoardCardId = @BoardCardId AND c.BoardId = @BoardId AND c.IsDeleted = 0;
     IF @Found = 0
@@ -85,15 +86,19 @@ BEGIN
     VALUES (@Id, @DueDate, 0, @ActorUserId);
     DECLARE @AlertId INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'BuildFromBoardCard', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'BuildFromBoardCard', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Label)), 255), N''),
             (SELECT TodoItemId, [ProjectId], [BoardCardId], [TodoItem], [DueDate], [Status]
              FROM app.TodoItem WHERE TodoItemId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)),
-           (@ActorUserId, N'Create', N'app.TodoAlert', CAST(@AlertId AS NVARCHAR(64)),
+           (@ActorUserId, @ProjectId, N'Create', N'app.TodoAlert', CAST(@AlertId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Label)), 255), N''),
             (SELECT TodoAlertId, [TodoItemId], [AlertDay], [IsDismissed]
              FROM app.TodoAlert WHERE TodoAlertId = @AlertId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @Id;
 
     COMMIT;
 

@@ -37,8 +37,8 @@ BEGIN
     IF @FinancialId IS NULL
         THROW 50001, N'NOT_FOUND:Document not found', 1;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = FinancialId, @ProjectId = ProjectId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
@@ -71,8 +71,9 @@ BEGIN
         THROW 50002, N'CONFLICT:The document was changed by someone else', 1;
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.FinancialDocument', CAST(@FinancialDocumentId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.FinancialDocument', CAST(@FinancialDocumentId AS NVARCHAR(64)),
+            @ProjectId, NULLIF(LEFT(@Name, 255), N''), @Before,
             (SELECT * FROM dbo.ufn_FinancialDocument_Row(@FinancialDocumentId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

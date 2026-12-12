@@ -49,7 +49,8 @@ BEGIN
     IF @CardsPerList > 200 SET @CardsPerList = 200;
 
     EXEC dbo.usp_Board_AssertAccess
-         @BoardId = @BoardId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @BoardId = @BoardId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Viewer', @Permission = N'boards:read';
 
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
@@ -88,7 +89,8 @@ BEGIN
            @Stamp AS Stamp,
            @ActiveSprintId AS ActiveSprintId,
            (SELECT COUNT(*) FROM app.BoardCard
-            WHERE BoardId = @BoardId AND IsDeleted = 0 AND BoardSprintId IS NULL) AS BacklogCount
+            WHERE BoardId = @BoardId AND IsDeleted = 0 AND BoardSprintId IS NULL) AS BacklogCount,
+           b.SyncDeliverableStatus
     FROM app.Board b
     CROSS APPLY dbo.ufn_Board_AccessLevel(@ActorRole, @ActorUserId, b.ProjectId, b.CreatedBy) acc
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, b.ProjectId, N'boards') ov
@@ -108,7 +110,8 @@ BEGIN
             WHERE c.BoardId = @BoardId AND c.IsDeleted = 0
               AND c.BoardColumnId = col.BoardColumnId) AS CardCount,
            (SELECT COUNT(*) FROM dbo.ufn_Board_CardsInScope(@BoardId) s
-            WHERE s.BoardColumnId = col.BoardColumnId) AS WipCount
+            WHERE s.BoardColumnId = col.BoardColumnId) AS WipCount,
+           col.MappedDeliverableStatus
     FROM app.BoardColumn col
     WHERE col.BoardId = @BoardId AND col.IsDeleted = 0
     ORDER BY col.SortOrder ASC, col.BoardColumnId ASC;
@@ -176,9 +179,13 @@ BEGIN
         FROM app.BoardCard c
         LEFT JOIN app.Requirement rq ON rq.RequirementId = c.RequirementId
         OUTER APPLY dbo.ufn_Requirement_AncestorPath(rq.RequirementId) rp
-        OUTER APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, rq.ProjectId, 0) ra
+        OUTER APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, rq.ProjectId, N'requirements') rcr
+        OUTER APPLY (SELECT CASE WHEN ISNULL(rcr.CanRead, 1) = 1 THEN a.AccessLevel END AS AccessLevel
+                     FROM dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, rq.ProjectId, 0) a) ra
         LEFT JOIN app.KeyDeliverable kd ON kd.KeyDeliverableId = c.KeyDeliverableId
         OUTER APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, kd.ProjectId, 0) da
+        OUTER APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, kd.ProjectId, N'key-deliverables') dcr
+        OUTER APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) dvis
         WHERE c.BoardId = @BoardId
           AND c.IsDeleted = 0
           AND (@View = 'plan'
@@ -189,7 +196,9 @@ BEGIN
                OR c.Title LIKE N'%' + @Search + N'%' ESCAPE N'\'
                OR (rq.RequirementId IS NOT NULL AND rq.IsDeleted = 0 AND ra.AccessLevel IS NOT NULL
                    AND rq.Requirement LIKE N'%' + @Search + N'%' ESCAPE N'\')
-               OR (kd.KeyDeliverableId IS NOT NULL AND kd.IsDeleted = 0 AND da.AccessLevel IS NOT NULL
+               OR (kd.KeyDeliverableId IS NOT NULL AND kd.IsDeleted = 0
+                   AND dcr.CanRead = 1 AND dvis.CanSee = 1
+                   AND da.AccessLevel IS NOT NULL
                    AND kd.[KeyRequirement] LIKE N'%' + @Search + N'%' ESCAPE N'\'))
     ),
     ranked AS (

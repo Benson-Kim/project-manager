@@ -7,6 +7,11 @@ import { getUserPreference } from "@/lib/repositories/user-preference";
 import { IdleTimeoutSetting } from "@/modules/auth/components/idle-timeout-setting";
 import { backupStatusFile } from "@/modules/backup/repository/backup-status";
 import { CalendarFeedSetting } from "@/modules/calendar-sync/components/calendar-feed-setting";
+import { CalendarSyncSetting } from "@/modules/calendar-sync/components/calendar-sync-setting";
+import { connectNotice } from "@/modules/calendar-sync/components/sync-notice";
+import { readConnectOutcome } from "@/modules/calendar-sync/connect-outcome";
+import { listMyCalendarConnections } from "@/modules/calendar-sync/repository/calendar-connection";
+import { calendarSyncRuntime, readyProviders } from "@/modules/calendar-sync/sync-runtime";
 import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
 import { getCalendarFeed } from "@/modules/calendar-sync/repository/calendar-feed";
 import { DueSoonSetting } from "@/modules/todo-items/components/due-soon-setting";
@@ -23,7 +28,7 @@ function PreferenceCard({
 }: {
   id: string;
   title: string;
-  icon: "clock" | "link" | "lock";
+  icon: "clock" | "history" | "link" | "lock";
   children: React.ReactNode;
 }) {
   return (
@@ -43,7 +48,11 @@ function PreferenceCard({
 }
 
 /** The signed-in user's own settings and the settings sections they can access. */
-export default async function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await auth.requireSession();
   const isAdmin = session.role === "Admin";
   const hasBackupStatus = isAdmin && Boolean(backupStatusFile());
@@ -54,6 +63,9 @@ export default async function Page() {
   // The desktop edition cannot be reached from outside the PC, so it offers no link (ADR-0086).
   const feed =
     publicOrigin() === null ? undefined : await getCalendarFeed(session.userId).catch(() => null);
+  const calendarConnections = await listMyCalendarConnections(session.userId).catch(() => []);
+  const calendarReady = readyProviders(calendarSyncRuntime());
+  const calendarNotice = connectNotice(readConnectOutcome((await searchParams).calendar));
   return (
     <div className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
       <header className="mb-6 flex min-w-0 items-center gap-3">
@@ -78,6 +90,18 @@ export default async function Page() {
             <CalendarFeedSetting feed={feed} />
           </PreferenceCard>
         ) : null}
+
+        <PreferenceCard
+          id="settings-calendar-sync"
+          title={messages.calendarSync.twoWay.title}
+          icon="history"
+        >
+          <CalendarSyncSetting
+            connections={calendarConnections}
+            ready={calendarReady}
+            notice={calendarNotice}
+          />
+        </PreferenceCard>
       </div>
 
       {hasBackupStatus ? (

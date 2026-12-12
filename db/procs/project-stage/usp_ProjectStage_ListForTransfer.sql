@@ -16,7 +16,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'governance:read', @AllowProjectless = 0;
 
     SELECT s.StageId,
            CAST(s.ExportUid AS NVARCHAR(36)) AS ExportUid,

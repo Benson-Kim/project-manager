@@ -10,7 +10,8 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Viewer', @Permission = N'financials:read', @AllowProjectless = 0;
 
     SELECT StateJson, CAST(RowVer AS BIGINT) AS RowVer, UpdatedAtUtc
     FROM app.ProjectMathState

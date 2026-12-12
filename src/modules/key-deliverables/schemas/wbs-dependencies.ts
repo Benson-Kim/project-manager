@@ -1,5 +1,6 @@
 import type { Wbs, WbsItem } from "./wbs";
-import { addDays, buildWbs, dayDiff, descendantIds } from "./wbs";
+import { buildWbs, descendantIds } from "./wbs";
+import { EVERY_DAY, shiftWorkingDays, workingDayDiff, type WorkCalendar } from "./work-calendar";
 
 /**
  * Dependencies between work breakdown items (ADR-0046 decisions 5-10). Pure functions over the
@@ -9,6 +10,8 @@ import { addDays, buildWbs, dayDiff, descendantIds } from "./wbs";
  *
  * The rule in one place: a link says the earliest day its successor may start or finish, and a
  * successor that is earlier than that is pushed forward to it — never pulled back (decision 7).
+ * Lags and moves count working days on the project's calendar (every day in Calendar mode), and
+ * the earliest day is always a working day, as dbo.ufn_WorkCalendar_AddDays counts them.
  */
 
 /** Must equal CK_KeyDeliverableDependency_Type in db/migrations/044. */
@@ -51,39 +54,37 @@ export function isLagInRange(lagDays: number): boolean {
  * The earliest day the link allows its successor, and whether that day is read against the
  * successor's start or its end. Only FS carries the +1: the ends are inclusive, so a successor
  * starting on its predecessor's last day would overlap it. At lag 0 that is the whole difference
- * between FS and SS.
+ * between FS and SS. The day found is moved on to the first working day on or after it.
  */
 function boundary(
   type: DependencyType,
   predecessor: Span,
   lagDays: number,
+  calendar: WorkCalendar,
 ): { earliest: Date | null; against: "start" | "end" } {
+  const from = (date: Date | null, days: number) =>
+    date ? onOrAfterWorking(shiftWorkingDays(date, days, calendar), calendar) : null;
   switch (type) {
     case "FS":
-      return {
-        earliest: predecessor.end ? addDays(predecessor.end, 1 + lagDays) : null,
-        against: "start",
-      };
+      return { earliest: from(predecessor.end, 1 + lagDays), against: "start" };
     case "SS":
-      return {
-        earliest: predecessor.start ? addDays(predecessor.start, lagDays) : null,
-        against: "start",
-      };
+      return { earliest: from(predecessor.start, lagDays), against: "start" };
     case "FF":
-      return {
-        earliest: predecessor.end ? addDays(predecessor.end, lagDays) : null,
-        against: "end",
-      };
+      return { earliest: from(predecessor.end, lagDays), against: "end" };
     case "SF":
-      return {
-        earliest: predecessor.start ? addDays(predecessor.start, lagDays) : null,
-        against: "end",
-      };
+      return { earliest: from(predecessor.start, lagDays), against: "end" };
   }
 }
 
+const DAY_MS = 86_400_000;
+
+/** The first working day on or after a date: one working day on from the day before it. */
+function onOrAfterWorking(date: Date, calendar: WorkCalendar): Date {
+  return shiftWorkingDays(new Date(date.getTime() - DAY_MS), 1, calendar);
+}
+
 /**
- * Days the successor must move forward for this link to hold, or 0 when it already does.
+ * Working days the successor must move forward for this link to hold, or 0 when it already does.
  * An undated end makes the link unschedulable, which is 0 days rather than a guess —
  * dbo.usp_KeyDeliverable_CascadeDependencies skips the same rows.
  */
@@ -92,20 +93,22 @@ export function requiredShiftDays(
   predecessor: Span,
   successor: Span,
   lagDays: number,
+  calendar: WorkCalendar = EVERY_DAY,
 ): number {
   if (successor.start === null || successor.end === null) return 0;
-  const { earliest, against } = boundary(type, predecessor, lagDays);
+  const { earliest, against } = boundary(type, predecessor, lagDays, calendar);
   if (earliest === null) return 0;
-  const shift = dayDiff(against === "start" ? successor.start : successor.end, earliest);
+  const anchor = against === "start" ? successor.start : successor.end;
+  const shift = workingDayDiff(anchor, earliest, calendar);
   return shift > 0 ? shift : 0;
 }
 
 /** The link holds where it stands. A violated one is drawn broken until the schedule catches up. */
-export function isSatisfied(link: WbsLink, wbs: Wbs): boolean {
-  return shiftForLink(link, wbs) === 0;
+export function isSatisfied(link: WbsLink, wbs: Wbs, calendar: WorkCalendar = EVERY_DAY): boolean {
+  return shiftForLink(link, wbs, calendar) === 0;
 }
 
-function shiftForLink(link: WbsLink, wbs: Wbs): number {
+function shiftForLink(link: WbsLink, wbs: Wbs, calendar: WorkCalendar): number {
   const predecessor = wbs.nodes.get(link.predecessorId);
   const successor = wbs.nodes.get(link.successorId);
   if (!predecessor || !successor) return 0;
@@ -114,12 +117,17 @@ function shiftForLink(link: WbsLink, wbs: Wbs): number {
     { start: predecessor.start, end: predecessor.end },
     { start: successor.start, end: successor.end },
     link.lagDays,
+    calendar,
   );
 }
 
 /** Every link that does not hold, for the broken arrows and the toolbar's count. */
-export function violatedLinks(links: readonly WbsLink[], wbs: Wbs): WbsLink[] {
-  return links.filter((link) => !isSatisfied(link, wbs));
+export function violatedLinks(
+  links: readonly WbsLink[],
+  wbs: Wbs,
+  calendar: WorkCalendar = EVERY_DAY,
+): WbsLink[] {
+  return links.filter((link) => !isSatisfied(link, wbs, calendar));
 }
 
 /**
@@ -131,7 +139,11 @@ export function violatedLinks(links: readonly WbsLink[], wbs: Wbs): WbsLink[] {
  * keeps its one day. When one violated item sits under another, only the upper one moves this
  * round: the branch shift carries the lower one and the next round re-reads where it landed.
  */
-export function cascadeSchedule(items: readonly WbsItem[], links: readonly WbsLink[]): WbsItem[] {
+export function cascadeSchedule(
+  items: readonly WbsItem[],
+  links: readonly WbsLink[],
+  calendar: WorkCalendar = EVERY_DAY,
+): WbsItem[] {
   let current = [...items];
   if (links.length === 0) return current;
 
@@ -139,7 +151,7 @@ export function cascadeSchedule(items: readonly WbsItem[], links: readonly WbsLi
     const wbs = buildWbs(current);
     const shifts = new Map<number, number>();
     for (const link of links) {
-      const shift = shiftForLink(link, wbs);
+      const shift = shiftForLink(link, wbs, calendar);
       if (shift > 0)
         shifts.set(link.successorId, Math.max(shifts.get(link.successorId) ?? 0, shift));
     }
@@ -158,7 +170,11 @@ export function cascadeSchedule(items: readonly WbsItem[], links: readonly WbsLi
     current = current.map((item) => {
       const shift = byId.get(item.id);
       if (shift === undefined || !item.start || !item.end) return item;
-      return { ...item, start: addDays(item.start, shift), end: addDays(item.end, shift) };
+      return {
+        ...item,
+        start: shiftWorkingDays(item.start, shift, calendar),
+        end: shiftWorkingDays(item.end, shift, calendar),
+      };
     });
   }
   return current;
@@ -180,9 +196,13 @@ function hasAncestorIn(wbs: Wbs, id: number, set: ReadonlyMap<number, number>): 
  * its consequence before it commits (decision 9). `next` is the rows with that change already
  * applied; the answer is every other row the cascade then moves.
  */
-export function cascadeEffect(next: readonly WbsItem[], links: readonly WbsLink[]): number[] {
+export function cascadeEffect(
+  next: readonly WbsItem[],
+  links: readonly WbsLink[],
+  calendar: WorkCalendar = EVERY_DAY,
+): number[] {
   const asked = new Map(next.map((i) => [i.id, i]));
-  return cascadeSchedule(next, links)
+  return cascadeSchedule(next, links, calendar)
     .filter((item) => {
       const was = asked.get(item.id);
       return was !== undefined && !sameSpan(item, was);

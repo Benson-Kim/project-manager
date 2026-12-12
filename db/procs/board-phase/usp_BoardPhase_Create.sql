@@ -38,8 +38,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @BoardExists INT;
-    SELECT @BoardExists = BoardId
+    DECLARE @BoardExists INT, @ProjectId INT;
+    SELECT @BoardExists = BoardId, @ProjectId = ProjectId
     FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @BoardExists IS NULL
@@ -57,8 +57,8 @@ BEGIN
     VALUES (@BoardId, @Name, @StartDate, @EndDate, @SortOrder, @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.BoardPhase', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.BoardPhase', CAST(@Id AS NVARCHAR(64)), @ProjectId, LEFT(@Name, 255),
             (SELECT BoardPhaseId, BoardId, [Name], StartDate, EndDate, SortOrder
              FROM app.BoardPhase WHERE BoardPhaseId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));

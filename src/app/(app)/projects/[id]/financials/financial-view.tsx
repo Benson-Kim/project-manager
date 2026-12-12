@@ -18,11 +18,16 @@ import { fiscalYearLabel, fiscalYearOf } from "@/modules/financials/calc/fiscal"
 import { centsFromDb, formatMoney } from "@/modules/financials/calc/money";
 import { BudgetPlanner } from "@/modules/financials/components/budget-planner";
 import { DocumentsPanel } from "@/modules/financials/components/documents-panel";
+import { FinancialDriftCard } from "@/modules/financials/components/financial-drift-card";
 import { MonitoringPanel } from "@/modules/financials/components/monitoring-panel";
 import { NewFinancialDialog } from "@/modules/financials/components/new-financial-dialog";
 import { QuickCalculator } from "@/modules/financials/components/quick-calculator";
 import { SettingsPanel } from "@/modules/financials/components/settings-panel";
-import { getFinancialSheet, listFinancials } from "@/modules/financials/repository/financials";
+import {
+  getFinancialSheet,
+  getReconciliation,
+  listFinancials,
+} from "@/modules/financials/repository/financials";
 import { listTemplates } from "@/modules/financials/repository/templates";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { parseProjectId } from "../project-id";
@@ -67,6 +72,7 @@ export async function FinancialView({
     getProjectPermissions(projectId, session.userId),
     listTemplates(session.userId),
   ]);
+  if (!allows("financials:read")) notFound();
   if (picked && !rows.some((r) => r.FinancialId === picked.data)) notFound();
   const chosen = picked?.data ?? (rows.length === 1 ? rows[0]!.FinancialId : null);
 
@@ -167,6 +173,8 @@ export async function FinancialView({
     canDelete: allows("financial-tax-invoices:delete"),
   };
   const base = `/projects/${projectId}/financials/${f.id}`;
+  const reconciliation =
+    tab === "budget" ? await getReconciliation(projectId, session.userId).catch(() => null) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-8 sm:px-6">
@@ -217,6 +225,13 @@ export async function FinancialView({
           </a>
         </p>
       </div>
+      {reconciliation ? (
+        <FinancialDriftCard
+          reconciliation={reconciliation}
+          canSync={can.canEdit}
+          canSetCharter={allows("projects:update")}
+        />
+      ) : null}
       {tab === "budget" ? (
         <BudgetPlanner sheet={sheet} {...can} canEditTax={ledger.canEdit} />
       ) : null}

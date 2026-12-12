@@ -17,8 +17,10 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'stakeholders:delete', @AllowProjectless = 0;
 
-    IF NOT EXISTS (SELECT 1 FROM app.ResponsibilityMatrix
-                   WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId AND ProjectId = @ProjectId AND IsDeleted = 0)
+    DECLARE @MatrixName NVARCHAR(255);
+    SELECT @MatrixName = NULLIF(LEFT(Name, 255), N'') FROM app.ResponsibilityMatrix
+    WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId AND ProjectId = @ProjectId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Matrix not found', 1;
 
     BEGIN TRAN;
@@ -39,8 +41,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Matrix was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Delete', N'app.ResponsibilityMatrix', CAST(@ResponsibilityMatrixId AS NVARCHAR(64)), @Before, NULL);
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.ResponsibilityMatrix', CAST(@ResponsibilityMatrixId AS NVARCHAR(64)), @MatrixName, @Before, NULL);
 
     COMMIT;
 END

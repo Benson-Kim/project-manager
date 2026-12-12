@@ -54,6 +54,7 @@ export default async function ObjectivesPage({
       : null,
     getProjectPermissions(projectId, session.userId),
   ]);
+  if (!allows("objectives:read")) notFound();
 
   // A deep link to an objective from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);

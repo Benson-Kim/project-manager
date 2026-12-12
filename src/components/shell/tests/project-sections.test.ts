@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { messages } from "@/lib/messages";
 import {
+  allowedModulesMap,
   isCurrentSection,
   isGroupActive,
   projectSectionGroups,
@@ -9,12 +10,23 @@ import {
   sectionHref,
   sectionLinkHref,
   sectionRuns,
+  visibleSectionGroups,
   type ProjectSection,
   type ProjectSectionGroup,
 } from "../project-sections";
 
-const charter: ProjectSection = { segment: ".", label: "Charter", match: "exact" };
-const meetings: ProjectSection = { segment: "meetings", label: "Meetings", match: "prefix" };
+const charter: ProjectSection = {
+  segment: ".",
+  label: "Charter",
+  module: "projects",
+  match: "exact",
+};
+const meetings: ProjectSection = {
+  segment: "meetings",
+  label: "Meetings",
+  module: "meetings",
+  match: "prefix",
+};
 
 const group = (key: string) => projectSectionGroups.find((g) => g.key === key)!;
 const segmentsOf = (key: string) => group(key).sections.map((s) => s.segment);
@@ -147,6 +159,8 @@ describe("projectSectionGroups", () => {
       "governance/lessons",
       "governance/reports",
     ]);
+    expect(section("governance/reports").label).toBe(messages.governance.reports.section);
+    expect(section("governance/reports").module).toBe("governance");
   });
 
   it("the PRINCE2 registers are the only pages that wait on the mode", () => {
@@ -155,7 +169,6 @@ describe("projectSectionGroups", () => {
       "governance/quality",
       "governance/benefits",
       "governance/lessons",
-      "governance/reports",
     ]);
   });
 });
@@ -174,13 +187,14 @@ describe("projectSectionGroupsFor", () => {
     }
   });
 
-  it("a standard project is not offered the PRINCE2 registers", () => {
+  it("a standard project is not offered the PRINCE2 registers, only the reports page for status packs", () => {
     expect(segmentsFor("Standard", "governance")).toEqual([
       "decisions",
       "risks-issues",
       "assumptions-constraints",
       "parking-lot",
       "questions-answers",
+      "governance/reports",
     ]);
   });
 
@@ -283,13 +297,20 @@ describe("isGroupActive", () => {
   const overviewGroup: ProjectSectionGroup = {
     key: "overview",
     label: "Overview",
-    sections: [{ segment: ".", label: "Charter", match: "exact" }],
+    sections: [{ segment: ".", label: "Charter", module: "projects", match: "exact" }],
   };
 
   const planningGroup: ProjectSectionGroup = {
     key: "planning",
     label: "Planning",
-    sections: [{ segment: "deliverables", label: "Deliverables", match: "prefix" }],
+    sections: [
+      {
+        segment: "deliverables",
+        label: "Deliverables",
+        module: "key-deliverables",
+        match: "prefix",
+      },
+    ],
   };
 
   it("returns true when a group section is the current route", () => {
@@ -313,5 +334,28 @@ describe("isGroupActive", () => {
   it("the Requirements & Deliverables group is active on the canvas board", () => {
     expect(isGroupActive("/projects/2/deliverables/canvas", 2, group("requirements"))).toBe(true);
     expect(isGroupActive("/projects/2/stakeholders/matrix", 2, group("communication"))).toBe(true);
+  });
+});
+
+describe("visibleSectionGroups", () => {
+  it("keeps all groups when allowedSections is omitted", () => {
+    expect(visibleSectionGroups(undefined)).toEqual(projectSectionGroups);
+  });
+
+  it("hides denied modules and removes groups that become empty", () => {
+    const allowed = allowedModulesMap((p) => p !== "financials:read" && p !== "objectives:read");
+    const groups = visibleSectionGroups(allowed);
+    const strategy = groups.find((g) => g.key === "strategy")!;
+    expect(strategy.sections.map((s) => s.segment)).toEqual(["."]);
+
+    const onlyDecisionsDenied = allowedModulesMap(
+      (p) =>
+        !p.startsWith("whiteboard:") &&
+        !p.startsWith("bpmn:") &&
+        !p.startsWith("meetings:") &&
+        !p.startsWith("notes:"),
+    );
+    const withoutWorkspace = visibleSectionGroups(onlyDecisionsDenied);
+    expect(withoutWorkspace.some((g) => g.key === "workspace")).toBe(false);
   });
 });

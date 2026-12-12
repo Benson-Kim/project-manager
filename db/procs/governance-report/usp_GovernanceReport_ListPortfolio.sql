@@ -1,12 +1,15 @@
 -- usp_GovernanceReport_ListPortfolio — the governance documents the actor has a part in, across
 --   every project they can reach. This is what the global /reports hub's second tab reads.
--- No @ProjectId: CROSS APPLY dbo.ufn_AccessLevel_Resolve with acc.AccessLevel IS NOT NULL is the
---   whole filter, so a project the actor cannot reach contributes nothing, and p.IsDeleted = 0
+-- No @ProjectId: dbo.ufn_AccessLevel_Resolve with acc.AccessLevel IS NOT NULL, and
+--   dbo.ufn_Permission_CanRead for a per-person governance override, are the whole filter, so a
+--   project the actor cannot reach or read contributes nothing, and p.IsDeleted = 0
 --   keeps deleted projects out.
 -- Returns a report when the actor wrote it or when the approvals table names them. PendingForMe
 --   is 1 where an approval of theirs is still Pending, which is what the tab sorts to the top.
 -- BodyJson and SnapshotJson are not returned: the hub lists documents, it does not render them.
 -- Entity app.GovernanceReport (migration 121). Module: governance.
+-- An Internal report is hidden from the project's external members (dbo.ufn_Visibility_CanSee).
+-- A project run without PRINCE2 lists its status packs only, as its own reports page does.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_ListPortfolio
@@ -37,6 +40,8 @@ BEGIN
            g.DocumentNumber,
            g.VersionLabel,
            g.ReleaseState,
+           g.OverallRag,
+           g.VisibilityScope,
            g.ReportDate,
            g.PeriodStart,
            g.PeriodEnd,
@@ -51,6 +56,8 @@ BEGIN
     FROM app.GovernanceReport g
     JOIN app.Project p ON p.ProjectId = g.ProjectId AND p.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, g.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, g.ProjectId, N'governance') cr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, g.ProjectId, g.VisibilityScope) vis
     OUTER APPLY (
         SELECT COUNT(*) AS PendingCount
         FROM app.GovernanceReportApproval a
@@ -63,7 +70,10 @@ BEGIN
         FROM app.GovernanceReportApproval a
         WHERE a.ReportId = g.ReportId) AS tally
     WHERE g.IsDeleted = 0
+      AND vis.CanSee = 1
+      AND (p.GovernanceMode = N'PRINCE2' OR g.ReportType = 'PSR')
       AND acc.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
       AND (g.AuthorUserId = @ActorUserId
            OR EXISTS (SELECT 1 FROM app.GovernanceReportApproval a
                       WHERE a.ReportId = g.ReportId AND a.ApproverUserId = @ActorUserId))

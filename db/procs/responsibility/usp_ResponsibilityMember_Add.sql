@@ -21,12 +21,16 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'stakeholders:update', @AllowProjectless = 0;
 
-    IF NOT EXISTS (SELECT 1 FROM app.ResponsibilityMatrix
-                   WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId AND ProjectId = @ProjectId AND IsDeleted = 0)
+    DECLARE @MatrixName NVARCHAR(100), @StakeholderName NVARCHAR(255);
+    SELECT @MatrixName = Name FROM app.ResponsibilityMatrix
+    WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId AND ProjectId = @ProjectId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Matrix not found', 1;
 
-    IF NOT EXISTS (SELECT 1 FROM app.Stakeholder
-                   WHERE StakeholderId = @StakeholderId AND ProjectId = @ProjectId AND IsDeleted = 0)
+    SELECT @StakeholderName = NULLIF(LTRIM(RTRIM(CONCAT(ISNULL(FirstName, N''), N' ', ISNULL(LastName, N'')))), N'')
+    FROM app.Stakeholder
+    WHERE StakeholderId = @StakeholderId AND ProjectId = @ProjectId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Stakeholder not found', 1;
 
     BEGIN TRAN;
@@ -51,9 +55,10 @@ BEGIN
     UPDATE app.ResponsibilityMatrix SET UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
     WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.ResponsibilityMember',
-            CONCAT(@ResponsibilityMatrixId, N':', @StakeholderId), NULL,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.ResponsibilityMember',
+            CONCAT(@ResponsibilityMatrixId, N':', @StakeholderId),
+            NULLIF(LEFT(CONCAT(@MatrixName, N' — ', @StakeholderName), 255), N''), NULL,
             (SELECT ResponsibilityMatrixId, ProjectId, StakeholderId, SortOrder
              FROM app.ResponsibilityMember
              WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId AND StakeholderId = @StakeholderId

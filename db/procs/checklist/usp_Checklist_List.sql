@@ -12,7 +12,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'checklists:read', @AllowProjectless = 0;
 
     SELECT ChecklistId, ProjectId, Name, CAST(RowVer AS BIGINT) AS RowVer
     FROM app.Checklist

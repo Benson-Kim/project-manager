@@ -12,7 +12,7 @@ import type { ProjectMathState } from "../../schemas/project-math-state";
 import { QuickCalculator, type QuickCalculatorHandle } from "../quick-calculator";
 import { useCurrencies } from "../use-currencies";
 import { BusinessCaseCard } from "./business-case-card";
-import type { CardProps, Category, UseValue } from "./card-ui";
+import type { CardProps, Category, LiveProjectData, UseValue } from "./card-ui";
 import { CashFlowCard } from "./cash-flow-card";
 import { CostCard } from "./cost-card";
 import { DurationCard } from "./duration-card";
@@ -52,6 +52,8 @@ interface ProjectMathProps {
   nonWorkingDays: readonly string[];
   saved: { state: ProjectMathState | null; rowVer: number | null };
   canSave: boolean;
+  /** The project's live figures (earned value, logged hours, the risk register). */
+  live?: LiveProjectData | null;
 }
 
 /**
@@ -66,6 +68,7 @@ export function ProjectMath({
   nonWorkingDays,
   saved,
   canSave,
+  live = null,
 }: ProjectMathProps) {
   const calculator = useRef<QuickCalculatorHandle>(null);
   const { toast } = useToast();
@@ -191,6 +194,7 @@ export function ProjectMath({
               onUse={use}
               currency={symbol}
               nonWorkingDays={nonWorkingDays}
+              live={live}
               initial={startCards[key]}
               onChange={(cardValues) => {
                 values.current[key] = cardValues;

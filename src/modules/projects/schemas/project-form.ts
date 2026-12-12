@@ -6,7 +6,18 @@ import { toDateInput } from "@/lib/format";
 import { listChoice, listChoiceSet, type LookupListKey } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
 import { richTextSchema, RICH_TEXT_FIELD_MAX } from "@/lib/rich-text/schema";
+import {
+  optionalPersonId,
+  personCell,
+  personFormValues,
+} from "@/modules/people/schemas/person-ref";
 import type { ProjectRow } from "./project";
+import { PROGRESS_ROLLUP_MODES } from "@/modules/key-deliverables/schemas/wbs";
+import { WORKING_DAYS_MODES } from "@/modules/key-deliverables/schemas/work-calendar";
+
+/** A setting the form may leave out or blank: either keeps the project's own (migration 131). */
+const keptChoice = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.preprocess((v) => (v === "" ? undefined : v), z.enum(values).optional());
 
 /**
  * Charter form contract ): ONE schema shared by the client form
@@ -62,6 +73,9 @@ const projectFields = z.object({
   projectManager: optionalText(255),
   businessAnalyst: optionalText(255),
   projectSponsor: optionalText(255),
+  projectManagerPersonId: optionalPersonId,
+  businessAnalystPersonId: optionalPersonId,
+  projectSponsorPersonId: optionalPersonId,
   projectDocs: memo,
   dateOfProject: dateInput,
   problemStatement: richTextSchema({ max: RICH_TEXT_FIELD_MAX }),
@@ -91,6 +105,9 @@ const projectFields = z.object({
   riskLevel: listChoice,
   poRequisitionStatus: listChoice,
   requisitionStatus: listChoice,
+  /** How the plan rolls progress up and which days it works; absent keeps them. */
+  progressRollupMode: keptChoice(PROGRESS_ROLLUP_MODES),
+  workingDaysMode: keptChoice(WORKING_DAYS_MODES),
   /** The business case and the scope (client updates 2026-11-03). */
   doNothing: richTextSchema({ max: RICH_TEXT_FIELD_MAX }),
   alternativeSolutions: richTextSchema({ max: RICH_TEXT_FIELD_MAX }),
@@ -147,15 +164,30 @@ export type UpdateProjectFormValues = z.output<typeof updateProjectFormSchema>;
 
 const flagValue = (value: boolean) => (value ? "on" : "");
 
+/** The project manager a project shows and the list's cell edits: a person, or a typed name. */
+export const PROJECT_MANAGER = personCell<ProjectRow>({
+  field: "projectManager",
+  personField: "projectManagerPersonId",
+  personId: (row) => row.ProjectManagerPersonId,
+  personName: (row) => row.ProjectManagerPersonName,
+  text: (row) => row.ProjectManager,
+});
+
 /** A project as the charter form's values — what a datasheet cell edit sends (ADR-0023). */
 export function projectFormValues(row: ProjectRow): FormValues {
+  const manager = personFormValues(row.ProjectManagerPersonId, formText(row.ProjectManager));
+  const analyst = personFormValues(row.BusinessAnalystPersonId, formText(row.BusinessAnalyst));
+  const sponsor = personFormValues(row.ProjectSponsorPersonId, formText(row.ProjectSponsor));
   return {
     projectId: String(row.ProjectId),
     rowVer: String(row.RowVer),
     projectName: row.ProjectName,
-    projectManager: formText(row.ProjectManager),
-    businessAnalyst: formText(row.BusinessAnalyst),
-    projectSponsor: formText(row.ProjectSponsor),
+    projectManager: manager.text,
+    businessAnalyst: analyst.text,
+    projectSponsor: sponsor.text,
+    projectManagerPersonId: manager.personId,
+    businessAnalystPersonId: analyst.personId,
+    projectSponsorPersonId: sponsor.personId,
     projectDocs: formText(row.ProjectDocs),
     dateOfProject: toDateInput(row.DateOfProject),
     problemStatement: formText(row.ProblemStatement),

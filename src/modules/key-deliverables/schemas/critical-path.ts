@@ -1,12 +1,52 @@
 import type { Wbs } from "./wbs";
 import type { WbsLink } from "./wbs-dependencies";
+import { EVERY_DAY, shiftWorkingDays, workingDayDiff, type WorkCalendar } from "./work-calendar";
 
-export interface CriticalPath {
-  itemIds: ReadonlySet<number>;
-  linkIds: ReadonlySet<number>;
+/** One dated item's place in the schedule, in working days on the project's calendar. */
+export interface ItemSchedule {
+  /** The dates as planned: the plan is the forward pass. */
+  earlyStart: Date;
+  earlyFinish: Date;
+  /** The latest the item may run without moving the plan's finish. */
+  lateStart: Date;
+  lateFinish: Date;
+  /** Working days the item may slip before the plan's finish moves; a summary's is the least of
+   *  its own and its sub-items'. Negative when the plan already cannot be met. */
+  totalFloatDays: number;
+  /** Working days the item may slip before any successor or the item's summary has to move. */
+  freeFloatDays: number;
+  isNegativeFloat: boolean;
 }
 
-interface DaySpan {
+export interface ScheduleAnalysis {
+  items: ReadonlyMap<number, ItemSchedule>;
+  /** The critical path: every item with no total float, and every summary above one. */
+  itemIds: ReadonlySet<number>;
+  /** Links that alone leave their predecessor on the critical path no float. */
+  linkIds: ReadonlySet<number>;
+  /** Items with no float against the end of their own key deliverable but some against the plan's
+   *  finish: the path that sets a deliverable's end, shown only when asked for. */
+  localCriticalIds: ReadonlySet<number>;
+  localLinkIds: ReadonlySet<number>;
+}
+
+export interface ScheduleOptions {
+  /** The project's working calendar; every day works when left out. */
+  calendar?: WorkCalendar;
+  /** A finish the plan must meet, such as the project's end date. The backward pass starts from
+   *  the earlier of it and the plan's own last finish, so an overrun shows as negative float. */
+  finishBy?: Date | null;
+}
+
+export const EMPTY_SCHEDULE: ScheduleAnalysis = {
+  items: new Map(),
+  itemIds: new Set(),
+  linkIds: new Set(),
+  localCriticalIds: new Set(),
+  localLinkIds: new Set(),
+};
+
+interface Span {
   start: number;
   end: number;
 }
@@ -14,7 +54,7 @@ interface DaySpan {
 /** The dated items and the links between them, with the order a backward pass settles them in. */
 interface Network {
   wbs: Wbs;
-  spans: ReadonlyMap<number, DaySpan>;
+  spans: ReadonlyMap<number, Span>;
   links: readonly WbsLink[];
   asPredecessor: ReadonlyMap<number, readonly WbsLink[]>;
   order: readonly number[];
@@ -25,67 +65,91 @@ const DAY_MS = 86_400_000;
 /** Bounds the work on a loop, which may never settle, so the whole walk stays linear. */
 const MAX_LOOP_ROUNDS = 500;
 
-/** The UTC calendar day a date falls on, counted from 1970-01-01; the same as dayDiff from the epoch. */
-const day = (date: Date) => Math.floor(date.getTime() / DAY_MS);
-
 /**
- * The items that cannot finish a day later without moving a finish that matters, read from the
- * dates as they stand. Two backward passes give each item the latest day it may end under its
- * links and its parent: one from the project's last finish, and one from the end of the key
- * deliverable the item sits in. An item with no days to spare against the last finish is critical,
- * with every summary above it. An item with no days to spare against its deliverable's end is
- * critical with the summaries above it inside that deliverable, so each deliverable shows the path
- * that sets its own end. A link is critical when it alone leaves its predecessor no days to spare.
- * Undated items, and links that touch one, are left out.
+ * The critical path method over the plan as it stands. The forward pass is the plan itself: each
+ * dated item's early dates are its dates. Two backward passes give each item the latest working
+ * day it may end under its links and its summary: one from the plan's finish (or `finishBy` when
+ * earlier), which decides total float and the critical path, and one from the end of the key
+ * deliverable the item sits in, which finds the path that sets that deliverable's end. A summary's
+ * float is the least of its own and its sub-items', so the summaries above a critical item are
+ * critical too. A link is critical when it alone leaves its predecessor no float. Days are counted
+ * on the project's working calendar. Undated items, and links that touch one, are left out.
  */
-export function criticalPath(wbs: Wbs, links: readonly WbsLink[]): CriticalPath {
-  const spans = new Map<number, DaySpan>();
-  for (const [id, node] of wbs.nodes) {
-    if (node.start && node.end) spans.set(id, { start: day(node.start), end: day(node.end) });
+export function scheduleAnalysis(
+  wbs: Wbs,
+  links: readonly WbsLink[],
+  options: ScheduleOptions = {},
+): ScheduleAnalysis {
+  const calendar = options.calendar ?? EVERY_DAY;
+  let origin: Date | null = null;
+  for (const node of wbs.nodes.values()) {
+    if (node.start && node.end && (!origin || node.start < origin)) origin = node.start;
   }
-  if (spans.size === 0) return { itemIds: new Set(), linkIds: new Set() };
+  if (!origin) return EMPTY_SCHEDULE;
+  const from = origin;
+  // An end counts from the last working day on or before it, a start from the first on or after.
+  const index = (date: Date) => workingDayDiff(from, date, calendar);
+  const startIndex = (date: Date) => index(new Date(date.getTime() - DAY_MS)) + 1;
 
+  const spans = new Map<number, Span>();
+  for (const [id, node] of wbs.nodes) {
+    if (!node.start || !node.end) continue;
+    const end = index(node.end);
+    spans.set(id, { start: Math.min(startIndex(node.start), end), end });
+  }
   let finish = -Infinity;
   for (const span of spans.values()) finish = Math.max(finish, span.end);
+  if (options.finishBy) finish = Math.min(finish, index(options.finishBy));
   const network = networkOf(wbs, spans, links);
 
   const toFinish = latestEnds(network, () => finish);
-  const deliverableEnds = new Map<number, number>();
-  for (const id of spans.keys()) {
+  const deliverableEnd = (id: number) => {
     const top = topLevelOf(wbs, id);
-    deliverableEnds.set(id, top === id ? finish : (spans.get(top)?.end ?? finish));
-  }
-  const toDeliverable = [...deliverableEnds.values()].some((end) => end < finish)
-    ? latestEnds(network, (id) => deliverableEnds.get(id)!)
-    : toFinish;
-
-  const itemIds = new Set<number>();
-  const mark = (id: number, upToTopLevel: boolean) => {
-    for (let up: number | null = id; up !== null && !itemIds.has(up);) {
-      const parentId: number | null = wbs.nodes.get(up)?.parentId ?? null;
-      if (up !== id && parentId === null && !upToTopLevel) return;
-      itemIds.add(up);
-      up = parentId;
-    }
+    return top === id ? finish : (spans.get(top)?.end ?? finish);
   };
-  for (const [id, span] of spans) if (toFinish.get(id)! <= span.end) mark(id, true);
-  for (const [id, span] of spans) if (toDeliverable.get(id)! <= span.end) mark(id, false);
+  const toDeliverable = latestEnds(network, deliverableEnd);
+
+  const totalFloat = summaryFloats(network, toFinish);
+  const localFloat = summaryFloats(network, toDeliverable);
+  const freeFloat = freeFloats(network, finish);
+
+  const items = new Map<number, ItemSchedule>();
+  const itemIds = new Set<number>();
+  const localCriticalIds = new Set<number>();
+  for (const [id, span] of spans) {
+    const node = wbs.nodes.get(id)!;
+    const slip = toFinish.get(id)! - span.end;
+    const total = totalFloat.get(id)!;
+    items.set(id, {
+      earlyStart: node.start!,
+      earlyFinish: node.end!,
+      lateStart: shiftWorkingDays(node.start!, slip, calendar),
+      lateFinish: shiftWorkingDays(node.end!, slip, calendar),
+      totalFloatDays: total,
+      freeFloatDays: Math.min(freeFloat.get(id)!, total),
+      isNegativeFloat: total < 0,
+    });
+    if (total <= 0) itemIds.add(id);
+    else if (localFloat.get(id)! <= 0) localCriticalIds.add(id);
+  }
 
   const linkIds = new Set<number>();
+  const localLinkIds = new Set<number>();
   for (const link of network.links) {
-    if (!itemIds.has(link.successorId)) continue;
-    if (boundOf(network, toDeliverable, link) <= spans.get(link.predecessorId)!.end) {
+    const predecessorEnd = spans.get(link.predecessorId)!.end;
+    if (itemIds.has(link.successorId) && boundOf(network, toFinish, link) <= predecessorEnd) {
       linkIds.add(link.id);
+    } else if (
+      (localCriticalIds.has(link.successorId) || itemIds.has(link.successorId)) &&
+      boundOf(network, toDeliverable, link) <= predecessorEnd
+    ) {
+      localLinkIds.add(link.id);
     }
   }
-  return { itemIds, linkIds };
+  return { items, itemIds, linkIds, localCriticalIds, localLinkIds };
 }
 
-function networkOf(
-  wbs: Wbs,
-  spans: ReadonlyMap<number, DaySpan>,
-  allLinks: readonly WbsLink[],
-): Network {
+function networkOf(wbs: Wbs, spans: ReadonlyMap<number, Span>, allLinks: readonly WbsLink[]) {
   const links = allLinks.filter((l) => spans.has(l.predecessorId) && spans.has(l.successorId));
   const asPredecessor = new Map<number, WbsLink[]>();
   for (const link of links) {
@@ -140,6 +204,48 @@ function latestEnds(network: Network, seed: (id: number) => number): ReadonlyMap
   return latest;
 }
 
+/** Float against some latest ends, a summary taking the least of its own and its sub-items'. */
+function summaryFloats(network: Network, latest: ReadonlyMap<number, number>) {
+  const { wbs, spans } = network;
+  const floats = new Map<number, number>();
+  const visit = (id: number): number => {
+    let least = Infinity;
+    for (const childId of wbs.nodes.get(id)!.childIds) least = Math.min(least, visit(childId));
+    const span = spans.get(id);
+    if (span) {
+      least = Math.min(least, latest.get(id)! - span.end);
+      floats.set(id, least);
+    }
+    return least;
+  };
+  for (const id of wbs.rootIds) visit(id);
+  return floats;
+}
+
+/**
+ * The days each item may slip with every successor and its summary kept where they are, top down:
+ * an item may end as late as its links allow against the successors' planned dates and as late as
+ * its summary may end; a top-level item as late as the plan's finish.
+ */
+function freeFloats(network: Network, finish: number) {
+  const { wbs, spans, asPredecessor } = network;
+  const planned = new Map([...spans].map(([id, span]) => [id, span.end]));
+  const floats = new Map<number, number>();
+  const visit = (id: number, summaryAllows: number) => {
+    let allows = summaryAllows;
+    const span = spans.get(id);
+    if (span) {
+      for (const link of asPredecessor.get(id) ?? []) {
+        allows = Math.min(allows, boundOf(network, planned, link));
+      }
+      floats.set(id, allows - span.end);
+    }
+    for (const childId of wbs.nodes.get(id)!.childIds) visit(childId, allows);
+  };
+  for (const id of wbs.rootIds) visit(id, finish);
+  return floats;
+}
+
 /** The key deliverable an item sits in: its top-level ancestor, or the item itself at the top. */
 function topLevelOf(wbs: Wbs, id: number): number {
   let top = id;
@@ -166,7 +272,7 @@ function boundOf(network: Network, latest: ReadonlyMap<number, number>, link: Wb
  */
 function dependencyOrder(
   wbs: Wbs,
-  spans: ReadonlyMap<number, DaySpan>,
+  spans: ReadonlyMap<number, Span>,
   links: readonly WbsLink[],
 ): number[] {
   const after = new Map<number, number[]>();
@@ -196,8 +302,8 @@ function dependencyOrder(
 /** The latest day the predecessor may end so this link still lets the successor keep its latest end. */
 function latestEndUnder(
   link: WbsLink,
-  predecessor: DaySpan,
-  successor: DaySpan,
+  predecessor: Span,
+  successor: Span,
   successorLatestEnd: number,
 ): number {
   const successorLatestStart = successorLatestEnd - (successor.end - successor.start);

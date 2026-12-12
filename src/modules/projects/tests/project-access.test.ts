@@ -5,7 +5,11 @@ vi.mock("@/lib/db", () => ({
   execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
 }));
 
-import { getProjectAccess, getProjectPermissions } from "../repository/project-access";
+import {
+  getProjectAccess,
+  getProjectAccessInfo,
+  getProjectPermissions,
+} from "../repository/project-access";
 
 describe("project access (ADR-0021)", () => {
   beforeEach(() => execProc.mockReset());
@@ -50,5 +54,21 @@ describe("project access (ADR-0021)", () => {
     execProc.mockResolvedValue([{ AccessLevel: null }]);
     const allows = await getProjectPermissions(6, 7);
     expect(allows("projects:read")).toBe(false);
+  });
+
+  it("exposes isExternal (defaulting to false when omitted) on getProjectAccessInfo", async () => {
+    execProc.mockResolvedValue([{ AccessLevel: "Viewer", OverridesJson: null, IsExternal: 1 }]);
+    expect(await getProjectAccessInfo(8, 7)).toEqual({
+      level: "Viewer",
+      overrides: [],
+      isExternal: true,
+    });
+
+    execProc.mockResolvedValue([{ AccessLevel: "Manager", OverridesJson: null }]);
+    expect(await getProjectAccessInfo(9, 7)).toEqual({
+      level: "Manager",
+      overrides: [],
+      isExternal: false,
+    });
   });
 });

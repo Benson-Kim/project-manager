@@ -19,6 +19,9 @@
 --   migration 051 cannot clear it. An item with sub-items takes its budget from them, as it does its
 --   dates, so a different budget for it is VALIDATION. The note has its own proc
 --   (usp_KeyDeliverable_SetNote) because it autosaves while the rest of the form is open.
+-- PercentComplete and PlannedHours (migration 131) follow the @BudgetSet pattern: @...Set = 0 keeps
+--   the stored value. An item with sub-items takes both from them (internal.usp_KeyDeliverable_RollUp
+--   keeps its progress), so a different value for it is VALIDATION.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Update
@@ -36,6 +39,11 @@ CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Update
     @ColorSet         BIT           = 0,
     @Budget           DECIMAL(19, 2) = NULL,
     @BudgetSet        BIT           = 0,
+    @PercentComplete  DECIMAL(5, 2) = NULL,
+    @PercentCompleteSet BIT         = 0,
+    @PlannedHours     DECIMAL(9, 2) = NULL,
+    @PlannedHoursSet  BIT           = 0,
+    @VisibilityScope  VARCHAR(10)   = NULL,
     -- Work package fields (migration 117), as one Set-flag group: a datasheet cell edit sends
     -- @WorkPackageSet = 0 and the six columns are left exactly as they are.
     @WorkPackageSet            BIT           = 0,
@@ -52,22 +60,51 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    SET @VisibilityScope = NULLIF(LTRIM(RTRIM(@VisibilityScope)), '');
+    IF @VisibilityScope IS NOT NULL AND @VisibilityScope NOT IN ('Internal', 'Shared')
+        THROW 50004, N'VALIDATION:VisibilityScope must be Internal or Shared', 1;
+
     DECLARE @CurrentVer BIGINT, @RowProjectId INT,
             @CurrentPriority NVARCHAR(255), @CurrentStatus NVARCHAR(255),
             @CurrentStart DATETIME2, @CurrentEnd DATETIME2, @CurrentColor VARCHAR(10),
-            @CurrentRequested DATETIME2, @IsMilestone BIT, @CurrentBudget DECIMAL(19, 2);
+            @CurrentRequested DATETIME2, @IsMilestone BIT, @CurrentBudget DECIMAL(19, 2),
+            @CurrentScope VARCHAR(10), @CurrentPercent DECIMAL(5, 2), @CurrentHours DECIMAL(9, 2);
     SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
            @CurrentPriority = [Priority], @CurrentStatus = [Status],
            @CurrentStart = StartDate, @CurrentEnd = [Deadline], @CurrentColor = Color,
-           @CurrentRequested = [RequestedDate], @IsMilestone = [IsMilestone], @CurrentBudget = Budget
+           @CurrentRequested = [RequestedDate], @IsMilestone = [IsMilestone], @CurrentBudget = Budget,
+           @CurrentScope = VisibilityScope, @CurrentPercent = PercentComplete,
+           @CurrentHours = PlannedHours
     FROM app.KeyDeliverable WHERE KeyDeliverableId = @KeyDeliverableId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @CurrentScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'key-deliverables:update', @AllowProjectless = 0;
     SET @ProjectId = @RowProjectId;
+
+    DECLARE @NextScope VARCHAR(10) = COALESCE(@VisibilityScope, @CurrentScope);
+    IF @NextScope = 'Internal'
+       AND @ActorRole <> N'Admin'
+       AND EXISTS (
+           SELECT 1
+           FROM app.ProjectAssignee pa
+           WHERE pa.ProjectId = @RowProjectId
+             AND pa.UserId = @ActorUserId
+             AND pa.IsDeleted = 0
+             AND pa.IsExternal = 1
+       )
+        THROW 50003, N'FORBIDDEN_ROW:External members cannot mark items internal', 1;
 
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:KeyDeliverable was modified by someone else', 1;
@@ -95,6 +132,16 @@ BEGIN
     ELSE IF @Budget < 0
         THROW 50004, N'VALIDATION:A budget cannot be negative', 1;
 
+    IF @PercentCompleteSet = 0
+        SET @PercentComplete = @CurrentPercent;
+    ELSE IF @PercentComplete < 0 OR @PercentComplete > 100
+        THROW 50004, N'VALIDATION:Percent complete is 0 to 100', 1;
+
+    IF @PlannedHoursSet = 0
+        SET @PlannedHours = @CurrentHours;
+    ELSE IF @PlannedHours < 0
+        THROW 50004, N'VALIDATION:Planned hours cannot be negative', 1;
+
     BEGIN TRAN;
 
     DECLARE @Locked INT;
@@ -109,6 +156,10 @@ BEGIN
             THROW 50004, N'VALIDATION:The dates of an item with sub-items come from its sub-items', 1;
         IF ISNULL(@Budget, -1) <> ISNULL(@CurrentBudget, -1)
             THROW 50004, N'VALIDATION:The budget of an item with sub-items comes from its sub-items', 1;
+        IF ISNULL(@PercentComplete, -1) <> ISNULL(@CurrentPercent, -1)
+            THROW 50004, N'VALIDATION:The progress of an item with sub-items comes from its sub-items', 1;
+        IF ISNULL(@PlannedHours, -1) <> ISNULL(@CurrentHours, -1)
+            THROW 50004, N'VALIDATION:The planned hours of an item with sub-items come from its sub-items', 1;
         SET @StartDate = @CurrentStart;
         SET @Deadline = @CurrentEnd;
     END
@@ -139,7 +190,10 @@ BEGIN
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT KeyDeliverableId, [ProjectId], [KeyRequirement], [RequestedDate], StartDate, [Deadline],
-                [ActualDate], [Priority], [Status], Color, [IsMilestone], Budget,
+                [ActualDate], [Priority], [Status], Color, [IsMilestone], Budget, VisibilityScope,
+                PercentComplete, PlannedHours,
+                StageId, NodeKind, TeamManagerStakeholderId, ReportingFrequency,
+                WorkPackageConstraints, WorkPackageAuthorizedAtUtc,
                 (SELECT CAST(a.StakeholderId AS NVARCHAR(20)) AS id
                  FROM app.KeyDeliverableAssignee AS a
                  WHERE a.KeyDeliverableId = @KeyDeliverableId
@@ -189,6 +243,9 @@ BEGIN
         [Status]        = @Status,
         Color           = @Color,
         Budget          = @Budget,
+        PercentComplete = @PercentComplete,
+        PlannedHours    = @PlannedHours,
+        VisibilityScope = @NextScope,
         UpdatedAtUtc    = SYSUTCDATETIME(),
         UpdatedBy       = @ActorUserId
     WHERE KeyDeliverableId = @KeyDeliverableId AND IsDeleted = 0
@@ -219,10 +276,14 @@ BEGIN
           );
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(64)), @RowProjectId,
+            LEFT(NULLIF(TRIM(@KeyRequirement), N''), 255), @Before,
             (SELECT KeyDeliverableId, [ProjectId], [KeyRequirement], [RequestedDate], StartDate, [Deadline],
-                    [ActualDate], [Priority], [Status], Color, [IsMilestone], Budget,
+                    [ActualDate], [Priority], [Status], Color, [IsMilestone], Budget, VisibilityScope,
+                    PercentComplete, PlannedHours,
+                    StageId, NodeKind, TeamManagerStakeholderId, ReportingFrequency,
+                    WorkPackageConstraints, WorkPackageAuthorizedAtUtc,
                     (SELECT CAST(a.StakeholderId AS NVARCHAR(20)) AS id
                      FROM app.KeyDeliverableAssignee AS a
                      WHERE a.KeyDeliverableId = @KeyDeliverableId
@@ -235,6 +296,10 @@ BEGIN
 
     EXEC internal.usp_KeyDeliverable_CascadeDependencies
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'key-deliverable', @EntityId = @KeyDeliverableId;
 
     COMMIT;
 
@@ -252,6 +317,8 @@ BEGIN
            kd.Color,
            kd.[IsMilestone],
            kd.Budget,
+           kd.PercentComplete,
+           kd.PlannedHours,
            kd.StageId,
            kd.NodeKind,
            kd.TeamManagerStakeholderId,
@@ -259,6 +326,7 @@ BEGIN
            kd.WorkPackageConstraints,
            kd.WorkPackageAuthorizedAtUtc,
            kd.Note,
+           kd.VisibilityScope,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
                                   WHERE ch.ParentKeyDeliverableId = kd.KeyDeliverableId
                                     AND ch.IsDeleted = 0)

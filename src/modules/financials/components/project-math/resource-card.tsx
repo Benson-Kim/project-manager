@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button-styles";
 import { messages } from "@/lib/messages";
 import { resourceLevel } from "../../calc/project-analysis";
 import { formatDecimal, formatSignedPercent } from "../../calc/project-format";
@@ -22,16 +23,19 @@ import {
 } from "./card-ui";
 
 const M = messages.financials.projectMath.resource;
+const L = messages.financialControl.evm;
 
 const utilisation = (value: number | null) => formatSignedPercent(value, 0, { signed: false });
 
-export function ResourceCard({ onUse, initial: saved, onChange }: CardProps) {
+export function ResourceCard({ onUse, initial: saved, onChange, live }: CardProps) {
   const startWith = useStartValues(saved, { demand: "6, 9, 4, 11, 7", capacity: "8" });
   const [demand, setDemand] = useState(startWith.demand);
   const [capacity, setCapacity] = useState(startWith.capacity);
   useReportValues(onChange, { demand, capacity });
 
   const result = useMemo(() => resourceLevel({ demand, capacity }), [demand, capacity]);
+  const weeks = live?.evm?.labourIncluded ? live.evm.weeks : [];
+  const logged = weeks.map((week) => String(week.hours ?? 0)).join(", ");
 
   const overloaded = result.overloaded.length > 0;
   const firstOverloaded = result.overloaded[0];
@@ -45,6 +49,16 @@ export function ResourceCard({ onUse, initial: saved, onChange }: CardProps) {
         <Field label={M.demand} code="d₁…dₙ" kind="text" value={demand} onChange={setDemand} />
         <Field label={M.capacity} code="c" value={capacity} onChange={setCapacity} />
       </FieldGrid>
+      {weeks.length > 0 ? (
+        <button
+          type="button"
+          className={`${buttonClass("secondary", "compact")} self-start`}
+          data-testid="resource-live"
+          onClick={() => setDemand(logged)}
+        >
+          {L.fillFromLoggedHours(weeks.length)}
+        </button>
+      ) : null}
 
       <Chart
         title={M.chartTitle}

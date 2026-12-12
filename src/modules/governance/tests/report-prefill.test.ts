@@ -100,6 +100,7 @@ describe("the highlight report", () => {
             notes: "",
             stageId: null,
             isWorkPackage: true,
+            isMilestone: false,
             actualDate: "2026-11-10",
             deadline: "2026-11-12",
           },
@@ -111,6 +112,7 @@ describe("the highlight report", () => {
             notes: "",
             stageId: null,
             isWorkPackage: false,
+            isMilestone: false,
             actualDate: "2026-11-11",
             deadline: "2026-11-12",
           },
@@ -131,6 +133,7 @@ describe("the highlight report", () => {
       notes: "",
       stageId: null,
       isWorkPackage: !reference.includes("."),
+      isMilestone: false,
       actualDate: "2026-11-10",
       deadline: "2026-11-12",
     });
@@ -164,6 +167,7 @@ describe("the highlight report", () => {
             notes: "",
             stageId: null,
             isWorkPackage: true,
+            isMilestone: false,
             actualDate: "2026-10-02",
             deadline: "2026-10-02",
           },
@@ -360,5 +364,97 @@ describe("the three outputs agree", () => {
     writer.field("Project", "Atlas");
     expect(afterHeading).toBeLessThan(before);
     expect(writer.y).toBeLessThan(afterHeading);
+  });
+});
+
+describe("the status pack", () => {
+  const item = (reference: string, overrides: Partial<ReportSources["deliverables"][number]>) => ({
+    workPackageId: 1,
+    reference,
+    name: `Item ${reference}`,
+    status: "In progress",
+    notes: "",
+    stageId: null,
+    isWorkPackage: false,
+    isMilestone: false,
+    actualDate: null,
+    deadline: "2026-12-20",
+    ...overrides,
+  });
+
+  const sources = sourcesWith({
+    progressPct: 42,
+    periodStart: "2026-12-01",
+    periodEnd: "2026-12-07",
+    deliverables: [
+      item("1", { status: "Done", actualDate: "2026-12-03" }),
+      item("2", { isMilestone: true }),
+      item("3", { status: "Done", actualDate: "2026-11-20" }),
+    ],
+    registerEntries: [
+      entry({ reference: "R1", category: "Risk" }),
+      entry({ reference: "R2", status: "Closed" }),
+      entry({ reference: "R3", issueType: "Request for change" }),
+    ],
+  });
+  const body = buildReportDraftFromRegisters("PSR", sources);
+  if (body.reportType !== "PSR") throw new Error("not a status pack");
+
+  it("carries the plan's progress and leaves every judgement to the author", () => {
+    expect(body.progressPct).toBe(42);
+    expect([body.scheduleRag, body.budgetRag, body.scopeRag, body.riskRag]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect([body.executiveSummary, body.statusComment, body.decisionsRequired]).toEqual([
+      "",
+      "",
+      "",
+    ]);
+  });
+
+  it("lists what was finished in the period, what is still ahead and the milestones", () => {
+    expect(body.accomplishments.map((line) => line.reference)).toEqual(["1"]);
+    expect(body.nextPeriodPlan.map((line) => line.reference)).toEqual(["2"]);
+    expect(body.milestones.map((line) => line.reference)).toEqual(["2"]);
+  });
+
+  it("names the open risks and issues, leaving out closed ones and change requests", () => {
+    expect(body.keyRisks.map((line) => line.reference)).toEqual(["R1"]);
+  });
+
+  it("prints its status by area, a missing status as a dash", () => {
+    const document = buildReportDocument(
+      testReport("PSR", { overallRag: "Amber", body }),
+      testSettings,
+      testRevisions,
+      testApprovals,
+      testDistribution,
+    );
+    const fields = document.blocks.filter((block) => block.kind === "fields");
+    expect(
+      fields.some((block) =>
+        block.entries.some(([k, v]) => k === "Overall status" && v === "Amber"),
+      ),
+    ).toBe(true);
+    expect(
+      fields.some((block) => block.entries.some(([k, v]) => k === "Progress" && v === "42%")),
+    ).toBe(true);
+    expect(
+      fields.some((block) => block.entries.some(([k, v]) => k === "Schedule" && v === "—")),
+    ).toBe(true);
+    const headings = document.blocks.flatMap((block) =>
+      block.kind === "heading" ? [block.text] : [],
+    );
+    expect(headings).toEqual(
+      expect.arrayContaining([
+        "Status by area",
+        "Done this period",
+        "Milestones",
+        "Decisions needed",
+      ]),
+    );
   });
 });

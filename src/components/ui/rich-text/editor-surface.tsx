@@ -26,6 +26,7 @@ import {
   type MentionQuery,
 } from "./mention-extensions";
 import { MentionList } from "./mention-list";
+import { PlaceholderHighlight } from "./placeholder-highlight";
 import { useSharedToolbar } from "./shared-toolbar";
 import { richTextExtensions } from "./extensions";
 import { FindBar, type FindRequest } from "./find-bar";
@@ -208,6 +209,8 @@ export interface EditorSurfaceProps {
   imageUpload?: ImageUploadTarget;
   /** The people `@` may name here; none means no mentions. */
   mentionPeople?: readonly MentionPerson[];
+  /** Placeholder names whose `{{name}}` tokens are shown as chips (a page template). */
+  placeholderNames?: readonly string[];
 }
 
 /** Sets the value past React's value tracker, so React reports the input event. */
@@ -255,6 +258,7 @@ export function EditorSurface({
   findSeed,
   imageUpload,
   mentionPeople,
+  placeholderNames,
 }: EditorSurfaceProps) {
   const { toast } = useToast();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -423,9 +427,16 @@ export function EditorSurface({
     [],
   );
 
+  const placeholderList = placeholderNames?.join(" ") ?? "";
   const extensions = useMemo(
-    () => [...(findReplace ? findExtensions : baseExtensions), mentionExtension],
-    [findReplace, mentionExtension],
+    () => [
+      ...(findReplace ? findExtensions : baseExtensions),
+      mentionExtension,
+      ...(placeholderList
+        ? [PlaceholderHighlight.configure({ names: placeholderList.split(" ") })]
+        : []),
+    ],
+    [findReplace, mentionExtension, placeholderList],
   );
 
   const editor = useEditor({

@@ -62,15 +62,12 @@ BEGIN
        AND ISNULL(@StoredProjectId, -1) <> ISNULL(@LiveProjectId, -1)
         THROW 50001, N'NOT_FOUND:Cross-link target not found', 1;
 
-    DECLARE @EffectivePermission NVARCHAR(64) =
-        CASE WHEN @MinLevel = N'Viewer' THEN NULL ELSE @Permission END;
-
     EXEC dbo.usp_Permission_Require
         @Level = @Level,
         @MinLevel = @MinLevel,
         @ProjectId = @LiveProjectId,
         @ActorUserId = @ActorUserId,
         @ActorRole = @ActorRole,
-        @Permission = @EffectivePermission;
+        @Permission = @Permission;
 END;
 GO

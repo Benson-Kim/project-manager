@@ -7,6 +7,7 @@ import {
   stakeholderMatrixRowSchema,
   stakeholderPlaceRowSchema,
   stakeholderRowSchema,
+  stakeholderUsageRowSchema,
   updateStakeholderInput,
   type CreateStakeholderInput,
   type CreateStakeholderParsed,
@@ -16,6 +17,7 @@ import {
   type StakeholderMatrixRow,
   type StakeholderPlaceRow,
   type StakeholderRow,
+  type StakeholderUsage,
   type UpdateStakeholderInput,
 } from "../schemas/stakeholder";
 
@@ -134,12 +136,28 @@ export async function deleteStakeholder(
   stakeholderId: number,
   rowVer: number,
   actorUserId: number,
+  reassignToStakeholderId: number | null = null,
 ): Promise<void> {
   await execProc("usp_Stakeholder_Delete", {
     StakeholderId: stakeholderId,
     RowVer: rowVer,
     ActorUserId: actorUserId,
+    ReassignToStakeholderId: reassignToStakeholderId,
   });
+}
+
+/** Where a stakeholder is named, by register, so deleting it can say what would be left behind. */
+export async function getStakeholderUsage(
+  stakeholderId: number,
+  actorUserId: number,
+): Promise<StakeholderUsage[]> {
+  const rows = await execProc("usp_Stakeholder_GetUsage", {
+    ActorUserId: actorUserId,
+    StakeholderId: stakeholderId,
+  });
+  return rows
+    .map((row) => stakeholderUsageRowSchema.parse(row))
+    .filter((row) => row.usageCount > 0);
 }
 
 const EXPORT_PAGE_SIZE = 100;

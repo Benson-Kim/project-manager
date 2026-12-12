@@ -62,8 +62,9 @@ BEGIN
     INSERT INTO app.SupplierColumnOption (SupplierColumnId, ProjectId, Label, SortOrder, CreatedBy)
     SELECT @Id, @ProjectId, Label, Place + 1, @ActorUserId FROM @Options;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.SupplierColumn', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.SupplierColumn', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(@Name, 255), N''),
             (SELECT @ProjectId AS projectId, @Name AS name, @Kind AS kind,
                     JSON_QUERY(@OptionsJson) AS options
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

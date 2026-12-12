@@ -21,18 +21,20 @@ CREATE OR ALTER PROCEDURE dbo.usp_RiskIssue_Create
     @Impact         NVARCHAR(255)  = NULL,
     @Probability    NVARCHAR(255)  = NULL,
     @MitigationPlan NVARCHAR(MAX)  = NULL,
-    @Owner          NVARCHAR(255)  = NULL,
-    @DueDate        DATETIME2      = NULL,
-    @IssueType             NVARCHAR(50)  = NULL,
-    @RaisedBy              NVARCHAR(255) = NULL,
-    @ReportAuthor          NVARCHAR(255) = NULL,
-    @Severity              NVARCHAR(50)  = NULL,
-    @ImpactAnalysis        NVARCHAR(MAX) = NULL,
-    @Recommendation        NVARCHAR(MAX) = NULL,
-    @AffectedDeliverableId INT           = NULL,
-    @ClosureDate           DATE          = NULL,
-    @FormalReportRequired  BIT           = 0,
-    @ActorUserId    INT
+    @Owner                 NVARCHAR(255)  = NULL,
+    @DueDate               DATETIME2      = NULL,
+    @VisibilityScope       VARCHAR(10)    = NULL,
+    @IssueType             NVARCHAR(50)   = NULL,
+    @RaisedBy              NVARCHAR(255)  = NULL,
+    @ReportAuthor          NVARCHAR(255)  = NULL,
+    @Severity              NVARCHAR(50)   = NULL,
+    @ImpactAnalysis        NVARCHAR(MAX)  = NULL,
+    @Recommendation        NVARCHAR(MAX)  = NULL,
+    @AffectedDeliverableId INT            = NULL,
+    @ClosureDate           DATE           = NULL,
+    @FormalReportRequired  BIT            = 0,
+    @ActorUserId           INT,
+    @OwnerPersonId         INT            = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -41,9 +43,27 @@ BEGIN
     IF @ProjectId IS NULL
         THROW 50004, N'VALIDATION:ProjectId is required', 1;
 
+    SET @VisibilityScope = COALESCE(NULLIF(LTRIM(RTRIM(@VisibilityScope)), ''), 'Shared');
+    IF @VisibilityScope NOT IN ('Internal', 'Shared')
+        THROW 50004, N'VALIDATION:VisibilityScope must be Internal or Shared', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'risks-issues:create', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF @VisibilityScope = 'Internal'
+       AND @ActorRole <> N'Admin'
+       AND EXISTS (
+           SELECT 1
+           FROM app.ProjectAssignee pa
+           WHERE pa.ProjectId = @ProjectId
+             AND pa.UserId = @ActorUserId
+             AND pa.IsDeleted = 0
+             AND pa.IsExternal = 1
+       )
+        THROW 50003, N'FORBIDDEN_ROW:External members cannot mark items internal', 1;
 
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'risk-issue.category', @Label = @Category OUTPUT;
@@ -77,16 +97,24 @@ BEGIN
                        WHERE KeyDeliverableId = @AffectedDeliverableId
                          AND ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:Deliverable not found', 1;
-    INSERT INTO app.RiskIssue ([ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate], [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [ClosureDate], [FormalReportRequired], CreatedBy)
-    VALUES (@ProjectId, @Description, @Category, @DateIdentified, @Status, @Priority, @Impact, @Probability, @MitigationPlan, @Owner, @DueDate, @IssueType, @RaisedBy, @ReportAuthor, @Severity, @ImpactAnalysis, @Recommendation, @AffectedDeliverableId, @ClosureDate, @FormalReportRequired, @ActorUserId);
+
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId, @Text = @Owner OUTPUT;
+
+    INSERT INTO app.RiskIssue ([ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [OwnerPersonId], [DueDate], VisibilityScope, [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [ClosureDate], [FormalReportRequired], CreatedBy)
+    VALUES (@ProjectId, @Description, @Category, @DateIdentified, @Status, @Priority, @Impact, @Probability, @MitigationPlan, @Owner, @OwnerPersonId, @DueDate, @VisibilityScope, @IssueType, @RaisedBy, @ReportAuthor, @Severity, @ImpactAnalysis, @Recommendation, @AffectedDeliverableId, @ClosureDate, @FormalReportRequired, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.RiskIssue', CAST(@Id AS NVARCHAR(64)),
-            (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate], [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [DecisionId], [DecisionSummary], [DecisionDate], [ApprovedBy], [ClosureDate], [FormalReportRequired]
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.RiskIssue', CAST(@Id AS NVARCHAR(64)), @ProjectId,
+            COALESCE(LEFT(NULLIF(TRIM(@Description), N''), 255), LEFT(NULLIF(TRIM(@Category), N''), 255)),
+            (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [OwnerPersonId], [DueDate], VisibilityScope, [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [DecisionId], [DecisionSummary], [DecisionDate], [ApprovedBy], [ClosureDate], [FormalReportRequired]
              FROM app.RiskIssue WHERE RiskIssueId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.RiskIssue', @EntityId = @Id;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'risk-issue', @EntityId = @Id;
 
     COMMIT;
 
@@ -101,7 +129,10 @@ BEGIN
            [Probability],
            [MitigationPlan],
            [Owner],
+           [OwnerPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = RiskIssue.OwnerPersonId) AS OwnerPersonName,
            [DueDate],
+           VisibilityScope,
            [IssueType],
            [RaisedBy],
            [ReportAuthor],

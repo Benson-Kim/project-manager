@@ -3,7 +3,8 @@
 --   history, its approvals and its distribution list. The editor and all three exports read them
 --   together, so they are fetched together rather than in four round trips.
 -- Project ownership check: @ActorUserId must reach the report's project at Viewer
---   (FORBIDDEN_ROW 50003). A report that does not exist is NOT_FOUND 50001.
+--   (FORBIDDEN_ROW 50003). A report that does not exist is NOT_FOUND 50001, and so is an Internal
+--   report asked for by an external member of its project (dbo.ufn_Visibility_CanSee).
 -- Entity app.GovernanceReport (migration 121). Module: governance.
 USE ProjectManager;
 GO
@@ -14,15 +15,21 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @ProjectId INT;
-    SELECT @ProjectId = ProjectId FROM app.GovernanceReport
+    DECLARE @ProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @ProjectId = ProjectId, @VisibilityScope = VisibilityScope FROM app.GovernanceReport
     WHERE ReportId = @ReportId AND IsDeleted = 0;
 
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Report not found', 1;
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, @VisibilityScope)
+               WHERE CanSee = 0)
+        THROW 50001, N'NOT_FOUND:Report not found', 1;
+
     EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'governance:read';
 
     SELECT g.ReportId,
            g.[ProjectId],
@@ -44,6 +51,8 @@ BEGIN
            g.DocumentNumber,
            g.VersionLabel,
            g.ReleaseState,
+           g.OverallRag,
+           g.VisibilityScope,
            g.ReportDate,
            g.PeriodStart,
            g.PeriodEnd,

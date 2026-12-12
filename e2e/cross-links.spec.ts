@@ -283,7 +283,14 @@ test("hides a page note to a mark in its place, keeps it hidden, and opens it ag
   await page.reload();
   await expect(page.getByTestId(`${noteId}-mark`)).toBeVisible({ timeout: 15_000 });
   await axeClean(page, UNDER_DASHBOARD_NOTES);
+  const saveShow = page.waitForResponse(
+    (res) =>
+      res.request().method() === "POST" &&
+      Boolean(res.request().headers()["next-action"]) &&
+      (res.request().postData() ?? "").includes('"isHidden":false'),
+  );
   await page.getByTestId(`${noteId}-mark`).click();
+  await saveShow;
   const opened = page.getByTestId(noteId!);
   await expect(opened).toContainText(noteBody);
 

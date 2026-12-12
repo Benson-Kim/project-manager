@@ -28,6 +28,46 @@ export const auditEntrySchema = auditLogRowSchema.extend({
 });
 export type AuditEntry = z.infer<typeof auditEntrySchema>;
 
+/** Project-scoped audit list row: omits IpAddress for project Managers. */
+export const projectAuditLogRowSchema = z.object({
+  AuditLogId: auditLogIdSchema,
+  ProjectId: z.number().int(),
+  ActorUserId: z.number().int().nullable(),
+  ActorName: z.string().nullable(),
+  ActorUsername: z.string().nullable(),
+  Action: z.string(),
+  EntityName: z.string(),
+  EntityId: z.string().nullable(),
+  EntityDisplayName: z.string().nullable().optional().default(null),
+  OccurredAtUtc: z.date(),
+});
+export type ProjectAuditLogRow = z.infer<typeof projectAuditLogRowSchema>;
+
+/** Project-scoped audit entry with before/after JSON (omits IpAddress). */
+export const projectAuditEntrySchema = projectAuditLogRowSchema.extend({
+  BeforeJson: z.string().nullable(),
+  AfterJson: z.string().nullable(),
+});
+export type ProjectAuditEntry = z.infer<typeof projectAuditEntrySchema>;
+
+export const listProjectAuditInput = z.object({
+  projectId: z.coerce.number().int().positive(),
+  search: z.string().trim().max(100).optional(),
+  action: z.string().trim().max(64).optional(),
+  entityName: z.string().trim().max(128).optional(),
+  fromUtc: z.coerce.date().optional(),
+  toUtc: z.coerce.date().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type ListProjectAuditInput = z.input<typeof listProjectAuditInput>;
+
+export const getProjectAuditEntryInput = z.object({
+  projectId: z.coerce.number().int().positive(),
+  auditLogId: auditLogIdSchema,
+});
+export type GetProjectAuditEntryInput = z.input<typeof getProjectAuditEntryInput>;
+
 /** The [id] route segment: digits only, so "1e3", "0x10" or " 7" never reach the proc. */
 export const auditEntryIdParam = z
   .string()

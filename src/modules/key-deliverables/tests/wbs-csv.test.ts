@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wbsCsv } from "../components/wbs-csv";
-import { buildWbs, type WbsItem, type WbsRequirement } from "../schemas/wbs";
+import { buildWbs, EQUAL_ROLLUP, type WbsItem, type WbsRequirement } from "../schemas/wbs";
 
 function item(id: number, parentId: number | null, more: Partial<WbsItem> = {}): WbsItem {
   return {
@@ -47,7 +47,7 @@ function req(id: number, more: Partial<WbsRequirement> = {}): WbsRequirement {
 }
 
 function lines(items: WbsItem[]): string[] {
-  const csv = wbsCsv(buildWbs(items));
+  const csv = wbsCsv(buildWbs(items), EQUAL_ROLLUP);
   expect(csv.charCodeAt(0)).toBe(0xfeff);
   expect(csv.endsWith("\r\n")).toBe(true);
   return csv.slice(1, -2).split("\r\n");

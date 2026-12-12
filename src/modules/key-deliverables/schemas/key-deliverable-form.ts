@@ -5,7 +5,12 @@ import { datesInOrder, datesWere, storedDates } from "@/lib/date-range";
 import { toDateInput } from "@/lib/format";
 import { listChoice } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
-import type { KeyDeliverableRow } from "./key-deliverable";
+import { visibilityScopeSchema, type VisibilityScope } from "@/lib/visibility";
+import {
+  percentCompleteSchema,
+  plannedHoursSchema,
+  type KeyDeliverableRow,
+} from "./key-deliverable";
 
 /**
  * Deliverable form contract: ONE schema shared by the client Sheet
@@ -63,6 +68,11 @@ const keyDeliverableFields = z.object({
   /** Managed lists (ADR-0022): the proc checks the value against the live options. */
   priority: listChoice,
   status: listChoice,
+  visibilityScope: visibilityScopeSchema.optional(),
+  /** Migration 131: absent keeps the stored value, blank clears it. Only an item without
+   *  sub-items sends them; a parent's come from its sub-items. */
+  percentComplete: percentCompleteSchema.optional(),
+  plannedHours: plannedHoursSchema.optional(),
 });
 
 const deliverableDates = datesInOrder(
@@ -101,6 +111,9 @@ function toDeliverableInput(raw: z.output<typeof keyDeliverableFields>) {
     assigneeIds: assigneeIds.length > 0 ? assigneeIds : null,
     priority: raw.priority,
     status: raw.status,
+    ...(raw.visibilityScope !== undefined ? { visibilityScope: raw.visibilityScope } : {}),
+    ...(raw.percentComplete !== undefined ? { percentComplete: raw.percentComplete } : {}),
+    ...(raw.plannedHours !== undefined ? { plannedHours: raw.plannedHours } : {}),
   };
 }
 
@@ -124,7 +137,9 @@ export const updateKeyDeliverableFormSchema = keyDeliverableFields
 export type UpdateKeyDeliverableFormValues = z.output<typeof updateKeyDeliverableFormSchema>;
 
 /** A deliverable as the update form's values — what a datasheet cell edit sends (ADR-0023). */
-export function deliverableFormValues(row: KeyDeliverableRow): FormValues {
+export function deliverableFormValues(
+  row: Omit<KeyDeliverableRow, "VisibilityScope"> & { VisibilityScope?: VisibilityScope },
+): FormValues {
   return {
     keyDeliverableId: String(row.KeyDeliverableId),
     rowVer: String(row.RowVer),
@@ -142,5 +157,16 @@ export function deliverableFormValues(row: KeyDeliverableRow): FormValues {
     "assigneeIds[]": row.Assignees.map((a) => String(a.id)),
     priority: row.Priority ?? "",
     status: row.Status ?? "",
+    visibilityScope: row.VisibilityScope ?? "Shared",
+    ...(row.HasChildren
+      ? {}
+      : {
+          percentComplete: numberValue(row.PercentComplete),
+          plannedHours: numberValue(row.PlannedHours),
+        }),
   };
+}
+
+function numberValue(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
 }

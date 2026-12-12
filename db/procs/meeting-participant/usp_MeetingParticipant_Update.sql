@@ -18,13 +18,24 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @MeetingId INT;
-    SELECT @RowProjectId = m.ProjectId, @MeetingId = mp.MeetingId
+    DECLARE @RowProjectId INT, @MeetingId INT, @VisibilityScope VARCHAR(10), @ParticipantName NVARCHAR(255);
+    SELECT @RowProjectId = m.ProjectId, @MeetingId = mp.MeetingId, @VisibilityScope = m.VisibilityScope,
+           @ParticipantName = LEFT(COALESCE(NULLIF(TRIM(CONCAT(s.FirstName, N' ', s.LastName)), N''), mp.GuestName), 255)
     FROM app.MeetingParticipant AS mp
     LEFT JOIN app.Meeting AS m ON m.MeetingId = mp.MeetingId
+    LEFT JOIN app.Stakeholder AS s ON s.StakeholderId = mp.StakeholderId
     WHERE mp.MeetingParticipantId = @MeetingParticipantId AND mp.IsDeleted = 0
       AND (mp.MeetingId IS NULL OR m.IsDeleted = 0);
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:MeetingParticipant not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingParticipant not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -61,8 +72,8 @@ BEGIN
         THROW 50002, N'CONFLICT:MeetingParticipant was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.MeetingParticipant', CAST(@MeetingParticipantId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.MeetingParticipant', CAST(@MeetingParticipantId AS NVARCHAR(64)), @RowProjectId, @ParticipantName, @Before,
             (SELECT MeetingParticipantId, [MeetingId], [StakeholderId], GuestName, GuestOrganization, [IsApology]
              FROM app.MeetingParticipant WHERE MeetingParticipantId = @MeetingParticipantId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
