@@ -211,6 +211,8 @@ function CrossLinkContextHostInner({
   const [webMenu, setWebMenu] = useState<{
     at: { x: number; y: number };
     endpoint: EndpointWithLabel;
+    /** The open dialog it was asked for in: a modal one leaves only itself usable. */
+    container: HTMLElement | null;
   } | null>(null);
   const [draft, setDraft] = useState<DraftNote | null>(null);
   const [linkDialog, setLinkDialog] = useState<LinkDialogState>(null);
@@ -645,7 +647,11 @@ function CrossLinkContextHostInner({
     }
     if (!endpoint) return;
     event.preventDefault();
-    setWebMenu({ at: { x: event.clientX, y: event.clientY }, endpoint });
+    setWebMenu({
+      at: { x: event.clientX, y: event.clientY },
+      endpoint,
+      container: el?.closest<HTMLElement>("[role='dialog']") ?? null,
+    });
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -667,7 +673,11 @@ function CrossLinkContextHostInner({
       ? { x: Math.round(rect.left + Math.min(48, rect.width / 2)), y: Math.round(rect.bottom) }
       : { x: 48, y: 96 };
     lastCaptureRef.current = { endpoint, point: at, atMs: Date.now() };
-    setWebMenu({ at, endpoint });
+    setWebMenu({
+      at,
+      endpoint,
+      container: targetEl?.closest<HTMLElement>("[role='dialog']") ?? null,
+    });
   }
 
   async function handleCrossLinkSubmit(data: {
@@ -1027,6 +1037,7 @@ function CrossLinkContextHostInner({
         <ContextMenu
           at={webMenu.at}
           label={messages.crossLinks.sectionTitle}
+          container={webMenu.container}
           onClose={() => setWebMenu(null)}
         >
           {crossLinkMenuEntries(
