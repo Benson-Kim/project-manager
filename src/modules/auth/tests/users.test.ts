@@ -11,6 +11,8 @@ vi.mock("@/lib/auth/password", async (importOriginal) => ({
 
 import { listParamsSchema } from "@/lib/list-params";
 import {
+  auditChangePasswordFailed,
+  auditLockedLoginAttempt,
   auditLogout,
   auditUnknownUsernameLoginFailure,
   bumpSessionVersion,
@@ -22,6 +24,7 @@ import {
   recordIpLoginAttempt,
   recordLoginAttempt,
   setPassword,
+  unlockUser,
   updateUser,
 } from "../repository/users";
 
@@ -131,14 +134,30 @@ describe("users repository", () => {
     expect(params.MustChangePassword).toBe(true); // default for admin-created users
   });
 
-  it("setPassword hashes and forwards actor + flag", async () => {
+  it("setPassword rejects passwords violating passwordSchema and hashes valid ones with optional IpAddress", async () => {
+    await expect(setPassword(7, "short", 7)).rejects.toThrow();
+    expect(execProc).not.toHaveBeenCalled();
+
     execProc.mockResolvedValue([]);
-    await setPassword(7, "new password here", 7);
+    await setPassword(7, "new password here", 7, false, "10.0.0.1");
     expect(execProc).toHaveBeenCalledWith("usp_User_SetPassword", {
       UserId: 7,
       PasswordHash: "$argon2id$hashed",
       MustChangePassword: false,
       ActorUserId: 7,
+      IpAddress: "10.0.0.1",
+    });
+  });
+
+  it("unlockUser forwards RowVer, ActorUserId, and optional IpAddress", async () => {
+    execProc.mockResolvedValue([dbUserRow({ RowVer: "44" })]);
+    const user = await unlockUser(7, 42, 1, "10.0.0.1");
+    expect(user.RowVer).toBe(44);
+    expect(execProc).toHaveBeenCalledWith("usp_User_Unlock", {
+      UserId: 7,
+      RowVer: 42,
+      ActorUserId: 1,
+      IpAddress: "10.0.0.1",
     });
   });
 
@@ -178,17 +197,36 @@ describe("users repository", () => {
 
   it("audit helpers go through usp_Audit_Insert", async () => {
     execProc.mockResolvedValue([]);
-    await auditLogout(7);
+    await auditLogout(7, "10.0.0.1");
     expect(execProc).toHaveBeenCalledWith("usp_Audit_Insert", {
       ActorUserId: 7,
       Action: "Logout",
       EntityName: "auth.User",
       EntityId: "7",
+      IpAddress: "10.0.0.1",
     });
     await auditUnknownUsernameLoginFailure("10.0.0.1");
     expect(execProc).toHaveBeenCalledWith("usp_Audit_Insert", {
       Action: "LoginFailed",
       EntityName: "auth.User",
+      IpAddress: "10.0.0.1",
+    });
+    await auditLockedLoginAttempt(7, "10.0.0.1");
+    expect(execProc).toHaveBeenCalledWith("usp_Audit_Insert", {
+      ActorUserId: 7,
+      Action: "LoginFailed",
+      EntityName: "auth.User",
+      EntityId: "7",
+      AfterJson: JSON.stringify({ reason: "locked" }),
+      IpAddress: "10.0.0.1",
+    });
+    await auditChangePasswordFailed(7, "10.0.0.1", "locked");
+    expect(execProc).toHaveBeenCalledWith("usp_Audit_Insert", {
+      ActorUserId: 7,
+      Action: "ChangePasswordFailed",
+      EntityName: "auth.User",
+      EntityId: "7",
+      AfterJson: JSON.stringify({ reason: "locked" }),
       IpAddress: "10.0.0.1",
     });
   });

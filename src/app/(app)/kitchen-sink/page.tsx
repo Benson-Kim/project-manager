@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { auth } from "@/lib/auth/provider";
 import { RichTextView } from "@/components/ui/rich-text/rich-text-view";
 import { KitchenSink } from "./kitchen-sink";
 import { RichTextDemo } from "./rich-text-demo";
@@ -22,6 +23,7 @@ export default async function KitchenSinkPage({
   if (process.env.NODE_ENV === "production" && process.env.E2E !== "1") {
     notFound();
   }
+  await auth.requireSession();
   // The rich-text demo submits here (GET): the shared schema sanitises on the server.
   const { richText } = await searchParams;
   const parsed =

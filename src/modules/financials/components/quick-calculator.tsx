@@ -46,7 +46,7 @@ type Stored = z.infer<typeof storedSchema>;
 
 function readStored(): Stored | null {
   try {
-    const parsed = storedSchema.safeParse(JSON.parse(localStorage.getItem(STORE_KEY) ?? "null"));
+    const parsed = storedSchema.safeParse(JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "null"));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
@@ -55,7 +55,7 @@ function readStored(): Stored | null {
 
 function writeStored(value: Stored): boolean {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(value));
+    sessionStorage.setItem(STORE_KEY, JSON.stringify(value));
     return true;
   } catch {
     return false;

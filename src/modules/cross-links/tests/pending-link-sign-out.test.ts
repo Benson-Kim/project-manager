@@ -96,15 +96,16 @@ describe("a pending cross-link does not outlive the person who picked it", () =>
     expect(forms).toEqual(["src/components/shell/sign-out-form.tsx"]);
     const form = read("src/components/shell/sign-out-form.tsx");
     expect(form).toMatch(/onSubmit=\{clearTabState\}/);
-    expect(form).toMatch(/const clearTabState = \(\) => \{\s*clearPendingCrossLink\(\);/);
+    expect(form).toMatch(/const clearTabState = \(\) => \{\s*clearClientSessionState\(\);/);
     for (const file of ["header-actions", "sidebar-content"]) {
       expect(read(`src/components/shell/${file}.tsx`), file).toContain("<SignOutForm>");
     }
+    expect(read("src/lib/auth/client-storage.ts")).toContain("clearPendingCrossLink()");
   });
 
   it("the idle sign-out clears it before the sign-out is requested", () => {
     const source = read("src/modules/auth/components/idle-sign-out.tsx");
-    const clear = source.indexOf("clearPendingCrossLink();");
+    const clear = source.indexOf("clearClientSessionState();");
     const signOut = source.indexOf("idleSignOutAction()");
     expect(clear).toBeGreaterThan(-1);
     expect(signOut).toBeGreaterThan(clear);

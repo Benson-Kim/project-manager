@@ -42,6 +42,11 @@ describe("proxy matcher", () => {
     "/projects/api/internal",
     "/files",
     "/projects/api/files",
+    "/sw.js-evil",
+    "/sw.js.map",
+    "/robots.txt-leak",
+    "/favicon.ico.bak",
+    "/favicon.ico-spoof",
   ])("%s still goes through the proxy", (p) => {
     expect(proxied(p)).toBe(true);
   });

@@ -9,10 +9,13 @@ CREATE OR ALTER PROCEDURE dbo.usp_User_GetByUsername
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
 
     SELECT u.UserId, u.Username, u.PasswordHash, u.DisplayName, u.Email,
            u.RoleId, r.Name AS RoleName, u.IsActive, u.MustChangePassword,
-           u.FailedLoginCount, u.LockedUntilUtc, u.SessionVersion,
+           u.FailedLoginCount, u.LockedUntilUtc,
+           CAST(CASE WHEN u.LockedUntilUtc IS NOT NULL AND u.LockedUntilUtc > SYSUTCDATETIME() THEN 1 ELSE 0 END AS BIT) AS IsLocked,
+           u.SessionVersion,
            u.CreatedAtUtc, u.UpdatedAtUtc,
            CAST(u.RowVer AS BIGINT) AS RowVer
     FROM auth.[User] u

@@ -1,6 +1,7 @@
 "use server";
 
 import { action } from "@/lib/action";
+import { getClientIp } from "@/lib/auth/client-ip";
 import type { Role } from "@/lib/auth/types";
 import { AppError } from "@/lib/errors";
 import {
@@ -9,12 +10,14 @@ import {
   getUserById,
   listRoles,
   setPassword,
+  unlockUser,
   updateUser,
 } from "../repository/users";
 import {
   adminCreateUserInput,
   adminDeactivateUserInput,
   adminResetPasswordInput,
+  adminUnlockUserInput,
   adminUpdateUserInput,
 } from "../schemas/user";
 
@@ -38,6 +41,7 @@ export const createUserAction = action({
   permission: PERMISSION,
   revalidate: REVALIDATE,
   handler: async (input, { session }) => {
+    const ip = await getClientIp();
     const user = await createUser(
       {
         username: input.username,
@@ -48,6 +52,7 @@ export const createUserAction = action({
         mustChangePassword: true,
       },
       session.userId,
+      ip,
     );
     return { userId: user.UserId };
   },
@@ -59,6 +64,7 @@ export const updateUserAction = action({
   permission: PERMISSION,
   revalidate: REVALIDATE,
   handler: async (input, { session }) => {
+    const ip = await getClientIp();
     const [stored, roleId] = await Promise.all([
       getUserById(input.userId, session.userId),
       roleIdOf(input.role),
@@ -74,6 +80,7 @@ export const updateUserAction = action({
         rowVer: input.rowVer,
       },
       session.userId,
+      ip,
     );
     return { rowVer: user.RowVer };
   },
@@ -84,7 +91,10 @@ export const deactivateUserAction = action({
   schema: adminDeactivateUserInput,
   permission: PERMISSION,
   revalidate: REVALIDATE,
-  handler: (input, { session }) => deactivateUser(input.userId, input.rowVer, session.userId),
+  handler: async (input, { session }) => {
+    const ip = await getClientIp();
+    return deactivateUser(input.userId, input.rowVer, session.userId, ip);
+  },
 });
 
 export const resetUserPasswordAction = action({
@@ -92,6 +102,20 @@ export const resetUserPasswordAction = action({
   schema: adminResetPasswordInput,
   permission: PERMISSION,
   revalidate: REVALIDATE,
-  handler: (input, { session }) =>
-    setPassword(input.userId, input.temporaryPassword, session.userId, true),
+  handler: async (input, { session }) => {
+    const ip = await getClientIp();
+    return setPassword(input.userId, input.temporaryPassword, session.userId, true, ip);
+  },
+});
+
+export const unlockUserAction = action({
+  name: "users.unlock",
+  schema: adminUnlockUserInput,
+  permission: PERMISSION,
+  revalidate: REVALIDATE,
+  handler: async (input, { session }) => {
+    const ip = await getClientIp();
+    const user = await unlockUser(input.userId, input.rowVer, session.userId, ip);
+    return { rowVer: user.RowVer };
+  },
 });

@@ -9,7 +9,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_User_SetPassword
     @UserId             INT,
     @PasswordHash       NVARCHAR(255),
     @MustChangePassword BIT = 0,
-    @ActorUserId        INT
+    @ActorUserId        INT,
+    @IpAddress          NVARCHAR(45) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -23,26 +24,43 @@ BEGIN
         IF @ActorRole <> N'Admin'
             THROW 50003, N'FORBIDDEN_ROW:Only administrators can reset another user''s password', 1;
     END;
+    ELSE IF NOT EXISTS (SELECT 1 FROM auth.[User] WHERE UserId = @UserId AND IsActive = 1 AND IsDeleted = 0)
+        THROW 50003, N'FORBIDDEN_ROW:Unknown or inactive user', 1;
+
     IF NOT EXISTS (SELECT 1 FROM auth.[User] WHERE UserId = @UserId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:User not found', 1;
 
     BEGIN TRAN;
+
+    DECLARE @Before NVARCHAR(MAX);
+    SELECT @Before = (SELECT UserId, MustChangePassword, SessionVersion, FailedLoginCount, LockedUntilUtc
+                      FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+    FROM auth.[User] WITH (UPDLOCK, HOLDLOCK)
+    WHERE UserId = @UserId AND IsDeleted = 0 AND (@UserId <> @ActorUserId OR IsActive = 1);
+
+    IF @Before IS NULL
+    BEGIN
+        ROLLBACK;
+        THROW 50001, N'NOT_FOUND:User not found', 1;
+    END;
 
     UPDATE auth.[User]
     SET PasswordHash = @PasswordHash,
         MustChangePassword = @MustChangePassword,
         FailedLoginCount = 0,
         LockedUntilUtc = NULL,
+        LastFailedLoginUtc = NULL,
         SessionVersion = SessionVersion + 1,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy = @ActorUserId
-    WHERE UserId = @UserId AND IsDeleted = 0;
+    WHERE UserId = @UserId AND IsDeleted = 0 AND (@UserId <> @ActorUserId OR IsActive = 1);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'SetPassword', N'auth.User', CAST(@UserId AS NVARCHAR(64)),
-            (SELECT UserId, MustChangePassword, SessionVersion
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
+    VALUES (@ActorUserId, N'SetPassword', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,
+            (SELECT UserId, MustChangePassword, SessionVersion, FailedLoginCount, LockedUntilUtc
              FROM auth.[User] WHERE UserId = @UserId
-             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+            @IpAddress);
 
     COMMIT;
 
