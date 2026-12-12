@@ -1,7 +1,10 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth/provider";
 import { parseLocalWallClock } from "@/lib/local-time";
+import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
+import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
 import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
 
@@ -14,7 +17,8 @@ import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
  * proc compares against the user's own now (it falls back to UTC when `now` is
  * missing or implausible). Returns the authenticated user's due alerts — the
  * alerts they set and those on their own to-dos. 401 when unauthenticated (SW
- * skips silently). Never throws — returns an empty array on repository errors.
+ * skips silently), 429 when over read quota. Never throws or leaks DB details —
+ * returns an empty array on repository errors.
  */
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -25,8 +29,29 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json([], { status: 401, headers: NO_STORE });
   }
 
+  const slot = takeUserSlot("reads", session.userId);
+  if (!slot.allowed) {
+    logRefusal("due-alerts", "rate-limited");
+    return NextResponse.json([], {
+      status: 429,
+      headers: { ...NO_STORE, "Retry-After": String(slot.retryAfterSeconds) },
+    });
+  }
+
   const localNow = parseLocalWallClock(request.nextUrl.searchParams.get("now"));
-  const rows = await getDueAlerts(session.userId, localNow).catch(() => []);
+  let rows: Awaited<ReturnType<typeof getDueAlerts>> = [];
+  try {
+    rows = await getDueAlerts(session.userId, localNow);
+  } catch (error) {
+    const meta = safeErrorMeta(error);
+    console.error("[due-alerts] failed:", {
+      reference: randomBytes(4).toString("hex"),
+      reason: meta.message,
+      ...(meta.code ? { code: meta.code } : {}),
+    });
+    return NextResponse.json([], { headers: NO_STORE });
+  }
+
   const alerts = rows.map((r) => ({
     todoAlertId: r.TodoAlertId,
     todoItemId: r.TodoItemId,

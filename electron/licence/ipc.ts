@@ -25,6 +25,9 @@ export interface LicenceIpcDeps {
   logError(message: string, error: unknown): void;
   /** Told the new status once a trial verify or a redeem has installed a licence. */
   onChanged(status: LicenceStatus): void;
+  /** Minimum interval between mutating/network IPC requests per channel (default 1000ms). */
+  cooldownMs?: number;
+  now?: () => number;
 }
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
@@ -60,14 +63,44 @@ function consentChoice(input: unknown): ConsentChoice | null {
   return { kind, granted, quote, displayName };
 }
 
+const DEFAULT_LICENCE_IPC_COOLDOWN_MS = 1_000;
+
 /** Serves the licence and feedback windows; every input is checked here before it reaches the manager. */
 export function registerLicenceIpc(deps: LicenceIpcDeps): void {
   const { manager } = deps;
-  const on = (channel: string, run: (input: unknown) => Promise<unknown> | null) =>
+  const cooldownMs = deps.cooldownMs ?? DEFAULT_LICENCE_IPC_COOLDOWN_MS;
+  const now = deps.now ?? Date.now;
+  const lastCalledAt = new Map<string, number>();
+  let mutationChain: Promise<unknown> = Promise.resolve();
+
+  const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = mutationChain.then(fn, fn);
+    mutationChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+
+  const on = <T>(
+    channel: string,
+    prepare: (input: unknown) => { exec: () => Promise<T> } | null,
+    opts: { throttle?: boolean } = {},
+  ) =>
     deps.handle(channel, async (event, input) => {
       if (!deps.isLicenceWindow(event.sender)) return { ok: false, reason: "forbidden" };
+      const prepared = prepare(input);
+      if (!prepared) return { ok: false, reason: "invalid_input" };
+      if (opts.throttle) {
+        const previous = lastCalledAt.get(channel) ?? -Infinity;
+        const ts = now();
+        if (ts - previous < cooldownMs) {
+          return { ok: false, reason: "rate_limited" };
+        }
+        lastCalledAt.set(channel, ts);
+      }
       try {
-        return (await run(input)) ?? { ok: false, reason: "invalid_input" };
+        return opts.throttle ? await serialize(prepared.exec) : await prepared.exec();
       } catch (error) {
         deps.logError(`${channel} failed`, error);
         return { ok: false, reason: "failed" };
@@ -84,38 +117,64 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
     return result;
   };
 
-  on(LICENCE_CHANNELS.state, async () => {
-    const licence = manager.licence();
-    return {
-      ok: true,
-      status: manager.status(),
-      kind: licence?.kind ?? null,
-      expiresAt: licence?.expiresAt ?? null,
-      updatesUntil: licence?.updatesUntil ?? null,
-      now: manager.now(),
-      allowance: manager.allowance(),
-    };
-  });
-  on(LICENCE_CHANNELS.trialRequest, (input) => {
-    const email = matching(field(input, "email"), EMAIL);
-    return email ? manager.requestTrial(email) : null;
-  });
-  on(LICENCE_CHANNELS.trialVerify, (input) => {
-    const email = matching(field(input, "email"), EMAIL);
-    const code = matching(field(input, "code"), TRIAL_CODE);
-    return email && code ? installs(manager.verifyTrial(email, code)) : null;
-  });
-  on(LICENCE_CHANNELS.redeem, (input) => {
-    const code = matching(field(input, "code"), REDEEM_CODE);
-    return code ? installs(manager.redeem(code)) : null;
-  });
-  on(LICENCE_CHANNELS.reconnect, async () => ({ ok: true, status: await manager.checkIn() }));
-  on(LICENCE_CHANNELS.feedbackSend, (input) => {
-    const body = text(field(input, "body"), 5000, 1);
-    return body ? manager.sendFeedback(body, deps.appVersion) : null;
-  });
-  on(LICENCE_CHANNELS.feedbackConsent, (input) => {
-    const choice = consentChoice(input);
-    return choice ? manager.setConsent(choice) : null;
-  });
+  on(LICENCE_CHANNELS.state, () => ({
+    exec: async () => {
+      const licence = manager.licence();
+      return {
+        ok: true,
+        status: manager.status(),
+        kind: licence?.kind ?? null,
+        expiresAt: licence?.expiresAt ?? null,
+        updatesUntil: licence?.updatesUntil ?? null,
+        now: manager.now(),
+        allowance: manager.allowance(),
+      };
+    },
+  }));
+  on(
+    LICENCE_CHANNELS.trialRequest,
+    (input) => {
+      const email = matching(field(input, "email"), EMAIL);
+      return email ? { exec: () => manager.requestTrial(email) } : null;
+    },
+    { throttle: true },
+  );
+  on(
+    LICENCE_CHANNELS.trialVerify,
+    (input) => {
+      const email = matching(field(input, "email"), EMAIL);
+      const code = matching(field(input, "code"), TRIAL_CODE);
+      return email && code ? { exec: () => installs(manager.verifyTrial(email, code)) } : null;
+    },
+    { throttle: true },
+  );
+  on(
+    LICENCE_CHANNELS.redeem,
+    (input) => {
+      const code = matching(field(input, "code"), REDEEM_CODE);
+      return code ? { exec: () => installs(manager.redeem(code)) } : null;
+    },
+    { throttle: true },
+  );
+  on(
+    LICENCE_CHANNELS.reconnect,
+    () => ({ exec: async () => ({ ok: true, status: await manager.checkIn() }) }),
+    { throttle: true },
+  );
+  on(
+    LICENCE_CHANNELS.feedbackSend,
+    (input) => {
+      const body = text(field(input, "body"), 5000, 1);
+      return body ? { exec: () => manager.sendFeedback(body, deps.appVersion) } : null;
+    },
+    { throttle: true },
+  );
+  on(
+    LICENCE_CHANNELS.feedbackConsent,
+    (input) => {
+      const choice = consentChoice(input);
+      return choice ? { exec: () => manager.setConsent(choice) } : null;
+    },
+    { throttle: true },
+  );
 }

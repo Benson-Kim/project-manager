@@ -9,13 +9,27 @@
 --
 -- @LocalNow is the organisation's wall clock, the same clock AlertDay and AlertTime are typed
 -- in. It is trusted only within 14 hours of UTC; otherwise UTC is used.
+--
+-- Paging: at most @BatchSize rows, in TodoAlertId, AlertSubscriptionId order, starting after
+-- @AfterTodoAlertId, @AfterAlertSubscriptionId (the last row of the previous page). A failed
+-- push is not recorded, so it stays due; the caller passes the page's last row next time, so
+-- failing rows at the front never hold back the deliveries behind them.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_TodoAlert_ListPushDeliveries
-    @LocalNow DATETIME2 = NULL
+    @LocalNow DATETIME2 = NULL,
+    @BatchSize INT = 200,
+    @AfterTodoAlertId INT = NULL,
+    @AfterAlertSubscriptionId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
+
+    DECLARE @Limit INT = CASE
+        WHEN @BatchSize IS NULL OR @BatchSize < 1 THEN 200
+        WHEN @BatchSize > 500 THEN 500
+        ELSE @BatchSize
+    END;
 
     DECLARE @NowUtc DATETIME2 = SYSUTCDATETIME();
     IF @LocalNow IS NULL OR ABS(DATEDIFF(HOUR, @NowUtc, @LocalNow)) > 14
@@ -23,7 +37,8 @@ BEGIN
     DECLARE @NowDate DATE    = CAST(@LocalNow AS DATE);
     DECLARE @NowTime TIME(0) = CAST(@LocalNow AS TIME(0));
 
-    SELECT s.AlertSubscriptionId,
+    SELECT TOP (@Limit)
+           s.AlertSubscriptionId,
            s.UserId,
            s.Endpoint,
            s.P256dh,
@@ -45,6 +60,12 @@ BEGIN
        AND COALESCE(a.RecipientUserId, t.CreatedBy) = s.UserId
     CROSS APPLY dbo.ufn_TodoItem_AccessLevel(r.Name, s.UserId, t.ProjectId, t.CreatedBy) AS acc
     WHERE s.IsDeleted = 0
+      AND (
+            @AfterTodoAlertId IS NULL
+            OR a.TodoAlertId > @AfterTodoAlertId
+            OR (a.TodoAlertId = @AfterTodoAlertId
+                AND s.AlertSubscriptionId > ISNULL(@AfterAlertSubscriptionId, 0))
+          )
       AND acc.AccessLevel IS NOT NULL
       AND (s.ExpirationTimeUtc IS NULL OR s.ExpirationTimeUtc > @NowUtc)
       AND NOT EXISTS (

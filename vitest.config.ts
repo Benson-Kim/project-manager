@@ -22,6 +22,9 @@ export default defineConfig({
       RATE_LIMIT_ACTIONS_PER_MINUTE: "0",
       RATE_LIMIT_EXPORTS_PER_MINUTE: "0",
       RATE_LIMIT_READS_PER_MINUTE: "0",
+      RATE_LIMIT_UPLOADS_PER_MINUTE: "0",
+      RATE_LIMIT_DOWNLOADS_PER_MINUTE: "0",
+      RATE_LIMIT_AUTH_PER_MINUTE: "0",
     },
     coverage: {
       provider: "v8",

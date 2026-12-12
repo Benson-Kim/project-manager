@@ -86,19 +86,29 @@ test("alarm toasts can be closed again after a reload without a duplicate announ
   await closeAlarmToast(page);
 });
 
-test("avatar menu opens with keyboard support and signs out", async ({ page }) => {
-  await page.goto("/");
-  const trigger = page.getByTestId("avatar-menu");
-  await expect(trigger).toHaveText("EP"); // e2e-pm
-  await trigger.click();
-  await expect(page.getByRole("menuitem", { name: "Change password" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(trigger).toBeFocused();
-  await trigger.click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await page.waitForURL(/\/login/);
-  // Stop here — no re-login (login budget, LESSONS §12).
+test.describe("avatar menu sign-out", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("avatar menu opens with keyboard support and signs out", async ({ page }) => {
+    const password = process.env.E2E_USER_PASSWORD;
+    if (!password) throw new Error("E2E_USER_PASSWORD must be set for the e2e suite");
+    await page.goto("/login");
+    await page.getByLabel(messages.auth.username).fill("e2e-contributor");
+    await page.getByLabel(messages.auth.password, { exact: true }).fill(password);
+    await page.getByRole("button", { name: messages.auth.signIn }).click();
+    await page.waitForURL("/");
+
+    const trigger = page.getByTestId("avatar-menu");
+    await expect(trigger).toHaveText("EC"); // e2e-contributor
+    await trigger.click();
+    await expect(page.getByRole("menuitem", { name: "Change password" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.waitForURL(/\/login/);
+  });
 });
 
 test("selection checkbox has a meaningful accessible name (issue #25)", async ({ page }) => {

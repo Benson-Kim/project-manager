@@ -5,6 +5,7 @@ import type { Session } from "@/lib/auth/types";
 import { AppError } from "@/lib/errors";
 import { downloadHeaders, json } from "@/lib/files/http";
 import { resolveStoredFile, StoredFileChangedError, verifySha256 } from "@/lib/files/store";
+import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import type { StoredFileRow } from "../repository/attachments";
 import { downloadParamsSchema, type AttachmentOwner } from "../schemas/attachment";
@@ -45,7 +46,7 @@ export async function handleDownload(
     if (err instanceof AppError && (err.code === "NOT_FOUND" || err.code === "FORBIDDEN_ROW")) {
       return notFound();
     }
-    console.error("[files.download] failed:", err);
+    console.error("[files.download] failed:", safeErrorMeta(err));
     return json({ ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } }, 500);
   }
   if (!file.StoragePath || !file.ContentType || !file.Sha256) return notFound();
@@ -64,7 +65,7 @@ export async function handleDownload(
   } catch (err) {
     console.error(
       `[files.download] stored bytes missing or changed for attachment ${fileId}:`,
-      err,
+      safeErrorMeta(err),
     );
     return notFound();
   }

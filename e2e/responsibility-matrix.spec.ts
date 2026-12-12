@@ -355,7 +355,9 @@ test("a refused save shows a notice, frees the cells, and the same cell saves on
       : route.continue();
   await page.route("**/projects/2/responsibility**", refuse);
   await cell(page, deliverable, ann).selectOption({ value: "RESPONSIBLE" });
-  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toBeVisible();
+  // Name the notice being waited for. Next's own route announcer is an alert too, and it holds
+  // the page title, so matching any alert with words in it matches that one as well.
+  await expect(page.getByRole("alert").filter({ hasText: messages.errors.INTERNAL })).toBeVisible();
   await allSaved(page);
   await expect(cell(page, deliverable, ann)).toBeEnabled();
 

@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth/provider";
 import { toCsv } from "@/lib/csv";
+import { acquireExportSlot } from "@/lib/export-limit";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { isRowUnavailable } from "@/lib/row-access";
 import { requirementCsvRows } from "@/modules/requirements/export";
@@ -33,9 +34,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       headers: { "Retry-After": String(slot.retryAfterSeconds), "Cache-Control": "no-store" },
     });
   }
+  const lease = acquireExportSlot(session.userId);
+  if (!lease.acquired) {
+    return new Response(null, {
+      status: 429,
+      headers: { "Retry-After": String(lease.retryAfterSeconds), "Cache-Control": "no-store" },
+    });
+  }
   const { id } = await params;
   const projectId = parseProjectId(id);
-  if (projectId === null) return status(404);
+  if (projectId === null) {
+    lease.release();
+    return status(404);
+  }
   const type = registerType(new URL(request.url).searchParams.get("type") ?? undefined);
 
   try {
@@ -51,5 +62,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   } catch (err) {
     if (isRowUnavailable(err)) return status(404);
     throw err;
+  } finally {
+    lease.release();
   }
 }

@@ -37,6 +37,7 @@ signed with Ed25519; the desktop app holds only the public key.
 
    `ADMIN_TOKEN` must be at least 32 characters; shorter tokens refuse every admin call.
    Optionally set `ADMIN_READ_TOKEN` (also 32 or more characters): it can list testers and feedback but cannot convert or mint licences. Every admin action is recorded in the append-only `admin_event` table. To rotate a token, run `wrangler secret put` again with a new value.
+   Set `STRICT_CF_IP = "1"` (or `"true"`) in `wrangler.toml` `[vars]` in production behind Cloudflare so requests missing a valid `cf-connecting-ip` fail closed with `400 invalid_client_ip` instead of falling back to the shared `"unknown"` rate-limit bucket.
 5. Deploy, then point the app at the service:
 
    ```bash

@@ -22,6 +22,19 @@ function singleHeader(value: string | string[] | undefined): string | undefined 
   return typeof value === "string" ? value : undefined;
 }
 
+/**
+ * Loopback desktop server receives direct connections only; strip any
+ * client-supplied proxy forwarding headers before Next inspects them.
+ */
+export function stripForwardingHeaders(headers: http.IncomingHttpHeaders): void {
+  for (const key of Object.keys(headers)) {
+    const lower = key.toLowerCase();
+    if (lower.startsWith("x-forwarded-") || lower === "forwarded" || lower === "x-real-ip") {
+      delete headers[key];
+    }
+  }
+}
+
 export interface BootNextServerOptions {
   standaloneDir?: string;
   desktopToken?: string;
@@ -100,6 +113,7 @@ export async function bootNextServer(opts: BootNextServerOptions = {}): Promise<
       res.end("Starting");
       return;
     }
+    stripForwardingHeaders(req.headers);
     nextRequestHandler(req, res);
   });
 
@@ -116,6 +130,7 @@ export async function bootNextServer(opts: BootNextServerOptions = {}): Promise<
       socket.destroy();
       return;
     }
+    stripForwardingHeaders(req.headers);
     for (const handler of upgradeHandlers) handler(req, socket, head);
   });
 

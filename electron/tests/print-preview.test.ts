@@ -1,6 +1,11 @@
 import type { BrowserWindowConstructorOptions } from "electron";
 import { describe, expect, it, vi } from "vitest";
-import { createPrintPreview, previewFileName, type PreviewSource } from "../print-preview";
+import {
+  createPrintPreview,
+  previewFileName,
+  type PreviewSource,
+  type PreviewWindow,
+} from "../print-preview";
 
 function harness() {
   let onClosed: (() => void) | undefined;
@@ -151,5 +156,82 @@ describe("createPrintPreview", () => {
     expect(h.triggerNavigate()).toHaveBeenCalledOnce();
     expect(h.triggerRedirect()).toHaveBeenCalledOnce();
     expect(h.openWindowResult()).toEqual({ action: "deny" });
+  });
+
+  it("caps open preview windows and enforces per-source cooldown", async () => {
+    let clock = 10_000;
+    const closeHandlers: Array<() => void> = [];
+    const deps = {
+      writePdf: vi.fn(async (fileName: string) => `C:/tmp/p/${fileName}`),
+      removePdf: vi.fn(async () => undefined),
+      openWindow: vi.fn(() => ({
+        loadFile: vi.fn(async () => undefined),
+        once: vi.fn((_event: "closed", cb: () => void) => {
+          closeHandlers.push(cb);
+        }),
+      })),
+      now: () => clock,
+      maxWindows: 2,
+      cooldownMs: 2_000,
+    };
+    const show = createPrintPreview(deps);
+
+    await show(source({ id: 1 }), undefined);
+    // Same source within cooldown is ignored.
+    await show(source({ id: 1 }), undefined);
+    expect(deps.openWindow).toHaveBeenCalledTimes(1);
+
+    // Distinct source allowed up to maxWindows (2), 3rd blocked until one closes.
+    await show(source({ id: 2 }), undefined);
+    await show(source({ id: 3 }), undefined);
+    expect(deps.openWindow).toHaveBeenCalledTimes(2);
+
+    closeHandlers.shift()?.();
+    await show(source({ id: 3 }), undefined);
+    expect(deps.openWindow).toHaveBeenCalledTimes(3);
+
+    // After cooldown expires for id=1, another window would exceed maxWindows (2 & 3 still open).
+    clock += 3_000;
+    await show(source({ id: 1 }), undefined);
+    expect(deps.openWindow).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not double-decrement openWindows if loadFile rejects and closed also fires", async () => {
+    const closeHandlers: Array<() => void> = [];
+    const closeWin = vi.fn(() => {
+      closeHandlers.shift()?.();
+    });
+    const deps = {
+      writePdf: vi.fn(async (fileName: string) => `C:/tmp/p/${fileName}`),
+      removePdf: vi.fn(async () => undefined),
+      openWindow: vi.fn((): PreviewWindow => ({
+        loadFile: vi.fn(async () => {
+          closeHandlers.shift()?.();
+          throw new Error("aborted load");
+        }),
+        once: vi.fn((_event: "closed", cb: () => void) => {
+          closeHandlers.push(cb);
+        }),
+        close: closeWin,
+      })),
+      maxWindows: 1,
+      cooldownMs: 0,
+    };
+    const show = createPrintPreview(deps);
+
+    await expect(show(source({ id: 10 }), undefined)).rejects.toThrow("aborted load");
+
+    // Slot was freed exactly once: a new preview (id=11) succeeds up to maxWindows=1, then 2nd is blocked.
+    const holdHandlers: Array<() => void> = [];
+    deps.openWindow.mockImplementationOnce(() => ({
+      loadFile: vi.fn(async () => undefined),
+      once: vi.fn((_event: "closed", cb: () => void) => {
+        holdHandlers.push(cb);
+      }),
+      close: vi.fn(),
+    }));
+    await show(source({ id: 11 }), undefined);
+    await show(source({ id: 12 }), undefined);
+    expect(deps.openWindow).toHaveBeenCalledTimes(2);
   });
 });

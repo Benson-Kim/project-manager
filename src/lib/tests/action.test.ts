@@ -436,6 +436,41 @@ describe("failure references and logging", () => {
     expect(result.error.message).not.toBe(messages.errors.databaseUnavailable);
     expect(onlyLine().reason).toBe("Database timed out");
   });
+
+  it("strips ANSI CSI/OSC sequences and control chars from stack while keeping newlines", async () => {
+    const err = new Error(
+      "Bearer s3cret\r\nforged\u001b[31mRED\u001b[0m\u001b]0;title\u0007\u0085",
+    );
+    err.stack =
+      "Error: Bearer s3cret\r\nforged\u001b[31mRED\u001b[0m\u001b]0;title\u0007\u0085\n    at handler (src/app.ts:1:1)";
+    const run = makeAction(() => Promise.reject(err));
+    await run({ name: "Acme" });
+
+    const stack = onlyLine().stack as string;
+    expect(stack).toContain("Bearer [REDACTED]");
+    expect(stack).toContain("\n    at handler (src/app.ts:1:1)");
+    expect(stack).not.toMatch(/[\r\u001b\u0007\u0085]/);
+  });
+
+  it("omits stack from failure logs in production while retaining reason", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const run = makeAction(() => Promise.reject(new Error("boom")));
+      const result = await run({ name: "Acme" });
+      expect(result.ok).toBe(false);
+      const fields = onlyLine();
+      expect(Object.keys(fields).sort()).toEqual([
+        "action",
+        "code",
+        "reason",
+        "reference",
+        "userId",
+      ]);
+      expect(fields.reason).toBe("boom");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("throttle (ADR-0031)", () => {

@@ -10,7 +10,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_User_Create
     @Email              NVARCHAR(255) = NULL,
     @RoleId             INT,
     @MustChangePassword BIT = 1,
-    @ActorUserId        INT
+    @ActorUserId        INT,
+    @IpAddress          NVARCHAR(45) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -21,18 +22,25 @@ BEGIN
     IF @ActorRole <> N'Admin'
         THROW 50003, N'FORBIDDEN_ROW:Only administrators can manage users', 1;
 
-    IF @Username IS NULL OR LTRIM(RTRIM(@Username)) = N''
+    SET @Username = LTRIM(RTRIM(@Username));
+    SET @DisplayName = LTRIM(RTRIM(@DisplayName));
+
+    IF @Username IS NULL OR @Username = N''
         THROW 50004, N'VALIDATION:Username is required', 1;
     IF @PasswordHash IS NULL OR LTRIM(RTRIM(@PasswordHash)) = N''
         THROW 50004, N'VALIDATION:PasswordHash is required', 1;
-    IF @DisplayName IS NULL OR LTRIM(RTRIM(@DisplayName)) = N''
+    IF @DisplayName IS NULL OR @DisplayName = N''
         THROW 50004, N'VALIDATION:DisplayName is required', 1;
     IF NOT EXISTS (SELECT 1 FROM auth.Role WHERE RoleId = @RoleId)
         THROW 50004, N'VALIDATION:Unknown role', 1;
-    IF EXISTS (SELECT 1 FROM auth.[User] WHERE Username = @Username AND IsDeleted = 0)
-        THROW 50005, N'DUPLICATE:Username is already taken', 1;
 
     BEGIN TRAN;
+
+    IF EXISTS (SELECT 1 FROM auth.[User] WITH (UPDLOCK, HOLDLOCK) WHERE Username = @Username AND IsDeleted = 0)
+    BEGIN
+        ROLLBACK;
+        THROW 50005, N'DUPLICATE:Username is already taken', 1;
+    END;
 
     INSERT INTO auth.[User] (Username, PasswordHash, DisplayName, Email, RoleId, MustChangePassword, CreatedBy)
     VALUES (@Username, @PasswordHash, @DisplayName, @Email, @RoleId, @MustChangePassword, @ActorUserId);
@@ -55,11 +63,12 @@ BEGIN
                      THEN NULL ELSE @Email END,
                 @Id, @ActorUserId);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Create', N'auth.User', CAST(@Id AS NVARCHAR(64)),
             (SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword
              FROM auth.[User] WHERE UserId = @Id
-             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+            @IpAddress);
 
     COMMIT;
 

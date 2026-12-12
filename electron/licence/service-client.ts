@@ -1,4 +1,6 @@
 const TIMEOUT = 15_000;
+export const MAX_SERVICE_RESPONSE_BYTES = 262_144;
+const utf8Decoder = new TextDecoder();
 
 export class LicenceServiceError extends Error {
   constructor(readonly code: string) {
@@ -51,8 +53,76 @@ export class LicenceServiceClient {
     } catch {
       throw new LicenceServiceError("offline");
     }
-    const reply = (await response.json().catch(() => ({}))) as { error?: unknown };
-    if (!response.ok) throw new LicenceServiceError(errorCode(reply.error));
-    return reply;
+    const result = await readBoundedJsonResponse(response);
+    if (!response.ok) {
+      throw new LicenceServiceError(result.ok ? errorCode(result.data.error) : "failed");
+    }
+    if (!result.ok) {
+      throw new LicenceServiceError("failed");
+    }
+    return result.data;
   }
+}
+
+type BoundedJsonResult =
+  { ok: true; data: { error?: unknown } & Record<string, unknown> } | { ok: false };
+
+function parseJsonObject(raw: string): BoundedJsonResult {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? { ok: true, data: parsed as { error?: unknown } & Record<string, unknown> }
+      : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function readBoundedJsonResponse(response: Response): Promise<BoundedJsonResult> {
+  const declared = response.headers?.get("content-length");
+  if (declared !== null && declared !== undefined) {
+    const length = Number(declared);
+    if (Number.isFinite(length) && length > MAX_SERVICE_RESPONSE_BYTES) {
+      await response.body?.cancel().catch(() => undefined);
+      return { ok: false };
+    }
+  }
+  if (!response.body) {
+    try {
+      const raw = await response.text();
+      if (Buffer.byteLength(raw, "utf8") > MAX_SERVICE_RESPONSE_BYTES) {
+        return { ok: false };
+      }
+      return parseJsonObject(raw);
+    } catch {
+      return { ok: false };
+    }
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > MAX_SERVICE_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false };
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return parseJsonObject(utf8Decoder.decode(combined));
 }

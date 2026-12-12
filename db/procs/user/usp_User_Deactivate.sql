@@ -8,7 +8,8 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_User_Deactivate
     @UserId      INT,
     @RowVer      BIGINT,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @IpAddress   NVARCHAR(45) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -49,11 +50,12 @@ BEGIN
     UPDATE app.Person SET IsActive = 0, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
     WHERE UserId = @UserId AND IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Deactivate', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,
             (SELECT UserId, Username, IsActive, SessionVersion
              FROM auth.[User] WHERE UserId = @UserId
-             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+            @IpAddress);
 
     COMMIT;
 END;

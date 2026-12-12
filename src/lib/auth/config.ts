@@ -1,17 +1,28 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import {
+  auditLockedLoginAttempt,
+  auditLoginRateLimited,
   auditUnknownUsernameLoginFailure,
   getUserByUsername,
   recordIpLoginAttempt,
   recordLoginAttempt,
 } from "@/modules/auth/repository/users";
 import { loginInput } from "@/modules/auth/schemas/user";
-import { getEnv } from "@/lib/env";
+import { getAuthUrl, getEnv } from "@/lib/env";
+import { isAppError } from "@/lib/errors";
+import { resolveTrustedIp } from "@/lib/net/client-ip";
+import { limitFor, takeSlot } from "@/lib/rate-limit";
+import { logRefusal } from "@/lib/refusal-log";
 import { getUserPreference } from "@/lib/repositories/user-preference";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "./idle-timeout";
 import { verifyPassword } from "./password";
-import type { Role } from "./types";
+import { consumeReauthHandoff } from "./reauth-handoff";
+import { getSessionStamp } from "./session-stamp";
+import { getTrustedIp } from "./trusted-ip";
+import { ROLES, type Role } from "./types";
+
+export { getTrustedIp };
 
 /**
  * Auth.js v5 configuration : credentials provider + JWT session
@@ -24,6 +35,9 @@ import type { Role } from "./types";
  * revealed.
  */
 
+export const MAX_SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
+export const FORCED_CHANGE_MAX_IDLE_MINUTES = 15;
+
 /** Auth.js keeps this in the encrypted JWT; the app-facing contract stays src/lib/auth/types.ts. */
 export interface AppToken {
   userId: number;
@@ -34,10 +48,19 @@ export interface AppToken {
   /** Absent on tokens minted before migration 060: the default and the token's iat stand in. */
   idleTimeoutMinutes?: number;
   lastActiveAt?: number;
+  /** Immutable sign-in timestamp (epoch seconds) enforcing the 30-day absolute cap. */
+  loginAt?: number;
 }
 
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
+}
+
+function effectiveIdleTimeout(storedMinutes: number, mustChangePassword: boolean): number {
+  if (!mustChangePassword) return storedMinutes;
+  return storedMinutes === 0
+    ? FORCED_CHANGE_MAX_IDLE_MINUTES
+    : Math.min(storedMinutes, FORCED_CHANGE_MAX_IDLE_MINUTES);
 }
 
 /** Attempts per minute from one client address (STANDARDS §4). */
@@ -50,9 +73,9 @@ export const KNOWN_IP_LOGIN_LIMIT = 5;
  */
 export const SHARED_LOGIN_LIMIT = 60;
 /**
- * An argon2id hash of a random string, verified when the username is unknown so
- * the response takes as long as for a known one: timing no longer tells valid
- * usernames apart (ADR-0031). Not a secret; nothing ever matches it.
+ * An argon2id hash of a random string, verified when the username is unknown or
+ * locked so the response takes as long as for a valid account: timing never
+ * distinguishes unknown, locked, or inactive usernames (ADR-0031).
  */
 export const UNKNOWN_USER_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$PCJEALieHd5bIPI5XWhTZg$c2HxtJMVUF1O4LbIOzDHRUFrclONLViFwsiFyJv3ivQ";
@@ -64,39 +87,46 @@ function requireAuthSecret(): void {
   if (!secret || secret.length < 32 || secret.startsWith("generate-me")) {
     throw new Error("AUTH_SECRET must be set to at least 32 random characters");
   }
+  getAuthUrl();
 }
 
-/**
- * Derive the real client IP from the request, trusting exactly
- * `TRUSTED_PROXY_COUNT` hops from the right of the X-Forwarded-For chain.
- *
- * Why rightmost-N? Each hop in the chain is appended by the hop itself:
- *   Client → Proxy1 → Proxy2 → App
- *   X-Forwarded-For: <client>, <proxy1>     (Proxy2 appended <proxy1>; App sees this)
- *
- * Addresses appended by proxies we control are trustworthy; addresses supplied
- * by the client or by upstream infrastructure we don't control are not. With
- * TRUSTED_PROXY_COUNT=1 we drop the rightmost 1 address (set by our proxy) and
- * take the next one — that is what our proxy recorded as the incoming address.
- * With TRUSTED_PROXY_COUNT=0 we ignore XFF entirely; any value there was set by
- * the client or an untrusted intermediary.
- *
- * Exported for unit tests.
- */
-export function getTrustedIp(headers: Headers | undefined, trustedProxyCount: number): string {
-  if (trustedProxyCount <= 0) return "unknown";
-  const xff = headers?.get("x-forwarded-for");
-  if (!xff) return "unknown";
-  const addrs = xff
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  // Strip the rightmost `trustedProxyCount` entries (our own proxy hops).
-  // The candidate is the entry immediately before them.
-  const candidateIndex = addrs.length - trustedProxyCount - 1;
-  const ip = addrs[candidateIndex];
-  // Reject empty or obviously invalid values — fall back to unknown.
-  return ip && ip.length > 0 ? ip : "unknown";
+const RATE_LIMIT_AUDIT_COOLDOWN_MS = 60_000;
+const MAX_RATE_LIMIT_AUDIT_KEYS = 500;
+const rateLimitAuditAt = new Map<string, number>();
+
+function shouldAuditRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const last = rateLimitAuditAt.get(ip);
+  if (last !== undefined && now - last < RATE_LIMIT_AUDIT_COOLDOWN_MS) {
+    return false;
+  }
+  rateLimitAuditAt.delete(ip);
+  if (rateLimitAuditAt.size >= MAX_RATE_LIMIT_AUDIT_KEYS) {
+    const oldest = rateLimitAuditAt.keys().next().value;
+    if (oldest !== undefined) rateLimitAuditAt.delete(oldest);
+  }
+  rateLimitAuditAt.set(ip, now);
+  return true;
+}
+
+/** Reset the per-IP rate-limit audit throttle map (tests only). */
+export function resetRateLimitAuditThrottle(): void {
+  rateLimitAuditAt.clear();
+}
+
+async function verifyPasswordOrOverloaded(
+  hash: string,
+  password: string,
+): Promise<boolean | "overloaded"> {
+  try {
+    return await verifyPassword(hash, password);
+  } catch (err) {
+    if (isAppError(err) && err.code === "RATE_LIMITED") {
+      logRefusal("auth-argon2", "overloaded");
+      return "overloaded";
+    }
+    throw err;
+  }
 }
 
 /** Exported for unit tests: the single login gatekeeper (see module JSDoc). */
@@ -110,38 +140,88 @@ export async function authorizeCredentials(
   if (!parsed.success) return null;
   const { username, password } = parsed.data;
 
-  const { TRUSTED_PROXY_COUNT } = getEnv();
-  const ip = getTrustedIp(request.headers, TRUSTED_PROXY_COUNT);
+  const rawReauth =
+    credentials && typeof credentials === "object" && "reauthToken" in credentials
+      ? (credentials as { reauthToken?: unknown }).reauthToken
+      : undefined;
+  const reauthUserId = consumeReauthHandoff(rawReauth, username);
 
-  // 1. Fixed-window IP rate limit — deny before any credential work.
-  const rate = await recordIpLoginAttempt(
-    ip,
-    ip === "unknown" ? SHARED_LOGIN_LIMIT : KNOWN_IP_LOGIN_LIMIT,
-  );
-  if (!rate.Allowed) return null;
+  const { TRUSTED_PROXY_COUNT } = getEnv();
+  const resolvedIp = resolveTrustedIp(request.headers, TRUSTED_PROXY_COUNT);
+  const ip = resolvedIp.ip;
+  if (resolvedIp.anomaly) {
+    logRefusal("auth-login", resolvedIp.anomaly);
+  }
+
+  // 1. Rate limits — deny before any credential work unless
+  //    this is a cryptographically verified post-password-change handoff.
+  if (reauthUserId === null) {
+    if (ip === "unknown") {
+      const compositeSlot = takeSlot(`auth:unknown:${username.toLowerCase()}`, limitFor("auth"));
+      if (!compositeSlot.allowed) {
+        logRefusal("auth-login", "unknown-ip-username-rate-limited");
+        return null;
+      }
+    }
+    const rate = await recordIpLoginAttempt(
+      ip,
+      ip === "unknown" ? SHARED_LOGIN_LIMIT : KNOWN_IP_LOGIN_LIMIT,
+    );
+    if (!rate.Allowed) {
+      logRefusal("auth-login", "ip-rate-limited");
+      if (shouldAuditRateLimit(ip)) {
+        await auditLoginRateLimited(ip).catch(() => undefined);
+      }
+      return null;
+    }
+  }
 
   // 2. Lookup. Unknown username still audits a LoginFailed row, after a
   // verification that costs the same as a real one.
   const user = await getUserByUsername(username);
   if (!user) {
-    await verifyPassword(UNKNOWN_USER_HASH, password);
+    await verifyPasswordOrOverloaded(UNKNOWN_USER_HASH, password);
     await auditUnknownUsernameLoginFailure(ip);
     return null;
   }
 
-  // 3. Per-user lockout (backoff computed in-proc on failures).
-  if (user.LockedUntilUtc && user.LockedUntilUtc.getTime() > Date.now()) {
+  if (reauthUserId !== null && user.UserId !== reauthUserId) {
+    logRefusal("auth-login", "reauth-mismatch");
+    await verifyPasswordOrOverloaded(UNKNOWN_USER_HASH, password);
+    return null;
+  }
+
+  // 3. Per-user lockout (prefer SQL Server's SYSUTCDATETIME comparison when present).
+  const isLocked =
+    user.IsLocked === true ||
+    Boolean(user.LockedUntilUtc && user.LockedUntilUtc.getTime() > Date.now());
+  if (isLocked) {
+    await verifyPasswordOrOverloaded(UNKNOWN_USER_HASH, password);
+    await auditLockedLoginAttempt(user.UserId, ip).catch(() => undefined);
     return null;
   }
 
   // 4. Verify argon2id hash, then record the outcome (in-proc audit).
-  const ok = await verifyPassword(user.PasswordHash, password);
+  const ok = await verifyPasswordOrOverloaded(user.PasswordHash, password);
+  if (ok === "overloaded") return null;
   if (!ok || !user.IsActive) {
     await recordLoginAttempt(user.UserId, false, ip);
     return null;
   }
-  await recordLoginAttempt(user.UserId, true, ip);
+  try {
+    await recordLoginAttempt(user.UserId, true, ip);
+  } catch (err) {
+    if (isAppError(err) && (err.code === "VALIDATION" || err.code === "NOT_FOUND")) {
+      return null;
+    }
+    throw err;
+  }
   const preference = await getUserPreference(user.UserId).catch(() => null);
+  const now = nowSeconds();
+  const idleTimeoutMinutes = effectiveIdleTimeout(
+    preference?.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES,
+    user.MustChangePassword,
+  );
 
   return {
     // Auth.js requires a string id; the numeric id travels in appToken.
@@ -152,8 +232,9 @@ export async function authorizeCredentials(
       role: user.RoleName,
       sessionVersion: user.SessionVersion,
       mustChangePassword: user.MustChangePassword,
-      idleTimeoutMinutes: preference?.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES,
-      lastActiveAt: nowSeconds(),
+      idleTimeoutMinutes,
+      lastActiveAt: now,
+      loginAt: now,
     } satisfies AppToken,
   };
 }
@@ -169,7 +250,7 @@ export const {
     strategy: "jwt",
     // The cap for an idle sign-out of Never; each user's shorter idle time is
     // enforced in the jwt callback and the proxy.
-    maxAge: 30 * 24 * 60 * 60,
+    maxAge: MAX_SESSION_LIFETIME_SECONDS,
   },
   pages: {
     signIn: "/login",
@@ -187,26 +268,60 @@ export const {
     }),
   ],
   callbacks: {
-    async jwt({ token, user, trigger }) {
+    async jwt({ token, user }) {
       if (user && "appToken" in user) {
-        token.appToken = user.appToken as AppToken;
+        const incoming = user.appToken as AppToken;
+        const now = nowSeconds();
+        token.appToken = {
+          ...incoming,
+          lastActiveAt: incoming.lastActiveAt ?? now,
+          loginAt: incoming.loginAt ?? now,
+        };
         return token;
       }
-      const appToken = token.appToken;
-      if (!appToken) return token;
+      const appToken = token.appToken as AppToken | undefined;
+      if (!appToken) return null;
+
       const now = nowSeconds();
-      const idleTimeoutMinutes = appToken.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
-      // Checked before an update too, so POSTing to the session route cannot revive an idle session.
-      if (isIdleExpired(appToken.lastActiveAt ?? token.iat ?? 0, idleTimeoutMinutes, now)) {
+      const loginAt = appToken.loginAt ?? token.iat ?? 0;
+      if (now - loginAt > MAX_SESSION_LIFETIME_SECONDS) {
         return null;
       }
-      // An update only signals "reload": the value comes from the database, never the request body.
-      const preference =
-        trigger === "update" ? await getUserPreference(appToken.userId).catch(() => null) : null;
+
+      const currentIdle = appToken.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
+      const lastActiveAt = appToken.lastActiveAt ?? token.iat ?? 0;
+      // Checked before DB lookup / update too, so POSTing to the session route cannot revive an idle session.
+      if (isIdleExpired(lastActiveAt, currentIdle, now)) {
+        return null;
+      }
+
+      const stamp = await getSessionStamp(appToken.userId).catch(() => null);
+      if (!stamp || !stamp.isActive || stamp.sessionVersion !== appToken.sessionVersion) {
+        return null;
+      }
+      if (!stamp.role || !(ROLES as readonly string[]).includes(stamp.role)) {
+        return null;
+      }
+
+      const preference = await getUserPreference(appToken.userId).catch(() => null);
+      const syncedIdle = effectiveIdleTimeout(
+        preference?.idleTimeoutMinutes ?? currentIdle,
+        stamp.mustChangePassword,
+      );
+      if (isIdleExpired(lastActiveAt, syncedIdle, now)) {
+        return null;
+      }
+
       token.appToken = {
-        ...appToken,
-        idleTimeoutMinutes: preference?.idleTimeoutMinutes ?? idleTimeoutMinutes,
-        lastActiveAt: now,
+        userId: appToken.userId,
+        username: stamp.username,
+        role: stamp.role,
+        sessionVersion: stamp.sessionVersion,
+        mustChangePassword: stamp.mustChangePassword,
+        idleTimeoutMinutes: syncedIdle,
+        // Never keep forced-password-change tokens alive indefinitely via background session polling.
+        lastActiveAt: stamp.mustChangePassword ? lastActiveAt : now,
+        loginAt,
       };
       return token;
     },
@@ -215,6 +330,25 @@ export const {
         session.appToken = token.appToken as AppToken;
       }
       return session;
+    },
+    redirect({ url, baseUrl }) {
+      if (/^\/(?![/\\])[^\r\n\0]*$/.test(url)) {
+        return `${baseUrl}${url}`;
+      }
+      try {
+        const target = new URL(url);
+        const base = new URL(baseUrl);
+        if (
+          (target.protocol === "http:" || target.protocol === "https:") &&
+          target.origin === base.origin &&
+          !/[\r\n\0]/.test(url)
+        ) {
+          return target.toString();
+        }
+      } catch {
+        // Malformed callbackUrl falls back safely to baseUrl instead of throwing TypeError.
+      }
+      return baseUrl;
     },
   },
 });

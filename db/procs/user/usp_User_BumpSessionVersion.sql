@@ -5,7 +5,8 @@ USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_User_BumpSessionVersion
     @UserId      INT,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @IpAddress   NVARCHAR(45) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -19,7 +20,7 @@ BEGIN
     IF @UserId <> @ActorUserId AND @ActorRole <> N'Admin'
         THROW 50003, N'FORBIDDEN_ROW:Only self or Admin may bump session version', 1;
 
-    IF NOT EXISTS (SELECT 1 FROM auth.[User] WHERE UserId = @UserId AND IsDeleted = 0)
+    IF NOT EXISTS (SELECT 1 FROM auth.[User] WHERE UserId = @UserId AND IsActive = 1 AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:User not found', 1;
 
     BEGIN TRAN;
@@ -28,12 +29,19 @@ BEGIN
     SET SessionVersion = SessionVersion + 1,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy = @ActorUserId
-    WHERE UserId = @UserId;
+    WHERE UserId = @UserId AND IsActive = 1 AND IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    IF @@ROWCOUNT = 0
+    BEGIN
+        ROLLBACK;
+        THROW 50001, N'NOT_FOUND:User not found', 1;
+    END;
+
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'BumpSessionVersion', N'auth.User', CAST(@UserId AS NVARCHAR(64)),
             (SELECT UserId, SessionVersion FROM auth.[User] WHERE UserId = @UserId
-             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+            @IpAddress);
 
     COMMIT;
 

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { auth } from "@/lib/auth/provider";
 import { can } from "@/lib/auth/rbac";
 import { AppError, type AppErrorCode } from "@/lib/errors";
+import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { logRefusal } from "@/lib/refusal-log";
 import { takeUserSlot } from "@/lib/rate-limit";
@@ -52,9 +53,11 @@ const KEYS = ["moduleKey", "projectId", "entityId"] as const;
 
 function failure(error: unknown): Response {
   if (error instanceof AppError && error.code === "FORBIDDEN_ROW") return refuse(403, "FORBIDDEN");
+  const meta = safeErrorMeta(error);
   console.error("[stickies] failed:", {
     reference: randomBytes(4).toString("hex"),
-    reason: error instanceof Error ? error.message : undefined,
+    reason: meta.message,
+    ...(meta.code ? { code: meta.code } : {}),
   });
   return refuse(500, "INTERNAL");
 }

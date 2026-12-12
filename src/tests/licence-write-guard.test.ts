@@ -14,7 +14,6 @@ const NOT_ACTION_BUILT: Record<string, string> = {
   "modules/auth/actions/index.ts":
     "sign-in, sign-out and the caller's own password change no project data",
   "components/ui/data-view/save-view-preference.ts": "a user's own view layout, not shared data",
-  "modules/todo-items/actions/index.ts": "pollDueAlertsAction only reads the caller's due alerts",
 };
 
 const WRAPPERS = ["action", "boardMutation"];

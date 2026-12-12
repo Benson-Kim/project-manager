@@ -15,3 +15,5 @@ crons = ["0 3 * * *"]
 [vars]
 SIGNING_KID = "2026-11"
 MAIL_FROM = "Modulus <trial@example.com>"
+# Set to "1" (or "true") behind Cloudflare to fail closed with 400 when cf-connecting-ip is missing/invalid.
+STRICT_CF_IP = "1"

@@ -17,11 +17,10 @@ const envSchema = z.object({
     .optional(),
   /**
    * How many trusted reverse-proxy hops sit between the internet and this
-   * server. `0` (default) = no proxy; use the connection address (or
-   * `x-forwarded-for` last entry is absent so fall back to unknown). `1` = one
-   * proxy (e.g. Nginx/Caddy) that appends the real client IP; `2` = two hops,
-   * etc. The rightmost N addresses in X-Forwarded-For are stripped (they are
-   * set by trusted infrastructure); the next one is the real client IP.
+   * server. `0` (default) = no proxy; ignore X-Forwarded-For and fall back to
+   * `"unknown"`. `1` = one proxy (e.g. Nginx/Caddy/ALB) that appends the real
+   * client IP; `2` = two hops (e.g. CloudFront -> ALB), etc. The app takes
+   * `addrs[addrs.length - N]` (ignoring any client-injected left prefix).
    * Never set above the number of proxies you actually control.
    */
   TRUSTED_PROXY_COUNT: z.coerce.number().int().min(0).default(0),
@@ -100,6 +99,28 @@ export function getUploadsEnv(): UploadsEnv {
     UPLOADS_QUOTA_MB_PER_PROJECT: process.env.UPLOADS_QUOTA_MB_PER_PROJECT,
     UPLOADS_MIN_FREE_MB: process.env.UPLOADS_MIN_FREE_MB,
   });
+}
+
+const authUrlSchema = z
+  .string()
+  .trim()
+  .url("AUTH_URL must be a valid http or https URL")
+  .refine((raw) => {
+    const url = new URL(raw);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  }, "AUTH_URL must be an http or https origin without credentials, query, or hash");
+
+/** Validated AUTH_URL when configured, or null when unset. */
+export function getAuthUrl(): URL | null {
+  const raw = process.env.AUTH_URL?.trim();
+  if (!raw) return null;
+  return new URL(authUrlSchema.parse(raw));
 }
 
 /** Validated at first use (not at build time) so `next build` needs no secrets. */

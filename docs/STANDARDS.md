@@ -198,11 +198,16 @@ export const createSupplier = action({
   server-side revocation (module #4). Passwords: **argon2id** (m=19456 KiB, t=2, p=1
   — OWASP baseline), min length 12, no composition rules, deny top-10k list.
 - **Rate limiting** ([ADR-0031](adr/ADR-0031-request-gate-internal-routes-and-throttling.md)):
-  login = per-user lockout with backoff (primary) + 5/min per known client IP, a
-  shared 60/min window when no IP is known (`TRUSTED_PROXY_COUNT=0`); unknown
-  usernames cost a dummy argon2id verify. Server Actions 240/min/user and exports
-  20/min/user, in-process fixed windows (`src/lib/rate-limit.ts`; single-instance
-  app, no Redis), tuned by `RATE_LIMIT_*_PER_MINUTE`, 0 = off.
+  login = per-user lockout with backoff (primary) + 5/min per known client IP
+  (`addrs[addrs.length - TRUSTED_PROXY_COUNT]`), a shared 60/min window plus
+  per-username composite sliding limit when no IP is known
+  (`TRUSTED_PROXY_COUNT=0`); unknown usernames cost a dummy argon2id verify,
+  and Argon2id calls run under a bounded concurrency semaphore. Server Actions
+  240/min/user, exports & print SSR routes 20/min/user (plus export concurrency
+  semaphore), uploads 30/min/user, downloads 120/min/user, and reads 600/min/user
+  via 2-bucket sliding windows with O(1) bounded LRU eviction (`src/lib/rate-limit.ts`;
+  single-instance app, no Redis), tuned by `RATE_LIMIT_*_PER_MINUTE` (`0` fails
+  closed in `NODE_ENV=production` unless `ALLOW_UNLIMITED_RATE_LIMITS=true`).
 - **CSRF**: Server Actions are protected by Next.js origin checks (POST +
   Origin/Host validation); custom Route Handlers that mutate MUST verify
   `Origin`/`Sec-Fetch-Site` themselves. `form-action 'self'` in CSP backs this up.
@@ -222,13 +227,20 @@ export const createSupplier = action({
   hook stub, quota per project. Implemented once ([ADR-0026](adr/ADR-0026-file-storage.md)):
   a module attaches files by adding an owner (link table + `usp_<Owner>_*File` procs +
   a registry entry) and rendering `<Attachments>` inside its sheet's form; it never
-  handles bytes itself. `/api/files` is the only route outside the proxy. Every
-  method a route file there exports is `fileRoute(handler)`, which checks
-  same-origin and the session (guardrail test); the handler checks access.
+  handles bytes itself. Only `/api/files` and `/api/internal` sit outside
+  `src/proxy.ts` (verified by `src/tests/security-guardrails.test.ts`):
+  every method under `/api/files` uses `fileRoute(handler)` (same-origin,
+  session, upload/download rate limit, and handler access check), and
+  `/api/internal` routes verify their bearer token with `timingSafeEqual` and
+  enforce IP rate limiting.
 - **Secrets**: GitHub Actions secrets and the host's `.env` only; `.env.example`
   documents shape. No secret ever in code, logs or client bundles.
-- **Logging**: structured server logs without PII/credentials/tokens; log error codes
-  and entity ids, not payloads.
+- **Logging**: structured server and desktop logs via `src/lib/log.ts` (`singleLine`,
+  `redactSecrets`, `sanitizeUrlForLog`, `safeErrorMeta`, `createThrottledLogger`)
+  without PII, credentials, raw stacks on unexpected paths, ANSI/newline
+  injection (CWE-117), or unbounded log floods (CWE-400); log error codes and
+  entity ids, never payloads. Security-sensitive procs accept `@IpAddress NVARCHAR(45)`
+  and record it in `audit.AuditLog`.
 - **Scanning** (`.github/workflows/security.yml`, `.github/dependabot.yml`): CodeQL
   weekly and on every push to develop/main; `npm audit --audit-level=high` fails the
   workflow; Dependabot opens weekly npm and Actions PRs (minors and patches grouped,

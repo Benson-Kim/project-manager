@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { isHttpsPublicOrigin, isLoopbackHostname, parseHttpUrl } from "@/lib/auth/https-origin";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "@/lib/auth/idle-timeout";
 
 /**
@@ -10,7 +11,8 @@ import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "@/lib/auth/idle-tim
  * /login?reason=expired so the login page announces the expiry politely; so
  * does one whose user has been idle past their idle sign-out time.
  * Session integrity (SessionVersion revocation stamp) is enforced per request
- * in src/lib/auth/provider.ts — this gate is routing, not the last defence.
+ * in src/lib/auth/provider.ts and callbacks.jwt — this gate is routing, not
+ * the last defence.
  */
 // /calendar/feed: a private subscription link, fetched by calendar services with no session; its
 // route checks the token in the path (ADR-0086).
@@ -22,6 +24,7 @@ const PUBLIC_PATHS = [
   "/sw.js",
   "/favicon.ico",
 ];
+const HSTS_HEADER = "max-age=63072000; includeSubDomains; preload";
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -33,7 +36,57 @@ function hasSessionCookie(request: NextRequest): boolean {
     .some((c) => c.name.includes("authjs.session-token") && c.value.length > 0);
 }
 
+function clearSessionCookies(request: NextRequest, response: NextResponse): void {
+  for (const c of request.cookies.getAll()) {
+    if (c.name.includes("authjs.session-token")) {
+      const secure = c.name.startsWith("__Secure-");
+      response.cookies.set(c.name, "", {
+        path: "/",
+        maxAge: 0,
+        httpOnly: true,
+        sameSite: "lax",
+        ...(secure ? { secure: true } : {}),
+      });
+    }
+  }
+}
+
+function shouldUseSecureSessionCookie(request: NextRequest): boolean {
+  const authUrl = parseHttpUrl(process.env.AUTH_URL);
+  if (authUrl) return authUrl.protocol === "https:";
+  const trustedProxies = Number(process.env.TRUSTED_PROXY_COUNT ?? "0");
+  if (request.headers.has("x-forwarded-proto") && !(trustedProxies > 0)) {
+    return false;
+  }
+  return request.nextUrl.protocol === "https:";
+}
+
+function isHttpsTransport(request: NextRequest): boolean {
+  const authUrlRaw = process.env.AUTH_URL?.trim();
+  if (authUrlRaw) return isHttpsPublicOrigin(authUrlRaw);
+  return shouldUseSecureSessionCookie(request) && !isLoopbackHostname(request.nextUrl.hostname);
+}
+
+function applySecurityHeaders(
+  headers: Headers,
+  opts: { csp: string; https: boolean; noStore: boolean },
+): void {
+  headers.set("Content-Security-Policy", opts.csp);
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (opts.https) {
+    headers.set("Strict-Transport-Security", HSTS_HEADER);
+  }
+  if (opts.noStore) {
+    headers.set("Cache-Control", "no-store, private");
+    headers.set("Vary", "Cookie");
+  }
+}
+
 export async function proxy(request: NextRequest) {
+  const https = isHttpsTransport(request);
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const scriptSrc = [
     "'self'",
@@ -53,7 +106,7 @@ export async function proxy(request: NextRequest) {
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",
-    "upgrade-insecure-requests",
+    ...(https ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
 
   const { pathname } = request.nextUrl;
@@ -66,11 +119,12 @@ export async function proxy(request: NextRequest) {
   // browser cannot name a screen of its own.
   requestHeaders.set("x-page-url", `${pathname}${request.nextUrl.search}`);
 
-  if (!isPublic(pathname)) {
+  const publicPath = isPublic(pathname);
+  if (!publicPath) {
     const token = await getToken({
       req: request,
       secret: process.env.AUTH_SECRET,
-      secureCookie: request.nextUrl.protocol === "https:",
+      secureCookie: shouldUseSecureSessionCookie(request),
     });
     const appToken = token?.appToken as
       | { mustChangePassword?: boolean; idleTimeoutMinutes?: number; lastActiveAt?: number }
@@ -86,25 +140,20 @@ export async function proxy(request: NextRequest) {
       const loginUrl = new URL("/login", request.url);
       if (hasSessionCookie(request)) loginUrl.searchParams.set("reason", "expired");
       const redirect = NextResponse.redirect(loginUrl);
-      redirect.headers.set("Content-Security-Policy", csp);
-      redirect.headers.set("X-Frame-Options", "DENY");
-      redirect.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+      clearSessionCookies(request, redirect);
+      applySecurityHeaders(redirect.headers, { csp, https, noStore: true });
       return redirect;
     }
     if (appToken?.mustChangePassword && pathname !== "/change-password") {
       const changeUrl = new URL("/change-password", request.url);
       const redirect = NextResponse.redirect(changeUrl);
-      redirect.headers.set("Content-Security-Policy", csp);
-      redirect.headers.set("X-Frame-Options", "DENY");
-      redirect.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+      applySecurityHeaders(redirect.headers, { csp, https, noStore: true });
       return redirect;
     }
   }
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
-  response.headers.set("Content-Security-Policy", csp);
-  response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  applySecurityHeaders(response.headers, { csp, https, noStore: !publicPath });
   return response;
 }
 
@@ -124,7 +173,7 @@ export const config = {
   matcher: [
     {
       source:
-        "/((?!_next/static|_next/image|favicon.ico|icons/|sw.js|robots.txt|api/files(?:/|$)|api/internal(?:/|$)).*)",
+        "/((?!_next/static(?:/|$)|_next/image(?:/|$)|favicon\\.ico(?:/|$)|icons/|sw\\.js(?:/|$)|robots\\.txt(?:/|$)|api/files(?:/|$)|api/internal(?:/|$)).*)",
     },
   ],
 };

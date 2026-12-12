@@ -20,7 +20,12 @@ import fs from "fs";
 import { createRequire } from "module";
 import path from "path";
 import { ensureAdminAccount, type Argon2Like } from "./admin-account";
-import { verifyAdminCredentials, type Argon2VerifyLike } from "./admin-verify";
+import {
+  createBackoffTracker,
+  recordDesktopRestoreAudit,
+  verifyAdminCredentialsWithUser,
+  type Argon2VerifyLike,
+} from "./admin-verify";
 import {
   backupDatabase,
   latestBackup,
@@ -65,7 +70,7 @@ import {
 import { registerLicenceIpc } from "./licence/ipc";
 import type { LicenceStatus } from "./licence/policy";
 import { startLicence, type LicenceSetup } from "./licence/start";
-import { createLogger, describeError, errorMessage } from "./log";
+import { createLogger, describeError, errorMessage, redactUserPaths, singleLine } from "./log";
 import { APP_BETA, APP_ID, APP_NAME, carryOverProfile, programDataDir } from "./app-folders";
 import {
   ConfigAccessDeniedError,
@@ -420,7 +425,7 @@ function pageFailed(what: "print" | "save", err: unknown): void {
     "error",
     APP_NAME,
     what === "print" ? "The page could not be printed." : "The page could not be saved.",
-    describeError(err),
+    errorMessage(err),
   ).catch(() => undefined);
 }
 
@@ -566,6 +571,15 @@ async function showAdminCredentials(password: string, reason: string): Promise<v
  * (ADR-0026 §3). A cut-off download is only "interrupted" (resumable, never
  * done), so end it. Say so either way; a cancelled Save dialog stays quiet.
  */
+function sanitizeDownloadUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return singleLine(`${parsed.origin}${parsed.pathname}`);
+  } catch {
+    return singleLine(rawUrl.split(/[?#]/, 1)[0] ?? "");
+  }
+}
+
 function watchDownloads(): void {
   session.defaultSession.on("will-download", (_e, item) => {
     const name = item.getFilename();
@@ -574,7 +588,9 @@ function watchDownloads(): void {
     const failed = () => {
       if (reported) return;
       reported = true;
-      log.warn(`[download] ${name}: interrupted (${item.getURL()})`);
+      log.warn(
+        `[download] ${singleLine(name)}: interrupted (${sanitizeDownloadUrl(item.getURL())})`,
+      );
       void message(
         "warning",
         "Download failed",
@@ -906,7 +922,7 @@ async function offerAttachmentsSetup(cfg: MachineConfig): Promise<MachineConfig>
       "warning",
       "Attachments are still off",
       "Attachments could not be set up. Everything else works.",
-      `${describeError(err)}\n\nTray menu → "Set up attachments (administrator)…" tries again.`,
+      `${errorMessage(err)}\n\nTray menu → "Set up attachments (administrator)…" tries again.`,
     );
     return cfg;
   }
@@ -950,7 +966,7 @@ async function setUpAttachmentsAction(): Promise<void> {
     config = await setUpAttachmentsFolder();
   } catch (err) {
     log.error("[attachments] setup failed", err);
-    await message("error", "Setup failed", "Attachments could not be set up.", describeError(err));
+    await message("error", "Setup failed", "Attachments could not be set up.", errorMessage(err));
     return;
   }
   const { response } = await dialog.showMessageBox({
@@ -1010,7 +1026,7 @@ async function backupIfDue(): Promise<void> {
         "warning",
         "Backup copy failed",
         "Today's backup was saved on this PC, but copying it to your backup folder failed.",
-        `${settings.get().backupCopyDir}\n\n${result.copyError}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
+        `${redactUserPaths(settings.get().backupCopyDir)}\n\n${redactUserPaths(result.copyError)}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
       );
     }
   } catch (err) {
@@ -1019,7 +1035,7 @@ async function backupIfDue(): Promise<void> {
       "error",
       "Backup failed",
       "The automatic backup failed.",
-      `${describeError(err)}\n\nLog: ${log.file}`,
+      `${errorMessage(err)}\n\nLog: ${redactUserPaths(log.file)}`,
     );
   }
 }
@@ -1031,11 +1047,11 @@ async function backupNowAction(): Promise<void> {
       r.copyError ? "warning" : "info",
       "Backup complete",
       r.copyError ? "Backup saved on this PC, but the copy failed." : "Backup complete.",
-      `${r.file}${r.copy ? `\n\nCopied to:\n${r.copy}` : ""}${r.copyError ? `\n\nCopy error: ${r.copyError}` : ""}`,
+      `${redactUserPaths(r.file)}${r.copy ? `\n\nCopied to:\n${redactUserPaths(r.copy)}` : ""}${r.copyError ? `\n\nCopy error: ${redactUserPaths(r.copyError)}` : ""}`,
     );
   } catch (err) {
     log.error("[backup] manual backup failed", err);
-    await message("error", "Backup failed", "The backup failed.", describeError(err));
+    await message("error", "Backup failed", "The backup failed.", errorMessage(err));
   }
   await refreshCopyOverdue();
 }
@@ -1074,7 +1090,7 @@ async function chooseBackupCopyFolder(): Promise<void> {
   });
   if (r.canceled || !r.filePaths[0]) return;
   settings.set({ backupCopyDir: r.filePaths[0], backupCopyEnabled: true });
-  log.info(`[backup] copy folder enabled and set to ${r.filePaths[0]}`);
+  log.info(`[backup] copy folder enabled and set to ${redactUserPaths(r.filePaths[0])}`);
   await backupNowAction();
 }
 
@@ -1131,17 +1147,30 @@ function promptAdminCredentials(): Promise<{ identity: string; password: string 
   });
 }
 
+const restoreBackoff = createBackoffTracker();
+
 async function restoreAction(): Promise<void> {
   if (!config || !server) return;
+  const gate = restoreBackoff.canAttempt();
+  if (!gate.allowed) {
+    const waitSeconds = Math.max(1, Math.ceil(gate.waitMs / 1000));
+    await message(
+      "warning",
+      "Administrator verification temporarily locked",
+      `Please wait ${waitSeconds} second(s) before attempting another restore.`,
+    );
+    return;
+  }
   const creds = await promptAdminCredentials();
   if (!creds) return;
-  const authorized = await verifyAdminCredentials(
+  const verified = await verifyAdminCredentialsWithUser(
     config.sql,
     loadArgon2() as Argon2Like & Argon2VerifyLike,
     creds.identity,
     creds.password,
   );
-  if (!authorized) {
+  if (!verified.ok) {
+    restoreBackoff.recordFailure();
     log.warn("[restore] administrator credential verification failed");
     await message(
       "error",
@@ -1150,6 +1179,7 @@ async function restoreAction(): Promise<void> {
     );
     return;
   }
+  restoreBackoff.recordSuccess();
 
   const pick = await dialog.showOpenDialog({
     title: "Restore Modulus data from a backup",
@@ -1203,14 +1233,20 @@ async function restoreAction(): Promise<void> {
   });
   try {
     await task;
+    await recordDesktopRestoreAudit(cfg.sql, "succeeded", undefined, verified.userId).catch(
+      () => undefined,
+    );
     await message("info", "Restore complete", "Your data was restored from the backup.", filesNote);
   } catch (err) {
+    await recordDesktopRestoreAudit(cfg.sql, "failed", errorMessage(err), verified.userId).catch(
+      () => undefined,
+    );
     log.error("[restore] failed", err);
     await message(
       "error",
       "Restore failed",
       "The restore did not complete.",
-      `${describeError(err)}\n\nA safety backup of the previous data is in:\n${cfg.backupDir}`,
+      `${errorMessage(err)}\n\nA safety backup of the previous data is in:\n${redactUserPaths(cfg.backupDir)}`,
     );
   }
 }
@@ -1222,11 +1258,13 @@ async function restoreAction(): Promise<void> {
 async function restoreAttachmentFiles(cfg: MachineConfig, bakFile: string): Promise<string> {
   const sources = restoreSources(bakFile, settings.get().backupCopyDir);
   if (!cfg.uploadsDir) {
-    return `Attachments are off on this PC, so their files were not copied back. They stay in ${sources.join(" and ")}.`;
+    return `Attachments are off on this PC, so their files were not copied back. They stay in ${sources.map(redactUserPaths).join(" and ")}.`;
   }
   try {
     const { copied, damaged } = await restoreUploads(sources, cfg.uploadsDir);
-    log.info(`[restore] ${copied} attachment file(s) copied back from ${sources.join(", ")}`);
+    log.info(
+      `[restore] ${copied} attachment file(s) copied back from ${sources.map(redactUserPaths).join(", ")}`,
+    );
     if (damaged.length > 0) {
       log.warn(`[restore] damaged in every source: ${damaged.join(", ")}`);
       return (
@@ -1240,8 +1278,8 @@ async function restoreAttachmentFiles(cfg: MachineConfig, bakFile: string): Prom
   } catch (err) {
     log.error("[restore] attachment files", err);
     return (
-      `Attachment files could not all be copied back: ${describeError(err)}\n\n` +
-      `Copy ${sources[0]} into ${cfg.uploadsDir} (keep the folders inside).`
+      `Attachment files could not all be copied back: ${errorMessage(err)}\n\n` +
+      `Copy ${redactUserPaths(sources[0])} into ${redactUserPaths(cfg.uploadsDir)} (keep the folders inside).`
     );
   }
 }
@@ -1303,7 +1341,7 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
       ? "Modulus could not finish setting up, and part of the setup may already have been made."
       : "Modulus could not finish updating your data, and part of the update may already have been made.",
     "Modulus cannot open until this is finished. Please run the Modulus installer again. " +
-      `If it still fails, send this file for help:\n${log.file}`,
+      `If it still fails, send this file for help:\n${redactUserPaths(log.file)}`,
   );
   return false;
 }
@@ -1458,7 +1496,12 @@ async function bootstrap(): Promise<void> {
           "Still starting… Right after the computer starts, this can take a few minutes.",
         ),
       onFatal: (msg) => {
-        void message("error", "Modulus stopped", msg, `Please restart the app.\nLog: ${log.file}`);
+        void message(
+          "error",
+          "Modulus stopped",
+          msg,
+          `Please restart the app.\nLog: ${redactUserPaths(log.file)}`,
+        );
       },
     });
     const url = await server.start();
@@ -1550,7 +1593,7 @@ async function bootstrap(): Promise<void> {
       type: "error",
       title: "Modulus could not start",
       message: "Modulus could not start.",
-      detail: `${errorMessage(err)}\n\nLog file: ${log.file}`,
+      detail: `${errorMessage(err)}\n\nLog file: ${redactUserPaths(log.file)}`,
       buttons: ["Open log folder", "Close"],
       defaultId: 1,
     });

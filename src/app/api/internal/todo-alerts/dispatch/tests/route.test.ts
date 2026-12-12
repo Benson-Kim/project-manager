@@ -5,9 +5,11 @@
  *  - hasDispatchToken — correct/missing/short tokens
  *  - dispatchOne — sent, failed, retired (expired 404/410) paths
  *  - POST batch loop — counter accumulation across a multi-batch payload
+ *  - POST paging — each run starts after the page the previous run stopped at
  *  - POST guards — 503 when unconfigured, 401 when token mismatch
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetRateLimits } from "@/lib/rate-limit";
 import type { PushDeliveryRow } from "@/modules/todo-items/schemas/alert-subscription";
 
 // ── Mock push config ──────────────────────────────────────────────────────────
@@ -84,6 +86,7 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
   beforeEach(() => {
     pushConfigured = true;
     vi.clearAllMocks();
+    resetRateLimits();
     recordAlertSubscriptionDelivery.mockResolvedValue(undefined);
     deactivateAlertSubscription.mockResolvedValue(undefined);
     isExpiredPushSubscription.mockReturnValue(false);
@@ -231,5 +234,119 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     expect(deactivateAlertSubscription).toHaveBeenCalledWith(9, 1);
     // stamp called for the 8 successes
     expect(recordAlertSubscriptionDelivery).toHaveBeenCalledTimes(8);
+  });
+
+  it("sets Cache-Control: no-store on dispatch responses", async () => {
+    listDuePushDeliveries.mockResolvedValue(due([]));
+    const okRes = await POST(makeRequest(VALID_TOKEN));
+    expect(okRes.headers.get("cache-control")).toBe("no-store");
+
+    const badRes = await POST(makeRequest("b".repeat(32)));
+    expect(badRes.headers.get("cache-control")).toBe("no-store");
+
+    pushConfigured = false;
+    const unconfRes = await POST(makeRequest(VALID_TOKEN));
+    expect(unconfRes.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("returns 429 after repeated bad dispatch tokens from the same IP", async () => {
+    for (let i = 0; i < 10; i++) {
+      const res = await POST(makeRequest("b".repeat(32)));
+      expect(res.status).toBe(401);
+    }
+    const blocked = await POST(makeRequest("b".repeat(32)));
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("cache-control")).toBe("no-store");
+    expect(logRefusal).toHaveBeenLastCalledWith("dispatch", "rate-limited");
+  });
+
+  it("returns 409 when a concurrent dispatch run is already in flight", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    listDuePushDeliveries.mockImplementationOnce(async () => {
+      await gate;
+      return due([]);
+    });
+
+    const first = POST(makeRequest(VALID_TOKEN));
+    const second = await POST(makeRequest(VALID_TOKEN));
+    expect(second.status).toBe(409);
+    expect(second.headers.get("cache-control")).toBe("no-store");
+
+    release();
+    expect((await first).status).toBe(200);
+  });
+
+  it.each([400, 401, 403])(
+    "retires subscriptions permanently on HTTP %i even without 404/410 expiry",
+    async (statusCode) => {
+      listDuePushDeliveries.mockResolvedValue(due([makeDelivery(4)]));
+      sendTodoAlertPush.mockRejectedValue({ statusCode });
+      isExpiredPushSubscription.mockReturnValue(false);
+      const res = await POST(makeRequest(VALID_TOKEN));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        attempted: 1,
+        sent: 0,
+        failed: 0,
+        retired: 1,
+        skipped: 0,
+      });
+      expect(deactivateAlertSubscription).toHaveBeenCalledWith(4, 1);
+    },
+  );
+
+  it("completes the batch cleanly when recording delivery or deactivation rejects", async () => {
+    listDuePushDeliveries.mockResolvedValue(due([makeDelivery(1), makeDelivery(2)]));
+    sendTodoAlertPush.mockImplementation(async (d: ReturnType<typeof makeDelivery>) => {
+      if (d.AlertSubscriptionId === 2) throw { statusCode: 403 };
+    });
+    recordAlertSubscriptionDelivery.mockRejectedValueOnce(new Error("db hiccup"));
+    deactivateAlertSubscription.mockRejectedValueOnce(new Error("db hiccup"));
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const res = await POST(makeRequest(VALID_TOKEN));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        attempted: 2,
+        sent: 1,
+        failed: 0,
+        retired: 1,
+        skipped: 0,
+      });
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("starts each run after the page the last run stopped at, so failing rows cannot starve the rest", async () => {
+    sendTodoAlertPush.mockRejectedValue({ statusCode: 503 });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      listDuePushDeliveries
+        .mockResolvedValueOnce({
+          deliveries: [makeDelivery(1)],
+          skipped: 0,
+          next: { todoAlertId: 10, alertSubscriptionId: 1 },
+        })
+        .mockResolvedValueOnce({ deliveries: [makeDelivery(2)], skipped: 0, next: null })
+        .mockResolvedValueOnce(due([makeDelivery(1)]));
+
+      for (let run = 0; run < 3; run++) {
+        expect((await POST(makeRequest(VALID_TOKEN))).status).toBe(200);
+      }
+
+      expect(listDuePushDeliveries.mock.calls.map((call) => call[1])).toEqual([
+        null,
+        { todoAlertId: 10, alertSubscriptionId: 1 },
+        null,
+      ]);
+    } finally {
+      error.mockRestore();
+    }
   });
 });

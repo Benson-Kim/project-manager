@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { messages } from "@/lib/messages";
+import { readWrittenText } from "@/lib/sticky/editable-text";
 import { STICKY_COLORS, STICKY_COLOR_STYLES, type StickyColor } from "@/lib/sticky/palette";
 import { stickyTextParts } from "@/lib/sticky/text-links";
 
@@ -106,12 +107,24 @@ export function StickyNote({
         placed ? "pointer-events-auto absolute" : ""
       } ${className}`}
     >
+      {/*
+       * The note is taken hold of by the strip across its top. The colours fill the row below
+       * it, so a press anywhere there would otherwise both move the note and pick a colour, and
+       * the move — to where the note already was — would reach the row first and undo the pick.
+       */}
       <div
+        data-sticky-grip=""
+        aria-hidden="true"
         onPointerDown={readOnly ? undefined : onDragStart}
-        className={`flex items-start justify-between gap-1 select-none ${
+        className={`-mx-1 -mt-1 flex h-4 items-center justify-center ${
           onDragStart && !readOnly ? "cursor-grab" : ""
         }`}
       >
+        {onDragStart && !readOnly ? (
+          <span className="h-0.5 w-8 rounded-full bg-current opacity-20" />
+        ) : null}
+      </div>
+      <div className="flex items-start justify-between gap-1 select-none">
         {onColor ? (
           <div className="flex min-w-0 flex-1 flex-wrap items-center">
             {STICKY_COLORS.map((swatch) => (
@@ -161,6 +174,9 @@ export function StickyNote({
         {onRemove && !readOnly ? (
           <button
             type="button"
+            // Taking the note away must not take the writing focus first: the note is kept when
+            // the writing stops, so it would be filed away a moment before it was taken away.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={onRemove}
             aria-label={M.remove}
             className="nb-plain-focus inline-flex size-6 shrink-0 items-center justify-center rounded-md text-xs leading-none opacity-50 hover:opacity-100"
@@ -181,7 +197,9 @@ export function StickyNote({
         aria-multiline="true"
         aria-label={M.body}
         onBlur={(event) => {
-          const written = event.currentTarget.textContent?.trim() ?? "";
+          // The lines the writer made are kept: a note of several lines is filed away as it
+          // was written, and a path or an address on a line of its own is still a link.
+          const written = readWrittenText(event.currentTarget).trim();
           onText?.(maxLength ? written.slice(0, maxLength) : written);
         }}
         data-placeholder={placeholder}

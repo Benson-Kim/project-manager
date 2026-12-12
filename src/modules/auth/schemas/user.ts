@@ -33,6 +33,7 @@ export type UserRow = z.infer<typeof userRowSchema>;
 export const credentialsRowSchema = userRowSchema.extend({
   PasswordHash: z.string(),
   RoleName: z.enum(ROLES),
+  IsLocked: z.boolean().optional(),
 });
 export type CredentialsRow = z.infer<typeof credentialsRowSchema>;
 
@@ -50,7 +51,7 @@ export const loginAttemptStateSchema = z.object({
 });
 export type LoginAttemptState = z.infer<typeof loginAttemptStateSchema>;
 
-/** usp_LoginAttempt_Check / usp_LoginAttempt_Record result. */
+/** usp_LoginAttempt_Record result. */
 export const rateLimitStateSchema = z.object({
   Allowed: z.boolean(),
   AttemptCount: z.number().int(),
@@ -58,9 +59,16 @@ export const rateLimitStateSchema = z.object({
 });
 export type RateLimitState = z.infer<typeof rateLimitStateSchema>;
 
+const U = messages.settings.users;
+
 /** Login form input (client + server, single schema). */
 export const loginInput = z.object({
-  username: z.string().trim().min(1, "Enter your username").max(100),
+  username: z
+    .string()
+    .trim()
+    .min(1, "Enter your username")
+    .max(100)
+    .regex(/^\S+$/, U.usernameNoSpaces),
   password: z.string().min(1, "Enter your password").max(128),
 });
 export type LoginInput = z.input<typeof loginInput>;
@@ -75,10 +83,12 @@ export const changePasswordInput = z
   .refine((v) => v.newPassword === v.confirmPassword, {
     path: ["confirmPassword"],
     message: "Passwords do not match",
+  })
+  .refine((v) => v.newPassword !== v.currentPassword, {
+    path: ["newPassword"],
+    message: messages.auth.newPasswordSame,
   });
 export type ChangePasswordInput = z.input<typeof changePasswordInput>;
-
-const U = messages.settings.users;
 
 const userIdField = z.number().int().positive();
 const displayNameField = z.string().trim().min(1, U.displayNameRequired).max(255);
@@ -132,9 +142,14 @@ export const adminResetPasswordInput = z
   .strict();
 export type AdminResetPasswordInput = z.input<typeof adminResetPasswordInput>;
 
+export const adminUnlockUserInput = z
+  .object({ userId: userIdField, rowVer: rowVerSchema })
+  .strict();
+export type AdminUnlockUserInput = z.input<typeof adminUnlockUserInput>;
+
 /** usp_User_Create input (admin module #23 calls this through the repository). */
 export const createUserInput = z.object({
-  username: z.string().trim().min(1).max(100),
+  username: z.string().trim().min(1).max(100).regex(/^\S+$/, U.usernameNoSpaces),
   password: passwordSchema,
   displayName: z.string().trim().min(1).max(255),
   email: z.string().trim().max(255).nullable().default(null),

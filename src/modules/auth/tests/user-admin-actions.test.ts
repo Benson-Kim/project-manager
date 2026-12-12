@@ -4,6 +4,7 @@ import type { Session } from "@/lib/auth/types";
 import type { AppErrorCode } from "@/lib/errors";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
+vi.mock("@/lib/auth/client-ip", () => ({ getClientIp: vi.fn(() => Promise.resolve("10.0.0.1")) }));
 
 let session: Session | null = { userId: 1, username: "admin", role: "Admin" };
 vi.mock("@/lib/auth/provider", () => ({
@@ -23,6 +24,7 @@ vi.mock("../repository/users", () => ({
   createUser: vi.fn(),
   updateUser: vi.fn(),
   deactivateUser: vi.fn(),
+  unlockUser: vi.fn(),
   setPassword: vi.fn(),
   getUserById: vi.fn(),
   listRoles: vi.fn(),
@@ -35,6 +37,7 @@ import {
   createUserAction,
   deactivateUserAction,
   resetUserPasswordAction,
+  unlockUserAction,
   updateUserAction,
 } from "../actions/users";
 import {
@@ -43,6 +46,7 @@ import {
   getUserById,
   listRoles,
   setPassword,
+  unlockUser,
   updateUser,
 } from "../repository/users";
 import type { UserRow } from "../schemas/user";
@@ -85,9 +89,10 @@ const validUpdate = {
   rowVer: 42,
 };
 const validDeactivate = { userId: 7, rowVer: 42 };
+const validUnlock = { userId: 7, rowVer: 42 };
 const validReset = { userId: 7, temporaryPassword: TEMP };
 
-const repository = [createUser, updateUser, deactivateUser, setPassword, getUserById];
+const repository = [createUser, updateUser, deactivateUser, unlockUser, setPassword, getUserById];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -100,6 +105,7 @@ beforeEach(() => {
   vi.mocked(createUser).mockResolvedValue(storedUser({ UserId: 9 }));
   vi.mocked(getUserById).mockResolvedValue(storedUser());
   vi.mocked(updateUser).mockResolvedValue(storedUser({ RowVer: 43 }));
+  vi.mocked(unlockUser).mockResolvedValue(storedUser({ RowVer: 43 }));
 });
 
 describe("user admin actions: function-level authorization", () => {
@@ -107,6 +113,7 @@ describe("user admin actions: function-level authorization", () => {
     ["create", () => createUserAction(validCreate)],
     ["update", () => updateUserAction(validUpdate)],
     ["deactivate", () => deactivateUserAction(validDeactivate)],
+    ["unlock", () => unlockUserAction(validUnlock)],
     ["reset password", () => resetUserPasswordAction(validReset)],
   ];
 
@@ -190,6 +197,7 @@ describe("user admin actions: what the server sets", () => {
         mustChangePassword: true,
       },
       1,
+      "10.0.0.1",
     );
     expect(revalidatePath).toHaveBeenCalledWith("/settings/users");
   });
@@ -210,25 +218,32 @@ describe("user admin actions: what the server sets", () => {
         rowVer: 42,
       },
       1,
+      "10.0.0.1",
     );
   });
 
   it("reset always forces a password change at next sign-in", async () => {
     const result = await resetUserPasswordAction(validReset);
     expect(result).toMatchObject({ ok: true });
-    expect(setPassword).toHaveBeenCalledWith(7, TEMP, 1, true);
+    expect(setPassword).toHaveBeenCalledWith(7, TEMP, 1, true, "10.0.0.1");
   });
 
   it("deactivate forwards the target, its RowVer and the session actor", async () => {
     const result = await deactivateUserAction(validDeactivate);
     expect(result).toMatchObject({ ok: true });
-    expect(deactivateUser).toHaveBeenCalledWith(7, 42, 1);
+    expect(deactivateUser).toHaveBeenCalledWith(7, 42, 1, "10.0.0.1");
+  });
+
+  it("unlock forwards the target, its RowVer and the session actor", async () => {
+    const result = await unlockUserAction(validUnlock);
+    expect(result).toEqual({ ok: true, data: { rowVer: 43 } });
+    expect(unlockUser).toHaveBeenCalledWith(7, 42, 1, "10.0.0.1");
   });
 
   it("a userId in the payload never replaces the session actor", async () => {
     session = { userId: 3, username: "other.admin", role: "Admin" };
     await resetUserPasswordAction(validReset);
-    expect(setPassword).toHaveBeenCalledWith(7, TEMP, 3, true);
+    expect(setPassword).toHaveBeenCalledWith(7, TEMP, 3, true, "10.0.0.1");
   });
 });
 

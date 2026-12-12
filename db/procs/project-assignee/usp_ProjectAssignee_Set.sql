@@ -19,7 +19,8 @@ GO
 CREATE OR ALTER PROCEDURE dbo.usp_ProjectAssignee_Set
     @ProjectId     INT,
     @AssigneesJson NVARCHAR(MAX),
-    @ActorUserId   INT
+    @ActorUserId   INT,
+    @IpAddress     NVARCHAR(45) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -144,11 +145,12 @@ BEGIN
                       WHERE pa.ProjectId = @ProjectId AND pa.IsDeleted = 0
                         AND pa.[Role] = i.[Role] AND pa.[PersonName] = i.[PersonName]);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Set', N'app.ProjectAssignee', CAST(@ProjectId AS NVARCHAR(64)), @Before,
             (SELECT ProjectAssigneeId, [Role], [PersonName], [UserId], [AccessLevel]
              FROM app.ProjectAssignee WHERE ProjectId = @ProjectId AND IsDeleted = 0
-             FOR JSON PATH));
+             FOR JSON PATH),
+            @IpAddress);
 
     COMMIT;
 

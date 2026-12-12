@@ -14,7 +14,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_User_Update
     @IsActive           BIT,
     @MustChangePassword BIT,
     @RowVer             BIGINT,
-    @ActorUserId        INT
+    @ActorUserId        INT,
+    @IpAddress          NVARCHAR(45) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -31,7 +32,7 @@ BEGIN
         @NewRoleId = @RoleId, @NewIsActive = @IsActive;
 
     DECLARE @Before NVARCHAR(MAX);
-    SELECT @Before = (SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword
+    SELECT @Before = (SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword, SessionVersion
                       FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
     FROM auth.[User]
     WHERE UserId = @UserId AND IsDeleted = 0;
@@ -80,11 +81,12 @@ BEGIN
     JOIN app.Person p ON p.PersonId = t.AssigneePersonId
     WHERE p.UserId = @UserId AND t.IsDeleted = 0 AND t.Assignee <> @DisplayName;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Update', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,
-            (SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword
+            (SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword, SessionVersion
              FROM auth.[User] WHERE UserId = @UserId
-             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+            @IpAddress);
 
     COMMIT;
 

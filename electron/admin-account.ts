@@ -78,7 +78,7 @@ async function setAdminPassword(pool: sql.ConnectionPool, argon2: Argon2Like): P
        BEGIN
            UPDATE auth.[User]
               SET PasswordHash = @hash, RoleId = @roleId, IsActive = 1, MustChangePassword = 1,
-                  FailedLoginCount = 0, LockedUntilUtc = NULL, SessionVersion = SessionVersion + 1,
+                  FailedLoginCount = 0, LastFailedLoginUtc = NULL, LockedUntilUtc = NULL, SessionVersion = SessionVersion + 1,
                   UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = 0
             WHERE Username = @username AND IsDeleted = 0;
            SELECT N'updated' AS outcome;
@@ -94,6 +94,8 @@ async function setAdminPassword(pool: sql.ConnectionPool, argon2: Argon2Like): P
        DECLARE @adminId INT = (SELECT UserId FROM auth.[User] WHERE Username = @username AND IsDeleted = 0);
        UPDATE app.TodoItem SET CreatedBy = @adminId WHERE CreatedBy = 0;
        UPDATE app.TodoAlert SET CreatedBy = @adminId WHERE CreatedBy = 0;
+       INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson, IpAddress)
+       VALUES (@adminId, N'BootstrapAdmin', N'auth.User', CAST(@adminId AS NVARCHAR(64)), N'{"source":"desktop_bootstrap"}', N'localhost');
        COMMIT;`,
     );
   if (!result.recordset[0]?.outcome) throw new Error("Administrator account could not be saved");

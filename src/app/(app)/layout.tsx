@@ -1,6 +1,9 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { AppShell } from "@/components/shell/app-shell";
 import type { ShellAlert } from "@/components/shell/header-actions";
+import { SignOutForm } from "@/components/shell/sign-out-form";
+import { Button } from "@/components/ui/button";
 import { RichTextLinkHandler } from "@/components/ui/rich-text/local-path-view";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES } from "@/lib/auth/idle-timeout";
 import { auth } from "@/lib/auth/provider";
@@ -20,27 +23,52 @@ import type { ProjectOption } from "@/components/shell/project-header";
 /**
  * Server shell data (issue #28): session (username, projects:create) and the
  * upcoming to-do alerts for the header bell — RSC-fetched, per request.
+ * Revoked/unauthenticated sessions redirect to /login, and MustChangePassword
+ * sessions are isolated inside minimal safe chrome with zero project/alert queries.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const session = await auth.getSession();
-  const canCreateProject = session ? can(session.role, "projects:create") : false;
-  const canCreateDailyActivity = session ? can(session.role, "daily-activities:create") : false;
-  const canCreateTodo = session ? can(session.role, "todo-items:create") : false;
+  const session = await auth.getSession({ allowMustChangePassword: true });
+  if (!session) redirect("/login");
+
   const pageUrl = (await headers()).get("x-page-url");
+  const pathname = pageUrl ? splitHref(pageUrl).pathname : null;
+
+  if (session.mustChangePassword) {
+    if (pathname && pathname !== "/change-password") {
+      redirect("/change-password");
+    }
+    return (
+      <div className="flex min-h-dvh flex-col bg-surface-raised">
+        <header className="flex h-14 items-center justify-between border-b border-line bg-surface px-4">
+          <span className="text-base font-semibold text-ink">{messages.app.name}</span>
+          <SignOutForm>
+            <Button type="submit" variant="secondary" size="compact">
+              {messages.auth.signOut}
+            </Button>
+          </SignOutForm>
+        </header>
+        <main id="main" className="flex flex-1 flex-col bg-canvas px-4 py-6">
+          {children}
+        </main>
+      </div>
+    );
+  }
+
+  const canCreateProject = can(session.role, "projects:create");
+  const canCreateDailyActivity = can(session.role, "daily-activities:create");
+  const canCreateTodo = can(session.role, "todo-items:create");
+
   let upcoming: UpcomingAlert[] = [];
   let projectOptions: ProjectOption[] = [];
   let stickies: StickyPreload | null = null;
-  let idleTimeoutMinutes = DEFAULT_IDLE_TIMEOUT_MINUTES;
-  if (session) {
-    let preference: UserPreference | null;
-    [upcoming, projectOptions, preference, stickies] = await Promise.all([
-      getUpcomingAlerts(session.userId).catch(() => []),
-      listProjectOptions(session.userId).catch(() => []),
-      getUserPreference(session.userId).catch(() => null),
-      readPageStickies(pageUrl, session),
-    ]);
-    idleTimeoutMinutes = preference?.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
-  }
+  let preference: UserPreference | null = null;
+  [upcoming, projectOptions, preference, stickies] = await Promise.all([
+    getUpcomingAlerts(session.userId).catch(() => []),
+    listProjectOptions(session.userId).catch(() => []),
+    getUserPreference(session.userId).catch(() => null),
+    readPageStickies(pageUrl, session),
+  ]);
+  const idleTimeoutMinutes = preference?.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES;
   const alerts: ShellAlert[] = upcoming.map((alert) => ({
     id: alert.id,
     title: alert.title ?? messages.app.untitled,
@@ -50,8 +78,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <AppShell
-      username={session?.username ?? ""}
-      currentUserId={session?.userId ?? null}
+      username={session.username}
+      currentUserId={session.userId}
       canCreateProject={canCreateProject}
       canCreateDailyActivity={canCreateDailyActivity}
       canCreateTodo={canCreateTodo}
@@ -61,7 +89,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       stickies={stickies}
     >
       <ViewerTimeZone />
-      {session ? <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} /> : null}
+      <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} />
       {children}
       <RichTextLinkHandler />
     </AppShell>

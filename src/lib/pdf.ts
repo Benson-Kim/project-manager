@@ -90,7 +90,17 @@ export function textWidth(text: string, size: number, bold = false): number {
   return (units * size) / 1000;
 }
 
-/** Text wrapped to a width: on spaces, breaking a word only when it alone is too wide. */
+export const MAX_PDF_PAGES = 500;
+export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+
+export class PdfLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PdfLimitError";
+  }
+}
+
+/** Text wrapped to a width: on spaces, breaking a word in O(W) only when it alone is too wide. */
 export function wrapText(text: string, width: number, size: number, bold = false): string[] {
   const lines: string[] = [];
   for (const paragraph of String(text).replace(/\r\n?/g, "\n").split("\n")) {
@@ -107,14 +117,24 @@ export function wrapText(text: string, width: number, size: number, bold = false
         continue;
       }
       if (line) lines.push(line);
-      let rest = word;
-      while (textWidth(rest, size, bold) > width && rest.length > 1) {
-        let cut = rest.length - 1;
-        while (cut > 1 && textWidth(rest.slice(0, cut), size, bold) > width) cut--;
-        lines.push(rest.slice(0, cut));
-        rest = rest.slice(cut);
+      if (textWidth(word, size, bold) <= width || word.length <= 1) {
+        line = word;
+        continue;
       }
-      line = rest;
+      let chunk = "";
+      let chunkUnits = 0;
+      for (const ch of word) {
+        const w = charWidth(ch, bold);
+        if (chunk.length > 0 && ((chunkUnits + w) * size) / 1000 > width) {
+          lines.push(chunk);
+          chunk = ch;
+          chunkUnits = w;
+        } else {
+          chunk += ch;
+          chunkUnits += w;
+        }
+      }
+      line = chunk;
     }
     lines.push(line);
   }
@@ -197,6 +217,9 @@ export class PdfWriter {
   }
 
   newPage(): void {
+    if (this.pages.length >= MAX_PDF_PAGES) {
+      throw new PdfLimitError(`PDF exceeds ${MAX_PDF_PAGES} pages`);
+    }
     this.current = [];
     this.pages.push(this.current);
     this.y = this.height - this.margin;
@@ -458,7 +481,11 @@ export class PdfWriter {
     out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
     for (const offset of offsets) out += `${String(offset).padStart(10, "0")} 00000 n \n`;
     out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-    return new TextEncoder().encode(out);
+    const bytes = new TextEncoder().encode(out);
+    if (bytes.byteLength > MAX_PDF_BYTES) {
+      throw new PdfLimitError(`PDF exceeds ${MAX_PDF_BYTES} bytes`);
+    }
+    return bytes;
   }
 }
 

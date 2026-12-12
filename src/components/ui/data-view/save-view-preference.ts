@@ -1,18 +1,17 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { z } from "zod";
+import { parseHttpUrl } from "@/lib/auth/https-origin";
 import { auth } from "@/lib/auth/provider";
+import { getEnv } from "@/lib/env";
 import { listLayoutSchema } from "@/lib/list-layout";
 import { VIEW_MODES } from "@/lib/list-params";
+import { takeUserSlot } from "@/lib/rate-limit";
 import { setListLayout, setViewPreference } from "@/lib/repositories/view-preference";
+import { VIEW_PREFERENCE_MODULES } from "@/lib/view-preference-modules";
 
-const moduleKeySchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(50)
-  .regex(/^[a-z0-9-]+$/);
+const moduleKeySchema = z.enum(VIEW_PREFERENCE_MODULES);
 
 const inputSchema = z.object({
   moduleKey: moduleKeySchema,
@@ -25,13 +24,36 @@ const layoutInput = z.object({
   layout: listLayoutSchema.nullable(),
 });
 
+async function shouldSetSecureCookie(): Promise<boolean> {
+  const authUrl = parseHttpUrl(process.env.AUTH_URL);
+  if (authUrl) return authUrl.protocol === "https:";
+  try {
+    const trustedProxies = getEnv().TRUSTED_PROXY_COUNT;
+    if (trustedProxies > 0) {
+      const rawProto = (await headers()).get("x-forwarded-proto");
+      if (!rawProto) return false;
+      const hops = rawProto.split(",").map((p) => p.trim().toLowerCase());
+      if (hops.some((p) => !p)) return false;
+      const idx = hops.length >= trustedProxies ? hops.length - trustedProxies : hops.length - 1;
+      return hops[idx] === "https";
+    }
+  } catch {
+    // Missing DB env or non-request context in unit tests -> default false.
+  }
+  return false;
+}
+
 /**
- * Preference write . Documented exemption from the action() wrapper
- * and audit log (STANDARDS §6): per-user UI preference, not domain data — zod
- * still validates, sessions still scope it, and the cookie fallback keeps it
- * working for anonymous users until auth (#4).
+ * Preference write. Documented exemption from the action() wrapper and audit log
+ * (STANDARDS §6): per-user UI preference, not domain data — authenticated first
+ * (blocking unauthenticated and MustChangePassword callers), throttled per user,
+ * validated against a closed moduleKey allowlist, and stored with HttpOnly.
  */
 export async function saveViewPreference(rawInput: unknown): Promise<void> {
+  const session = await auth.getSession();
+  if (!session) return;
+  if (!takeUserSlot("actions", session.userId).allowed) return;
+
   const parsed = inputSchema.safeParse(rawInput);
   if (!parsed.success) return;
   const { moduleKey, viewMode } = parsed.data;
@@ -40,56 +62,33 @@ export async function saveViewPreference(rawInput: unknown): Promise<void> {
   cookieStore.set(`view:${moduleKey}`, viewMode, {
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
+    httpOnly: true,
     sameSite: "lax",
+    secure: await shouldSetSecureCookie(),
   });
 
-  const session = await auth.getSession();
-  if (session) {
-    try {
-      await setViewPreference(session.userId, moduleKey, viewMode);
-    } catch {
-      // Preference persistence is best-effort; the cookie already applied.
-    }
+  try {
+    await setViewPreference(session.userId, moduleKey, viewMode);
+  } catch {
+    // Preference persistence is best-effort; the cookie already applied.
   }
 }
 
 /**
  * Datasheet layout (ADR-0023, migration 019) — same exemption as the view
- * mode: a per-user UI preference. Signed-in only (every list route is gated).
- *
- * It answers whether the layout was stored. The arrangement already applies on
- * screen either way, so a refusal is not an error the caller must handle — but
- * it is not nothing either: a column that springs back on the next load with
- * nothing said reads as "reordering does not work". The caller says so instead of staying quiet.
+ * mode: a per-user UI preference. Authenticated + throttled + allowlisted.
  */
 export async function saveListLayout(rawInput: unknown): Promise<boolean> {
-  const parsed = layoutInput.safeParse(rawInput);
-  if (!parsed.success) return false;
   const session = await auth.getSession();
   if (!session) return false;
+  if (!takeUserSlot("actions", session.userId).allowed) return false;
+
+  const parsed = layoutInput.safeParse(rawInput);
+  if (!parsed.success) return false;
   try {
     await setListLayout(session.userId, parsed.data.moduleKey, parsed.data.layout);
     return true;
   } catch {
     return false;
   }
-}
-
-/** Server-side resolution for a page: proc (when signed in) → cookie → default. */
-export async function resolveViewPreference(
-  moduleKey: string,
-): Promise<(typeof VIEW_MODES)[number]> {
-  const session = await auth.getSession();
-  if (session) {
-    try {
-      const { getViewPreference } = await import("@/lib/repositories/view-preference");
-      const stored = await getViewPreference(session.userId, moduleKey);
-      if (stored) return stored;
-    } catch {
-      // fall through to cookie
-    }
-  }
-  const cookieStore = await cookies();
-  const fromCookie = cookieStore.get(`view:${moduleKey}`)?.value;
-  return fromCookie === "list" ? "list" : "grid";
 }

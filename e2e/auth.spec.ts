@@ -44,9 +44,23 @@ test("happy path: sign in, land on the app, sign out", async ({ page }) => {
   expect(loginRequests).toBe(1);
   await expect(page.getByRole("heading", { name: messages.home.title })).toBeVisible();
 
+  await page.evaluate(() => {
+    window.localStorage.setItem("pm.quickCalculator", "1");
+    window.localStorage.setItem("pm:lastActivity", "1");
+    window.sessionStorage.setItem("todo-alarms-announced", "1");
+    window.localStorage.setItem("wbs-collapsed:99", "1");
+  });
+
   await page.getByRole("button", { name: messages.auth.signOut }).click();
   await page.waitForURL(/\/login/);
   await expect(page.getByRole("heading", { name: messages.auth.loginTitle })).toBeVisible();
+  const leftoverKeys = await page.evaluate(() => ({
+    calc: window.localStorage.getItem("pm.quickCalculator"),
+    lastAct: window.localStorage.getItem("pm:lastActivity"),
+    alarms: window.sessionStorage.getItem("todo-alarms-announced"),
+    wbs: window.localStorage.getItem("wbs-collapsed:99"),
+  }));
+  expect(leftoverKeys).toEqual({ calc: null, lastAct: null, alarms: null, wbs: null });
 });
 
 test("failed desktop recovery keeps credentials and never submits an authentication request", async ({
@@ -101,22 +115,43 @@ test("failed sign-in shows ONE generic message for wrong password and unknown us
   ).toBeVisible();
 });
 
-test("expired session is announced on arrival at /login", async ({ page, context, baseURL }) => {
+test("expired session clears cookie and is announced on arrival at /login", async ({
+  page,
+  context,
+  baseURL,
+}) => {
   await context.addCookies([
     { name: "authjs.session-token", value: "no-longer-decodable", url: baseURL! },
   ]);
-  await page.goto("/");
+  const res = await page.goto("/");
+  expect(res?.headers()["cache-control"]).toContain("no-store");
   await page.waitForURL(/\/login\?reason=expired/);
   // Filtered: the app-shell live announcer also carries role=status.
   await expect(
     page.getByRole("status").filter({ hasText: messages.auth.sessionExpired }),
   ).toBeVisible();
+  const remainingSessionCookies = (await context.cookies()).filter((c) =>
+    c.name.includes("authjs.session-token"),
+  );
+  expect(remainingSessionCookies).toEqual([]);
 });
 
-test("unauthenticated requests are gated to /login", async ({ page }) => {
+test("unauthenticated requests are gated to /login (including /change-password and stale Next-Action)", async ({
+  page,
+}) => {
   await page.goto("/kitchen-sink");
   await page.waitForURL(/\/login/);
+  await page.goto("/change-password");
+  await page.waitForURL(/\/login/);
   await expect(page.getByRole("heading", { name: messages.auth.loginTitle })).toBeVisible();
+
+  const res = await page.request.post("/change-password", {
+    headers: { "Next-Action": "deadbeef" },
+    data: "[]",
+    maxRedirects: 0,
+  });
+  expect(res.status()).toBe(307);
+  expect(res.headers()["location"]).toContain("/login");
 });
 
 test("axe scan on /login has no serious or critical violations", async ({ page }) => {

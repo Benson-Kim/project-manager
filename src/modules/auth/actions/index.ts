@@ -2,15 +2,28 @@
 
 import { AuthError } from "next-auth";
 import { auth as authProvider } from "@/lib/auth/provider";
+import { getClientIp } from "@/lib/auth/client-ip";
 import { signIn, signOut, updateSession } from "@/lib/auth/config";
+import { UNKNOWN_USER_HASH } from "@/lib/auth/config";
 import { idleTimeoutInput } from "@/lib/auth/idle-timeout";
 import { verifyPassword } from "@/lib/auth/password";
-import { isDatabaseUnavailable } from "@/lib/errors";
+import { containsAccountIdentifier } from "@/lib/auth/password-policy";
+import { issueReauthHandoff } from "@/lib/auth/reauth-handoff";
+import { isAppError, isDatabaseTimeout, isDatabaseUnavailable } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { action, type ActionResult } from "@/lib/action";
+import { takeUserSlot } from "@/lib/rate-limit";
 import { setIdleTimeout } from "@/lib/repositories/user-preference";
 import { deactivateAlertSubscriptionsByUser } from "@/modules/todo-items/repository/alert-subscriptions";
-import { auditLogout, getUserByUsername, setPassword } from "../repository/users";
+import {
+  auditChangePasswordFailed,
+  auditLogout,
+  bumpSessionVersion,
+  getUserById,
+  getUserByUsername,
+  recordLoginAttempt,
+  setPassword,
+} from "../repository/users";
 import { changePasswordInput, loginInput } from "../schemas/user";
 
 /**
@@ -25,6 +38,9 @@ export async function loginAction(
   _prev: ActionResult<never> | null,
   formData: FormData,
 ): Promise<ActionResult<never>> {
+  if (!(formData instanceof FormData)) {
+    return { ok: false, error: { code: "VALIDATION", message: messages.auth.loginFailed } };
+  }
   const parsed = loginInput.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
     // Same generic message as a wrong password — no enumeration surface.
@@ -69,21 +85,69 @@ export async function idleSignOutAction(): Promise<void> {
 }
 
 async function endSession(redirectTo: string): Promise<void> {
+  let session: Awaited<ReturnType<typeof authProvider.getSession>> = null;
   try {
-    // Best-effort cleanup: a transient DB outage must not leave the cookie
-    // intact (especially dangerous on a shared device).  Both getSession()
-    // and the DB calls require the database; any of them can throw.
-    const session = await authProvider.getSession();
-    if (session) {
+    session = await authProvider.getSession({ allowMustChangePassword: true });
+  } catch {
+    // Best-effort cleanup: DB outages must still clear the browser's session cookie.
+  }
+
+  if (session) {
+    const ip = await getClientIp();
+    try {
       // Retire push subscriptions first so the browser stops receiving this
       // user's to-do notifications the moment they sign out.
       await deactivateAlertSubscriptionsByUser(session.userId, session.userId);
-      await auditLogout(session.userId);
+    } catch {
+      // Isolated: push cleanup failures must never skip server-side revocation or audit.
     }
-  } catch {
-    // Intentionally swallowed — proceed to sign out regardless.
-  } finally {
-    await signOut({ redirectTo });
+    try {
+      await bumpSessionVersion(session.userId, session.userId, ip);
+    } catch {
+      // Isolated: continue to audit and cookie clear.
+    }
+    try {
+      await auditLogout(session.userId, ip);
+    } catch {
+      // Isolated: continue to cookie clear.
+    }
+  }
+
+  await signOut({ redirectTo });
+}
+
+function mapActionDbError(err: unknown): ActionResult<never> {
+  if (isAppError(err) && err.code === "RATE_LIMITED") {
+    return {
+      ok: false,
+      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+    };
+  }
+  if (isDatabaseUnavailable(err)) {
+    return {
+      ok: false,
+      error: { code: "INTERNAL", message: messages.auth.databaseUnavailable },
+    };
+  }
+  if (isDatabaseTimeout(err)) {
+    return {
+      ok: false,
+      error: { code: "INTERNAL", message: messages.errors.databaseTimeout },
+    };
+  }
+  return { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
+}
+
+type PasswordVerifyResult = { ok: true; matched: boolean } | { ok: false; rateLimited: true };
+
+async function verifyPasswordSafe(hash: string, password: string): Promise<PasswordVerifyResult> {
+  try {
+    return { ok: true, matched: await verifyPassword(hash, password) };
+  } catch (err) {
+    if (isAppError(err) && err.code === "RATE_LIMITED") {
+      return { ok: false, rateLimited: true };
+    }
+    throw err;
   }
 }
 
@@ -91,11 +155,24 @@ export async function changePasswordAction(
   _prev: ActionResult<never> | null,
   formData: FormData,
 ): Promise<ActionResult<never>> {
-  const session = await authProvider.requireSession().catch(() => null);
+  const session = await authProvider
+    .requireSession({ allowMustChangePassword: true })
+    .catch(() => null);
   if (!session) {
     return {
       ok: false,
       error: { code: "UNAUTHENTICATED", message: messages.errors.UNAUTHENTICATED },
+    };
+  }
+
+  if (!(formData instanceof FormData)) {
+    return { ok: false, error: { code: "VALIDATION", message: messages.errors.VALIDATION } };
+  }
+
+  if (!takeUserSlot("passwordChanges", session.userId).allowed) {
+    return {
+      ok: false,
+      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
     };
   }
 
@@ -112,8 +189,54 @@ export async function changePasswordAction(
     };
   }
 
-  const user = await getUserByUsername(session.username);
-  if (!user || !(await verifyPassword(user.PasswordHash, parsed.data.currentPassword))) {
+  const ip = await getClientIp();
+  let user: Awaited<ReturnType<typeof getUserByUsername>> = null;
+  try {
+    const account = await getUserById(session.userId, session.userId);
+    if (!account.IsActive) {
+      const dummy = await verifyPasswordSafe(UNKNOWN_USER_HASH, parsed.data.currentPassword);
+      if (!dummy.ok) {
+        return {
+          ok: false,
+          error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+        };
+      }
+      await signOut({ redirect: false }).catch(() => undefined);
+      return {
+        ok: false,
+        error: { code: "UNAUTHENTICATED", message: messages.errors.UNAUTHENTICATED },
+      };
+    }
+    user = await getUserByUsername(account.Username);
+  } catch (err) {
+    if (isAppError(err) && err.code === "NOT_FOUND") {
+      const dummy = await verifyPasswordSafe(UNKNOWN_USER_HASH, parsed.data.currentPassword);
+      if (!dummy.ok) {
+        return {
+          ok: false,
+          error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+        };
+      }
+      return {
+        ok: false,
+        error: {
+          code: "VALIDATION",
+          message: messages.errors.VALIDATION,
+          fieldErrors: { currentPassword: [messages.auth.currentPasswordWrong] },
+        },
+      };
+    }
+    return mapActionDbError(err);
+  }
+
+  if (!user || user.UserId !== session.userId || !user.IsActive) {
+    const dummy = await verifyPasswordSafe(UNKNOWN_USER_HASH, parsed.data.currentPassword);
+    if (!dummy.ok) {
+      return {
+        ok: false,
+        error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+      };
+    }
     return {
       ok: false,
       error: {
@@ -124,29 +247,101 @@ export async function changePasswordAction(
     };
   }
 
-  // Bumps SessionVersion (revokes every session incl. this one), then signs
-  // straight back in with the new password so the user lands on the app.
-  await setPassword(user.UserId, parsed.data.newPassword, user.UserId);
+  const isLocked =
+    user.IsLocked === true ||
+    Boolean(user.LockedUntilUtc && user.LockedUntilUtc.getTime() > Date.now());
+  if (isLocked) {
+    const dummy = await verifyPasswordSafe(UNKNOWN_USER_HASH, parsed.data.currentPassword);
+    if (!dummy.ok) {
+      return {
+        ok: false,
+        error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+      };
+    }
+    await auditChangePasswordFailed(user.UserId, ip, "locked").catch(() => undefined);
+    return {
+      ok: false,
+      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+    };
+  }
+
+  const verified = await verifyPasswordSafe(user.PasswordHash, parsed.data.currentPassword);
+  if (!verified.ok) {
+    return {
+      ok: false,
+      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
+    };
+  }
+  if (!verified.matched) {
+    await recordLoginAttempt(user.UserId, false, ip).catch(() => undefined);
+    await auditChangePasswordFailed(user.UserId, ip, "wrong_current_password").catch(
+      () => undefined,
+    );
+    return {
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        message: messages.errors.VALIDATION,
+        fieldErrors: { currentPassword: [messages.auth.currentPasswordWrong] },
+      },
+    };
+  }
+
+  if (
+    parsed.data.newPassword === parsed.data.currentPassword ||
+    containsAccountIdentifier(parsed.data.newPassword, [user.Username, user.DisplayName])
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        message: messages.errors.VALIDATION,
+        fieldErrors: {
+          newPassword: [
+            parsed.data.newPassword === parsed.data.currentPassword
+              ? messages.auth.newPasswordSame
+              : messages.auth.passwordContainsName,
+          ],
+        },
+      },
+    };
+  }
+
+  try {
+    // Bumps SessionVersion (revokes every session incl. this one).
+    await setPassword(user.UserId, parsed.data.newPassword, user.UserId, false, ip);
+  } catch (err) {
+    if (isAppError(err) && err.code === "FORBIDDEN_ROW") {
+      await signOut({ redirect: false }).catch(() => undefined);
+      return {
+        ok: false,
+        error: { code: "UNAUTHENTICATED", message: messages.errors.UNAUTHENTICATED },
+      };
+    }
+    return mapActionDbError(err);
+  }
+
+  // Always retire existing push subscriptions after credential rotation (success and failure alike).
+  try {
+    await deactivateAlertSubscriptionsByUser(session.userId, session.userId);
+  } catch {
+    // Best-effort; continue to re-authentication.
+  }
+
+  const reauthToken = issueReauthHandoff(user.UserId, user.Username);
 
   try {
     await signIn("credentials", {
-      username: session.username,
+      username: user.Username,
       password: parsed.data.newPassword,
+      reauthToken,
       redirectTo: "/",
     });
     return { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
   } catch (err) {
     if (err instanceof AuthError) {
-      // Password was changed but re-login failed.  The old cookie is now
-      // stale (SessionVersion was bumped), so clear it before returning —
-      // otherwise requireSession() will reject every subsequent request and
-      // the user is stuck.  Also retire push subscriptions so the browser
-      // stops delivering notifications for the now-invalidated session.
-      try {
-        await deactivateAlertSubscriptionsByUser(session.userId, session.userId);
-      } catch {
-        // Best-effort; sign out regardless.
-      }
+      // Password was changed but re-login failed. The old cookie is now
+      // stale (SessionVersion was bumped), so clear it before returning.
       await signOut({ redirect: false });
       return {
         ok: false,
@@ -167,7 +362,7 @@ export const setIdleTimeoutAction = action({
   schema: idleTimeoutInput,
   permission: "settings:update",
   handler: async (input, ctx) => {
-    await setIdleTimeout(ctx.session.userId, input.idleTimeoutMinutes);
+    await setIdleTimeout(ctx.session.userId, input.idleTimeoutMinutes, await getClientIp());
     await updateSession({});
     return { idleTimeoutMinutes: input.idleTimeoutMinutes };
   },
