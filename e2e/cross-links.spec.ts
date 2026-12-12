@@ -359,12 +359,16 @@ test("links selected words and lands on them, opening the link's note at the oth
   await dialog.getByRole("button", { name: messages.actions.save }).click();
   await expect(dialog).toBeHidden();
 
+  // Other tests link to this page too, so this link is the one that quotes these words.
   const board = second.getByTestId("sticky-board");
-  const jump = board.locator('[data-testid^="board-cross-link-jump-"]').first();
-  await expect(board.locator('[data-testid^="board-cross-link-passage-"]').first()).toContainText(
-    phrase,
+  const passage = board
+    .locator('[data-testid^="board-cross-link-passage-"]', { hasText: phrase })
+    .first();
+  await expect(passage).toBeVisible();
+  const linkId = (await passage.getAttribute("data-testid"))!.replace(
+    "board-cross-link-passage-",
+    "",
   );
-  const linkId = (await jump.getAttribute("data-testid"))!.replace("board-cross-link-jump-", "");
 
   // Fold the note at this end: following the link back here later opens it again.
   const linkNote = second.getByTestId(`sticky-note-link-${linkId}`);
