@@ -115,12 +115,7 @@ describe("to-do SQL guardrails", () => {
   it("the create and update procs persist prototype Details fields", () => {
     for (const name of ["usp_TodoItem_Create", "usp_TodoItem_Update"]) {
       const text = sql(name);
-      for (const field of [
-        "@TodoType",
-        "@EffortHours",
-        "@PredecessorTodoItemId",
-        "@AutoShiftOnSlip",
-      ]) {
+      for (const field of ["@TodoType", "@EffortHours"]) {
         expect(text).toContain(field);
       }
     }

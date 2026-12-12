@@ -186,8 +186,6 @@ const VERBS: Record<string, string> = {
 const EXEMPT: Record<string, string> = {
   usp_TodoItem_AssertSlot:
     "internal: runs inside the to-do create and schedule procs, after their access check",
-  usp_TodoItem_AssertDetails:
-    "internal: runs inside the to-do create and update procs, after their access check; it reads the predecessor's access level itself",
   usp_RequirementColumn_AssertName:
     "internal: runs inside the register label and column write procs, after their access check",
   usp_DailyActivityColumn_AssertName:

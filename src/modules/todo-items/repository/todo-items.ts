@@ -42,8 +42,6 @@ function toProcParams(input: CreateTodoItemParsed) {
     TodoType: input.todoType ?? null,
     AssigneePersonId: input.assigneePersonId ?? null,
     EffortHours: input.effortHours ?? null,
-    PredecessorTodoItemId: input.predecessorTodoItemId ?? null,
-    AutoShiftOnSlip: input.autoShiftOnSlip ?? false,
     Notes: input.notes ?? null,
   };
 }

@@ -123,7 +123,6 @@ export function summaryOf(rule: RecurrenceRule): string {
     core = `${S.everyMonth(n)}${on ? ` ${on}` : ""}`;
   }
   const parts = [core];
-  if (rule.scheduleBasis === "completion") parts.push(S.afterCompletion);
   if (rule.unit !== "Hour" && rule.weekendHandling === "prevFri") parts.push(S.toFriday);
   if (rule.unit !== "Hour" && rule.weekendHandling === "nextMon") parts.push(S.toMonday);
   if (rule.endsOn) parts.push(S.until(shortDate(rule.endsOn)));
@@ -150,7 +149,9 @@ export function draftOf(saved: RecurrenceRule | null, startDate: string): Draft 
     endsOn: saved?.endsOn ?? "",
     endsAfter: String(saved?.endsAfter ?? 10),
     monthDay: saved?.monthDay ?? (Number(startDate.slice(8, 10)) || 1),
-    scheduleBasis: saved?.scheduleBasis ?? "scheduled",
+    // Only the scheduled basis is offered: dates are worked out from the rule, never re-anchored on
+    // completion, so a rule saved "after completion" is saved back on the scheduled basis.
+    scheduleBasis: "scheduled",
     weekendHandling: saved?.weekendHandling ?? "allow",
     yearMonth: saved?.yearMonth ?? Number(startDate.slice(5, 7)) - 1,
     yearDay: saved?.yearDay ?? (Number(startDate.slice(8, 10)) || 1),

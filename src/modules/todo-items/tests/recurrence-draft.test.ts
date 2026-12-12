@@ -179,6 +179,11 @@ describe("the Repeat section's prototype controls", () => {
     expect(presetOf(applyPreset(fresh, "Quarterly"))).toBe("Quarterly");
   });
 
+  it("drafts a rule saved after completion on the scheduled basis, the only one dates follow", () => {
+    const saved: RecurrenceRule = { ...ruleOf(fresh), scheduleBasis: "completion" };
+    expect(ruleOf(draftOf(saved, WEDNESDAY)).scheduleBasis).toBe("scheduled");
+  });
+
   it("sums the rule up in one line, as the prototype does", () => {
     expect(summaryOf(ruleOf({ ...fresh, weekdays: 1 | 4 }))).toBe("Every week on Mon, Wed");
     expect(summaryOf(ruleOf({ ...fresh, weekdays: WORKWEEK }))).toBe("Every weekday (Mon–Fri)");
@@ -188,12 +193,11 @@ describe("the Repeat section's prototype controls", () => {
           ...applyPreset(fresh, "Monthly"),
           monthMode: "LastDay",
           weekendHandling: "prevFri",
-          scheduleBasis: "completion",
           ending: "after",
           endsAfter: "6",
         }),
       ),
-    ).toBe("Monthly on the last day (after completion) · shift weekend → Fri · 6×");
+    ).toBe("Monthly on the last day · shift weekend → Fri · 6×");
     expect(
       summaryOf(
         ruleOf({

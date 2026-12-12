@@ -70,15 +70,6 @@ const todoItemFields = z.object({
     .optional()
     .transform((v) => (v === "" || v == null ? null : Number(v)))
     .pipe(z.number().min(0).nullable()),
-  predecessorTodoItemId: z
-    .union([z.string(), z.number()])
-    .optional()
-    .transform((v) => (v === "" || v == null ? null : Number(v)))
-    .pipe(z.number().int().positive().nullable()),
-  autoShiftOnSlip: z
-    .union([z.string(), z.boolean()])
-    .optional()
-    .transform((v) => v === "on" || v === true),
   /** Managed lists (ADR-0022): the proc checks the value against the live options. */
   priority: listChoice,
   status: listChoice,
@@ -131,8 +122,6 @@ export function todoItemFormValues(row: TodoItemRow): FormValues {
     assigneePersonId: formText(row.AssigneePersonId),
     todoType: formText(row.TodoType),
     effortHours: row.EffortHours == null ? "" : String(row.EffortHours),
-    predecessorTodoItemId: formText(row.PredecessorTodoItemId),
-    autoShiftOnSlip: row.AutoShiftOnSlip ? "on" : "",
     notes: formText(row.Notes),
   };
 }

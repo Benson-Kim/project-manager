@@ -51,8 +51,6 @@ export const todoItemRowSchema = z.object({
   /** The person it is for (ADR-0085); Assignee keeps their name, or a typed one. */
   AssigneePersonId: z.number().int().nullable().default(null),
   EffortHours: z.number().nullable().default(null),
-  PredecessorTodoItemId: z.number().int().nullable().default(null),
-  AutoShiftOnSlip: z.boolean().default(false),
   Priority: z.string().nullable(),
   Status: z.string().nullable(),
   Notes: z.string().nullable(),
@@ -124,8 +122,6 @@ export const createTodoItemInput = z.object({
   todoType: listValue.nullish(),
   assigneePersonId: z.number().int().positive().nullish(),
   effortHours: z.number().min(0).nullish(),
-  predecessorTodoItemId: z.number().int().positive().nullish(),
-  autoShiftOnSlip: z.boolean().nullish(),
   priority: listValue.nullish(),
   status: listValue.nullish(),
   notes: z.string().trim().nullish(),

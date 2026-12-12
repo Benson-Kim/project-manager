@@ -69,8 +69,6 @@ BEGIN
            [TodoType],
            [AssigneePersonId],
            [EffortHours],
-           [PredecessorTodoItemId],
-           [AutoShiftOnSlip],
            [Notes],
            [SortKey],
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.TodoRecurrence r WHERE r.TodoItemId = TodoItem.TodoItemId)

@@ -68,7 +68,8 @@ BEGIN
     UPDATE app.Person
     SET DisplayName = @DisplayName,
         Email = CASE WHEN EXISTS (SELECT 1 FROM app.Person o
-                                  WHERE o.Email = @Email AND o.IsDeleted = 0 AND o.UserId <> @UserId)
+                                  WHERE o.Email = @Email AND o.IsDeleted = 0
+                                    AND (o.UserId IS NULL OR o.UserId <> @UserId))
                      THEN NULL ELSE @Email END,
         IsActive = @IsActive,
         UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId

@@ -378,8 +378,6 @@ describe("datasheet form values round-trip through each update form schema", () 
         AssigneePersonId: 5,
         TodoType: "Follow-up",
         EffortHours: 2.5,
-        PredecessorTodoItemId: null,
-        AutoShiftOnSlip: true,
         Notes: null,
         SortKey: 3,
         InMyCalendar: false,

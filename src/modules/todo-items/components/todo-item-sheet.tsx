@@ -80,7 +80,6 @@ export function TodoItemSheet({
   canUpdateAlert,
   canDeleteAlert,
   projectOptions = [],
-  predecessorOptions = [],
   newDay = null,
   alertDay = null,
 }: {
@@ -101,7 +100,6 @@ export function TodoItemSheet({
   canUpdateAlert: boolean;
   canDeleteAlert: boolean;
   projectOptions?: readonly { id: number; name: string }[];
-  predecessorOptions?: readonly { id: number; title: string }[];
 }) {
   const router = useRouter();
   const { update } = useListUrlState();
@@ -800,38 +798,6 @@ export function TodoItemSheet({
                       day={occupiedDay(todoItem)}
                     />
                   ) : null}
-                  <div className="space-y-2 rounded-xl border border-line bg-surface-raised p-3">
-                    <label
-                      htmlFor="todo-predecessor"
-                      className="block text-[11px] font-semibold text-ink"
-                    >
-                      {messages.todoItems.predecessor}
-                    </label>
-                    <Select
-                      id="todo-predecessor"
-                      name="predecessorTodoItemId"
-                      defaultValue={todoItem?.PredecessorTodoItemId ?? ""}
-                      className="text-xs"
-                    >
-                      <option value="">{messages.todoItems.noPredecessor}</option>
-                      {predecessorOptions
-                        .filter((item) => item.id !== todoItem?.TodoItemId)
-                        .map((item) => (
-                          <option key={item.id} value={item.id}>
-                            #{item.id} · {item.title}
-                          </option>
-                        ))}
-                    </Select>
-                    <label className="flex cursor-pointer items-center gap-2 text-[11px] text-ink-muted">
-                      <input
-                        type="checkbox"
-                        name="autoShiftOnSlip"
-                        defaultChecked={todoItem?.AutoShiftOnSlip ?? false}
-                        className="rounded text-accent"
-                      />
-                      <span>{messages.todoItems.autoShift}</span>
-                    </label>
-                  </div>
                   {activityOptions.length > 0 ? (
                     <Field
                       label={messages.todoItems.linkedActivity}

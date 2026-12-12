@@ -35,8 +35,6 @@ BEGIN
            [TodoType],
            [AssigneePersonId],
            [EffortHours],
-           [PredecessorTodoItemId],
-           [AutoShiftOnSlip],
            [Notes],
            [SortKey],
            CreatedAtUtc,

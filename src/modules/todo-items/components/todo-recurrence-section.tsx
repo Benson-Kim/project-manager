@@ -397,25 +397,6 @@ export function TodoRecurrenceSection({
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
-                label={R.basis}
-                name="repeatRuleScheduleBasis"
-                labelClassName="text-[11px] font-medium text-ink-muted"
-              >
-                <Select
-                  name="repeatRuleScheduleBasis"
-                  value={draft.scheduleBasis}
-                  onChange={(event) =>
-                    change({
-                      scheduleBasis: event.target.value as Draft["scheduleBasis"],
-                    })
-                  }
-                  className="text-xs"
-                >
-                  <option value="scheduled">{R.basisScheduled}</option>
-                  <option value="completion">{R.basisCompletion}</option>
-                </Select>
-              </Field>
-              <Field
                 label={R.weekend}
                 name="repeatRuleWeekendHandling"
                 labelClassName="text-[11px] font-medium text-ink-muted"

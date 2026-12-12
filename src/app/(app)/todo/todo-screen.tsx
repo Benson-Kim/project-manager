@@ -215,6 +215,7 @@ export async function TodoScreen({
                 canSetHoliday={session.role === "Admin"}
                 canAdd={canCreate}
                 switchable={!calendarOnly}
+                exportPath="/todo/export/ics"
               />
             ) : isBoard ? (
               <TodoBoard
@@ -255,10 +256,6 @@ export async function TodoScreen({
             projectId={selected?.ProjectId ?? null}
             dailyActivityOptions={[]}
             projectOptions={projectOptions}
-            predecessorOptions={rows.map((row) => ({
-              id: row.TodoItemId,
-              title: row.TodoItem ?? messages.app.untitled,
-            }))}
             canEdit={isNew ? canCreate : canEdit}
             canDelete={canDelete}
             canCreateAlert={canCreateAlert}

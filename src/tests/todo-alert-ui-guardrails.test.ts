@@ -75,15 +75,11 @@ describe("todo alert UI review guardrails", () => {
       'name="dueDate"',
       'name="assignee"',
       'name="effortHours"',
-      'name="predecessorTodoItemId"',
-      'name="autoShiftOnSlip"',
       'name="notes"',
     ]) {
       expect(sheet).toContain(detail);
     }
     expect(sheet).toContain("messages.todoItems.effort");
-    expect(sheet).toContain("messages.todoItems.predecessor");
-    expect(sheet).toContain("messages.todoItems.autoShift");
   });
 
   it("renders the prototype Reminder controls", () => {
@@ -115,7 +111,6 @@ describe("todo alert UI review guardrails", () => {
     for (const element of [
       "R.months.map",
       'name="repeatRuleYearDay"',
-      "R.basis",
       "R.weekend",
       "R.weekendAllow",
     ]) {

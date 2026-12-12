@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { BELL_TONES, BellIcon, useBellTone } from "@/components/ui/alert-bell";
 import { Chevron } from "@/components/ui/chevron";
@@ -278,6 +277,7 @@ export function TodoCalendar({
   projectFilterOptions,
   canAdd = false,
   switchable = true,
+  exportPath,
 }: {
   /** "YYYY-MM". */
   month: string;
@@ -297,6 +297,11 @@ export function TodoCalendar({
   canAdd?: boolean;
   /** False on a page that is only the calendar: no switch back to the list. */
   switchable?: boolean;
+  /**
+   * The .ics route the month downloads from (ADR-0086 §2.1). The calendar is also shown at "/" and
+   * at a project's Calendar page, so the route is named, not derived from the page's path.
+   */
+  exportPath: string;
 }) {
   const { searchParams, update } = useListUrlState();
   const addOn = (day: string | null) => update({ id: "new", day });
@@ -358,7 +363,7 @@ export function TodoCalendar({
                   days={nonWorkingDays}
                 />
               ) : null}
-              <CalendarExportLink month={month} />
+              <CalendarExportLink month={month} path={exportPath} />
             </>
           }
         />
@@ -560,18 +565,13 @@ export function TodoCalendar({
 }
 
 /** The month shown as an iCalendar file (ADR-0086 §2.1), under the same project filter. */
-function CalendarExportLink({ month }: { month: string }) {
-  const pathname = usePathname();
+function CalendarExportLink({ month, path }: { month: string; path: string }) {
   const { searchParams } = useListUrlState();
   const query = new URLSearchParams({ month });
   const project = searchParams.get("project");
   if (project) query.set("project", project);
   return (
-    <MenuLink
-      href={`${pathname}/export/ics?${query.toString()}`}
-      download
-      testId="calendar-export-ics"
-    >
+    <MenuLink href={`${path}?${query.toString()}`} download testId="calendar-export-ics">
       {C.exportIcs}
     </MenuLink>
   );
