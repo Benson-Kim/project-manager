@@ -1,4 +1,4 @@
--- 114_person_and_time_off.sql — ADR-0085: the people directory (the first part of ADR-0083) and
+-- 114_person_and_time_off.sql — ADR-0089: the people directory (the first part of ADR-0083) and
 -- anyone's time off as a third scope of app.NonWorkingDay.
 -- Columns and tables first: a constraint cannot name a column that does not exist yet.
 USE ProjectManager;

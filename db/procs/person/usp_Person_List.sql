@@ -1,4 +1,4 @@
--- ADR-0085 §2.1: the people directory, for pickers and the People list. Every signed-in person
+-- ADR-0089 §2.1: the people directory, for pickers and the People list. Every signed-in person
 -- reads it (a name is not a secret within the team). CanEdit: the person may be renamed or
 -- removed here (an account's person follows the account, edited under Users).
 USE ProjectManager;

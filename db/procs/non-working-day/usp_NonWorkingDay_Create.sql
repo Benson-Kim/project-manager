@@ -33,7 +33,7 @@ BEGIN
     IF @DayKind = N'holiday' AND @ActorRole <> N'Admin'
         THROW 50003, N'FORBIDDEN_ROW:Only administrators can set a statutory holiday', 1;
 
-    -- ADR-0085: someone's time off. A holiday is no one's; whoever sets a person's days must be
+    -- ADR-0089: someone's time off. A holiday is no one's; whoever sets a person's days must be
     -- allowed to (ufn_Person_CanSetTimeOff).
     IF @PersonId IS NOT NULL
     BEGIN

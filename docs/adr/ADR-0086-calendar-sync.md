@@ -3,7 +3,7 @@
 - Status: Accepted (USER approved 2026-12-10)
 - Date: 2026-12-10
 - Modules: `todo-items`, `calendar-sync` (new), `settings`, desktop shell
-- Builds on: ADR-0021, ADR-0032, ADR-0059, ADR-0077, ADR-0080, ADR-0085
+- Builds on: ADR-0021, ADR-0032, ADR-0059, ADR-0077, ADR-0080, ADR-0089
 
 ## 1. Context
 
@@ -62,7 +62,7 @@ Facts that shape the design:
 - A to-do with a due date and no slot → an all-day event on the due date.
 - A repeating to-do → one event per occurrence for the next 90 days, from our own expansion, each
   linked to (TodoItemId, OccursAt). No RRULE: moved and skipped occurrences come through exactly.
-- Time off (ADR-0085) → all-day "out" events, if the person turns that on.
+- Time off (ADR-0089) → all-day "out" events, if the person turns that on.
 - Completed and cancelled to-dos are removed from the calendar.
 - The event's title is the to-do's; the description holds the project and a link back (the server
   URL, or `modulus://todo/<id>` on the desktop). Notes are not sent.

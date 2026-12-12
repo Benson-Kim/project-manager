@@ -155,7 +155,7 @@ describe("a calendar built from the marks the app holds", () => {
   });
 });
 
-describe("time off (ADR-0085)", () => {
+describe("time off (ADR-0089)", () => {
   const off = (id: number, date: string, personId: number, kind: NonWorkingDayKind = "sick") =>
     ({
       ...day(id, date, kind, null),

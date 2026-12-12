@@ -84,7 +84,7 @@ function DayPicker({
   const [kind, setKind] = useState<NonWorkingDayKind>("vacation");
   const [icon, setIcon] = useState<NonWorkingDayIcon>(DEFAULT_NON_WORKING_DAY_ICON.vacation);
   const [note, setNote] = useState("");
-  // ADR-0085: whose days these are — the viewer's own ("me"), or a person's time off.
+  // ADR-0089: whose days these are — the viewer's own ("me"), or a person's time off.
   const [who, setWho] = useState<"me" | number>("me");
   const [people, setPeople] = useState<readonly Person[]>([]);
   const [from, setFrom] = useState("");

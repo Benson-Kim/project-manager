@@ -1,4 +1,4 @@
--- ADR-0085 §2.1: rename someone, change their email, or mark them inactive (kept on old to-dos,
+-- ADR-0089 §2.1: rename someone, change their email, or mark them inactive (kept on old to-dos,
 -- left out of pickers). An Admin, or whoever added them. An account's person follows the account.
 USE ProjectManager;
 GO

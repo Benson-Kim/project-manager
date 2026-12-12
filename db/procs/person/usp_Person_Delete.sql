@@ -1,4 +1,4 @@
--- ADR-0085 §2.1: remove someone added by mistake. Their to-dos keep the typed name and lose the
+-- ADR-0089 §2.1: remove someone added by mistake. Their to-dos keep the typed name and lose the
 -- link; their time off goes with them. An account's person cannot be removed here.
 USE ProjectManager;
 GO

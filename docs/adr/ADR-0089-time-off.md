@@ -1,4 +1,4 @@
-# ADR-0085: Anyone's Time Off
+# ADR-0089: Anyone's Time Off
 
 - Status: Accepted (USER approved 2026-12-10)
 - Date: 2026-12-10

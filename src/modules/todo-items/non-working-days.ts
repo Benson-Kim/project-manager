@@ -86,7 +86,7 @@ export const viewerDaysOff = (days: readonly NonWorkingDay[]): NonWorkingDay[] =
   days.filter((day) => day.scope !== "person");
 
 /**
- * Who is away on each day of the window (ADR-0085): everyone's time off, and the viewer's own
+ * Who is away on each day of the window (ADR-0089): everyone's time off, and the viewer's own
  * days under their name, one entry per person per day, by name.
  */
 export function whoIsOut(
@@ -107,7 +107,7 @@ export function whoIsOut(
 }
 
 /**
- * The time off a to-do lands on (ADR-0085 §2.5): its person is away on the day it occupies — its
+ * The time off a to-do lands on (ADR-0089 §2.5): its person is away on the day it occupies — its
  * planner slot's day, else its due date. A to-do with no linked person has no conflict.
  */
 export function timeOffConflict(
@@ -121,7 +121,7 @@ export function timeOffConflict(
   );
 }
 
-/** The window the to-do pages read time off for: a month back, a year ahead (ADR-0085 §2.5). */
+/** The window the to-do pages read time off for: a month back, a year ahead (ADR-0089 §2.5). */
 export function timeOffWindow(today: string): { from: string; to: string } {
   const at = Date.parse(`${today}T00:00:00Z`);
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);

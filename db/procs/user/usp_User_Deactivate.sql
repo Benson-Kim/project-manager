@@ -45,7 +45,7 @@ BEGIN
         THROW 50002, N'CONFLICT:User was changed by someone else — reload and retry', 1;
     END;
 
-    -- ADR-0085: the account's person leaves the pickers with the account.
+    -- ADR-0089: the account's person leaves the pickers with the account.
     UPDATE app.Person SET IsActive = 0, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
     WHERE UserId = @UserId AND IsDeleted = 0;
 

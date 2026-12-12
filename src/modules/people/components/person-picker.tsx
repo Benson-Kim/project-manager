@@ -11,7 +11,7 @@ import type { Person } from "../schemas/person";
 const M = messages.people;
 
 /**
- * "Pick a person or type a name" (ADR-0085 §2.4) on the shared Combobox: the picked person's id
+ * "Pick a person or type a name" (ADR-0089 §2.4) on the shared Combobox: the picked person's id
  * submits under `name`, a typed name that is no one in the list under `freeTextName`, and "Add as
  * a new person" puts the typed name in the directory and picks it.
  */

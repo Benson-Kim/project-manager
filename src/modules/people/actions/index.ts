@@ -10,7 +10,7 @@ import {
 } from "../schemas/person";
 
 /**
- * The people directory (ADR-0085). Reading and adding go with reading and adding to-dos, since
+ * The people directory (ADR-0089). Reading and adding go with reading and adding to-dos, since
  * people are added from the to-do's assignee picker; the procs decide who may change or remove
  * whom (an Admin, or whoever added them; an account's person is changed under Users).
  */

@@ -10,7 +10,7 @@ import { NON_WORKING_DAY_EMOJI } from "./non-working-day-mark";
 const N = messages.todoItems.nonWorkingDays;
 
 /**
- * The time off the page loaded (ADR-0085), for every view of its to-dos: the list, the board,
+ * The time off the page loaded (ADR-0089), for every view of its to-dos: the list, the board,
  * the calendar, the planner and the drawer read the same rows from here.
  */
 const TimeOffContext = createContext<readonly NonWorkingDay[]>([]);
@@ -40,7 +40,7 @@ export function useTimeOffConflict(personId: number | null, day: string | null) 
 }
 
 /**
- * "Away" beside a to-do whose person is out on its day: a warning, never a block (ADR-0085 §2.5).
+ * "Away" beside a to-do whose person is out on its day: a warning, never a block (ADR-0089 §2.5).
  * `full` writes the whole sentence, for the drawer.
  */
 export function TimeOffBadge({

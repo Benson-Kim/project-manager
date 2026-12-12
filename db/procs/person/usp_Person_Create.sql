@@ -1,4 +1,4 @@
--- ADR-0085 §2.1: add someone to the directory (they need no account). Any signed-in person may;
+-- ADR-0089 §2.1: add someone to the directory (they need no account). Any signed-in person may;
 -- a name already there is returned rather than added twice.
 USE ProjectManager;
 GO

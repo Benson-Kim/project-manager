@@ -69,7 +69,7 @@ export const createNonWorkingDaysInput = z
     icon: z.enum(NON_WORKING_DAY_ICONS),
     note: note,
     dates: z.array(isoDay).min(1).max(MAX_NON_WORKING_DAYS_PER_SAVE),
-    /** Someone's time off (ADR-0085); left out, the days are the signed-in person's own. */
+    /** Someone's time off (ADR-0089); left out, the days are the signed-in person's own. */
     personId: z.number().int().positive().nullish(),
   })
   .transform((input) => ({ ...input, dates: [...new Set(input.dates)].sort() }));

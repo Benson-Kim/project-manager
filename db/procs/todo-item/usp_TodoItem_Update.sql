@@ -71,7 +71,7 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @AssigneePersonId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:That person is no longer in the list', 1;
 
-    -- ADR-0085 §2.4: the person and the typed name agree. A name typed over a linked person
+    -- ADR-0089 §2.4: the person and the typed name agree. A name typed over a linked person
     -- unlinks it; a typed name that is exactly one person's links to them; a linked to-do keeps
     -- that person's name as its text, so every screen that shows the name still shows it.
     SET @Assignee = NULLIF(LTRIM(RTRIM(@Assignee)), N'');

@@ -637,9 +637,9 @@ const UNSCOPED: Record<string, string> = {
   "lookup-list":
     "global dropdown lists; usp_LookupList_Set lets Admins and Managers of a live project through in-proc (ufn_LookupList_CanEdit)",
   "non-working-day":
-    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc; someone's time off is gated by ufn_Person_CanSetTimeOff (ADR-0085)",
+    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc; someone's time off is gated by ufn_Person_CanSetTimeOff (ADR-0089)",
   person:
-    "the people directory, not project data (ADR-0085): read by every signed-in person; changed by an Admin or whoever added them, an account's person only through Users",
+    "the people directory, not project data (ADR-0089): read by every signed-in person; changed by an Admin or whoever added them, an account's person only through Users",
   "project-permission": "per-person overrides; it asserts the project itself",
   "governance-settings":
     "the one row of workspace governance settings and the PRINCE2 dropdown presets, which belong to no project: usp_GovernanceSettings_Get serves any signed-in account, and usp_GovernanceSettings_Update and usp_Governance_ApplyPrince2Presets check the Admin role themselves, as the dropdown lists and the link rules do",

@@ -58,7 +58,7 @@ const todoItemFields = z.object({
   dueDate: dateInput,
   /** Who is doing it (migration 047): a typed name, not a stakeholder id. */
   assignee: optionalText(255),
-  /** The person picked from the directory (ADR-0085); a typed name goes in `assignee`. */
+  /** The person picked from the directory (ADR-0089); a typed name goes in `assignee`. */
   assigneePersonId: z
     .union([z.string(), z.number()])
     .optional()

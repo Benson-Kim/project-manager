@@ -111,7 +111,7 @@ export async function ProjectTodosScreen({
     isCalendar ? [] : orNotFound(todoColumns.listLabels(projectId, session.userId)),
     isCalendar ? [] : orNotFound(todoColumns.listColumns(projectId, session.userId)),
     orNotFound(getProjectById(projectId, session.userId)),
-    // Everyone's time off, for the "Away" warnings in every view (ADR-0085).
+    // Everyone's time off, for the "Away" warnings in every view (ADR-0089).
     listNonWorkingDays(timeOffWindow(today), session.userId).catch(() => []),
   ]);
 

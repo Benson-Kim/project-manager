@@ -64,7 +64,7 @@ BEGIN
         THROW 50002, N'CONFLICT:User was changed by someone else — reload and retry', 1;
     END;
 
-    -- ADR-0085: the account's person follows the account.
+    -- ADR-0089: the account's person follows the account.
     UPDATE app.Person
     SET DisplayName = @DisplayName,
         Email = CASE WHEN EXISTS (SELECT 1 FROM app.Person o

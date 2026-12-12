@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The people directory (ADR-0085, the first part of ADR-0083): anyone work can be assigned to or
+ * The people directory (ADR-0089, the first part of ADR-0083): anyone work can be assigned to or
  * who can be away, with or without an account. An account's person follows the account.
  */
 

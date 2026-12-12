@@ -48,7 +48,7 @@ export const todoItemRowSchema = z.object({
   /** Who is doing it (migration 047): a typed name, since a to-do need not have a project. */
   Assignee: z.string().nullable(),
   TodoType: z.string().nullable().default(null),
-  /** The person it is for (ADR-0085); Assignee keeps their name, or a typed one. */
+  /** The person it is for (ADR-0089); Assignee keeps their name, or a typed one. */
   AssigneePersonId: z.number().int().nullable().default(null),
   EffortHours: z.number().nullable().default(null),
   Priority: z.string().nullable(),

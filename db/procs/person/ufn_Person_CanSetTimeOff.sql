@@ -1,4 +1,4 @@
--- ADR-0085 §2.3: who may set or remove a person's time off, and read its note.
+-- ADR-0089 §2.3: who may set or remove a person's time off, and read its note.
 --   an Admin: anyone's; the person's own account: their own; a Manager on a project the person
 --   is on (an assignee row for their account or by their exact name, or a live to-do of that
 --   project assigned to them): that person's.

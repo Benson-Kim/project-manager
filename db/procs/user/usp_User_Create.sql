@@ -39,7 +39,7 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    -- ADR-0085: every account has its person in the directory. A person already there under the
+    -- ADR-0089: every account has its person in the directory. A person already there under the
     -- same email (added before they had an account) becomes this account's person.
     DECLARE @PersonId INT = (SELECT TOP (1) PersonId FROM app.Person
                              WHERE IsDeleted = 0 AND UserId IS NULL

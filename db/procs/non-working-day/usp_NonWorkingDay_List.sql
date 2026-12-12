@@ -18,7 +18,7 @@ BEGIN
     IF @From IS NULL OR @To IS NULL OR @To < @From OR DATEDIFF(DAY, @From, @To) + 1 > 1100
         THROW 50004, N'VALIDATION:Choose a window of 1 to 1100 days', 1;
 
-    -- Holidays, the actor's own days, and everyone's time off (ADR-0085). A person's note is read
+    -- Holidays, the actor's own days, and everyone's time off (ADR-0089). A person's note is read
     -- only by those who may change their days; the others see the kind.
     SELECT d.NonWorkingDayId, d.UserId,
            COALESCE(d.PersonId, own.PersonId) AS PersonId, p.DisplayName AS PersonName,
