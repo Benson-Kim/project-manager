@@ -11,6 +11,7 @@ import { listFinancials } from "@/modules/financials/repository/financials";
 import { getProjectMathState } from "@/modules/financials/repository/project-math-state";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { listNonWorkingDays } from "@/modules/todo-items/repository/non-working-days";
+import { viewerDaysOff } from "@/modules/todo-items/non-working-days";
 import { parseProjectId } from "../../project-id";
 
 export const metadata: Metadata = {
@@ -62,7 +63,7 @@ export default async function ProjectMathPage({
     <ProjectMath
       projectId={projectId}
       currency={currency}
-      nonWorkingDays={notWorked.map((day) => day.day)}
+      nonWorkingDays={viewerDaysOff(notWorked).map((day) => day.day)}
       saved={saved}
       canSave={allows("financials:update")}
     />

@@ -39,6 +39,9 @@ function toProcParams(input: CreateTodoItemParsed) {
     Priority: input.priority ?? null,
     Status: input.status ?? null,
     Assignee: input.assignee ?? null,
+    TodoType: input.todoType ?? null,
+    AssigneePersonId: input.assigneePersonId ?? null,
+    EffortHours: input.effortHours ?? null,
     Notes: input.notes ?? null,
   };
 }
@@ -66,6 +69,14 @@ export async function getTodoItemById(
   });
   if (!rows[0]) throw new AppError("NOT_FOUND", "TodoItem not found");
   return todoItemRowSchema.parse(rows[0]);
+}
+
+/** Notes that the actor added one to-do to their calendar as a file (ADR-0086 step 1). */
+export async function recordTodoCalendarAdd(todoItemId: number, actorUserId: number) {
+  await execProc("usp_TodoItem_RecordCalendarAdd", {
+    TodoItemId: todoItemId,
+    ActorUserId: actorUserId,
+  });
 }
 
 /** Module-specific filter params forwarded to usp_TodoItem_List. */

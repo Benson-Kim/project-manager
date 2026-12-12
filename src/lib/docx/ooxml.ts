@@ -103,10 +103,38 @@ export function heading(text: string, level: 1 | 2 | 3 = 1, anchor?: AnchorMark)
   );
 }
 
-/** One line of a contents list: the section's name, as a link to the mark on that heading. */
-export function anchorLink(text: string, anchor: string, options: ParagraphOptions = {}): string {
-  const body = run(text, { ...options, color: "1F3864", underline: true });
-  return `<w:p>${paragraphProps(options)}<w:hyperlink w:anchor="${escapeXml(anchor)}">${body}</w:hyperlink></w:p>`;
+/** The room a contents line leaves at its right for the leader's end and the page number. */
+const CONTENTS_NUMBER_ROOM = 540;
+
+/**
+ * One line of a printed contents list: the section's name as a link, dot leaders across the page,
+ * and the page the section starts on as a PAGEREF field to the heading's bookmark. Word works the
+ * number out itself, and again whenever the document changes (a section pushed onto the next page
+ * renumbers everything after it); `page` is only the number shown until it first does, taken from
+ * the same layout the PDF uses.
+ */
+export function contentsLine(
+  text: string,
+  anchor: string,
+  page: number | null,
+  options: { indent?: number; bold?: boolean } = {},
+): string {
+  const name = escapeXml(anchor);
+  // The right indent keeps a long entry's wrapped lines clear of the page numbers; the tab stop
+  // past it still carries the leader and the number out to the margin, as Word's own list does.
+  const props =
+    `<w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${CONTENT_WIDTH}"/></w:tabs>` +
+    `<w:spacing w:before="${options.bold ? 120 : 0}" w:after="60"/>` +
+    `<w:ind w:left="${options.indent ?? 0}" w:right="${CONTENTS_NUMBER_ROOM}"/></w:pPr>`;
+  const link = `<w:hyperlink w:anchor="${name}">${run(text, { color: "1F3864", bold: options.bold })}</w:hyperlink>`;
+  const field =
+    `<w:r><w:tab/></w:r>` +
+    `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r>` +
+    `<w:r><w:instrText xml:space="preserve"> PAGEREF ${name} \\h </w:instrText></w:r>` +
+    `<w:r><w:fldChar w:fldCharType="separate"/></w:r>` +
+    run(page === null ? "" : String(page)) +
+    `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+  return `<w:p>${props}${link}${field}</w:p>`;
 }
 
 /** A bulleted line. The list style is defined in `numbering` inside `styles.xml`. */

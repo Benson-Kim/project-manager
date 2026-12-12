@@ -119,6 +119,14 @@ describe("the inputs", () => {
     expect(startReportInput.safeParse({ ...base, reportDate: "09/12/2026" }).success).toBe(false);
   });
 
+  it("takes none, one or many work packages, but not one of them twice", () => {
+    expect(startReportInput.parse(base).workPackageIds).toEqual([]);
+    expect(startReportInput.parse({ ...base, workPackageIds: [4, 2] }).workPackageIds).toEqual([
+      4, 2,
+    ]);
+    expect(startReportInput.safeParse({ ...base, workPackageIds: [4, 4] }).success).toBe(false);
+  });
+
   it("refuses an empty title", () => {
     expect(startReportInput.safeParse({ ...base, title: "   " }).success).toBe(false);
   });
@@ -143,8 +151,7 @@ describe("the rows the procs return", () => {
     ReportType: "HGR",
     StageId: null,
     StageName: null,
-    WorkPackageDeliverableId: null,
-    WorkPackageName: null,
+    WorkPackagesJson: null,
     RiskIssueId: null,
     RiskIssueDescription: null,
     Title: "Highlight",

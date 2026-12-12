@@ -8,6 +8,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_PageNote_Update
     @Color       NVARCHAR(20) = N'yellow',
     @PosX        INT          = 0,
     @PosY        INT          = 0,
+    @IsHidden    BIT          = NULL,
     @RowVer      BIGINT,
     @ActorUserId INT
 AS
@@ -65,6 +66,8 @@ BEGIN
         Color        = @Color,
         PosX         = @PosX,
         PosY         = @PosY,
+        -- Hidden: folded to a mark in its place (ADR-0074 §3.6); NULL keeps what it was.
+        IsHidden     = ISNULL(@IsHidden, IsHidden),
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE PageNoteId = @PageNoteId
@@ -94,7 +97,7 @@ BEGIN
            Body,
            Color,
            PosX,
-           PosY,
+           PosY, IsHidden,
            CreatedBy,
            CreatedAtUtc,
            UpdatedAtUtc,

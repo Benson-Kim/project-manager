@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,8 @@ import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
+import { listPeopleAction } from "@/modules/people/actions";
+import type { Person } from "@/modules/people/schemas/person";
 import { createNonWorkingDaysAction, deleteNonWorkingDayAction } from "../actions/non-working-days";
 import { monthGrid } from "../calendar";
 import { nonWorkingDaysByDay } from "../non-working-days";
@@ -82,13 +84,63 @@ function DayPicker({
   const [kind, setKind] = useState<NonWorkingDayKind>("vacation");
   const [icon, setIcon] = useState<NonWorkingDayIcon>(DEFAULT_NON_WORKING_DAY_ICON.vacation);
   const [note, setNote] = useState("");
+  // ADR-0089: whose days these are — the viewer's own ("me"), or a person's time off.
+  const [who, setWho] = useState<"me" | number>("me");
+  const [people, setPeople] = useState<readonly Person[]>([]);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    void listPeopleAction({}).then((result) => {
+      if (live && result.ok) setPeople(result.data.filter((p) => p.canSetTimeOff && !p.isMe));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const grid = useMemo(() => monthGrid(month), [month]);
-  const marked = useMemo(() => nonWorkingDaysByDay(days, grid.window), [days, grid.window]);
+  // The grid shows the days of whoever is chosen: holidays and the viewer's own, or holidays and
+  // that person's time off.
+  const marked = useMemo(
+    () =>
+      nonWorkingDaysByDay(
+        who === "me"
+          ? days
+          : days
+              .filter((d) => d.scope === "holiday" || d.personId === who)
+              .map((d) => (d.scope === "person" ? { ...d, scope: "own" as const } : d)),
+        grid.window,
+      ),
+    [days, grid.window, who],
+  );
   const weeks = Array.from({ length: 6 }, (_, w) => grid.days.slice(w * 7, w * 7 + 7));
-  const kinds = canSetHoliday
-    ? NON_WORKING_DAY_KINDS
-    : NON_WORKING_DAY_KINDS.filter((k) => k !== "holiday");
+  const kinds =
+    canSetHoliday && who === "me"
+      ? NON_WORKING_DAY_KINDS
+      : NON_WORKING_DAY_KINDS.filter((k) => k !== "holiday");
+
+  /** Every day from `from` to `to`, added to the picked days. */
+  const addRange = () => {
+    setSummary(null);
+    if (!from || !to || to < from) return;
+    const range: string[] = [];
+    for (
+      let ms = Date.parse(`${from}T00:00:00Z`);
+      ms <= Date.parse(`${to}T00:00:00Z`);
+      ms += 86_400_000
+    ) {
+      range.push(new Date(ms).toISOString().slice(0, 10));
+      if (range.length > MAX_NON_WORKING_DAYS_PER_SAVE) break;
+    }
+    const next = [...new Set([...picked, ...range])].filter((d) => !marked.has(d));
+    if (next.length > MAX_NON_WORKING_DAYS_PER_SAVE) {
+      setSummary(N.tooManyDays(MAX_NON_WORKING_DAYS_PER_SAVE));
+      return;
+    }
+    setPicked(next);
+  };
 
   const chooseKind = (next: NonWorkingDayKind) => {
     setKind(next);
@@ -112,6 +164,7 @@ function DayPicker({
         icon,
         note: note.trim() === "" ? null : note.trim(),
         dates: picked,
+        personId: who === "me" ? null : who,
       });
       if (result.ok) {
         toast({ variant: "success", title: N.saved });
@@ -159,7 +212,7 @@ function DayPicker({
               {week.map((day) => {
                 const inMonth = day.startsWith(month);
                 const mark = marked.get(day)?.[0];
-                const mine = mark && (mark.userId !== null || canSetHoliday);
+                const mine = mark && mark.canEdit;
                 const chosen = picked.includes(day);
                 if (mark)
                   return (
@@ -207,6 +260,60 @@ function DayPicker({
         {N.picked(picked.length)}
       </p>
 
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label={N.fromLabel} name="nonWorkingFrom">
+          <Input
+            type="date"
+            value={from}
+            disabled={pending}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </Field>
+        <Field label={N.toLabel} name="nonWorkingTo">
+          <Input
+            type="date"
+            value={to}
+            min={from || undefined}
+            disabled={pending}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </Field>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={addRange}
+          disabled={pending || !from || !to || to < from}
+          data-testid="non-working-add-range"
+        >
+          {N.addRange}
+        </Button>
+      </div>
+
+      {kind !== "holiday" ? (
+        <Field label={N.whoLabel} name="nonWorkingWho">
+          <Select
+            value={String(who)}
+            disabled={pending}
+            data-testid="non-working-who"
+            onChange={(event) => {
+              const value = event.target.value;
+              setWho(value === "me" ? "me" : Number(value));
+              setPicked([]);
+            }}
+          >
+            <option value="me">{N.me}</option>
+            {people.map((person) => (
+              <option key={person.personId} value={person.personId}>
+                {person.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      {kind !== "holiday" && people.length === 0 ? (
+        <p className="text-xs text-ink-muted">{N.noPeople}</p>
+      ) : null}
+
       <Field label={N.kindLabel} name="nonWorkingKind">
         <Select
           value={kind}
@@ -221,7 +328,11 @@ function DayPicker({
         </Select>
       </Field>
       <p className="text-xs text-ink-muted">
-        {kind === "holiday" ? N.holidayIsEveryones : N.personalIsYours}
+        {kind === "holiday"
+          ? N.holidayIsEveryones
+          : who === "me"
+            ? N.personalIsYours
+            : N.personIsShared}
       </p>
 
       <Field label={N.markLabel} name="nonWorkingIcon">

@@ -707,6 +707,171 @@ const createProject = (name, actor = PM) =>
     await one("usp_CrossLink_Delete", { CrossLinkId: samePageLink.CrossLinkId, RowVer: samePageLink.RowVer, ActorUserId: PM });
     ok(true, "Personal: the creator deletes their link after one end's record is gone");
 
+    // 5b. Passages and hiding (ADR-0074 §3.6): a link's end can be selected words, two passages
+    // on one record are two places, and each end, and each page note, can be folded away.
+    const passageEnd = {
+      EndAModule: "decisions",
+      EndAProjectId: p1.ProjectId,
+      EndAEntityId: d1.DecisionId,
+      EndAAnchorKind: "record",
+      EndAAnchorKey: `row:${d1.DecisionId}`,
+      EndALabel: "D1",
+      EndBModule: "decisions",
+      EndBProjectId: p1.ProjectId,
+      EndBEntityId: d1.DecisionId,
+      EndBAnchorKind: "record",
+      EndBAnchorKey: `row:${d1.DecisionId}`,
+      EndBLabel: "D1",
+      NoteText: null,
+      Color: "green",
+      ActorUserId: PM,
+    };
+    const passageLink = await one("usp_CrossLink_Create", {
+      ...passageEnd,
+      LinkTitle: `${stamp} Passages`,
+      EndAQuote: "  on disk, include the archive folder ",
+      EndAQuotePrefix: "Budgetreview.",
+      EndAQuoteSuffix: ".Later",
+      EndBQuote: "the logs",
+      EndBQuotePrefix: null,
+      EndBQuoteSuffix: null,
+    });
+    cleanupCrossLinks.push(passageLink);
+    ok(
+      passageLink.EndAQuote === "on disk, include the archive folder" &&
+        passageLink.EndAQuotePrefix === "Budgetreview." &&
+        passageLink.EndBQuote === "the logs" &&
+        passageLink.EndAHidden === false &&
+        passageLink.EndBHidden === false,
+      "Passages: two passages on one record link, trimmed, and start shown",
+    );
+    await expectCode(50004, "Passages: the same passage at both ends is a self-link", () =>
+      one("usp_CrossLink_Create", {
+        ...passageEnd,
+        LinkTitle: `${stamp} Same passage`,
+        EndAQuote: "the logs",
+        EndBQuote: "the logs",
+      }),
+    );
+    await expectCode(50004, "Passages: an over-long passage is refused", () =>
+      one("usp_CrossLink_Create", {
+        ...passageEnd,
+        LinkTitle: `${stamp} Long`,
+        EndAQuote: "x".repeat(300),
+        EndAQuotePrefix: "y".repeat(41),
+        EndBQuote: "z",
+      }),
+    );
+    const d1c = await one("usp_Decision_Create", {
+      ProjectId: p1.ProjectId,
+      Title: `${stamp} Decision 1c`,
+      ActorUserId: PM,
+    });
+    const noWordsSides = await one("usp_CrossLink_Create", {
+      ...passageEnd,
+      EndBEntityId: d1c.DecisionId,
+      EndBAnchorKey: `row:${d1c.DecisionId}`,
+      LinkTitle: `${stamp} Blank passage`,
+      EndAQuote: "   ",
+      EndAQuotePrefix: "orphan",
+      EndAQuoteSuffix: "words",
+    });
+    cleanupCrossLinks.push(noWordsSides);
+    ok(
+      noWordsSides.EndAQuote === null &&
+        noWordsSides.EndAQuotePrefix === null &&
+        noWordsSides.EndAQuoteSuffix === null,
+      "Passages: words either side are dropped when there are no words between",
+    );
+    const hiddenB = await one("usp_CrossLink_Update", {
+      CrossLinkId: passageLink.CrossLinkId,
+      LinkTitle: passageLink.LinkTitle,
+      NoteText: null,
+      Color: "green",
+      Side: "B",
+      Hidden: true,
+      RowVer: passageLink.RowVer,
+      ActorUserId: PM,
+    });
+    ok(
+      hiddenB.EndBHidden === true &&
+        hiddenB.EndAHidden === false &&
+        hiddenB.EndAQuote === "on disk, include the archive folder",
+      "Hide: one end folds, the other and the passages stay as they were",
+    );
+    await expectCode(50004, "Hide: hiding without naming the end is refused", () =>
+      one("usp_CrossLink_Update", {
+        CrossLinkId: passageLink.CrossLinkId,
+        LinkTitle: passageLink.LinkTitle,
+        Color: "green",
+        Hidden: true,
+        RowVer: hiddenB.RowVer,
+        ActorUserId: PM,
+      }),
+    );
+    const [listed] = await exec("usp_CrossLink_ListForLocation", {
+      ModuleKey: "decisions",
+      ProjectId: p1.ProjectId,
+      EntityId: null,
+      ActorUserId: PM,
+    });
+    const listedSides = listed.filter((r) => r.CrossLinkId === passageLink.CrossLinkId);
+    ok(
+      listedSides.length === 2 &&
+        listedSides.every((r) => r.EndBHidden === true && r.EndBQuote === "the logs"),
+      "Hide: the list carries each end's passage and hidden state",
+    );
+    const shownAgain = await one("usp_CrossLink_Update", {
+      CrossLinkId: passageLink.CrossLinkId,
+      LinkTitle: passageLink.LinkTitle,
+      NoteText: null,
+      Color: "green",
+      Side: "B",
+      Hidden: false,
+      RowVer: hiddenB.RowVer,
+      ActorUserId: PM,
+    });
+    ok(shownAgain.EndBHidden === false, "Hide: a folded end opens again");
+    passageLink.RowVer = shownAgain.RowVer;
+
+    const foldNote = await one("usp_PageNote_Create", {
+      ModuleKey: "decisions",
+      ProjectId: p1.ProjectId,
+      EntityId: null,
+      SubEntityId: null,
+      AnchorKind: "page",
+      AnchorKey: null,
+      AnchorLabel: "Decisions",
+      Body: `${stamp} Fold me`,
+      Color: "yellow",
+      ActorUserId: PM,
+    });
+    cleanupPageNotes.push(foldNote);
+    const folded = await one("usp_PageNote_Update", {
+      PageNoteId: foldNote.PageNoteId,
+      Body: foldNote.Body,
+      Color: "yellow",
+      PosX: 10,
+      PosY: 10,
+      IsHidden: true,
+      RowVer: foldNote.RowVer,
+      ActorUserId: PM,
+    });
+    const moved = await one("usp_PageNote_Update", {
+      PageNoteId: foldNote.PageNoteId,
+      Body: foldNote.Body,
+      Color: "sky",
+      PosX: 40,
+      PosY: 10,
+      RowVer: folded.RowVer,
+      ActorUserId: PM,
+    });
+    ok(
+      foldNote.IsHidden === false && folded.IsHidden === true && moved.IsHidden === true,
+      "Hide: a page note folds, and stays folded through an edit that does not say",
+    );
+    foldNote.RowVer = moved.RowVer;
+
     // 6. Page Notes: Policy 3 (global-page private to creator) + project/shared RBAC + caps.
     const dashNote = await one("usp_PageNote_Create", {
       ModuleKey: "dashboard",

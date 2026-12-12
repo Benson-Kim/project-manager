@@ -39,6 +39,13 @@ Migrations `117`-`121` add the registers rather than widening the project row or
 - `121` — `app.GovernanceReport` and its three cover tables, `GovernanceReportRevision`,
   `GovernanceReportApproval` and `GovernanceReportDistribution`, each ordered by its own
   `SortOrder` so the tables keep the order their author put them in.
+- `126` — `app.GovernanceReportWorkPackage`: a report covers none, one or many work packages, the
+  top-level items of the work breakdown, in the order picked. It replaces the report's single
+  `WorkPackageDeliverableId`, which the migration copies across and drops, so a report's work
+  packages are kept in one place. A checkpoint or highlight report's first draft lists only the
+  picked packages and the products under them; a report that picked none covers the whole
+  breakdown. The quality register stays tied to those same work breakdown items, so the work
+  packages a draft lists are the ones the quality register is kept against.
 
 Every register carries `ProjectId`, the soft-delete trio, the created and updated pair and a
 `RowVer`, so the list procs take the shape ADR-0016 fixed and a concurrent edit is caught the way
@@ -68,6 +75,14 @@ A report is built once, as a list of blocks — title, heading, paragraph, field
 print page each walk that list. Nothing about a report type is decided inside a renderer. The
 alternative, a switch per report type in each of three outputs, is where the three would start
 disagreeing about what the document says.
+
+The contents list carries the page each section starts on. The PDF writer lays the document out
+twice and prints the numbers from the first pass. The Word file writes each number as a `PAGEREF`
+field to the heading's bookmark, seeded with the PDF's number, and its settings part asks Word to
+refresh every field on opening, so a section someone pushes onto the next page in Word renumbers
+the list. An author can also start any prose section on a fresh page from the editor
+(`newPageBefore` on the body), and all three outputs follow it. The browser print view keeps its
+links without numbers: no browser in use can print the page a link's target lands on.
 
 ### 2.5 The Word writer is ours, on `node:zlib` and nothing else
 
@@ -102,6 +117,8 @@ names a row by that key and by nothing else; the three report cover tables take 
 they belong to one report and are written out whole with it. Where a governance row points at
 something a governance file does not carry, the reference is resolved against the target project
 alone and otherwise nulled, so naming a key cannot pull a row in from another project.
+A report's work packages travel as a list of keys, `workPackageUids`, from file version 2; a
+version 1 file's single `deliverableUid` is brought forward as a list of one.
 
 ## 3. Consequences
 

@@ -7,7 +7,7 @@
 --   inverted before the rule existed can still be edited); a repeating to-do's StartDate cleared,
 --   or moved after its repeat's EndsOn. @LocalNow is the user's wall clock (as in
 --   usp_TodoRecurrence_Set), which decides which occurrence rows are future; UTC when absent.
--- Dropdown values (ADR-0022): Status and Priority must be live options of their lists, or unchanged (VALIDATION 50004),
+-- Dropdown values (ADR-0022): Status, Priority and Type must be live options of their lists, or unchanged (VALIDATION 50004),
 --   and are stored as listed.
 -- Entity app.TodoItem (source: tblTodoList). Module: database-schema-and-procs (#3).
 USE ProjectManager;
@@ -23,6 +23,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_TodoItem_Update
     @Priority          NVARCHAR(255) = NULL,
     @Status            NVARCHAR(255) = NULL,
     @Assignee          NVARCHAR(255) = NULL,
+    @TodoType          NVARCHAR(50)  = NULL,
+    @AssigneePersonId  INT           = NULL,
+    @EffortHours       DECIMAL(6,2) = NULL,
     @Notes             NVARCHAR(MAX) = NULL,
     @RowVer            BIGINT,
     @ActorUserId       INT,
@@ -35,8 +38,8 @@ BEGIN
     BEGIN TRAN;
 
     DECLARE @CurrentStatus NVARCHAR(255), @CurrentPriority NVARCHAR(255),
-            @CurrentStart DATETIME2, @CurrentDue DATETIME2;
-    SELECT @CurrentStatus = [Status], @CurrentPriority = [Priority],
+            @CurrentTodoType NVARCHAR(255), @CurrentStart DATETIME2, @CurrentDue DATETIME2;
+    SELECT @CurrentStatus = [Status], @CurrentPriority = [Priority], @CurrentTodoType = [TodoType],
            @CurrentStart = StartDate, @CurrentDue = DueDate
     FROM app.TodoItem WITH (UPDLOCK, HOLDLOCK)
     WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
@@ -60,6 +63,9 @@ BEGIN
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'todo-item.priority', @Label = @Priority OUTPUT,
          @CurrentLabel = @CurrentPriority;
+    EXEC dbo.usp_LookupList_AssertLabel
+         @ListKey = N'todo-item.type', @Label = @TodoType OUTPUT,
+         @CurrentLabel = @CurrentTodoType;
 
     IF @DueDate < @StartDate
        AND (@CurrentStart IS NULL OR @CurrentDue IS NULL
@@ -67,12 +73,31 @@ BEGIN
             OR CAST(@DueDate AS DATE) <> CAST(@CurrentDue AS DATE))
         THROW 50004, N'VALIDATION:DueDate cannot be before StartDate', 1;
 
+    IF @AssigneePersonId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @AssigneePersonId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:That person is no longer in the list', 1;
+
+    -- ADR-0089 §2.4: the person and the typed name agree. A name typed over a linked person
+    -- unlinks it; a typed name that is exactly one person's links to them; a linked to-do keeps
+    -- that person's name as its text, so every screen that shows the name still shows it.
+    SET @Assignee = NULLIF(LTRIM(RTRIM(@Assignee)), N'');
+    IF @AssigneePersonId IS NOT NULL AND @Assignee IS NOT NULL
+       AND @Assignee <> (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId)
+        SET @AssigneePersonId = NULL;
+    IF @AssigneePersonId IS NULL AND @Assignee IS NOT NULL
+        SELECT @AssigneePersonId = MIN(PersonId) FROM app.Person
+        WHERE IsDeleted = 0 AND IsActive = 1 AND DisplayName = @Assignee
+        HAVING COUNT(*) = 1;
+    IF @AssigneePersonId IS NOT NULL
+        SET @Assignee = (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId);
+
     DELETE FROM app.TodoItemCell
     WHERE TodoItemId = @TodoItemId AND (@ProjectId IS NULL OR ProjectId <> @ProjectId);
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
-                [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes]
+                [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes],
+                [TodoType], [AssigneePersonId], [EffortHours]
          FROM app.TodoItem WHERE TodoItemId = @TodoItemId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
@@ -88,6 +113,9 @@ BEGIN
         [Priority]          = @Priority,
         [Status]            = @Status,
         [Assignee]          = NULLIF(LTRIM(RTRIM(@Assignee)), N''),
+        [TodoType]          = @TodoType,
+        [AssigneePersonId]  = @AssigneePersonId,
+        [EffortHours]       = @EffortHours,
         [Notes]             = @Notes,
         UpdatedAtUtc        = SYSUTCDATETIME(),
         UpdatedBy           = @ActorUserId
@@ -134,7 +162,8 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @Before,
             (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
-                    [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes]
+                    [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes],
+                    [TodoType], [AssigneePersonId], [EffortHours]
              FROM app.TodoItem WHERE TodoItemId = @TodoItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -150,6 +179,9 @@ BEGIN
            [Priority],
            [Status],
            [Assignee],
+           [TodoType],
+           [AssigneePersonId],
+           [EffortHours],
            [Notes],
            [SortKey],
            CreatedAtUtc,

@@ -131,6 +131,14 @@ export type ReportOverview = z.infer<typeof reportOverviewSchema>;
 
 const base = {
   overview: reportOverviewSchema,
+  /**
+   * The prose sections the author wants printed from the top of a fresh page, by field key. The
+   * contents list follows them in every output, because its numbers come from the same layout.
+   */
+  newPageBefore: z
+    .array(z.string().regex(/^[a-zA-Z]{1,40}$/))
+    .max(40)
+    .optional(),
 };
 
 export const checkpointBodySchema = z.strictObject({
@@ -326,6 +334,23 @@ const nameFromDb = z
   .optional()
   .transform((value) => (value === null || value === undefined || value === "" ? null : value));
 
+/** A work package a report covers: its WBS item's id and name. */
+export interface ReportWorkPackage {
+  id: number;
+  name: string;
+}
+
+/** The work packages a report covers, which the procs return as a JSON array (migration 126). */
+const workPackagesFromDb = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((json): ReportWorkPackage[] =>
+    json === null || json === undefined || json.trim() === ""
+      ? []
+      : z.array(z.object({ id: z.number().int(), name: z.string() })).parse(JSON.parse(json)),
+  );
+
 /** One report as every list proc returns it, without its content. */
 export const governanceReportRowSchema = z
   .object({
@@ -334,8 +359,7 @@ export const governanceReportRowSchema = z
     ReportType: z.enum(REPORT_TYPES),
     StageId: z.number().int().nullable(),
     StageName: nameFromDb,
-    WorkPackageDeliverableId: z.number().int().nullable(),
-    WorkPackageName: nameFromDb,
+    WorkPackagesJson: workPackagesFromDb,
     RiskIssueId: z.number().int().nullable(),
     RiskIssueDescription: nameFromDb,
     Title: z.string(),
@@ -361,8 +385,7 @@ export const governanceReportRowSchema = z
     reportType: row.ReportType,
     stageId: row.StageId,
     stageName: row.StageName,
-    workPackageDeliverableId: row.WorkPackageDeliverableId,
-    workPackageName: row.WorkPackageName,
+    workPackages: row.WorkPackagesJson,
     riskIssueId: row.RiskIssueId,
     riskIssueDescription: row.RiskIssueDescription,
     title: row.Title,
@@ -394,8 +417,7 @@ export const governanceReportDetailRowSchema = z
     ReportType: z.enum(REPORT_TYPES),
     StageId: z.number().int().nullable(),
     StageName: nameFromDb,
-    WorkPackageDeliverableId: z.number().int().nullable(),
-    WorkPackageName: nameFromDb,
+    WorkPackagesJson: workPackagesFromDb,
     RiskIssueId: z.number().int().nullable(),
     RiskIssueDescription: nameFromDb,
     Title: z.string(),
@@ -425,8 +447,7 @@ export const governanceReportDetailRowSchema = z
     reportType: row.ReportType,
     stageId: row.StageId,
     stageName: row.StageName,
-    workPackageDeliverableId: row.WorkPackageDeliverableId,
-    workPackageName: row.WorkPackageName,
+    workPackages: row.WorkPackagesJson,
     riskIssueId: row.RiskIssueId,
     riskIssueDescription: row.RiskIssueDescription,
     title: row.Title,
@@ -638,6 +659,11 @@ const isoDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "A date reads as YYYY-MM-DD");
 
 const positiveId = z.number().int().positive();
+/** The work packages a report covers, none or many, in the order picked; no id twice. */
+const workPackageIds = z
+  .array(positiveId)
+  .max(200)
+  .refine((ids) => new Set(ids).size === ids.length, "A work package is listed twice");
 const optionalId = z
   .number()
   .int()
@@ -666,7 +692,7 @@ export const createReportInput = z
     title: z.string().trim().min(1).max(255),
     reportDate: isoDate,
     stageId: optionalId,
-    workPackageDeliverableId: optionalId,
+    workPackageIds: workPackageIds.default([]),
     riskIssueId: optionalId,
     periodStart: optionalDate,
     periodEnd: optionalDate,
@@ -690,7 +716,7 @@ export const startReportInput = z
     title: z.string().trim().min(1).max(255),
     reportDate: isoDate,
     stageId: optionalId,
-    workPackageDeliverableId: optionalId,
+    workPackageIds: workPackageIds.default([]),
     riskIssueId: optionalId,
     periodStart: optionalDate,
     periodEnd: optionalDate,
@@ -707,7 +733,8 @@ export const updateReportInput = z
     title: z.string().trim().min(1).max(255),
     reportDate: isoDate,
     stageId: optionalId,
-    workPackageDeliverableId: optionalId,
+    /** Left out, the report keeps the work packages it has. */
+    workPackageIds: workPackageIds.optional(),
     riskIssueId: optionalId,
     periodStart: optionalDate,
     periodEnd: optionalDate,

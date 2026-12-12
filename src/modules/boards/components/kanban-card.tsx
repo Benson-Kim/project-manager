@@ -1,5 +1,5 @@
 "use client";
-import { DRAG_SOURCE } from "@/components/ui/drag/drag-look";
+import { kanbanDescriptionClass } from "@/components/ui/kanban/kanban-lanes";
 import { useLookupLists } from "@/components/ui/lookup-lists";
 import { TONES } from "@/components/ui/tones";
 import { formatDate } from "@/lib/format";
@@ -138,18 +138,10 @@ export function KanbanCardBody({
 }
 
 /** The title and the description differ in colour so a card reads at a glance. */
-export const kanbanTitleClass =
-  "line-clamp-3 w-full cursor-pointer text-left text-[13px] leading-snug font-semibold text-accent-strong";
-export const kanbanDescriptionClass = "line-clamp-2 text-[11px] leading-snug text-ink-muted";
-
-/** Shown on hover or focus where a pointer can hover; always on a touch screen. */
-export const kanbanReveal =
-  "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100";
-
-export function kanbanCardClass(dragging: boolean): string {
-  return `group/card relative flex flex-col gap-1.5 rounded-xl border bg-surface p-3 transition-colors ${
-    dragging ? DRAG_SOURCE : "border-line hover:border-coral focus-within:border-coral"
-  }`;
-}
-
+export {
+  kanbanCardClass,
+  kanbanDescriptionClass,
+  kanbanReveal,
+  kanbanTitleClass,
+} from "@/components/ui/kanban/kanban-lanes";
 export { CardTags as KanbanCardTags };

@@ -39,6 +39,7 @@ BEGIN
            t.[Priority],
            t.[Status],
            t.Assignee,
+           t.AssigneePersonId,
            CAST(t.RowVer AS BIGINT) AS RowVer,
            acc.AccessLevel AS ActorAccess,
            t.ScheduledStart,

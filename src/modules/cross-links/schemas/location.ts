@@ -483,8 +483,13 @@ export function parseLocationFromHref(
   return null;
 }
 
-export function isSameEndpoint(a: LocationAnchor, b: LocationAnchor): boolean {
+export function isSameEndpoint(
+  a: LocationAnchor & { passage?: { exact: string } | null },
+  b: LocationAnchor & { passage?: { exact: string } | null },
+): boolean {
   return (
+    // Two passages on one page are two places (ADR-0074 §3.6).
+    (a.passage?.exact ?? null) === (b.passage?.exact ?? null) &&
     a.moduleKey === b.moduleKey &&
     (a.projectId ?? null) === (b.projectId ?? null) &&
     (a.entityId ?? null) === (b.entityId ?? null) &&

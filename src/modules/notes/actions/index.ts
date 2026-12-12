@@ -1,6 +1,9 @@
 "use server";
 
+import { z } from "zod";
 import { action } from "@/lib/action";
+import { listAttachments, removeAttachment } from "@/modules/file-storage/repository/attachments";
+import { mentionsFile } from "../notebook/picture-files";
 import {
   createNote,
   createNoteSection,
@@ -8,6 +11,7 @@ import {
   deleteNote,
   deleteNoteSection,
   deleteNoteTab,
+  getNoteWorkspace,
   moveNoteTab,
   moveNoteToNotebook,
   reorderNoteSections,
@@ -223,5 +227,34 @@ export const ungroupNoteSectionsAction = action({
   handler: async (input, ctx) => {
     await ungroupNoteSections(input, ctx.session.userId);
     return { noteId: input.noteId };
+  },
+});
+
+/**
+ * Removes pictures a note's pages no longer use (ADR-0087): a marked-up copy replaced by a newer
+ * one, and a redacted picture's original, which must not stay reachable once it is hidden. Only
+ * files attached to this note, and only once no page of the note (its layout or its text) still
+ * points at them, so a duplicated picture or one pasted into the text is never pulled out.
+ */
+export const purgeNotePicturesAction = action({
+  name: "notes.picture-purge",
+  schema: z.object({
+    noteId: z.coerce.number().int().positive(),
+    fileAttachmentIds: z.array(z.number().int().positive()).min(1).max(50),
+  }),
+  permission: "notes:update",
+  handler: async (input, ctx) => {
+    const userId = ctx.session.userId;
+    const { tabs } = await getNoteWorkspace(input.noteId, userId);
+    const texts = tabs.flatMap((tab) => [tab.LayoutJson, tab.Content]);
+    const files = await listAttachments("note", input.noteId, userId);
+    const removed: number[] = [];
+    for (const id of new Set(input.fileAttachmentIds)) {
+      const file = files.find((f) => f.FileAttachmentId === id);
+      if (!file || mentionsFile(texts, id)) continue;
+      await removeAttachment("note", id, file.RowVer, userId);
+      removed.push(id);
+    }
+    return { removed };
   },
 });

@@ -342,6 +342,7 @@ async function readPageContextExtras(contents: WebContents): Promise<ContextMenu
       canCompleteLink: parsed.canCompleteLink === true,
       pendingLabel:
         typeof parsed.pendingLabel === "string" ? parsed.pendingLabel.slice(0, 40) : null,
+      fromSelection: parsed.fromSelection === true,
     };
   } catch {
     return null;
@@ -353,7 +354,9 @@ async function showContextMenu(contents: WebContents, params: ContextMenuParams)
   const checking = settings.get().checkSpelling;
   const appPage = isAppPage(contents);
   const paragraph = params.isEditable ? ((await inPage(contents, null)) as Paragraph | null) : null;
-  const pageExtras = !params.isEditable && appPage ? await readPageContextExtras(contents) : null;
+  const hasSelection = params.selectionText.trim() !== "";
+  const pageExtras =
+    appPage && (!params.isEditable || hasSelection) ? await readPageContextExtras(contents) : null;
   let fixes: { label: string; apply(): void }[] | "loading" = [];
   if (paragraph && checking) {
     const issues = paragraph.text.trim() ? await grammar.check(paragraph.text) : [];
@@ -377,7 +380,7 @@ async function showContextMenu(contents: WebContents, params: ContextMenuParams)
     {
       isEditable: params.isEditable,
       checkable: paragraph !== null,
-      hasSelection: params.selectionText.trim() !== "",
+      hasSelection,
       linkURL: params.linkURL,
       misspelledWord: params.misspelledWord,
       dictionarySuggestions: params.dictionarySuggestions,

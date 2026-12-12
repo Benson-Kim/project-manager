@@ -296,6 +296,7 @@ export const startGovernanceReportAction = action({
       reportType: input.reportType,
       stageId: input.stageId,
       riskIssueId: input.riskIssueId,
+      workPackageIds: input.workPackageIds,
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
     });

@@ -8,7 +8,9 @@
  * printable ASCII are written as octal escapes of their WinAnsi byte; ( ) and
  * \ are escaped; control characters become spaces; characters WinAnsi cannot
  * encode become "?". Nothing a person types can end a string or inject an
- * operator, and the file has no JavaScript, links, forms or attachments.
+ * operator, and the file has no JavaScript, forms, attachments or links out of
+ * it: the only links are a document's own, from a contents line to the place
+ * it names, and the bookmarks panel that lists the same places.
  */
 
 export type Align = "left" | "right";
@@ -159,6 +161,19 @@ export interface TableColumn {
   align?: Align;
 }
 
+/** A bookmark in the reader's side panel: a place in the document, under the one above it. */
+export interface OutlineEntry {
+  title: string;
+  /** A name given to `mark` (or to `heading`), that the bookmark opens at. */
+  dest: string;
+  /** 1 sits at the top of the panel; 2 and 3 fold under the entry before them. */
+  level: number;
+}
+
+interface OutlineNode extends OutlineEntry {
+  children: OutlineNode[];
+}
+
 export interface PdfOptions {
   title: string;
   landscape?: boolean;
@@ -173,6 +188,14 @@ export class PdfWriter {
   readonly margin: number;
   private pages: string[][] = [];
   private current: string[] = [];
+  /** Named places in the document: a page index and the height a link opens it at. */
+  private readonly places = new Map<string, { page: number; y: number }>();
+  /** Areas on a page that open a named place. */
+  private readonly links: { page: number; rect: [number, number, number, number]; dest: string }[] =
+    [];
+  private outline: OutlineEntry[] = [];
+  /** The page the first mark since `beginBlock` went onto, counting from one. */
+  private firstDrawn: number | null = null;
   /** The baseline cursor, from the bottom of the page. */
   y = 0;
 
@@ -207,19 +230,47 @@ export class PdfWriter {
     if (this.y - height < this.margin + 14) this.newPage();
   }
 
+  /** Starts watching for the first mark a block makes, so its caller can ask where it began. */
+  beginBlock(): void {
+    this.firstDrawn = null;
+  }
+
+  /** The page the block's first mark went onto, or null when it drew nothing. */
+  get blockStartPage(): number | null {
+    return this.firstDrawn;
+  }
+
+  /** Names the spot at height `y` on this page (the cursor by default), for links to open. */
+  mark(name: string, y = this.y): void {
+    this.places.set(name, { page: this.pages.length - 1, y });
+  }
+
+  /** Makes a box on this page, from (x, y) up and across, a link to a named spot. */
+  link(name: string, x: number, y: number, w: number, h: number): void {
+    this.links.push({ page: this.pages.length - 1, rect: [x, y, x + w, y + h], dest: name });
+  }
+
+  /** The bookmarks the reader's side panel lists, in document order. */
+  setOutline(entries: readonly OutlineEntry[]): void {
+    this.outline = [...entries];
+  }
+
   text(text: string, x: number, y: number, size: number, bold = false): void {
+    this.firstDrawn ??= this.pages.length;
     this.current.push(
       `BT /${bold ? "F2" : "F1"} ${num(size)} Tf ${num(x)} ${num(y)} Td ${pdfString(text)} Tj ET`,
     );
   }
 
   rule(x1: number, y1: number, x2: number, y2: number, width = 0.5, grey = 0.75): void {
+    this.firstDrawn ??= this.pages.length;
     this.current.push(
       `${num(grey)} G ${num(width)} w ${num(x1)} ${num(y1)} m ${num(x2)} ${num(y2)} l S 0 G`,
     );
   }
 
   box(x: number, y: number, w: number, h: number, grey = 0.93): void {
+    this.firstDrawn ??= this.pages.length;
     this.current.push(`${num(grey)} g ${num(x)} ${num(y)} ${num(w)} ${num(h)} re f 0 g`);
   }
 
@@ -238,9 +289,10 @@ export class PdfWriter {
    * A section heading at the cursor, with the space above it a heading needs and a rule under
    * the first level. It keeps itself with what follows, so a heading never ends a page alone.
    */
-  heading(text: string, level: 1 | 2 | 3 = 1, gapAfter = 6): void {
+  heading(text: string, level: 1 | 2 | 3 = 1, gapAfter = 6, anchor?: string): void {
     const size = level === 1 ? 14 : level === 2 ? 11.5 : 10;
     this.ensure(size * 1.3 + 18);
+    if (anchor) this.mark(anchor);
     this.y -= level === 1 ? 14 : 10;
     this.y -= size * 1.3;
     this.text(text, this.margin, this.y, size, true);
@@ -347,8 +399,20 @@ export class PdfWriter {
     const objects: string[] = [];
     const add = (body: string) => objects.push(body) - 1 + 1;
     const pageCount = this.pages.length;
-    // 1 catalog, 2 pages, 3-4 fonts, 5 info; then a page and its content per page.
-    add("<< /Type /Catalog /Pages 2 0 R >>");
+    const pageRef = (index: number) => `${6 + index * 2} 0 R`;
+    const destOf = (name: string) => {
+      const place = this.places.get(name);
+      return place ? `[${pageRef(place.page)} /XYZ 0 ${num(place.y)} 0]` : null;
+    };
+    // 1 catalog, 2 pages, 3-4 fonts, 5 info; then a page and its content per page; then the
+    // bookmarks, when there are any.
+    const outline = buildOutline(this.outline.filter((entry) => this.places.has(entry.dest)));
+    const outlineRoot = 6 + pageCount * 2;
+    add(
+      outline.length > 0
+        ? `<< /Type /Catalog /Pages 2 0 R /Outlines ${outlineRoot} 0 R /PageMode /UseOutlines >>`
+        : "<< /Type /Catalog /Pages 2 0 R >>",
+    );
     const kids = Array.from({ length: pageCount }, (_, i) => `${6 + i * 2} 0 R`).join(" ");
     add(`<< /Type /Pages /Kids [${kids}] /Count ${pageCount} >>`);
     add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
@@ -358,12 +422,54 @@ export class PdfWriter {
       const footer = `${this.options.footer ? `${this.options.footer}  ·  ` : ""}${i + 1} / ${pageCount}`;
       const footOps = `BT /F1 7 Tf ${num(this.margin)} ${num(this.margin - 14)} Td ${pdfString(footer)} Tj ET`;
       const stream = [...ops, footOps].join("\n");
+      const annots = this.links
+        .filter((link) => link.page === i && destOf(link.dest) !== null)
+        .map(
+          (link) =>
+            `<< /Type /Annot /Subtype /Link /Rect [${link.rect.map(num).join(" ")}] ` +
+            `/Border [0 0 0] /Dest ${destOf(link.dest)} >>`,
+        );
       add(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(this.width)} ${num(this.height)}] ` +
-          `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`,
+          `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R` +
+          `${annots.length > 0 ? ` /Annots [${annots.join(" ")}]` : ""} >>`,
       );
       add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
     });
+
+    if (outline.length > 0) {
+      // Every node takes the next object number, depth first, after the root.
+      const ids = new Map<OutlineNode, number>();
+      let next = outlineRoot + 1;
+      const number = (nodes: OutlineNode[]) =>
+        nodes.forEach((node) => {
+          ids.set(node, next++);
+          number(node.children);
+        });
+      number(outline);
+      const countOf = (nodes: OutlineNode[]): number =>
+        nodes.reduce((sum, node) => sum + 1 + countOf(node.children), 0);
+      add(
+        `<< /Type /Outlines /First ${ids.get(outline[0]!)} 0 R ` +
+          `/Last ${ids.get(outline[outline.length - 1]!)} 0 R /Count ${countOf(outline)} >>`,
+      );
+      const write = (nodes: OutlineNode[], parent: number) =>
+        nodes.forEach((node, i) => {
+          const kids = node.children;
+          add(
+            `<< /Title ${pdfString(node.title)} /Parent ${parent} 0 R /Dest ${destOf(node.dest)}` +
+              (i > 0 ? ` /Prev ${ids.get(nodes[i - 1]!)} 0 R` : "") +
+              (i < nodes.length - 1 ? ` /Next ${ids.get(nodes[i + 1]!)} 0 R` : "") +
+              (kids.length > 0
+                ? ` /First ${ids.get(kids[0]!)} 0 R /Last ${ids.get(kids[kids.length - 1]!)} 0 R` +
+                  ` /Count ${countOf(kids)}`
+                : "") +
+              " >>",
+          );
+          write(kids, ids.get(node)!);
+        });
+      write(outline, outlineRoot);
+    }
 
     let out = "%PDF-1.4\n";
     const offsets: number[] = [];
@@ -381,4 +487,17 @@ export class PdfWriter {
     }
     return bytes;
   }
+}
+
+/** The flat bookmark list as a tree: each entry under the nearest one above it of a higher rank. */
+function buildOutline(entries: readonly OutlineEntry[]): OutlineNode[] {
+  const roots: OutlineNode[] = [];
+  const open: OutlineNode[] = [];
+  for (const entry of entries) {
+    const node: OutlineNode = { ...entry, children: [] };
+    while (open.length > 0 && open[open.length - 1]!.level >= node.level) open.pop();
+    (open.length > 0 ? open[open.length - 1]!.children : roots).push(node);
+    open.push(node);
+  }
+  return roots;
 }

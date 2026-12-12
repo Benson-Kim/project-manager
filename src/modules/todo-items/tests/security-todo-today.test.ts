@@ -149,8 +149,10 @@ describe("a to-do written with fields it should not control", () => {
     expect(Object.keys(parsed).sort()).toEqual(
       [
         "assignee",
+        "assigneePersonId",
         "dailyActivityId",
         "dueDate",
+        "effortHours",
         "notes",
         "priority",
         "projectId",
@@ -158,6 +160,7 @@ describe("a to-do written with fields it should not control", () => {
         "startDate",
         "status",
         "todoItem",
+        "todoType",
       ].sort(),
     );
     execProc.mockResolvedValue([]);
@@ -169,8 +172,10 @@ describe("a to-do written with fields it should not control", () => {
       [
         "ActorUserId",
         "Assignee",
+        "AssigneePersonId",
         "DailyActivityId",
         "DueDate",
+        "EffortHours",
         "Notes",
         "Priority",
         "ProjectId",
@@ -178,6 +183,7 @@ describe("a to-do written with fields it should not control", () => {
         "StartDate",
         "Status",
         "TodoItem",
+        "TodoType",
       ].sort(),
     );
   });

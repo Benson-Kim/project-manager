@@ -146,6 +146,7 @@ describe("the Word export", () => {
       "_rels/.rels",
       "word/_rels/document.xml.rels",
       "word/styles.xml",
+      "word/settings.xml",
       "word/numbering.xml",
       "word/header1.xml",
       "word/footer1.xml",
@@ -159,6 +160,14 @@ describe("the Word export", () => {
     }
 
     const document = entries.get("word/document.xml")!.toString("utf8");
+    // Every contents line carries the page its section starts on, as a field Word recalculates.
+    const bookmarks = [...document.matchAll(/<w:bookmarkStart w:id="\d+" w:name="([^"]+)"\/>/g)];
+    const pageRefs = [...document.matchAll(/PAGEREF (\w+) \\h/g)].map((match) => match[1]);
+    expect(pageRefs).toEqual(bookmarks.map((match) => match[1]));
+    expect(document).toContain('w:leader="dot"');
+    expect(entries.get("word/settings.xml")!.toString("utf8")).toContain(
+      '<w:updateFields w:val="true"/>',
+    );
     expect(document).toContain(`${reportType} for Atlas`);
     expect(document).toContain("Revision history");
     expect(document).toContain("Approvals");

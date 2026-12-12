@@ -9,10 +9,11 @@ import { richTextToPlain } from "@/lib/rich-text/plain-text";
 import { readAllPages } from "./paging";
 import { managementTeamRoles } from "../domain/project-board";
 import { summariseTolerance } from "../domain/tolerance-calc";
-import type {
-  ReportSources,
-  SourceDeliverable,
-  SourceRegisterEntry,
+import {
+  withinWorkPackages,
+  type ReportSources,
+  type SourceDeliverable,
+  type SourceRegisterEntry,
 } from "../domain/report-prefill";
 import type { ReportType } from "../schemas/report";
 
@@ -110,6 +111,8 @@ export interface ReportScope {
   reportType: ReportType;
   stageId: number | null;
   riskIssueId: number | null;
+  /** The work packages the report covers; none means the whole breakdown. */
+  workPackageIds: readonly number[];
   periodStart: string | null;
   periodEnd: string | null;
 }
@@ -146,9 +149,15 @@ export async function gatherReportSources(
     ]);
 
   const tree = buildWbs(wbs.items);
-  const deliverables: SourceDeliverable[] = tree.order.map((id) => {
+  const workPackageOf = (id: number): number => {
+    let node = tree.nodes.get(id)!;
+    while (node.parentId !== null) node = tree.nodes.get(node.parentId)!;
+    return node.item.id;
+  };
+  const everyItem: SourceDeliverable[] = tree.order.map((id) => {
     const node = tree.nodes.get(id)!;
     return {
+      workPackageId: workPackageOf(id),
       reference: node.code,
       name: node.item.name,
       status: asText(node.item.status),
@@ -159,6 +168,7 @@ export async function gatherReportSources(
       deadline: asDate(node.item.end),
     };
   });
+  const deliverables = withinWorkPackages(everyItem, scope.workPackageIds);
 
   const registerEntries = issues.map(toRegisterEntry);
   const stage = stages.find((row) => row.stageId === scope.stageId) ?? null;

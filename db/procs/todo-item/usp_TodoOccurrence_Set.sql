@@ -46,14 +46,20 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:TodoItem not found', 1;
 
-    DECLARE @EndsOn DATE;
-    SELECT @EndsOn = EndsOn FROM app.TodoRecurrence WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @EndsOn DATE, @WeekendHandling NVARCHAR(20);
+    SELECT @EndsOn = EndsOn, @WeekendHandling = WeekendHandling
+    FROM app.TodoRecurrence WITH (UPDLOCK, HOLDLOCK)
     WHERE TodoItemId = @TodoItemId;
     IF @@ROWCOUNT = 0
         THROW 50004, N'VALIDATION:This to-do does not repeat', 1;
+    -- An occurrence is keyed where it is shown: a weekend one moved to the Friday before
+    -- (prevFri) can fall up to two days before the start, one moved to the Monday after (nextMon)
+    -- up to two days after EndsOn.
     IF @StartDate IS NULL
-       OR @OccursAt < CAST(@StartDate AS DATE)
-       OR @OccursAt >= DATEADD(DAY, 1, @EndsOn)
+       OR @OccursAt < DATEADD(DAY, CASE WHEN @WeekendHandling = N'prevFri' THEN -2 ELSE 0 END,
+                              CAST(@StartDate AS DATE))
+       OR @OccursAt >= DATEADD(DAY, CASE WHEN @WeekendHandling = N'nextMon' THEN 3 ELSE 1 END,
+                               @EndsOn)
         THROW 50004, N'VALIDATION:That date is not in this series', 1;
 
     DECLARE @Id INT, @CurrentRowVer BIGINT, @CurrentStatus NVARCHAR(255);

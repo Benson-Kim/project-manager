@@ -133,12 +133,34 @@ export function Menu({
   );
 }
 
-const itemClass =
+export const menuItemClass =
   "flex min-h-10 w-full items-center px-4 py-2.5 text-left text-sm text-ink first:rounded-t-lg last:rounded-b-lg transition-colors duration-(--duration-fast) hover:bg-hover";
 
-export function MenuLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <Link role="menuitem" tabIndex={-1} href={href} className={itemClass}>
+export function MenuLink({
+  href,
+  download = false,
+  testId,
+  children,
+}: {
+  href: string;
+  /** A file to save (an export) rather than a page to open. */
+  download?: boolean;
+  testId?: string;
+  children: React.ReactNode;
+}) {
+  return download ? (
+    <a
+      role="menuitem"
+      tabIndex={-1}
+      href={href}
+      download
+      data-testid={testId}
+      className={menuItemClass}
+    >
+      {children}
+    </a>
+  ) : (
+    <Link role="menuitem" tabIndex={-1} href={href} data-testid={testId} className={menuItemClass}>
       {children}
     </Link>
   );
@@ -176,7 +198,7 @@ export function MenuButton({
       type={type}
       onClick={onClick}
       data-testid={testId}
-      className={`${itemClass} gap-2 aria-checked:font-semibold ${tone === "danger" ? "text-danger" : ""}`}
+      className={`${menuItemClass} gap-2 aria-checked:font-semibold ${tone === "danger" ? "text-danger" : ""}`}
     >
       {icon ? (
         <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
@@ -216,7 +238,7 @@ export function MenuCheckbox({
       type="button"
       onClick={() => onChange(!checked)}
       data-testid={testId}
-      className={`${itemClass} gap-2 pl-2`}
+      className={`${menuItemClass} gap-2 pl-2`}
     >
       <span
         aria-hidden="true"

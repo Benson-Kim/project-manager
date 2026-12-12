@@ -10,7 +10,7 @@ test("the dashboard shows the to-do calendar and adds a to-do on a day", async (
   await closeAlarmToast(page);
   await expect(page.getByRole("heading", { name: messages.home.title })).toBeVisible();
   await expect(page.getByTestId("todo-calendar")).toBeVisible();
-  await expect(page.getByTestId("view-calendar")).toHaveCount(0);
+  await expect(page.getByTestId("todo-view-calendar")).toHaveCount(0);
 
   await page.locator(`[data-testid="calendar-add"][data-day="${day}"]:visible`).click();
   const form = page.getByTestId("todo-item-form");

@@ -1,4 +1,5 @@
--- usp_CrossLink_Update — edits a 1-to-1 cross-link's title, note, or colour (never its endpoints)
+-- usp_CrossLink_Update — edits a 1-to-1 cross-link's title, note, colour, or one end's place or
+-- hidden state (never its endpoints or passages)
 -- with optimistic RowVer (50002), live-project healing, and in-transaction AuditLog.
 -- CROSS_SCOPE (ADR-0074): asserts Contributor+ (cross-links:update) on BOTH live ends BEFORE checking
 -- RowVer so non-members cannot probe RowVer existence.
@@ -12,6 +13,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_CrossLink_Update
     @Side        NCHAR(1)      = NULL,
     @PosX        INT           = NULL,
     @PosY        INT           = NULL,
+    @Hidden      BIT           = NULL,
     @RowVer      BIGINT,
     @ActorUserId INT
 AS
@@ -33,6 +35,9 @@ BEGIN
     IF (@PosX IS NOT NULL AND @PosX NOT BETWEEN 0 AND 20000)
        OR (@PosY IS NOT NULL AND @PosY NOT BETWEEN 0 AND 20000)
         THROW 50004, N'VALIDATION:That place is off the page', 1;
+    -- Hiding folds one end's note to a mark in its place (ADR-0074 §3.6); it names its side.
+    IF @Hidden IS NOT NULL AND @Side IS NULL
+        THROW 50004, N'VALIDATION:Unknown cross-link side', 1;
 
     IF @LinkTitle COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%'
        OR (@NoteText IS NOT NULL AND @NoteText COLLATE Latin1_General_BIN2 LIKE N'%<[A-Za-z!/]%')
@@ -111,6 +116,8 @@ BEGIN
         EndAPosY      = CASE WHEN @Side = N'A' AND @PosY IS NOT NULL THEN @PosY ELSE EndAPosY END,
         EndBPosX      = CASE WHEN @Side = N'B' AND @PosX IS NOT NULL THEN @PosX ELSE EndBPosX END,
         EndBPosY      = CASE WHEN @Side = N'B' AND @PosY IS NOT NULL THEN @PosY ELSE EndBPosY END,
+        EndAHidden    = CASE WHEN @Side = N'A' AND @Hidden IS NOT NULL THEN @Hidden ELSE EndAHidden END,
+        EndBHidden    = CASE WHEN @Side = N'B' AND @Hidden IS NOT NULL THEN @Hidden ELSE EndBHidden END,
         UpdatedAtUtc  = SYSUTCDATETIME(),
         UpdatedBy     = @ActorUserId
     WHERE CrossLinkId = @CrossLinkId
@@ -148,6 +155,14 @@ BEGIN
            EndAPosY,
            EndBPosX,
            EndBPosY,
+           EndAQuote,
+           EndAQuotePrefix,
+           EndAQuoteSuffix,
+           EndAHidden,
+           EndBQuote,
+           EndBQuotePrefix,
+           EndBQuoteSuffix,
+           EndBHidden,
            LinkTitle,
            NoteText,
            Color,

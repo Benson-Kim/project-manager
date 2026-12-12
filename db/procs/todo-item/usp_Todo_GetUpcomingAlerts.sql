@@ -42,6 +42,8 @@ BEGIN
            a.[SnoozeCount],
            a.[MaxSnoozeCount],
            a.[IsDismissed],
+           a.[SnoozeOptions],
+           CAST(a.RowVer AS BIGINT) AS AlertRowVer,
            CAST(t.RowVer AS BIGINT) AS RowVer
     FROM app.TodoItem AS t
     CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc

@@ -20,10 +20,16 @@ BEGIN
                    WHERE NonWorkingDayId = @NonWorkingDayId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:That day is no longer on the calendar', 1;
 
-    DECLARE @OwnerUserId INT = (SELECT UserId FROM app.NonWorkingDay
-                                WHERE NonWorkingDayId = @NonWorkingDayId AND IsDeleted = 0);
+    DECLARE @OwnerUserId INT, @PersonId INT;
+    SELECT @OwnerUserId = UserId, @PersonId = PersonId FROM app.NonWorkingDay
+    WHERE NonWorkingDayId = @NonWorkingDayId AND IsDeleted = 0;
 
-    IF @OwnerUserId IS NULL AND @ActorRole <> N'Admin'
+    IF @PersonId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM dbo.ufn_Person_CanSetTimeOff(@ActorRole, @ActorUserId, @PersonId)
+                       WHERE CanSet = 1)
+        THROW 50003, N'FORBIDDEN_ROW:You cannot change this person''s time off', 1;
+
+    IF @OwnerUserId IS NULL AND @PersonId IS NULL AND @ActorRole <> N'Admin'
         THROW 50003, N'FORBIDDEN_ROW:Only administrators can remove a statutory holiday', 1;
 
     IF @OwnerUserId IS NOT NULL AND @OwnerUserId <> @ActorUserId

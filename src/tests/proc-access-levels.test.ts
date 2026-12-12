@@ -476,6 +476,9 @@ const VERB_BY_PROC: Record<string, string> = {
   // Project Math inputs (one row per project, under financials).
   usp_ProjectMathState_Get: "read",
   usp_ProjectMathState_Save: "update",
+  // Noting that the reader downloaded a to-do to their own calendar changes only their own row,
+  // never the to-do: anyone who can read it may add it (ADR-0086 step 1).
+  usp_TodoItem_RecordCalendarAdd: "read",
 };
 
 const verbOf = (name: string) => {
@@ -635,6 +638,8 @@ describe("a cross-scope proc asks every scope it crosses (ADR-0038 decision 23)"
 const UNSCOPED: Record<string, string> = {
   "access-level": "the access helpers themselves — they resolve the rule every other proc calls",
   "alert-subscription": "per-user push endpoints, keyed by the authenticated actor",
+  "calendar-sync":
+    "each person's own calendar link, keyed by the session's user id; Resolve is keyed by the token's hash and only names whose calendar it opens (ADR-0086)",
   audit:
     "the append-only audit writer for app-layer events, and the audit log reads, Admin only in the procs",
   "file-attachment": "owner-scoped (ADR-0026): its own helper asserts the owner's access",
@@ -642,9 +647,12 @@ const UNSCOPED: Record<string, string> = {
   licence:
     "per-install licence state keyed by machine hash, read by the licence gate outside any user session",
   "login-attempt": "pre-authentication lockout counters keyed by IP; there is no actor yet",
-  "lookup-list": "global dropdown lists; usp_LookupList_Set is Admin-only in-proc",
+  "lookup-list":
+    "global dropdown lists; usp_LookupList_Set lets Admins and Managers of a live project through in-proc (ufn_LookupList_CanEdit)",
   "non-working-day":
-    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc",
+    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc; someone's time off is gated by ufn_Person_CanSetTimeOff (ADR-0089)",
+  person:
+    "the people directory, not project data (ADR-0089): read by every signed-in person; changed by an Admin or whoever added them, an account's person only through Users",
   "project-permission": "per-person overrides; it asserts the project itself",
   "governance-settings":
     "the one row of workspace governance settings and the PRINCE2 dropdown presets, which belong to no project: usp_GovernanceSettings_Get serves any signed-in account, and usp_GovernanceSettings_Update and usp_Governance_ApplyPrince2Presets check the Admin role themselves, as the dropdown lists and the link rules do",

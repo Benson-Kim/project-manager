@@ -1,18 +1,19 @@
-﻿"use client";
+"use client";
 
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
+import { CalendarAddIcon } from "@/components/ui/action-icons";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { StoredDates } from "@/components/ui/form/stored-dates";
-import { Combobox, type ComboboxOption } from "@/components/ui/form/combobox";
-import { DatePicker, Input, Select } from "@/components/ui/form/inputs";
+import { DatePicker, Input, Select, Switch } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
-import { SectionHeading } from "@/components/ui/form/section-heading";
+import { Combobox } from "@/components/ui/form/combobox";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
@@ -30,14 +31,23 @@ import {
   updateTodoAlertAction,
   updateTodoItemAction,
 } from "../actions";
-import { PROJECT_OR_ACTIVITY, type TodoItemRow } from "../schemas/todo-item";
-import { REPEAT_UNITS, type TodoAlertRow } from "../schemas/todo-alert";
+import { isClosedStatus, type TodoItemRow } from "../schemas/todo-item";
+import type { TodoAlertRow } from "../schemas/todo-alert";
 import {
   todoItemFormSchema,
   todoItemFormValues,
   updateTodoItemFormSchema,
 } from "../schemas/todo-item-form";
 import { todoAlertFormSchema, updateTodoAlertFormSchema } from "../schemas/todo-alert-form";
+import {
+  LEAD_UNITS,
+  reminderAt,
+  snoozeLabel,
+  snoozeLabels,
+  snoozeMinutesOf,
+  snoozeStored,
+  type LeadUnit,
+} from "../reminder-draft";
 import type { TodoRecurrence } from "../schemas/todo-recurrence";
 import { TodoRecurrenceSection } from "./todo-recurrence-section";
 import type { DailyActivityOption } from "../repository/daily-activity-options";
@@ -45,7 +55,10 @@ import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { usePageHistory } from "@/components/undo/page-history";
 import { TODO_MODULE_KEY } from "../schemas/todo-item";
 import { sheetUndo } from "@/lib/undo/steps";
+import { occupiedDay, TimeOffBadge } from "./time-off";
 import { notifySaved } from "@/lib/cross-window";
+
+const RT = messages.todoItems.reminderTab;
 
 /**
  * To-do item detail/edit sheet: URL-synced via
@@ -66,6 +79,7 @@ export function TodoItemSheet({
   canCreateAlert,
   canUpdateAlert,
   canDeleteAlert,
+  projectOptions = [],
   newDay = null,
   alertDay = null,
 }: {
@@ -85,6 +99,7 @@ export function TodoItemSheet({
   canCreateAlert: boolean;
   canUpdateAlert: boolean;
   canDeleteAlert: boolean;
+  projectOptions?: readonly { id: number; name: string }[];
 }) {
   const router = useRouter();
   const { update } = useListUrlState();
@@ -101,20 +116,13 @@ export function TodoItemSheet({
   const [itemSummary, setItemSummary] = useState<string | null>(null);
   const [alertSummary, setAlertSummary] = useState<string | null>(null);
   const [itemConflict, setItemConflict] = useState(false);
+  /** The to-do just downloaded to a calendar: its link goes before the server says so. */
+  const [addedToCalendar, setAddedToCalendar] = useState<number | null>(null);
   const [alertConflict, setAlertConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmRemoveAlert, setConfirmRemoveAlert] = useState(false);
-  const [alertOpen, setAlertOpen] = useState(todoAlert !== null || alertDay !== null);
-  const [alertAsked, setAlertAsked] = useState(alertDay);
-  if (alertDay !== alertAsked) {
-    setAlertAsked(alertDay);
-    if (alertDay !== null) setAlertOpen(true);
-  }
-  const [hadAlert, setHadAlert] = useState(todoAlert !== null);
-  if ((todoAlert !== null) !== hadAlert) {
-    setHadAlert(todoAlert !== null);
-    if (todoAlert !== null) setAlertOpen(true);
-  }
+  type DrawerTab = "details" | "reminder" | "recurrence";
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>(alertDay ? "reminder" : "details");
   const alertSectionRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (alertDay && todoItem) alertSectionRef.current?.scrollIntoView({ block: "nearest" });
@@ -122,6 +130,83 @@ export function TodoItemSheet({
   const [itemDirty, setItemDirty] = useState(false);
   const [alertDirty, setAlertDirty] = useState(false);
   const [repeatDirty, setRepeatDirty] = useState(false);
+
+  // Details state follows the saved row: reset while rendering when another to-do (or a newer
+  // save of this one) arrives, rather than in an effect.
+  const effortOf = (row: TodoItemRow | null) =>
+    row?.EffortHours == null ? "" : String(row.EffortHours);
+  const projectOf = (row: TodoItemRow | null) =>
+    row?.ProjectId ? String(row.ProjectId) : projectId ? String(projectId) : "";
+  const activityOf = (row: TodoItemRow | null) =>
+    row?.DailyActivityId ? String(row.DailyActivityId) : "";
+  const [effortHours, setEffortHours] = useState(effortOf(todoItem));
+  const [selectedProjectId, setSelectedProjectId] = useState(projectOf(todoItem));
+  const [linkedActivityId, setLinkedActivityId] = useState(activityOf(todoItem));
+  const itemKey = `${todoItem?.TodoItemId}|${todoItem?.RowVer}|${projectId}`;
+  const [shownItemKey, setShownItemKey] = useState(itemKey);
+  if (itemKey !== shownItemKey) {
+    if (todoItem?.TodoItemId !== Number(shownItemKey.split("|")[0]))
+      setDrawerTab(alertDay ? "reminder" : "details");
+    setShownItemKey(itemKey);
+    setEffortHours(effortOf(todoItem));
+    setSelectedProjectId(projectOf(todoItem));
+    setLinkedActivityId(activityOf(todoItem));
+  }
+
+  // Reminder state follows the saved alert the same way.
+  // Opened from a calendar entry's bell (?alert=day): the reminder starts on, on that day.
+  const [reminderEnabled, setReminderEnabled] = useState(
+    todoAlert ? !todoAlert.IsDismissed : alertDay !== null,
+  );
+  const [reminderMode, setReminderMode] = useState<"offset" | "specific">(
+    todoAlert?.AlertDay || alertDay ? "specific" : "offset",
+  );
+  const [leadValue, setLeadValue] = useState("24");
+  const [leadUnit, setLeadUnit] = useState<LeadUnit>("hours");
+  const [reminderDate, setReminderDate] = useState(
+    todoAlert?.AlertDay ? toDateInput(todoAlert.AlertDay) : (alertDay ?? ""),
+  );
+  const [reminderTime, setReminderTime] = useState(todoAlert?.AlertTime?.slice(0, 5) ?? "09:00");
+  const [snoozePresets, setSnoozePresets] = useState(() =>
+    snoozeLabels(todoAlert?.SnoozeOptions ?? "5,10,15"),
+  );
+  const [newSnoozeInput, setNewSnoozeInput] = useState("");
+  const [snoozeInputError, setSnoozeInputError] = useState<string | null>(null);
+  const alertKey = `${todoItem?.TodoItemId}|${todoAlert?.TodoAlertId}|${todoAlert?.RowVer}`;
+  const [shownAlertKey, setShownAlertKey] = useState(alertKey);
+  if (alertKey !== shownAlertKey) {
+    setShownAlertKey(alertKey);
+    setReminderEnabled(todoAlert ? !todoAlert.IsDismissed : alertDay !== null);
+    setReminderMode(todoAlert?.AlertDay || alertDay ? "specific" : "offset");
+    setReminderDate(todoAlert?.AlertDay ? toDateInput(todoAlert.AlertDay) : (alertDay ?? ""));
+    setReminderTime(todoAlert?.AlertTime?.slice(0, 5) ?? "09:00");
+    setSnoozePresets(snoozeLabels(todoAlert?.SnoozeOptions ?? "5,10,15"));
+  }
+  const [alertAsked, setAlertAsked] = useState(alertDay);
+  if (alertDay !== alertAsked) {
+    setAlertAsked(alertDay);
+    if (alertDay !== null) {
+      setDrawerTab("reminder");
+      setReminderEnabled(true);
+      if (!todoAlert?.AlertDay) {
+        setReminderMode("specific");
+        setReminderDate(alertDay);
+      }
+    }
+  }
+  // A lead offset is worked out from the due day each render; the exact date and time are typed.
+  const offsetAt =
+    reminderMode === "offset" && todoItem
+      ? reminderAt(toDateInput(todoItem.DueDate), Number(leadValue) || 0, leadUnit)
+      : null;
+  const reminderDay = offsetAt?.day ?? reminderDate;
+  const reminderClock = offsetAt?.time ?? reminderTime;
+  /** To the exact date and time, starting from where the offset put it. */
+  const switchToSpecific = () => {
+    setReminderDate(reminderDay);
+    setReminderTime(reminderClock);
+    setReminderMode("specific");
+  };
   const [showUnsaved, setShowUnsaved] = useState(false);
   const itemDirtyRef = useRef(false);
   const alertDirtyRef = useRef(false);
@@ -130,6 +215,10 @@ export function TodoItemSheet({
   const { markDirty, markClean } = useUnsavedChangesGuard(itemDirty || alertDirty || repeatDirty);
 
   const open = isNew || todoItem !== null;
+  const activityOptions = dailyActivityOptions.map((a) => ({
+    value: String(a.DailyActivityId),
+    label: a.Label,
+  }));
   const canSaveAlert = todoAlert ? canUpdateAlert : canCreateAlert;
   const showAlertSection =
     todoItem !== null && (canSaveAlert || (todoAlert !== null && canDeleteAlert));
@@ -216,11 +305,6 @@ export function TodoItemSheet({
     setShowUnsaved(next);
     if (!next) pendingNavRef.current = null;
   };
-
-  const activityOptions: ComboboxOption[] = dailyActivityOptions.map((a) => ({
-    value: String(a.DailyActivityId),
-    label: a.Label,
-  }));
 
   /** The save as a page step (ADR-0063): an edit goes back field by field, a new to-do is deleted. */
   const recordSave = (saved: TodoItemRow, formData: FormData) => {
@@ -309,7 +393,6 @@ export function TodoItemSheet({
       setConfirmRemoveAlert(false);
       if (result.ok) {
         clearAlertDirty();
-        setAlertOpen(false);
         toast({ variant: "success", title: messages.feedback.deleted });
         announce(messages.feedback.deleted);
         router.refresh();
@@ -378,6 +461,36 @@ export function TodoItemSheet({
     });
   };
 
+  const applyOffsetPreset = (value: number, unit: LeadUnit) => {
+    setReminderMode("offset");
+    setLeadValue(String(value));
+    setLeadUnit(unit);
+    markAlertFormDirty();
+  };
+  /** The next Monday, Wednesday or Friday after today, on the user's own calendar. */
+  const nextWeekday = (weekday: number) => {
+    const date = new Date();
+    const distance = (weekday - date.getDay() + 7) % 7 || 7;
+    date.setDate(date.getDate() + distance);
+    return localWallClock(date).slice(0, 10);
+  };
+  const addSnoozePreset = () => {
+    const minutes = snoozeMinutesOf(newSnoozeInput);
+    if (minutes === null) {
+      setSnoozeInputError(messages.todoItems.snoozePresetInvalid);
+      return;
+    }
+    const label = snoozeLabel(minutes);
+    setSnoozeInputError(null);
+    setNewSnoozeInput("");
+    if (!snoozePresets.includes(label)) {
+      setSnoozePresets((current) => [...current, label]);
+      markAlertFormDirty();
+    }
+  };
+  /** Off with no saved reminder: nothing to save. Off with one: Save dismisses it. */
+  const reminderSavable = reminderEnabled || todoAlert !== null;
+
   return (
     <>
       <Sheet
@@ -385,341 +498,764 @@ export function TodoItemSheet({
         onOpenChange={(next) => {
           if (!next) requestClose();
         }}
-        title={
-          todoItem ? (todoItem.TodoItem ?? messages.app.untitled) : messages.todoItems.newTodoItem
-        }
+        inspector
+        title={todoItem ? (todoItem.TodoItem ?? messages.app.untitled) : "New To-do Item"}
       >
-        {/* ΓöÇΓöÇ To-do item form ΓöÇΓöÇ */}
-        <form
-          noValidate
-          onBlur={canEdit ? form.onBlur : undefined}
-          onChange={canEdit ? markItemFormDirty : undefined}
-          onSubmit={onSubmit}
-          data-testid="todo-item-form"
-          className="flex flex-col gap-5"
-        >
-          <ErrorSummary message={itemSummary} />
-          {itemConflict ? (
-            <div>
-              <Button type="button" variant="secondary" onClick={() => router.refresh()}>
-                {messages.todoItems.reload}
-              </Button>
+        {todoItem ? (
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line pr-4">
+            <div
+              role="tablist"
+              aria-label={messages.todoItems.drawerTabs}
+              data-testid="todo-drawer-tabs"
+              className="flex items-center gap-4 px-5 pt-2.5 text-xs font-medium"
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                event.preventDefault();
+                const values: DrawerTab[] = ["details", "reminder", "recurrence"];
+                const index = values.indexOf(drawerTab);
+                const offset = event.key === "ArrowRight" ? 1 : -1;
+                const next = values[(index + offset + values.length) % values.length];
+                setDrawerTab(next);
+                requestAnimationFrame(() => {
+                  document
+                    .querySelector<HTMLButtonElement>(`[data-testid="todo-drawer-tab-${next}"]`)
+                    ?.focus();
+                });
+              }}
+            >
+              {(
+                [
+                  ["details", messages.todoItems.detailsTab],
+                  [
+                    "reminder",
+                    `${messages.todoItems.reminder}${todoAlert && !todoAlert.IsDismissed ? " • On" : ""}`,
+                  ],
+                  [
+                    "recurrence",
+                    `${messages.todoItems.repeat.section}${todoRecurrence ? " 🔁" : ""}`,
+                  ],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === value}
+                  tabIndex={drawerTab === value ? 0 : -1}
+                  data-testid={`todo-drawer-tab-${value}`}
+                  onClick={() => setDrawerTab(value)}
+                  className={`border-b-2 pb-2.5 text-xs transition-colors ${
+                    drawerTab === value
+                      ? "border-accent font-semibold text-accent"
+                      : "border-transparent text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-          ) : null}
-          <input type="hidden" name="projectId" value={todoItem?.ProjectId ?? projectId ?? ""} />
-          {todoItem ? (
-            <>
-              <input type="hidden" name="todoItemId" value={todoItem.TodoItemId} />
-              <input type="hidden" name="rowVer" value={todoItem.RowVer} />
-              <StoredDates
-                dates={{
-                  startDate: todoItem.StartDate,
-                  dueDate: todoItem.DueDate,
-                }}
-              />
-            </>
-          ) : null}
-
-          <fieldset disabled={!canEdit} className="flex flex-col gap-5">
-            {/* ΓöÇΓöÇ To-do section ΓöÇΓöÇ */}
-            <section aria-labelledby="todo-section-heading" className="flex flex-col gap-4">
-              <SectionHeading id="todo-section-heading">
-                {messages.todoItems.todoSection}
-              </SectionHeading>
-              <Field
-                label={messages.todoItems.todoItem}
-                name="todoItem"
-                errors={form.errors.todoItem}
+            {!isClosedStatus(todoItem.Status) &&
+            (todoItem.DueDate || todoItem.StartDate) &&
+            !todoItem.InMyCalendar &&
+            addedToCalendar !== todoItem.TodoItemId ? (
+              <a
+                href={`/todo/export/ics?id=${todoItem.TodoItemId}`}
+                download
+                onClick={() => setAddedToCalendar(todoItem.TodoItemId)}
+                data-testid="todo-add-to-calendar"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-ink-muted transition-colors hover:bg-hover hover:text-accent print:hidden"
               >
-                <Input name="todoItem" defaultValue={todoItem?.TodoItem ?? ""} />
-              </Field>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label={messages.todoItems.status} name="status">
-                  <ListSelect
-                    list="todo-item.status"
-                    current={todoItem?.Status}
-                    name="status"
-                    defaultValue={todoItem?.Status ?? ""}
-                  >
-                    <option value="">{messages.todoItems.allStatuses}</option>
-                  </ListSelect>
-                </Field>
-                <Field label={messages.todoItems.priority} name="priority">
-                  <ListSelect
-                    list="todo-item.priority"
-                    current={todoItem?.Priority}
-                    name="priority"
-                    defaultValue={todoItem?.Priority ?? ""}
-                  >
-                    <option value="">{messages.todoItems.allPriorities}</option>
-                  </ListSelect>
-                </Field>
-              </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field
-                  label={messages.todoItems.startDate}
-                  name="startDate"
-                  errors={form.errors.startDate}
-                >
-                  <DatePicker
-                    name="startDate"
-                    defaultValue={todoItem ? toDateInput(todoItem.StartDate) : (newDay ?? "")}
-                  />
-                </Field>
-                <Field
-                  label={messages.todoItems.dueDate}
-                  name="dueDate"
-                  errors={form.errors.dueDate}
-                >
-                  <DatePicker
-                    name="dueDate"
-                    defaultValue={todoItem ? toDateInput(todoItem.DueDate) : (newDay ?? "")}
-                  />
-                </Field>
-              </div>
-              <Field label={messages.todoItems.projectOrActivity} name="projectOrActivity">
-                <Select name="projectOrActivity" defaultValue={todoItem?.ProjectOrActivity ?? ""}>
-                  <option value="">{messages.todoItems.allTypes}</option>
-                  {PROJECT_OR_ACTIVITY.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label={messages.todoItems.assignee} name="assignee">
-                <Input name="assignee" maxLength={255} defaultValue={todoItem?.Assignee ?? ""} />
-              </Field>
-              <Field label={messages.todoItems.notes} name="notes">
-                <RichTextEditor name="notes" defaultValue={todoItem?.Notes} />
-              </Field>
-            </section>
-
-            {/* ΓöÇΓöÇ Link section ΓöÇΓöÇ */}
-            {activityOptions.length > 0 ? (
-              <section aria-labelledby="todo-link-heading" className="flex flex-col gap-4">
-                <SectionHeading id="todo-link-heading">
-                  {messages.todoItems.linkSection}
-                </SectionHeading>
-                <Field label={messages.todoItems.linkedActivity} name="dailyActivityId">
-                  <Combobox
-                    name="dailyActivityId"
-                    options={activityOptions}
-                    defaultValue={
-                      todoItem?.DailyActivityId ? String(todoItem.DailyActivityId) : undefined
-                    }
-                  />
-                </Field>
-              </section>
-            ) : null}
-          </fieldset>
-
-          <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-            {canEdit ? (
-              <Button type="submit" pending={itemPending} data-testid="todo-item-save">
-                {messages.actions.save}
-              </Button>
-            ) : null}
-            <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
-            </Button>
-            {todoItem && canDelete ? (
-              <Button
-                type="button"
-                variant="danger"
-                data-testid="todo-item-delete"
-                onClick={() => setConfirmDelete(true)}
-              >
-                {messages.actions.delete}
-              </Button>
+                <CalendarAddIcon />
+                {messages.todoItems.addToCalendar}
+              </a>
             ) : null}
           </div>
-        </form>
+        ) : null}
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+            {/* To-do item form */}
+            <form
+              id="todo-item-form"
+              noValidate
+              onBlur={canEdit ? form.onBlur : undefined}
+              onChange={canEdit ? markItemFormDirty : undefined}
+              onSubmit={onSubmit}
+              data-testid="todo-item-form"
+              hidden={todoItem !== null && drawerTab !== "details"}
+              className="flex flex-col gap-4"
+            >
+              <ErrorSummary message={itemSummary} />
+              {itemConflict ? (
+                <div>
+                  <Button type="button" variant="secondary" onClick={() => router.refresh()}>
+                    {messages.todoItems.reload}
+                  </Button>
+                </div>
+              ) : null}
+              {projectOptions.length === 0 ? (
+                <input
+                  type="hidden"
+                  name="projectId"
+                  value={todoItem?.ProjectId ?? projectId ?? ""}
+                />
+              ) : null}
+              {activityOptions.length === 0 ? (
+                <input type="hidden" name="dailyActivityId" value={linkedActivityId} />
+              ) : null}
+              <input
+                type="hidden"
+                name="projectOrActivity"
+                value={selectedProjectId ? "Project" : linkedActivityId ? "Daily Activity" : "None"}
+              />
+              {todoItem ? (
+                <>
+                  <input type="hidden" name="todoItemId" value={todoItem.TodoItemId} />
+                  <input type="hidden" name="rowVer" value={todoItem.RowVer} />
+                  <StoredDates
+                    dates={{
+                      startDate: todoItem.StartDate,
+                      dueDate: todoItem.DueDate,
+                    }}
+                  />
+                </>
+              ) : null}
 
-        {/* ΓöÇΓöÇ Alert section (separate form, only shown when editing an existing item) ΓöÇΓöÇ */}
-        {todoItem && showAlertSection ? (
-          <div ref={alertSectionRef} className="flex flex-col gap-4 border-t border-line pt-4">
-            <div className="flex items-center justify-between px-4">
-              <button
-                type="button"
-                aria-expanded={alertOpen}
-                onClick={() => setAlertOpen((o) => !o)}
-                className="text-sm font-semibold text-ink"
-              >
-                {messages.todoItems.alertSection}
-              </button>
-              {todoAlert && canDeleteAlert ? (
-                <Button type="button" variant="danger" onClick={() => setConfirmRemoveAlert(true)}>
-                  {messages.todoItems.removeAlert}
-                </Button>
-              ) : null}
-              {!todoAlert && canCreateAlert && !alertOpen ? (
-                <Button type="button" variant="secondary" onClick={() => setAlertOpen(true)}>
-                  {messages.todoItems.configureAlert}
-                </Button>
-              ) : null}
-            </div>
-            {/* Snooze / dismiss row ΓÇö only shown when a saved alert exists */}
-            {todoAlert && canUpdateAlert && !todoAlert.IsDismissed ? (
-              <div className="flex flex-wrap items-center gap-2 px-4">
-                {canSnooze
-                  ? (todoAlert.SnoozeOptions ?? "5,10,15")
-                      .split(",")
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                      .map((mins) => (
-                        <Button
-                          key={mins}
-                          type="button"
-                          variant="secondary"
-                          pending={snoozePending}
-                          data-testid={`snooze-${mins}`}
-                          onClick={() => onSnooze(Number(mins))}
+              <fieldset disabled={!canEdit} className="space-y-4 text-xs">
+                <section className="space-y-4">
+                  <Field
+                    label={messages.todoItems.todoItem}
+                    name="todoItem"
+                    errors={form.errors.todoItem}
+                    labelClassName="text-[11px] font-semibold text-ink-muted"
+                  >
+                    <Input
+                      name="todoItem"
+                      placeholder="Enter task title..."
+                      className="rounded-lg px-3 py-2 text-sm font-medium"
+                      defaultValue={todoItem?.TodoItem ?? ""}
+                    />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    {projectOptions.length > 0 ? (
+                      <Field
+                        label={messages.todoItems.project}
+                        name="projectId"
+                        labelClassName="text-[11px] font-medium text-ink-muted"
+                      >
+                        <Select
+                          name="projectId"
+                          value={selectedProjectId}
+                          onChange={(event) => setSelectedProjectId(event.target.value)}
+                          className="text-xs"
                         >
-                          {messages.todoItems.snoozeMinutes(mins)}
-                        </Button>
-                      ))
-                  : null}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  pending={snoozePending}
-                  data-testid="dismiss-alert"
-                  onClick={onDismiss}
-                >
-                  {messages.todoItems.dismiss}
-                </Button>
-              </div>
-            ) : null}
-            {alertOpen && canSaveAlert ? (
-              <form
-                key={`${todoItem.TodoItemId}:${alertDay ?? ""}`}
-                noValidate
-                onBlur={alertForm.onBlur}
-                onChange={markAlertFormDirty}
-                onSubmit={onAlertSubmit}
-                data-testid="todo-alert-form"
-                className="flex flex-col gap-4 px-4"
+                          <option value="">No project</option>
+                          {projectOptions.map((project) => (
+                            <option key={project.id} value={project.id}>
+                              {project.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    ) : (
+                      <Field
+                        label={messages.todoItems.project}
+                        name="projectId"
+                        labelClassName="text-[11px] font-medium text-ink-muted"
+                      >
+                        <Input
+                          name="projectIdDisplay"
+                          disabled
+                          value={
+                            todoItem?.ProjectId ? `Project #${todoItem.ProjectId}` : "No project"
+                          }
+                        />
+                      </Field>
+                    )}
+                    <Field
+                      label={messages.todoItems.todoType}
+                      name="todoType"
+                      labelClassName="text-[11px] font-medium text-ink-muted"
+                    >
+                      <ListSelect
+                        list="todo-item.type"
+                        current={todoItem?.TodoType}
+                        name="todoType"
+                        defaultValue={todoItem?.TodoType ?? ""}
+                        className="text-xs"
+                      >
+                        <option value="">{messages.datasheet.noValue}</option>
+                      </ListSelect>
+                    </Field>
+                    <Field
+                      label={messages.todoItems.status}
+                      name="status"
+                      labelClassName="text-[11px] font-medium text-ink-muted"
+                    >
+                      <ListSelect
+                        list="todo-item.status"
+                        current={todoItem?.Status}
+                        name="status"
+                        defaultValue={todoItem?.Status ?? ""}
+                        className="text-xs"
+                      >
+                        <option value="">{messages.todoItems.allStatuses}</option>
+                      </ListSelect>
+                    </Field>
+                    <Field
+                      label={messages.todoItems.priority}
+                      name="priority"
+                      labelClassName="text-[11px] font-medium text-ink-muted"
+                    >
+                      <ListSelect
+                        list="todo-item.priority"
+                        current={todoItem?.Priority}
+                        name="priority"
+                        defaultValue={todoItem?.Priority ?? ""}
+                        className="text-xs"
+                      >
+                        <option value="">{messages.todoItems.allPriorities}</option>
+                      </ListSelect>
+                    </Field>
+                    <Field
+                      label={messages.todoItems.startDate}
+                      name="startDate"
+                      errors={form.errors.startDate}
+                      labelClassName="text-[11px] font-medium text-ink-muted"
+                    >
+                      <DatePicker
+                        name="startDate"
+                        className="text-xs"
+                        defaultValue={todoItem ? toDateInput(todoItem.StartDate) : (newDay ?? "")}
+                      />
+                    </Field>
+                    <Field
+                      label={messages.todoItems.dueDate}
+                      name="dueDate"
+                      errors={form.errors.dueDate}
+                      labelClassName="text-[11px] font-medium text-ink-muted"
+                    >
+                      <DatePicker
+                        name="dueDate"
+                        className="text-xs"
+                        defaultValue={todoItem ? toDateInput(todoItem.DueDate) : (newDay ?? "")}
+                      />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field
+                      label={messages.todoItems.assignee}
+                      name="assignee"
+                      labelClassName="text-[11px] font-medium text-ink-muted"
+                    >
+                      <PersonPicker
+                        name="assigneePersonId"
+                        freeTextName="assignee"
+                        className="text-xs"
+                        defaultPersonId={todoItem?.AssigneePersonId ?? null}
+                        defaultName={todoItem?.Assignee ?? null}
+                      />
+                    </Field>
+                    <Field
+                      label={messages.todoItems.effort}
+                      name="effortHours"
+                      labelClassName="text-[11px] font-medium text-ink-muted"
+                    >
+                      <div className="flex items-center gap-1">
+                        {[0.5, 1, 2, 4].map((hours) => (
+                          <button
+                            key={hours}
+                            type="button"
+                            data-effort={hours}
+                            className={`rounded-md border px-1.5 py-1.5 text-[11px] font-medium ${
+                              effortHours === String(hours)
+                                ? "border-accent bg-accent-soft text-accent"
+                                : "border-line text-ink-muted hover:border-accent hover:text-accent"
+                            }`}
+                            onClick={() => {
+                              setEffortHours(String(hours));
+                              markItemFormDirty();
+                            }}
+                          >
+                            {hours}h
+                          </button>
+                        ))}
+                        <Input
+                          type="number"
+                          name="effortHours"
+                          step="0.5"
+                          min="0"
+                          className="w-14 text-center text-xs tabular-nums"
+                          value={effortHours}
+                          onChange={(event) => setEffortHours(event.target.value)}
+                        />
+                      </div>
+                    </Field>
+                  </div>
+                  {todoItem ? (
+                    <TimeOffBadge
+                      full
+                      personId={todoItem.AssigneePersonId}
+                      day={occupiedDay(todoItem)}
+                    />
+                  ) : null}
+                  {activityOptions.length > 0 ? (
+                    <Field
+                      label={messages.todoItems.linkedActivity}
+                      name="dailyActivityId"
+                      labelClassName="text-[11px] font-medium text-ink-muted"
+                    >
+                      <Combobox
+                        name="dailyActivityId"
+                        options={activityOptions}
+                        defaultValue={linkedActivityId || undefined}
+                        onSelect={(option) => {
+                          setLinkedActivityId(option?.value ?? "");
+                          markItemFormDirty();
+                        }}
+                      />
+                    </Field>
+                  ) : null}
+                  <Field label={messages.todoItems.notes} name="notes">
+                    <RichTextEditor name="notes" defaultValue={todoItem?.Notes} />
+                  </Field>
+                </section>
+              </fieldset>
+            </form>
+
+            {/* Reminder tab: the to-do's one alert (TodoAlert), saved by its own form */}
+            {todoItem && showAlertSection ? (
+              <div
+                ref={alertSectionRef}
+                hidden={drawerTab !== "reminder"}
+                className="space-y-4 text-xs"
+                data-testid="todo-reminder-tab"
               >
-                <ErrorSummary message={alertSummary} />
-                {alertConflict ? (
-                  <div>
-                    <Button type="button" variant="secondary" onClick={() => router.refresh()}>
-                      {messages.todoItems.reload}
+                <Switch
+                  label={RT.enable}
+                  checked={reminderEnabled}
+                  disabled={!canSaveAlert}
+                  data-testid="todo-reminder-enabled"
+                  onChange={(event) => {
+                    setReminderEnabled(event.target.checked);
+                    if (event.target.checked || todoAlert) markAlertFormDirty();
+                    else clearAlertDirty();
+                  }}
+                  className="rounded-xl border border-line bg-surface-raised px-3.5 py-2 [&>span:first-child]:font-semibold"
+                />
+                {todoAlert && canUpdateAlert && !todoAlert.IsDismissed ? (
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    data-testid="todo-reminder-now"
+                  >
+                    <span className="text-[11px] font-semibold text-ink-muted">{RT.now}</span>
+                    {canSnooze
+                      ? (todoAlert.SnoozeOptions ?? "5,10,15")
+                          .split(",")
+                          .map((value) => value.trim())
+                          .filter(Boolean)
+                          .map((minutes) => (
+                            <Button
+                              key={minutes}
+                              type="button"
+                              size="compact"
+                              variant="secondary"
+                              pending={snoozePending}
+                              data-testid={`snooze-${minutes}`}
+                              onClick={() => onSnooze(Number(minutes))}
+                            >
+                              {RT.snoozeFor(snoozeLabel(Number(minutes)))}
+                            </Button>
+                          ))
+                      : null}
+                    <Button
+                      type="button"
+                      size="compact"
+                      variant="secondary"
+                      pending={snoozePending}
+                      data-testid="dismiss-alert"
+                      onClick={onDismiss}
+                    >
+                      {messages.todoItems.dismiss}
                     </Button>
                   </div>
                 ) : null}
-                <input type="hidden" name="todoItemId" value={todoItem.TodoItemId} />
-                {todoAlert ? (
-                  <>
-                    <input type="hidden" name="todoAlertId" value={todoAlert.TodoAlertId} />
-                    <input type="hidden" name="rowVer" value={todoAlert.RowVer} />
-                  </>
-                ) : null}
-                <input
-                  type="hidden"
-                  name="isDismissed"
-                  value={todoAlert?.IsDismissed ? "true" : "false"}
-                />
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field
-                    label={messages.todoItems.alertDay}
-                    name="alertDay"
-                    errors={alertForm.errors.alertDay}
+                {reminderSavable && canSaveAlert ? (
+                  <form
+                    id="todo-alert-form"
+                    key={`${todoItem.TodoItemId}:${alertDay ?? ""}`}
+                    noValidate
+                    onBlur={alertForm.onBlur}
+                    onChange={markAlertFormDirty}
+                    onSubmit={onAlertSubmit}
+                    data-testid="todo-alert-form"
+                    className="space-y-4"
                   >
-                    <DatePicker
-                      name="alertDay"
-                      defaultValue={alertDay ?? toDateInput(todoAlert?.AlertDay)}
+                    <ErrorSummary message={alertSummary} />
+                    {alertConflict ? (
+                      <div>
+                        <Button type="button" variant="secondary" onClick={() => router.refresh()}>
+                          {messages.todoItems.reload}
+                        </Button>
+                      </div>
+                    ) : null}
+                    <input type="hidden" name="todoItemId" value={todoItem.TodoItemId} />
+                    {todoAlert ? (
+                      <>
+                        <input type="hidden" name="todoAlertId" value={todoAlert.TodoAlertId} />
+                        <input type="hidden" name="rowVer" value={todoAlert.RowVer} />
+                      </>
+                    ) : null}
+                    <input
+                      type="hidden"
+                      name="isDismissed"
+                      value={reminderEnabled ? "false" : "true"}
                     />
-                  </Field>
-                  <Field
-                    label={messages.todoItems.alertTime}
-                    name="alertTime"
-                    errors={alertForm.errors.alertTime}
-                  >
-                    <Input
-                      type="time"
-                      name="alertTime"
-                      defaultValue={todoAlert?.AlertTime?.slice(0, 5) ?? ""}
-                    />
-                  </Field>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label={messages.todoItems.repeatUnit} name="repeatUnit">
-                    <Select name="repeatUnit" defaultValue={todoAlert?.RepeatUnit ?? ""}>
-                      <option value=""></option>
-                      {REPEAT_UNITS.map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Field
-                    label={messages.todoItems.repeatInterval}
-                    name="repeatInterval"
-                    errors={alertForm.errors.repeatInterval}
-                  >
-                    <Input
-                      type="number"
+                    {/* The alert's own repeat (ADR-0059 keeps it apart from the to-do's): kept as saved. */}
+                    <input type="hidden" name="repeatUnit" value={todoAlert?.RepeatUnit ?? ""} />
+                    <input
+                      type="hidden"
                       name="repeatInterval"
-                      min={1}
-                      max={999}
-                      defaultValue={
-                        todoAlert?.RepeatInterval ? String(todoAlert.RepeatInterval) : ""
-                      }
+                      value={todoAlert?.RepeatInterval ? String(todoAlert.RepeatInterval) : ""}
                     />
-                  </Field>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field
-                    label={messages.todoItems.maxSnoozeCount}
-                    name="maxSnoozeCount"
-                    errors={alertForm.errors.maxSnoozeCount}
-                  >
-                    <Input
-                      type="number"
-                      name="maxSnoozeCount"
-                      min={0}
-                      max={99}
-                      defaultValue={
-                        todoAlert?.MaxSnoozeCount != null ? String(todoAlert.MaxSnoozeCount) : ""
-                      }
-                    />
-                  </Field>
-                  <Field
-                    label={messages.todoItems.snoozeOptions}
-                    name="snoozeOptions"
-                    errors={alertForm.errors.snoozeOptions}
-                  >
-                    <Input
-                      name="snoozeOptions"
-                      placeholder="5,10,15"
-                      defaultValue={todoAlert?.SnoozeOptions ?? ""}
-                    />
-                  </Field>
-                </div>
-                <div>
-                  <Button type="submit" pending={alertPending} data-testid="todo-alert-save">
-                    {messages.actions.save}
-                  </Button>
-                </div>
-              </form>
+                    <input type="hidden" name="snoozeOptions" value={snoozeStored(snoozePresets)} />
+                    {!reminderEnabled ? (
+                      <>
+                        <input type="hidden" name="alertDay" value={reminderDay} />
+                        <input type="hidden" name="alertTime" value={reminderClock} />
+                        <input
+                          type="hidden"
+                          name="maxSnoozeCount"
+                          value={todoAlert?.MaxSnoozeCount ?? ""}
+                        />
+                        <p className="p-6 text-center text-ink-muted">{RT.off}</p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold text-ink-muted">{RT.presets}</p>
+                          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                            {(
+                              [
+                                [RT.atDue, 0, "minutes"],
+                                [RT.before15m, 15, "minutes"],
+                                [RT.before1h, 1, "hours"],
+                                [RT.before24h, 24, "hours"],
+                              ] as const
+                            ).map(([label, value, unit]) => {
+                              const active =
+                                reminderMode === "offset" &&
+                                leadValue === String(value) &&
+                                leadUnit === unit;
+                              return (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => applyOffsetPreset(value, unit)}
+                                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium ${
+                                    active
+                                      ? "border-accent bg-accent-soft text-accent"
+                                      : "border-line bg-surface text-ink-muted hover:border-accent"
+                                  }`}
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="space-y-2 rounded-xl border border-line p-3">
+                          <label className="flex cursor-pointer items-center gap-2 font-semibold text-ink">
+                            <input
+                              type="radio"
+                              name="reminderMode"
+                              checked={reminderMode === "offset"}
+                              onChange={() => setReminderMode("offset")}
+                              className="text-accent"
+                            />
+                            <span>{RT.offset}</span>
+                          </label>
+                          <div className="flex items-center gap-2 pl-5">
+                            <Input
+                              type="number"
+                              step="0.5"
+                              min="0"
+                              aria-label={RT.leadValue}
+                              value={leadValue}
+                              onChange={(event) => {
+                                setLeadValue(event.target.value);
+                                setReminderMode("offset");
+                              }}
+                              className="w-24 text-xs tabular-nums"
+                            />
+                            <Select
+                              aria-label={RT.leadUnit}
+                              value={leadUnit}
+                              onChange={(event) => {
+                                setLeadUnit(event.target.value as LeadUnit);
+                                setReminderMode("offset");
+                              }}
+                              className="min-w-0 flex-1 text-xs"
+                            >
+                              {LEAD_UNITS.map((unit) => (
+                                <option key={unit} value={unit}>
+                                  {RT.beforeDue(unit)}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                          <p className="pl-5 text-[11px] text-ink-muted">
+                            {RT.firesAt(reminderDay, reminderClock)}
+                          </p>
+                        </div>
+                        <div className="space-y-2 rounded-xl border border-line p-3">
+                          <label className="flex cursor-pointer items-center gap-2 font-semibold text-ink">
+                            <input
+                              type="radio"
+                              name="reminderMode"
+                              checked={reminderMode === "specific"}
+                              onChange={switchToSpecific}
+                              className="text-accent"
+                            />
+                            <span>{RT.specific}</span>
+                          </label>
+                          <div className="grid grid-cols-2 gap-2 pl-5">
+                            <Field
+                              label={messages.todoItems.alertDay}
+                              name="alertDay"
+                              errors={alertForm.errors.alertDay}
+                              labelClassName="sr-only"
+                            >
+                              <DatePicker
+                                name="alertDay"
+                                className="text-xs"
+                                value={reminderDay}
+                                onChange={(event) => {
+                                  switchToSpecific();
+                                  setReminderDate(event.target.value);
+                                }}
+                              />
+                            </Field>
+                            <Field
+                              label={messages.todoItems.alertTime}
+                              name="alertTime"
+                              errors={alertForm.errors.alertTime}
+                              labelClassName="sr-only"
+                            >
+                              <Input
+                                type="time"
+                                name="alertTime"
+                                className="text-xs"
+                                value={reminderClock}
+                                onChange={(event) => {
+                                  switchToSpecific();
+                                  setReminderTime(event.target.value);
+                                }}
+                              />
+                            </Field>
+                          </div>
+                          <div className="flex flex-wrap gap-1 pl-5 pt-1">
+                            {(
+                              [
+                                [RT.weekdayMon, 1],
+                                [RT.weekdayWed, 3],
+                                [RT.weekdayFri, 5],
+                              ] as const
+                            ).map(([label, weekday]) => (
+                              <button
+                                key={label}
+                                type="button"
+                                onClick={() => {
+                                  switchToSpecific();
+                                  setReminderDate(nextWeekday(weekday));
+                                  markAlertFormDirty();
+                                }}
+                                className="rounded bg-surface-raised px-2 py-0.5 text-[10.5px] font-medium text-ink-muted hover:bg-accent-soft"
+                              >
+                                {RT.next(label)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="space-y-3 rounded-xl border border-line p-3">
+                          <p className="font-semibold text-ink">{RT.snoozeChips}</p>
+                          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6">
+                            <div className="min-w-0 space-y-2">
+                              <p className="text-[11px] font-medium text-ink-muted">
+                                {RT.quickOptions}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {snoozePresets.map((preset) => (
+                                  <span
+                                    key={preset}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface-raised pr-1.5 pl-3 text-[11px] font-medium text-ink"
+                                  >
+                                    {preset}
+                                    <button
+                                      type="button"
+                                      aria-label={RT.removeChip(preset)}
+                                      onClick={() => {
+                                        setSnoozePresets((current) =>
+                                          current.filter((value) => value !== preset),
+                                        );
+                                        markAlertFormDirty();
+                                      }}
+                                      className="grid size-5 place-items-center rounded-full text-ink-muted hover:bg-surface hover:text-danger"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <Input
+                                  value={newSnoozeInput}
+                                  aria-label={RT.addChip}
+                                  aria-invalid={snoozeInputError ? true : undefined}
+                                  onChange={(event) => {
+                                    setNewSnoozeInput(event.target.value);
+                                    setSnoozeInputError(null);
+                                  }}
+                                  onKeyDown={(event) => {
+                                    if (event.key !== "Enter") return;
+                                    event.preventDefault();
+                                    addSnoozePreset();
+                                  }}
+                                  className="h-8 min-h-8 w-24 text-xs"
+                                />
+                                <Button
+                                  type="button"
+                                  size="compact"
+                                  variant="secondary"
+                                  onClick={addSnoozePreset}
+                                >
+                                  {RT.add}
+                                </Button>
+                              </div>
+                              {snoozeInputError ? (
+                                <p role="alert" className="text-[11px] text-danger">
+                                  {snoozeInputError}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="w-28">
+                              <Field
+                                label={messages.todoItems.maxSnoozeCount}
+                                name="maxSnoozeCount"
+                                errors={alertForm.errors.maxSnoozeCount}
+                                labelClassName="text-[11px] font-medium text-ink-muted"
+                              >
+                                <Input
+                                  type="number"
+                                  name="maxSnoozeCount"
+                                  min={0}
+                                  max={99}
+                                  defaultValue={
+                                    todoAlert?.MaxSnoozeCount != null
+                                      ? String(todoAlert.MaxSnoozeCount)
+                                      : ""
+                                  }
+                                  className="h-8 min-h-8 w-16 text-xs tabular-nums"
+                                />
+                              </Field>
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </form>
+                ) : null}
+                {todoAlert && canDeleteAlert ? (
+                  <div className="border-t border-line pt-3">
+                    <Button
+                      type="button"
+                      size="compact"
+                      variant="danger"
+                      data-testid="todo-alert-remove"
+                      onClick={() => setConfirmRemoveAlert(true)}
+                    >
+                      {messages.todoItems.removeAlert}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {todoItem ? (
+              <div hidden={drawerTab !== "recurrence"}>
+                <TodoRecurrenceSection
+                  key={todoItem.TodoItemId}
+                  todoItemId={todoItem.TodoItemId}
+                  rowVer={todoItem.RowVer}
+                  startDate={toDateInput(todoItem.StartDate) || null}
+                  recurrence={todoRecurrence}
+                  canEdit={canEdit}
+                  onDirtyChange={onRepeatDirtyChange}
+                />
+              </div>
             ) : null}
           </div>
-        ) : null}
-
-        {todoItem ? (
-          <TodoRecurrenceSection
-            key={todoItem.TodoItemId}
-            todoItemId={todoItem.TodoItemId}
-            rowVer={todoItem.RowVer}
-            startDate={toDateInput(todoItem.StartDate) || null}
-            recurrence={todoRecurrence}
-            canEdit={canEdit}
-            onDirtyChange={onRepeatDirtyChange}
-          />
-        ) : null}
+          <div
+            data-testid="todo-inspector-footer"
+            className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-surface-raised px-5 py-3"
+          >
+            <div className="flex items-center gap-2">
+              {todoItem && canDelete ? (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="compact"
+                  className="px-3 py-2 text-xs"
+                  data-testid="todo-item-delete"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  {messages.actions.delete}
+                </Button>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="compact"
+                className="px-3.5 py-2 text-xs"
+                onClick={requestClose}
+              >
+                {messages.actions.cancel}
+              </Button>
+              {canEdit ? (
+                <Button
+                  type={
+                    drawerTab === "details" ||
+                    (drawerTab === "reminder" && reminderSavable && canSaveAlert) ||
+                    drawerTab === "recurrence"
+                      ? "submit"
+                      : "button"
+                  }
+                  size="compact"
+                  className="px-4 py-2 text-xs"
+                  pending={itemPending || alertPending}
+                  data-testid={
+                    drawerTab === "details"
+                      ? "todo-item-save"
+                      : drawerTab === "reminder"
+                        ? "todo-alert-save"
+                        : "todo-repeat-save"
+                  }
+                  form={
+                    drawerTab === "details"
+                      ? "todo-item-form"
+                      : drawerTab === "reminder"
+                        ? "todo-alert-form"
+                        : "todo-repeat-form"
+                  }
+                >
+                  {messages.todoItems.saveChanges}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
 
         {todoItem ? (
           <ConfirmDialog

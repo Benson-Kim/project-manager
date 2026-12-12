@@ -41,6 +41,11 @@ describe("getTodoRecurrence", () => {
         weekday: 5,
         endsOn: "2027-06-30",
         endsAfter: null,
+        monthDay: null,
+        scheduleBasis: "scheduled",
+        weekendHandling: "allow",
+        yearMonth: null,
+        yearDay: null,
       },
     });
     expect(execProc).toHaveBeenCalledWith("usp_TodoRecurrence_GetById", {
@@ -108,6 +113,7 @@ describe("listTodoCalendar", () => {
       ProjectId: null,
       From: "2026-10-26",
       To: "2026-12-06",
+      OnlyMine: false,
     });
     expect(r.todos.map((t) => [t.todoItemId, t.startDate, t.rowVer, t.actorAccess])).toEqual([
       [4, "2026-10-30", 11, "Contributor"],

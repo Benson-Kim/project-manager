@@ -1,7 +1,7 @@
 import { buildDocx } from "@/lib/docx/package";
 import {
   CONTENT_WIDTH,
-  anchorLink,
+  contentsLine,
   definitionTable,
   heading,
   pageBreak,
@@ -9,6 +9,7 @@ import {
   table,
   title,
 } from "@/lib/docx/ooxml";
+import { reportPageNumbers } from "./pdf-report";
 import { buildReportDocument, type ReportDocument } from "./report-document";
 import type { GovernanceSettings } from "../schemas/settings";
 import type {
@@ -33,6 +34,7 @@ function fitWidths(widths: readonly number[]): number[] {
 
 function renderBlocks(document: ReportDocument): string {
   const parts: string[] = [];
+  const pageOf = reportPageNumbers(document);
   // The two marks of a pair share an id, and every pair in one file needs its own.
   let markId = 1;
   for (const block of document.blocks) {
@@ -53,9 +55,9 @@ function renderBlocks(document: ReportDocument): string {
         parts.push(heading(block.heading, 1));
         for (const entry of block.entries) {
           parts.push(
-            anchorLink(entry.text, entry.anchor, {
-              indent: entry.level === 2 ? 360 : 0,
-              spaceAfter: 60,
+            contentsLine(entry.text, entry.anchor, pageOf.get(entry.anchor) ?? null, {
+              indent: (entry.level - 1) * 360,
+              bold: entry.level === 1,
             }),
           );
         }

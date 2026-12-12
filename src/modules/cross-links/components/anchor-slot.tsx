@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { messages } from "@/lib/messages";
-import type { CrossLinkEndpointDto, CrossLinkItem } from "../schemas/cross-link";
+import type { CrossLinkItem } from "../schemas/cross-link";
 import { rowAnchorIdentity, type CrossLinkAnchorKind } from "../schemas/location";
 import { useCrossLinkMenu } from "./context-menu-bridge";
 import { StickyMark, STICKY_MARK_TRIGGER } from "./sticky-mark";
@@ -11,8 +11,16 @@ import { splitMarks, stickyMarkName } from "./sticky-mark-model";
 
 const RETURN_HOP_KEY = "pm:cross-link-return:v1";
 
-export function rememberCrossLinkReturnHop(from: CrossLinkEndpointDto, to: CrossLinkEndpointDto) {
+const ARRIVAL_KEY = "pm:cross-link-arrival:v1";
+const ARRIVAL_TTL_MS = 60_000;
+
+/**
+ * Following a link: the way back is kept for the screen it lands on, and so is which link was
+ * followed, so that screen can find the link's passage and open its note (ADR-0074 §3.6).
+ */
+export function rememberCrossLinkReturnHop(link: CrossLinkItem) {
   if (typeof window === "undefined") return;
+  const { here: from, there: to } = link;
   try {
     window.sessionStorage.setItem(
       RETURN_HOP_KEY,
@@ -23,8 +31,43 @@ export function rememberCrossLinkReturnHop(from: CrossLinkEndpointDto, to: Cross
         savedAtMs: Date.now(),
       }),
     );
+    window.sessionStorage.setItem(
+      ARRIVAL_KEY,
+      JSON.stringify({
+        crossLinkId: link.crossLinkId,
+        targetPath: to.href.split("#")[0]?.split("?")[0],
+        savedAtMs: Date.now(),
+      }),
+    );
   } catch {
     // Ignore storage issues.
+  }
+}
+
+/** The link just followed to this screen, once: the next visit is an ordinary one. */
+export function consumeCrossLinkArrival(currentPathname: string): number | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(ARRIVAL_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      crossLinkId?: unknown;
+      targetPath?: unknown;
+      savedAtMs?: unknown;
+    };
+    if (parsed.targetPath !== currentPathname) return null;
+    window.sessionStorage.removeItem(ARRIVAL_KEY);
+    if (
+      typeof parsed.crossLinkId !== "number" ||
+      !Number.isInteger(parsed.crossLinkId) ||
+      parsed.crossLinkId <= 0 ||
+      typeof parsed.savedAtMs !== "number" ||
+      Date.now() - parsed.savedAtMs > ARRIVAL_TTL_MS
+    )
+      return null;
+    return parsed.crossLinkId;
+  } catch {
+    return null;
   }
 }
 
@@ -187,7 +230,7 @@ function LinkMark({
     >
       <Link
         href={link.there.href}
-        onClick={() => rememberCrossLinkReturnHop(link.here, link.there)}
+        onClick={() => rememberCrossLinkReturnHop(link)}
         className={STICKY_MARK_TRIGGER}
         title={`${link.linkTitle} — ${messages.crossLinks.targetPrefix} ${link.there.label}`}
       >

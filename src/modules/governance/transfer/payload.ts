@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { MAX_ROWS } from "@/modules/transfer/envelope";
+import type { PayloadMigrations } from "@/modules/transfer/migrate";
 
-export const GOVERNANCE_SCHEMA_VERSION = 1;
+/** 2: a report names its work packages as a list, workPackageUids, where 1 named one at most. */
+export const GOVERNANCE_SCHEMA_VERSION = 2;
 
 const uid = z.guid();
 const day = z.iso.date();
@@ -130,7 +132,8 @@ const reportEntry = z.strictObject({
   uid,
   reportType: z.enum(["CKR", "HGR", "ESR", "EPR", "EXR", "ISR", "LER", "PID"]),
   stageUid: uid.nullable(),
-  deliverableUid: outsideUid,
+  /** Outside references, like outsideUid: each resolves against the target project alone. */
+  workPackageUids: z.array(uid).max(200),
   title: z.string().trim().min(1).max(255),
   documentNumber: z.string().max(120),
   versionLabel: z.string().max(20),
@@ -172,3 +175,26 @@ export type FollowOnEntry = z.infer<typeof followOnEntry>;
 export type LessonEntry = z.infer<typeof lessonEntry>;
 export type ReportEntry = z.infer<typeof reportEntry>;
 export type GovernancePayload = z.infer<typeof governancePayloadSchema>;
+
+/**
+ * Older files brought forward. A version 1 report named at most one work package, deliverableUid;
+ * it becomes the one entry of workPackageUids. Anything malformed is left for the schema to refuse.
+ */
+export const GOVERNANCE_PAYLOAD_MIGRATIONS: PayloadMigrations = {
+  1: (payload) => {
+    if (typeof payload !== "object" || payload === null) return payload;
+    const reports = (payload as { reports?: unknown }).reports;
+    if (!Array.isArray(reports)) return payload;
+    return {
+      ...payload,
+      reports: reports.map((report: unknown) => {
+        if (typeof report !== "object" || report === null) return report;
+        const { deliverableUid, ...rest } = report as { deliverableUid?: unknown };
+        return {
+          ...rest,
+          workPackageUids: typeof deliverableUid === "string" ? [deliverableUid] : [],
+        };
+      }),
+    };
+  },
+};

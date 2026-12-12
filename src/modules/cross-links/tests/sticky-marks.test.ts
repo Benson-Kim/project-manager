@@ -35,6 +35,7 @@ function note(pageNoteId: number, body: string): PageNoteItem {
     createdBy: 4,
     createdAtUtc: "2026-11-27T09:00:00.000Z",
     updatedAtUtc: null,
+    isHidden: false,
     rowVer: 1,
   };
 }

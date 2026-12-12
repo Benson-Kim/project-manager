@@ -111,4 +111,26 @@ describe("to-do SQL guardrails", () => {
     const text = sql("usp_TodoItem_List");
     expect(text).toMatch(/\[Assignee\] LIKE N'%' \+ @Search \+ N'%' ESCAPE N'\\'/);
   });
+
+  it("the create and update procs persist prototype Details fields", () => {
+    for (const name of ["usp_TodoItem_Create", "usp_TodoItem_Update"]) {
+      const text = sql(name);
+      for (const field of ["@TodoType", "@EffortHours"]) {
+        expect(text).toContain(field);
+      }
+    }
+  });
+
+  it("the recurrence proc persists prototype recurrence metadata", () => {
+    const text = sql("usp_TodoRecurrence_Set");
+    for (const field of [
+      "@MonthDay",
+      "@ScheduleBasis",
+      "@WeekendHandling",
+      "@YearMonth",
+      "@YearDay",
+    ]) {
+      expect(text).toContain(field);
+    }
+  });
 });

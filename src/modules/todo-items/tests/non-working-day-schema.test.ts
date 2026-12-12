@@ -45,7 +45,7 @@ describe("createNonWorkingDaysInput", () => {
   });
 
   it("refuses an unknown kind or mark", () => {
-    expect(() => createNonWorkingDaysInput.parse({ ...vacation, kind: "sick" })).toThrow();
+    expect(() => createNonWorkingDaysInput.parse({ ...vacation, kind: "nap" })).toThrow();
     expect(() => createNonWorkingDaysInput.parse({ ...vacation, icon: "rocket" })).toThrow();
   });
 
@@ -99,6 +99,10 @@ describe("nonWorkingDayRowSchema", () => {
     expect(nonWorkingDayRowSchema.parse(row)).toEqual({
       nonWorkingDayId: 3,
       userId: 7,
+      scope: "own",
+      personId: null,
+      personName: null,
+      canEdit: true,
       day: "2026-12-24",
       kind: "vacation",
       icon: "palm-tree",
@@ -114,6 +118,6 @@ describe("nonWorkingDayRowSchema", () => {
   });
 
   it("refuses a kind the app does not know", () => {
-    expect(() => nonWorkingDayRowSchema.parse({ ...row, DayKind: "sick" })).toThrow();
+    expect(() => nonWorkingDayRowSchema.parse({ ...row, DayKind: "nap" })).toThrow();
   });
 });

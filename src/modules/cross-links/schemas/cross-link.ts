@@ -14,6 +14,7 @@ import {
   type LocationAnchor,
   type StickyColor,
 } from "./location";
+import { passageSchema, type Passage } from "./passage";
 
 const CONTROL_CHARS_SINGLE = /[\u0000-\u001F\u007F]/g;
 const CONTROL_CHARS_MULTI = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
@@ -53,6 +54,8 @@ export function plainTextOptional(maxLen: number, multiline = false) {
 
 export const endpointWithLabelSchema = locationAnchorSchema.extend({
   label: plainTextRequired(MAX_ENDPOINT_LABEL_LEN, false),
+  /** The words the end was made from, when it was made from a selection (ADR-0074 §3.6). */
+  passage: passageSchema.nullable().optional(),
 });
 
 export type EndpointWithLabel = z.infer<typeof endpointWithLabelSchema>;
@@ -96,16 +99,23 @@ export const createCrossLinkInput = z
 
 export type CreateCrossLinkInput = z.input<typeof createCrossLinkInput>;
 
-export const updateCrossLinkInput = z.object({
-  crossLinkId: z.number().int().positive(),
-  linkTitle: plainTextRequired(MAX_LINK_TITLE_LEN, false),
-  noteText: plainTextOptional(MAX_LINK_NOTE_LEN, true),
-  color: z.enum(STICKY_COLORS).default("yellow"),
-  side: crossLinkSideSchema.optional(),
-  posX: stickyPlace.optional(),
-  posY: stickyPlace.optional(),
-  rowVer: z.coerce.number().int().positive(),
-});
+export const updateCrossLinkInput = z
+  .object({
+    crossLinkId: z.number().int().positive(),
+    linkTitle: plainTextRequired(MAX_LINK_TITLE_LEN, false),
+    noteText: plainTextOptional(MAX_LINK_NOTE_LEN, true),
+    color: z.enum(STICKY_COLORS).default("yellow"),
+    side: crossLinkSideSchema.optional(),
+    posX: stickyPlace.optional(),
+    posY: stickyPlace.optional(),
+    /** This side's note folded to a mark in its place (ADR-0074 §3.6); needs `side`. */
+    hidden: z.boolean().optional(),
+    rowVer: z.coerce.number().int().positive(),
+  })
+  .refine((val) => val.hidden === undefined || val.side !== undefined, {
+    path: ["side"],
+    message: "Say which end to hide",
+  });
 
 export type UpdateCrossLinkInput = z.input<typeof updateCrossLinkInput>;
 
@@ -155,6 +165,14 @@ export const crossLinkDbRowSchema = z.object({
   EndAPosY: z.coerce.number().int(),
   EndBPosX: z.coerce.number().int(),
   EndBPosY: z.coerce.number().int(),
+  EndAQuote: z.string().nullable().optional(),
+  EndAQuotePrefix: z.string().nullable().optional(),
+  EndAQuoteSuffix: z.string().nullable().optional(),
+  EndAHidden: z.boolean().optional().default(false),
+  EndBQuote: z.string().nullable().optional(),
+  EndBQuotePrefix: z.string().nullable().optional(),
+  EndBQuoteSuffix: z.string().nullable().optional(),
+  EndBHidden: z.boolean().optional().default(false),
   LinkTitle: z.string(),
   NoteText: z.string().nullable(),
   Color: z.enum(STICKY_COLORS),
@@ -169,6 +187,10 @@ export interface CrossLinkEndpointDto extends LocationAnchor {
   href: string;
   posX: number;
   posY: number;
+  /** The words this end was made from, or null for the whole place. */
+  passage: Passage | null;
+  /** This end's note is folded to a mark in its place. */
+  hidden: boolean;
 }
 
 export interface CrossLinkItem {
@@ -208,6 +230,14 @@ export type CrossLinkDbRow = {
   EndAPosY: number;
   EndBPosX: number;
   EndBPosY: number;
+  EndAQuote?: string | null;
+  EndAQuotePrefix?: string | null;
+  EndAQuoteSuffix?: string | null;
+  EndAHidden?: boolean;
+  EndBQuote?: string | null;
+  EndBQuotePrefix?: string | null;
+  EndBQuoteSuffix?: string | null;
+  EndBHidden?: boolean;
   LinkTitle: string;
   NoteText: string | null;
   Color: StickyColor;

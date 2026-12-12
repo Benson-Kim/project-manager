@@ -39,7 +39,7 @@ BEGIN
            Body,
            Color,
            PosX,
-           PosY,
+           PosY, IsHidden,
            CreatedBy,
            CreatedAtUtc,
            UpdatedAtUtc,

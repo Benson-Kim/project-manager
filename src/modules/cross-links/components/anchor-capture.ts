@@ -160,12 +160,15 @@ export function writeElectronContextMenuHint(params: {
   const canCompleteLink =
     Boolean(pending) && endpoint !== null && !isSameEndpoint(pending as LocationAnchor, endpoint);
   const pendingLabel = pending && pending.label ? pending.label.slice(0, 40) : null;
+  // Selected words make the link's end that passage (ADR-0074 §3.6), so the menu says so.
+  const fromSelection = Boolean(endpoint?.passage);
 
   document.documentElement.dataset.pmContextMenu = JSON.stringify({
     canAddNote,
     canAddLink,
     canCompleteLink,
     pendingLabel,
+    fromSelection,
   });
 }
 

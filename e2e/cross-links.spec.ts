@@ -13,18 +13,54 @@ import { closeAlarmToast } from "./support/alarms";
 const C = messages.crossLinks;
 const S = { ...messages.sticky, colour: C.colors };
 
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-    .analyze();
+/**
+ * The dashboard's to-do calendar is buttons wall to wall, so a note there always covers some, and
+ * the target-size check reports the covered ones. The calendar's own scan is in the planner specs;
+ * the note specs leave it out and scan the notes and the rest of the page.
+ */
+const UNDER_DASHBOARD_NOTES = ['[data-testid="todo-view-bar"]', '[data-testid="todo-calendar"]'];
+
+async function axeClean(page: Page, exclude: string[] = []) {
+  // Scan the page from its top: scrolled, the sticky to-do toolbar lies over the calendar's
+  // header, and the target-size check reads that as the header's buttons being covered.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  let scan = new AxeBuilder({ page });
+  for (const selector of exclude) scan = scan.exclude(selector);
+  const results = await scan.withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(results.violations).toEqual([]);
 }
+
+/**
+ * The words of the dashboard note the running test wrote. A test that fails part-way leaves its
+ * note on the dashboard, where it covers what the retry (and later specs) press; this takes it off.
+ */
+let dashboardNote: string | null = null;
+
+test.afterEach(async ({ page }, testInfo) => {
+  const body = dashboardNote;
+  dashboardNote = null;
+  if (!body || testInfo.status === testInfo.expectedStatus) return;
+  await page.goto("/");
+  const left = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: body });
+  // A note folded to a mark is opened first, so that it can be removed.
+  const mark = page.locator(`[data-testid$="-mark"][aria-label*="${body.slice(0, 40)}"]`);
+  // The board is read after the page: give it a moment to show either form of the note.
+  await expect(left.or(mark).first())
+    .toBeVisible({ timeout: 15_000 })
+    .catch(() => undefined);
+  if (await mark.count()) await mark.first().click();
+  if (await left.count()) {
+    await left.first().getByRole("button", { name: S.remove }).click();
+    await expect(left).toHaveCount(0);
+  }
+});
 
 test("writes, moves and removes a page note in place, and hides it in print", async ({ page }) => {
   // Three round trips to SQL and two reloads of the busiest screen in the app.
   test.slow();
   const stamp = Date.now();
   const noteBody = `E2E page note ${stamp}`;
+  dashboardNote = noteBody;
 
   await page.goto("/");
   await expect(page.getByTestId("page-title")).toBeVisible();
@@ -61,12 +97,16 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   const kept = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: noteBody }).first();
   // The stickies are read from SQL after the page itself, which is slower than the default wait.
   await expect(kept).toBeVisible({ timeout: 15_000 });
+  // The reload keeps the scroll the right-click above caused: measure from the top, where the
+  // sticky toolbar is in its own place rather than over the calendar.
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   // A note goes where it is dropped: take it by its head and let go at a chosen spot on the page.
-  const board = (await page.getByTestId("sticky-board").boundingBox())!;
   const before = (await kept.boundingBox())!;
   const grabX = before.x + 20;
-  const target = { x: board.x + 60, y: board.y + 220 };
+  // Anywhere on the calendar grid, away from where the note was written.
+  const calendar = (await page.getByTestId("todo-calendar").boundingBox())!;
+  const target = { x: calendar.x + 40, y: calendar.y + 140 };
   await page.mouse.move(grabX, before.y + 14);
   await page.mouse.down();
   await page.mouse.move(target.x + (grabX - before.x), target.y + 14, { steps: 12 });
@@ -91,7 +131,7 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   const after = (await settled.boundingBox())!;
   expect(Math.abs(after.x - moved.x)).toBeLessThan(4);
 
-  await axeClean(page);
+  await axeClean(page, UNDER_DASHBOARD_NOTES);
 
   await settled.getByRole("button", { name: S.remove }).click();
   await expect(
@@ -203,5 +243,170 @@ test("creates a 1-to-1 cross-link across windows via Pending Portal Dock, jumps,
   await expect(
     second.locator('[data-testid^="cross-link-chip-"]').filter({ hasText: updatedTitle }),
   ).toHaveCount(0);
+  await second.close();
+});
+
+test("hides a page note to a mark in its place, keeps it hidden, and opens it again", async ({
+  page,
+}) => {
+  test.slow();
+  const noteBody = `E2E hidden note ${Date.now()}`;
+  dashboardNote = noteBody;
+  await page.goto("/");
+  await expect(page.getByTestId("page-title")).toBeVisible();
+  await closeAlarmToast(page);
+
+  await page.getByTestId("todo-calendar").click({ button: "right" });
+  await page.getByTestId("cl-menu-add-note").click();
+  const fresh = page.getByTestId("sticky-note-draft");
+  // A note not yet written down has nothing to fold away.
+  await expect(fresh.getByRole("button", { name: S.hide })).toHaveCount(0);
+  await fresh.getByRole("textbox", { name: S.body }).fill(noteBody);
+  await page.getByTestId("page-title").click();
+
+  const note = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: noteBody }).first();
+  await expect(note).toBeVisible({ timeout: 15_000 });
+  const noteId = await note.getAttribute("data-testid");
+  // The note folds away at once and saves after: wait for the save before reloading.
+  const saveHide = page.waitForResponse(
+    (res) =>
+      res.request().method() === "POST" &&
+      Boolean(res.request().headers()["next-action"]) &&
+      (res.request().postData() ?? "").includes('"isHidden":true'),
+  );
+  await note.getByRole("button", { name: S.hide }).click();
+  await saveHide;
+  const mark = page.getByTestId(`${noteId}-mark`);
+  await expect(mark).toBeVisible();
+  await expect(page.getByTestId(noteId!)).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByTestId(`${noteId}-mark`)).toBeVisible({ timeout: 15_000 });
+  await axeClean(page, UNDER_DASHBOARD_NOTES);
+  await page.getByTestId(`${noteId}-mark`).click();
+  const opened = page.getByTestId(noteId!);
+  await expect(opened).toContainText(noteBody);
+
+  await page.reload();
+  const kept = page.getByTestId(noteId!);
+  await expect(kept).toBeVisible({ timeout: 15_000 });
+  await kept.getByRole("button", { name: S.remove }).click();
+  await expect(page.getByTestId(noteId!)).toHaveCount(0);
+});
+
+test("links selected words and lands on them, opening the link's note at the other end", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now();
+  const phrase = `archive folder ${stamp}`;
+  const riskDesc = `E2E passage risk: on disk, include the ${phrase} before the audit.`;
+
+  await page.goto("/projects/2/risks-issues?view=list&id=new");
+  const form = page.getByTestId("risk-issue-form");
+  await form.getByRole("textbox", { name: messages.risksIssues.description }).fill(riskDesc);
+  await page.getByTestId("risk-issue-save").click();
+  await expect(page.getByTestId("toast-success").first()).toBeVisible({ timeout: 15_000 });
+  await page.goto(`/projects/2/risks-issues?view=list&q=${encodeURIComponent(String(stamp))}`);
+  await closeAlarmToast(page);
+
+  const row = page.locator("tr[data-cl-anchor='record']").filter({ hasText: riskDesc }).first();
+  await expect(row).toBeVisible();
+  const riskId = await row.getAttribute("data-cl-entity-id");
+  // Words are linked where they can be selected (ADR-0074 §3.6): a list cell is a button whose words
+  // are inert, so open the risk itself and select them in its description.
+  const riskUrl = `/projects/2/risks-issues?view=list&q=${stamp}&id=${riskId}`;
+  await page.goto(riskUrl);
+  const description = page
+    .getByTestId("risk-issue-form")
+    .getByRole("textbox", { name: messages.risksIssues.description });
+  await expect(description).toContainText(phrase);
+  await description.evaluate((el, words) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent?.indexOf(words) ?? -1;
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + words.length);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return;
+    }
+    throw new Error("phrase not found");
+  }, phrase);
+  // Right-click on the selected words themselves: pressing anywhere else would drop the selection.
+  const words = await page.evaluate(() => {
+    const r = window.getSelection()!.getRangeAt(0).getClientRects()[0]!;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.click(words.x, words.y, { button: "right" });
+  const linkItem = page.getByTestId("cl-menu-add-link");
+  await expect(linkItem).toHaveText(C.addPassageLinkMenu);
+  await linkItem.click();
+  await expect(page.getByTestId("pending-cross-link-dock")).toBeVisible();
+
+  const second = await context.newPage();
+  await second.goto("/projects/2/decisions?view=list");
+  await closeAlarmToast(second);
+  await expect(second.getByTestId("pending-cross-link-dock")).toBeVisible({ timeout: 10_000 });
+  await second.getByTestId("pending-cross-link-complete-here").click();
+  const dialog = second.getByRole("dialog", { name: C.dialogCreateLinkTitle });
+  // The selected words are the link's title until the person names it otherwise.
+  await expect(dialog.getByLabel(C.dialogLinkTitleLabel)).toHaveValue(phrase);
+  await dialog.getByRole("button", { name: messages.actions.save }).click();
+  await expect(dialog).toBeHidden();
+
+  const board = second.getByTestId("sticky-board");
+  const jump = board.locator('[data-testid^="board-cross-link-jump-"]').first();
+  await expect(board.locator('[data-testid^="board-cross-link-passage-"]').first()).toContainText(
+    phrase,
+  );
+  const linkId = (await jump.getAttribute("data-testid"))!.replace("board-cross-link-jump-", "");
+
+  // Fold the note at this end: following the link back here later opens it again.
+  const linkNote = second.getByTestId(`sticky-note-link-${linkId}`);
+  await linkNote.getByRole("button", { name: S.hide }).click();
+  await expect(second.getByTestId(`sticky-note-link-${linkId}-mark`)).toBeVisible();
+
+  // Follow the link from the risk's end: it lands on the selected words and marks them.
+  // From the list, where the risk's end shows in its row (the sheet would cover it).
+  await page.goto(`/projects/2/risks-issues?view=list&q=${stamp}`);
+  const riskEnd = page
+    .getByTestId(`board-cross-link-jump-${linkId}`)
+    .or(page.locator(`[data-testid="cross-link-chip-${linkId}"] a`))
+    .first();
+  await expect(riskEnd).toBeVisible({ timeout: 15_000 });
+  await riskEnd.click();
+  await page.waitForURL(/\/projects\/2\/decisions/);
+  await expect(page.getByTestId(`sticky-note-link-${linkId}`)).toBeVisible({ timeout: 15_000 });
+
+  await second.locator(`[data-testid="sticky-note-link-${linkId}-mark"]`).click();
+  await second
+    .getByTestId(`sticky-note-link-${linkId}`)
+    .locator(`[data-testid="board-cross-link-jump-${linkId}"]`)
+    .click();
+  await second.waitForURL(/\/projects\/2\/risks-issues/);
+  await expect
+    .poll(() => second.evaluate(() => CSS.highlights?.has("cl-passage") ?? false), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+  const marked = await second.evaluate(() => {
+    const mark = CSS.highlights.get("cl-passage") as unknown as Set<Range>;
+    return [...mark][0]?.toString() ?? "";
+  });
+  expect(marked.replace(/\s+/g, " ")).toBe(phrase);
+
+  // Clean up from the decisions end, where the link's note is open.
+  await page
+    .getByTestId(`sticky-note-link-${linkId}`)
+    .getByRole("button", { name: S.remove })
+    .click();
+  const confirm = page.getByRole("dialog", { name: C.confirmDeleteLinkTitle });
+  await confirm.getByRole("button", { name: C.deleteAction }).click();
+  await expect(page.getByTestId(`sticky-note-link-${linkId}`)).toHaveCount(0);
   await second.close();
 });

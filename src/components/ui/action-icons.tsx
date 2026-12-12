@@ -48,3 +48,23 @@ export function BinIcon({ className = "size-4 shrink-0" }: { className?: string 
     </svg>
   );
 }
+
+/** The one pencil for editing a thing in place. */
+export function EditIcon({ className = "size-4 shrink-0" }: { className?: string }) {
+  return (
+    <svg {...STROKE} data-icon="edit" className={className}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+/** A calendar with a plus: add this to the user's own calendar. */
+export function CalendarAddIcon({ className = "size-4 shrink-0" }: { className?: string }) {
+  return (
+    <svg {...STROKE} data-icon="calendar-add" className={className}>
+      <rect x="3" y="4" width="18" height="17" rx="2" />
+      <path d="M3 9h18M8 2v4M16 2v4M12 12v6M9 15h6" />
+    </svg>
+  );
+}

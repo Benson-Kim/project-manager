@@ -189,6 +189,8 @@ export function newImage(
     id: newBlockId("img"),
     title: asset.title,
     src: asset.src,
+    originalSrc: null,
+    markup: null,
     accent: asset.accent ?? "#6366F1",
     caption: asset.caption ?? asset.title,
     align: "center",

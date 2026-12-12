@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { expandOccurrences, type RecurrenceRule } from "@/modules/todo-items/recurrence";
+import {
+  expandOccurrences,
+  upcomingDates,
+  type RecurrenceRule,
+} from "@/modules/todo-items/recurrence";
 
 const rule = (r: Partial<RecurrenceRule> & Pick<RecurrenceRule, "unit">): RecurrenceRule => ({
   every: 1,
@@ -10,6 +14,11 @@ const rule = (r: Partial<RecurrenceRule> & Pick<RecurrenceRule, "unit">): Recurr
   weekday: null,
   endsOn: null,
   endsAfter: null,
+  monthDay: null,
+  scheduleBasis: "scheduled",
+  weekendHandling: "allow",
+  yearMonth: null,
+  yearDay: null,
   ...r,
 });
 
@@ -255,5 +264,75 @@ describe("expandOccurrences: the window and the cap", () => {
     expect(
       expand("2026-11-01", { unit: "Day" }, "2026-11-01", "2026-11-01").occurrences[0]?.dueDate,
     ).toBeNull();
+  });
+});
+
+describe("expandOccurrences: weekend handling and yearly rules", () => {
+  // 2026-11-07 is a Saturday, 2026-11-08 a Sunday.
+  it("moves a weekend day to the Friday before", () => {
+    expect(
+      days("2026-11-05", { unit: "Day", weekendHandling: "prevFri" }, "2026-11-05", "2026-11-10"),
+    ).toEqual(["2026-11-05#0", "2026-11-06#1", "2026-11-09#4", "2026-11-10#5"]);
+  });
+
+  it("moves a weekend day to the Monday after, even from just before the window", () => {
+    expect(
+      days("2026-11-05", { unit: "Day", weekendHandling: "nextMon" }, "2026-11-09", "2026-11-10"),
+    ).toEqual(["2026-11-09#2", "2026-11-10#5"]);
+  });
+
+  it("leaves an hourly rule on the weekend", () => {
+    expect(
+      times(
+        "2026-11-07",
+        { unit: "Hour", every: 24, startTime: "08:00", weekendHandling: "nextMon" },
+        "2026-11-07",
+        "2026-11-07",
+      ),
+    ).toEqual(["2026-11-07T08:00:00"]);
+  });
+
+  it("repeats every 2 years on the chosen month and day", () => {
+    expect(
+      days(
+        "2026-01-10",
+        { unit: "Month", every: 24, monthMode: "DayOfMonth", yearMonth: 2, yearDay: 15 },
+        "2028-03-01",
+        "2028-03-31",
+      ),
+    ).toEqual(["2028-03-15#1"]);
+  });
+
+  it("uses the chosen day of the month, not the start's", () => {
+    expect(
+      days(
+        "2026-11-04",
+        { unit: "Month", monthMode: "DayOfMonth", monthDay: 20 },
+        "2026-11-01",
+        "2026-12-31",
+      ),
+    ).toEqual(["2026-11-20#0", "2026-12-20#1"]);
+  });
+});
+
+describe("upcomingDates", () => {
+  it("looks past one calendar window for a quarterly rule", () => {
+    expect(
+      upcomingDates(
+        { startDate: "2026-01-15", dueDate: null },
+        rule({ unit: "Month", every: 3, monthMode: "DayOfMonth", monthDay: 15 }),
+        "2026-12-10",
+      ),
+    ).toEqual(["2027-01-15", "2027-04-15", "2027-07-15", "2027-10-15"]);
+  });
+
+  it("stops at the rule's end", () => {
+    expect(
+      upcomingDates(
+        { startDate: "2026-12-01", dueDate: null },
+        rule({ unit: "Week", weekdays: 1, endsAfter: 2 }),
+        "2026-12-01",
+      ),
+    ).toEqual(["2026-12-07", "2026-12-14"]);
   });
 });

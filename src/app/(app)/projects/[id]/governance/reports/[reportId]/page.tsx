@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
+import { reportPages } from "@/modules/governance/exports/pdf-report";
 import { GovernanceReportEditor } from "@/modules/governance/components/governance-report-editor";
 import { buildReportDocument } from "@/modules/governance/exports/report-document";
 import { getGovernanceSettings } from "@/modules/governance/repository/governance-settings";
@@ -51,8 +51,7 @@ export default async function GovernanceReportPage({
 
   return (
     <>
-      <PageHeader title={bundle.report.title} />
-      <div className="mt-3">
+      <div>
         <GovernanceReportEditor
           projectId={projectId}
           report={bundle.report}
@@ -60,6 +59,7 @@ export default async function GovernanceReportPage({
           approvals={bundle.approvals}
           distribution={bundle.distribution}
           preview={preview.blocks}
+          previewPages={reportPages(preview)}
           canEdit={allows("governance:update")}
         />
       </div>

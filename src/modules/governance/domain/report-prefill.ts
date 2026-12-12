@@ -24,6 +24,8 @@ import type {
 
 /** A work breakdown item, as a report lists it. */
 export interface SourceDeliverable {
+  /** The top-level item it sits under, or its own id when it is one: its work package. */
+  workPackageId: number;
   reference: string;
   name: string;
   status: string;
@@ -32,6 +34,19 @@ export interface SourceDeliverable {
   isWorkPackage: boolean;
   actualDate: string | null;
   deadline: string | null;
+}
+
+/**
+ * A report's WBS items narrowed to the work packages its author picked, and what sits under them.
+ * A report that picked none covers the whole breakdown, as it always has.
+ */
+export function withinWorkPackages(
+  deliverables: readonly SourceDeliverable[],
+  workPackageIds: readonly number[],
+): SourceDeliverable[] {
+  if (workPackageIds.length === 0) return [...deliverables];
+  const picked = new Set(workPackageIds);
+  return deliverables.filter((item) => picked.has(item.workPackageId));
 }
 
 /** A risks and issues register entry. */

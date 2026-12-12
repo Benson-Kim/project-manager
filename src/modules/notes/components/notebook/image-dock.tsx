@@ -101,14 +101,15 @@ export interface ImageDockProps {
     values: { exposure: number; clarity: number; warmth: number; saturation: number },
   ) => void;
   onCrop: () => void;
+  onMarkUp: () => void;
   onPair: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }
 
 /**
- * The quiet dock that follows the selected picture (ADR-0084): where it sits, crop, the style and
- * optics inspector, pairing, duplicate and delete. A picture inside a pair cannot be moved around
+ * The quiet dock that follows the selected picture (ADR-0084): where it sits, crop, mark up
+ * (ADR-0087), the style and optics inspector, pairing, download, duplicate and delete. A picture inside a pair cannot be moved around
  * the column, so those controls rest.
  */
 export function ImageDock({
@@ -122,6 +123,7 @@ export function ImageDock({
   onFilter,
   onPreset,
   onCrop,
+  onMarkUp,
   onPair,
   onDuplicate,
   onDelete,
@@ -186,6 +188,14 @@ export function ImageDock({
           </button>
           <button
             type="button"
+            onClick={onMarkUp}
+            data-testid="picture-mark-up"
+            className="rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {M.markUp}
+          </button>
+          <button
+            type="button"
             onClick={onToggleInspector}
             className="rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
           >
@@ -203,6 +213,26 @@ export function ImageDock({
         </div>
 
         <div className="flex items-center gap-0.5">
+          <a
+            href={image.src}
+            download={image.title || true}
+            aria-label={M.downloadPicture}
+            data-testid="picture-download"
+            className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M12 3v12" />
+              <polyline points="7 10 12 15 17 10" />
+              <path d="M4 19h16" />
+            </svg>
+          </a>
           <button
             type="button"
             onClick={onDuplicate}

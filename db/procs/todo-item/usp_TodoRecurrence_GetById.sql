@@ -17,7 +17,8 @@ BEGIN
          @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
 
     SELECT r.TodoItemId, r.RepeatUnit, r.RepeatEvery, r.StartTime, r.Weekdays, r.MonthMode, r.Ordinal,
-           r.[Weekday], r.EndsOn, r.EndsAfter, CAST(t.RowVer AS BIGINT) AS RowVer
+           r.[Weekday], r.EndsOn, r.EndsAfter, r.MonthDay, r.ScheduleBasis, r.WeekendHandling,
+           r.YearMonth, r.YearDay, CAST(t.RowVer AS BIGINT) AS RowVer
     FROM app.TodoRecurrence r
     JOIN app.TodoItem t ON t.TodoItemId = r.TodoItemId
     WHERE r.TodoItemId = @TodoItemId

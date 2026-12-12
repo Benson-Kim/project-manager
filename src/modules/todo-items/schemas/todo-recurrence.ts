@@ -51,6 +51,11 @@ export const recurrenceRuleSchema = z
     weekday: z.number().int().min(1).max(7).nullable(),
     endsOn: ymd.nullable(),
     endsAfter: count.nullable(),
+    monthDay: z.number().int().min(1).max(31).nullable().default(null),
+    scheduleBasis: z.enum(["scheduled", "completion"]).default("scheduled"),
+    weekendHandling: z.enum(["allow", "prevFri", "nextMon"]).default("allow"),
+    yearMonth: z.number().int().min(0).max(11).nullable().default(null),
+    yearDay: z.number().int().min(1).max(31).nullable().default(null),
   })
   .strict()
   .superRefine((rule, ctx) => {
@@ -117,6 +122,17 @@ const ruleColumns = {
   Weekday: z.number().int().nullable(),
   EndsOn: z.date().nullable(),
   EndsAfter: z.number().int().nullable(),
+  MonthDay: z.number().int().nullable().default(null),
+  ScheduleBasis: z
+    .enum(["scheduled", "completion"])
+    .nullish()
+    .transform((v) => v ?? "scheduled"),
+  WeekendHandling: z
+    .enum(["allow", "prevFri", "nextMon"])
+    .nullish()
+    .transform((v) => v ?? "allow"),
+  YearMonth: z.number().int().nullable().default(null),
+  YearDay: z.number().int().nullable().default(null),
 };
 const ruleColumnsSchema = z.object(ruleColumns);
 
@@ -132,6 +148,11 @@ function ruleOf(r: z.output<typeof ruleColumnsSchema>): RecurrenceRule {
     weekday: r.Weekday,
     endsOn: dateOnly(r.EndsOn),
     endsAfter: r.EndsAfter,
+    monthDay: r.MonthDay,
+    scheduleBasis: r.ScheduleBasis,
+    weekendHandling: r.WeekendHandling,
+    yearMonth: r.YearMonth,
+    yearDay: r.YearDay,
   };
 }
 
@@ -192,7 +213,13 @@ export const todoOccurrenceRowSchema = z
 export type TodoOccurrenceRow = z.output<typeof todoOccurrenceRowSchema>;
 
 export const listTodoCalendarInput = z
-  .object({ projectId: z.number().int().positive().nullable(), from: ymd, to: ymd })
+  .object({
+    projectId: z.number().int().positive().nullable(),
+    from: ymd,
+    to: ymd,
+    /** Only the to-dos the actor created or is assigned to (a calendar feed, ADR-0086 §2.3). */
+    onlyMine: z.boolean().default(false),
+  })
   .strict()
   .refine(
     (w) =>
@@ -236,6 +263,7 @@ export const calendarTodoRowSchema = z
     Priority: z.string().nullable(),
     Status: z.string().nullable(),
     Assignee: z.string().nullable(),
+    AssigneePersonId: z.number().int().nullable().default(null),
     Notes: z.string().nullable(),
     ScheduledStart: z.date().nullable().optional(),
     ScheduledEnd: z.date().nullable().optional(),
@@ -255,6 +283,7 @@ export const calendarTodoRowSchema = z
     priority: r.Priority,
     status: r.Status,
     assignee: r.Assignee,
+    assigneePersonId: r.AssigneePersonId,
     noteLine: notesFirstLine(r.Notes),
     slot:
       r.ScheduledStart && r.ScheduledEnd

@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 import { escapeRegExp } from "./support/datasheet";
 import { waitForRichTextEditors } from "./support/editor";
+import { tool } from "./support/tools";
 
 /**
  * Columns a project adds to its daily activities, to-do list, suppliers and keywords: added
@@ -33,7 +34,7 @@ async function expectCreated(page: Page, form: string) {
 }
 
 async function addTextColumn(page: Page, title: string) {
-  await page.getByTestId("register-columns").click();
+  await (await tool(page, "register-columns")).click();
   const dialog = page.getByRole("dialog", { name: title });
   await expect(dialog.getByTestId("register-column")).toHaveCount(0);
   await dialog.getByTestId("register-column-add-name").fill(COLUMN);
@@ -69,10 +70,10 @@ async function expectOnMainMenu(
   await expect(page.getByRole("textbox", { name: cell(COLUMN, row) })).toHaveValue(value, {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("register-columns")).toBeVisible();
+  await expect(await tool(page, "register-columns")).toBeVisible();
 
   await page.goto(`${path}?view=list`);
-  await expect(page.getByTestId("view-list")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("data-view-table")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("register-columns")).toHaveCount(0);
   await expect(header(page, COLUMN)).toHaveCount(0);
 }

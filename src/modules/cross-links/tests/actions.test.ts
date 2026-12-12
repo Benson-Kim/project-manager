@@ -37,6 +37,7 @@ import {
   deleteCrossLinkAction,
   listLocationStickiesAction,
   updateCrossLinkAction,
+  updatePageNoteAction,
 } from "../actions";
 
 const SAMPLE_LINK_ROW = {
@@ -174,11 +175,161 @@ describe("cross-links server actions, repository parameter whitelists, and licen
       EndAPosY: 64,
       EndBPosX: 300,
       EndBPosY: 20,
+      EndAQuote: null,
+      EndAQuotePrefix: null,
+      EndAQuoteSuffix: null,
+      EndBQuote: null,
+      EndBQuotePrefix: null,
+      EndBQuoteSuffix: null,
       ActorUserId: 4,
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith("/projects/9/boards/5");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/projects/2/decisions");
     expect(res.ok).toBe(true);
+  });
+
+  it("sends each end's passage, and reads it back with each end's hidden state", async () => {
+    mockExecProc.mockResolvedValue([
+      {
+        ...SAMPLE_LINK_ROW,
+        EndBQuote: "include the archive folder",
+        EndBQuotePrefix: "Ondisk,",
+        EndBQuoteSuffix: ".Later",
+        EndAHidden: true,
+        EndBHidden: false,
+      },
+    ]);
+    const res = await createCrossLinkAction({
+      endA: {
+        moduleKey: "board",
+        projectId: 2,
+        entityId: 5,
+        subEntityId: null,
+        anchorKind: "page",
+        anchorKey: null,
+        label: "Sprint board",
+      },
+      endB: {
+        moduleKey: "decisions",
+        projectId: 2,
+        entityId: 33,
+        subEntityId: null,
+        anchorKind: "record",
+        anchorKey: "row:33",
+        label: "Decision 33",
+        passage: { exact: " include the\n archive folder ", prefix: "On disk,", suffix: ". Later" },
+      },
+      linkTitle: "Archive",
+      noteText: null,
+      color: "green",
+    });
+    expect(mockExecProc).toHaveBeenCalledWith(
+      "usp_CrossLink_Create",
+      expect.objectContaining({
+        EndAQuote: null,
+        EndBQuote: "include the archive folder",
+        EndBQuotePrefix: "Ondisk,",
+        EndBQuoteSuffix: ".Later",
+      }),
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.endA.hidden).toBe(true);
+    expect(res.data.endA.passage).toBeNull();
+    expect(res.data.endB.passage).toEqual({
+      exact: "include the archive folder",
+      prefix: "Ondisk,",
+      suffix: ".Later",
+    });
+  });
+
+  it("hides one end of a link, and refuses to hide without saying which end", async () => {
+    mockExecProc.mockResolvedValue([SAMPLE_LINK_ROW]);
+    const hidden = await updateCrossLinkAction({
+      crossLinkId: 11,
+      linkTitle: "Follow-up",
+      noteText: null,
+      color: "sky",
+      side: "B",
+      hidden: true,
+      rowVer: 3,
+    });
+    expect(hidden.ok).toBe(true);
+    expect(mockExecProc).toHaveBeenCalledWith(
+      "usp_CrossLink_Update",
+      expect.objectContaining({ Side: "B", Hidden: true }),
+    );
+    mockExecProc.mockClear();
+    const noSide = await updateCrossLinkAction({
+      crossLinkId: 11,
+      linkTitle: "Follow-up",
+      noteText: null,
+      color: "sky",
+      hidden: true,
+      rowVer: 3,
+    });
+    expect(noSide.ok).toBe(false);
+    expect(mockExecProc).not.toHaveBeenCalled();
+  });
+
+  it("hides a page note, and leaves its hidden state alone when not asked", async () => {
+    mockExecProc.mockResolvedValue([{ ...SAMPLE_NOTE_ROW, IsHidden: true }]);
+    const res = await updatePageNoteAction({
+      pageNoteId: 21,
+      body: "Check the archive",
+      color: "yellow",
+      posX: 10,
+      posY: 20,
+      isHidden: true,
+      rowVer: 4,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data.isHidden).toBe(true);
+    expect(mockExecProc).toHaveBeenCalledWith(
+      "usp_PageNote_Update",
+      expect.objectContaining({ IsHidden: true }),
+    );
+    await updatePageNoteAction({
+      pageNoteId: 21,
+      body: "Check the archive",
+      color: "yellow",
+      posX: 10,
+      posY: 20,
+      rowVer: 4,
+    });
+    expect(mockExecProc).toHaveBeenLastCalledWith(
+      "usp_PageNote_Update",
+      expect.objectContaining({ IsHidden: null }),
+    );
+  });
+
+  it("allows two passages on one page, but not the same place twice", async () => {
+    mockExecProc.mockResolvedValue([SAMPLE_LINK_ROW]);
+    const end = {
+      moduleKey: "decisions" as const,
+      projectId: 2,
+      entityId: 33,
+      subEntityId: null,
+      anchorKind: "page" as const,
+      anchorKey: null,
+      label: "Decision 33",
+    };
+    const two = await createCrossLinkAction({
+      endA: { ...end, passage: { exact: "first", prefix: "", suffix: "" } },
+      endB: { ...end, passage: { exact: "second", prefix: "", suffix: "" } },
+      linkTitle: "Within",
+      noteText: null,
+      color: "yellow",
+    });
+    expect(two.ok).toBe(true);
+    const same = await createCrossLinkAction({
+      endA: { ...end, passage: { exact: "first", prefix: "", suffix: "" } },
+      endB: { ...end, passage: { exact: "first", prefix: "x", suffix: "" } },
+      linkTitle: "Same",
+      noteText: null,
+      color: "yellow",
+    });
+    expect(same.ok).toBe(false);
   });
 
   it("maps SQL ADR-0040 NOT_FOUND and RowVer CONFLICT cleanly on update/delete", async () => {

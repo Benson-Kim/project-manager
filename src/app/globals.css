@@ -322,6 +322,19 @@ button:focus-visible {
   animation-timing-function: var(--ease-out-soft);
 }
 
+/* Toasts sit beside an open side sheet, never over its Save footer. */
+@media (min-width: 48rem) {
+  body:has([data-sheet="inspector"]) .toast-region {
+    right: 33.3333%;
+  }
+  body:has([data-sheet="wide"]) .toast-region {
+    right: 640px;
+  }
+  body:has([data-sheet="narrow"]) .toast-region {
+    right: 480px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
   ::view-transition-new(root) {
@@ -754,6 +767,24 @@ button:focus-visible {
 }
 
 .rich-text img.ProseMirror-selectednode {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A drawing (ADR-0088): its own size, never wider than the text column, in proportion. */
+.rich-text div[data-drawing] {
+  margin: 0.75rem 0;
+  max-width: 100%;
+  break-inside: avoid;
+}
+
+.rich-text div[data-drawing] > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.rich-text .ProseMirror-selectednode > [data-drawing-frame] {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -1207,6 +1238,22 @@ button:focus-visible {
   }
 }
 
+/* ── Printed governance reports ─────────────────────────────────────────────
+   The PDF export's page: A4 portrait, its 36pt margins, and the 14pt its footer
+   takes at the foot, so a printed copy breaks where the PDF does and agrees with
+   the page numbers in its own contents list.
+   ──────────────────────────────────────────────────────────────────────────── */
+@page report {
+  size: A4 portrait;
+  margin: 12.7mm 12.7mm 17.6mm;
+}
+
+@media print {
+  [data-print-page="report"] {
+    page: report;
+  }
+}
+
 /* ── Printed meeting minutes ────────────────────────────────────────────────
    Portrait A4: a named page, so the Gantt keeps its landscape @page.
    ──────────────────────────────────────────────────────────────────────────── */
@@ -1257,6 +1304,12 @@ button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
   background-color: var(--accent-soft);
+}
+
+/* The passage a cross-link was made from, marked where the link lands (ADR-0074 §3.6). */
+::highlight(cl-passage) {
+  background-color: var(--accent-soft);
+  text-decoration: underline 2px var(--focus);
 }
 
 /* ---------------------------------------------------------------------------

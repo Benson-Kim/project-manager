@@ -61,7 +61,12 @@ import {
 import { TODO_ITEM_BUILT_IN_COLUMNS } from "../schemas/columns";
 import { slotOf, slotText } from "../planner";
 import { TodoCalendarButton } from "./todo-calendar-dialog";
-import { TodoToolbar } from "./todo-toolbar";
+import { MenuSeparator } from "@/components/ui/menu";
+import { TodoExportMenuItem, TodoTypeMenuItems } from "./todo-toolbar";
+import { TodoAlertBell } from "./todo-alert-bell";
+import { TodoViewBar } from "./todo-view-bar";
+import { TodoBulkActions } from "./todo-bulk-actions";
+import { occupiedDay, TimeOffBadge } from "./time-off";
 import { notifySaved } from "@/lib/cross-window";
 
 type Row = TodoItemListRow;
@@ -152,6 +157,10 @@ function ReorderControls({
   );
 }
 
+/** The day a list row occupies: its slot's day, else its (next) due date. */
+const rowDay = (r: Row) =>
+  occupiedDay({ ScheduledStart: r.ScheduledStart, DueDate: listedDates(r).DueDate });
+
 const PILL =
   "inline-flex items-center rounded-full border border-line bg-surface-sunken px-1.5 py-0.5 text-xs font-medium text-ink-muted";
 
@@ -164,24 +173,41 @@ function RepeatsBadge({ className = "" }: { className?: string }) {
   );
 }
 
-/** A to-do placed on the planner: a lit dot, as on the diagram's save light, and when it is. */
+/**
+ * A to-do placed on the planner, and when it is. Under the list's Calendar header the time itself
+ * is the label, as the other cells show their values; on a card, the word says what it is.
+ */
 function CalendarMarker({
   row,
   className = "",
+  showWhen = false,
 }: {
   row: Pick<Row, "ScheduledStart" | "ScheduledEnd">;
   className?: string;
+  showWhen?: boolean;
 }) {
   const slot = slotOf(row.ScheduledStart, row.ScheduledEnd);
   if (!slot) return null;
   const when = slotText(slot);
+  // In the column: one line, the day and start time (the agreed date format); the end is in
+  // the title and for screen readers, so the cell never wraps into a bubble.
+  if (showWhen)
+    return (
+      <span
+        className={`whitespace-nowrap tabular-nums ${className}`}
+        title={messages.todoItems.planner.markerTitle(when)}
+        data-testid="todo-calendar-marker"
+      >
+        <span aria-hidden="true">{slot.start.slice(0, 16).replace("T", " ")}</span>
+        <span className="sr-only">{when}</span>
+      </span>
+    );
   return (
     <span
-      className={`${PILL} gap-1 ${className}`}
+      className={`${PILL} ${className}`}
       title={messages.todoItems.planner.markerTitle(when)}
       data-testid="todo-calendar-marker"
     >
-      <span aria-hidden="true" className="size-2 rounded-full bg-accent" />
       {messages.todoItems.planner.marker}
       <span className="sr-only">{when}</span>
     </span>
@@ -209,6 +235,7 @@ function buildColumns(
         <>
           {r.TodoItem}
           {r.Repeats ? <RepeatsBadge className="ml-1.5" /> : null}
+          <TimeOffBadge personId={r.AssigneePersonId} day={rowDay(r)} className="ml-1.5" />
         </>
       ),
     }),
@@ -216,14 +243,24 @@ function buildColumns(
       key: "Calendar",
       header: messages.todoItems.planner.marker,
       priority: 2,
-      render: (r) =>
-        canEditRow(r) ? (
-          <TodoCalendarButton row={r}>
-            <CalendarMarker row={r} />
-          </TodoCalendarButton>
-        ) : (
-          <CalendarMarker row={r} />
-        ),
+      // The whole cell is the control, tinted on hover like its neighbours' cells; the bell, when
+      // an alert is set, sits at its end.
+      render: (r) => (
+        <div className="-mx-3 -my-2 flex h-(--row-h) min-w-0 items-center">
+          {canEditRow(r) ? (
+            <TodoCalendarButton row={r} fill>
+              <CalendarMarker row={r} showWhen />
+            </TodoCalendarButton>
+          ) : (
+            <span className="flex min-w-0 flex-1 items-center px-3">
+              <CalendarMarker row={r} showWhen />
+            </span>
+          )}
+          <span className="pr-2 empty:hidden">
+            <TodoAlertBell todoItemId={r.TodoItemId} title={r.TodoItem} alertDay={r.AlertDay} />
+          </span>
+        </div>
+      ),
     },
     listColumn({
       key: "Status",
@@ -285,12 +322,16 @@ function buildColumns(
       editable: ownDates,
       render: (r) => formatDate(listedDates(r).StartDate),
     }),
-    {
-      key: "ProjectOrActivity",
-      header: messages.todoItems.projectOrActivity,
+    // The drawer's Type (and the CSV's): a managed list, edited in place like Status.
+    listColumn({
+      key: "TodoType",
+      header: messages.todoItems.todoType,
       priority: 3,
-      render: (r) => <Badge value={r.ProjectOrActivity} />,
-    },
+      field: "todoType",
+      list: "todo-item.type",
+      value: (r) => r.TodoType,
+      placeholder: P.todoType,
+    }),
     {
       key: "Reorder",
       header: messages.todoItems.reorderLabel,
@@ -315,7 +356,7 @@ const NO_COLUMNS = { create: false, update: false, delete: false };
 const overdueTone = (row: Row): OptionColor | null => (isOverdue(listedDates(row)) ? "red" : null);
 
 /**
- * To-do list: DataView with TodoToolbar; opening a row syncs ?id=. List view is
+ * To-do list: DataView under the shared TodoViewBar; opening a row syncs ?id=. List view is
  * a datasheet (ADR-0023): editable cells per the row's ActorAccess and a
  * new-entry row (this project's to-dos; on /todo, the project its Project cell
  * names — personal when none).
@@ -396,21 +437,32 @@ export function TodoView({
       getRowId={(row) => row.TodoItemId}
       getRowLabel={(row) => row.TodoItem ?? messages.app.untitled}
       onOpen={(row) => update({ id: String(row.TodoItemId) })}
-      renderToolbar={(viewToggle) => (
-        <TodoToolbar projectFilterOptions={projectFilterOptions}>
-          {columnSpace ? (
-            <CustomColumnsButton
-              projectId={columnSpace.projectId}
-              labels={labels}
-              columns={addedColumns}
-              can={canManageColumns}
-              builtIns={TODO_ITEM_BUILT_IN_COLUMNS}
-              actions={columnActions}
-              title={messages.customColumns.todoTitle}
-            />
-          ) : null}
-          {viewToggle}
-        </TodoToolbar>
+      renderToolbar={(_viewToggle, tableItems) => (
+        <TodoViewBar
+          view="list"
+          projectFilterOptions={projectFilterOptions}
+          more={
+            <>
+              {tableItems}
+              {columnSpace ? (
+                <CustomColumnsButton
+                  asMenuItem
+                  projectId={columnSpace.projectId}
+                  labels={labels}
+                  columns={addedColumns}
+                  can={canManageColumns}
+                  builtIns={TODO_ITEM_BUILT_IN_COLUMNS}
+                  actions={columnActions}
+                  title={messages.customColumns.todoTitle}
+                />
+              ) : null}
+              <MenuSeparator />
+              <TodoTypeMenuItems />
+              <MenuSeparator />
+              <TodoExportMenuItem />
+            </>
+          }
+        />
       )}
       renderCard={(row) => (
         <div className="flex flex-col gap-2">
@@ -420,6 +472,12 @@ export function TodoView({
             <Badge value={row.Priority} />
             {row.Repeats ? <RepeatsBadge /> : null}
             <CalendarMarker row={row} />
+            <TimeOffBadge personId={row.AssigneePersonId} day={rowDay(row)} />
+            <TodoAlertBell
+              todoItemId={row.TodoItemId}
+              title={row.TodoItem}
+              alertDay={row.AlertDay}
+            />
           </div>
           {projects && row.ProjectName ? (
             <p className="text-xs text-ink-muted">
@@ -443,6 +501,9 @@ export function TodoView({
       )}
       columns={shownColumns}
       sort={TODO_ITEM_SORT}
+      bulkActions={(selectedIds, clear) => (
+        <TodoBulkActions rows={rows} selectedIds={selectedIds} clear={clear} />
+      )}
       datasheet={{
         canEditRow,
         saveCell,
@@ -463,15 +524,32 @@ export function TodoView({
           : undefined,
       }}
       empty={
-        filtersActive ? (
-          <EmptyState title={messages.list.zeroResultsTitle} body={messages.list.zeroResultsBody} />
-        ) : (
-          <EmptyState
-            title={messages.list.emptyTitle}
-            body={emptyBody ?? messages.todoItems.emptyBody}
-            action={newTodoAction}
+        // DataView shows this instead of its toolbar: keep the bar, so the views stay a click away.
+        <div className="flex flex-col gap-3">
+          <TodoViewBar
+            view="list"
+            projectFilterOptions={projectFilterOptions}
+            more={
+              <>
+                <TodoTypeMenuItems />
+                <MenuSeparator />
+                <TodoExportMenuItem />
+              </>
+            }
           />
-        )
+          {filtersActive ? (
+            <EmptyState
+              title={messages.list.zeroResultsTitle}
+              body={messages.list.zeroResultsBody}
+            />
+          ) : (
+            <EmptyState
+              title={messages.list.emptyTitle}
+              body={emptyBody ?? messages.todoItems.emptyBody}
+              action={newTodoAction}
+            />
+          )}
+        </div>
       }
     />
   );

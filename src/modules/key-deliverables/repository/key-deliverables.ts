@@ -354,10 +354,13 @@ export interface DeliverableOption {
 export async function listDeliverableOptions(
   projectId: number,
   actorUserId: number,
+  { workPackagesOnly = false }: { workPackagesOnly?: boolean } = {},
 ): Promise<DeliverableOption[]> {
   const { items } = await getWbs(projectId, actorUserId);
   const wbs = buildWbs(items);
-  return wbs.order.map((id) => {
+  // The work packages are the breakdown's top level, as governance reports read them.
+  const ids = workPackagesOnly ? wbs.rootIds : wbs.order;
+  return ids.map((id) => {
     const node = wbs.nodes.get(id)!;
     const name = node.item.name.trim();
     return { id, label: name ? `${node.code} ${name}` : node.code };

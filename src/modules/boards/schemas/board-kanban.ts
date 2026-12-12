@@ -269,7 +269,8 @@ export function kanbanJson(cards: readonly BoardCardListRow[], context: KanbanJs
 }
 
 export type ColumnCategory = "todo" | "doing" | "done";
-export type LaneTone = "gray" | "blue" | "orange" | "purple" | "green";
+export type { LaneTone } from "@/components/ui/kanban/kanban-lanes";
+import type { LaneTone } from "@/components/ui/kanban/kanban-lanes";
 
 const DOING_TONES = ["blue", "orange", "purple"] as const;
 

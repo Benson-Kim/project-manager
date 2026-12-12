@@ -4,6 +4,7 @@ import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { ReportBlocksView } from "@/modules/governance/components/report-blocks-view";
+import { reportPages } from "@/modules/governance/exports/pdf-report";
 import { buildReportDocument } from "@/modules/governance/exports/report-document";
 import { getGovernanceSettings } from "@/modules/governance/repository/governance-settings";
 import { getGovernanceReport } from "@/modules/governance/repository/reports";
@@ -45,7 +46,7 @@ export default async function GovernanceReportPrintPage({
 
   return (
     <main className="mx-auto max-w-[210mm] p-6 print:p-0">
-      <ReportBlocksView blocks={document.blocks} />
+      <ReportBlocksView blocks={document.blocks} pages={reportPages(document)} />
     </main>
   );
 }

@@ -1,17 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { PrintLink } from "@/components/ui/print-link";
+import { BinIcon } from "@/components/ui/action-icons";
+import { Badge } from "@/components/ui/badge";
+import { DownloadMenu } from "@/components/ui/download-menu";
+import { Card } from "@/components/ui/card";
+import { SearchInput } from "@/components/ui/data-view/search-input";
+import { PageHeader } from "@/components/ui/page-header";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
+import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-select";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { deleteGovernanceReportAction, startGovernanceReportAction } from "../actions";
 import { expandDocumentNumber } from "../domain/doc-number";
+import { reportMatches } from "../domain/report-search";
 import {
   REPORT_TYPES,
   RELEASE_STATES,
@@ -36,7 +44,7 @@ interface StartFormState {
   periodStart: string;
   periodEnd: string;
   stageId: string;
-  workPackageDeliverableId: string;
+  workPackages: MultiSelectOption[];
   riskIssueId: string;
   ownerName: string;
   clientName: string;
@@ -49,7 +57,7 @@ const emptyStartForm = (): StartFormState => ({
   periodStart: "",
   periodEnd: "",
   stageId: "",
-  workPackageDeliverableId: "",
+  workPackages: [],
   riskIssueId: "",
   ownerName: "",
   clientName: "",
@@ -95,14 +103,16 @@ export function GovernanceReportsHub({
   const set = <K extends keyof StartFormState>(key: K, value: StartFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
+  const query = useSearchParams().get("q") ?? "";
   const shown = useMemo(
     () =>
       reports.filter(
         (row) =>
           (typeFilter === "" || row.reportType === typeFilter) &&
-          (releaseFilter === "" || row.releaseState === releaseFilter),
+          (releaseFilter === "" || row.releaseState === releaseFilter) &&
+          reportMatches(row, query),
       ),
-    [reports, typeFilter, releaseFilter],
+    [reports, typeFilter, releaseFilter, query],
   );
 
   const numberPreview = useMemo(
@@ -137,7 +147,7 @@ export function GovernanceReportsHub({
         periodStart: emptyToNull(form.periodStart),
         periodEnd: emptyToNull(form.periodEnd),
         stageId: toId(form.stageId),
-        workPackageDeliverableId: toId(form.workPackageDeliverableId),
+        workPackageIds: form.workPackages.map((option) => option.id),
         riskIssueId: toId(form.riskIssueId),
         ownerName: emptyToNull(form.ownerName),
         clientName: emptyToNull(form.clientName),
@@ -161,54 +171,30 @@ export function GovernanceReportsHub({
     });
   }
 
+  const canStart = form.title.trim() !== "" && form.reportDate !== "";
+
   return (
-    <div data-testid="governance-reports" className="flex flex-col gap-4">
-      <p className="text-sm text-ink-muted">{R.intro}</p>
+    <div data-testid="governance-reports" className="flex flex-col gap-3">
+      <PageHeader
+        title={R.title}
+        action={
+          canCreate && !adding ? (
+            <Button
+              type="button"
+              size="compact"
+              data-testid="new-report"
+              onClick={() => setAdding(true)}
+            >
+              {R.newReport}
+            </Button>
+          ) : null
+        }
+      />
       <ErrorSummary message={error} />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <label>
-          <span className="sr-only">{R.reportType}</span>
-          <Select
-            data-testid="report-type-filter"
-            className="w-auto"
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as "" | ReportType)}
-          >
-            <option value="">{R.allTypes}</option>
-            {REPORT_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {R.types[type]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          <span className="sr-only">{R.release}</span>
-          <Select
-            data-testid="report-release-filter"
-            className="w-auto"
-            value={releaseFilter}
-            onChange={(e) => setReleaseFilter(e.target.value as "" | ReleaseState)}
-          >
-            <option value="">{R.allReleases}</option>
-            {RELEASE_STATES.map((state) => (
-              <option key={state} value={state}>
-                {state === "Draft" ? R.draft : R.final}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {canCreate && !adding ? (
-          <Button type="button" onClick={() => setAdding(true)}>
-            {R.newReport}
-          </Button>
-        ) : null}
-      </div>
-
       {adding ? (
-        <section className="rounded-lg border border-line p-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <Card id="new-report" title={R.newReport}>
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label={R.reportType} name="reportType">
               <Select
                 value={form.reportType}
@@ -235,37 +221,26 @@ export function GovernanceReportsHub({
                 onChange={(e) => set("reportDate", e.target.value)}
               />
             </Field>
-            <Field label={R.periodStart} name="periodStart">
-              <Input
-                type="date"
-                value={form.periodStart}
-                onChange={(e) => set("periodStart", e.target.value)}
-              />
-            </Field>
-            <Field label={R.periodEnd} name="periodEnd">
-              <Input
-                type="date"
-                value={form.periodEnd}
-                onChange={(e) => set("periodEnd", e.target.value)}
-              />
-            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={R.periodStart} name="periodStart">
+                <Input
+                  type="date"
+                  value={form.periodStart}
+                  onChange={(e) => set("periodStart", e.target.value)}
+                />
+              </Field>
+              <Field label={R.periodEnd} name="periodEnd">
+                <Input
+                  type="date"
+                  value={form.periodEnd}
+                  onChange={(e) => set("periodEnd", e.target.value)}
+                />
+              </Field>
+            </div>
             <Field label={R.stage} name="stageId">
               <Select value={form.stageId} onChange={(e) => set("stageId", e.target.value)}>
                 <option value="">{R.noStage}</option>
                 {stages.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label={R.workPackage} name="workPackageDeliverableId">
-              <Select
-                value={form.workPackageDeliverableId}
-                onChange={(e) => set("workPackageDeliverableId", e.target.value)}
-              >
-                <option value="">{R.noWorkPackage}</option>
-                {workPackages.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.label}
                   </option>
@@ -282,6 +257,25 @@ export function GovernanceReportsHub({
                 ))}
               </Select>
             </Field>
+            <div className="sm:col-span-2">
+              <Field label={R.workPackages} name="workPackageIds[]">
+                <MultiSelect
+                  options={workPackages}
+                  selected={form.workPackages}
+                  disabled={false}
+                  inputName="workPackageIds[]"
+                  removeLabel={R.removeWorkPackage}
+                  emptyPlaceholder=""
+                  onAdd={(option) => set("workPackages", [...form.workPackages, option])}
+                  onRemove={(id) =>
+                    set(
+                      "workPackages",
+                      form.workPackages.filter((option) => option.id !== id),
+                    )
+                  }
+                />
+              </Field>
+            </div>
             <Field label={R.owner} name="ownerName">
               <Input
                 value={form.ownerName}
@@ -297,73 +291,139 @@ export function GovernanceReportsHub({
               />
             </Field>
           </div>
-          <p className="mt-3 text-sm text-ink-muted">
-            {R.documentNumberPreview}: {numberPreview}
-          </p>
-          <div className="mt-4 flex gap-2">
-            <Button type="button" disabled={pending} onClick={startReport}>
-              {R.newReport}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
-              {messages.actions.cancel}
-            </Button>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+            <p className="text-xs text-ink-muted">
+              {R.documentNumber}{" "}
+              <span className="ml-1 rounded-full bg-surface-sunken px-1.5 font-medium text-ink tabular-nums">
+                {numberPreview}
+              </span>
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="compact"
+                variant="secondary"
+                onClick={() => setAdding(false)}
+              >
+                {messages.actions.cancel}
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                pending={pending}
+                disabled={!canStart}
+                onClick={startReport}
+              >
+                {R.startReport}
+              </Button>
+            </div>
           </div>
-        </section>
+        </Card>
       ) : null}
 
-      {shown.length === 0 ? (
-        <p className="text-sm text-ink-muted">{R.empty}</p>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {shown.map((report) => (
-            <li key={report.reportId} className="rounded-lg border border-line p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-base font-semibold">{report.title}</h3>
-                <span className="text-sm text-ink-muted">
-                  {R.types[report.reportType]} · {report.documentNumber} ·{" "}
-                  {report.releaseState === "Draft" ? R.draft : R.final} {report.versionLabel}
-                </span>
-              </div>
-              <p className="mt-1 text-sm text-ink-muted">
-                {R.reportDate}: {report.reportDate ?? R.notSet} · {R.author}: {report.authorName}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-3 text-sm">
-                <Link
-                  className="font-medium text-accent"
-                  href={`/projects/${projectId}/governance/reports/${report.reportId}`}
-                >
-                  {R.open}
-                </Link>
-                <a
-                  className="font-medium text-accent"
-                  href={`/api/projects/${projectId}/governance/reports/${report.reportId}/docx`}
-                >
-                  {R.downloadWord}
-                </a>
-                <a
-                  className="font-medium text-accent"
-                  href={`/api/projects/${projectId}/governance/reports/${report.reportId}/pdf`}
-                >
-                  {R.downloadPdf}
-                </a>
-                <PrintLink
-                  href={`/projects/${projectId}/governance/reports/${report.reportId}/print`}
-                  label={R.printView}
-                />
-                {canDelete && report.releaseState === "Draft" ? (
-                  <button
-                    type="button"
-                    className="font-medium text-danger"
-                    onClick={() => setRemoving(report)}
+      <Card
+        id="governance-reports-list"
+        title={
+          <>
+            {R.list}
+            <span className="ml-1.5 rounded-full bg-surface-sunken px-1.5 text-xs font-medium text-ink-muted tabular-nums">
+              {shown.length}
+            </span>
+          </>
+        }
+        flush
+        action={
+          <>
+            <SearchInput compact testId="report-search" placeholder={R.searchReports} />
+            <label>
+              <span className="sr-only">{R.reportType}</span>
+              <Select
+                data-testid="report-type-filter"
+                className="min-h-8 w-auto text-xs"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as "" | ReportType)}
+              >
+                <option value="">{R.allTypes}</option>
+                {REPORT_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {R.types[type]}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label>
+              <span className="sr-only">{R.release}</span>
+              <Select
+                data-testid="report-release-filter"
+                className="min-h-8 w-auto text-xs"
+                value={releaseFilter}
+                onChange={(e) => setReleaseFilter(e.target.value as "" | ReleaseState)}
+              >
+                <option value="">{R.allReleases}</option>
+                {RELEASE_STATES.map((state) => (
+                  <option key={state} value={state}>
+                    {state === "Draft" ? R.draft : R.final}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </>
+        }
+      >
+        {shown.length === 0 ? (
+          <p className="px-4 py-3 text-xs text-ink-muted">
+            {reports.length === 0 ? R.empty : R.noMatches}
+          </p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {shown.map((report) => {
+              const final = report.releaseState === "Final";
+              const href = `/projects/${projectId}/governance/reports/${report.reportId}`;
+              const api = `/api/projects/${projectId}/governance/reports/${report.reportId}`;
+              return (
+                <li key={report.reportId} className="flex items-center gap-3 px-4 py-2">
+                  <Link
+                    href={href}
+                    className="min-w-0 flex-1 truncate text-sm text-ink hover:text-accent"
                   >
-                    {R.deleteReport}
-                  </button>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                    {report.title}
+                  </Link>
+                  <span className="w-20 shrink-0">
+                    <Badge
+                      value={`${final ? R.final : R.draft} ${report.versionLabel}`}
+                      tone={final ? "green" : "gray"}
+                    />
+                  </span>
+                  <span className="w-20 shrink-0 text-xs text-ink-muted tabular-nums">
+                    {report.reportDate ? formatDate(report.reportDate) : ""}
+                  </span>
+                  <div className="flex w-36 shrink-0 items-center justify-end gap-1">
+                    <DownloadMenu
+                      size="mini"
+                      testId={`report-${report.reportId}-download`}
+                      word={`${api}/docx`}
+                      pdf={`${api}/pdf`}
+                      print={`${href}/print`}
+                    />
+                    {canDelete && !final ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="mini"
+                        aria-label={`${R.deleteReport}: ${report.title}`}
+                        className="text-ink-muted hover:text-danger"
+                        onClick={() => setRemoving(report)}
+                      >
+                        <BinIcon />
+                      </Button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
 
       <ConfirmDialog
         open={removing !== null}

@@ -23,6 +23,9 @@ import { nestingExceeds, richTextSchema, RICH_TEXT_NESTING_MAX } from "../rich-t
 
 const SRC = "/api/files/7?owner=note";
 
+/** The SVG a drawing's picture is made of: only ever inside a drawing. */
+const DRAWING_TAGS = ["svg", "path", "polyline", "circle", "text", "tspan"];
+
 const ALLOWED_TAGS = new Set([
   "p",
   "br",
@@ -50,6 +53,9 @@ const ALLOWED_TAGS = new Set([
   "span",
   "mark",
   "hr",
+  // A drawing (ADR-0088), and the picture drawn into it from its checked marks.
+  "div",
+  ...DRAWING_TAGS,
 ]);
 const ALLOWED_ATTRIBUTES: Record<string, string[]> = {
   a: ["href", "rel", "data-local-path", "tabindex", "role"],
@@ -66,6 +72,37 @@ const ALLOWED_ATTRIBUTES: Record<string, string[]> = {
   h4: ["style", "data-indent"],
   h5: ["style", "data-indent"],
   h6: ["style", "data-indent"],
+  div: ["data-drawing", "data-width", "data-height"],
+  svg: [
+    "xmlns",
+    "viewBox",
+    "width",
+    "height",
+    "role",
+    "aria-label",
+    "overflow",
+    "font-family",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "x",
+    "y",
+  ],
+  path: ["d", "fill", "stroke", "stroke-width", "fill-opacity", "fill-rule"],
+  polyline: ["points", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-opacity"],
+  circle: ["cx", "cy", "r", "fill", "stroke", "stroke-width"],
+  text: [
+    "x",
+    "y",
+    "dominant-baseline",
+    "text-anchor",
+    "font-size",
+    "font-weight",
+    "fill",
+    "stroke",
+    "stroke-width",
+    "paint-order",
+  ],
+  tspan: ["x", "y"],
 };
 const VOID = new Set(["br", "hr", "img"]);
 
@@ -95,6 +132,10 @@ function expectSafeMarkup(out: string): void {
   const stack: string[] = [];
   for (const tag of tags) {
     expect(ALLOWED_TAGS.has(tag.name), `tag <${tag.name}> in ${out}`).toBe(true);
+    if (DRAWING_TAGS.includes(tag.name) && !tag.closing)
+      expect(stack.includes("div"), `<${tag.name}> outside a drawing in ${out}`).toBe(true);
+    if (tag.name === "div" && !tag.closing)
+      expect("data-drawing" in tag.attrs, `a <div> that is not a drawing in ${out}`).toBe(true);
     if (!tag.closing) {
       for (const name of Object.keys(tag.attrs)) {
         expect(ALLOWED_ATTRIBUTES[tag.name]?.includes(name), `${tag.name}@${name} in ${out}`).toBe(
@@ -339,6 +380,12 @@ describe("markup that has to stay inert", () => {
     "<scr<script>ipt>alert(1)</scr</script>ipt>",
     "&lt;script&gt;alert(1)&lt;/script&gt;",
     "&#60;script&#62;alert(1)&#60;/script&#62;",
+    // Drawings (ADR-0088): the marks are checked, the picture never kept, the size bounded.
+    `<div data-drawing='[{"kind":"text","id":"t","colour":"red","width":2,"x":0.1,"y":0.1,"text":"<img src=x onerror=alert(1)>"}]' data-width="400" data-height="200"><svg onload=alert(1)><a href="javascript:alert(1)"><text>x</text></a></svg></div>`,
+    '<div data-drawing="[]" data-width="400" data-height="200" onclick="alert(1)" style="position:fixed"><img src=x onerror=alert(1)></div>',
+    `<div data-drawing='[{"kind":"shape","id":"s","colour":"red\\" onload=\\"x","width":2,"shape":"rect\\" onload=\\"x","fill":"none","text":"","x":0,"y":0,"w":1,"h":1}]' data-width="400" data-height="200"></div>`,
+    '<svg><path d="M0 0" onload=alert(1)></path><use href="javascript:alert(1)"></use></svg>',
+    '<div data-drawing="[]" data-width="400" data-height="200"><div data-drawing="[]" data-width="1" data-height="1"><p>x',
   ];
   for (const v of vectors) {
     it(`sanitises ${JSON.stringify(v.slice(0, 60))} to allow-listed markup only`, () => {

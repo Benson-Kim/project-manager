@@ -14,7 +14,16 @@ import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "@/lib/auth/idle-tim
  * in src/lib/auth/provider.ts and callbacks.jwt — this gate is routing, not
  * the last defence.
  */
-const PUBLIC_PATHS = ["/login", "/api/auth", "/manifest.webmanifest", "/sw.js", "/favicon.ico"];
+// /calendar/feed: a private subscription link, fetched by calendar services with no session; its
+// route checks the token in the path (ADR-0086).
+const PUBLIC_PATHS = [
+  "/login",
+  "/api/auth",
+  "/calendar/feed",
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/favicon.ico",
+];
 const HSTS_HEADER = "max-age=63072000; includeSubDomains; preload";
 
 function isPublic(pathname: string): boolean {

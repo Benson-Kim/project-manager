@@ -10,32 +10,39 @@ import { Field } from "@/components/ui/form/field";
 import { DatePicker, Input, Select } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
+import { notifySaved } from "@/lib/cross-window";
 import { localWallClock } from "@/lib/local-time";
 import { messages } from "@/lib/messages";
 import { clearTodoRecurrenceAction, setTodoRecurrenceAction } from "../actions";
+import { ORDINALS, upcomingDates, type RecurrenceRule, type RepeatUnit } from "../recurrence";
 import {
-  MONTH_MODES,
-  ORDINALS,
-  REPEAT_UNITS,
-  type MonthMode,
-  type RecurrenceRule,
-  type RepeatUnit,
-} from "../recurrence";
-import {
+  applyPreset,
   bit,
+  draftIsYearly,
   draftOf,
   errorsOf,
   patternKey,
+  presetOf,
+  PRESETS,
   ruleOf,
+  summaryOf,
   WEEKDAYS,
   type Draft,
   type Ending,
+  type Preset,
   type RuleErrors,
 } from "../recurrence-draft";
 import { recurrenceRuleSchema, type TodoRecurrence } from "../schemas/todo-recurrence";
-import { notifySaved } from "@/lib/cross-window";
 
 const R = messages.todoItems.repeat;
+
+function formatRecurrenceDate(value: string): string {
+  const date = new Date(`${value}T00:00:00Z`);
+  const weekday = R.weekdays[(date.getUTCDay() + 6) % 7];
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${weekday}, ${month}/${day}`;
+}
 
 /**
  * The to-do's Repeat section (ADR-0059): its own form beside the alert, saved through the rule
@@ -69,6 +76,10 @@ export function TodoRecurrenceSection({
   const [conflict, setConflict] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [pending, startTransition] = useTransition();
+  // "Year(s)" is a month rule every 12, 24… months; this keeps the choice while "Every" is empty.
+  const [yearUnit, setYearUnit] = useState(() => draftIsYearly(draft));
+  // Custom stays picked once chosen, even while the rule still matches a preset.
+  const [customPicked, setCustomPicked] = useState(false);
 
   if (!canEdit && saved === null) return null;
 
@@ -77,7 +88,15 @@ export function TodoRecurrenceSection({
     onDirtyChange(true);
   };
   const rule = ruleOf(draft);
+  const yearly = draftIsYearly(draft) || (yearUnit && draft.unit === "Month");
+  // The chips follow the draft, so editing "Every" or the days lands on Custom, as in the prototype.
+  const preset: Preset = open ? (customPicked ? "Custom" : presetOf(draft)) : "None";
   const patternChanges = saved !== null && patternKey(rule) !== patternKey(saved);
+  const valid = recurrenceRuleSchema.safeParse(rule).success;
+  const nextDates =
+    open && startDate && valid
+      ? upcomingDates({ startDate, dueDate: null }, rule, localWallClock().slice(0, 10), 4)
+      : [];
 
   const fieldErrors = (key: keyof RecurrenceRule) => {
     const message = errors[key];
@@ -129,34 +148,56 @@ export function TodoRecurrenceSection({
     });
   };
 
+  const choosePreset = (next: Preset) => {
+    setCustomPicked(next === "Custom");
+    if (next === "None") {
+      if (saved) setConfirmRemove(true);
+      else onDirtyChange(false);
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    if (next !== "Custom") setYearUnit(next === "Yearly");
+    if (next !== "Custom") setDraft((d) => applyPreset(d, next));
+    onDirtyChange(true);
+  };
+
   return (
-    <div className="flex flex-col gap-4 border-t border-line pt-4" data-testid="todo-repeat">
-      <div className="flex items-center justify-between px-4">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-          className="text-sm font-semibold text-ink"
-        >
-          {R.section}
-        </button>
-        {saved && canEdit ? (
-          <Button type="button" variant="danger" onClick={() => setConfirmRemove(true)}>
-            {R.remove}
-          </Button>
-        ) : null}
-        {!saved && !open ? (
-          <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
-            {R.configure}
-          </Button>
-        ) : null}
+    <div className="flex flex-col gap-4" data-testid="todo-repeat">
+      <div>
+        <label className="mb-1.5 block text-[11px] font-semibold text-ink-muted">
+          {R.presetLabel}
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {PRESETS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={preset === option}
+              onClick={() => choosePreset(option)}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+                preset === option
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-line bg-surface text-ink-muted hover:border-accent"
+              }`}
+            >
+              {R.presets[option]}
+            </button>
+          ))}
+        </div>
       </div>
       {open && startDate === null ? (
-        <p className="px-4 text-sm text-ink-muted">{R.needsStartDate}</p>
+        <p className="p-6 text-center text-xs text-ink-muted">{R.needsStartDate}</p>
       ) : null}
       {open && startDate !== null ? (
-        <form noValidate onSubmit={onSubmit} data-testid="todo-repeat-form" className="px-4">
-          <fieldset disabled={!canEdit} className="flex flex-col gap-4">
+        <form
+          id="todo-repeat-form"
+          noValidate
+          onSubmit={onSubmit}
+          data-testid="todo-repeat-form"
+          className="space-y-4"
+        >
+          <fieldset disabled={!canEdit} className="flex flex-col gap-4 text-xs">
             <ErrorSummary message={summary} />
             {conflict ? (
               <div>
@@ -165,123 +206,228 @@ export function TodoRecurrenceSection({
                 </Button>
               </div>
             ) : null}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={R.unit} name="repeatRuleUnit" errors={fieldErrors("unit")}>
-                <Select
-                  name="repeatRuleUnit"
-                  value={draft.unit}
-                  onChange={(e) => change({ unit: e.target.value as RepeatUnit })}
-                >
-                  {REPEAT_UNITS.map((u) => (
-                    <option key={u} value={u}>
-                      {R.units[u]}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label={R.every} name="repeatRuleEvery" errors={fieldErrors("every")}>
+            <div className="space-y-3 rounded-xl border border-line bg-surface-raised p-3">
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-ink-muted">{R.every}</span>
                 <Input
                   type="number"
                   name="repeatRuleEvery"
+                  aria-label={R.every}
                   min={1}
-                  max={999}
-                  value={draft.every}
-                  onChange={(e) => change({ every: e.target.value })}
+                  max={yearly ? 83 : 999}
+                  className="w-16 px-2 py-1.5 text-center text-xs tabular-nums"
+                  value={yearly ? String(Number(draft.every) / 12) : draft.every}
+                  onChange={(e) =>
+                    change({
+                      every:
+                        yearly && e.target.value !== ""
+                          ? String(Number(e.target.value) * 12)
+                          : e.target.value,
+                    })
+                  }
                 />
-              </Field>
-            </div>
-            {draft.unit === "Hour" ? (
-              <Field
-                label={R.startTime}
-                name="repeatRuleStartTime"
-                errors={fieldErrors("startTime")}
-              >
-                <Input
-                  type="time"
-                  name="repeatRuleStartTime"
-                  value={draft.startTime}
-                  onChange={(e) => change({ startTime: e.target.value })}
-                />
-              </Field>
-            ) : null}
-            {draft.unit === "Week" ? (
-              <fieldset className="flex flex-col gap-2">
-                <legend className="text-sm font-medium text-ink">{R.days}</legend>
-                <div className="flex flex-wrap gap-3">
-                  {WEEKDAYS.map((day) => (
-                    <label key={day} className="flex items-center gap-1.5 text-sm">
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={(draft.weekdays & bit(day)) !== 0}
-                        onChange={() => change({ weekdays: draft.weekdays ^ bit(day) })}
-                      />
-                      {R.weekdays[day - 1]}
-                    </label>
-                  ))}
-                </div>
-                {errors.weekdays ? (
-                  <p role="alert" className="text-sm text-danger">
-                    {errors.weekdays}
-                  </p>
-                ) : null}
-              </fieldset>
-            ) : null}
-            {draft.unit === "Month" ? (
-              <Field
-                label={R.monthMode}
-                name="repeatRuleMonthMode"
-                errors={fieldErrors("monthMode")}
-              >
                 <Select
-                  name="repeatRuleMonthMode"
-                  value={draft.monthMode}
-                  onChange={(e) => change({ monthMode: e.target.value as MonthMode })}
+                  name="repeatRuleUnit"
+                  aria-label={R.unit}
+                  value={yearly ? "Year" : draft.unit}
+                  onChange={(e) => {
+                    const unit = e.target.value;
+                    const n = Math.max(
+                      1,
+                      Number(yearly ? Number(draft.every) / 12 : draft.every) || 1,
+                    );
+                    setYearUnit(unit === "Year");
+                    if (unit === "Year") change({ unit: "Month", every: String(n * 12) });
+                    else change({ unit: unit as RepeatUnit, every: String(n) });
+                  }}
+                  className="flex-1 px-2.5 py-1.5 text-xs"
                 >
-                  {MONTH_MODES.map((m) => (
-                    <option key={m} value={m}>
-                      {R.monthModes[m]}
+                  {(["Hour", "Day", "Week", "Month", "Year"] as const).map((unit) => (
+                    <option key={unit} value={unit}>
+                      {R.unitOptions[unit]}
                     </option>
                   ))}
                 </Select>
-              </Field>
-            ) : null}
-            {draft.unit === "Month" && draft.monthMode === "NthWeekday" ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label={R.ordinal} name="repeatRuleOrdinal">
-                  <Select
-                    name="repeatRuleOrdinal"
-                    value={String(draft.ordinal)}
-                    onChange={(e) => change({ ordinal: Number(e.target.value) })}
-                  >
-                    {ORDINALS.map((o) => (
-                      <option key={o} value={o}>
-                        {R.ordinals[o]}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label={R.weekday} name="repeatRuleWeekday" errors={fieldErrors("weekday")}>
-                  <Select
-                    name="repeatRuleWeekday"
-                    value={String(draft.weekday)}
-                    onChange={(e) => change({ weekday: Number(e.target.value) })}
-                  >
-                    {WEEKDAYS.map((day) => (
-                      <option key={day} value={day}>
-                        {R.weekdays[day - 1]}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
               </div>
-            ) : null}
+              {draft.unit === "Hour" ? (
+                <Field
+                  label={R.startTime}
+                  name="repeatRuleStartTime"
+                  errors={fieldErrors("startTime")}
+                  labelClassName="text-[11px] font-medium text-ink-muted"
+                >
+                  <Input
+                    type="time"
+                    name="repeatRuleStartTime"
+                    value={draft.startTime}
+                    onChange={(e) => change({ startTime: e.target.value })}
+                  />
+                </Field>
+              ) : null}
+              {draft.unit === "Week" ? (
+                <fieldset className="flex flex-col gap-2">
+                  <legend className="mb-2 text-[11px] font-medium text-ink-muted">{R.days}</legend>
+                  <div className="grid grid-cols-7 gap-1">
+                    {WEEKDAYS.map((day) => (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => change({ weekdays: draft.weekdays ^ bit(day) })}
+                        className={`rounded-lg border py-1.5 text-[11px] font-medium ${
+                          (draft.weekdays & bit(day)) !== 0
+                            ? "border-accent bg-accent text-on-accent"
+                            : "border-line bg-surface text-ink-muted"
+                        }`}
+                      >
+                        {R.weekdays[day - 1]}
+                      </button>
+                    ))}
+                  </div>
+                  {errors.weekdays ? (
+                    <p role="alert" className="text-xs text-danger">
+                      {errors.weekdays}
+                    </p>
+                  ) : null}
+                </fieldset>
+              ) : null}
+              {draft.unit === "Month" && !yearly ? (
+                <div className="space-y-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-[11px]">
+                    <input
+                      type="radio"
+                      checked={draft.monthMode !== "NthWeekday"}
+                      onChange={() =>
+                        change({
+                          monthMode: draft.monthMode === "LastDay" ? "LastDay" : "DayOfMonth",
+                        })
+                      }
+                      className="text-accent"
+                    />
+                    <span>{R.onDay}</span>
+                    <Select
+                      name="repeatRuleMonthDay"
+                      value={draft.monthMode === "LastDay" ? "last" : String(draft.monthDay)}
+                      onChange={(event) =>
+                        change({
+                          monthMode: event.target.value === "last" ? "LastDay" : "DayOfMonth",
+                          monthDay:
+                            event.target.value === "last"
+                              ? draft.monthDay
+                              : Number(event.target.value),
+                        })
+                      }
+                      className="w-auto px-2 py-1 text-xs"
+                    >
+                      {Array.from({ length: 31 }, (_, index) => (
+                        <option key={index + 1} value={index + 1}>
+                          {index + 1}
+                        </option>
+                      ))}
+                      <option value="last">{R.lastDay}</option>
+                    </Select>
+                    <span>{R.ofTheMonth}</span>
+                  </label>
+                  <label className="flex cursor-pointer flex-wrap items-center gap-2 text-[11px]">
+                    <input
+                      type="radio"
+                      checked={draft.monthMode === "NthWeekday"}
+                      onChange={() => change({ monthMode: "NthWeekday" })}
+                      className="text-accent"
+                    />
+                    <span>{R.onThe}</span>
+                    <Select
+                      name="repeatRuleOrdinal"
+                      value={String(draft.ordinal)}
+                      onChange={(event) => change({ ordinal: Number(event.target.value) })}
+                      className="w-auto px-2 py-1 text-xs"
+                    >
+                      {ORDINALS.map((ordinal) => (
+                        <option key={ordinal} value={ordinal}>
+                          {R.ordinals[ordinal]}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select
+                      name="repeatRuleWeekday"
+                      value={String(draft.weekday)}
+                      onChange={(event) => change({ weekday: Number(event.target.value) })}
+                      className="w-auto px-2 py-1 text-xs"
+                    >
+                      {WEEKDAYS.map((day) => (
+                        <option key={day} value={day}>
+                          {R.weekdays[day - 1]}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                </div>
+              ) : null}
+              {yearly ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-ink-muted">{R.every}</span>
+                  <Select
+                    name="repeatRuleYearMonth"
+                    aria-label={R.months[draft.yearMonth]}
+                    value={String(draft.yearMonth)}
+                    onChange={(event) => change({ yearMonth: Number(event.target.value) })}
+                    className="flex-1 px-2 py-1.5 text-xs"
+                  >
+                    {R.months.map((month, index) => (
+                      <option key={month} value={index}>
+                        {month}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    type="number"
+                    name="repeatRuleYearDay"
+                    aria-label={R.yearDay}
+                    min={1}
+                    max={31}
+                    className="w-16 text-center text-xs tabular-nums"
+                    value={draft.yearDay}
+                    onChange={(event) =>
+                      change({
+                        yearDay: Math.min(31, Math.max(1, Number(event.target.value) || 1)),
+                      })
+                    }
+                  />
+                </div>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field
+                label={R.weekend}
+                name="repeatRuleWeekendHandling"
+                labelClassName="text-[11px] font-medium text-ink-muted"
+              >
+                <Select
+                  name="repeatRuleWeekendHandling"
+                  value={draft.weekendHandling}
+                  onChange={(event) =>
+                    change({
+                      weekendHandling: event.target.value as Draft["weekendHandling"],
+                    })
+                  }
+                  className="text-xs"
+                >
+                  <option value="allow">{R.weekendAllow}</option>
+                  <option value="prevFri">{R.weekendPrevFri}</option>
+                  <option value="nextMon">{R.weekendNextMon}</option>
+                </Select>
+              </Field>
+            </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={R.ends} name="repeatRuleEnds">
+              <Field
+                label={R.ends}
+                name="repeatRuleEnds"
+                labelClassName="text-[11px] font-medium text-ink-muted"
+              >
                 <Select
                   name="repeatRuleEnds"
                   value={draft.ending}
                   onChange={(e) => change({ ending: e.target.value as Ending })}
+                  className="text-xs"
                 >
                   <option value="never">{R.endsNever}</option>
                   <option value="on">{R.endsOn}</option>
@@ -289,12 +435,18 @@ export function TodoRecurrenceSection({
                 </Select>
               </Field>
               {draft.ending === "on" ? (
-                <Field label={R.endsOnDate} name="repeatRuleEndsOn" errors={fieldErrors("endsOn")}>
+                <Field
+                  label={R.endsOnDate}
+                  name="repeatRuleEndsOn"
+                  errors={fieldErrors("endsOn")}
+                  labelClassName="text-[11px] font-medium text-ink-muted"
+                >
                   <DatePicker
                     name="repeatRuleEndsOn"
                     min={startDate}
                     value={draft.endsOn}
                     onChange={(e) => change({ endsOn: e.target.value })}
+                    className="text-xs"
                   />
                 </Field>
               ) : null}
@@ -303,6 +455,7 @@ export function TodoRecurrenceSection({
                   label={R.endsAfterCount}
                   name="repeatRuleEndsAfter"
                   errors={fieldErrors("endsAfter")}
+                  labelClassName="text-[11px] font-medium text-ink-muted"
                 >
                   <Input
                     type="number"
@@ -311,25 +464,55 @@ export function TodoRecurrenceSection({
                     max={999}
                     value={draft.endsAfter}
                     onChange={(e) => change({ endsAfter: e.target.value })}
+                    className="text-xs"
                   />
                 </Field>
               ) : null}
             </div>
             {patternChanges ? (
-              <p role="status" className="text-sm text-ink-muted" data-testid="todo-repeat-warning">
+              <p role="status" className="text-xs text-ink-muted" data-testid="todo-repeat-warning">
                 {R.patternWarning}
               </p>
             ) : null}
-            {canEdit ? (
-              <div>
-                <Button type="submit" pending={pending} data-testid="todo-repeat-save">
-                  {messages.actions.save}
-                </Button>
+            {open ? (
+              <div className="space-y-2 rounded-xl border border-accent/30 bg-accent-soft p-3.5">
+                <div className="flex items-center gap-1.5 font-semibold text-accent">
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    className="size-3.5"
+                  >
+                    <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5" />
+                  </svg>
+                  <span data-testid="todo-repeat-summary">{summaryOf(rule)}</span>
+                </div>
+                <div className="text-[11px] text-ink-muted">
+                  <div className="mb-1 font-medium">{R.nextFour}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {nextDates.length ? (
+                      nextDates.map((date) => (
+                        <span
+                          key={date}
+                          className="rounded-md border border-accent/20 bg-surface px-2 py-0.5 font-medium tabular-nums"
+                        >
+                          {formatRecurrenceDate(date)}
+                        </span>
+                      ))
+                    ) : (
+                      <span>{R.noUpcoming}</span>
+                    )}
+                  </div>
+                </div>
               </div>
             ) : null}
           </fieldset>
         </form>
-      ) : null}
+      ) : open ? null : (
+        <div className="p-6 text-center text-xs text-ink-muted">{R.pickPreset}</div>
+      )}
       {saved && canEdit ? (
         <ConfirmDialog
           open={confirmRemove}

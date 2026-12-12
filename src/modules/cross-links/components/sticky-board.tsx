@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { StickyNote } from "@/components/ui/sticky-note";
+import { messages } from "@/lib/messages";
+import { StickyMark, STICKY_MARK_TRIGGER } from "./sticky-mark";
 import {
   STICKY_NOTE_WIDTH,
   STICKY_POS_MAX,
@@ -31,6 +33,14 @@ export interface BoardSticky {
   placeholder?: string;
   heading?: ReactNode;
   footer?: ReactNode;
+  /** Folded to a small mark where it was put (ADR-0074 §3.6); opening it leaves the page as is. */
+  hidden?: boolean;
+  /** Just arrived at by a followed link: drawn so the eye finds it. */
+  attention?: boolean;
+  /** What the folded mark is called, for those who hear the page. */
+  markLabel?: string;
+  /** A note being written for the first time has nothing yet to fold away. */
+  unhideable?: boolean;
 }
 
 /**
@@ -46,6 +56,7 @@ export function StickyBoard({
   onColor,
   onText,
   onRemove,
+  onHide,
 }: {
   notes: readonly BoardSticky[];
   readOnly?: boolean;
@@ -54,9 +65,17 @@ export function StickyBoard({
   onColor: (key: string, color: StickyColor) => void;
   onText: (key: string, text: string) => void;
   onRemove: (key: string) => void;
+  /** Folds a note to its mark, or opens it again. A note not yet saved cannot be folded. */
+  onHide?: (key: string, hidden: boolean) => void;
 }) {
   const board = useRef<HTMLDivElement>(null);
-  const grab = useRef<{ key: string; dx: number; dy: number } | null>(null);
+  const grab = useRef<{
+    key: string;
+    dx: number;
+    dy: number;
+    fromX: number;
+    fromY: number;
+  } | null>(null);
   const [held, setHeld] = useState<BoardSticky["key"] | null>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const atRef = useRef<{ x: number; y: number } | null>(null);
@@ -70,6 +89,8 @@ export function StickyBoard({
         key: note.key,
         dx: event.clientX - rect.left - note.x,
         dy: event.clientY - rect.top - note.y,
+        fromX: note.x,
+        fromY: note.y,
       };
       atRef.current = { x: note.x, y: note.y };
       setAt({ x: note.x, y: note.y });
@@ -101,7 +122,9 @@ export function StickyBoard({
       atRef.current = null;
       setHeld(null);
       setAt(null);
-      if (hold && landed) onMove(hold.key, landed.x, landed.y);
+      // A press that went nowhere is not a move: saving it would race any other save of the note.
+      if (hold && landed && (landed.x !== hold.fromX || landed.y !== hold.fromY))
+        onMove(hold.key, landed.x, landed.y);
     }
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", drop);
@@ -122,6 +145,20 @@ export function StickyBoard({
       className="pointer-events-none absolute inset-0 z-30 overflow-visible print:hidden"
     >
       {notes.map((note) => {
+        if (note.hidden)
+          return (
+            <button
+              key={note.key}
+              type="button"
+              data-testid={`sticky-note-${note.key}-mark`}
+              aria-label={messages.sticky.show(note.markLabel ?? note.text.slice(0, 40))}
+              onClick={() => onHide?.(note.key, false)}
+              style={{ left: `${note.x}px`, top: `${note.y}px` }}
+              className={`${STICKY_MARK_TRIGGER} pointer-events-auto absolute`}
+            >
+              <StickyMark kind="linked" color={note.color} size="dock" />
+            </button>
+          );
         const moving = held === note.key && at !== null;
         return (
           <StickyNote
@@ -137,11 +174,18 @@ export function StickyBoard({
             heading={note.heading}
             footer={note.footer}
             autoFocus={focusKey === note.key}
-            className={moving ? "cursor-grabbing shadow-lg" : ""}
+            className={`${moving ? "cursor-grabbing shadow-lg" : ""} ${
+              note.attention ? "ring-2 ring-focus ring-offset-2" : ""
+            }`}
             onDragStart={(event) => startDrag(event, note)}
             onColor={(color) => onColor(note.key, color)}
             onText={(text) => onText(note.key, text)}
             onRemove={() => onRemove(note.key)}
+            onHide={
+              onHide && !note.readOnly && !note.unhideable
+                ? () => onHide(note.key, true)
+                : undefined
+            }
           />
         );
       })}

@@ -20,6 +20,7 @@ import { alertTimeSchema, rowVerSchema } from "./todo-alert";
 export const TODO_ITEM_LISTS = [
   "todo-item.status",
   "todo-item.priority",
+  "todo-item.type",
 ] as const satisfies readonly LookupListKey[];
 
 /**
@@ -46,6 +47,10 @@ export const todoItemRowSchema = z.object({
   DueDate: z.date().nullable(),
   /** Who is doing it (migration 047): a typed name, since a to-do need not have a project. */
   Assignee: z.string().nullable(),
+  TodoType: z.string().nullable().default(null),
+  /** The person it is for (ADR-0089); Assignee keeps their name, or a typed one. */
+  AssigneePersonId: z.number().int().nullable().default(null),
+  EffortHours: z.number().nullable().default(null),
   Priority: z.string().nullable(),
   Status: z.string().nullable(),
   Notes: z.string().nullable(),
@@ -54,6 +59,11 @@ export const todoItemRowSchema = z.object({
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
+  /**
+   * Already in the reader's calendar (usp_TodoItem_GetById only, ADR-0086 step 1): carried by a
+   * subscription link a calendar app reads, or added as a file since its last change.
+   */
+  InMyCalendar: z.boolean().default(false),
 });
 
 export type TodoItemRow = z.infer<typeof todoItemRowSchema>;
@@ -64,6 +74,8 @@ export const todoItemListRowSchema = todoItemRowSchema
     ProjectName: z.string().nullable(),
     /** The to-do has a repeat rule (ADR-0059): the list shows a "Repeats" badge. */
     Repeats: z.boolean().default(false),
+    /** The day of the reader's alert still waiting on it (as the calendar marks it): the bell. */
+    AlertDay: z.date().nullable().default(null),
     /** The to-do's planner slot (wall clock); the list marks a placed to-do "Calendar". */
     ScheduledStart: z.date().nullable().default(null),
     ScheduledEnd: z.date().nullable().default(null),
@@ -107,6 +119,9 @@ export const createTodoItemInput = z.object({
   startDate: z.coerce.date().nullish(),
   dueDate: z.coerce.date().nullish(),
   assignee: z.string().trim().max(255).nullish(),
+  todoType: listValue.nullish(),
+  assigneePersonId: z.number().int().positive().nullish(),
+  effortHours: z.number().min(0).nullish(),
   priority: listValue.nullish(),
   status: listValue.nullish(),
   notes: z.string().trim().nullish(),
@@ -219,6 +234,9 @@ export const upcomingAlertRowSchema = z.object({
   SnoozeCount: z.number().int().nullable(),
   MaxSnoozeCount: z.number().int().nullable(),
   IsDismissed: z.boolean().nullable(),
+  /** The alert's own snooze choices and RowVer, for the triage panel's buttons. */
+  SnoozeOptions: z.string().nullable().default(null),
+  AlertRowVer: rowVerSchema.nullable().default(null),
   RowVer: rowVerSchema,
 });
 

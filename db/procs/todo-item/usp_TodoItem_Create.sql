@@ -3,7 +3,7 @@
 -- THROW 50003 FORBIDDEN_ROW : no Contributor access to @ProjectId, or @DailyActivityId unreadable (ADR-0021).
 -- THROW 50004 VALIDATION : DueDate before StartDate; a planner slot (@ScheduledStart/@ScheduledEnd)
 --   not both set, ending before it starts or after the next midnight (as CK_TodoItem_Schedule).
--- Dropdown values (ADR-0022): Status and Priority must be live options of their lists (VALIDATION 50004),
+-- Dropdown values (ADR-0022): Status, Priority and Type must be live options of their lists (VALIDATION 50004),
 --   and are stored as listed.
 -- Entity app.TodoItem (source: tblTodoList). Module: database-schema-and-procs (#3).
 USE ProjectManager;
@@ -18,6 +18,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_TodoItem_Create
     @Priority          NVARCHAR(255) = NULL,
     @Status            NVARCHAR(255) = NULL,
     @Assignee          NVARCHAR(255) = NULL,
+    @TodoType          NVARCHAR(50)  = NULL,
+    @AssigneePersonId  INT           = NULL,
+    @EffortHours       DECIMAL(6,2) = NULL,
     @Notes             NVARCHAR(MAX) = NULL,
     @ScheduledStart    DATETIME2(0)  = NULL,
     @ScheduledEnd      DATETIME2(0)  = NULL,
@@ -40,19 +43,42 @@ BEGIN
          @ListKey = N'todo-item.status', @Label = @Status OUTPUT;
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'todo-item.priority', @Label = @Priority OUTPUT;
+    EXEC dbo.usp_LookupList_AssertLabel
+         @ListKey = N'todo-item.type', @Label = @TodoType OUTPUT;
 
     IF @DueDate < @StartDate
         THROW 50004, N'VALIDATION:DueDate cannot be before StartDate', 1;
     EXEC dbo.usp_TodoItem_AssertSlot @ScheduledStart = @ScheduledStart, @ScheduledEnd = @ScheduledEnd;
 
+    IF @AssigneePersonId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @AssigneePersonId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:That person is no longer in the list', 1;
+
+    -- ADR-0089 §2.4: the person and the typed name agree. A name typed over a linked person
+    -- unlinks it; a typed name that is exactly one person's links to them; a linked to-do keeps
+    -- that person's name as its text, so every screen that shows the name still shows it.
+    SET @Assignee = NULLIF(LTRIM(RTRIM(@Assignee)), N'');
+    IF @AssigneePersonId IS NOT NULL AND @Assignee IS NOT NULL
+       AND @Assignee <> (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId)
+        SET @AssigneePersonId = NULL;
+    IF @AssigneePersonId IS NULL AND @Assignee IS NOT NULL
+        SELECT @AssigneePersonId = MIN(PersonId) FROM app.Person
+        WHERE IsDeleted = 0 AND IsActive = 1 AND DisplayName = @Assignee
+        HAVING COUNT(*) = 1;
+    IF @AssigneePersonId IS NOT NULL
+        SET @Assignee = (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId);
+
     BEGIN TRAN;
 
     INSERT INTO app.TodoItem
         ([ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
-         [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes], ScheduledStart, ScheduledEnd, CreatedBy)
+         [StartDate], [DueDate], [Priority], [Status], [Assignee], [TodoType], [AssigneePersonId], [EffortHours],
+         [Notes], ScheduledStart, ScheduledEnd, CreatedBy)
     VALUES
         (@ProjectId, @DailyActivityId, @ProjectOrActivity, @TodoItem,
-         @StartDate, @DueDate, @Priority, @Status, NULLIF(LTRIM(RTRIM(@Assignee)), N''), @Notes, @ScheduledStart, @ScheduledEnd, @ActorUserId);
+         @StartDate, @DueDate, @Priority, @Status, NULLIF(LTRIM(RTRIM(@Assignee)), N''),
+         @TodoType, @AssigneePersonId, @EffortHours,
+         @Notes, @ScheduledStart, @ScheduledEnd, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -60,6 +86,7 @@ BEGIN
     VALUES (@ActorUserId, N'Create', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
             (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity],
                     [TodoItem], [StartDate], [DueDate], [Priority], [Status], [Assignee], [Notes],
+                    [TodoType], [AssigneePersonId], [EffortHours],
                     ScheduledStart, ScheduledEnd
              FROM app.TodoItem WHERE TodoItemId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
@@ -84,6 +111,9 @@ BEGIN
            t.[Priority],
            t.[Status],
            t.[Assignee],
+           t.[TodoType],
+           t.[AssigneePersonId],
+           t.[EffortHours],
            t.[Notes],
            t.ScheduledStart,
            t.ScheduledEnd,

@@ -3,7 +3,9 @@ import { PdfWriter } from "@/lib/pdf";
 import {
   buildReportDraftFromRegisters,
   emptySources,
+  withinWorkPackages,
   type ReportSources,
+  type SourceDeliverable,
   type SourceRegisterEntry,
 } from "../domain/report-prefill";
 import { REPORT_TYPES } from "../schemas/report";
@@ -91,6 +93,7 @@ describe("the highlight report", () => {
         periodEnd: "2026-11-30",
         deliverables: [
           {
+            workPackageId: 1,
             reference: "1",
             name: "Build the pipeline",
             status: "Complete",
@@ -101,6 +104,7 @@ describe("the highlight report", () => {
             deadline: "2026-11-12",
           },
           {
+            workPackageId: 1,
             reference: "1.1",
             name: "Pipeline tests",
             status: "Complete",
@@ -118,6 +122,33 @@ describe("the highlight report", () => {
     expect(body.thisPeriodProducts.map((line) => line.reference)).toEqual(["1.1"]);
   });
 
+  it("lists only the work packages the author picked, with what sits under them", () => {
+    const item = (workPackageId: number, reference: string): SourceDeliverable => ({
+      workPackageId,
+      reference,
+      name: reference,
+      status: "Complete",
+      notes: "",
+      stageId: null,
+      isWorkPackage: !reference.includes("."),
+      actualDate: "2026-11-10",
+      deadline: "2026-11-12",
+    });
+    const all = [item(10, "1"), item(10, "1.1"), item(20, "2"), item(20, "2.1"), item(30, "3")];
+    expect(withinWorkPackages(all, [])).toEqual(all);
+    const body = buildReportDraftFromRegisters(
+      "HGR",
+      sourcesWith({
+        periodStart: "2026-11-01",
+        periodEnd: "2026-11-30",
+        deliverables: withinWorkPackages(all, [30, 10]),
+      }),
+    );
+    if (body.reportType !== "HGR") throw new Error("wrong body");
+    expect(body.thisPeriodWorkPackages.map((line) => line.reference)).toEqual(["1", "3"]);
+    expect(body.thisPeriodProducts.map((line) => line.reference)).toEqual(["1.1"]);
+  });
+
   it("leaves work finished outside the period out of this period's table", () => {
     const body = buildReportDraftFromRegisters(
       "HGR",
@@ -126,6 +157,7 @@ describe("the highlight report", () => {
         periodEnd: "2026-11-30",
         deliverables: [
           {
+            workPackageId: 1,
             reference: "1",
             name: "Earlier work",
             status: "Complete",

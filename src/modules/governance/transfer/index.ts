@@ -3,6 +3,7 @@ import { execProcSets, execProcTx, type DbTransaction, type ProcParams } from "@
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 import { defineTransfer } from "@/modules/transfer/registry";
 import {
+  GOVERNANCE_PAYLOAD_MIGRATIONS,
   GOVERNANCE_SCHEMA_VERSION,
   governancePayloadSchema,
   type BenefitEntry,
@@ -149,7 +150,18 @@ const reportRow = z.object({
   ExportUid: uid,
   ReportType: z.enum(["CKR", "HGR", "ESR", "EPR", "EXR", "ISR", "LER", "PID"]),
   StageExportUid: optionalUid,
-  DeliverableExportUid: optionalUid,
+  /** The work packages' keys, as the proc's JSON array of { uid } (migration 126). */
+  WorkPackageExportUidsJson: z
+    .string()
+    .nullable()
+    .transform((json) =>
+      json === null || json.trim() === ""
+        ? []
+        : z
+            .array(z.object({ uid }))
+            .parse(JSON.parse(json))
+            .map((row) => lower(row.uid)),
+    ),
   Title: z.string(),
   DocumentNumber: z.string(),
   VersionLabel: z.string(),
@@ -440,7 +452,7 @@ function buildGovernancePayload(registers: Registers): GovernancePayload {
   const reports: ReportEntry[] = live(registers.reports).map((row) => ({
     uid: lower(row.ExportUid),
     stageUid: ref(row.StageExportUid),
-    deliverableUid: ref(row.DeliverableExportUid),
+    workPackageUids: row.WorkPackageExportUidsJson,
     ...reportValues(row, registers),
   }));
   return { stages, tolerances, qualityRecords, benefits, followOnActions, lessons, reports };
@@ -527,7 +539,7 @@ function buildLocal(registers: Registers, deliverableIdsByUid: Record<string, nu
         {
           ...reportValues(g, registers),
           stageUid: ref(g.StageExportUid),
-          deliverableId: deliverableId(ref(g.DeliverableExportUid)),
+          workPackageIds: g.WorkPackageExportUidsJson.flatMap((u) => deliverableId(u) ?? []),
         },
         { RiskIssueId: g.RiskIssueId },
       ),
@@ -765,7 +777,11 @@ async function applyPlan(
       ReportDate: requiredDay(v.reportDate),
       BodyJson: required(v.body),
       StageId: stageId(v.stageUid),
-      WorkPackageDeliverableId: number(v.deliverableId),
+      WorkPackageIdsJson: JSON.stringify(
+        Array.isArray(v.workPackageIds)
+          ? v.workPackageIds.filter((id) => typeof id === "number")
+          : [],
+      ),
       PeriodStart: dayParam(v.periodStart),
       PeriodEnd: dayParam(v.periodEnd),
       NextRevisionDate: dayParam(v.nextRevisionDate),
@@ -831,7 +847,7 @@ export const governanceTransfer = defineTransfer({
   key: "governance",
   schemaVersion: GOVERNANCE_SCHEMA_VERSION,
   payloadSchema: governancePayloadSchema,
-  migrations: {},
+  migrations: GOVERNANCE_PAYLOAD_MIGRATIONS,
 
   async buildPayload(ctx) {
     return buildGovernancePayload(await loadRegisters(ctx.projectId, ctx.actorUserId));

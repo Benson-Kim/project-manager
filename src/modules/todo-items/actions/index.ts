@@ -1,5 +1,6 @@
 "use server";
 
+import { MAX_SNOOZE_MINUTES } from "../reminder-draft";
 import { z } from "zod";
 import { action } from "@/lib/action";
 import { getPushConfig } from "@/lib/push/config";
@@ -9,6 +10,7 @@ import {
   buildTodoFromDailyActivity,
   createTodoItem,
   deleteTodoItem,
+  getTodoItemById,
   reorderTodoItem,
   updateTodoItem,
 } from "../repository/todo-items";
@@ -45,11 +47,19 @@ import {
   scheduleTodoItemInput,
   unscheduleTodoItemInput,
 } from "../schemas/todo-schedule";
-import { todoItemFormSchema, updateTodoItemFormSchema } from "../schemas/todo-item-form";
+import {
+  todoItemFormSchema,
+  todoItemFormValues,
+  updateTodoItemFormSchema,
+} from "../schemas/todo-item-form";
+import { localWallClock } from "@/lib/local-time";
 import { todoAlertFormSchema, updateTodoAlertFormSchema } from "../schemas/todo-alert-form";
 import { pushSubscriptionInput } from "../schemas/alert-subscription";
 import { deleteTodoItemInput, dueSoonDaysInput, reorderTodoItemInput } from "../schemas/todo-item";
 import { deleteTodoAlertInput, rowVerSchema } from "../schemas/todo-alert";
+
+/** A locked label of todo-item.status (migration 018): the alert procs read it by name. */
+const COMPLETED = "Completed";
 
 /**
  * Create a to-do item (RBAC todo-items:create — project level checked in-proc, ADR-0021; audited in-proc).
@@ -79,6 +89,31 @@ export const updateTodoItemAction = action({
   handler: async (input, ctx) => {
     await assertPastDatesAreStored(input, ctx.session.userId);
     return updateTodoItem(input, ctx.session.userId);
+  },
+});
+
+/**
+ * Mark a to-do Completed from the alert triage panel, which holds only its id and RowVer. The
+ * rest of the row is read back and sent unchanged through the same update proc as the sheet, so
+ * the access rule and the RowVer check are the proc's own (CONFLICT when it changed meanwhile).
+ */
+export const completeTodoItemAction = action({
+  name: "todo-items.complete",
+  schema: z.object({
+    todoItemId: z.number().int().positive(),
+    rowVer: rowVerSchema,
+    localNow: z.string().max(19).optional(),
+  }),
+  permission: "todo-items:update",
+  handler: async (input, ctx) => {
+    const row = await getTodoItemById(input.todoItemId, ctx.session.userId);
+    const form = updateTodoItemFormSchema.parse({
+      ...todoItemFormValues(row),
+      rowVer: String(input.rowVer),
+      status: COMPLETED,
+      localNow: input.localNow ?? localWallClock(),
+    });
+    return updateTodoItem(form, ctx.session.userId);
   },
 });
 
@@ -169,7 +204,8 @@ export const snoozeTodoAlertAction = action({
   name: "todo-alerts.snooze",
   schema: z.object({
     todoAlertId: z.coerce.number().int().positive(),
-    snoozeMinutes: z.coerce.number().int().min(1).max(1440),
+    // Up to 30 days: the popover offers tomorrow, next Monday and a custom span (reminder-draft).
+    snoozeMinutes: z.coerce.number().int().min(1).max(MAX_SNOOZE_MINUTES),
     rowVer: rowVerSchema,
     localNow: z.string().max(19).optional(),
   }),

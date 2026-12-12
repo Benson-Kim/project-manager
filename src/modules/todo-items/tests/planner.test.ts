@@ -311,6 +311,7 @@ describe("plannerRepeats", () => {
     priority: null,
     status: "Not Started",
     assignee: null,
+    assigneePersonId: null,
     noteLine: null,
     slot: { start: "2026-11-04T09:00", end: "2026-11-04T10:30" },
     rowVer: 9,

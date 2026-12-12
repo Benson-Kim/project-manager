@@ -61,9 +61,10 @@ test("alert section — configure and save an alert on an existing todo", async 
   const form = page.getByTestId("todo-item-form");
   await expect(form).toBeVisible();
   await closeAlarmToast(page);
-  // Open alert section if not already open.
-  const configureBtn = page.getByRole("button", { name: messages.todoItems.configureAlert });
-  if (await configureBtn.isVisible()) await configureBtn.click();
+  // The Reminder tab, switched on if it is off.
+  await page.getByTestId("todo-drawer-tab-reminder").click();
+  const enabled = page.getByTestId("todo-reminder-enabled");
+  if (!(await enabled.isChecked())) await enabled.check();
   const alertForm = page.getByTestId("todo-alert-form");
   await expect(alertForm).toBeVisible();
   // An active alert needs a date (it could never become due without one); far ahead, so it
@@ -140,12 +141,14 @@ test("priority filter narrows the list", async ({ page }) => {
   await expect(page.getByTestId("filter-priority")).toHaveValue("Critical");
 });
 
-test("type (projectOrActivity) filter renders in the toolbar", async ({ page }) => {
+test("type (projectOrActivity) filter sits behind the bar's ⋯", async ({ page }) => {
   await page.goto("/projects/2/todos");
   await expect(page.getByRole("heading", { name: messages.todoItems.title })).toBeVisible();
-  await expect(page.getByTestId("filter-type")).toBeVisible();
-  await page.getByTestId("filter-type").selectOption("Project");
-  await expect(page.getByTestId("filter-type")).toHaveValue("Project");
+  await page.getByTestId("todo-more").click();
+  await page.getByTestId("filter-type-Project").click();
+  await expect(page).toHaveURL(/projectOrActivity=Project/);
+  await page.getByTestId("todo-more").click();
+  await expect(page.getByTestId("filter-type-Project")).toHaveAttribute("aria-checked", "true");
 });
 
 test("alert snooze — snooze buttons visible for a saved alert", async ({ page }) => {
@@ -153,6 +156,7 @@ test("alert snooze — snooze buttons visible for a saved alert", async ({ page 
   // The snooze buttons are rendered when an alert with SnoozeOptions exists.
   await page.goto("/projects/2/todos?id=15");
   await expect(page.getByTestId("todo-item-form")).toBeVisible();
+  await page.getByTestId("todo-drawer-tab-reminder").click();
   // Only verify when alert exists — alert section may not be open by default.
   const snooze5 = page.getByTestId("snooze-5");
   const dismissBtn = page.getByTestId("dismiss-alert");
@@ -203,9 +207,10 @@ test("calendar — one day of a daily series is marked done; the series stays li
   try {
     await page.goto(listed);
     await openListed(page, title);
-    await page.getByTestId("todo-repeat").getByRole("button", { name: R.configure }).click();
+    await page.getByTestId("todo-drawer-tab-recurrence").click();
+    await page.getByTestId("todo-repeat").getByRole("button", { name: R.presets.Daily }).click();
     const rule = page.getByTestId("todo-repeat-form");
-    await rule.getByLabel(R.unit, { exact: true }).selectOption("Day");
+    await expect(rule.getByLabel(R.unit, { exact: true })).toHaveValue("Day");
     await rule.getByLabel(R.ends, { exact: true }).selectOption("after");
     await rule.getByLabel(R.endsAfterCount, { exact: true }).fill("3");
     await page.getByTestId("todo-repeat-save").click();
@@ -213,7 +218,7 @@ test("calendar — one day of a daily series is marked done; the series stays li
 
     await page.goto("/projects/2/todos");
     await closeAlarmToast(page);
-    await page.getByTestId("view-calendar").click();
+    await page.getByTestId("todo-view-calendar").click();
     await expect(page.getByTestId("todo-calendar")).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
 
@@ -227,12 +232,10 @@ test("calendar — one day of a daily series is marked done; the series stays li
     await expect(await calendarEntry(page, today, title)).toHaveClass(/line-through/);
     if (await page.getByRole("dialog").first().isVisible()) await page.keyboard.press("Escape");
 
-    await expect(page.getByTestId("view-calendar")).toHaveText(
-      messages.todoItems.calendar.backToList,
-    );
-    await page.getByTestId("view-calendar").click();
+    await expect(page.getByTestId("todo-view-calendar")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("todo-view-list").click();
     await expect(page.getByTestId("todo-calendar")).toHaveCount(0);
-    await expect(page.getByTestId("view-calendar")).toHaveText(messages.todoItems.calendar.view);
+    await expect(page.getByTestId("todo-view-list")).toHaveAttribute("aria-pressed", "true");
     await page.goto(listed);
     await expectListed(page, title);
 
@@ -267,7 +270,7 @@ test("project Calendar section — New to-do and a day's + start a to-do; a bad 
   await expect(
     page.getByRole("heading", { name: messages.projects.calendarSection }),
   ).toBeVisible();
-  await expect(page.getByTestId("view-calendar")).toHaveCount(0);
+  await expect(page.getByTestId("todo-view-calendar")).toHaveCount(0);
 
   await page.getByTestId("calendar-new").click();
   const form = page.getByTestId("todo-item-form");

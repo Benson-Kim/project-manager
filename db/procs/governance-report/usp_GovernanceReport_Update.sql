@@ -4,6 +4,8 @@
 -- This proc never writes ReleaseState, SnapshotJson or the finalisation stamps — that is
 --   usp_GovernanceReport_Finalize — and never writes the document number, which is taken once.
 -- RowVer is checked on the lock and again in the UPDATE (50002).
+-- @WorkPackageIdsJson, a JSON array of KeyDeliverableIds in the order picked, replaces the report's
+--   work packages (app.GovernanceReportWorkPackage, migration 126); NULL leaves them as they are.
 -- Project ownership check: @ActorUserId must reach the report's project at Manager
 --   (FORBIDDEN_ROW 50003).
 -- Entity app.GovernanceReport (migration 121). Module: governance.
@@ -16,7 +18,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_Update
     @ReportDate               DATE,
     @BodyJson                 NVARCHAR(MAX),
     @StageId                  INT           = NULL,
-    @WorkPackageDeliverableId INT           = NULL,
+    @WorkPackageIdsJson       NVARCHAR(MAX) = NULL,
     @RiskIssueId              INT           = NULL,
     @PeriodStart              DATE          = NULL,
     @PeriodEnd                DATE          = NULL,
@@ -56,6 +58,16 @@ BEGIN
     IF @PeriodStart IS NOT NULL AND @PeriodEnd IS NOT NULL AND @PeriodEnd < @PeriodStart
         THROW 50004, N'VALIDATION:A reporting period cannot end before it starts', 1;
 
+    IF @WorkPackageIdsJson IS NOT NULL AND ISJSON(@WorkPackageIdsJson) <> 1
+        THROW 50004, N'VALIDATION:The work packages could not be read', 1;
+
+    DECLARE @WorkPackages TABLE (KeyDeliverableId INT PRIMARY KEY, SortOrder INT NOT NULL);
+    INSERT INTO @WorkPackages (KeyDeliverableId, SortOrder)
+    SELECT CAST(j.[value] AS INT), MIN(CAST(j.[key] AS INT))
+    FROM OPENJSON(ISNULL(@WorkPackageIdsJson, N'[]')) AS j
+    WHERE j.[type] = 2
+    GROUP BY CAST(j.[value] AS INT);
+
     DECLARE @Now DATETIME2 = SYSUTCDATETIME();
 
     BEGIN TRAN;
@@ -85,10 +97,10 @@ BEGIN
                        WHERE StageId = @StageId AND ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:That stage was not found in this project', 1;
 
-    IF @WorkPackageDeliverableId IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
-                       WHERE KeyDeliverableId = @WorkPackageDeliverableId
-                         AND ProjectId = @ProjectId AND IsDeleted = 0)
+    IF EXISTS (SELECT 1 FROM @WorkPackages AS w
+               WHERE NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS k
+                                 WHERE k.KeyDeliverableId = w.KeyDeliverableId
+                                   AND k.ProjectId = @ProjectId AND k.IsDeleted = 0))
         THROW 50004, N'VALIDATION:That work package was not found in this project', 1;
 
     IF @RiskIssueId IS NOT NULL
@@ -102,7 +114,6 @@ BEGIN
         ReportDate               = @ReportDate,
         BodyJson                 = @BodyJson,
         StageId                  = @StageId,
-        WorkPackageDeliverableId = @WorkPackageDeliverableId,
         RiskIssueId              = @RiskIssueId,
         PeriodStart              = @PeriodStart,
         PeriodEnd                = @PeriodEnd,
@@ -120,10 +131,20 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'STALE:This report changed while you were editing it', 1;
 
+    IF @WorkPackageIdsJson IS NOT NULL
+    BEGIN
+        DELETE FROM app.GovernanceReportWorkPackage WHERE ReportId = @ReportId;
+        INSERT INTO app.GovernanceReportWorkPackage (ReportId, KeyDeliverableId, SortOrder)
+        SELECT @ReportId, KeyDeliverableId, SortOrder FROM @WorkPackages;
+    END;
+
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.GovernanceReport', CAST(@ReportId AS NVARCHAR(64)),
             (SELECT ReportId, [ProjectId], ReportType, DocumentNumber, VersionLabel, ReleaseState,
-                    ReportDate, StageId, WorkPackageDeliverableId, RiskIssueId
+                    ReportDate, StageId, RiskIssueId,
+                    (SELECT KeyDeliverableId FROM app.GovernanceReportWorkPackage
+                     WHERE ReportId = @ReportId ORDER BY SortOrder
+                     FOR JSON PATH) AS WorkPackages
              FROM app.GovernanceReport WHERE ReportId = @ReportId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -134,8 +155,13 @@ BEGIN
            g.ReportType,
            g.StageId,
            s.[Name] AS StageName,
-           g.WorkPackageDeliverableId,
-           d.KeyRequirement AS WorkPackageName,
+           (SELECT w.KeyDeliverableId AS id, kd.KeyRequirement AS [name]
+            FROM app.GovernanceReportWorkPackage AS w
+            JOIN app.KeyDeliverable AS kd
+              ON kd.KeyDeliverableId = w.KeyDeliverableId AND kd.IsDeleted = 0
+            WHERE w.ReportId = g.ReportId
+            ORDER BY w.SortOrder, w.KeyDeliverableId
+            FOR JSON PATH) AS WorkPackagesJson,
            g.RiskIssueId,
            r.[Description] AS RiskIssueDescription,
            g.Title,
@@ -158,8 +184,6 @@ BEGIN
            CAST(g.RowVer AS BIGINT) AS RowVer
     FROM app.GovernanceReport AS g
     LEFT JOIN app.ProjectStage s ON s.StageId = g.StageId AND s.IsDeleted = 0
-    LEFT JOIN app.KeyDeliverable d
-           ON d.KeyDeliverableId = g.WorkPackageDeliverableId AND d.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = g.RiskIssueId AND r.IsDeleted = 0
     WHERE g.ReportId = @ReportId;
 END;

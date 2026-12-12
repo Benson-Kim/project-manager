@@ -8,6 +8,8 @@
 -- Row-level access as usp_TodoItem_List: a supplied @ProjectId must be readable
 -- (dbo.usp_Project_AssertAccess -> FORBIDDEN_ROW 50003); rows follow the to-do rule
 -- (dbo.ufn_TodoItem_AccessLevel, ADR-0021).
+-- @OnlyMine = 1 keeps the to-dos the actor created or is assigned to (their person row), for a
+-- calendar feed (ADR-0086 §2.3); the access rule still applies.
 -- THROW 50004 VALIDATION : no window, @To before @From, or more than 62 days.
 -- Module: todo-items.
 USE ProjectManager;
@@ -16,7 +18,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Todo_ListCalendar
     @ActorUserId INT,
     @ProjectId   INT = NULL,
     @From        DATE,
-    @To          DATE
+    @To          DATE,
+    @OnlyMine    BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -45,9 +48,15 @@ BEGIN
     WHERE t.IsDeleted = 0
       AND acc.AccessLevel IS NOT NULL
       AND (@ProjectId IS NULL OR t.ProjectId = @ProjectId)
+      AND (@OnlyMine = 0
+           OR t.CreatedBy = @ActorUserId
+           OR t.AssigneePersonId IN (SELECT pe.PersonId FROM app.Person pe
+                                     WHERE pe.UserId = @ActorUserId AND pe.IsDeleted = 0))
       AND ((r.TodoItemId IS NULL
             AND ((t.StartDate >= @Start AND t.StartDate < @End)
-                 OR (t.ScheduledStart >= @Start AND t.ScheduledStart < @End)))
+                 OR (t.ScheduledStart >= @Start AND t.ScheduledStart < @End)
+                 -- A calendar file places an unscheduled to-do on its due date (ADR-0086 §2.3).
+                 OR (t.DueDate >= @Start AND t.DueDate < @End)))
            OR (r.TodoItemId IS NOT NULL
                AND ((t.StartDate < @End AND (r.EndsOn IS NULL OR r.EndsOn >= @From))
                     OR EXISTS (SELECT 1 FROM app.TodoOccurrence o
@@ -63,13 +72,14 @@ BEGIN
            t.[Priority],
            t.[Status],
            t.Assignee,
+           t.AssigneePersonId,
            t.Notes,
            t.ScheduledStart,
            t.ScheduledEnd,
            CAST(t.RowVer AS BIGINT) AS RowVer,
            s.AccessLevel AS ActorAccess,
            r.RepeatUnit, r.RepeatEvery, r.StartTime, r.Weekdays, r.MonthMode, r.Ordinal, r.[Weekday],
-           r.EndsOn, r.EndsAfter,
+           r.EndsOn, r.EndsAfter, r.MonthDay, r.ScheduleBasis, r.WeekendHandling, r.YearMonth, r.YearDay,
            al.AlertDay
     FROM @Shown s
     JOIN app.TodoItem t ON t.TodoItemId = s.TodoItemId

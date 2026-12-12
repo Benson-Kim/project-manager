@@ -16,6 +16,7 @@ import { TodoItemSheet } from "@/modules/todo-items/components/todo-item-sheet";
 import { TodoCalendar } from "@/modules/todo-items/components/todo-calendar";
 import { TodoPlanner } from "@/modules/todo-items/components/todo-planner";
 import { TodoView } from "@/modules/todo-items/components/todo-view";
+import { TodoBoard } from "@/modules/todo-items/components/todo-board";
 import { loadTodoCalendar } from "@/modules/todo-items/queries/load-todo-calendar";
 import { loadTodoPlanner } from "@/modules/todo-items/queries/load-todo-planner";
 import {
@@ -29,6 +30,10 @@ import { listDailyActivityOptions } from "@/modules/todo-items/repository/daily-
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { TODO_ITEM_LISTS, TODO_ITEM_SORT } from "@/modules/todo-items/schemas/todo-item";
+import { TimeOffProvider } from "@/modules/todo-items/components/time-off";
+import { timeOffWindow } from "@/modules/todo-items/non-working-days";
+import { listNonWorkingDays } from "@/modules/todo-items/repository/non-working-days";
+import { getProjectById } from "@/modules/projects/repository/projects";
 
 /**
  * A project's to-dos: the list or the calendar (?view=calendar) on the To-do section, the calendar
@@ -46,8 +51,11 @@ export async function ProjectTodosScreen({
 }) {
   const session = await auth.requireSession();
   const flat = flattenSearchParams(raw);
-  const listParams = parseListParams(raw, TODO_ITEM_SORT);
-  const effectiveParams = listParams;
+  // ?view=board is the to-dos' own view; the shared list params know only grid and list.
+  const isBoard = flat.view === "board" && !calendarOnly;
+  const listParams = parseListParams(isBoard ? { ...raw, view: undefined } : raw, TODO_ITEM_SORT);
+  // The board shows every matching to-do at once (up to the print limit), not one page.
+  const effectiveParams = isBoard ? { ...listParams, page: 1, print: "all" as const } : listParams;
 
   const isPlanner = flat.view === "planner";
   const isCalendar = calendarOnly || flat.view === "calendar" || isPlanner;
@@ -74,6 +82,8 @@ export async function ProjectTodosScreen({
     planner,
     labels,
     addedColumns,
+    project,
+    timeOff,
   ] = await Promise.all([
     isCalendar
       ? []
@@ -100,6 +110,9 @@ export async function ProjectTodosScreen({
       : null,
     isCalendar ? [] : orNotFound(todoColumns.listLabels(projectId, session.userId)),
     isCalendar ? [] : orNotFound(todoColumns.listColumns(projectId, session.userId)),
+    orNotFound(getProjectById(projectId, session.userId)),
+    // Everyone's time off, for the "Away" warnings in every view (ADR-0089).
+    listNonWorkingDays(timeOffWindow(today), session.userId).catch(() => []),
   ]);
 
   // A deep link to a todo from another project is treated as not found.
@@ -142,59 +155,75 @@ export async function ProjectTodosScreen({
         action={canCreate && !isCalendar ? newTodoLink : undefined}
       />
       <LookupListsScope {...lookup}>
-        <div className="mt-3 flex flex-col flex-1">
-          {planner ? (
-            <TodoPlanner
-              data={planner}
-              projectId={projectId}
-              canAdd={canCreate}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              canSetHoliday={session.role === "Admin"}
-              switchable={!calendarOnly}
-            />
-          ) : calendar ? (
-            <TodoCalendar
-              {...calendar}
-              canSetHoliday={session.role === "Admin"}
-              canAdd={canCreate}
-              switchable={!calendarOnly}
-            />
-          ) : (
-            <TodoView
-              projectId={projectId}
-              columnSpace={{ projectId }}
-              labels={labels}
-              addedColumns={addedColumns}
-              canManageColumns={{ create: canCreate, update: canEdit, delete: canDelete }}
-              canCreate={canCreate}
-              rows={rows}
-              totalCount={totalCount}
-              page={effectiveParams.page}
-              initialView={initialViewOf(effectiveParams.view, preference?.viewMode)}
-              layout={preference?.layout}
-              filtersActive={filtersActive}
-              canReorder={canReorder}
-              dueSoonDays={userPreference?.dueSoonDays}
-              newTodoAction={canCreate ? newTodoLink : undefined}
-            />
-          )}
-        </div>
-        <TodoItemSheet
-          todoItem={selected}
-          todoAlert={selectedAlert}
-          todoRecurrence={selectedRecurrence}
-          isNew={isNew && canCreate}
-          newDay={isNew ? calendarDay(flat.day) : null}
-          alertDay={selected ? calendarDay(flat.alert) : null}
-          projectId={projectId}
-          dailyActivityOptions={activityOptions}
-          canEdit={isNew ? canCreate : canEdit}
-          canDelete={canDelete}
-          canCreateAlert={canCreateAlert}
-          canUpdateAlert={canUpdateAlert}
-          canDeleteAlert={canDeleteAlert}
-        />
+        <TimeOffProvider days={timeOff}>
+          {/* One card for every view (the prototype's workspace): the shared bar, then the view. */}
+          <section
+            data-testid="todo-workspace"
+            className="mt-3 flex flex-1 flex-col rounded-xl border border-line bg-surface px-4 pb-4 shadow-xs"
+          >
+            {planner ? (
+              <TodoPlanner
+                data={planner}
+                projectId={projectId}
+                canAdd={canCreate}
+                canEdit={canEdit}
+                canDelete={canDelete}
+                canSetHoliday={session.role === "Admin"}
+                switchable={!calendarOnly}
+              />
+            ) : calendar ? (
+              <TodoCalendar
+                {...calendar}
+                canSetHoliday={session.role === "Admin"}
+                canAdd={canCreate}
+                switchable={!calendarOnly}
+                exportPath={`/projects/${projectId}/todos/export/ics`}
+              />
+            ) : isBoard ? (
+              <TodoBoard
+                rows={rows}
+                projectId={projectId}
+                canCreate={canCreate}
+                dueSoonDays={userPreference?.dueSoonDays}
+                truncated={totalCount > rows.length}
+              />
+            ) : (
+              <TodoView
+                projectId={projectId}
+                columnSpace={{ projectId }}
+                labels={labels}
+                addedColumns={addedColumns}
+                canManageColumns={{ create: canCreate, update: canEdit, delete: canDelete }}
+                canCreate={canCreate}
+                rows={rows}
+                totalCount={totalCount}
+                page={effectiveParams.page}
+                initialView={initialViewOf(effectiveParams.view, preference?.viewMode)}
+                layout={preference?.layout}
+                filtersActive={filtersActive}
+                canReorder={canReorder}
+                dueSoonDays={userPreference?.dueSoonDays}
+                newTodoAction={canCreate ? newTodoLink : undefined}
+              />
+            )}
+          </section>
+          <TodoItemSheet
+            todoItem={selected}
+            todoAlert={selectedAlert}
+            todoRecurrence={selectedRecurrence}
+            isNew={isNew && canCreate}
+            newDay={isNew ? calendarDay(flat.day) : null}
+            alertDay={selected ? calendarDay(flat.alert) : null}
+            projectId={projectId}
+            dailyActivityOptions={activityOptions}
+            projectOptions={[{ id: projectId, name: project.ProjectName }]}
+            canEdit={isNew ? canCreate : canEdit}
+            canDelete={canDelete}
+            canCreateAlert={canCreateAlert}
+            canUpdateAlert={canUpdateAlert}
+            canDeleteAlert={canDeleteAlert}
+          />
+        </TimeOffProvider>
       </LookupListsScope>
     </>
   );

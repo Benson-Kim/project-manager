@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import { useTheme } from "@/components/theme/theme-provider";
 import { messages } from "@/lib/messages";
 import { noteHref, notesListHref } from "../../note-links";
 import { InlineRename } from "./inline-rename";
@@ -15,7 +14,7 @@ const M = messages.notes;
 /**
  * The quiet top strip (ADR-0084): which notebook and note are open, with a switcher that searches
  * every shelf, the note's title where it can be renamed in place, whether the page is saved, and
- * the way to the reviews drawer, the document info and the light/dark switch.
+ * the way to the reviews drawer and the document info. Light or dark is set in the app header.
  */
 export function WorkspaceHeader({
   notebooks,
@@ -70,7 +69,6 @@ export function WorkspaceHeader({
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [renaming, setRenaming] = useState<{ kind: "shelf" | "note"; id: number } | null>(null);
-  const { preference, setPreference } = useTheme();
 
   // A notebook just made is waiting for its name, so the switcher shows itself with that name box
   // already open. It is read straight off the prop rather than copied into state, so there is one
@@ -469,24 +467,6 @@ export function WorkspaceHeader({
             <circle cx="12" cy="12" r="10" />
             <line x1="12" y1="16" x2="12" y2="12" />
             <line x1="12" y1="8" x2="12.01" y2="8" />
-          </svg>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setPreference(preference === "dark" ? "light" : "dark")}
-          title={M.toggleTheme}
-          className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-        >
-          <svg
-            className="h-4 w-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
           </svg>
         </button>
       </div>

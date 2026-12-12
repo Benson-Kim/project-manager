@@ -13,9 +13,12 @@ import { useListUrlState } from "./use-list-url-state";
 export function ProjectFilter({
   options,
   testId = "filter-project",
+  className = "w-auto max-w-56",
 }: {
   options: readonly { id: number; name: string }[];
   testId?: string;
+  /** The select's own classes; compact tool rows pass a smaller size. */
+  className?: string;
 }) {
   const { searchParams, update } = useListUrlState();
   return (
@@ -26,7 +29,7 @@ export function ProjectFilter({
         data-testid={testId}
         value={searchParams.get("project") ?? ""}
         onChange={(e) => update({ project: e.target.value || null, page: null })}
-        className="w-auto max-w-56"
+        className={className}
       >
         <option value="">{messages.projectPicker.all}</option>
         <option value="none">{messages.projectPicker.none}</option>

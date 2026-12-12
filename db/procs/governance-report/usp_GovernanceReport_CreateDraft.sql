@@ -7,6 +7,8 @@
 -- Project ownership check: @ActorUserId must reach @ProjectId at Manager (FORBIDDEN_ROW 50003).
 -- Every id the caller supplies is checked against @ProjectId under the project lock, so a report
 --   can never quote a stage, a work package or a register entry from another project.
+-- @WorkPackageIdsJson is a JSON array of the work packages' KeyDeliverableIds, in the order they
+--   were picked; none or many (app.GovernanceReportWorkPackage, migration 126).
 -- Entity app.GovernanceReport (migration 121). Module: governance.
 USE ProjectManager;
 GO
@@ -17,7 +19,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_CreateDraft
     @ReportDate               DATE,
     @BodyJson                 NVARCHAR(MAX),
     @StageId                  INT           = NULL,
-    @WorkPackageDeliverableId INT           = NULL,
+    @WorkPackageIdsJson       NVARCHAR(MAX) = NULL,
     @RiskIssueId              INT           = NULL,
     @PeriodStart              DATE          = NULL,
     @PeriodEnd                DATE          = NULL,
@@ -55,6 +57,17 @@ BEGIN
     IF @PeriodStart IS NOT NULL AND @PeriodEnd IS NOT NULL AND @PeriodEnd < @PeriodStart
         THROW 50004, N'VALIDATION:A reporting period cannot end before it starts', 1;
 
+    SET @WorkPackageIdsJson = ISNULL(NULLIF(TRIM(@WorkPackageIdsJson), N''), N'[]');
+    IF ISJSON(@WorkPackageIdsJson) <> 1
+        THROW 50004, N'VALIDATION:The work packages could not be read', 1;
+
+    DECLARE @WorkPackages TABLE (KeyDeliverableId INT PRIMARY KEY, SortOrder INT NOT NULL);
+    INSERT INTO @WorkPackages (KeyDeliverableId, SortOrder)
+    SELECT CAST(j.[value] AS INT), MIN(CAST(j.[key] AS INT))
+    FROM OPENJSON(@WorkPackageIdsJson) AS j
+    WHERE j.[type] = 2
+    GROUP BY CAST(j.[value] AS INT);
+
     DECLARE @Now DATETIME2 = SYSUTCDATETIME();
     DECLARE @AuthorName NVARCHAR(255);
 
@@ -75,10 +88,10 @@ BEGIN
                        WHERE StageId = @StageId AND ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:That stage was not found in this project', 1;
 
-    IF @WorkPackageDeliverableId IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
-                       WHERE KeyDeliverableId = @WorkPackageDeliverableId
-                         AND ProjectId = @ProjectId AND IsDeleted = 0)
+    IF EXISTS (SELECT 1 FROM @WorkPackages AS w
+               WHERE NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS k
+                                 WHERE k.KeyDeliverableId = w.KeyDeliverableId
+                                   AND k.ProjectId = @ProjectId AND k.IsDeleted = 0))
         THROW 50004, N'VALIDATION:That work package was not found in this project', 1;
 
     IF @RiskIssueId IS NOT NULL
@@ -93,9 +106,39 @@ BEGIN
     SET @Pattern = ISNULL(NULLIF(TRIM(@Pattern), N''), N'{PREFIX}-{PROJECT}-{CODE}-{SEQ}');
     SET @Prefix  = ISNULL(TRIM(@Prefix), N'');
 
-    DECLARE @ProjectToken NVARCHAR(64);
-    SELECT @ProjectToken = ISNULL(NULLIF(TRIM(p.ProjectCode), N''), LEFT(p.[ProjectName], 40))
+    -- The project's code, or without one a short token from its name, never the name cut off
+    -- part-way: its words' initials, or a one-word name itself, in capitals, at most eight
+    -- characters. projectToken() in domain/doc-number.ts makes the same token for the preview.
+    DECLARE @ProjectToken NVARCHAR(64), @ProjectName NVARCHAR(400);
+    SELECT @ProjectToken = NULLIF(TRIM(p.ProjectCode), N''), @ProjectName = p.[ProjectName]
     FROM app.Project p WHERE p.ProjectId = @ProjectId;
+
+    IF @ProjectToken IS NULL
+    BEGIN
+        DECLARE @Words TABLE (Ord INT NOT NULL, Word NVARCHAR(400) NOT NULL);
+        INSERT INTO @Words (Ord, Word)
+        SELECT ordinal, value FROM STRING_SPLIT(ISNULL(@ProjectName, N''), N' ', 1)
+        WHERE PATINDEX(N'%[A-Za-z0-9]%', value COLLATE Latin1_General_BIN) > 0;
+
+        IF (SELECT COUNT(*) FROM @Words) = 1
+        BEGIN
+            DECLARE @Word NVARCHAR(400) = (SELECT Word FROM @Words), @At INT = 1, @Kept NVARCHAR(400) = N'';
+            WHILE @At <= LEN(@Word)
+            BEGIN
+                IF SUBSTRING(@Word, @At, 1) COLLATE Latin1_General_BIN LIKE N'[A-Za-z0-9]'
+                    SET @Kept += SUBSTRING(@Word, @At, 1);
+                SET @At += 1;
+            END;
+            SET @ProjectToken = @Kept;
+        END
+        ELSE
+            SELECT @ProjectToken = STRING_AGG(
+                       SUBSTRING(Word, PATINDEX(N'%[A-Za-z0-9]%', Word COLLATE Latin1_General_BIN), 1), N'')
+                   WITHIN GROUP (ORDER BY Ord)
+            FROM @Words;
+
+        SET @ProjectToken = LEFT(UPPER(ISNULL(@ProjectToken, N'')), 8);
+    END;
 
     DECLARE @Seq INT;
     SELECT @Seq = COUNT(*) + 1 FROM app.GovernanceReport
@@ -126,17 +169,20 @@ BEGIN
     SET @DocumentNumber = @Candidate;
 
     INSERT INTO app.GovernanceReport
-        ([ProjectId], ReportType, StageId, WorkPackageDeliverableId, RiskIssueId, Title,
+        ([ProjectId], ReportType, StageId, RiskIssueId, Title,
          DocumentNumber, VersionLabel, ReleaseState, ReportDate, PeriodStart, PeriodEnd,
          NextRevisionDate, AuthorUserId, AuthorName, OwnerName, ClientName, DocumentLink,
          BodyJson, ExportUid, CreatedAtUtc, CreatedBy)
     VALUES
-        (@ProjectId, @ReportType, @StageId, @WorkPackageDeliverableId, @RiskIssueId, TRIM(@Title),
+        (@ProjectId, @ReportType, @StageId, @RiskIssueId, TRIM(@Title),
          @DocumentNumber, N'0.1', N'Draft', @ReportDate, @PeriodStart, @PeriodEnd,
          @NextRevisionDate, @ActorUserId, @AuthorName, @OwnerName, @ClientName, @DocumentLink,
          @BodyJson, ISNULL(@ExportUid, NEWID()), @Now, @ActorUserId);
 
     DECLARE @ReportId INT = SCOPE_IDENTITY();
+
+    INSERT INTO app.GovernanceReportWorkPackage (ReportId, KeyDeliverableId, SortOrder)
+    SELECT @ReportId, KeyDeliverableId, SortOrder FROM @WorkPackages;
 
     INSERT INTO app.GovernanceReportRevision
         (ReportId, RevisionDate, PreviousRevisionDate, SummaryOfChanges, VersionLabel, SortOrder)
@@ -156,8 +202,13 @@ BEGIN
            g.ReportType,
            g.StageId,
            s.[Name] AS StageName,
-           g.WorkPackageDeliverableId,
-           d.KeyRequirement AS WorkPackageName,
+           (SELECT w.KeyDeliverableId AS id, kd.KeyRequirement AS [name]
+            FROM app.GovernanceReportWorkPackage AS w
+            JOIN app.KeyDeliverable AS kd
+              ON kd.KeyDeliverableId = w.KeyDeliverableId AND kd.IsDeleted = 0
+            WHERE w.ReportId = g.ReportId
+            ORDER BY w.SortOrder, w.KeyDeliverableId
+            FOR JSON PATH) AS WorkPackagesJson,
            g.RiskIssueId,
            r.[Description] AS RiskIssueDescription,
            g.Title,
@@ -180,8 +231,6 @@ BEGIN
            CAST(g.RowVer AS BIGINT) AS RowVer
     FROM app.GovernanceReport AS g
     LEFT JOIN app.ProjectStage s ON s.StageId = g.StageId AND s.IsDeleted = 0
-    LEFT JOIN app.KeyDeliverable d
-           ON d.KeyDeliverableId = g.WorkPackageDeliverableId AND d.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = g.RiskIssueId AND r.IsDeleted = 0
     WHERE g.ReportId = @ReportId;
 END;

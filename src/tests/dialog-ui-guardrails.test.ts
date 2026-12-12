@@ -40,7 +40,7 @@ describe("dialogs share one title bar and one row of buttons", () => {
     const header = fn("function Header(");
     expect(header).toContain("bg-surface-raised");
     expect(header).toContain("border-b border-line");
-    expect(header).toContain("<CloseButton />");
+    expect(header).toContain("<CloseButton inspector={inspector} />");
   });
 
   it("puts Cancel before the action, on a row with no band or line of its own", () => {

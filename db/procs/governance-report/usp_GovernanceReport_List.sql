@@ -44,8 +44,13 @@ BEGIN
            g.ReportType,
            g.StageId,
            s.[Name] AS StageName,
-           g.WorkPackageDeliverableId,
-           d.KeyRequirement AS WorkPackageName,
+           (SELECT w.KeyDeliverableId AS id, kd.KeyRequirement AS [name]
+            FROM app.GovernanceReportWorkPackage AS w
+            JOIN app.KeyDeliverable AS kd
+              ON kd.KeyDeliverableId = w.KeyDeliverableId AND kd.IsDeleted = 0
+            WHERE w.ReportId = g.ReportId
+            ORDER BY w.SortOrder, w.KeyDeliverableId
+            FOR JSON PATH) AS WorkPackagesJson,
            g.RiskIssueId,
            r.[Description] AS RiskIssueDescription,
            g.Title,
@@ -72,8 +77,6 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.GovernanceReport g
     LEFT JOIN app.ProjectStage s ON s.StageId = g.StageId AND s.IsDeleted = 0
-    LEFT JOIN app.KeyDeliverable d
-           ON d.KeyDeliverableId = g.WorkPackageDeliverableId AND d.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = g.RiskIssueId AND r.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, g.ProjectId, 0) acc
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, g.ProjectId, N'governance') ov

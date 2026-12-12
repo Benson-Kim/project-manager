@@ -4,16 +4,20 @@
  * red that confirms one (in the confirm dialog).
  */
 export type ButtonVariant = "primary" | "secondary" | "danger" | "destructive" | "ghost";
-/** compact = a toolbar's 32 px row (boards, work breakdown); default keeps the 40 px target. */
-export type ButtonSize = "default" | "compact";
+/**
+ * compact = a toolbar's 32 px row (boards, work breakdown); mini = a list row's actions, no larger
+ * than the segmented tabs above them (28 px, small text); default keeps the 40 px target.
+ */
+export type ButtonSize = "default" | "compact" | "mini";
 
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium cursor-pointer print:hidden " +
+  "inline-flex items-center justify-center gap-2 rounded-md font-medium cursor-pointer print:hidden " +
   "transition-colors duration-(--duration-fast) disabled:pointer-events-none disabled:opacity-50";
 
 const sizes: Record<ButtonSize, string> = {
-  default: "min-h-10 px-4",
-  compact: "min-h-8 px-3 whitespace-nowrap",
+  default: "min-h-10 px-4 text-sm",
+  compact: "min-h-8 px-3 text-sm whitespace-nowrap",
+  mini: "min-h-7 px-2.5 text-xs whitespace-nowrap",
 };
 
 const variants: Record<ButtonVariant, string> = {

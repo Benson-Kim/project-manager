@@ -6,6 +6,9 @@ import { messages } from "@/lib/messages";
 import { getUserPreference } from "@/lib/repositories/user-preference";
 import { IdleTimeoutSetting } from "@/modules/auth/components/idle-timeout-setting";
 import { backupStatusFile } from "@/modules/backup/repository/backup-status";
+import { CalendarFeedSetting } from "@/modules/calendar-sync/components/calendar-feed-setting";
+import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
+import { getCalendarFeed } from "@/modules/calendar-sync/repository/calendar-feed";
 import { DueSoonSetting } from "@/modules/todo-items/components/due-soon-setting";
 import { DEFAULT_DUE_SOON_DAYS } from "@/modules/todo-items/schemas/todo-item";
 import { SettingsIconTile } from "./settings-primitives";
@@ -20,7 +23,7 @@ function PreferenceCard({
 }: {
   id: string;
   title: string;
-  icon: "clock" | "lock";
+  icon: "clock" | "link" | "lock";
   children: React.ReactNode;
 }) {
   return (
@@ -48,6 +51,9 @@ export default async function Page() {
     dueSoonDays: DEFAULT_DUE_SOON_DAYS,
     idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,
   }));
+  // The desktop edition cannot be reached from outside the PC, so it offers no link (ADR-0086).
+  const feed =
+    publicOrigin() === null ? undefined : await getCalendarFeed(session.userId).catch(() => null);
   return (
     <div className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
       <header className="mb-6 flex min-w-0 items-center gap-3">
@@ -62,6 +68,16 @@ export default async function Page() {
         <PreferenceCard id="settings-sign-in" title={messages.settings.signIn.title} icon="lock">
           <IdleTimeoutSetting idleTimeoutMinutes={preference.idleTimeoutMinutes} />
         </PreferenceCard>
+
+        {feed !== undefined ? (
+          <PreferenceCard
+            id="settings-calendar"
+            title={messages.calendarSync.feed.title}
+            icon="link"
+          >
+            <CalendarFeedSetting feed={feed} />
+          </PreferenceCard>
+        ) : null}
       </div>
 
       {hasBackupStatus ? (

@@ -301,6 +301,7 @@ export function plannerRepeats(entries: readonly CalendarEntry[]): PlannerBlock[
         priority: todo.priority,
         status: entry.status,
         assignee: todo.assignee,
+        assigneePersonId: todo.assigneePersonId,
         rowVer: todo.rowVer,
         actorAccess: todo.actorAccess,
         start,

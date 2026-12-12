@@ -23,15 +23,18 @@ export function CalendarModeSwitch({ mode, day }: { mode: CalendarMode; day: str
             : { view: "calendar", days: null, month: day.slice(0, 7) },
         );
       }}
-      className={`inline-flex min-h-11 items-center px-3 text-sm first:rounded-l-md last:rounded-r-md ${
-        mode === value ? "bg-accent-soft text-accent" : "text-ink-muted hover:bg-surface-raised"
+      className={`inline-flex h-full items-center rounded-md px-2.5 text-xs font-medium transition-colors duration-(--duration-fast) ${
+        mode === value ? "bg-surface text-accent shadow-sm" : "text-ink-muted hover:text-ink"
       }`}
     >
       {label}
     </button>
   );
   return (
-    <div role="group" className="inline-flex rounded-md border border-line">
+    <div
+      role="group"
+      className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-sunken p-0.5"
+    >
       {option("month", P.month)}
       {option("planner", P.name)}
     </div>

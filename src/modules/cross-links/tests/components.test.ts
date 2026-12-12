@@ -6,7 +6,12 @@ vi.mock("@/modules/search/actions", () => ({
   searchGlobalAction: vi.fn(),
 }));
 
-import { AnchorSlot } from "../components/anchor-slot";
+import {
+  AnchorSlot,
+  consumeCrossLinkArrival,
+  consumeCrossLinkReturnHop,
+  rememberCrossLinkReturnHop,
+} from "../components/anchor-slot";
 import {
   readPageEntityFromDom,
   resolveEndpointFromTarget,
@@ -112,6 +117,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     href: "/projects/2/decisions?id=12#cl-row:12",
     posX: 120,
     posY: 80,
+    passage: null,
+    hidden: false,
   },
   there: {
     moduleKey: "risks-issues",
@@ -124,6 +131,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     href: "/projects/5/risks-issues?id=88#cl-row:88",
     posX: 240,
     posY: 160,
+    passage: null,
+    hidden: false,
   },
   endA: {
     moduleKey: "decisions",
@@ -136,6 +145,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     href: "/projects/2/decisions?id=12#cl-row:12",
     posX: 120,
     posY: 80,
+    passage: null,
+    hidden: false,
   },
   endB: {
     moduleKey: "risks-issues",
@@ -148,6 +159,8 @@ const SAMPLE_LINK: CrossLinkItem = {
     href: "/projects/5/risks-issues?id=88#cl-row:88",
     posX: 240,
     posY: 160,
+    passage: null,
+    hidden: false,
   },
   linkTitle: "Linked mitigation",
   noteText: "Wait for Q3 SLA review",
@@ -175,6 +188,7 @@ const SAMPLE_NOTE: PageNoteItem = {
   createdBy: 4,
   createdAtUtc: "2026-11-27T09:00:00.000Z",
   updatedAtUtc: null,
+  isHidden: false,
   rowVer: 1,
 };
 
@@ -187,6 +201,31 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("tells the screen a link lands on which link was followed, once, and only that screen", () => {
+    rememberCrossLinkReturnHop(SAMPLE_LINK);
+    expect(consumeCrossLinkArrival("/projects/2/decisions")).toBeNull();
+    expect(consumeCrossLinkReturnHop("/projects/5/risks-issues")).toEqual({
+      returnHref: "/projects/2/decisions?id=12#cl-row:12",
+      returnLabel: "Approve vendor",
+    });
+    expect(consumeCrossLinkArrival("/projects/5/risks-issues")).toBe(101);
+    expect(consumeCrossLinkArrival("/projects/5/risks-issues")).toBeNull();
+  });
+
+  it("ignores a tampered or stale arrival", () => {
+    const store = window.sessionStorage as unknown as MemoryStorage;
+    store.setItem(
+      "pm:cross-link-arrival:v1",
+      JSON.stringify({ crossLinkId: "1;drop", targetPath: "/todo", savedAtMs: Date.now() }),
+    );
+    expect(consumeCrossLinkArrival("/todo")).toBeNull();
+    store.setItem(
+      "pm:cross-link-arrival:v1",
+      JSON.stringify({ crossLinkId: 4, targetPath: "/todo", savedAtMs: Date.now() - 120_000 }),
+    );
+    expect(consumeCrossLinkArrival("/todo")).toBeNull();
   });
 
   it("persists pending source in sessionStorage and syncs across BroadcastChannel peers", () => {

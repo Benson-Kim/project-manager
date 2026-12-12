@@ -90,7 +90,7 @@ export async function createGovernanceReport(
     ReportDate: input.reportDate,
     BodyJson: serialiseReportBody(input.body),
     StageId: input.stageId,
-    WorkPackageDeliverableId: input.workPackageDeliverableId,
+    WorkPackageIdsJson: JSON.stringify(input.workPackageIds),
     RiskIssueId: input.riskIssueId,
     PeriodStart: input.periodStart,
     PeriodEnd: input.periodEnd,
@@ -114,7 +114,8 @@ export async function updateGovernanceReport(
     ReportDate: input.reportDate,
     BodyJson: serialiseReportBody(input.body),
     StageId: input.stageId,
-    WorkPackageDeliverableId: input.workPackageDeliverableId,
+    WorkPackageIdsJson:
+      input.workPackageIds === undefined ? null : JSON.stringify(input.workPackageIds),
     RiskIssueId: input.riskIssueId,
     PeriodStart: input.periodStart,
     PeriodEnd: input.periodEnd,

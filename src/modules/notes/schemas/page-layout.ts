@@ -2,6 +2,26 @@ import { z } from "zod";
 import { isAllowedImageSrc } from "@/lib/rich-text/images";
 import { richTextSchema } from "@/lib/rich-text/schema";
 import { readStickyColor } from "@/lib/sticky/palette";
+import { imageMarkupSchema } from "@/lib/markup/schema";
+
+// The marks themselves are shared with drawings in text (ADR-0088): one schema for both.
+export {
+  imageMarkupSchema,
+  markupShapeSchema,
+  MARKUP_COLOURS,
+  MARKUP_FILLS,
+  MARKUP_PEN_POINTS_MAX,
+  MARKUP_SHAPE_TEXT_MAX,
+  MARKUP_SHAPES_MAX,
+  MARKUP_SITES,
+  MARKUP_TEXT_MAX,
+  MARKUP_WIDTHS,
+  type ImageMarkup,
+  type MarkupColour,
+  type MarkupFill,
+  type MarkupShape,
+  type MarkupSite,
+} from "@/lib/markup/schema";
 
 /**
  * The page layout document (ADR-0084). A page is an ordered list of blocks: a flow block
@@ -78,6 +98,17 @@ export const pageImageSchema = z.object({
     .string()
     .max(PAGE_IMAGE_SRC_MAX)
     .refine((v) => isAllowedImageSrc(v, "note"), "Invalid image source"),
+  /**
+   * The picture before markup (ADR-0087). `src` is then the marked-up copy, drawn from this and
+   * `markup`, so the marks can be changed or taken off again. A redacted picture keeps neither.
+   */
+  originalSrc: z
+    .string()
+    .max(PAGE_IMAGE_SRC_MAX)
+    .nullish()
+    .refine((v) => v == null || isAllowedImageSrc(v, "note"), "Invalid image source")
+    .transform((v) => v ?? null),
+  markup: imageMarkupSchema.nullish().transform((v) => v ?? null),
   accent: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)

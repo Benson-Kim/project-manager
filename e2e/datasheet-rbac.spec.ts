@@ -27,3 +27,10 @@ test("a Viewer cannot edit or add daily activities of the project", async ({ pag
     page.getByRole("textbox", { name: new RegExp(`^${messages.dailyActivities.columns.task}, `) }),
   ).toHaveCount(0);
 });
+
+test("a Viewer cannot edit dropdown lists: no header carets", async ({ page }) => {
+  // e2e-viewer is Manager of no project, so the list-editing stopgap does not reach them.
+  await page.goto("/projects/2/deliverables?view=list");
+  await expect(page.getByTestId("data-view-table")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Edit dropdown list:/ })).toHaveCount(0);
+});
