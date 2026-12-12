@@ -21,23 +21,47 @@
 #      BACKUP_RETAIN_DAYS (local retention, default 30; off-site retention is the
 #        target's), UPLOADS_DIR (optional app uploads dir, tarred into the set).
 set -eu
+umask 077
+
+validate_ident() {
+  case "$1" in
+    "" | *[!A-Za-z0-9_]*) echo "ERROR: unsafe SQL identifier '$1'" >&2; exit 1 ;;
+  esac
+}
 
 DB_SERVER="${DB_SERVER:-mssql}"
 DB_PORT="${DB_PORT:-1433}"
 DB_ADMIN_USER="${DB_ADMIN_USER:-sa}"
 DB_NAME="${DB_NAME:-ProjectManager}"
+validate_ident "$DB_NAME"
 DB_ADMIN_PASSWORD="${DB_ADMIN_PASSWORD:-${MSSQL_SA_PASSWORD:-}}"
 : "${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD (or MSSQL_SA_PASSWORD) is required}"
+export SQLCMDPASSWORD="$DB_ADMIN_PASSWORD"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 OUT="${BACKUP_OUT_DIR:-backups}"
 BK_DIR="${BACKUP_DIR:-/var/opt/mssql/data}"
+case "$BK_DIR" in
+  *"'"*|*..*|*"
+"*) echo "ERROR: unsafe BACKUP_DIR" >&2; exit 1 ;;
+esac
 mkdir -p "$OUT"
+chmod 700 "$OUT" 2>/dev/null || true
 
-sqlrun() { sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -P "$DB_ADMIN_PASSWORD" -C -b -Q "$1"; }
+sqlrun() { sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -C -b -Q "$1"; }
+
+FULL=""
+DIFF=""
+LOG=""
+cleanup() {
+  for tmp_file in "$FULL" "$DIFF" "$LOG"; do
+    [ -n "$tmp_file" ] && rm -f "$tmp_file"
+  done
+}
+trap cleanup EXIT
 
 # Pull a server-side file back over the SQL connection (binary-safe hex dump).
 pull() { # $1 = server path, $2 = local path
-  sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -P "$DB_ADMIN_PASSWORD" -C -b -h -1 -y 0 \
+  sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -C -b -h -1 -y 0 \
     -Q "SET NOCOUNT ON; SELECT sys.fn_varbintohexstr(BulkColumn) FROM OPENROWSET(BULK N'$1', SINGLE_BLOB) AS f;" \
     | tr -d '[:space:]' | sed 's/^0x//' | xxd -r -p > "$2"
   [ -s "$2" ] || { echo "ERROR: pulled empty file from $1" >&2; exit 1; }
@@ -59,9 +83,9 @@ pull "$FULL" "$OUT/${DB_NAME}-full-$STAMP.bak"
 pull "$DIFF" "$OUT/${DB_NAME}-diff-$STAMP.bak"
 pull "$LOG"  "$OUT/${DB_NAME}-log-$STAMP.trn"
 
-# Include uploaded files if present.
-if [ -n "${UPLOADS_DIR:-}" ] && [ -d "${UPLOADS_DIR:-}" ]; then
-  tar czf "$OUT/uploads-$STAMP.tar.gz" -C "$UPLOADS_DIR" .
+# Include uploaded files if present (must not follow symlinked root).
+if [ -n "${UPLOADS_DIR:-}" ] && [ -d "${UPLOADS_DIR:-}" ] && [ ! -L "$UPLOADS_DIR" ]; then
+  tar czf "$OUT/uploads-$STAMP.tar.gz" --numeric-owner -C "$UPLOADS_DIR" .
 fi
 
 gzip -f "$OUT/${DB_NAME}-full-$STAMP.bak" "$OUT/${DB_NAME}-diff-$STAMP.bak" "$OUT/${DB_NAME}-log-$STAMP.trn"
@@ -78,6 +102,9 @@ fi
 # Local retention: sets older than BACKUP_RETAIN_DAYS are deleted here; the
 # off-site target keeps its own.
 RETAIN_DAYS="${BACKUP_RETAIN_DAYS:-30}"
+case "$RETAIN_DAYS" in
+  "" | *[!0-9]*) echo "ERROR: BACKUP_RETAIN_DAYS must be a non-negative integer" >&2; exit 1 ;;
+esac
 find "$OUT" -maxdepth 1 -type f \( -name "${DB_NAME}-*.gz" -o -name "uploads-*.tar.gz" \) -mtime +"$RETAIN_DAYS" -print -delete \
   | sed 's/^/pruned /' || true
 

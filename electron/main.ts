@@ -56,6 +56,12 @@ import { createDbWatchdog } from "./db-watchdog";
 import { createDatabaseRecovery, type DatabaseRecovery } from "./db-recovery";
 import { registerDatabaseIpc } from "./database-ipc";
 import { registerLocalPathIpc, registerPickLocalPathIpc } from "./local-path";
+import {
+  hasAnySymlinkAncestorFs,
+  hasRemoteReparseTargetFs,
+  isRemoteDriveWin32,
+  lstatKindFs,
+} from "./local-path-win";
 import { mainFrameFromApp } from "./sender-gate";
 import { contextMenuTemplate, type ContextMenuPageExtras } from "./context-menu";
 import { createExclusive } from "./exclusive";
@@ -114,7 +120,7 @@ import {
 } from "./tray";
 import { setupAutoUpdater } from "./updater";
 import { restoreSources, restoreUploads } from "./uploads-mirror";
-import { SettingsStore } from "./user-settings";
+import { SettingsStore, isSafeBackupCopyDir } from "./user-settings";
 import { detachedPlacement, type Placement } from "./window-placement";
 import { windowTitle } from "./window-title";
 
@@ -131,6 +137,8 @@ const settings = new SettingsStore(app.getPath("userData"));
 
 const BACKUP_INTERVAL_MS = 24 * 60 * 60_000;
 const BACKUP_CHECK_MS = 60 * 60_000;
+const IDLE_SWEEP_DELAY_MS = 5 * 60_000;
+const IDLE_SWEEP_INTERVAL_MS = 24 * 60 * 60_000;
 const DB_CHECK_MS = 30_000;
 
 const grammar = new GrammarChecker({
@@ -256,12 +264,16 @@ function guardContents(contents: WebContents, origin: string): void {
     }
   };
   const openExternally = (target: string) => {
+    if (/[\u0000-\u0020\u007f-\u009f]/.test(target)) return;
     try {
       const parsed = new URL(target);
       if (
-        parsed.protocol !== "http:" &&
-        parsed.protocol !== "https:" &&
-        parsed.protocol !== "mailto:"
+        (parsed.protocol !== "http:" &&
+          parsed.protocol !== "https:" &&
+          parsed.protocol !== "mailto:") ||
+        parsed.username !== "" ||
+        parsed.password !== "" ||
+        ((parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.hostname)
       ) {
         return;
       }
@@ -670,7 +682,7 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
               `Modulus ${app.getVersion()}`,
               new Date().toISOString(),
               `Database service: MSSQL$${cfg.sql.instanceName}`,
-              `Application log: ${log.file}`,
+              `Application log: ${redactUserPaths(log.file)}`,
               `Repair log: ${path.join(
                 path.dirname(machineConfigPath(app.isPackaged)),
                 "logs",
@@ -986,12 +998,19 @@ async function setUpAttachmentsAction(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Backups
 
-const backupStatusFile = path.join(app.getPath("userData"), BACKUP_STATUS_FILE_NAME);
+function getBackupStatusFile(cfg: MachineConfig | null): string {
+  return cfg
+    ? path.join(path.dirname(cfg.backupDir), BACKUP_STATUS_FILE_NAME)
+    : path.join(app.getPath("userData"), BACKUP_STATUS_FILE_NAME);
+}
 
 /** Every kind of backup goes through here, so the backup status sees each run. */
 async function backupAndRecord(kind: BackupKind, cfg: MachineConfig): Promise<BackupResult> {
+  const statusFile = getBackupStatusFile(cfg);
   const { backupCopyEnabled, backupCopyDir } = settings.get();
-  const copyDir = backupCopyEnabled ? backupCopyDir : undefined;
+  const dataRoot = path.dirname(cfg.backupDir);
+  const copyDir =
+    backupCopyEnabled && isSafeBackupCopyDir(backupCopyDir, dataRoot) ? backupCopyDir : undefined;
   try {
     const result = await backupDatabase(kind, {
       target: cfg.sql,
@@ -1000,10 +1019,10 @@ async function backupAndRecord(kind: BackupKind, cfg: MachineConfig): Promise<Ba
       uploadsDir: cfg.uploadsDir,
       log,
     });
-    await recordBackup(backupStatusFile, kind, { result, copyDir }, log);
+    await recordBackup(statusFile, kind, { result, copyDir }, log);
     return result;
   } catch (err) {
-    await recordBackup(backupStatusFile, kind, { error: err }, log);
+    await recordBackup(statusFile, kind, { error: err }, log);
     throw err;
   }
 }
@@ -1060,7 +1079,7 @@ let copyRemindedAt: Date | null = null;
 
 /** Keeps the tray's "Back up and copy now" in step with the recorded backup status. */
 async function refreshCopyOverdue(): Promise<BackupStatus | null> {
-  const status = await readBackupStatus(backupStatusFile);
+  const status = await readBackupStatus(getBackupStatusFile(config));
   setTrayCopyOverdue(knownCopyOverdue(status, new Date()));
   return status;
 }
@@ -1089,8 +1108,18 @@ async function chooseBackupCopyFolder(): Promise<void> {
     properties: ["openDirectory", "createDirectory"],
   });
   if (r.canceled || !r.filePaths[0]) return;
-  settings.set({ backupCopyDir: r.filePaths[0], backupCopyEnabled: true });
-  log.info(`[backup] copy folder enabled and set to ${redactUserPaths(r.filePaths[0])}`);
+  const chosen = r.filePaths[0];
+  const dataRoot = config ? path.dirname(config.backupDir) : undefined;
+  if (!isSafeBackupCopyDir(chosen, dataRoot)) {
+    await message(
+      "warning",
+      "Folder cannot be used",
+      "Choose a safe backup copy folder outside the app's data folder.",
+    );
+    return;
+  }
+  settings.set({ backupCopyDir: chosen, backupCopyEnabled: true });
+  log.info(`[backup] copy folder enabled and set to ${redactUserPaths(chosen)}`);
   await backupNowAction();
 }
 
@@ -1213,6 +1242,7 @@ async function restoreAction(): Promise<void> {
         target: cfg.sql,
         dbDir: paths.dbDir,
         log,
+        forceReapplyProcs: true,
         verifyIntegrity: () => {
           verifyResourceIntegrity();
         },
@@ -1446,6 +1476,8 @@ async function bootstrap(): Promise<void> {
       await offerAttachmentsSetup(await offerConfigSecuring(await ensureDatabaseEngine())),
     );
     const cfg = config;
+    settings.setDataRoot(path.dirname(cfg.backupDir));
+    const sweepToken = cfg.uploadsDir ? crypto.randomBytes(32).toString("hex") : undefined;
 
     setSplashStatus("Checking the database…");
     verifyResourceIntegrity();
@@ -1483,9 +1515,10 @@ async function bootstrap(): Promise<void> {
       db: cfg.sqlWeb ?? cfg.sql,
       authSecret: cfg.authSecret,
       uploadsDir: cfg.uploadsDir,
-      backupStatusFile,
+      backupStatusFile: getBackupStatusFile(cfg),
       licence: licence.server,
       desktopToken,
+      sweepToken,
       verifyIntegrity: () => {
         verifyResourceIntegrity();
       },
@@ -1520,7 +1553,26 @@ async function bootstrap(): Promise<void> {
       {
         open: showMain,
         backupNow: () => void backupNowAction(),
-        openBackupsFolder: () => void shell.openPath(settings.get().backupCopyDir),
+        openBackupsFolder: () => {
+          void (async () => {
+            const dir = settings.get().backupCopyDir;
+            const dataRoot = config ? path.dirname(config.backupDir) : undefined;
+            if (!isSafeBackupCopyDir(dir, dataRoot)) return;
+            try {
+              if (/^[A-Za-z]:[\\/]/.test(dir)) {
+                if (await isRemoteDriveWin32(dir)) return;
+                if (await hasRemoteReparseTargetFs(dir)) return;
+                if (hasAnySymlinkAncestorFs(dir)) return;
+              }
+              const st = fs.lstatSync(dir);
+              if (st.isSymbolicLink() || !st.isDirectory()) return;
+            } catch {
+              return;
+            }
+            if (settings.get().backupCopyDir !== dir) return;
+            void shell.openPath(dir);
+          })();
+        },
         chooseBackupCopyFolder: () => void chooseBackupCopyFolder(),
         restore: () => void restoreAction(),
         openLogs: () => void shell.openPath(path.dirname(log.file)),
@@ -1558,6 +1610,25 @@ async function bootstrap(): Promise<void> {
 
     setTimeout(() => void checkBackups(), 30_000);
     setInterval(() => void checkBackups(), BACKUP_CHECK_MS);
+
+    if (sweepToken && server) {
+      const triggerIdleSweep = async () => {
+        if (quitting || backups.current() || !server) return;
+        try {
+          await fetch(`${server.url}/api/internal/files/sweep?source=desktop`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${sweepToken}`,
+              [DESKTOP_TOKEN_HEADER]: server.desktopToken,
+            },
+          });
+        } catch (err) {
+          log.warn(`[files-sweep] desktop idle sweep request failed: ${describeError(err)}`);
+        }
+      };
+      setTimeout(() => void triggerIdleSweep(), IDLE_SWEEP_DELAY_MS);
+      setInterval(() => void triggerIdleSweep(), IDLE_SWEEP_INTERVAL_MS);
+    }
 
     const watchdog = createDbWatchdog({
       reachable: () => servesRequests(cfg.sql),
@@ -1631,8 +1702,8 @@ if (wantsDatabaseDeploy(process.argv)) {
     destroyTray();
     log.info("=== quit ===");
   });
-  ipcMain.handle(PRINT_PREVIEW_CHANNEL, (event) => {
-    if (!mainFrameFromApp(event, server?.url))
+  ipcMain.handle(PRINT_PREVIEW_CHANNEL, (event, ...args) => {
+    if (!mainFrameFromApp(event, server?.url) || args.length !== 0)
       throw new Error("Print preview is only for the app's own pages.");
     return showPrintPreview(event.sender, BrowserWindow.fromWebContents(event.sender) ?? undefined);
   });
@@ -1646,11 +1717,14 @@ if (wantsDatabaseDeploy(process.argv)) {
     handle: (channel, handler) => ipcMain.handle(channel, handler),
     serverUrl: () => server?.url,
     log,
+    isRemoteDrive: isRemoteDriveWin32,
+    hasRemoteReparseTarget: hasRemoteReparseTargetFs,
     kindOf: (target) =>
       fs.promises.stat(target).then(
         (info) => (info.isDirectory() ? "folder" : info.isFile() ? "file" : null),
         () => null,
       ),
+    lstatKind: lstatKindFs,
     realPath: async (target) => fs.realpathSync.native(target),
     openPath: (target) => shell.openPath(target),
   });
@@ -1658,6 +1732,9 @@ if (wantsDatabaseDeploy(process.argv)) {
     handle: (channel, handler) => ipcMain.handle(channel, handler),
     serverUrl: () => server?.url,
     log,
+    isRemoteDrive: isRemoteDriveWin32,
+    hasRemoteReparseTarget: hasRemoteReparseTargetFs,
+    realPath: async (target) => fs.realpathSync.native(target),
     choose: async (kind) => {
       const options: Electron.OpenDialogOptions =
         kind === "folder"

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAllowedImageSrc } from "@/lib/rich-text/images";
 import { richTextSchema } from "@/lib/rich-text/schema";
 import { readStickyColor } from "@/lib/sticky/palette";
 import { imageMarkupSchema } from "@/lib/markup/schema";
@@ -93,7 +94,10 @@ export const pageImageSchema = z.object({
     .max(255)
     .nullish()
     .transform((v) => v ?? ""),
-  src: z.string().max(PAGE_IMAGE_SRC_MAX),
+  src: z
+    .string()
+    .max(PAGE_IMAGE_SRC_MAX)
+    .refine((v) => isAllowedImageSrc(v, "note"), "Invalid image source"),
   /**
    * The picture before markup (ADR-0087). `src` is then the marked-up copy, drawn from this and
    * `markup`, so the marks can be changed or taken off again. A redacted picture keeps neither.
@@ -102,6 +106,7 @@ export const pageImageSchema = z.object({
     .string()
     .max(PAGE_IMAGE_SRC_MAX)
     .nullish()
+    .refine((v) => v == null || isAllowedImageSrc(v, "note"), "Invalid image source")
     .transform((v) => v ?? null),
   markup: imageMarkupSchema.nullish().transform((v) => v ?? null),
   accent: z

@@ -26,6 +26,15 @@ describe("sanitizeFileName (ADR-0026 §4)", () => {
     expect(sanitizeFileName("a\ud800b\ud83d\ude00.txt")).toBe("ab\ud83d\ude00.txt");
   });
 
+  it("strips BiDi and invisible spoofing characters and neutralizes DOS device names", () => {
+    expect(sanitizeFileName("invoice\u202efdp.exe")).toBe("invoicefdp.exe");
+    expect(sanitizeFileName("note\u200b\u2066.txt")).toBe("note.txt");
+    expect(sanitizeFileName("CON.txt")).toBe("_CON.txt");
+    expect(sanitizeFileName("nul")).toBe("_nul");
+    expect(sanitizeFileName("COM1.pdf")).toBe("_COM1.pdf");
+    expect(sanitizeFileName("lpt9.csv")).toBe("_lpt9.csv");
+  });
+
   it("caps long names at 255 characters and keeps the extension", () => {
     const name = sanitizeFileName(`${"x".repeat(400)}.docx`)!;
     expect(name).toHaveLength(FILE_NAME_MAX);
@@ -75,5 +84,11 @@ describe("contentDisposition (RFC 6266 / 8187)", () => {
 
   it("falls back to a generic name when nothing is printable", () => {
     expect(contentDisposition("")).toContain('filename="download"');
+  });
+
+  it("strips lone surrogates, BiDi characters, and device names without throwing URIError", () => {
+    const header = contentDisposition("CON\ud800\u202e.pdf");
+    expect(header).toBe("attachment; filename=\"_CON.pdf\"; filename*=UTF-8''_CON.pdf");
+    expect(() => contentDisposition("bad\ud83dname.txt")).not.toThrow();
   });
 });

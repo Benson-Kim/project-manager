@@ -45,8 +45,13 @@ export default defineConfig({
     // the per-user action limit (240 a minute, src/lib/rate-limit.ts) and saves start
     // coming back refused. The limit guards real people, not a harness, so the harness
     // raises its own ceiling; the shipped default and its unit tests are untouched.
+    //
+    // A production build refuses uploads when no antivirus is set up (ADR-0026). The harness
+    // runs no scanner, so it opts in to unscanned uploads; the scan itself is unit-tested.
     env: {
       E2E: "1",
+      AV_MODE: "disabled",
+      AV_ALLOW_UNSCANNED: "true",
       RATE_LIMIT_ACTIONS_PER_MINUTE: "20000",
       RATE_LIMIT_READS_PER_MINUTE: "20000",
       RATE_LIMIT_UPLOADS_PER_MINUTE: "2000",

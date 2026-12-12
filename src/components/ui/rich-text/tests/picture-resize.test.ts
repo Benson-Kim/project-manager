@@ -51,4 +51,9 @@ describe("a picture can be resized (X4)", () => {
     expect(shortcuts["Mod-Shift-ArrowRight"]!()).toBe(false);
     expect(shortcuts["Mod-Shift-ArrowLeft"]!()).toBe(false);
   });
+
+  it("disables markdown ![alt](url) input rules on SafeImage", () => {
+    const addInputRules = (image?.config as { addInputRules?: () => unknown[] }).addInputRules;
+    expect(addInputRules?.call(image)).toEqual([]);
+  });
 });

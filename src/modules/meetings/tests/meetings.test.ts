@@ -662,4 +662,24 @@ describe("meetings repository: import attendees from the last meeting", () => {
 
     expect(await getLastMeetingAttendees(5, 24, ACTOR)).toBeNull();
   });
+
+  it("sanitises minutes sections Body on read", async () => {
+    execProc.mockResolvedValueOnce([
+      workspaceDbRow({
+        SectionsJson: JSON.stringify([
+          {
+            MeetingMinutesSectionId: 1,
+            MeetingId: 2,
+            Title: "Notes",
+            Body: '<p>Safe</p><script>alert(1)</script><img src="https://evil.test/x.png">',
+            SortOrder: 1,
+            RowVer: "1",
+          },
+        ]),
+      }),
+    ]);
+
+    const ws = await getMeetingWorkspace(2, ACTOR);
+    expect(ws?.sections[0]?.Body).toBe("<p>Safe</p>");
+  });
 });

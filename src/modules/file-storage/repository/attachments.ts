@@ -1,4 +1,5 @@
 import { z } from "zod";
+import * as db from "@/lib/db";
 import { execProc } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import {
@@ -166,10 +167,15 @@ export async function removeAttachment(
 export async function listRetainedHashes(
   graceDays: number,
   actorUserId: number,
+  tx: db.DbTransaction | null = null,
 ): Promise<Set<string>> {
-  const rows = await execProc("usp_FileAttachment_ListRetained", {
+  const params = {
     GraceDays: graceDays,
     ActorUserId: actorUserId,
-  });
+  };
+  const rows =
+    tx && typeof db.execProcTx === "function"
+      ? await db.execProcTx(tx, "usp_FileAttachment_ListRetained", params)
+      : await execProc("usp_FileAttachment_ListRetained", params);
   return new Set(rows.map((r) => z.object({ Sha256: z.string() }).parse(r).Sha256));
 }

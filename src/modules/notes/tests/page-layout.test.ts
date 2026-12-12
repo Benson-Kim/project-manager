@@ -122,6 +122,22 @@ describe("page layout", () => {
     ).toBe(false);
   });
 
+  it("holds the picture before markup to the same addresses as the picture", () => {
+    // Taking the marks off puts it back as the picture, so it may be nothing else.
+    for (const originalSrc of [
+      "javascript:alert(1)",
+      "data:text/html,<p>x</p>",
+      "/api/files/7?owner=project",
+    ]) {
+      expect(pageImageSchema.safeParse({ ...image, originalSrc }).success).toBe(false);
+    }
+    expect(
+      pageImageSchema.parse({ ...image, originalSrc: "/api/files/8?owner=note" }).originalSrc,
+    ).toBe("/api/files/8?owner=note");
+    expect(pageImageSchema.parse({ ...image, originalSrc: null }).originalSrc).toBeNull();
+    expect(pageImageSchema.parse(image).originalSrc).toBeNull();
+  });
+
   it("keeps a sticky note on the sheet, which is the same width on every screen", () => {
     const parsed = pageLayoutSchema.parse({
       fontFamily: "font-sans",

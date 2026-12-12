@@ -20,11 +20,6 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @FinancialId INT;
-    EXEC dbo.usp_FinancialDocument_AssertAccess
-         @FinancialDocumentId = @FinancialDocumentId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Manager', @Permission = N'financials:update', @FinancialId = @FinancialId OUTPUT;
-
     SET @Name = LTRIM(RTRIM(@Name));
     SET @ReasonNotCreated = NULLIF(LTRIM(RTRIM(@ReasonNotCreated)), N'');
     SET @Suggestions = ISNULL(@Suggestions, N'[]');
@@ -36,11 +31,21 @@ BEGIN
 
     BEGIN TRAN;
 
+    DECLARE @FinancialId INT =
+        (SELECT FinancialId FROM app.FinancialDocument
+         WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0);
+    IF @FinancialId IS NULL
+        THROW 50001, N'NOT_FOUND:Document not found', 1;
+
     DECLARE @Lock INT;
     SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
+
+    EXEC dbo.usp_FinancialDocument_AssertAccess
+         @FinancialDocumentId = @FinancialDocumentId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Manager', @Permission = N'financials:update';
 
     IF EXISTS (SELECT 1 FROM app.FinancialDocument
                WHERE FinancialId = @FinancialId AND [Name] = @Name AND IsDeleted = 0

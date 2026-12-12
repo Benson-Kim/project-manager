@@ -10,6 +10,7 @@
 # DB_APP_USER (default pm_web) + DB_APP_PASSWORD. DB_USER / DB_PASSWORD are the
 # app's own login and are never read here, so sourcing .env cannot swap them.
 set -eu
+umask 077
 
 case "${1:-}" in
   "") LOGIN_ONLY=0 ;;
@@ -22,11 +23,15 @@ DB_PORT="${DB_PORT:-1433}"
 DB_ADMIN_USER="${DB_ADMIN_USER:-sa}"
 DB_ADMIN_PASSWORD="${DB_ADMIN_PASSWORD:-${MSSQL_SA_PASSWORD:-}}"
 DB_NAME="${DB_NAME:-ProjectManager}"
+case "$DB_NAME" in
+  "" | *[!A-Za-z0-9_]*) echo "ERROR: DB_NAME must be letters, digits or _" >&2; exit 1 ;;
+esac
 : "${DB_ADMIN_PASSWORD:?DB_ADMIN_PASSWORD (or MSSQL_SA_PASSWORD) is required}"
+export SQLCMDPASSWORD="$DB_ADMIN_PASSWORD"
 
 # -I: SET QUOTED_IDENTIFIER ON — required for filtered indexes (both creating
 # them and any DML on tables that carry them). sqlcmd defaults it OFF.
-SQLCMD="sqlcmd -S tcp:${DB_SERVER},${DB_PORT} -U ${DB_ADMIN_USER} -P ${DB_ADMIN_PASSWORD} -C -b -I"
+SQLCMD="sqlcmd -S tcp:${DB_SERVER},${DB_PORT} -U ${DB_ADMIN_USER} -C -b -I"
 
 # --- runtime login (ADR-0033) ------------------------------------------------
 # Checked before anything is applied so a bad value fails fast.

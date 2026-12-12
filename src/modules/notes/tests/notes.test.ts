@@ -25,6 +25,7 @@ import {
   updateNote,
   updateNoteTab,
 } from "../repository/notes";
+import { pageImageSchema } from "../schemas/page-layout";
 
 function noteRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -429,5 +430,79 @@ describe("notes repository", () => {
     expect(params.NoteId).toBe(4);
     expect(params.ActorUserId).toBe(1);
     expect(JSON.parse(params.OrderJson as string)).toEqual(order);
+  });
+
+  it("pageImageSchema accepts only ?owner=note attachments and refuses external or wrong-owner srcs", () => {
+    const base = {
+      id: "img-1",
+      title: "",
+      accent: "#6366F1",
+      caption: "",
+      align: "center",
+      widthPct: 100,
+      wrapMargin: 24,
+      shadow: "soft",
+      shape: "rounded",
+      frame: "clean",
+      zoom: 1,
+      panX: 50,
+      panY: 50,
+      filters: { exposure: 100, clarity: 100, warmth: 0, saturation: 100, preset: "original" },
+    };
+    expect(pageImageSchema.safeParse({ ...base, src: "/api/files/15?owner=note" }).success).toBe(
+      true,
+    );
+    for (const bad of [
+      "https://evil.example/x.png",
+      "data:image/svg+xml;base64,PHN2Zz4=",
+      "/api/files/15?owner=daily-activity",
+      "/api/files/15",
+    ]) {
+      expect(pageImageSchema.safeParse({ ...base, src: bad }).success).toBe(false);
+    }
+  });
+
+  it("getNoteWorkspace strips unsafe legacy flow/bento image sources on read", async () => {
+    execProc.mockResolvedValueOnce([
+      {
+        ...noteRow(),
+        TabsJson: JSON.stringify([
+          tabRow({
+            LayoutJson: JSON.stringify({
+              fontFamily: "font-sans",
+              fontSize: "15px",
+              blocks: [
+                {
+                  type: "flow",
+                  id: "f1",
+                  image: {
+                    id: "bad-img",
+                    src: "https://evil.example/track.png",
+                  },
+                  html: '<p>Hi</p><script>alert(1)</script><img src="/api/files/8?owner=note">',
+                },
+                {
+                  type: "bento",
+                  id: "b1",
+                  images: [
+                    { id: "i1", src: "/api/files/8?owner=daily-activity", filters: {} },
+                    { id: "i2", src: "/api/files/9?owner=note", filters: {} },
+                  ],
+                },
+              ],
+              stickyNotes: [],
+            }),
+          }),
+        ]),
+        SectionsJson: null,
+      },
+    ]);
+
+    const ws = await getNoteWorkspace(4, 1);
+    const parsed = JSON.parse(ws.tabs[0]!.LayoutJson!);
+    expect(parsed.blocks[0].image).toBeNull();
+    expect(parsed.blocks[0].html).toBe('<p>Hi</p><img src="/api/files/8?owner=note" />');
+    expect(parsed.blocks[1].images).toHaveLength(1);
+    expect(parsed.blocks[1].images[0].src).toBe("/api/files/9?owner=note");
   });
 });

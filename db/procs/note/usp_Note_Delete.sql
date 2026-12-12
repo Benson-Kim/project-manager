@@ -13,16 +13,20 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    BEGIN TRAN;
+
     DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Note WHERE NoteId = @NoteId AND IsDeleted = 0;
+    SELECT @RowProjectId = ProjectId FROM app.Note WITH (UPDLOCK, HOLDLOCK) WHERE NoteId = @NoteId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'notes:delete', @AllowProjectless = 1;
-
-    BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT NoteId, [ProjectId], [Title]
@@ -41,6 +45,23 @@ BEGIN
             THROW 50001, N'NOT_FOUND:Note not found', 1;
         THROW 50002, N'CONFLICT:Note was modified by someone else', 1;
     END
+
+    UPDATE r SET
+        IsDeleted    = 1,
+        DeletedAtUtc = SYSUTCDATETIME(),
+        DeletedBy    = @ActorUserId
+    FROM app.NotePageCommentReply AS r
+    JOIN app.NotePageComment AS c ON c.NotePageCommentId = r.NotePageCommentId
+    JOIN app.NoteTab AS t ON t.NoteTabId = c.NoteTabId
+    WHERE t.NoteId = @NoteId AND r.IsDeleted = 0;
+
+    UPDATE c SET
+        IsDeleted    = 1,
+        DeletedAtUtc = SYSUTCDATETIME(),
+        DeletedBy    = @ActorUserId
+    FROM app.NotePageComment AS c
+    JOIN app.NoteTab AS t ON t.NoteTabId = c.NoteTabId
+    WHERE t.NoteId = @NoteId AND c.IsDeleted = 0;
 
     UPDATE app.NoteTab SET
         IsDeleted    = 1,

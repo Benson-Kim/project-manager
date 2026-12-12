@@ -154,7 +154,8 @@ describe("note SQL guardrails", () => {
         );
       expect(read, name).not.toBeNull();
       const statement = read![0].slice(0, read![0].indexOf(";") + 1).replace(/\s+/g, " ");
-      const fromNote = / FROM app\.Note WHERE NoteId = @NoteId AND IsDeleted = 0;$/;
+      const fromNote =
+        / FROM app\.Note(?: WITH \(UPDLOCK, HOLDLOCK\))? WHERE NoteId = @NoteId AND IsDeleted = 0;$/;
       const fromPage =
         / FROM app\.NoteTab AS t JOIN app\.Note AS n ON n\.NoteId = t\.NoteId AND n\.IsDeleted = 0 WHERE t\.NoteTabId = @NoteTabId AND t\.IsDeleted = 0;$/;
       const fromSection =
@@ -463,5 +464,54 @@ describe("note SQL guardrails", () => {
     const migration = readFileSync("db/migrations/026_note_pages.sql", "utf8").replace(/\s+/g, " ");
     expect(migration).toMatch(/SearchText/);
     expect(migration).toMatch(/app\.NoteTab/);
+  });
+
+  it("checks access inside the transaction on every mutating note, page, and tab proc", () => {
+    for (const name of [
+      "usp_Note_AddFile",
+      "usp_Note_CanAddFile",
+      "usp_Note_RemoveFile",
+      "usp_Note_RenameFile",
+      "usp_Note_Update",
+      "usp_Note_Delete",
+      "usp_Note_MoveToNotebook",
+      "usp_NoteTab_Create",
+      "usp_NoteTab_Update",
+      "usp_NoteTab_Move",
+      "usp_NoteTab_Delete",
+      "usp_NoteTab_Reorder",
+      "usp_NoteSection_Create",
+      "usp_NoteSection_Update",
+      "usp_NoteSection_Delete",
+      "usp_NoteSection_Reorder",
+      "usp_NoteSection_Ungroup",
+    ]) {
+      const text = sql(name);
+      const tran = text.indexOf("BEGIN TRAN");
+      const assert = text.search(/EXEC dbo\.usp_(?:Note|Project)_AssertAccess/);
+      expect(tran, name).toBeGreaterThan(-1);
+      expect(assert, name).toBeGreaterThan(tran);
+    }
+  });
+
+  it("tracks inline note images on NoteFile.IsInline and prunes orphaned ones with audits", () => {
+    const addFile = sql("usp_Note_AddFile");
+    expect(addFile).toContain("@IsInline");
+    expect(addFile).toMatch(/IF ISNULL\(@IsInline, 0\) = 1 AND @IsFile = 0\s+THROW 50004/);
+    expect(sql("usp_Note_ListFiles")).toMatch(
+      /WHERE l\.NoteId = @NoteId AND l\.IsInline = 0 AND f\.IsDeleted = 0/,
+    );
+    expect(sql("usp_Note_GetFile")).not.toMatch(/IsInline/);
+
+    for (const name of ["usp_NoteTab_Update", "usp_NoteTab_Delete", "usp_NoteSection_Delete"]) {
+      const text = sql(name);
+      expect(afterBeginTran(name, "DECLARE @Unshown"), name).toBe(true);
+      expect(text, name).toContain("l.IsInline = 1");
+      expect(text, name).toContain("N'?owner=note'");
+      expect(text, name).toMatch(
+        /SELECT @ActorUserId, N'Delete', N'app\.FileAttachment'[\s\S]*?FROM @Unshown r;/,
+      );
+      expect(text.indexOf("FROM @Unshown r"), name).toBeLessThan(text.lastIndexOf("COMMIT;"));
+    }
   });
 });

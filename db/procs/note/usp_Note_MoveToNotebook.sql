@@ -17,10 +17,24 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    BEGIN TRAN;
+
+    -- Lock app.Notebook before app.Note when moving onto a shelf so lock order matches usp_Notebook_Delete.
+    DECLARE @ShelfProjectId INT, @ShelfFound BIT = 0;
+    IF @NotebookId IS NOT NULL
+    BEGIN
+        SELECT @ShelfProjectId = ProjectId, @ShelfFound = 1
+        FROM app.Notebook WITH (UPDLOCK, HOLDLOCK)
+        WHERE NotebookId = @NotebookId AND IsDeleted = 0;
+    END;
+
     DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId
-    FROM app.Note WHERE NoteId = @NoteId AND IsDeleted = 0;
+    SELECT @RowProjectId = ProjectId FROM app.Note WITH (UPDLOCK, HOLDLOCK) WHERE NoteId = @NoteId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -29,19 +43,13 @@ BEGIN
 
     IF @NotebookId IS NOT NULL
     BEGIN
-        DECLARE @ShelfProjectId INT, @ShelfFound BIT;
-        SELECT @ShelfProjectId = ProjectId
-        FROM app.Notebook WHERE NotebookId = @NotebookId AND IsDeleted = 0;
-        SET @ShelfFound = CASE WHEN @@ROWCOUNT = 0 THEN 0 ELSE 1 END;
         IF @ShelfFound = 0
             THROW 50001, N'NOT_FOUND:Notebook not found', 1;
         IF (@ShelfProjectId IS NULL AND @RowProjectId IS NOT NULL)
            OR (@ShelfProjectId IS NOT NULL AND @RowProjectId IS NULL)
            OR (@ShelfProjectId <> @RowProjectId)
             THROW 50004, N'VALIDATION:A note can only move to a notebook in its own project', 1;
-    END
-
-    BEGIN TRAN;
+    END;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT NoteId, ProjectId, NotebookId, [Title]

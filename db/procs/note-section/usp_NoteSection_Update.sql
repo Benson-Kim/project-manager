@@ -17,18 +17,6 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = n.ProjectId
-    FROM app.NoteSection AS s
-    JOIN app.Note AS n ON n.NoteId = s.NoteId AND n.IsDeleted = 0
-    WHERE s.NoteSectionId = @NoteSectionId AND s.IsDeleted = 0;
-    IF @@ROWCOUNT = 0
-        THROW 50001, N'NOT_FOUND:NoteSection not found', 1;
-
-    EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
-
     SET @Title = NULLIF(TRIM(@Title), N'');
     IF @Title IS NULL
         THROW 50004, N'VALIDATION:Title is required', 1;
@@ -39,6 +27,33 @@ BEGIN
         THROW 50004, N'VALIDATION:Unknown page-number style', 1;
 
     BEGIN TRAN;
+
+    DECLARE @NoteId INT =
+        (SELECT NoteId FROM app.NoteSection WHERE NoteSectionId = @NoteSectionId AND IsDeleted = 0);
+    IF @NoteId IS NULL
+        THROW 50001, N'NOT_FOUND:NoteSection not found', 1;
+
+    DECLARE @Locked INT;
+    SELECT @Locked = NoteId FROM app.Note WITH (UPDLOCK, HOLDLOCK)
+    WHERE NoteId = @NoteId AND IsDeleted = 0;
+    IF @Locked IS NULL
+        THROW 50001, N'NOT_FOUND:NoteSection not found', 1;
+
+    DECLARE @RowProjectId INT;
+    SELECT @RowProjectId = n.ProjectId
+    FROM app.NoteSection AS s
+    JOIN app.Note AS n ON n.NoteId = s.NoteId AND n.IsDeleted = 0
+    WHERE s.NoteSectionId = @NoteSectionId AND s.IsDeleted = 0;
+    IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:NoteSection not found', 1;
+
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:NoteSection not found', 1;
+
+    EXEC dbo.usp_Project_AssertAccess
+         @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT NoteSectionId, [NoteId], [Title], PageNumberStyle, [SortOrder]

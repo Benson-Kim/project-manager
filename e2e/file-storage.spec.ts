@@ -77,6 +77,7 @@ test("a file larger than the proxy's 10 MB streams through", async ({ page }) =>
   const name = unique("large.pdf");
   const big = Buffer.alloc(12 * 1024 * 1024, 0x20);
   big.write("%PDF-1.7\n");
+  big.write("\n%%EOF\n", big.length - 7);
   await attach(page, name, big);
   await expect(successToast(page, messages.attachments.uploaded(name))).toBeVisible({
     timeout: 60_000,

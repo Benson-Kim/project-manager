@@ -22,7 +22,10 @@ RETURNS TABLE
 AS
 RETURN
     SELECT AccessLevel = CAST(
-        CASE WHEN @ActorRole = N'Admin' THEN N'Manager'
+        CASE WHEN @ProjectId IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM app.Project p WHERE p.ProjectId = @ProjectId AND p.IsDeleted = 0) THEN NULL
+             WHEN @ActorRole = N'Admin' THEN
+                  CASE WHEN @ProjectId IS NOT NULL OR @AllowProjectless = 1 THEN N'Manager' END
              WHEN @ProjectId IS NULL THEN CASE WHEN @AllowProjectless = 1 THEN N'Contributor' END
              ELSE (SELECT TOP (1) pa.AccessLevel
                    FROM app.ProjectAssignee pa

@@ -120,7 +120,7 @@ describe("attachments repository (ADR-0026): the owner's procs, no role ever sen
     await addFileAttachment("daily-activity", 12, file, 1000, 7);
     expect(call()[1]).toMatchObject({ IsInline: true });
     await addFileAttachment("note", 12, file, 1000, 7);
-    expect(call(1)[1]).not.toHaveProperty("IsInline");
+    expect(call(1)[1]).toMatchObject({ IsInline: true });
     await addFileAttachment("financial-document", 12, file, 1000, 7);
     expect(call(2)[1]).not.toHaveProperty("IsInline");
   });

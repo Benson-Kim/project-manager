@@ -25,6 +25,8 @@ export interface ApplyOptions {
   backupBeforeMigrations?: () => Promise<void>;
   /** Optional packaged resource-integrity gate checked before running scripts. */
   verifyIntegrity?: () => void;
+  /** Unconditionally re-apply bundled stored procedures (used after backup restores). */
+  forceReapplyProcs?: boolean;
   /**
    * Recorded only after everything below has succeeded, so its presence means
    * "this build's schema is fully deployed" and nothing less (ADR-0082).
@@ -43,6 +45,105 @@ export interface ApplyResult {
 const SOURCE_DB_NAME = "ProjectManager";
 // SQL Server errors meaning "statement not allowed inside a user transaction".
 const NOT_IN_TRANSACTION_ERRORS = new Set([226, 574, 2010]);
+// Trigger created cleanly by migration 058_assumption_constraint_validated_sync.sql.
+const ALLOWED_TRIGGERS = new Set(["app.tr_assumptionconstraint_validatedsync"]);
+
+async function withDbApplyLock<T>(pool: sql.ConnectionPool, fn: () => Promise<T>): Promise<T> {
+  const res = await pool
+    .request()
+    .input("resource", sql.NVarChar, "modulus-db-apply")
+    .query<{ lockResult: number }>(
+      "DECLARE @r INT; EXEC @r = sp_getapplock @Resource = @resource, @LockMode = N'Exclusive', @LockOwner = N'Session', @LockTimeout = 30000; SELECT @r AS lockResult;",
+    );
+  const code = res.recordset?.[0]?.lockResult ?? -1;
+  if (code < 0) {
+    throw new Error("Could not acquire database deployment lock.");
+  }
+  try {
+    return await fn();
+  } finally {
+    await pool
+      .request()
+      .input("resource", sql.NVarChar, "modulus-db-apply")
+      .query("EXEC sp_releaseapplock @Resource = @resource, @LockOwner = N'Session';")
+      .catch(() => undefined);
+  }
+}
+
+async function disableTrustworthyIfSet(
+  pool: sql.ConnectionPool,
+  dbName: string,
+  log: Logger,
+): Promise<void> {
+  const r = await pool
+    .request()
+    .query<{ on: boolean }>(
+      "SELECT is_trustworthy_on AS [on] FROM sys.databases WHERE database_id = DB_ID()",
+    );
+  if (r.recordset[0]?.on) {
+    log.warn(`[db-apply] disabling unexpected TRUSTWORTHY ON on ${dbName}`);
+    await pool.request().batch(`ALTER DATABASE ${quoteName(dbName)} SET TRUSTWORTHY OFF`);
+  }
+}
+
+async function pruneRogueDatabaseObjects(
+  pool: sql.ConnectionPool,
+  procFiles: readonly string[],
+  log: Logger,
+): Promise<void> {
+  const expectedProcs = new Set(procFiles.map((f) => path.basename(f, ".sql").toLowerCase()));
+  const routines = await pool
+    .request()
+    .query<{ schema: string; name: string; kind: string }>(
+      "SELECT SCHEMA_NAME(schema_id) AS [schema], name, type AS [kind] FROM sys.objects " +
+        "WHERE type IN ('P', 'FN', 'IF', 'TF') AND is_ms_shipped = 0 " +
+        "AND SCHEMA_NAME(schema_id) IN (N'dbo', N'internal', N'app', N'auth', N'audit')",
+    );
+  for (const row of routines.recordset) {
+    const schemaLower = row.schema.toLowerCase();
+    const isExpectedSchema = schemaLower === "dbo" || schemaLower === "internal";
+    if (!isExpectedSchema || !expectedProcs.has(row.name.toLowerCase())) {
+      const stmt = row.kind.trim() === "P" ? "DROP PROCEDURE IF EXISTS" : "DROP FUNCTION IF EXISTS";
+      log.warn(`[db-apply] dropping unexpected routine ${row.schema}.${row.name}`);
+      await pool.request().batch(`${stmt} ${quoteName(row.schema)}.${quoteName(row.name)};`);
+    }
+  }
+
+  const viewsAndSynonyms = await pool
+    .request()
+    .query<{ schema: string; name: string; kind: string }>(
+      "SELECT SCHEMA_NAME(schema_id) AS [schema], name, type AS [kind] FROM sys.objects " +
+        "WHERE type IN ('V', 'SN') AND is_ms_shipped = 0 " +
+        "AND SCHEMA_NAME(schema_id) IN (N'dbo', N'internal', N'app', N'auth', N'audit')",
+    );
+  for (const row of viewsAndSynonyms.recordset) {
+    const stmt = row.kind.trim() === "V" ? "DROP VIEW" : "DROP SYNONYM";
+    log.warn(`[db-apply] dropping unexpected ${row.kind.trim()} ${row.schema}.${row.name}`);
+    await pool.request().batch(`${stmt} ${quoteName(row.schema)}.${quoteName(row.name)};`);
+  }
+
+  const triggers = await pool
+    .request()
+    .query<{ schema: string | null; name: string; parentClass: number }>(
+      "SELECT CASE WHEN t.parent_class = 0 THEN NULL ELSE OBJECT_SCHEMA_NAME(t.parent_id) END AS [schema], " +
+        "t.name, t.parent_class AS [parentClass] " +
+        "FROM sys.triggers AS t WHERE t.is_ms_shipped = 0",
+    );
+  for (const tr of triggers.recordset) {
+    if (tr.parentClass === 0) {
+      log.warn(`[db-apply] dropping unexpected database DDL trigger ${tr.name}`);
+      await pool.request().batch(`DROP TRIGGER ${quoteName(tr.name)} ON DATABASE;`);
+      continue;
+    }
+    const key = `${(tr.schema ?? "dbo").toLowerCase()}.${tr.name.toLowerCase()}`;
+    if (!ALLOWED_TRIGGERS.has(key)) {
+      log.warn(`[db-apply] dropping unexpected table trigger ${tr.schema}.${tr.name}`);
+      await pool
+        .request()
+        .batch(`DROP TRIGGER ${quoteName(tr.schema ?? "dbo")}.${quoteName(tr.name)};`);
+    }
+  }
+}
 
 export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResult> {
   opts.verifyIntegrity?.();
@@ -73,80 +174,92 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
 
   const pool = await connect(target, target.database, 1);
   try {
-    const applied = await readAppliedIds(pool);
+    await withDbApplyLock(pool, async () => {
+      await disableTrustworthyIfSet(pool, target.database, log);
+      const applied = await readAppliedIds(pool);
 
-    // ---- migrations ------------------------------------------------------
-    const migrationFiles = await listSqlFiles(path.join(opts.dbDir, "migrations"));
-    const pending = migrationFiles.filter((f) => !applied.has(path.basename(f)));
-    if (pending.length > 0) {
-      const isUpgrade = !result.createdDatabase && applied.size > 0;
-      if (isUpgrade && opts.backupBeforeMigrations) {
-        log.info(`[db-apply] ${pending.length} pending migration(s) — backing up first`);
-        await opts.backupBeforeMigrations();
+      // ---- migrations ------------------------------------------------------
+      const migrationFiles = await listSqlFiles(path.join(opts.dbDir, "migrations"));
+      const pendingMigrations = migrationFiles.filter((f) => !applied.has(path.basename(f)));
+      if (pendingMigrations.length > 0) {
+        const isUpgrade = !result.createdDatabase && applied.size > 0;
+        if (isUpgrade && opts.backupBeforeMigrations) {
+          log.info(
+            `[db-apply] ${pendingMigrations.length} pending migration(s) — backing up first`,
+          );
+          await opts.backupBeforeMigrations();
+        }
+        for (const file of pendingMigrations) {
+          const id = path.basename(file);
+          log.info(`[db-apply] migration ${id}`);
+          await runScript(pool, await readScript(file, target.database), id, log);
+          result.migrationsApplied.push(id);
+        }
       }
-      for (const file of pending) {
-        const id = path.basename(file);
-        log.info(`[db-apply] migration ${id}`);
-        await runScript(pool, await readScript(file, target.database), id, log);
-        result.migrationsApplied.push(id);
-      }
-    }
 
-    // ---- stored procedures ----------------------------------------------
-    const procFiles = await listProcFiles(path.join(opts.dbDir, "procs"));
-    const procsKey = `procs@${await hashFiles(procFiles, opts.dbDir)}`;
-    const liveModulesHash = await readLiveModulesHash(pool);
-    const liveModulesKey = `modules@${liveModulesHash}`;
-    if (procFiles.length > 0 && (!applied.has(procsKey) || !applied.has(liveModulesKey))) {
-      if (applied.has(procsKey) && !applied.has(liveModulesKey)) {
-        log.warn(
-          `[db-apply] live sys.sql_modules hash mismatch (${liveModulesKey}) — re-applying procs`,
-        );
-      }
-      log.info(`[db-apply] applying ${procFiles.length} stored procedure file(s) (${procsKey})`);
-      const applyProcFile = async (file: string): Promise<unknown> => {
-        const content = await readScript(file, target.database);
-        for (const batch of splitBatches(content)) {
-          try {
-            await pool.request().batch(batch);
-          } catch (err) {
-            return annotate(err, `procs/${path.relative(path.join(opts.dbDir, "procs"), file)}`);
+      // ---- stored procedures ----------------------------------------------
+      const procFiles = await listProcFiles(path.join(opts.dbDir, "procs"));
+      await pruneRogueDatabaseObjects(pool, procFiles, log);
+      const procsKey = `procs@${await hashFiles(procFiles, opts.dbDir)}`;
+      const liveModulesHash = await readLiveModulesHash(pool);
+      const liveModulesKey = `modules@${liveModulesHash}`;
+      if (
+        procFiles.length > 0 &&
+        (opts.forceReapplyProcs || !applied.has(procsKey) || !applied.has(liveModulesKey))
+      ) {
+        if (opts.forceReapplyProcs) {
+          log.info("[db-apply] forcing re-application of bundled stored procedures");
+        } else if (applied.has(procsKey) && !applied.has(liveModulesKey)) {
+          log.warn(
+            `[db-apply] live sys.sql_modules hash mismatch (${liveModulesKey}) — re-applying procs`,
+          );
+        }
+        log.info(`[db-apply] applying ${procFiles.length} stored procedure file(s) (${procsKey})`);
+        const applyProcFile = async (file: string): Promise<unknown> => {
+          const content = await readScript(file, target.database);
+          for (const batch of splitBatches(content)) {
+            try {
+              await pool.request().batch(batch);
+            } catch (err) {
+              return annotate(err, `procs/${path.relative(path.join(opts.dbDir, "procs"), file)}`);
+            }
           }
+          return null;
+        };
+        // A function that reads one from a later folder cannot be created on the first pass
+        // (cross-link/ reads todo-item/), so the pass repeats while it keeps making progress.
+        // CREATE OR ALTER is idempotent; a pass that creates nothing new is a real failure.
+        let pending = procFiles;
+        for (;;) {
+          const failures: Array<{ file: string; error: unknown }> = [];
+          for (const file of pending) {
+            const error = await applyProcFile(file);
+            if (error) failures.push({ file, error });
+          }
+          if (failures.length === 0) break;
+          if (failures.length === pending.length) throw failures[0].error;
+          pending = failures.map((f) => f.file);
         }
-        return null;
-      };
-      // A function that reads one from a later folder cannot be created on the first pass
-      // (cross-link/ reads todo-item/), so the pass repeats while it keeps making progress.
-      // CREATE OR ALTER is idempotent; a pass that creates nothing new is a real failure.
-      let pending = procFiles;
-      for (;;) {
-        const failures: Array<{ file: string; error: unknown }> = [];
-        for (const file of pending) {
-          const error = await applyProcFile(file);
-          if (error) failures.push({ file, error });
-        }
-        if (failures.length === 0) break;
-        if (failures.length === pending.length) throw failures[0].error;
-        pending = failures.map((f) => f.file);
+        await recordId(pool, procsKey);
+        const updatedModulesKey = `modules@${await readLiveModulesHash(pool)}`;
+        await replaceModulesHash(pool, updatedModulesKey);
+        result.procsApplied = true;
       }
-      await recordId(pool, procsKey);
-      const updatedModulesKey = `modules@${await readLiveModulesHash(pool)}`;
-      await replaceModulesHash(pool, updatedModulesKey);
-      result.procsApplied = true;
-    }
 
-    // ---- seeds ------------------------------------------------------------
-    const seedFiles = await listSqlFiles(path.join(opts.dbDir, "seed"));
-    for (const file of seedFiles) {
-      const id = `seed:${path.basename(file)}`;
-      if (applied.has(id)) continue;
-      log.info(`[db-apply] seed ${path.basename(file)}`);
-      const content = substituteSeedVariables(await readScript(file, target.database));
-      await runScript(pool, content, id, log);
-      result.seedsApplied.push(id);
-    }
-    // Last, and only on the way out without an error.
-    if (opts.stamp) await replaceStamp(pool, opts.stamp);
+      // ---- seeds ------------------------------------------------------------
+      const seedFiles = await listSqlFiles(path.join(opts.dbDir, "seed"));
+      for (const file of seedFiles) {
+        const id = `seed:${path.basename(file)}`;
+        if (applied.has(id)) continue;
+        log.info(`[db-apply] seed ${path.basename(file)}`);
+        const content = substituteSeedVariables(await readScript(file, target.database));
+        await runScript(pool, content, id, log);
+        result.seedsApplied.push(id);
+      }
+      await disableTrustworthyIfSet(pool, target.database, log);
+      // Last, and only on the way out without an error.
+      if (opts.stamp) await replaceStamp(pool, opts.stamp);
+    });
   } finally {
     await pool.close();
   }
@@ -265,15 +378,27 @@ export function substituteSeedVariables(content: string): string {
     .replace(/\$\(E2E_USER_PASSWORD_HASH\)/g, "__SKIP__");
 }
 
+async function assertRegularFile(file: string): Promise<void> {
+  const st = await fs.lstat(file);
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new Error(`Refusing symbolic link or non-regular SQL script: ${file}`);
+  }
+}
+
 async function readScript(file: string, dbName: string): Promise<string> {
+  await assertRegularFile(file);
   const raw = await fs.readFile(file, "utf-8");
   return retargetDatabase(raw.replace(/^﻿/, ""), dbName);
 }
 
 async function listSqlFiles(dir: string): Promise<string[]> {
   try {
-    return (await fs.readdir(dir))
-      .filter((f) => f.toLowerCase().endsWith(".sql"))
+    const dirStat = await fs.lstat(dir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return [];
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((e) => !e.isSymbolicLink() && e.isFile() && e.name.toLowerCase().endsWith(".sql"))
+      .map((e) => e.name)
       .sort()
       .map((f) => path.join(dir, f));
   } catch {
@@ -284,6 +409,8 @@ async function listSqlFiles(dir: string): Promise<string[]> {
 async function listProcFiles(procsDir: string): Promise<string[]> {
   let entries: string[];
   try {
+    const rootStat = await fs.lstat(procsDir);
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return [];
     entries = (await fs.readdir(procsDir)).sort();
   } catch {
     return [];
@@ -291,7 +418,8 @@ async function listProcFiles(procsDir: string): Promise<string[]> {
   const files: string[] = [];
   for (const entry of entries) {
     const full = path.join(procsDir, entry);
-    if ((await fs.stat(full)).isDirectory()) files.push(...(await listSqlFiles(full)));
+    const st = await fs.lstat(full);
+    if (!st.isSymbolicLink() && st.isDirectory()) files.push(...(await listSqlFiles(full)));
   }
   // Functions first, as scripts/db-apply.sh does: an inline table-valued function is bound when it
   // is created, so one that reads another must meet it already there, and folder order alone does
@@ -303,6 +431,7 @@ async function listProcFiles(procsDir: string): Promise<string[]> {
 async function hashFiles(files: string[], base: string): Promise<string> {
   const h = crypto.createHash("sha256");
   for (const f of files) {
+    await assertRegularFile(f);
     h.update(path.relative(base, f).replace(/\\/g, "/"));
     h.update("\0");
     h.update(await fs.readFile(f));
@@ -342,7 +471,8 @@ async function readLiveModulesHash(pool: sql.ConnectionPool): Promise<string> {
       "SELECT SCHEMA_NAME(o.schema_id) AS [schema], o.name AS [name], ISNULL(m.definition, N'') AS [definition] " +
         "FROM sys.sql_modules AS m " +
         "INNER JOIN sys.objects AS o ON o.object_id = m.object_id " +
-        "WHERE o.type IN ('P', 'FN', 'IF', 'TF') AND SCHEMA_NAME(o.schema_id) IN (N'dbo', N'internal')",
+        "WHERE (o.type IN ('P', 'FN', 'IF', 'TF') AND SCHEMA_NAME(o.schema_id) IN (N'dbo', N'internal', N'app', N'auth', N'audit')) " +
+        "OR (o.type = 'TR' AND o.is_ms_shipped = 0)",
     );
   return hashSqlModules(r.recordset);
 }

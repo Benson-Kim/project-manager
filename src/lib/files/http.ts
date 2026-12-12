@@ -92,6 +92,7 @@ export function isSameOrigin(headers: Headers): boolean {
 const BASE_HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
+  "Cross-Origin-Resource-Policy": "same-origin",
 };
 
 /** A JSON answer in the ActionResult shape the client already understands. */
@@ -104,8 +105,8 @@ export function json(body: unknown, status: number): Response {
 
 /**
  * Headers for a stored file: always a download (never rendered in the app's
- * origin), never sniffed into something else, never cached, and sandboxed with
- * an empty CSP in case a browser renders it anyway.
+ * origin), never sniffed into something else, never cached, range requests
+ * refused, and sandboxed with frame-ancestors 'none'.
  */
 export function downloadHeaders(file: {
   fileName: string;
@@ -116,8 +117,8 @@ export function downloadHeaders(file: {
     ...BASE_HEADERS,
     "Content-Type": file.contentType,
     "Content-Length": String(file.size),
+    "Accept-Ranges": "none",
     "Content-Disposition": contentDisposition(file.fileName),
-    "Content-Security-Policy": "default-src 'none'; sandbox",
-    "Cross-Origin-Resource-Policy": "same-origin",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
   };
 }

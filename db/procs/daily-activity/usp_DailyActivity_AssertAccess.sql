@@ -21,6 +21,10 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
 
+    IF @ProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
+
     EXEC dbo.usp_Project_AssertAccess
         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
         @MinLevel = @MinLevel, @AllowProjectless = 1, @Permission = @Permission;

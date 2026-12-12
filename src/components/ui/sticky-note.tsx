@@ -27,7 +27,9 @@ function StickyWords({ text }: { text: string }) {
         const target =
           part.kind === "path"
             ? { "data-local-path": part.value }
-            : { href: part.value, target: "_blank", rel: "noopener noreferrer" };
+            : /^mailto:/i.test(part.value)
+              ? { href: part.value, rel: "noopener noreferrer" }
+              : { href: part.value, target: "_blank", rel: "noopener noreferrer" };
         return (
           <a
             key={index}

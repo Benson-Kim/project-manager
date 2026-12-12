@@ -2,15 +2,18 @@ import { execProc } from "@/lib/db";
 import { uploadsQuotaBytes } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
+import { sanitizeRichText } from "@/lib/rich-text/sanitize";
 import {
   createDailyActivityInput,
   dailyActivityListRowSchema,
   dailyActivityRowSchema,
+  setDailyActivityProjectInput,
   updateDailyActivityInput,
   type CreateDailyActivityInput,
   type CreateDailyActivityParsed,
   type DailyActivityListRow,
   type DailyActivityRow,
+  type SetDailyActivityProjectInput,
   type UpdateDailyActivityInput,
 } from "../schemas/daily-activity";
 
@@ -46,6 +49,13 @@ function toProcParams(input: CreateDailyActivityParsed) {
   };
 }
 
+function cleanActivity<T extends { Comments: string | null }>(row: T): T {
+  return {
+    ...row,
+    Comments: row.Comments ? sanitizeRichText(row.Comments) || null : null,
+  };
+}
+
 export async function createDailyActivity(
   input: CreateDailyActivityInput,
   actorUserId: number,
@@ -56,7 +66,7 @@ export async function createDailyActivity(
     ...toProcParams(parsed),
     ActorUserId: actorUserId,
   });
-  return dailyActivityRowSchema.parse(rows[0]);
+  return cleanActivity(dailyActivityRowSchema.parse(rows[0]));
 }
 
 export async function getDailyActivityById(
@@ -68,7 +78,7 @@ export async function getDailyActivityById(
     ActorUserId: actorUserId,
   });
   if (!rows[0]) throw new AppError("NOT_FOUND", "DailyActivity not found");
-  return dailyActivityRowSchema.parse(rows[0]);
+  return cleanActivity(dailyActivityRowSchema.parse(rows[0]));
 }
 
 export async function listDailyActivities(
@@ -86,7 +96,7 @@ export async function listDailyActivities(
     TaskType: filters.taskType ?? null,
     WithoutProject: filters.withoutProject ?? false,
   });
-  return rows.map((r) => dailyActivityListRowSchema.parse(r));
+  return rows.map((r) => cleanActivity(dailyActivityListRowSchema.parse(r)));
 }
 
 export async function updateDailyActivity(
@@ -103,7 +113,22 @@ export async function updateDailyActivity(
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
   });
-  return dailyActivityRowSchema.parse(rows[0]);
+  return cleanActivity(dailyActivityRowSchema.parse(rows[0]));
+}
+
+export async function setDailyActivityProject(
+  input: SetDailyActivityProjectInput,
+  actorUserId: number,
+): Promise<DailyActivityRow> {
+  const parsed = setDailyActivityProjectInput.parse(input);
+  const rows = await execProc<DailyActivityRow>("usp_DailyActivity_SetProject", {
+    DailyActivityId: parsed.dailyActivityId,
+    RowVer: parsed.rowVer,
+    ProjectId: parsed.projectId,
+    QuotaBytes: uploadsQuotaBytes(),
+    ActorUserId: actorUserId,
+  });
+  return cleanActivity(dailyActivityRowSchema.parse(rows[0]));
 }
 
 export async function deleteDailyActivity(

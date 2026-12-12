@@ -78,6 +78,7 @@ export const ATTACHMENT_OWNER_CONFIG: Record<AttachmentOwner, AttachmentOwnerCon
     },
     permissions: { read: "notes:read", update: "notes:update" },
     accept: NOTE_ACCEPT_POLICY,
+    inlineFiles: true,
   },
 };
 

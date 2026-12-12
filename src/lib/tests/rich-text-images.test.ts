@@ -3,6 +3,7 @@ import {
   IMAGE_MAX_PIXELS,
   IMAGE_MIN_WIDTH,
   imagePixels,
+  isAllowedImageSrc,
   stepImageWidth,
 } from "../rich-text/images";
 
@@ -63,5 +64,24 @@ describe("stepImageWidth — resizing a picture from the keyboard (X4)", () => {
 
   it("keeps the minimum reachable in a column narrower than it", () => {
     expect(stepImageWidth(60, true, 20)).toBe(IMAGE_MIN_WIDTH);
+  });
+});
+
+describe("isAllowedImageSrc (owner isolation & safe URL shape)", () => {
+  it("allows only matching app attachment URLs", () => {
+    expect(isAllowedImageSrc("/api/files/12?owner=note")).toBe(true);
+    expect(isAllowedImageSrc("/api/files/12?owner=daily-activity")).toBe(true);
+    expect(isAllowedImageSrc("/api/files/12?owner=note", "note")).toBe(true);
+    expect(isAllowedImageSrc("/api/files/12?owner=daily-activity", "daily-activity")).toBe(true);
+  });
+
+  it("refuses cross-owner URLs, external URLs, data URLs, and ambiguous paths", () => {
+    expect(isAllowedImageSrc("/api/files/12?owner=daily-activity", "note")).toBe(false);
+    expect(isAllowedImageSrc("/api/files/12?owner=note", "daily-activity")).toBe(false);
+    expect(isAllowedImageSrc("/api/files/0?owner=note")).toBe(false);
+    expect(isAllowedImageSrc("/api/files/12?owner=note&extra=1")).toBe(false);
+    expect(isAllowedImageSrc("https://evil.example/a.png")).toBe(false);
+    expect(isAllowedImageSrc("data:image/svg+xml;base64,PHN2Zz4=")).toBe(false);
+    expect(isAllowedImageSrc(undefined)).toBe(false);
   });
 });

@@ -13,6 +13,8 @@ const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 const OPEN_WRITES: Record<string, string> = {
   "auth/[...nextauth]": "sign-in and sign-out change only the caller's own session",
+  "internal/files/sweep":
+    "scheduler-only bearer token; prunes orphan files on disk under single-flight guard",
   "internal/todo-alerts/dispatch":
     "scheduler-only bearer token; records push deliveries, not project data",
 };

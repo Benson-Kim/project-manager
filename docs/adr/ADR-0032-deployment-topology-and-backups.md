@@ -92,9 +92,32 @@ underlying OS boundary explicit:
 
 - **Enforced controls inside the desktop host:**
   - **Windows Standard-User vs. Administrator split:** `%ProgramData%\Project Manager` and
-    `machine.json` are owned by Administrators/`SYSTEM` with reparse-point checks
-    (`Assert-NoReparsePoint`, `Test-TrustedAdminOwner`), granting standard users only narrow read
-    rights (`Uploads` writable for attachments, service query/start rights on `MSSQL$PROJECTMGR`).
+    `machine.json` are owned by Administrators/`SYSTEM` with parent-directory ownership and
+    reparse-point checks (`Assert-NoReparsePoint`, `Test-TrustedAdminOwner`, runtime owner SID
+    and reparse checks in `electron/machine-config.ts`). `Uploads` and `Backups` restrict access to
+    `SYSTEM`, `Administrators`, and the `Modulus Users` access group (ADR-0080; `BUILTIN\Users` is
+    removed). `Uploads` uses split directory/file inheritance with explicit `OWNER RIGHTS` (`S-1-3-4`)
+    folder caps blocking `WriteAttributes`, `Delete`, `DeleteSubdirectoriesAndFiles`, and implicit
+    `WRITE_DAC` junction creation on subdirectories; `Backups` grants approved standard users
+    read-only (`ReadAndExecute`) so tray backup copies continue working without `.bak` tampering;
+    and `Backups\Staging` has a protected DACL restricted exclusively to `SYSTEM`,
+    `Administrators`, and the SQL Server service account (`$ServiceSid`), with recursive reparse
+    checks on Repair.
+  - **Backup & restore hardening:** Desktop backups hold `sp_getapplock('modulus-backup-op')`
+    across `BACKUP DATABASE ... WITH CHECKSUM`, `RESTORE VERIFYONLY ... WITH CHECKSUM`, local
+    pruning, off-box copy, and `Uploads` mirroring, record machine-wide status in
+    `%ProgramData%\Modulus\backup-status.json` (`O_NOFOLLOW` reads), clean stale `.partial`/`.tmp`
+    artifacts, and reject `DataRoot` or unsafe remote/reparse paths as `backupCopyDir`. Orphan
+    sweeps pair `withSweepGuard()` with SQL `sp_getapplock('file-sweep')`. Restores stage `.bak`
+    files inside `Backups\Staging`, verify with `RESTORE VERIFYONLY ... WITH CHECKSUM`, validate
+    the database identifier strictly (`^[A-Za-z0-9_]+$`), unconditionally re-apply bundled stored
+    procedures (`forceReapplyProcs: true`), and prune unexpected triggers, views, synonyms, or
+    rogue routines across `dbo`, `internal`, `app`, `auth`, and `audit`
+    (`pruneRogueDatabaseObjects` in `electron/db-apply.ts`). Server containers run with a read-only
+    root filesystem (`read_only: true`, `/app` owned by `root:nodejs`), dropped Linux capabilities
+    (`cap_drop: [ALL]`, `no-new-privileges:true`), optional `clamd` sidecar (`av` profile),
+    cleaned `scripts/backup.sh` staging artifacts (`trap ... EXIT`), and `tar --no-same-owner
+    --no-same-permissions` in `scripts/restore-files.sh`.
   - **Least-privilege SQL split:** elevated `electron/setup/provision.ps1` pre-creates the
     database (`READ_COMMITTED_SNAPSHOT ON`), strips `dbcreator`/`sysadmin` from `pm_app` and grants
     it `CREATE ANY DATABASE` on its own (leaving it DB owner of only its own database for schema
@@ -137,5 +160,10 @@ underlying OS boundary explicit:
   the operator's own upload tool and its credentials, which stay on the host.
 - PLAN.md §5 and §8, STANDARDS §4, SECURITY.md "Secrets" and "Vulnerability management",
   README and `.env.example` are corrected to GitHub Actions and this backup design.
-- Multi-instance deployment is out of scope; revisiting it would reopen ADR-0031 (shared
-  limiter store) and this ADR.
+- Multi-instance deployment is out of scope for the current single-host Docker topology;
+  revisiting it would reopen ADR-0031 (shared limiter store) and adopt the `StorageAdapter`
+  Amazon S3 General Purpose + SSE-KMS (Bucket Key) + S3 VPC Gateway Endpoint + GuardDuty
+  Malware Protection for S3 architecture recorded in ADR-0026 (preferred over Amazon EFS,
+  Amazon S3 Files, and Amazon FSx to avoid POSIX symlink/rename races, high per-GB cost,
+  and lack of native event-driven malware scanning). No AWS SDK or live AWS resources are
+  provisioned in this repository; unit tests remain 100% offline.

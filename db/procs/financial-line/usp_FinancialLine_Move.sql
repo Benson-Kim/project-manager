@@ -14,23 +14,26 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    IF ISNULL(@Direction, '') NOT IN ('up', 'down')
+        THROW 50004, N'VALIDATION:Direction must be up or down', 1;
+
+    BEGIN TRAN;
+
     DECLARE @FinancialId INT, @Section VARCHAR(10);
     SELECT @FinancialId = FinancialId, @Section = [Section] FROM app.FinancialLine
     WHERE FinancialLineId = @FinancialLineId AND IsDeleted = 0;
     IF @FinancialId IS NULL
         THROW 50001, N'NOT_FOUND:Budget line not found', 1;
 
+    DECLARE @Lock INT;
+    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    WHERE FinancialId = @FinancialId AND IsDeleted = 0;
+    IF @Lock IS NULL
+        THROW 50001, N'NOT_FOUND:Financial not found', 1;
+
     EXEC dbo.usp_Financial_AssertAccess
          @FinancialId = @FinancialId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'financials:update';
-
-    IF ISNULL(@Direction, '') NOT IN ('up', 'down')
-        THROW 50004, N'VALIDATION:Direction must be up or down', 1;
-
-    BEGIN TRAN;
-
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK) WHERE FinancialId = @FinancialId;
 
     IF NOT EXISTS (SELECT 1 FROM app.FinancialLine
                    WHERE FinancialLineId = @FinancialLineId AND IsDeleted = 0 AND CAST(RowVer AS BIGINT) = @RowVer)

@@ -17,33 +17,55 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @NoteId INT, @CurrentVer BIGINT, @OldName NVARCHAR(255), @IsFile BIT;
-    SELECT @NoteId = l.NoteId, @CurrentVer = CAST(f.RowVer AS BIGINT),
-           @OldName = f.FileName, @IsFile = CASE WHEN f.Sha256 IS NULL THEN 0 ELSE 1 END
+    SET @FileName = NULLIF(LTRIM(RTRIM(@FileName)), N'');
+    IF @FileName IS NULL
+        THROW 50004, N'VALIDATION:An attachment needs a name', 1;
+
+    BEGIN TRAN;
+
+    DECLARE @NoteId INT;
+    SELECT @NoteId = l.NoteId
     FROM app.NoteFile l
     JOIN app.FileAttachment f ON f.FileAttachmentId = l.FileAttachmentId
     WHERE l.FileAttachmentId = @FileAttachmentId AND f.IsDeleted = 0;
     IF @NoteId IS NULL
         THROW 50001, N'NOT_FOUND:Attachment not found', 1;
 
+    DECLARE @LockedNote INT;
+    SELECT @LockedNote = NoteId
+    FROM app.Note WITH (UPDLOCK, HOLDLOCK)
+    WHERE NoteId = @NoteId AND IsDeleted = 0;
+    IF @LockedNote IS NULL
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
     EXEC dbo.usp_Note_AssertAccess
          @NoteId = @NoteId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'notes:update';
 
+    DECLARE @CurrentVer BIGINT, @OldName NVARCHAR(255), @IsFile BIT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT),
+           @OldName = FileName,
+           @IsFile = CASE WHEN Sha256 IS NULL THEN 0 ELSE 1 END
+    FROM app.FileAttachment WITH (UPDLOCK, HOLDLOCK)
+    WHERE FileAttachmentId = @FileAttachmentId AND IsDeleted = 0;
+    IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:Attachment not found', 1;
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Attachment was modified by someone else', 1;
-
-    SET @FileName = NULLIF(LTRIM(RTRIM(@FileName)), N'');
-    IF @FileName IS NULL
-        THROW 50004, N'VALIDATION:An attachment needs a name', 1;
 
     -- The old extension, e.g. N'.pdf' (NULL when the old name has none).
     DECLARE @Dot INT = CHARINDEX(N'.', REVERSE(@OldName));
     DECLARE @Ext NVARCHAR(255) = CASE WHEN @IsFile = 1 AND @Dot > 1 THEN RIGHT(@OldName, @Dot) END;
     IF @Ext IS NOT NULL AND RIGHT(@FileName, LEN(@Ext)) <> @Ext
-        SET @FileName = LEFT(@FileName, 255 - LEN(@Ext)) + @Ext;
-
-    BEGIN TRAN;
+    BEGIN
+        DECLARE @MaxUnits INT = 255 - (DATALENGTH(@Ext) / 2);
+        DECLARE @StemBytes VARBINARY(510) = SUBSTRING(CAST(@FileName AS VARBINARY(510)), 1, @MaxUnits * 2);
+        DECLARE @StemByteLen INT = DATALENGTH(@StemBytes);
+        -- UTF-16LE high surrogate U+D800..U+DBFF has high byte 0xD8..0xDB (216..219) at the final even byte offset.
+        IF @StemByteLen >= 2 AND CAST(SUBSTRING(@StemBytes, @StemByteLen, 1) AS TINYINT) BETWEEN 216 AND 219
+            SET @StemBytes = SUBSTRING(@StemBytes, 1, @StemByteLen - 2);
+        SET @FileName = CAST(@StemBytes AS NVARCHAR(255)) + @Ext;
+    END;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT FileAttachmentId, FileName FROM app.FileAttachment

@@ -179,6 +179,10 @@ export const uploadQuerySchema = z.object({
 export const downloadParamsSchema = z.object({
   owner: attachmentOwnerSchema,
   id: fileAttachmentId,
+  inline: z
+    .literal("1")
+    .optional()
+    .transform((value) => value === "1"),
 });
 
 /** A location opens as a link only when it is a web address; anything else is shown as text. */

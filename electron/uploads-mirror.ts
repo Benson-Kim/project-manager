@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "crypto";
-import { createReadStream } from "fs";
+import { constants as fsConstants } from "fs";
 import fs from "fs/promises";
 import path from "path";
 
@@ -62,6 +62,8 @@ export async function mirrorUploads(
             : destStat.size === srcStat.size;
           if (intact) continue;
         }
+        await assertNotSymlink(path.join(targetDir, a));
+        await assertNotSymlink(path.join(targetDir, a, b));
         await fs.mkdir(path.dirname(dest), { recursive: true });
         const partial = `${dest}.${randomBytes(8).toString("hex")}.partial`;
         await copyFileExclusive(source, partial);
@@ -148,17 +150,32 @@ async function assertNotSymlink(target: string): Promise<void> {
   }
 }
 
+const OPEN_RDONLY_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+
 async function copyFileExclusive(source: string, tempPath: string): Promise<void> {
-  const srcHandle = await fs.open(source, "r");
+  const st = await fs.lstat(source);
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new Error(`Refusing non-regular source at ${source}`);
+  }
+  const srcHandle = await fs.open(source, OPEN_RDONLY_NOFOLLOW);
   let dstHandle: fs.FileHandle | null = null;
   try {
+    const openedStat = await srcHandle.stat();
+    if (!openedStat.isFile() || openedStat.dev !== st.dev || openedStat.ino !== st.ino) {
+      throw new Error(`Refusing swapped or non-regular source at ${source}`);
+    }
     dstHandle = await fs.open(tempPath, "wx");
     const buffer = Buffer.allocUnsafe(65536);
     let offset = 0;
     while (true) {
       const { bytesRead } = await srcHandle.read(buffer, 0, buffer.length, offset);
       if (bytesRead === 0) break;
-      await dstHandle.write(buffer, 0, bytesRead);
+      let written = 0;
+      while (written < bytesRead) {
+        const { bytesWritten } = await dstHandle.write(buffer, written, bytesRead - written);
+        if (bytesWritten === 0) throw new Error(`Could not finish copying ${source}`);
+        written += bytesWritten;
+      }
       offset += bytesRead;
     }
   } catch (err) {
@@ -178,7 +195,27 @@ async function exists(file: string): Promise<boolean> {
 }
 
 async function sha256Of(file: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
-  return hash.digest("hex");
+  const st = await fs.lstat(file);
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new Error(`Refusing symbolic link or non-regular file at ${file}`);
+  }
+  const handle = await fs.open(file, OPEN_RDONLY_NOFOLLOW);
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.dev !== st.dev || opened.ino !== st.ino) {
+      throw new Error(`Refusing swapped or non-regular file at ${file}`);
+    }
+    const hash = createHash("sha256");
+    const buffer = Buffer.allocUnsafe(65536);
+    let offset = 0;
+    while (true) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+      if (bytesRead === 0) break;
+      hash.update(buffer.subarray(0, bytesRead));
+      offset += bytesRead;
+    }
+    return hash.digest("hex");
+  } finally {
+    await handle.close();
+  }
 }

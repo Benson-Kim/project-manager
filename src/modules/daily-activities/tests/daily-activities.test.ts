@@ -12,6 +12,7 @@ import {
   deleteDailyActivity,
   getDailyActivityById,
   listDailyActivities,
+  setDailyActivityProject,
   updateDailyActivity,
 } from "../repository/daily-activities";
 
@@ -200,6 +201,36 @@ describe("daily-activities repository", () => {
       await updateDailyActivity({ dailyActivityId: 10, rowVer: 88, projectId: 4 }, 7);
       const [, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
       expect(params.QuotaBytes).toBe(3 * 1024 * 1024);
+
+      execProc.mockResolvedValue([dbRow({ ProjectId: null })]);
+      await updateDailyActivity({ dailyActivityId: 10, rowVer: 88, projectId: null }, 7);
+      const [, unlinkParams] = execProc.mock.calls[1] as [string, Record<string, unknown>];
+      expect(unlinkParams.ProjectId).toBeNull();
+      expect(unlinkParams.QuotaBytes).toBe(3 * 1024 * 1024);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("setProject calls usp_DailyActivity_SetProject with QuotaBytes and sanitizes comments", async () => {
+    vi.stubEnv("UPLOADS_QUOTA_MB_PER_PROJECT", "4");
+    try {
+      execProc.mockResolvedValue([
+        dbRow({ ProjectId: null, Comments: "<p>ok</p><script>x</script>" }),
+      ]);
+      const row = await setDailyActivityProject(
+        { dailyActivityId: 10, rowVer: 88, projectId: null },
+        7,
+      );
+      expect(row.ProjectId).toBeNull();
+      expect(row.Comments).toBe("<p>ok</p>");
+      expect(execProc).toHaveBeenCalledWith("usp_DailyActivity_SetProject", {
+        DailyActivityId: 10,
+        RowVer: 88,
+        ProjectId: null,
+        QuotaBytes: 4 * 1024 * 1024,
+        ActorUserId: 7,
+      });
     } finally {
       vi.unstubAllEnvs();
     }

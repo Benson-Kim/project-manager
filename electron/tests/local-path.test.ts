@@ -198,4 +198,68 @@ describe("a folder that resolves to somewhere else", () => {
       /realPath:\s*async\s*\(target\)\s*=>\s*fs\.realpathSync\.native\(target\)/,
     );
   });
+
+  it("checks drive type, UNC reparse chains, and realPath BEFORE calling kindOf/stat, and re-verifies via lstatKind", async () => {
+    const order: string[] = [];
+    const openPath = vi.fn<(target: string) => Promise<string>>(async () => "");
+    const kindOf = vi.fn(() => {
+      order.push("kindOf");
+      return "folder" as const;
+    });
+    const realPath = vi.fn(async (p: string) => {
+      order.push("realPath");
+      return p;
+    });
+    const isRemoteDrive = vi.fn(async () => {
+      order.push("isRemoteDrive");
+      return false;
+    });
+    const hasRemoteReparseTarget = vi.fn(() => {
+      order.push("hasRemoteReparseTarget");
+      return false;
+    });
+    const lstatKind = vi.fn(() => {
+      order.push("lstatKind");
+      return "folder" as const;
+    });
+
+    await expect(
+      openLocalTarget(FOLDER, {
+        isRemoteDrive,
+        hasRemoteReparseTarget,
+        realPath,
+        kindOf,
+        lstatKind,
+        openPath,
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(order.indexOf("isRemoteDrive")).toBeLessThan(order.indexOf("realPath"));
+    expect(order.indexOf("realPath")).toBeLessThan(order.indexOf("kindOf"));
+    expect(order.indexOf("kindOf")).toBeLessThan(order.indexOf("lstatKind"));
+
+    // Remote drive or UNC reparse refuses BEFORE realPath or kindOf ever touches the path
+    const blockedKind = vi.fn(() => "folder" as const);
+    const blockedReal = vi.fn(async () => FOLDER);
+    await expect(
+      openLocalTarget("Z:\\Finance\\Docs", {
+        isRemoteDrive: () => true,
+        realPath: blockedReal,
+        kindOf: blockedKind,
+        openPath,
+      }),
+    ).resolves.toEqual(refused);
+    expect(blockedReal).not.toHaveBeenCalled();
+    expect(blockedKind).not.toHaveBeenCalled();
+
+    // TOCTOU mismatch between kindOf and lstatKind refuses before shell.openPath
+    openPath.mockClear();
+    await expect(
+      openLocalTarget(FOLDER, {
+        kindOf: () => "folder",
+        lstatKind: () => null,
+        openPath,
+      }),
+    ).resolves.toEqual(refused);
+    expect(openPath).not.toHaveBeenCalled();
+  });
 });

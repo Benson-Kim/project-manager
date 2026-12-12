@@ -13,6 +13,7 @@ import {
   removeAttachment,
   renameAttachment,
 } from "../repository/attachments";
+import { recordFileSweepAudit, withFileSweepLock } from "../repository/sweep";
 import { ownerConfig } from "../repository/owners";
 import {
   addLocationInput,
@@ -81,10 +82,23 @@ export const sweepOrphanFilesAction = action({
     // Uploads off (a desktop PC not set up for them yet): nothing is stored to sweep.
     if (!uploadsEnabled()) return { deleted: 0, kept: 0, tempDeleted: 0 };
     try {
-      return await withSweepGuard(async () => {
-        const retained = await listRetainedHashes(SWEEP_GRACE_DAYS, ctx.session.userId);
-        return sweepOrphanFiles(await uploadsRoot(), retained, { graceDays: SWEEP_GRACE_DAYS });
-      });
+      return await withSweepGuard(() =>
+        withFileSweepLock(async (tx) => {
+          const retained = await listRetainedHashes(SWEEP_GRACE_DAYS, ctx.session.userId, tx);
+          const result = await sweepOrphanFiles(await uploadsRoot(), retained, {
+            graceDays: SWEEP_GRACE_DAYS,
+          });
+          await recordFileSweepAudit(
+            {
+              ...result,
+              source: "action",
+              actorUserId: ctx.session.userId,
+            },
+            tx,
+          );
+          return result;
+        }),
+      );
     } catch (err) {
       if (err instanceof SweepCooldownError) {
         throw new AppError("RATE_LIMITED", err.message);

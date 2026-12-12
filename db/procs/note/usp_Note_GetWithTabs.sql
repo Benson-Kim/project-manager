@@ -17,6 +17,10 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Viewer', @AllowProjectless = 1;
