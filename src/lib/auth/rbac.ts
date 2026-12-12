@@ -96,6 +96,7 @@ export const OVERRIDABLE_MODULES = [
   "decisions",
   "financial-tax-invoices",
   "financials",
+  "governance",
   "key-deliverables",
   "keywords",
   "meetings",

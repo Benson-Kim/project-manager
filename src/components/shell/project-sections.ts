@@ -14,6 +14,11 @@ export interface ProjectSection {
   match: "exact" | "prefix";
   /** A labelled sub-list inside the group panel (the Financials views). */
   subgroup?: string;
+  /**
+   * Shown only while the project runs under PRINCE2 (migration 116). The six groups are
+   * unchanged either way: a Standard project simply does not list these pages.
+   */
+  requiresPrince2?: boolean;
 }
 
 /** A named group of sections shown as a collapsible disclosure in the nav. */
@@ -52,6 +57,36 @@ export const projectSections: ProjectSection[] = [
   { segment: "assumptions-constraints", label: P.assumptionsConstraintsSection, match: "prefix" },
   { segment: "risks-issues", label: P.risksIssuesSection, match: "prefix" },
   { segment: "decisions", label: P.decisionsSection, match: "prefix" },
+  {
+    segment: "governance/stages",
+    label: messages.governance.stages.section,
+    match: "prefix",
+    requiresPrince2: true,
+  },
+  {
+    segment: "governance/quality",
+    label: messages.governance.quality.section,
+    match: "prefix",
+    requiresPrince2: true,
+  },
+  {
+    segment: "governance/benefits",
+    label: messages.governance.benefits.section,
+    match: "prefix",
+    requiresPrince2: true,
+  },
+  {
+    segment: "governance/lessons",
+    label: messages.governance.lessons.section,
+    match: "prefix",
+    requiresPrince2: true,
+  },
+  {
+    segment: "governance/reports",
+    label: messages.governance.reports.section,
+    match: "prefix",
+    requiresPrince2: true,
+  },
   { segment: "whiteboard", label: P.whiteboardSection, match: "prefix" },
   { segment: "bpmn", label: P.bpmnSection, match: "prefix" },
   { segment: "meetings", label: P.meetingsSection, match: "prefix" },
@@ -109,6 +144,11 @@ export const projectSectionGroups: ProjectSectionGroup[] = [
       "assumptions-constraints",
       "parking-lot",
       "questions-answers",
+      "governance/stages",
+      "governance/quality",
+      "governance/benefits",
+      "governance/lessons",
+      "governance/reports",
     ]),
   },
   {
@@ -128,6 +168,18 @@ export const projectSectionGroups: ProjectSectionGroup[] = [
     ]),
   },
 ];
+
+/**
+ * The groups as one project sees them. The six groups and their order never change; a project
+ * that is not on PRINCE2 simply does not list the pages that only exist under it (ADR-0065).
+ */
+export function projectSectionGroupsFor(governanceMode: string): ProjectSectionGroup[] {
+  if (governanceMode === "PRINCE2") return projectSectionGroups;
+  return projectSectionGroups.map((group) => ({
+    ...group,
+    sections: group.sections.filter((section) => !section.requiresPrince2),
+  }));
+}
 
 export interface SectionRun {
   subgroup?: string;

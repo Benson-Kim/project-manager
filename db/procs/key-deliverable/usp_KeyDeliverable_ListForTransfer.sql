@@ -38,7 +38,7 @@ BEGIN
            k.Note,
            k.IsDeleted,
            k.CreatedAtUtc,
-           k.UpdatedAtUtc,
+           ISNULL(k.UpdatedAtUtc, k.CreatedAtUtc) AS UpdatedAtUtc,
            CAST(k.RowVer AS BIGINT) AS RowVer,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeyDeliverable AS c
                                   WHERE c.ParentKeyDeliverableId = k.KeyDeliverableId

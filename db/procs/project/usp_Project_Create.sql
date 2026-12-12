@@ -50,6 +50,11 @@ CREATE OR ALTER PROCEDURE dbo.usp_Project_Create
     @ProjectScope NVARCHAR(MAX) = NULL,
     @KeyDependencies NVARCHAR(MAX) = NULL,
     @ObjectiveAlignment NVARCHAR(MAX) = NULL,
+    -- Governance (migration 116): NULL takes the workspace default, so a project starts in the
+    -- mode the Admin chose without every caller having to know what that is.
+    @GovernanceMode NVARCHAR(20) = NULL,
+    @ProjectCode NVARCHAR(32) = NULL,
+    @TailoringNotes NVARCHAR(MAX) = NULL,
     @ActorUserId INT
 AS
 BEGIN
@@ -78,6 +83,13 @@ BEGIN
     IF @EndDate < @StartDate OR @EstimatedCompletionDate < @StartDate
         THROW 50004, N'VALIDATION:EndDate and EstimatedCompletionDate cannot be before StartDate', 1;
 
+    IF @GovernanceMode IS NULL
+        SELECT @GovernanceMode = DefaultGovernanceMode FROM app.GovernanceSettings WHERE SettingsId = 1;
+    SET @GovernanceMode = ISNULL(@GovernanceMode, N'Standard');
+    IF @GovernanceMode NOT IN (N'Standard', N'PRINCE2')
+        THROW 50004, N'VALIDATION:Pick a governance mode', 1;
+    SET @ProjectCode = NULLIF(LTRIM(RTRIM(ISNULL(@ProjectCode, N''))), N'');
+
     BEGIN TRAN;
 
     IF @ActorRole <> N'Admin'
@@ -93,14 +105,14 @@ BEGIN
             THROW 50004, N'VALIDATION:Active project limit reached', 1;
     END;
 
-    INSERT INTO app.Project ([ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], CreatedBy)
-    VALUES (@ProjectName, @ProjectManager, @BusinessAnalyst, @ProjectDocs, @ProjectSponsor, @DateOfProject, @ProblemStatement, @CurrentState, @FutureState, @UserImpact, @Mandate, @ProjectStatusCom, @ExistBusMod, @A1, @DA, @DAS, @DO, @FinancingSource, @FinancingCost, @RecurrentCost, @PurchaseEquipment, @EquipmentNotes, @StartDate, @EndDate, @SimilarProject, @ProjectPriority, @EstimatedCompletionDate, @ProjectStatus, @ProjectPhase, @RiskLevel, @PoRequisitionStatus, @RequisitionStatus, @DoNothing, @AlternativeSolutions, @ExpectedBenefits, @SuccessMetrics, @EstimatedRoi, @ProjectScope, @KeyDependencies, @ActorUserId);
+    INSERT INTO app.Project ([ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], [GovernanceMode], [ProjectCode], [TailoringNotes], CreatedBy)
+    VALUES (@ProjectName, @ProjectManager, @BusinessAnalyst, @ProjectDocs, @ProjectSponsor, @DateOfProject, @ProblemStatement, @CurrentState, @FutureState, @UserImpact, @Mandate, @ProjectStatusCom, @ExistBusMod, @A1, @DA, @DAS, @DO, @FinancingSource, @FinancingCost, @RecurrentCost, @PurchaseEquipment, @EquipmentNotes, @StartDate, @EndDate, @SimilarProject, @ProjectPriority, @EstimatedCompletionDate, @ProjectStatus, @ProjectPhase, @RiskLevel, @PoRequisitionStatus, @RequisitionStatus, @DoNothing, @AlternativeSolutions, @ExpectedBenefits, @SuccessMetrics, @EstimatedRoi, @ProjectScope, @KeyDependencies, @GovernanceMode, @ProjectCode, @TailoringNotes, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.Project', CAST(@Id AS NVARCHAR(64)),
-            (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies]
+            (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], [GovernanceMode], [ProjectCode], [TailoringNotes]
              FROM app.Project WHERE ProjectId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -164,6 +176,9 @@ BEGIN
            [EstimatedRoi],
            [ProjectScope],
            [KeyDependencies],
+           [GovernanceMode],
+           [ProjectCode],
+           [TailoringNotes],
            ObjectiveAlignment = (SELECT a.Label AS label
                                  FROM app.ProjectObjectiveAlignment AS a
                                  WHERE a.ProjectId = @Id

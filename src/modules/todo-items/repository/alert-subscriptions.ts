@@ -21,16 +21,42 @@ export async function upsertAlertSubscription(
   });
 }
 
+export interface PushDeliveryCursor {
+  todoAlertId: number;
+  alertSubscriptionId: number;
+}
+
 export interface DuePushDeliveries {
   deliveries: PushDeliveryRow[];
   skipped: number;
+  /** Where the next page starts, or null once this page reached the end of the due list. */
+  next: PushDeliveryCursor | null;
+}
+
+export const PUSH_DELIVERY_BATCH = 200;
+
+function cursorAfter(row: unknown): PushDeliveryCursor | null {
+  const { TodoAlertId, AlertSubscriptionId } = (row ?? {}) as Record<string, unknown>;
+  if (!Number.isSafeInteger(TodoAlertId) || !Number.isSafeInteger(AlertSubscriptionId)) {
+    return null;
+  }
+  return {
+    todoAlertId: TodoAlertId as number,
+    alertSubscriptionId: AlertSubscriptionId as number,
+  };
 }
 
 const skippedLogThrottle = createThrottledLogger({ intervalMs: 60_000 });
 
-export async function listDuePushDeliveries(localNow: Date): Promise<DuePushDeliveries> {
+export async function listDuePushDeliveries(
+  localNow: Date,
+  after: PushDeliveryCursor | null = null,
+): Promise<DuePushDeliveries> {
   const rows = await execProc<PushDeliveryRow>("usp_TodoAlert_ListPushDeliveries", {
     LocalNow: localNow,
+    BatchSize: PUSH_DELIVERY_BATCH,
+    AfterTodoAlertId: after?.todoAlertId ?? null,
+    AfterAlertSubscriptionId: after?.alertSubscriptionId ?? null,
   });
   const deliveries: PushDeliveryRow[] = [];
   let skipped = 0;
@@ -49,7 +75,8 @@ export async function listDuePushDeliveries(localNow: Date): Promise<DuePushDeli
       }
     }
   }
-  return { deliveries, skipped };
+  const next = rows.length >= PUSH_DELIVERY_BATCH ? cursorAfter(rows[rows.length - 1]) : null;
+  return { deliveries, skipped, next };
 }
 
 export async function deactivateAlertSubscription(

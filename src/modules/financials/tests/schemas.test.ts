@@ -343,4 +343,17 @@ describe("sheet", () => {
     expect(monitor.total.total.spentBeforeTax).toBe(1713000n);
     expect(monitor.lines.get(12)!.total.status).toBe("low");
   });
+
+  it("leaves money still expected out of what the monitor reports as spent", () => {
+    const sheet = toSheetDto(workbookSheetSets());
+    const spent = calculateSheet(sheet).monitor.total.total.spentBeforeTax;
+    expect(spent).toBeGreaterThan(0n);
+
+    const expected = {
+      ...sheet,
+      transactions: sheet.transactions.map((t) => ({ ...t, isForecast: true })),
+    };
+    // Writing down what a line is still expected to cost must not read as money already paid.
+    expect(calculateSheet(expected).monitor.total.total.spentBeforeTax).toBe(0n);
+  });
 });

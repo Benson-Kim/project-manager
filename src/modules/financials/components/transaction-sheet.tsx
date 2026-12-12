@@ -56,6 +56,7 @@ export function TransactionSheet({
     reference: transaction.reference ?? "",
     description: transaction.description ?? "",
     amount: formatMoneyField(transaction.amount),
+    isForecast: transaction.isForecast ? "true" : "",
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const action = useFinancialAction();
@@ -159,6 +160,15 @@ export function TransactionSheet({
                 value={state.amount}
                 onChange={(e) => change({ amount: e.target.value })}
               />
+            </Field>
+            <Field label={M.amountKind} name="isForecast" errors={err.isForecast}>
+              <Select
+                value={state.isForecast}
+                onChange={(e) => change({ isForecast: e.target.value })}
+              >
+                <option value="">{M.amountSpent}</option>
+                <option value="true">{M.amountExpected}</option>
+              </Select>
             </Field>
           </div>
           <Field label={M.description} name="description" errors={err.description}>

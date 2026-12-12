@@ -28,6 +28,17 @@ const MODULES: Record<string, string> = {
   decision: "decisions",
   "key-deliverable": "key-deliverables",
   "key-deliverable-dependency": "key-deliverables",
+  // Management stages and the tolerances the board sets on them (migration 117).
+  "project-stage": "governance",
+  tolerance: "governance",
+  // Quality checks, benefits and closure follow-on actions (migration 119).
+  "quality-record": "governance",
+  "project-benefit": "governance",
+  "follow-on-action": "governance",
+  // The lessons log and the cross-project lessons library (migration 120).
+  lesson: "governance",
+  // The governance reports a board reads, and the cover block they carry (migration 121).
+  "governance-report": "governance",
   keyword: "keywords",
   objective: "objectives",
   "page-note": "page-notes",
@@ -120,6 +131,8 @@ const VERBS: Record<string, string> = {
   Complete: "update",
   // Status picked from the WBS or Gantt menu (ADR-0036).
   SetStatus: "update",
+  // Placing a budget line in a management stage, or taking it out of one, edits the line.
+  SetStage: "update",
   // Turning an item into a milestone, or back into a task, edits it (ADR-0046).
   SetMilestone: "update",
   // Planning (ADR-0052): a requirement's MoSCoW chip and its criteria, estimate and owner edit it;
@@ -141,6 +154,23 @@ const VERBS: Record<string, string> = {
   Clear: "update",
   Set: "update",
   SetDetails: "update",
+  // Opting a project in to the PRINCE2 surfaces edits the project (migration 116).
+  SetGovernanceMode: "update",
+  // Recording the board's authorisation at a stage gate edits that stage (migration 117).
+  AuthorizeGate: "update",
+  // Recording the board's decision on an issue edits that issue (migration 118).
+  LinkDecision: "update",
+  // Approving a product edits its quality record (migration 119).
+  Approve: "update",
+  // The review-of-products roll-up only reads the quality register (migration 119).
+  ReviewOfProducts: "read",
+  // Starting a governance report writes one (migration 121).
+  CreateDraft: "create",
+  // Releasing a report as final, and the cover block's two tables, all edit that report.
+  Finalize: "update",
+  SetApprovals: "update",
+  SetDistribution: "update",
+  SetRevisions: "update",
   Delete: "delete",
   // Attachments (ADR-0026): reading them is reading the record; adding, renaming or removing one
   // edits it, so even RemoveFile is the owner's update (user decision 2026-10-10).
@@ -198,6 +228,12 @@ const EXEMPT: Record<string, string> = {
   usp_Todo_GetUpcomingAlerts: "returns only the actor's own to-dos (CreatedBy)",
   usp_Mention_ListForMe:
     "returns only the actor's own mentions, filtered to projects they can read via ufn_AccessLevel_Resolve; enforced by mention-sql-guardrails.test.ts",
+  usp_Lesson_ListPortfolio:
+    "the cross-project lessons library: it takes no project, and returns only lessons of projects the actor can read via ufn_AccessLevel_Resolve",
+  usp_GovernanceReport_ListPortfolio:
+    "the global reports hub: it takes no project, and returns only the actor's own documents in projects they can read via ufn_AccessLevel_Resolve",
+  usp_ProjectStage_ListPortfolio:
+    "the global reports hub's stage health tab: it takes no project, and returns only projects the actor can read via ufn_AccessLevel_Resolve",
   usp_KeyDeliverable_AssertPlacement:
     "checks a parent inside the write procs' transaction, after their own access check",
   usp_Financial_AssertLabelList: "checks a JSON list of labels; no data access",
@@ -408,6 +444,13 @@ const VERB_BY_PROC: Record<string, string> = {
   usp_KeyDeliverable_ListMeetingActions: "read",
   usp_KeyDeliverable_ListForTransfer: "read",
   usp_Requirement_ListForTransfer: "read",
+  usp_ProjectStage_ListForTransfer: "read",
+  usp_Tolerance_ListForTransfer: "read",
+  usp_QualityRecord_ListForTransfer: "read",
+  usp_ProjectBenefit_ListForTransfer: "read",
+  usp_FollowOnAction_ListForTransfer: "read",
+  usp_Lesson_ListForTransfer: "read",
+  usp_GovernanceReport_ListForTransfer: "read",
   usp_RequirementLink_Create: "update",
   usp_RequirementLink_Delete: "update",
   usp_Requirement_DeleteImpact: "delete",
@@ -603,6 +646,8 @@ const UNSCOPED: Record<string, string> = {
   "non-working-day":
     "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc",
   "project-permission": "per-person overrides; it asserts the project itself",
+  "governance-settings":
+    "the one row of workspace governance settings and the PRINCE2 dropdown presets, which belong to no project: usp_GovernanceSettings_Get serves any signed-in account, and usp_GovernanceSettings_Update and usp_Governance_ApplyPrince2Presets check the Admin role themselves, as the dropdown lists and the link rules do",
   role: "the reference list of roles, holding no project's rows",
   user: "identity; Admin only at the action gate and in the procs (user-sql-guardrails), not per project",
   "view-preference": "per-user UI preference, keyed by the session's own user id",

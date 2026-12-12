@@ -1,9 +1,14 @@
 "use server";
 
 import { action } from "@/lib/action";
-import { createRiskIssue, deleteRiskIssue, updateRiskIssue } from "../repository/risk-issues";
+import {
+  createRiskIssue,
+  deleteRiskIssue,
+  linkRiskIssueDecision,
+  updateRiskIssue,
+} from "../repository/risk-issues";
 import { riskIssueFormSchema, updateRiskIssueFormSchema } from "../schemas/risk-issue-form";
-import { deleteRiskIssueInput } from "../schemas/risk-issue";
+import { deleteRiskIssueInput, linkRiskIssueDecisionInput } from "../schemas/risk-issue";
 
 /**
  * Raise a risk or issue (RBAC risks-issues:create — project level checked
@@ -25,6 +30,18 @@ export const updateRiskIssueAction = action({
   schema: updateRiskIssueFormSchema,
   permission: "risks-issues:update",
   handler: (input, ctx) => updateRiskIssue(input, ctx.session.userId),
+});
+
+/**
+ * Record what the board decided on an issue (RBAC risks-issues:update — project
+ * level checked in-proc, ADR-0021; audited in-proc). Its own action, because
+ * editing an issue never writes the decision and this never rewrites the issue.
+ */
+export const linkRiskIssueDecisionAction = action({
+  name: "risks-issues.link-decision",
+  schema: linkRiskIssueDecisionInput,
+  permission: "risks-issues:update",
+  handler: (input, ctx) => linkRiskIssueDecision(input, ctx.session.userId),
 });
 
 /**

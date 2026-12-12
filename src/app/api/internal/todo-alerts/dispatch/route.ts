@@ -12,6 +12,7 @@ import {
   deactivateAlertSubscription,
   listDuePushDeliveries,
   recordAlertSubscriptionDelivery,
+  type PushDeliveryCursor,
 } from "@/modules/todo-items/repository/alert-subscriptions";
 import type { PushDeliveryRow } from "@/modules/todo-items/schemas/alert-subscription";
 
@@ -22,6 +23,9 @@ const DISPATCH_CONCURRENCY = 8;
 const DISPATCH_BAD_TOKEN_LIMIT = 10;
 
 let dispatchInFlight = false;
+// Each run takes one bounded page and the next run starts after it, so deliveries that keep
+// failing at the front of the due list cannot starve the ones behind them.
+let resumeAfter: PushDeliveryCursor | null = null;
 
 function sha256Digest(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
@@ -139,7 +143,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   dispatchInFlight = true;
 
   try {
-    const { deliveries, skipped } = await listDuePushDeliveries(localNow);
+    const { deliveries, skipped, next } = await listDuePushDeliveries(localNow, resumeAfter);
+    resumeAfter = next ?? null;
     let sent = 0;
     let failed = 0;
     let retired = 0;

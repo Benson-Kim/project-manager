@@ -14,6 +14,7 @@ import {
   type createTransactionInput,
   type FinancialDto,
   type FinancialListRow,
+  type setLineStageInput,
   type setTaxProfilesInput,
   type SheetDto,
   type updateFinancialInput,
@@ -215,7 +216,19 @@ function transactionParams(p: z.output<typeof createTransactionInput>) {
     Reference: p.reference,
     Description: p.description,
     Amount: p.amount,
+    IsForecast: p.isForecast,
   };
+}
+
+/** Place a budget line in a management stage, or take it out of one. */
+export async function setLineStage(p: z.output<typeof setLineStageInput>, actorUserId: number) {
+  const rows = await execProc("usp_FinancialLine_SetStage", {
+    FinancialLineId: p.lineId,
+    StageId: p.stageId,
+    RowVer: p.rowVer,
+    ActorUserId: actorUserId,
+  });
+  return savedLineRowSchema.parse(rows[0]);
 }
 
 export async function createTransaction(

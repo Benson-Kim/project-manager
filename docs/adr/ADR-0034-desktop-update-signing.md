@@ -1,6 +1,7 @@
 # ADR-0034 — Desktop releases are signed and updates verified against the publisher
 
-Status: Accepted · Date: 2026-10-16 · Revised 2026-11-17 (public certificate for the beta)
+Status: Accepted · Date: 2026-10-16 · Revised 2026-11-17 (public certificate for the beta),
+2026-12-08 (what an unsigned release does until signing exists)
 Session: whole-codebase review follow-up (open item: unsigned installer); revised for the public beta.
 Extends the desktop update design in DESKTOP.md "Updates" and SECURITY.md "Vulnerability management".
 
@@ -61,18 +62,38 @@ their machine store is exactly what makes careful people refuse to install. Find
    own `publisherName` takes one string). `PM_NEXT_PUBLISHER` adds the next subject: the bridge is
    signed the old way and trusts both, every PC installs it (marked required), and only then does
    a release signed with the new certificate ship. The procedure is in RELEASE-CHECKLIST.md.
-6. **A refused update is said, not only logged.** The updater logs every trusted subject at start,
+6. **A release that ships unsigned on purpose keeps updating, checked by its digest.**
+   `PM_ALLOW_UNSIGNED_RELEASE=true` bakes the feed with no subject and marks the configuration
+   `unverified`. The app then checks each installer against the SHA-512 the release publishes in
+   `latest.yml`, fetched over HTTPS, and refuses one whose digest is missing or does not match;
+   the version and downgrade checks are unchanged. This is integrity without authenticity, which
+   is what the design had before this ADR: whoever can write a release writes the digest too, so
+   it stops a changed download, not a bad release. For that reason an unsigned build never acts
+   on `minimumVersion`: the mark that makes a release install itself after a short warning comes
+   from the same feed as the installer, so acting on it would hand whoever reached the feed an
+   install nobody agreed to. An unsigned build only offers, and someone clicks; a signed build
+   is unchanged. It is the state until signing exists, and the
+   build refuses to produce it by accident — the error names `PM_PUBLISHER`, `PM_UPDATE_FEED=off`
+   and this variable, and the two checks are exclusive, so an unverified configuration that also
+   names a subject is refused at the point the sealed configuration is read.
+
+   Added 2026-12-08, after the client could not see any update: 1.0.29 to 1.0.32 baked a feed
+   with no subject and no mark, which the updater refuses to start on, so those PCs never asked
+   the feed at all. The mark is what tells a deliberate choice apart from that accident. Nothing
+   reaches a PC already on one of those builds; each needs an installer run once by hand.
+
+7. **A refused update is said, not only logged.** The updater logs every trusted subject at start,
    and when electron-updater refuses a downloaded installer's signature it logs an error and tells
    the user once per version that the update could not be verified and the latest installer is
    needed.
-7. **Signing secrets live in the `desktop-release` GitHub environment**, limited to `develop`,
+8. **Signing secrets live in the `desktop-release` GitHub environment**, limited to `develop`,
    where the reusable release job can read them and no other branch can. Artifact Signing signs in
    with an app registration that holds only the certificate-profile signer role.
-8. **A public update feed for testers.** `PM_UPDATE_URL` (an environment variable) builds the
+9. **A public update feed for testers.** `PM_UPDATE_URL` (an environment variable) builds the
    app to update from a public HTTPS folder instead of GitHub Releases, since the deploy
    repository is private. `scripts/desktop/update-feed.cjs` refuses `http`, credentials, query
    strings and fragments: the URL is readable in every installer.
-9. **Electron fuses are flipped before signing** (`electronFuses` in `electron-builder.config.cjs`):
+10. **Electron fuses are flipped before signing** (`electronFuses` in `electron-builder.config.cjs`):
    the app loads only from `app.asar`, whose hash is embedded in the signed executable and checked
    at start; `--inspect` arguments, `NODE_OPTIONS`, `runAsNode`, and extra `file://` privileges
    are disabled, and Chromium cookie encryption (`enableCookieEncryption`) is enabled. The Next
@@ -106,6 +127,8 @@ their machine store is exactly what makes careful people refuse to install. Find
   run first.
 - Covered by `scripts/desktop/tests/signing.test.mjs` (every method, every refusal, and the whole
   builder configuration validated against electron-builder's own schema),
-  `verify-signature.test.mjs`, `update-feed.test.mjs` and `electron/tests/update-publishers.test.ts`.
+  `verify-signature.test.mjs`, `update-feed.test.mjs`, `integrity-pack.test.mjs` (which baked
+  configurations are producible at all) and `electron/tests/update-publishers.test.ts`,
+  `update-verify.test.ts` and `integrity.test.ts` (what the app accepts, signed and unsigned).
   The first real exercise is the first release after the Azure settings exist; the bridge
   procedure has not been needed in this repository.

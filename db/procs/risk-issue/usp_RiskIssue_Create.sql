@@ -4,6 +4,10 @@
 -- Dropdown values (ADR-0022): Category, Status, Priority, Impact and Probability must be live
 --   options of their lists (VALIDATION 50004), and are stored as listed.
 -- DueDate may not fall before DateIdentified (VALIDATION 50004) — the same rule the form applies.
+-- Formal issue control (migration 118): IssueType and Severity are managed lists like the five
+--   above; AffectedDeliverableId must name a live deliverable of the same project, checked under
+--   the project lock. The board's decision is never taken here — usp_RiskIssue_LinkDecision
+--   records it — so a record is created without one.
 -- Entity app.RiskIssue (source: tblRisksIssuesTracker). Module: risks-issues (#14, ADR-0050).
 USE ProjectManager;
 GO
@@ -19,6 +23,15 @@ CREATE OR ALTER PROCEDURE dbo.usp_RiskIssue_Create
     @MitigationPlan NVARCHAR(MAX)  = NULL,
     @Owner          NVARCHAR(255)  = NULL,
     @DueDate        DATETIME2      = NULL,
+    @IssueType             NVARCHAR(50)  = NULL,
+    @RaisedBy              NVARCHAR(255) = NULL,
+    @ReportAuthor          NVARCHAR(255) = NULL,
+    @Severity              NVARCHAR(50)  = NULL,
+    @ImpactAnalysis        NVARCHAR(MAX) = NULL,
+    @Recommendation        NVARCHAR(MAX) = NULL,
+    @AffectedDeliverableId INT           = NULL,
+    @ClosureDate           DATE          = NULL,
+    @FormalReportRequired  BIT           = 0,
     @ActorUserId    INT
 AS
 BEGIN
@@ -42,20 +55,36 @@ BEGIN
          @ListKey = N'risk-issue.impact', @Label = @Impact OUTPUT;
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'risk-issue.probability', @Label = @Probability OUTPUT;
+    EXEC dbo.usp_LookupList_AssertLabel
+         @ListKey = N'risk-issue.issue-type', @Label = @IssueType OUTPUT;
+    EXEC dbo.usp_LookupList_AssertLabel
+         @ListKey = N'risk-issue.severity', @Label = @Severity OUTPUT;
 
     IF @DueDate < @DateIdentified
         THROW 50004, N'VALIDATION:DueDate cannot be before DateIdentified', 1;
 
     BEGIN TRAN;
 
-    INSERT INTO app.RiskIssue ([ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate], CreatedBy)
-    VALUES (@ProjectId, @Description, @Category, @DateIdentified, @Status, @Priority, @Impact, @Probability, @MitigationPlan, @Owner, @DueDate, @ActorUserId);
+    DECLARE @Locked INT;
+    SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
+    WHERE ProjectId = @ProjectId AND IsDeleted = 0;
+    IF @Locked IS NULL
+        THROW 50001, N'NOT_FOUND:Project not found', 1;
+
+    -- Both links must be live rows of this same project, checked under the lock.
+    IF @AffectedDeliverableId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
+                       WHERE KeyDeliverableId = @AffectedDeliverableId
+                         AND ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Deliverable not found', 1;
+    INSERT INTO app.RiskIssue ([ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate], [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [ClosureDate], [FormalReportRequired], CreatedBy)
+    VALUES (@ProjectId, @Description, @Category, @DateIdentified, @Status, @Priority, @Impact, @Probability, @MitigationPlan, @Owner, @DueDate, @IssueType, @RaisedBy, @ReportAuthor, @Severity, @ImpactAnalysis, @Recommendation, @AffectedDeliverableId, @ClosureDate, @FormalReportRequired, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.RiskIssue', CAST(@Id AS NVARCHAR(64)),
-            (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate]
+            (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate], [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [DecisionId], [DecisionSummary], [DecisionDate], [ApprovedBy], [ClosureDate], [FormalReportRequired]
              FROM app.RiskIssue WHERE RiskIssueId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -73,6 +102,19 @@ BEGIN
            [MitigationPlan],
            [Owner],
            [DueDate],
+           [IssueType],
+           [RaisedBy],
+           [ReportAuthor],
+           [Severity],
+           [ImpactAnalysis],
+           [Recommendation],
+           [AffectedDeliverableId],
+           [DecisionId],
+           [DecisionSummary],
+           [DecisionDate],
+           [ApprovedBy],
+           [ClosureDate],
+           [FormalReportRequired],
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

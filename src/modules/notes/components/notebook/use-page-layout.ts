@@ -15,6 +15,26 @@ export interface PageDraft {
   title: string;
   status: PageStatus;
   dirty: boolean;
+  /**
+   * The version of the stored row this draft was read from, which is what a save has to be
+   * written against. A draft with unsaved words keeps it while newer rows arrive, so saving
+   * words written against an older page is refused rather than quietly overwriting whoever
+   * saved in between.
+   */
+  rowVer: number;
+}
+
+/**
+ * Which draft a re-read of the page leaves on screen. Words still unsaved stay, and the version
+ * they were written from stays with them: a row that arrived from someone else's save is not the
+ * row these words belong to, and saving them against it would wipe that save out.
+ */
+export function reconcileDraft(
+  current: PageDraft,
+  stored: PageDraft,
+  samePage: boolean,
+): PageDraft {
+  return samePage && current.dirty ? current : stored;
 }
 
 export function usePageDraft(page: NoteTabRow | undefined) {
@@ -24,6 +44,7 @@ export function usePageDraft(page: NoteTabRow | undefined) {
       title: row?.Title ?? "",
       status: (row?.StatusKey as PageStatus | null) ?? "draft",
       dirty: false,
+      rowVer: row?.RowVer ?? 0,
     }),
     [],
   );
@@ -42,7 +63,7 @@ export function usePageDraft(page: NoteTabRow | undefined) {
     if (samePage && sameRow) return;
     lastPageId.current = pageId;
     lastRowVer.current = page?.RowVer;
-    setDraft((current) => (samePage && current.dirty ? current : read(page)));
+    setDraft((current) => reconcileDraft(current, read(page), samePage));
   }, [page, pageId, read]);
 
   const changeLayout = useCallback((next: (layout: PageLayout) => PageLayout) => {
@@ -57,8 +78,9 @@ export function usePageDraft(page: NoteTabRow | undefined) {
     setDraft((d) => ({ ...d, status, dirty: true }));
   }, []);
 
-  const markSaved = useCallback(() => {
-    setDraft((d) => ({ ...d, dirty: false }));
+  /** The page is written: the words on screen are now the stored ones, at the version it left. */
+  const markSaved = useCallback((rowVer: number) => {
+    setDraft((d) => ({ ...d, dirty: false, rowVer }));
   }, []);
 
   const reset = useCallback(() => setDraft(read(page)), [page, read]);

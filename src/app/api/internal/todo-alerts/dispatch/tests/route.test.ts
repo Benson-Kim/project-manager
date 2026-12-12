@@ -5,6 +5,7 @@
  *  - hasDispatchToken — correct/missing/short tokens
  *  - dispatchOne — sent, failed, retired (expired 404/410) paths
  *  - POST batch loop — counter accumulation across a multi-batch payload
+ *  - POST paging — each run starts after the page the previous run stopped at
  *  - POST guards — 503 when unconfigured, 401 when token mismatch
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -319,6 +320,33 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
       expect(warn).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  it("starts each run after the page the last run stopped at, so failing rows cannot starve the rest", async () => {
+    sendTodoAlertPush.mockRejectedValue({ statusCode: 503 });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      listDuePushDeliveries
+        .mockResolvedValueOnce({
+          deliveries: [makeDelivery(1)],
+          skipped: 0,
+          next: { todoAlertId: 10, alertSubscriptionId: 1 },
+        })
+        .mockResolvedValueOnce({ deliveries: [makeDelivery(2)], skipped: 0, next: null })
+        .mockResolvedValueOnce(due([makeDelivery(1)]));
+
+      for (let run = 0; run < 3; run++) {
+        expect((await POST(makeRequest(VALID_TOKEN))).status).toBe(200);
+      }
+
+      expect(listDuePushDeliveries.mock.calls.map((call) => call[1])).toEqual([
+        null,
+        { todoAlertId: 10, alertSubscriptionId: 1 },
+        null,
+      ]);
+    } finally {
+      error.mockRestore();
     }
   });
 });
