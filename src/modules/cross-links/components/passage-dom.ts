@@ -61,16 +61,28 @@ function indexAt(page: PageText, container: Node, offset: number): number {
   return low;
 }
 
-/** The passage the person has selected inside `root`, or null when nothing is selected there. */
+/**
+ * Where the page's words are: its own area, and any dialog open over it, since a record's sheet is
+ * drawn outside that area. The dialogs come first, as the words on top.
+ */
+function wordAreas(root: Element): Element[] {
+  const dialogs = Array.from(root.ownerDocument.querySelectorAll("[role='dialog']")).filter(
+    (dialog) => !root.contains(dialog),
+  );
+  return [...dialogs, root];
+}
+
+/** The passage the person has selected on the page, or null when nothing is selected there. */
 export function selectedPassage(root: Element | null): Passage | null {
   if (!root || typeof window === "undefined") return null;
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
   const range = selection.getRangeAt(0);
-  if (!root.contains(range.commonAncestorContainer)) return null;
+  const area = wordAreas(root).find((one) => one.contains(range.commonAncestorContainer));
+  if (!area) return null;
   const shown = selection.toString();
   if (!shown.trim()) return null;
-  const page = readPageText(root);
+  const page = readPageText(area);
   const start = indexAt(page, range.startContainer, range.startOffset);
   const end = indexAt(page, range.endContainer, range.endOffset);
   if (end <= start) return null;
@@ -80,13 +92,16 @@ export function selectedPassage(root: Element | null): Passage | null {
 /** Where a passage is on the page now, as a DOM range, or null when it cannot be found. */
 export function passageRange(root: Element | null, passage: Passage): Range | null {
   if (!root) return null;
-  const page = readPageText(root);
-  const found = findPassage(page.text, passage);
-  if (!found) return null;
-  const range = root.ownerDocument.createRange();
-  range.setStart(page.nodes[found.start]!, page.offsets[found.start]!);
-  range.setEnd(page.nodes[found.end - 1]!, page.offsets[found.end - 1]! + 1);
-  return range;
+  for (const area of wordAreas(root)) {
+    const page = readPageText(area);
+    const found = findPassage(page.text, passage);
+    if (!found) continue;
+    const range = root.ownerDocument.createRange();
+    range.setStart(page.nodes[found.start]!, page.offsets[found.start]!);
+    range.setEnd(page.nodes[found.end - 1]!, page.offsets[found.end - 1]! + 1);
+    return range;
+  }
+  return null;
 }
 
 export const PASSAGE_HIGHLIGHT = "cl-passage";
