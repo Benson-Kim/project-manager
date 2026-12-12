@@ -130,32 +130,38 @@ describe("project export and PDF routes security headers & failure handling", ()
     },
   ];
 
-  it.each(cases)("$name sends CORP, restrictive sandbox CSP, nosniff, and no-store", async ({ run }) => {
-    const res = await run();
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
-    expect(res.headers.get("Content-Security-Policy")).toBe(
-      "default-src 'none'; frame-ancestors 'none'; sandbox",
-    );
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
-  });
+  it.each(cases)(
+    "$name sends CORP, restrictive sandbox CSP, nosniff, and no-store",
+    async ({ run }) => {
+      const res = await run();
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+      expect(res.headers.get("Content-Security-Policy")).toBe(
+        "default-src 'none'; frame-ancestors 'none'; sandbox",
+      );
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+    },
+  );
 
-  it.each(cases)("$name logs refusal on unauthenticated 401 and returns empty 500 on unexpected errors", async ({ run, fail }) => {
-    getSession.mockResolvedValueOnce(null);
-    const unauth = await run();
-    expect(unauth.status).toBe(401);
-    expect(logRefusal).toHaveBeenCalledWith("exports", "unauthenticated");
+  it.each(cases)(
+    "$name logs refusal on unauthenticated 401 and returns empty 500 on unexpected errors",
+    async ({ run, fail }) => {
+      getSession.mockResolvedValueOnce(null);
+      const unauth = await run();
+      expect(unauth.status).toBe(401);
+      expect(logRefusal).toHaveBeenCalledWith("exports", "unauthenticated");
 
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      fail();
-      const errRes = await run();
-      expect(errRes.status).toBe(500);
-      expect(await errRes.text()).toBe("");
-      expect(errSpy).toHaveBeenCalled();
-    } finally {
-      errSpy.mockRestore();
-    }
-  });
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        fail();
+        const errRes = await run();
+        expect(errRes.status).toBe(500);
+        expect(await errRes.text()).toBe("");
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
+    },
+  );
 });
