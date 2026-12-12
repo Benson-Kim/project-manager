@@ -55,6 +55,10 @@ export function PersonPicker({
   const [picked, setPicked] = useState<number | null>(defaultPersonId ?? null);
   // The box keeps its own choice; a new key starts it again on a newly added person.
   const [generation, setGeneration] = useState(0);
+  // The plain field stands in until the directory loads; what was typed there, and the caret,
+  // carry over to the box that replaces it.
+  const [typedWhileLoading, setTypedWhileLoading] = useState<string | null>(null);
+  const [focusedWhileLoading, setFocusedWhileLoading] = useState(false);
   const options = useMemo(
     () => (people ? [...pickerChoices(people, defaultPersonId), ...added] : []),
     [people, defaultPersonId, added],
@@ -85,6 +89,9 @@ export function PersonPicker({
           defaultValue={defaultText ?? ""}
           placeholder={P.typeName}
           data-testid="person-picker-text"
+          onChange={(e) => setTypedWhileLoading(e.target.value)}
+          onFocus={() => setFocusedWhileLoading(true)}
+          onBlur={() => setFocusedWhileLoading(false)}
         />
       </div>
     );
@@ -114,7 +121,8 @@ export function PersonPicker({
         freeTextName={textName}
         options={options}
         defaultValue={picked ? String(picked) : ""}
-        defaultFreeText={picked ? undefined : (defaultText ?? undefined)}
+        defaultFreeText={picked ? undefined : (typedWhileLoading ?? defaultText ?? undefined)}
+        autoFocus={focusedWhileLoading}
         placeholder={P.placeholder}
         onSelect={onSelect}
         addNew={allowAdd ? { label: P.addPerson, onChoose: addPerson } : undefined}

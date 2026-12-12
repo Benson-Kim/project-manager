@@ -97,9 +97,13 @@ test("writes, moves and removes a page note in place, and hides it in print", as
   const kept = page.locator('[data-testid^="sticky-note-"]').filter({ hasText: noteBody }).first();
   // The stickies are read from SQL after the page itself, which is slower than the default wait.
   await expect(kept).toBeVisible({ timeout: 15_000 });
-  // The reload keeps the scroll the right-click above caused: measure from the top, where the
-  // sticky toolbar is in its own place rather than over the calendar.
-  await page.evaluate(() => window.scrollTo(0, 0));
+  // The dashboard's summaries come before the calendar and may push it below the fold, and the
+  // header stays over the page as it scrolls: bring the calendar's top to just under the header,
+  // so the note and the spot it is dropped on are both on screen and clear of it.
+  await page.getByTestId("todo-calendar").evaluate((calendar) => {
+    const header = document.querySelector("header")?.getBoundingClientRect().height ?? 0;
+    window.scrollTo(0, calendar.getBoundingClientRect().top + window.scrollY - header - 16);
+  });
 
   // A note goes where it is dropped: take it by its head and let go at a chosen spot on the page.
   const before = (await kept.boundingBox())!;
