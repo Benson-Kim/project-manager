@@ -59,6 +59,9 @@ BEGIN
            [EstimatedRoi],
            [ProjectScope],
            [KeyDependencies],
+           [GovernanceMode],
+           [ProjectCode],
+           [TailoringNotes],
            ObjectiveAlignment = (SELECT a.Label AS label
                                  FROM app.ProjectObjectiveAlignment AS a
                                  WHERE a.ProjectId = @ProjectId

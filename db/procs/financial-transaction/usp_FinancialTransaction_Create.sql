@@ -7,6 +7,8 @@
 -- must fall inside the horizon. Amount non-zero, |amount| <= 999,999,999.99; reference at most
 -- 100, description 255 (VALIDATION 50004). At most 5000 live transactions per financial, counted
 -- under an update lock on the financial row.
+-- @IsForecast marks an amount as still expected rather than already moved (migration 123); it
+-- defaults to 0, so a caller that knows nothing of forecasts records an actual as it always did.
 -- Access: Manager, or a per-person grant, on section 'financial-tax-invoices' (create) of the
 -- line's project. Audited; returns the row.
 USE ProjectManager;
@@ -18,6 +20,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_FinancialTransaction_Create
     @Reference       NVARCHAR(200)  = NULL,
     @Description     NVARCHAR(500)  = NULL,
     @Amount          DECIMAL(19,2),
+    @IsForecast      BIT            = 0,
     @ActorUserId     INT
 AS
 BEGIN
@@ -69,9 +72,9 @@ BEGIN
                 WHERE l.FinancialLineId = @FinancialLineId), 0);
 
     INSERT INTO app.FinancialTransaction (FinancialLineId, FiscalYear, TransactionDate, Reference,
-                                          [Description], Amount, TaxRate, CreatedBy)
+                                          [Description], Amount, TaxRate, IsForecast, CreatedBy)
     VALUES (@FinancialLineId, @FiscalYear, @TransactionDate, @Reference,
-            @Description, @Amount, @TaxRate, @ActorUserId);
+            @Description, @Amount, @TaxRate, ISNULL(@IsForecast, 0), @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)

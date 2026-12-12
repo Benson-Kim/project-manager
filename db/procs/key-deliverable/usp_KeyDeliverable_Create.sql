@@ -34,6 +34,14 @@ CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Create
     @IsMilestone            BIT           = 0,
     @Budget                 DECIMAL(19, 2) = NULL,
     @ExportUid              UNIQUEIDENTIFIER = NULL,
+    -- Work package fields (migration 117). All optional: a plan that knows nothing of stages
+    -- leaves them NULL and behaves exactly as before.
+    @StageId                   INT           = NULL,
+    @NodeKind                  NVARCHAR(20)  = NULL,
+    @TeamManagerStakeholderId  INT           = NULL,
+    @ReportingFrequency        NVARCHAR(50)  = NULL,
+    @WorkPackageConstraints    NVARCHAR(MAX) = NULL,
+    @WorkPackageAuthorizedAtUtc DATETIME2    = NULL,
     @ActorUserId            INT
 AS
 BEGIN
@@ -105,13 +113,32 @@ BEGIN
           AND (ParentKeyDeliverableId = @ParentKeyDeliverableId
                OR (ParentKeyDeliverableId IS NULL AND @ParentKeyDeliverableId IS NULL));
 
+    SET @NodeKind = ISNULL(NULLIF(TRIM(ISNULL(@NodeKind, N'')), N''), N'Deliverable');
+    IF @NodeKind NOT IN (N'Stage', N'WorkPackage', N'Product', N'Deliverable')
+        THROW 50004, N'VALIDATION:That is not a work breakdown kind', 1;
+
+    IF @StageId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.ProjectStage
+                       WHERE StageId = @StageId AND ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:That stage was not found in this project', 1;
+
+    IF @TeamManagerStakeholderId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Stakeholder
+                       WHERE StakeholderId = @TeamManagerStakeholderId
+                         AND ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:That team manager was not found in this project', 1;
+
     INSERT INTO app.KeyDeliverable
         ([ProjectId], ParentKeyDeliverableId, SortOrder, [KeyRequirement], [RequestedDate], StartDate,
          [Deadline], [ActualDate], [Priority], [Status], Color, [IsMilestone], Budget,
+         StageId, NodeKind, TeamManagerStakeholderId, ReportingFrequency, WorkPackageConstraints,
+         WorkPackageAuthorizedAtUtc,
          ExportUid, CreatedBy)
     VALUES
         (@ProjectId, @ParentKeyDeliverableId, @SortOrder, @KeyRequirement, @RequestedDate, @StartDate,
          @Deadline, @ActualDate, @Priority, @Status, @Color, @IsMilestone, @Budget,
+         @StageId, @NodeKind, @TeamManagerStakeholderId, @ReportingFrequency,
+         @WorkPackageConstraints, @WorkPackageAuthorizedAtUtc,
          ISNULL(@ExportUid, NEWID()), @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
@@ -168,6 +195,12 @@ BEGIN
            kd.Color,
            kd.[IsMilestone],
            kd.Budget,
+           kd.StageId,
+           kd.NodeKind,
+           kd.TeamManagerStakeholderId,
+           kd.ReportingFrequency,
+           kd.WorkPackageConstraints,
+           kd.WorkPackageAuthorizedAtUtc,
            kd.Note,
            CAST(0 AS BIT) AS HasChildren,
            kd.CreatedAtUtc,

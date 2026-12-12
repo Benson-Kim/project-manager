@@ -21,6 +21,12 @@ export interface VerifyInstallerOptions {
   currentVersion: string;
   publisherNames: readonly string[];
   expectedSha512?: string;
+  /**
+   * The running build shipped unsigned on purpose, so there is no subject to compare against
+   * and the digest carries the whole check. Only ever set from the build-sealed update
+   * configuration (electron/integrity.ts), never from anything on disk.
+   */
+  allowUnsigned?: boolean;
   runProbe?: PowerShellRunner;
 }
 
@@ -168,15 +174,31 @@ function defaultPowerShellProbe(filePath: string): Promise<AuthenticodeProbeResu
 /**
  * Fail-closed verification of a downloaded update installer:
  *  1. Rejects non-upgrade/downgrade target versions against currentVersion.
- *  2. Enforces non-empty baked publisherNames.
- *  3. Verifies regular-file status (no symlink) and optional SHA-512 digest.
+ *  2. Enforces non-empty baked publisherNames, unless the build ships unsigned on purpose.
+ *  3. Verifies regular-file status (no symlink) and the SHA-512 digest.
  *  4. Verifies Authenticode Status === 'Valid', signer Subject, and PE ProductVersion/FileVersion.
  * Returns null on success or a refusal reason string on any failure.
+ *
+ * An unsigned build stops after step 3, where the digest is required rather than optional. That
+ * digest comes from the release's latest.yml over HTTPS and covers every byte of the installer,
+ * including the PE version strings step 4 would read, so the probe adds nothing it does not
+ * already settle — and skipping it removes a way for the update to fail quietly on a PC where
+ * the Authenticode probe cannot run. What is lost is authenticity, which an unsigned release
+ * never had: whoever can write the release writes the digest too.
  */
 export async function verifyInstallerIntegrity(
   opts: VerifyInstallerOptions,
 ): Promise<string | null> {
-  if (!opts.publisherNames || opts.publisherNames.length === 0) {
+  const allowUnsigned = opts.allowUnsigned === true;
+  const publisherNames = opts.publisherNames ?? [];
+  if (allowUnsigned) {
+    if (publisherNames.length > 0) {
+      return "This build both expects a publisher subject and skips the signature check; refusing.";
+    }
+    if (!opts.expectedSha512) {
+      return "This release publishes no digest, and an unsigned installer is checked by its digest.";
+    }
+  } else if (publisherNames.length === 0) {
     return "No baked publisher subject is configured; refusing unsigned or unverified updates.";
   }
   if (!opts.expectedVersion || !isNewer(opts.expectedVersion, opts.currentVersion)) {
@@ -205,6 +227,8 @@ export async function verifyInstallerIntegrity(
     }
   }
 
+  if (allowUnsigned) return null;
+
   let probe: AuthenticodeProbeResult;
   try {
     probe = await (opts.runProbe ?? defaultPowerShellProbe)(opts.filePath);
@@ -224,7 +248,7 @@ export async function verifyInstallerIntegrity(
   }
   if (
     typeof probe.Subject !== "string" ||
-    !publisherSubjectMatches(probe.Subject, opts.publisherNames)
+    !publisherSubjectMatches(probe.Subject, publisherNames)
   ) {
     return `Installer signer '${String(probe.Subject ?? "")}' does not match any baked publisher.`;
   }

@@ -10,7 +10,7 @@ import { Field } from "@/components/ui/form/field";
 import { Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
 import { NO_CURRENCY } from "@/lib/currency/currencies";
 import { messages } from "@/lib/messages";
-import { deleteLineAction, updateLineAction } from "../actions";
+import { deleteLineAction, setLineStageAction, updateLineAction } from "../actions";
 import { lineAmounts, rateOf, type Section } from "../calc/engine";
 import { fiscalYearLabel, horizonYears } from "../calc/fiscal";
 import { applyRate, formatMoney, formatMoneyField, parseFraction, parseMoney } from "../calc/money";
@@ -63,6 +63,11 @@ export function LineSheet({
     ) as Record<number, string>,
   }));
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The stage a line sits in has a procedure of its own, so it is written in a second call. That
+  // call waits for Save: writing it the moment it was picked raised the line's version and
+  // rebuilt the form from the stored row, throwing away whatever had been typed and not saved.
+  const savedStage = line.stageId === null ? "" : String(line.stageId);
+  const [stageId, setStageId] = useState(savedStage);
   const action = useFinancialAction();
   const change = (patch: Partial<typeof state>) => setState((s) => ({ ...s, ...patch }));
 
@@ -111,8 +116,8 @@ export function LineSheet({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     action.run(
-      () =>
-        updateLineAction({
+      async () => {
+        const saved = await updateLineAction({
           lineId: line.id,
           rowVer: line.rowVer,
           section: state.section,
@@ -127,7 +132,10 @@ export function LineSheet({
           amounts: years
             .filter((y) => state.amounts[y]!.trim() !== "")
             .map((y) => ({ fiscalYear: y, amount: state.amounts[y]! })),
-        }),
+        });
+        if (!saved.ok || stageId === savedStage) return saved;
+        return setLineStageAction({ lineId: line.id, stageId, rowVer: saved.data.rowVer });
+      },
       { onSuccess: () => onOpenChange(false) },
     );
   };
@@ -260,6 +268,18 @@ export function LineSheet({
             })}
           </fieldset>
 
+          {sheet.stages.length > 0 ? (
+            <Field label={M.lineStage} name="stageId" errors={err.stageId}>
+              <Select value={stageId} onChange={(e) => setStageId(e.target.value)}>
+                <option value="">{M.lineStageNone}</option>
+                {sheet.stages.map((stage) => (
+                  <option key={stage.id} value={stage.id}>
+                    {stage.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
           <Field label={M.comments} name="comments" errors={err.comments}>
             <Textarea
               rows={2}

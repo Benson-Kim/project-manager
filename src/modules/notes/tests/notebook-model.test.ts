@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { firstPageWith, groupPages, stripKeyTarget, swapInOrder } from "../notebook-model";
+import {
+  firstPageWith,
+  groupPages,
+  spaceForNoteOnShelf,
+  stripKeyTarget,
+  swapInOrder,
+} from "../notebook-model";
 import type { NoteSectionRow, NoteTabRow } from "../schemas/note";
 
 function section(id: number, sortOrder: number): NoteSectionRow {
@@ -91,5 +98,48 @@ describe("firstPageWith", () => {
   it("finds nothing for blank or missing text", () => {
     expect(firstPageWith(groups, "  ")).toBeNull();
     expect(firstPageWith(groups, "absent")).toBeNull();
+  });
+});
+
+describe("the project a note made on a shelf belongs to", () => {
+  const shelves = [
+    { NotebookId: 1, ProjectId: 7 },
+    { NotebookId: 2, ProjectId: null },
+  ];
+
+  it("takes the shelf's own project, not the space the reader is in", () => {
+    // From the shared space the switcher shows shelves from projects of their own. A note made
+    // without a project could not be put on one of those, and was left on no shelf at all.
+    expect(spaceForNoteOnShelf(shelves, 1, null)).toBe(7);
+    expect(spaceForNoteOnShelf(shelves, 1, 9)).toBe(7);
+  });
+
+  it("keeps a note made on a shelf of the shared space out of any project", () => {
+    expect(spaceForNoteOnShelf(shelves, 2, 9)).toBeNull();
+  });
+
+  it("stays where the reader is when no shelf was asked for, or the shelf is too new to list", () => {
+    expect(spaceForNoteOnShelf(shelves, null, 9)).toBe(9);
+    expect(spaceForNoteOnShelf(shelves, 99, 9)).toBe(9);
+  });
+});
+
+describe("the notebook workspace", () => {
+  const source = readFileSync("src/modules/notes/components/notebook/workspace.tsx", "utf8");
+
+  it("makes a new note in the shelf's project", () => {
+    expect(source).toContain("spaceForNoteOnShelf(notebooks, notebookId, note.ProjectId)");
+  });
+
+  it("writes a template onto the new page it is laid on, not onto the page being left", () => {
+    // The page being left is read back the moment the new one arrives, so a layout laid over it
+    // was lost: the page kept the template's title and none of its words.
+    const start = source.indexOf('if (mode === "new-page") {');
+    expect(start).toBeGreaterThan(-1);
+    const newPage = source.slice(start, source.indexOf("setTitle(template.title);", start));
+    expect(newPage).toContain("createNoteTabAction");
+    expect(newPage).toContain("updateNoteTabAction");
+    expect(newPage).toContain("rowVer: created.data.RowVer");
+    expect(newPage).not.toContain("changeLayout");
   });
 });
