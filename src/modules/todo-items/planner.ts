@@ -237,6 +237,44 @@ export function withHeld<T extends { todoItemId: number }>(
   return [...entries, ...waiting.map(({ entry }) => entry)];
 }
 
+/**
+ * The blocks the grid is still holding, once the server's own lists have been read again. A block
+ * the entries now carry, or one the to-do list carries at the version its booking was saved at,
+ * has landed: the grid lets go of it there and then.
+ *
+ * Letting go matters as much as holding on. A to-do someone else has deleted goes missing from
+ * both lists exactly the way a save still on its way does, so a block held past its arrival
+ * would be put back on the grid as a task that answers an edit with nothing found.
+ *
+ * `scopeChanged` says the grid is now showing another project's work. Every block being held was
+ * put there under the project just left, so none of them belongs on this grid and all are let
+ * go. The lists cannot be asked instead: a block missing from both of them reads the same
+ * whether its booking has not come back yet or the project it belongs to is no longer shown.
+ */
+export function retireHeld<T extends { todoItemId: number }>(
+  entries: readonly T[],
+  unplaced: readonly { todoItemId: number; rowVer: number }[],
+  held: Readonly<Record<number, HeldEntry<T>>>,
+  { scopeChanged = false }: { scopeChanged?: boolean } = {},
+): Record<number, HeldEntry<T>> {
+  if (scopeChanged) {
+    const none: Record<number, HeldEntry<T>> = {};
+    return Object.keys(held).length === 0 ? (held as Record<number, HeldEntry<T>>) : none;
+  }
+  const placed = new Set(entries.map((entry) => entry.todoItemId));
+  const kept: Record<number, HeldEntry<T>> = {};
+  let letGo = false;
+  for (const [key, one] of Object.entries(held)) {
+    const todo = unplaced.find((item) => item.todoItemId === one.entry.todoItemId);
+    const carried =
+      placed.has(one.entry.todoItemId) ||
+      (one.until !== undefined && todo !== undefined && todo.rowVer >= one.until);
+    if (carried) letGo = true;
+    else kept[Number(key)] = one;
+  }
+  return letGo ? kept : (held as Record<number, HeldEntry<T>>);
+}
+
 const minutesBetween = (slot: Slot) =>
   (Date.parse(`${slot.end}:00Z`) - Date.parse(`${slot.start}:00Z`)) / 60_000;
 

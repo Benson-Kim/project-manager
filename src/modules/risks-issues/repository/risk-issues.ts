@@ -2,11 +2,13 @@ import { execProc } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import {
   createRiskIssueInput,
+  linkRiskIssueDecisionInput,
   riskIssueListRowSchema,
   riskIssueRowSchema,
   updateRiskIssueInput,
   type CreateRiskIssueInput,
   type CreateRiskIssueParsed,
+  type LinkRiskIssueDecisionInput,
   type RiskIssueListRow,
   type RiskIssueRow,
   type UpdateRiskIssueInput,
@@ -21,6 +23,8 @@ import {
 export interface RiskIssueListFilters {
   category?: string | null;
   status?: string | null;
+  issueType?: string | null;
+  severity?: string | null;
 }
 
 function toProcParams(input: CreateRiskIssueParsed) {
@@ -35,6 +39,15 @@ function toProcParams(input: CreateRiskIssueParsed) {
     MitigationPlan: input.mitigationPlan ?? null,
     Owner: input.owner ?? null,
     DueDate: input.dueDate ?? null,
+    IssueType: input.issueType ?? null,
+    RaisedBy: input.raisedBy ?? null,
+    ReportAuthor: input.reportAuthor ?? null,
+    Severity: input.severity ?? null,
+    ImpactAnalysis: input.impactAnalysis ?? null,
+    Recommendation: input.recommendation ?? null,
+    AffectedDeliverableId: input.affectedDeliverableId ?? null,
+    ClosureDate: input.closureDate ?? null,
+    FormalReportRequired: input.formalReportRequired,
   };
 }
 
@@ -83,6 +96,8 @@ export async function listRiskIssues(
     ...toProcListParams(params, pageSize),
     Category: filters.category ?? null,
     Status: filters.status ?? null,
+    IssueType: filters.issueType ?? null,
+    Severity: filters.severity ?? null,
   });
   return rows.map((r) => riskIssueListRowSchema.parse(r));
 }
@@ -102,6 +117,28 @@ export async function updateRiskIssue(
   if (rows.length === 0) {
     const { AppError: AE } = await import("@/lib/errors");
     throw new AE("INTERNAL", "Update returned no rows");
+  }
+  return riskIssueRowSchema.parse(rows[0]);
+}
+
+/** Record (or clear) the board's decision on one issue — usp_RiskIssue_LinkDecision. */
+export async function linkRiskIssueDecision(
+  input: LinkRiskIssueDecisionInput,
+  actorUserId: number,
+): Promise<RiskIssueRow> {
+  const parsed = linkRiskIssueDecisionInput.parse(input);
+  const rows = await execProc<RiskIssueRow>("usp_RiskIssue_LinkDecision", {
+    RiskIssueId: parsed.riskIssueId,
+    DecisionId: parsed.decisionId ?? null,
+    DecisionSummary: parsed.decisionSummary ?? null,
+    DecisionDate: parsed.decisionDate ?? null,
+    ApprovedBy: parsed.approvedBy ?? null,
+    RowVer: parsed.rowVer,
+    ActorUserId: actorUserId,
+  });
+  if (rows.length === 0) {
+    const { AppError: AE } = await import("@/lib/errors");
+    throw new AE("INTERNAL", "Link decision returned no rows");
   }
   return riskIssueRowSchema.parse(rows[0]);
 }

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { choiceColumn, textColumn } from "@/components/ui/data-view/columns";
+import { booleanColumn, choiceColumn, textColumn } from "@/components/ui/data-view/columns";
 import { DatasheetAddRow } from "@/components/ui/data-view/datasheet-cells";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { Field } from "@/components/ui/form/field";
@@ -170,6 +170,16 @@ export function MonitoringPanel({
         maxLength: 24,
       },
     },
+    booleanColumn<TransactionDto>({
+      key: "isForecast",
+      header: M.amountKind,
+      priority: 2,
+      field: "isForecast",
+      value: (t) => t.isForecast,
+      yes: M.amountExpected,
+      no: M.amountSpent,
+      placeholder: P.amountKind,
+    }),
     {
       key: "withTax",
       header: M.withTax,

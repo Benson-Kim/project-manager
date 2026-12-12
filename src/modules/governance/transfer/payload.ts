@@ -1,0 +1,174 @@
+import { z } from "zod";
+import { MAX_ROWS } from "@/modules/transfer/envelope";
+
+export const GOVERNANCE_SCHEMA_VERSION = 1;
+
+const uid = z.guid();
+const day = z.iso.date();
+const text = z.string().max(4000);
+const longText = z.string().max(100_000);
+
+/**
+ * A reference a governance row makes to a row the file does not carry. The file names it by the key
+ * that row keeps across a transfer; an import resolves it against the target project and nothing
+ * else, so a key from another project resolves to nothing rather than reaching across.
+ */
+const outsideUid = uid.nullable();
+
+const stageEntry = z.strictObject({
+  uid,
+  stageNumber: z.number().int().min(1).max(999),
+  name: z.string().trim().min(1).max(200),
+  stageKind: z.enum(["Initiation", "Delivery", "Closure"]),
+  status: z.enum(["Planned", "Authorized", "In Progress", "In Exception", "Completed", "Closed"]),
+  plannedStart: day.nullable(),
+  plannedEnd: day.nullable(),
+  actualStart: day.nullable(),
+  actualEnd: day.nullable(),
+  baselineBudget: z.number().nullable(),
+  objectives: longText.nullable(),
+});
+
+const toleranceEntry = z.strictObject({
+  uid,
+  stageUid: uid.nullable(),
+  deliverableUid: outsideUid,
+  timePlusDays: z.number().int().nullable(),
+  timeMinusDays: z.number().int().nullable(),
+  costPlusPct: z.number().nullable(),
+  costMinusPct: z.number().nullable(),
+  costPlusAmount: z.number().nullable(),
+  costMinusAmount: z.number().nullable(),
+  scopeTolerance: text.nullable(),
+  qualityTolerance: text.nullable(),
+  riskTolerance: text.nullable(),
+  benefitTolerance: text.nullable(),
+  manualStatus: z.enum(["Green", "Amber", "Red"]).nullable(),
+  statusNotes: longText.nullable(),
+});
+
+const qualityEntry = z.strictObject({
+  uid,
+  deliverableUid: uid,
+  stageUid: uid.nullable(),
+  qualityMethod: z.string().trim().min(1).max(150),
+  qualityCriteria: longText.nullable(),
+  plannedDate: day.nullable(),
+  completedDate: day.nullable(),
+  result: z.enum(["Planned", "In Review", "Passed", "Conditional", "Off-Spec"]),
+  approvalDate: day.nullable(),
+  approvalNotes: longText.nullable(),
+});
+
+const benefitEntry = z.strictObject({
+  uid,
+  title: z.string().trim().min(1).max(255),
+  category: z.enum(["Financial", "Operational", "Strategic", "Compliance", "Social", "Other"]),
+  baselineValue: text.nullable(),
+  targetValue: text.nullable(),
+  achievedToDate: text.nullable(),
+  residualExpected: text.nullable(),
+  netBenefitNotes: longText.nullable(),
+  measurementMethod: longText.nullable(),
+  nextReviewDate: day.nullable(),
+  status: z.enum(["Planned", "In Progress", "Realized", "Partially Realized", "Not Realized"]),
+});
+
+const followOnEntry = z.strictObject({
+  uid,
+  stageUid: uid.nullable(),
+  title: z.string().trim().min(1).max(255),
+  description: longText.nullable(),
+  assignedOwner: text.nullable(),
+  targetDate: day.nullable(),
+  status: z.enum(["Open", "Assigned", "Completed"]),
+  handoverNotes: longText.nullable(),
+});
+
+const lessonEntry = z.strictObject({
+  uid,
+  stageUid: uid.nullable(),
+  dateLogged: day,
+  loggedBy: z.string().max(255),
+  audience: z.enum(["Project", "User", "Supplier", "Corporate", "Programme"]),
+  polarity: z.enum(["Positive", "Negative"]),
+  eventText: longText,
+  effectText: longText.nullable(),
+  causesTrigger: longText.nullable(),
+  earlyWarnings: longText.nullable(),
+  identifiedAsRisk: z.boolean(),
+  recommendations: longText,
+  actionOwner: text.nullable(),
+  actionStatus: z.enum(["Open", "In Progress", "Embedded", "Closed"]),
+});
+
+const revisionEntry = z.strictObject({
+  revisionDate: day,
+  previousRevisionDate: day.nullable(),
+  summaryOfChanges: longText.nullable(),
+  changesMarked: text.nullable(),
+  versionLabel: z.string().max(20),
+});
+
+const approvalEntry = z.strictObject({
+  name: z.string().max(255),
+  title: text.nullable(),
+  signatureText: text.nullable(),
+  approvalStatus: z.enum(["Pending", "Approved", "Rejected"]),
+  dateOfIssue: day.nullable(),
+  versionLabel: z.string().max(20).nullable(),
+});
+
+const distributionEntry = z.strictObject({
+  name: z.string().max(255),
+  title: text.nullable(),
+  dateOfIssue: day.nullable(),
+  versionLabel: z.string().max(20).nullable(),
+});
+
+const reportEntry = z.strictObject({
+  uid,
+  reportType: z.enum(["CKR", "HGR", "ESR", "EPR", "EXR", "ISR", "LER", "PID"]),
+  stageUid: uid.nullable(),
+  deliverableUid: outsideUid,
+  title: z.string().trim().min(1).max(255),
+  documentNumber: z.string().max(120),
+  versionLabel: z.string().max(20),
+  releaseState: z.enum(["Draft", "Final"]),
+  reportDate: day,
+  periodStart: day.nullable(),
+  periodEnd: day.nullable(),
+  nextRevisionDate: day.nullable(),
+  authorName: z.string().max(255),
+  ownerName: text.nullable(),
+  clientName: text.nullable(),
+  documentLink: z.string().max(500).nullable(),
+  body: longText,
+  snapshot: longText.nullable(),
+  revisions: z.array(revisionEntry).max(200),
+  approvals: z.array(approvalEntry).max(200),
+  distributions: z.array(distributionEntry).max(200),
+});
+
+/**
+ * What a governance file carries: the stages first, because every other register can hang from one,
+ * then the registers that hang from them, then the reports with their cover tables nested inside.
+ */
+export const governancePayloadSchema = z.strictObject({
+  stages: z.array(stageEntry).max(MAX_ROWS),
+  tolerances: z.array(toleranceEntry).max(MAX_ROWS),
+  qualityRecords: z.array(qualityEntry).max(MAX_ROWS),
+  benefits: z.array(benefitEntry).max(MAX_ROWS),
+  followOnActions: z.array(followOnEntry).max(MAX_ROWS),
+  lessons: z.array(lessonEntry).max(MAX_ROWS),
+  reports: z.array(reportEntry).max(MAX_ROWS),
+});
+
+export type StageEntry = z.infer<typeof stageEntry>;
+export type ToleranceEntry = z.infer<typeof toleranceEntry>;
+export type QualityEntry = z.infer<typeof qualityEntry>;
+export type BenefitEntry = z.infer<typeof benefitEntry>;
+export type FollowOnEntry = z.infer<typeof followOnEntry>;
+export type LessonEntry = z.infer<typeof lessonEntry>;
+export type ReportEntry = z.infer<typeof reportEntry>;
+export type GovernancePayload = z.infer<typeof governancePayloadSchema>;

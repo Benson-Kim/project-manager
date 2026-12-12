@@ -8,6 +8,12 @@ export interface BakedUpdateConfig {
   disabled: boolean;
   feed: Record<string, unknown> | null;
   publisherNames: string[];
+  /**
+   * The build shipped without a signature on purpose: there is no subject to verify against,
+   * so each downloaded installer is checked against the SHA-512 the release publishes instead
+   * (electron/update-verify.ts). Never true alongside a publisher subject.
+   */
+  unverified: boolean;
 }
 
 export interface IntegrityManifest {
@@ -217,19 +223,27 @@ export function verifyResourceIntegrity(opts: IntegrityCheckOptions = {}): Integ
   return { ok: true, skipped: false, checkedFiles: expected.size };
 }
 
+/**
+ * The whole rule about what an enabled configuration may look like, in one place, at the only
+ * point the sealed configuration is read. An older manifest has no `unverified` key; absent
+ * means false, so such a build keeps demanding a signature rather than silently dropping to
+ * the weaker check.
+ */
 function isValidBakedUpdate(value: unknown): value is BakedUpdateConfig {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const cfg = value as Partial<BakedUpdateConfig>;
   if (typeof cfg.disabled !== "boolean") return false;
+  if (cfg.unverified !== undefined && typeof cfg.unverified !== "boolean") return false;
   if (
     !Array.isArray(cfg.publisherNames) ||
     !cfg.publisherNames.every((p) => typeof p === "string")
   ) {
     return false;
   }
-  if (cfg.disabled) return cfg.feed === null;
+  if (cfg.disabled) return cfg.feed === null && cfg.unverified !== true;
   if (!cfg.feed || typeof cfg.feed !== "object" || Array.isArray(cfg.feed)) return false;
-  return true;
+  // Exactly one of the two checks is in force: a subject to verify against, or the digest.
+  return cfg.unverified === true ? cfg.publisherNames.length === 0 : cfg.publisherNames.length > 0;
 }
 
 /**
@@ -244,5 +258,5 @@ export function readBakedUpdateConfig(
   if (manifest.mode !== "packaged" || !isValidBakedUpdate(manifest.update)) {
     throw new IntegrityError("Baked update configuration inside app.asar is missing or invalid.");
   }
-  return manifest.update;
+  return { ...manifest.update, unverified: manifest.update.unverified === true };
 }

@@ -31,10 +31,12 @@ const state = vi.hoisted(() => {
       disabled: false,
       feed: { provider: "github", owner: "Benson-Kim", repo: "project-manager" },
       publisherNames: ["CN=Elian Digital Solutions Ltd, O=Elian Digital Solutions Ltd, C=GB"],
+      unverified: false,
     } as {
       disabled: boolean;
       feed: Record<string, unknown> | null;
       publisherNames: string[];
+      unverified: boolean;
     } | null,
     verifyResult: null as string | null,
     showMessageBox: vi.fn(async () => ({ response: 0 })),
@@ -124,6 +126,7 @@ describe("setupAutoUpdater (fail-closed baked feed & pre-install TOCTOU check)",
       disabled: false,
       feed: { provider: "github", owner: "Benson-Kim", repo: "project-manager" },
       publisherNames: ["CN=Elian Digital Solutions Ltd, O=Elian Digital Solutions Ltd, C=GB"],
+      unverified: false,
     };
   });
 
@@ -137,10 +140,93 @@ describe("setupAutoUpdater (fail-closed baked feed & pre-install TOCTOU check)",
       disabled: false,
       feed: { provider: "github", owner: "Benson-Kim", repo: "project-manager" },
       publisherNames: [],
+      unverified: false,
     };
     expect(
       setupAutoUpdater(log, settings, hooks, { autoUpdater: state.autoUpdater as never }),
     ).toBeNull();
+  });
+
+  it("keeps updating an unsigned build, asking the feed for no publisher subject", () => {
+    state.bakedConfig = {
+      disabled: false,
+      feed: { provider: "github", owner: "Benson-Kim", repo: "project-manager" },
+      publisherNames: [],
+      unverified: true,
+    };
+    const updater = setupAutoUpdater(log, settings, hooks, {
+      autoUpdater: state.autoUpdater as never,
+    });
+    expect(updater).not.toBeNull();
+    expect(state.autoUpdater.setFeedURL).toHaveBeenCalledWith({
+      provider: "github",
+      owner: "Benson-Kim",
+      repo: "project-manager",
+    });
+    const call = state.autoUpdater.setFeedURL.mock.calls[0][0] as Record<string, unknown>;
+    expect("publisherName" in call).toBe(false);
+  });
+
+  // The mark that makes a release install itself comes from the same feed as the installer,
+  // so a build with no signature to check must never act on it by itself.
+  it("only offers a required update on an unsigned build, never installs it by itself", () => {
+    state.bakedConfig = {
+      disabled: false,
+      feed: { provider: "github", owner: "Benson-Kim", repo: "project-manager" },
+      publisherNames: [],
+      unverified: true,
+    };
+    setupAutoUpdater(log, settings, hooks, { autoUpdater: state.autoUpdater as never });
+    state.autoUpdater.autoInstallOnAppQuit = false;
+    state.autoUpdater.emit("update-downloaded", {
+      version: "1.0.2",
+      releaseDate: "2026-10-01T00:00:00Z",
+      minimumVersion: "1.0.2",
+      downloadedFile: "C:\\tmp\\Modulus-Setup-1.0.2.exe",
+      files: [{ url: "Modulus-Setup-1.0.2.exe", sha512: "abc" }],
+    });
+    expect(state.autoUpdater.autoInstallOnAppQuit).toBe(false);
+    expect(state.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    expect(hooks.prepareToQuit).not.toHaveBeenCalled();
+  });
+
+  it("still enforces a required update on a signed build", () => {
+    setupAutoUpdater(log, settings, hooks, { autoUpdater: state.autoUpdater as never });
+    state.autoUpdater.autoInstallOnAppQuit = false;
+    state.autoUpdater.emit("update-downloaded", {
+      version: "1.0.2",
+      releaseDate: "2026-10-01T00:00:00Z",
+      minimumVersion: "1.0.2",
+      downloadedFile: "C:\\tmp\\Modulus-Setup-1.0.2.exe",
+      files: [{ url: "Modulus-Setup-1.0.2.exe", sha512: "abc" }],
+    });
+    expect(state.autoUpdater.autoInstallOnAppQuit).toBe(true);
+  });
+
+  it("checks an unsigned build's download by its digest instead of a signature", async () => {
+    state.bakedConfig = {
+      disabled: false,
+      feed: { provider: "github", owner: "Benson-Kim", repo: "project-manager" },
+      publisherNames: [],
+      unverified: true,
+    };
+    setupAutoUpdater(log, settings, hooks, { autoUpdater: state.autoUpdater as never });
+    state.autoUpdater.emit("update-available", {
+      version: "1.0.2",
+      releaseDate: "2026-10-01T00:00:00Z",
+      files: [{ url: "Modulus-Setup-1.0.2.exe", sha512: "abc" }],
+    });
+    await (
+      state.autoUpdater as unknown as { verifySignature: (p: string) => Promise<string | null> }
+    ).verifySignature("C:\\tmp\\Modulus-Setup-1.0.2.exe");
+    expect(verifyInstallerIntegrity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        publisherNames: [],
+        allowUnsigned: true,
+        expectedVersion: "1.0.2",
+        expectedSha512: "abc",
+      }),
+    );
   });
 
   it("calls setFeedURL with baked feed + publishers and overrides verifySignature", async () => {

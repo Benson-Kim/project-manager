@@ -16,6 +16,8 @@ export interface TransactionValues {
   reference: string;
   description: string;
   amount: string;
+  /** "on" when the amount is still expected rather than already moved. */
+  isForecast: string;
 }
 
 /**
@@ -30,6 +32,7 @@ export function transactionValues(t: TransactionDto, startMonth: number): Transa
     reference: t.reference ?? "",
     description: t.description ?? "",
     amount: t.amount,
+    isForecast: t.isForecast ? "on" : "",
   };
 }
 
@@ -58,6 +61,8 @@ export function withTransactionCell(
       return { ...t, [field]: value || null };
     case "amount":
       return { ...t, amount: value };
+    case "isForecast":
+      return { ...t, isForecast: value === "on" };
     default:
       return t;
   }
@@ -72,5 +77,6 @@ export function newTransactionValues(draft: Record<string, string>): Transaction
     reference: draft.reference ?? "",
     description: draft.description ?? "",
     amount: draft.amount ?? "",
+    isForecast: draft.isForecast ?? "",
   };
 }
