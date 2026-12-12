@@ -1,7 +1,10 @@
+import crypto from "crypto";
+import { constants as fsConstants } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import type { BackupKind, BackupResult } from "./backup";
-import type { Logger } from "./log";
+import { redactUserPaths, scrubSecrets } from "./describe-error";
+import { singleLine, type Logger } from "./log";
 
 /**
  * The latest backup runs on this PC, read by Settings > Backup status and the copy reminder.
@@ -26,9 +29,11 @@ export interface BackupStatus {
 
 export type BackupOutcome = { result: BackupResult; copyDir?: string } | { error: unknown };
 
+export const MAX_STATUS_FILE_BYTES = 64 * 1024;
+
 function messageOf(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err);
-  return text.slice(0, MAX_STATUS_MESSAGE);
+  return singleLine(redactUserPaths(scrubSecrets(text))).slice(0, MAX_STATUS_MESSAGE);
 }
 
 /**
@@ -79,12 +84,33 @@ export function copyOverdue(status: BackupStatus | null, now: Date): boolean {
   return now.getTime() - last > BACKUP_COPY_OVERDUE_DAYS * 24 * 60 * 60 * 1000;
 }
 
+const OPEN_RDONLY_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+const OPEN_WRONLY_NOFOLLOW = fsConstants.O_WRONLY | (fsConstants.O_NOFOLLOW ?? 0);
+
 /** The recorded status, or null when there is none or it cannot be read. */
 export async function readBackupStatus(file: string): Promise<BackupStatus | null> {
   try {
-    const parsed = JSON.parse(await fs.readFile(file, "utf8")) as Partial<BackupStatus> | null;
-    if (parsed?.version !== 1 || typeof parsed.lastAttempt?.at !== "string") return null;
-    return parsed as BackupStatus;
+    const linkStat = await fs.lstat(file);
+    if (linkStat.isSymbolicLink() || !linkStat.isFile() || linkStat.size > MAX_STATUS_FILE_BYTES) {
+      return null;
+    }
+    const fh = await fs.open(file, OPEN_RDONLY_NOFOLLOW);
+    try {
+      const fdStat = await fh.stat();
+      if (
+        !fdStat.isFile() ||
+        fdStat.dev !== linkStat.dev ||
+        fdStat.ino !== linkStat.ino ||
+        fdStat.size > MAX_STATUS_FILE_BYTES
+      ) {
+        return null;
+      }
+      const parsed = JSON.parse(await fh.readFile("utf8")) as Partial<BackupStatus> | null;
+      if (parsed?.version !== 1 || typeof parsed.lastAttempt?.at !== "string") return null;
+      return parsed as BackupStatus;
+    } finally {
+      await fh.close().catch(() => undefined);
+    }
   } catch {
     return null;
   }
@@ -102,13 +128,47 @@ export async function recordBackup(
   log: Logger,
   now = new Date(),
 ): Promise<void> {
+  const tmp = `${file}.${crypto.randomBytes(8).toString("hex")}.tmp`;
   try {
     const status = nextBackupStatus(await readBackupStatus(file), kind, outcome, now);
+    const payload = JSON.stringify(status, null, 2);
     await fs.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(status, null, 2), "utf8");
-    await fs.rename(tmp, file);
+    try {
+      const fh = await fs.open(tmp, "wx", 0o600);
+      try {
+        await fh.writeFile(payload, "utf8");
+      } finally {
+        await fh.close();
+      }
+      await fs.rename(tmp, file);
+    } catch (writeErr) {
+      await fs.unlink(tmp).catch(() => undefined);
+      const code = (writeErr as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== "EACCES" && code !== "EPERM") throw writeErr;
+      // Shared-PC DataRoot is read-only to standard users while backup-status.json is pre-created writable.
+      const linkStat = await fs.lstat(file);
+      if (linkStat.isSymbolicLink() || !linkStat.isFile()) throw writeErr;
+      const fh = await fs.open(file, OPEN_WRONLY_NOFOLLOW);
+      try {
+        const fdStat = await fh.stat();
+        if (!fdStat.isFile() || fdStat.dev !== linkStat.dev || fdStat.ino !== linkStat.ino) {
+          throw writeErr;
+        }
+        await fh.truncate(0);
+        const buf = Buffer.from(payload, "utf8");
+        let offset = 0;
+        while (offset < buf.length) {
+          const { bytesWritten } = await fh.write(buf, offset, buf.length - offset, offset);
+          offset += bytesWritten;
+        }
+      } finally {
+        await fh.close();
+      }
+    }
   } catch (err) {
-    log.warn(`[backup] could not record the backup status in ${file}: ${messageOf(err)}`);
+    await fs.unlink(tmp).catch(() => undefined);
+    log.warn(
+      `[backup] could not record the backup status in ${redactUserPaths(file)}: ${messageOf(err)}`,
+    );
   }
 }

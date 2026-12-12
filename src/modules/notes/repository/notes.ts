@@ -1,6 +1,7 @@
 import { execProc } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { isAllowedImageSrc } from "@/lib/rich-text/images";
 import { htmlToPlainText, sanitizeRichText } from "@/lib/rich-text/sanitize";
 import { layoutToHtml, pageLayoutSchema } from "../schemas/page-layout";
 import {
@@ -58,7 +59,36 @@ function toTab(raw: unknown): NoteTabRow {
 function cleanLayoutJson(json: string | null): string | null {
   if (!json) return null;
   try {
-    const layout = pageLayoutSchema.parse(JSON.parse(json));
+    const raw = JSON.parse(json) as { blocks?: unknown[] } | null;
+    if (raw && typeof raw === "object" && Array.isArray(raw.blocks)) {
+      raw.blocks = raw.blocks.flatMap((block) => {
+        if (!block || typeof block !== "object") return [];
+        const b = block as Record<string, unknown>;
+        if (b.type === "flow") {
+          const img = b.image as { src?: unknown } | null | undefined;
+          const safeImg =
+            img &&
+            typeof img === "object" &&
+            typeof img.src === "string" &&
+            isAllowedImageSrc(img.src, "note")
+              ? img
+              : null;
+          return [{ ...b, image: safeImg }];
+        }
+        if (b.type === "bento" && Array.isArray(b.images)) {
+          const safeImages = b.images.filter(
+            (img): img is { src: string } =>
+              Boolean(img) &&
+              typeof img === "object" &&
+              typeof (img as { src?: unknown }).src === "string" &&
+              isAllowedImageSrc((img as { src: string }).src, "note"),
+          );
+          return safeImages.length > 0 ? [{ ...b, images: safeImages }] : [];
+        }
+        return [b];
+      });
+    }
+    const layout = pageLayoutSchema.parse(raw);
     return JSON.stringify({
       ...layout,
       blocks: layout.blocks.map((b) =>

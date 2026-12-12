@@ -29,7 +29,7 @@ BEGIN
     FROM app.NoteFile l
     JOIN app.FileAttachment f ON f.FileAttachmentId = l.FileAttachmentId
     LEFT JOIN auth.[User] u ON u.UserId = f.CreatedBy
-    WHERE l.NoteId = @NoteId AND f.IsDeleted = 0
+    WHERE l.NoteId = @NoteId AND l.IsInline = 0 AND f.IsDeleted = 0
     ORDER BY f.CreatedAtUtc DESC, f.FileAttachmentId DESC;
 END;
 GO

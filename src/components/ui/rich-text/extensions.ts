@@ -5,7 +5,7 @@ import TextAlign from "@tiptap/extension-text-align";
 import { FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import StarterKit from "@tiptap/starter-kit";
 import { HEADING_LEVELS } from "@/lib/rich-text/formats";
-import { IMAGE_MIN_WIDTH, stepImageWidth } from "@/lib/rich-text/images";
+import { IMAGE_MIN_WIDTH, isAllowedImageSrc, stepImageWidth } from "@/lib/rich-text/images";
 import {
   isAllowedLinkHref,
   isAllowedLocalPath,
@@ -110,6 +110,24 @@ export const PictureResizeKeys = Extension.create({
  * because neither the toolbar nor the sanitiser carries them. Headings are
  * h2-h6: the page owns h1.
  */
+const SafeImage = Image.extend({
+  addInputRules() {
+    return [];
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "img[src]",
+        getAttrs: (dom) => {
+          if (typeof HTMLElement === "undefined" || !(dom instanceof HTMLElement)) return false;
+          const src = dom.getAttribute("src") ?? undefined;
+          return isAllowedImageSrc(src) ? null : false;
+        },
+      },
+    ];
+  },
+});
+
 export const richTextExtensions = [
   LocalPathMark,
   CheckList,
@@ -136,7 +154,7 @@ export const richTextExtensions = [
   TableRow,
   TableHeader,
   TableCell,
-  Image.configure({
+  SafeImage.configure({
     allowBase64: false,
     resize: {
       enabled: true,

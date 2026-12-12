@@ -15,12 +15,23 @@ import { ownerAcceptPolicy } from "../repository/owners";
 import { MAX_UPLOAD_BYTES, NOTE_MAX_UPLOAD_BYTES, type AttachmentRow } from "../schemas/attachment";
 
 const ORIGIN = "http://127.0.0.1:3000";
-const PDF = Buffer.from("%PDF-1.7\nhello\n");
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+const PDF = Buffer.from("%PDF-1.7\nhello\n%%EOF\n");
+const PNG = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00,
+]);
+const JPEG = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+  0x00, 0x01, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11,
+  0x00, 0xff, 0xd9,
+]);
 const GIF87 = Buffer.from("GIF87a\x01\x00\x01\x00");
 const GIF89 = Buffer.from("GIF89a\x01\x00\x01\x00");
-const WEBP = Buffer.from("RIFF\x18\x00\x00\x00WEBPVP8 ");
+const WEBP = Buffer.from([
+  0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c,
+  0x0e, 0x00, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0x00, 0x00,
+]);
 const WAV = Buffer.from("RIFF\x18\x00\x00\x00WAVEfmt ");
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
@@ -268,14 +279,110 @@ describe("POST /api/files (ADR-0026 §3)", () => {
       expect((await post(declared(), floored(100 * MB + PDF.length))).status).toBe(201);
     });
 
-    it("reserves the 25 MB cap for a declared size that is not a positive whole number", async () => {
+    it("re-checks freeBytes on ABA reservation release+reserve of equal size during statfs", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const res = await post(
-        upload(PDF, { headers: { "content-length": "-5" } }),
-        floored(100 * MB + MAX_UPLOAD_BYTES - 1),
+      let releaseA!: () => void;
+      const gateA = new Promise<void>((resolve) => {
+        releaseA = resolve;
+      });
+      let pullStartedA!: () => void;
+      const pullingA = new Promise<void>((resolve) => {
+        pullStartedA = resolve;
+      });
+      const streamA = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            pullStartedA();
+            await gateA;
+            controller.enqueue(PDF);
+            controller.close();
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
       );
-      expect(res.status).toBe(507);
+      let sniffCalledA!: () => void;
+      const sniffA = new Promise<void>((resolve) => {
+        sniffCalledA = resolve;
+      });
+      const uploadA = post(upload(streamA, { headers: { "content-length": String(PDF.length) } }), {
+        ...floored(100 * MB + 2 * PDF.length),
+        sniff: async (filePath, fileName) => {
+          sniffCalledA();
+          return sniffFile(filePath, fileName);
+        },
+      });
+      await pullingA;
+
+      let releaseB!: () => void;
+      const gateB = new Promise<void>((resolve) => {
+        releaseB = resolve;
+      });
+      let freeStartedB!: () => void;
+      const freeingB = new Promise<void>((resolve) => {
+        freeStartedB = resolve;
+      });
+      const freeBytesB = vi
+        .fn<UploadDeps["freeBytes"]>()
+        .mockImplementationOnce(async () => {
+          freeStartedB();
+          await gateB;
+          return 100 * MB + 2 * PDF.length;
+        })
+        .mockResolvedValueOnce(100 * MB + PDF.length);
+      const uploadB = post(declared(), {
+        ...deps,
+        minFreeBytes: () => 100 * MB,
+        freeBytes: freeBytesB,
+      });
+      await freeingB;
+
+      // Upload A finishes streaming (releases PDF.length, incrementing releaseSeq).
+      releaseA();
+      await sniffA;
+
+      // Upload C starts and reserves PDF.length (reservedBytes returns to its prior value: ABA).
+      let releaseC!: () => void;
+      const gateC = new Promise<void>((resolve) => {
+        releaseC = resolve;
+      });
+      let pullStartedC!: () => void;
+      const pullingC = new Promise<void>((resolve) => {
+        pullStartedC = resolve;
+      });
+      const streamC = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            pullStartedC();
+            await gateC;
+            controller.enqueue(PDF);
+            controller.close();
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      const uploadC = post(
+        upload(streamC, { headers: { "content-length": String(PDF.length) } }),
+        floored(100 * MB + PDF.length),
+      );
+      await pullingC;
+
+      releaseB();
+      const resB = await uploadB;
+      expect(freeBytesB).toHaveBeenCalledTimes(2);
+      expect(resB.status).toBe(507);
+
+      releaseC();
+      expect((await uploadA).status).toBe(201);
+      expect((await uploadC).status).toBe(201);
       warn.mockRestore();
+    });
+
+    it("rejects malformed or negative Content-Length with 400", async () => {
+      for (const bad of ["-5", "12.5", "abc", ""]) {
+        const res = await post(upload(PDF, { headers: { "content-length": bad } }), deps);
+        expect(res.status).toBe(400);
+        expect(deps.checkCanAdd).not.toHaveBeenCalled();
+      }
     });
 
     it("assumes the 25 MB cap for a body of unknown length", async () => {
@@ -559,8 +666,9 @@ describe("POST /api/files (ADR-0026 §3)", () => {
 
     it("allows > 10 MB <= 25 MB on daily-activity (both declared and chunked)", async () => {
       const overTenMb = NOTE_MAX_UPLOAD_BYTES + 1;
-      const payload = Buffer.alloc(overTenMb);
-      PDF.copy(payload);
+      const payload = Buffer.alloc(overTenMb, 0x20);
+      Buffer.from("%PDF-1.7\n").copy(payload);
+      Buffer.from("\n%%EOF\n").copy(payload, payload.length - 7);
       const res = await post(
         upload(payload, {
           query: "owner=daily-activity&ownerId=12&name=Large.pdf",
@@ -719,9 +827,13 @@ describe("GET /api/files/<id> (ADR-0026 §3)", () => {
     );
     expect(res.headers.get("content-type")).toBe("application/pdf");
     expect(res.headers.get("content-length")).toBe(String(PDF.length));
+    expect(res.headers.get("accept-ranges")).toBe("none");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect(res.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(res.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; frame-ancestors 'none'; sandbox",
+    );
   });
 
   it.each([
@@ -809,6 +921,61 @@ describe("GET /api/files/<id> (ADR-0026 §3)", () => {
     expect(JSON.stringify(await res.json())).not.toContain("pool");
     error.mockRestore();
   });
+
+  it("answers HEAD without streaming bytes and rejects StoragePath/Sha256 mismatch", async () => {
+    const headReq = new Request(`${ORIGIN}/api/files/5?owner=daily-activity`, { method: "HEAD" });
+    const headRes = await handleDownload(headReq, user, "5", downloadDeps);
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("content-length")).toBe(String(PDF.length));
+    expect(headRes.headers.get("accept-ranges")).toBe("none");
+    expect(await headRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    getFile.mockResolvedValue({
+      FileAttachmentId: 5,
+      FileName: "x.pdf",
+      ContentType: "application/pdf",
+      SizeBytes: PDF.length,
+      Sha256: "0".repeat(64),
+      StoragePath: storagePathOf(hash),
+      StorageLocation: null,
+    });
+    expect((await get("5")).status).toBe(404);
+    error.mockRestore();
+  });
+
+  it("refuses truncated uploads when Content-Length exceeds received bytes, and rejects duplicate params", async () => {
+    const trunc = await post(
+      upload(PDF, { headers: { "content-length": String(PDF.length + 5) } }),
+      deps,
+    );
+    expect(trunc.status).toBe(400);
+    expect(deps.addFile).not.toHaveBeenCalled();
+
+    const dup = await post(
+      upload(PDF, { query: "owner=daily-activity&owner=note&ownerId=12&name=Plan.pdf" }),
+      deps,
+    );
+    expect(dup.status).toBe(400);
+  });
+
+  it("rejects chunked upload immediately before reading body when quota is already full", async () => {
+    const pulled = vi.fn();
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(c) {
+          pulled();
+          c.enqueue(PDF);
+          c.close();
+        },
+      },
+      new CountQueuingStrategy({ highWaterMark: 0 }),
+    );
+    deps.checkCanAdd.mockResolvedValue({ ProjectId: 3, UsedBytes: 1024 * 1024 });
+    const res = await post(upload(stream), deps);
+    expect(res.status).toBe(422);
+    expect(pulled).not.toHaveBeenCalled();
+  });
 });
 
 describe("pasted pictures", () => {
@@ -818,5 +985,64 @@ describe("pasted pictures", () => {
     );
     expect(response.status).toBe(415);
     expect(deps.addFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses non-image downloads requested via ?inline=1 or Sec-Fetch-Dest: image while allowing images", async () => {
+    const pdfHash = sha(PDF);
+    const pdfDir = path.join(root, pdfHash.slice(0, 2), pdfHash.slice(2, 4));
+    await mkdir(pdfDir, { recursive: true });
+    await writeFile(path.join(pdfDir, pdfHash), PDF);
+
+    const pngHash = sha(PNG);
+    const pngDir = path.join(root, pngHash.slice(0, 2), pngHash.slice(2, 4));
+    await mkdir(pngDir, { recursive: true });
+    await writeFile(path.join(pngDir, pngHash), PNG);
+
+    const getFile = vi.fn<DownloadDeps["getFile"]>().mockResolvedValue({
+      FileAttachmentId: 5,
+      FileName: "Plan.pdf",
+      ContentType: "application/pdf",
+      SizeBytes: PDF.length,
+      Sha256: pdfHash,
+      StoragePath: storagePathOf(pdfHash),
+      StorageLocation: null,
+    });
+    const dDeps: DownloadDeps = { storedFilesRoot: () => root, getFile };
+
+    const inlinePdf = await handleDownload(
+      new Request(`${ORIGIN}/api/files/5?owner=daily-activity&inline=1`),
+      user,
+      "5",
+      dDeps,
+    );
+    expect(inlinePdf.status).toBe(404);
+
+    const imgDestPdf = await handleDownload(
+      new Request(`${ORIGIN}/api/files/5?owner=daily-activity`, {
+        headers: { "sec-fetch-dest": "image" },
+      }),
+      user,
+      "5",
+      dDeps,
+    );
+    expect(imgDestPdf.status).toBe(404);
+
+    getFile.mockResolvedValue({
+      FileAttachmentId: 6,
+      FileName: "shot.png",
+      ContentType: "image/png",
+      SizeBytes: PNG.length,
+      Sha256: pngHash,
+      StoragePath: storagePathOf(pngHash),
+      StorageLocation: null,
+    });
+    const inlinePng = await handleDownload(
+      new Request(`${ORIGIN}/api/files/6?owner=daily-activity&inline=1`),
+      user,
+      "6",
+      dDeps,
+    );
+    expect(inlinePng.status).toBe(200);
+    expect(Buffer.from(await inlinePng.arrayBuffer()).equals(PNG)).toBe(true);
   });
 });

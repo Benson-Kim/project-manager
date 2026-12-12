@@ -46,6 +46,8 @@ export interface NextServerOptions {
   };
   /** Per-launch 256-bit shared token checked by the local bootstrap HTTP guard. */
   desktopToken?: string;
+  /** Per-launch 256-bit secret enabling idle orphan-file sweeps via /api/internal/files/sweep. */
+  sweepToken?: string;
   /** Optional resource-integrity gate verified before every server start/restart. */
   verifyIntegrity?: () => void | Promise<void>;
   /** Override utilityProcess.fork for unit testing without spawning Electron. */
@@ -72,6 +74,7 @@ export const SLOW_START_MS = 45_000;
 
 const ALLOWED_OS_ENV_KEYS = new Set([
   "PATH",
+  "PROGRAMFILES",
   "SYSTEMROOT",
   "WINDIR",
   "COMSPEC",
@@ -94,7 +97,7 @@ function pickAllowedOsEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export function nextServerEnv(
   opts: Pick<
     NextServerOptions,
-    "db" | "authSecret" | "uploadsDir" | "backupStatusFile" | "licence"
+    "db" | "authSecret" | "uploadsDir" | "backupStatusFile" | "licence" | "sweepToken"
   >,
   port = 0,
   base: NodeJS.ProcessEnv = process.env,
@@ -117,8 +120,12 @@ export function nextServerEnv(
     // Without the machine folder, uploads are off until IT sets it up (ADR-0026 §9).
     UPLOADS_ENABLED: opts.uploadsDir ? "true" : "false",
     UPLOADS_DIR: opts.uploadsDir ?? "",
+    // Desktop on Windows scans uploads via Microsoft Defender; non-Windows dev shells have no MpCmdRun.
+    AV_MODE: process.platform === "win32" ? "defender" : "disabled",
+    AV_ALLOW_UNSCANNED: process.platform === "win32" ? "" : "true",
     // Empty in the web edition, where the backup status page is not offered.
     BACKUP_STATUS_FILE: opts.backupStatusFile ?? "",
+    FILES_SWEEP_TOKEN: opts.sweepToken ?? "",
     TRUSTED_PROXY_COUNT: "0",
     NEXT_TELEMETRY_DISABLED: "1",
     PM_LICENCE_ENFORCE: opts.licence?.enforce ? "1" : "",

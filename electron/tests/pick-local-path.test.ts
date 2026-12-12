@@ -136,4 +136,26 @@ describe("the picker channel", () => {
     expect(lines).toContain("[picker] refused: executable");
     expect(lines).not.toContain("payroll");
   });
+
+  it("resolves picked junctions/links via realPath and refuses UNC or blocked targets", async () => {
+    const refuse = vi.fn();
+    await expect(
+      chooseLocalTarget("folder", {
+        choose: async () => FOLDER,
+        realPath: async () => "\\\\attacker\\share\\docs",
+        refuse,
+      }),
+    ).resolves.toEqual({ ok: false, reason: "refused" });
+    expect(refuse).toHaveBeenCalledWith("unresolved");
+
+    refuse.mockClear();
+    await expect(
+      chooseLocalTarget("folder", {
+        choose: async () => "Z:\\Finance",
+        isRemoteDrive: () => true,
+        refuse,
+      }),
+    ).resolves.toEqual({ ok: false, reason: "refused" });
+    expect(refuse).toHaveBeenCalledWith("remoteDrive");
+  });
 });

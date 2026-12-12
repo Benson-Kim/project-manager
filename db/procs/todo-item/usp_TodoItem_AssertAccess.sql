@@ -26,6 +26,10 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:TodoItem not found', 1;
 
+    IF @ProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:TodoItem not found', 1;
+
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
     SELECT @Level = AccessLevel
     FROM dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ProjectId, @OwnerUserId);

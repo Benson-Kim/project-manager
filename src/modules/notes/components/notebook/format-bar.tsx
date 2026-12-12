@@ -548,7 +548,7 @@ function Controls({
                 {M.upload}
                 <input
                   type="file"
-                  accept="image/*"
+                  accept=".png,.jpg,.jpeg,.gif,.webp"
                   className="hidden"
                   onChange={(e) => void uploadOwn(e.target.files?.[0])}
                 />

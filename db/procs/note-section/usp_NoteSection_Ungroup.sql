@@ -17,15 +17,6 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Note WHERE NoteId = @NoteId AND IsDeleted = 0;
-    IF @@ROWCOUNT = 0
-        THROW 50001, N'NOT_FOUND:Note not found', 1;
-
-    EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
-
     IF ISJSON(@OrderJson) = 0 OR LEFT(TRIM(@OrderJson), 1) <> N'['
         THROW 50004, N'VALIDATION:OrderJson must be a JSON array', 1;
 
@@ -43,11 +34,18 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Locked INT;
-    SELECT @Locked = NoteId FROM app.Note WITH (UPDLOCK, HOLDLOCK)
-    WHERE NoteId = @NoteId AND IsDeleted = 0;
-    IF @Locked IS NULL
+    DECLARE @RowProjectId INT;
+    SELECT @RowProjectId = ProjectId FROM app.Note WITH (UPDLOCK, HOLDLOCK) WHERE NoteId = @NoteId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    EXEC dbo.usp_Project_AssertAccess
+         @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
 
     DECLARE @Live TABLE (Id INT PRIMARY KEY, RowVer BIGINT NOT NULL);
     INSERT INTO @Live (Id, RowVer)

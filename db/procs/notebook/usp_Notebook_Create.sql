@@ -14,18 +14,22 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Contributor', @Permission = N'notes:create', @AllowProjectless = 1;
-
     SET @Title = NULLIF(TRIM(@Title), N'');
     IF @Title IS NULL
         THROW 50004, N'VALIDATION:Title is required', 1;
 
     BEGIN TRAN;
 
+    IF @ProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Project not found', 1;
+
+    EXEC dbo.usp_Project_AssertAccess
+         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Contributor', @Permission = N'notes:create', @AllowProjectless = 1;
+
     DECLARE @SortOrder INT =
-        ISNULL((SELECT MAX([SortOrder]) + 1 FROM app.Notebook
+        ISNULL((SELECT MAX([SortOrder]) + 1 FROM app.Notebook WITH (UPDLOCK, HOLDLOCK)
                 WHERE IsDeleted = 0
                   AND (ProjectId = @ProjectId OR (ProjectId IS NULL AND @ProjectId IS NULL))), 0);
 

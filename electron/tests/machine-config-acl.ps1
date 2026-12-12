@@ -174,6 +174,9 @@ try {
   }
   $tight = New-FileWithReaders $scratch @($groupSid.Value, $approvedSid)
   Assert-True (-not (Test-ConfigOpenToEveryone $tight)) 'A file readable only by named accounts must not count as open'
+  Assert-True (-not (Test-ConfigOpenToEveryone $tight @($groupSid.Value, $approvedSid, $script:Me.Value))) 'A file matching AllowedSids must pass strict ACL check'
+  $rogue = New-FileWithReaders $scratch @($groupSid.Value, 'S-1-5-21-1111111111-2222222222-3333333333-1099')
+  Assert-True (Test-ConfigOpenToEveryone $rogue @($groupSid.Value, $approvedSid, $script:Me.Value)) 'A file readable by an unexpected account outside AllowedSids must fail closed'
   $denyUsers = New-FileWithReaders $scratch @()
   $denyAcl = New-Object System.Security.AccessControl.FileSecurity
   $denyAcl.SetAccessRuleProtection($true, $false)

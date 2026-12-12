@@ -4,13 +4,14 @@ import { action } from "@/lib/action";
 import {
   createDailyActivity,
   deleteDailyActivity,
+  setDailyActivityProject,
   updateDailyActivity,
 } from "../repository/daily-activities";
 import {
   dailyActivityFormSchema,
   updateDailyActivityFormSchema,
 } from "../schemas/daily-activity-form";
-import { deleteDailyActivityInput } from "../schemas/daily-activity";
+import { deleteDailyActivityInput, setDailyActivityProjectInput } from "../schemas/daily-activity";
 
 /**
  * Create a daily activity (RBAC daily-activities:create — project level checked in-proc, ADR-0021; audited in-proc).
@@ -30,6 +31,14 @@ export const updateDailyActivityAction = action({
   schema: updateDailyActivityFormSchema,
   permission: "daily-activities:update",
   handler: (input, ctx) => updateDailyActivity(input, ctx.session.userId),
+});
+
+/** Move a daily activity between projects or unlink it to the shared space (Manager + daily-activities:delete on source, Contributor + daily-activities:create on destination). */
+export const setDailyActivityProjectAction = action({
+  name: "daily-activities.setProject",
+  schema: setDailyActivityProjectInput,
+  permission: "daily-activities:delete",
+  handler: (input, ctx) => setDailyActivityProject(input, ctx.session.userId),
 });
 
 /** Soft-delete a daily activity (RBAC daily-activities:delete — project level checked in-proc, ADR-0021; audited in-proc). */

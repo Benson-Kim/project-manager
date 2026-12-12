@@ -1,11 +1,24 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { finished } from "node:stream/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  assertNoSymlinkAncestors,
   commitUpload,
+  commitUploadTracked,
   discardUpload,
   freeBytes,
   receiveUpload,
@@ -14,7 +27,9 @@ import {
   StoredFileChangedError,
   storedFilesRoot,
   TEMP_DIR,
+  UploadAbortedError,
   UploadsDisabledError,
+  UploadTimeoutError,
   verifySha256,
   UploadTooLargeError,
   uploadsRoot,
@@ -247,5 +262,74 @@ describe("storedFilesRoot (downloads)", () => {
     vi.stubEnv("UPLOADS_DIR", dir);
     vi.stubEnv("UPLOADS_ENABLED", "false");
     expect(storedFilesRoot()).toBe(dir);
+  });
+});
+
+describe("Chain 5 upload stream, rollback, and junction safety", () => {
+  it("times out stalled uploads and removes the partial temp file", async () => {
+    const stalled = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Buffer.from("hi"));
+      },
+    });
+    await expect(
+      receiveUpload(stalled, root, 1024, { idleTimeoutMs: 40, totalTimeoutMs: 200 }),
+    ).rejects.toBeInstanceOf(UploadTimeoutError);
+    expect(await readdir(path.join(root, TEMP_DIR))).toEqual([]);
+  });
+
+  it("aborts via AbortSignal and removes the temp file", async () => {
+    const ac = new AbortController();
+    const pending = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Buffer.from("hi"));
+        setTimeout(() => ac.abort(), 20);
+      },
+    });
+    await expect(receiveUpload(pending, root, 1024, { signal: ac.signal })).rejects.toBeInstanceOf(
+      UploadAbortedError,
+    );
+    expect(await readdir(path.join(root, TEMP_DIR))).toEqual([]);
+  });
+
+  it("keeps the blob when concurrent upload A persists and upload B rolls back", async () => {
+    const data = Buffer.from("concurrent-safe-bytes");
+    const u1 = await receiveUpload(body([data]).stream, root, 1024);
+    const u2 = await receiveUpload(body([data]).stream, root, 1024);
+
+    const c1 = await commitUploadTracked(root, u1);
+    const c2 = await commitUploadTracked(root, u2);
+    c1.markPersisted?.();
+    await c1.release();
+
+    await c2.rollback();
+    await c2.release();
+
+    const dest = resolveStoredFile(root, storagePathOf(sha(data)));
+    expect(await readFile(dest)).toEqual(data);
+  });
+
+  it("verifies pre-existing valid blobs read-only so rollback never deletes a read-only blob", async () => {
+    const data = Buffer.from("readonly-existing-blob");
+    const first = await receiveUpload(body([data]).stream, root, 1024);
+    const dest = resolveStoredFile(root, await commitUpload(root, first));
+    await chmod(dest, 0o444);
+    try {
+      const second = await receiveUpload(body([data]).stream, root, 1024);
+      const tracked = await commitUploadTracked(root, second);
+      await tracked.rollback();
+      await tracked.release();
+      expect(await readFile(dest)).toEqual(data);
+    } finally {
+      await chmod(dest, 0o644).catch(() => undefined);
+    }
+  });
+
+  it("rejects NTFS junctions or symlinks in upload shard ancestors", async () => {
+    const realTarget = path.join(root, "outside");
+    const junction = path.join(root, "ab");
+    await mkdir(realTarget);
+    await symlink(realTarget, junction, "junction");
+    await expect(assertNoSymlinkAncestors(root, ["ab", "cd"])).rejects.toThrow(/symbolic link/);
   });
 });

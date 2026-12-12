@@ -15,22 +15,38 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @FinancialDocumentId INT, @CurrentVer BIGINT;
-    SELECT @FinancialDocumentId = l.FinancialDocumentId, @CurrentVer = CAST(f.RowVer AS BIGINT)
+    BEGIN TRAN;
+
+    DECLARE @FinancialDocumentId INT;
+    SELECT @FinancialDocumentId = l.FinancialDocumentId
     FROM app.FinancialDocumentFile l
     JOIN app.FileAttachment f ON f.FileAttachmentId = l.FileAttachmentId
     WHERE l.FileAttachmentId = @FileAttachmentId AND f.IsDeleted = 0;
     IF @FinancialDocumentId IS NULL
         THROW 50001, N'NOT_FOUND:Attachment not found', 1;
 
+    DECLARE @FinancialId INT =
+        (SELECT FinancialId FROM app.FinancialDocument
+         WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0);
+    DECLARE @LockedFinancial INT;
+    SELECT @LockedFinancial = FinancialId
+    FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    WHERE FinancialId = @FinancialId AND IsDeleted = 0;
+    IF @LockedFinancial IS NULL
+        THROW 50001, N'NOT_FOUND:Document not found', 1;
+
     EXEC dbo.usp_FinancialDocument_AssertAccess
          @FinancialDocumentId = @FinancialDocumentId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'financials:update';
 
+    DECLARE @CurrentVer BIGINT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    FROM app.FileAttachment WITH (UPDLOCK, HOLDLOCK)
+    WHERE FileAttachmentId = @FileAttachmentId AND IsDeleted = 0;
+    IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:Attachment not found', 1;
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Attachment was modified by someone else', 1;
-
-    BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT f.FileAttachmentId, l.FinancialDocumentId, f.ProjectId, f.FileName, f.ContentType,

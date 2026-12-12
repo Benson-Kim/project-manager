@@ -13,6 +13,22 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    BEGIN TRAN;
+
+    DECLARE @NoteId INT;
+    SELECT @NoteId = t.NoteId
+    FROM app.NotePageComment AS c
+    JOIN app.NoteTab AS t ON t.NoteTabId = c.NoteTabId AND t.IsDeleted = 0
+    WHERE c.NotePageCommentId = @NotePageCommentId AND c.IsDeleted = 0;
+    IF @NoteId IS NULL
+        THROW 50001, N'NOT_FOUND:Comment not found', 1;
+
+    DECLARE @Locked INT;
+    SELECT @Locked = NoteId FROM app.Note WITH (UPDLOCK, HOLDLOCK)
+    WHERE NoteId = @NoteId AND IsDeleted = 0;
+    IF @Locked IS NULL
+        THROW 50001, N'NOT_FOUND:Comment not found', 1;
+
     DECLARE @RowProjectId INT, @Found BIT = 0;
     SELECT @RowProjectId = n.ProjectId, @Found = 1
     FROM app.NotePageComment AS c
@@ -22,11 +38,13 @@ BEGIN
     IF @Found = 0
         THROW 50001, N'NOT_FOUND:Comment not found', 1;
 
+    IF @RowProjectId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Comment not found', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'notes:delete', @AllowProjectless = 1;
-
-    BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT NotePageCommentId, NoteTabId, Body, StatusKey FROM app.NotePageComment

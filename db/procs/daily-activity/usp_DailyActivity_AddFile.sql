@@ -6,7 +6,7 @@
 --   * Exactly one kind (VALIDATION 50004): a file (@ContentType, @SizeBytes, @Sha256, @StoragePath;
 --     the bytes are already stored under UPLOADS_DIR by the upload handler) or @StorageLocation.
 --   * Quota (ADR-0026 §6): a file must fit in @QuotaBytes for the activity's project (project-less
---     rows share one bucket), counted over live rows. The sum runs under an exclusive app lock on
+--     rows isolate quota per uploader), counted over live rows. The sum runs under an exclusive app lock on
 --     the bucket, so parallel uploads cannot both slip under it: THROW 50006 QUOTA_EXCEEDED.
 --   * @IsInline = 1: a picture pasted into the comments. usp_DailyActivity_ListFiles leaves it out
 --     and usp_DailyActivity_Update removes it once the comments no longer show it. Files only.
@@ -65,7 +65,16 @@ BEGIN
 
     IF @IsFile = 1
     BEGIN
-        DECLARE @Bucket NVARCHAR(64) = N'file-quota:' + ISNULL(CAST(@ProjectId AS NVARCHAR(12)), N'none');
+        IF @SizeBytes <= 0
+            THROW 50004, N'VALIDATION:File size must be positive', 1;
+        IF @QuotaBytes IS NULL OR @QuotaBytes <= 0
+            THROW 50004, N'VALIDATION:A positive attachment quota is required', 1;
+
+        DECLARE @Bucket NVARCHAR(64) =
+            CASE WHEN @ProjectId IS NOT NULL
+                 THEN N'file-quota:' + CAST(@ProjectId AS NVARCHAR(12))
+                 ELSE N'file-quota:user:' + CAST(@ActorUserId AS NVARCHAR(12))
+            END;
         DECLARE @Lock INT;
         EXEC @Lock = sp_getapplock @Resource = @Bucket, @LockMode = 'Exclusive',
                                    @LockOwner = 'Transaction', @LockTimeout = 15000;
@@ -75,8 +84,9 @@ BEGIN
         DECLARE @Used BIGINT =
             ISNULL((SELECT SUM(SizeBytes) FROM app.FileAttachment
                     WHERE IsDeleted = 0
-                      AND (ProjectId = @ProjectId OR (@ProjectId IS NULL AND ProjectId IS NULL))), 0);
-        IF @QuotaBytes IS NOT NULL AND @Used + @SizeBytes > @QuotaBytes
+                      AND ((@ProjectId IS NOT NULL AND ProjectId = @ProjectId)
+                           OR (@ProjectId IS NULL AND ProjectId IS NULL AND CreatedBy = @ActorUserId))), 0);
+        IF @Used + @SizeBytes > @QuotaBytes
             THROW 50006, N'QUOTA_EXCEEDED:The project has no room for this file', 1;
     END;
 

@@ -155,12 +155,7 @@ describe("desktop shell trust boundary", () => {
       "electron/main.ts",
     ]);
     expect(callArguments(main, /shell\.(?:openPath|showItemInFolder)/).sort()).toEqual(
-      [
-        "target",
-        "path.dirname(log.file)",
-        "path.dirname(log.file)",
-        "settings.get().backupCopyDir",
-      ].sort(),
+      ["target", "path.dirname(log.file)", "path.dirname(log.file)", "dir"].sort(),
     );
   });
 
@@ -278,6 +273,13 @@ describe("machine-to-machine route", () => {
     expect(route).toMatch(/supplied\.length === target\.length/);
     expect(route).toMatch(/hasDispatchToken\(request,/);
   });
+
+  it("the orphan file sweep compares its bearer token in constant time and refuses without one", () => {
+    const route = withoutComments(read("src/app/api/internal/files/sweep/route.ts"));
+    expect(route).toMatch(/timingSafeEqual\(supplied, target\)/);
+    expect(route).toMatch(/supplied\.length === target\.length/);
+    expect(route).toMatch(/hasSweepToken\(request,/);
+  });
 });
 
 describe("cross-window channels", () => {
@@ -350,8 +352,9 @@ describe("shipped configuration examples", () => {
     expect(exampleValue("AUTH_SECRET").length).toBeLessThan(Number(minimum));
   });
 
-  it("the push dispatch token placeholder is empty, so dispatch stays off until one is generated", () => {
+  it("the push dispatch and orphan sweep token placeholders are empty, so both stay off until generated", () => {
     expect(exampleValue("ALERT_PUSH_DISPATCH_TOKEN")).toBe("");
+    expect(exampleValue("FILES_SWEEP_TOKEN")).toBe("");
   });
 
   it("local scratch notes cannot be committed from a fresh clone", () => {

@@ -100,6 +100,37 @@ export const BLOCKED_LOCAL_EXTENSIONS: readonly string[] = [
   "ppam",
   "ppsm",
   "sldm",
+  "website",
+  "contact",
+  "theme",
+  "rdp",
+  "ica",
+  "img",
+  "cab",
+  "slk",
+  "iqy",
+  "mjs",
+  "cjs",
+  "msu",
+  "xlsb",
+  "html",
+  "htm",
+  "svg",
+  "xhtml",
+  "inetloc",
+  "accde",
+  "accdr",
+  "mdb",
+  "mde",
+  "wll",
+  "ps2",
+  "psc2",
+  "cdxml",
+  "msh1xml",
+  "msh2xml",
+  "cer",
+  "crt",
+  "pfx",
 ];
 
 export type LocalPathProblem = "invalid" | "executable";
@@ -107,20 +138,32 @@ export type LocalPathProblem = "invalid" | "executable";
 const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 const UNSAFE_IN_PATH = /[<>"|?*:{}]/;
 const MAX_LOCAL_PATH = 260;
-// Invisible and direction-changing characters let the path shown differ from the path opened.
+const DOS_DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+// Invisible, Unicode-space, variation-selector and direction-changing characters let the path shown differ from the path opened.
 const INVISIBLE_IN_PATH = new RegExp(
-  "[\\u00A0\\u00AD\\u061C\\u180E\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF]",
+  "[\\u00A0\\u00AD\\u034F\\u061C\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u206F\\uFE00-\\uFE0F\\uFEFF\\u3000]",
 );
+
+export function hasInvisiblePathChars(value: string): boolean {
+  return INVISIBLE_IN_PATH.test(value);
+}
 
 /** Why a local path is refused, or null when it may be kept and opened. */
 export function localPathProblem(input: string): LocalPathProblem | null {
+  // Check invisible/BiDi/exotic whitespace BEFORE .trim() so edge spoofing characters are refused.
+  if (hasInvisiblePathChars(input)) return "invalid";
   const path = input.trim();
   if (!DRIVE_PATH.test(path) || path.length > MAX_LOCAL_PATH) return "invalid";
   if (new RegExp(IGNORED_IN_SCHEME.source).test(path.replace(/ /g, ""))) return "invalid";
-  if (UNSAFE_IN_PATH.test(path.slice(2)) || INVISIBLE_IN_PATH.test(path)) return "invalid";
+  if (UNSAFE_IN_PATH.test(path.slice(2))) return "invalid";
   const segments = path.slice(3).split(/[\\/]/);
-  // Windows reads a segment of only dots and spaces as "." or "..", which node does not.
-  if (segments.some((segment) => /^[. ]+$/.test(segment))) return "invalid";
+  // Windows reads a segment of only dots and spaces as "." or "..", which node does not,
+  // and resolves DOS device names (CON, NUL, COM1-9, LPT1-9) anywhere in the path.
+  for (const segment of segments) {
+    if (/^[. ]+$/.test(segment)) return "invalid";
+    const trimmedSeg = segment.replace(/[. ]+$/, "");
+    if (trimmedSeg && DOS_DEVICE_NAME.test(trimmedSeg)) return "invalid";
+  }
   // Windows drops trailing dots and spaces, so "run.exe. " still runs run.exe.
   const last = (segments.filter((segment) => segment !== "").at(-1) ?? "").replace(/[. ]+$/, "");
   const extension = last.includes(".") ? last.slice(last.lastIndexOf(".") + 1).toLowerCase() : "";

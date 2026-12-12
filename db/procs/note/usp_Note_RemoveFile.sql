@@ -16,22 +16,35 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @NoteId INT, @CurrentVer BIGINT;
-    SELECT @NoteId = l.NoteId, @CurrentVer = CAST(f.RowVer AS BIGINT)
+    BEGIN TRAN;
+
+    DECLARE @NoteId INT;
+    SELECT @NoteId = l.NoteId
     FROM app.NoteFile l
     JOIN app.FileAttachment f ON f.FileAttachmentId = l.FileAttachmentId
     WHERE l.FileAttachmentId = @FileAttachmentId AND f.IsDeleted = 0;
     IF @NoteId IS NULL
         THROW 50001, N'NOT_FOUND:Attachment not found', 1;
 
+    DECLARE @LockedNote INT;
+    SELECT @LockedNote = NoteId
+    FROM app.Note WITH (UPDLOCK, HOLDLOCK)
+    WHERE NoteId = @NoteId AND IsDeleted = 0;
+    IF @LockedNote IS NULL
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
     EXEC dbo.usp_Note_AssertAccess
          @NoteId = @NoteId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'notes:update';
 
+    DECLARE @CurrentVer BIGINT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    FROM app.FileAttachment WITH (UPDLOCK, HOLDLOCK)
+    WHERE FileAttachmentId = @FileAttachmentId AND IsDeleted = 0;
+    IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:Attachment not found', 1;
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Attachment was modified by someone else', 1;
-
-    BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT f.FileAttachmentId, l.NoteId, f.ProjectId, f.FileName, f.ContentType,

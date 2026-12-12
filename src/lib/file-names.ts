@@ -9,6 +9,12 @@ export const FILE_NAME_MAX = 255;
 /** Control characters, path separators and the characters Windows forbids in file names. */
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f<>:"/\\|?*]/g;
 
+/** Invisible formatting and BiDi override characters (CWE-116 / CWE-451 spoofing). */
+const INVISIBLE = /[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+
+/** Windows reserved MS-DOS device basenames (with or without an extension). */
+const RESERVED_DEVICE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
 /** Half of a surrogate pair on its own: not text, and encodeURIComponent throws on it. */
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
@@ -35,14 +41,16 @@ export function extensionOf(name: string): string {
  * Null when nothing is left.
  */
 export function sanitizeFileName(raw: string): string | null {
-  const cleaned = raw
+  let cleaned = raw
     .replace(LONE_SURROGATE, "")
     .normalize("NFC")
+    .replace(INVISIBLE, "")
     .replace(UNSAFE, "")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[. ]+$/, "");
   if (!cleaned) return null;
+  if (RESERVED_DEVICE.test(cleaned)) cleaned = `_${cleaned}`;
   if (cleaned.length <= FILE_NAME_MAX) return cleaned;
   const ext = extensionOf(cleaned);
   return truncate(cleaned.slice(0, cleaned.length - ext.length), FILE_NAME_MAX - ext.length) + ext;
@@ -52,11 +60,14 @@ export function sanitizeFileName(raw: string): string | null {
  * `Content-Disposition: attachment` for a download (RFC 6266): an ASCII
  * fallback for old clients plus the exact name as `filename*=UTF-8''…`
  * (RFC 8187). Quotes, backslashes, CR/LF and other non-printables can never
- * break out of the header.
+ * break out of the header, and lone surrogates / BiDi overrides never throw or spoof.
  */
 export function contentDisposition(name: string): string {
-  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\%]/g, "_") || "download";
-  const encoded = encodeURIComponent(name).replace(
+  const safe = name.replace(LONE_SURROGATE, "").replace(INVISIBLE, "");
+  let ascii = safe.replace(/[^\x20-\x7e]/g, "_").replace(/["\\%]/g, "_") || "download";
+  if (RESERVED_DEVICE.test(ascii)) ascii = `_${ascii}`;
+  const target = RESERVED_DEVICE.test(safe) ? `_${safe}` : safe || "download";
+  const encoded = encodeURIComponent(target).replace(
     /['()*]/g,
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );

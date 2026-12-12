@@ -14,21 +14,26 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @FinancialId INT;
-    EXEC dbo.usp_FinancialDocument_AssertAccess
-         @FinancialDocumentId = @FinancialDocumentId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Manager', @Permission = N'financials:update', @FinancialId = @FinancialId OUTPUT;
-
     IF ISNULL(@Direction, '') NOT IN ('up', 'down')
         THROW 50004, N'VALIDATION:Direction must be up or down', 1;
 
     BEGIN TRAN;
+
+    DECLARE @FinancialId INT =
+        (SELECT FinancialId FROM app.FinancialDocument
+         WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0);
+    IF @FinancialId IS NULL
+        THROW 50001, N'NOT_FOUND:Document not found', 1;
 
     DECLARE @Lock INT;
     SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
+
+    EXEC dbo.usp_FinancialDocument_AssertAccess
+         @FinancialDocumentId = @FinancialDocumentId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Manager', @Permission = N'financials:update';
 
     IF NOT EXISTS (SELECT 1 FROM app.FinancialDocument
                    WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0

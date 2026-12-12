@@ -92,6 +92,19 @@ BEGIN
 
     BEGIN TRAN;
 
+    IF @ActorRole <> N'Admin'
+    BEGIN
+        DECLARE @CreateBucket NVARCHAR(64) = N'project-create:' + CAST(@ActorUserId AS NVARCHAR(12));
+        DECLARE @CreateLock INT;
+        EXEC @CreateLock = sp_getapplock @Resource = @CreateBucket, @LockMode = 'Exclusive',
+                                         @LockOwner = 'Transaction', @LockTimeout = 15000;
+        IF @CreateLock < 0
+            THROW 50999, N'INTERNAL:Project creation lock is busy', 1;
+
+        IF (SELECT COUNT(*) FROM app.Project WHERE CreatedBy = @ActorUserId AND IsDeleted = 0) >= 200
+            THROW 50004, N'VALIDATION:Active project limit reached', 1;
+    END;
+
     INSERT INTO app.Project ([ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], [GovernanceMode], [ProjectCode], [TailoringNotes], CreatedBy)
     VALUES (@ProjectName, @ProjectManager, @BusinessAnalyst, @ProjectDocs, @ProjectSponsor, @DateOfProject, @ProblemStatement, @CurrentState, @FutureState, @UserImpact, @Mandate, @ProjectStatusCom, @ExistBusMod, @A1, @DA, @DAS, @DO, @FinancingSource, @FinancingCost, @RecurrentCost, @PurchaseEquipment, @EquipmentNotes, @StartDate, @EndDate, @SimilarProject, @ProjectPriority, @EstimatedCompletionDate, @ProjectStatus, @ProjectPhase, @RiskLevel, @PoRequisitionStatus, @RequisitionStatus, @DoNothing, @AlternativeSolutions, @ExpectedBenefits, @SuccessMetrics, @EstimatedRoi, @ProjectScope, @KeyDependencies, @GovernanceMode, @ProjectCode, @TailoringNotes, @ActorUserId);
 

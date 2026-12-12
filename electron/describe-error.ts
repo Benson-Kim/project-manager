@@ -13,7 +13,7 @@ import os from "node:os";
  */
 const MAX_CAUSES = 8;
 
-function scrubSecrets(text: string): string {
+export function scrubSecrets(text: string): string {
   return text
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/gi, "$1 [REDACTED]")
     .replace(/\b([a-z][a-z0-9+.-]{1,15}:\/\/)([^:\s/@]+):([^\s/]+)@/gi, "$1[REDACTED]:[REDACTED]@")

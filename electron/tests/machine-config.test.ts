@@ -104,10 +104,19 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
 
   it("refuses a symbolic link machine.json", () => {
     write(v1);
-    const spy = vi.spyOn(fs, "lstatSync").mockReturnValueOnce({
-      isSymbolicLink: () => true,
-      isFile: () => false,
-    } as unknown as fs.Stats);
+    const realLstat = fs.lstatSync;
+    const spy = vi.spyOn(fs, "lstatSync").mockImplementation(((
+      p: fs.PathLike,
+      ...rest: unknown[]
+    ) => {
+      if (String(p) === file()) {
+        return {
+          isSymbolicLink: () => true,
+          isFile: () => false,
+        } as unknown as fs.Stats;
+      }
+      return (realLstat as (...a: unknown[]) => fs.Stats)(p, ...rest);
+    }) as typeof fs.lstatSync);
     try {
       expect(() => readMachineConfig(file())).toThrow(/not a regular file/);
     } finally {
@@ -130,6 +139,7 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
       }
       write({
         ...v1,
+        sql: { ...v1.sql, database: "ModulusBeta" },
         backupDir: "C:\\ProgramData\\Modulus Beta\\Backups",
         uploadsDir: "C:\\ProgramData\\Modulus Beta\\Uploads",
       });
@@ -152,6 +162,48 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
       expect(() =>
         readMachineConfig(file(), { packaged: true, programData: "C:\\ProgramData", beta: false }),
       ).toThrow(/sqlWeb host is untrusted/);
+    });
+
+    it("refuses untrusted file or parent-directory owners when owner verification runs", () => {
+      write({
+        ...v1,
+        backupDir: "C:\\ProgramData\\Modulus\\Backups",
+      });
+      for (const verifier of [
+        (targetPath: string) => targetPath === file(),
+        (targetPath: string) => targetPath !== file(),
+      ]) {
+        let caught: unknown;
+        try {
+          readMachineConfig(file(), { ...pkgOpts, verifyTrustedAdminOwner: verifier });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(SetupRequiredError);
+        expect(caught).not.toBeInstanceOf(ConfigAccessDeniedError);
+        expect((caught as Error).message).toMatch(/Database configuration owner is untrusted/);
+      }
+      expect(
+        readMachineConfig(file(), {
+          ...pkgOpts,
+          verifyTrustedAdminOwner: () => true,
+        }).sql.database,
+      ).toBe("ProjectManager");
+    });
+
+    it("keeps missing file as not found when packaged even if owner check would return false", () => {
+      const verifyTrustedAdminOwner = vi.fn(() => false);
+      let caught: unknown;
+      try {
+        readMachineConfig(file(), { ...pkgOpts, verifyTrustedAdminOwner });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(SetupRequiredError);
+      expect(caught).not.toBeInstanceOf(ConfigAccessDeniedError);
+      expect((caught as Error).message).toMatch(/not found/);
+      expect((caught as Error).message).not.toMatch(/owner is untrusted/);
+      expect(verifyTrustedAdminOwner).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -182,6 +234,38 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
         { ...v1, backupDir: "C:\\ProgramData\\Modulus\\Backups", uploadsDir: "C:\\Temp\\Uploads" },
         /uploadsDir is untrusted/,
       ],
+      [
+        "unsafe database name",
+        {
+          ...v1,
+          sql: { ...v1.sql, database: "Project;Manager" },
+          backupDir: "C:\\ProgramData\\Modulus\\Backups",
+        },
+        /incomplete/,
+      ],
+      [
+        "short authSecret",
+        { ...v1, authSecret: "short", backupDir: "C:\\ProgramData\\Modulus\\Backups" },
+        /incomplete/,
+      ],
+      [
+        "mismatched sqlWeb database",
+        {
+          ...v1,
+          sqlWeb: { ...v1.sql, user: "pm_web", password: "w".repeat(32), database: "OtherDb" },
+          backupDir: "C:\\ProgramData\\Modulus\\Backups",
+        },
+        /sqlWeb database is untrusted/,
+      ],
+      [
+        "wrong packaged database",
+        {
+          ...v1,
+          sql: { ...v1.sql, database: "ModulusBeta" },
+          backupDir: "C:\\ProgramData\\Modulus\\Backups",
+        },
+        /database is untrusted/,
+      ],
     ])("rejects %s when packaged", (_label, content, pattern) => {
       write(content);
       expect(() => readMachineConfig(file(), pkgOpts)).toThrow(pattern);
@@ -190,10 +274,13 @@ describe("readMachineConfig (ADR-0026 §9)", () => {
 });
 
 describe("readMachineConfig access failures", () => {
-  function failWith(method: "lstatSync" | "readFileSync", code: string) {
+  function failWith(method: "lstatSync" | "openSync" | "readFileSync", code: string) {
     const real = fs[method] as (...args: unknown[]) => unknown;
     vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
-      if (String(args[0]) === file()) {
+      if (
+        String(args[0]) === file() ||
+        (method === "readFileSync" && typeof args[0] === "number")
+      ) {
         throw Object.assign(new Error(code), { code });
       }
       return real(...args);
@@ -207,6 +294,8 @@ describe("readMachineConfig access failures", () => {
   it.each([
     ["lstatSync", "EACCES"],
     ["lstatSync", "EPERM"],
+    ["openSync", "EACCES"],
+    ["openSync", "EPERM"],
     ["readFileSync", "EACCES"],
     ["readFileSync", "EPERM"],
   ] as const)("%s failing with %s is an access-denied error", (method, code) => {
@@ -223,6 +312,34 @@ describe("readMachineConfig access failures", () => {
     expect((caught as Error).name).toBe("ConfigAccessDeniedError");
     expect((caught as Error).message).not.toContain(v1.sql.password);
   });
+
+  it.each([
+    ["lstatSync", "EACCES"],
+    ["lstatSync", "EPERM"],
+    ["openSync", "EACCES"],
+    ["openSync", "EPERM"],
+  ] as const)(
+    "%s failing with %s when packaged stays ConfigAccessDeniedError even if owner check would return false",
+    (method, code) => {
+      write({ ...v1, backupDir: "C:\\ProgramData\\Modulus\\Backups" });
+      failWith(method, code);
+      const verifyTrustedAdminOwner = vi.fn(() => false);
+      let caught: unknown;
+      try {
+        readMachineConfig(file(), {
+          packaged: true,
+          programData: "C:\\ProgramData",
+          beta: false,
+          verifyTrustedAdminOwner,
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(ConfigAccessDeniedError);
+      expect(caught).toBeInstanceOf(SetupRequiredError);
+      expect(verifyTrustedAdminOwner).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps a missing file as the plain not-found error", () => {
     const err = setupError();

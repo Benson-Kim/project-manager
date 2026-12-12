@@ -14,11 +14,17 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    BEGIN TRAN;
+
+    DECLARE @Lock INT;
+    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    WHERE FinancialId = @FinancialId AND IsDeleted = 0;
+    IF @Lock IS NULL
+        THROW 50001, N'NOT_FOUND:Financial not found', 1;
+
     EXEC dbo.usp_Financial_AssertAccess
          @FinancialId = @FinancialId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'financials:delete';
-
-    BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT * FROM dbo.ufn_Financial_Row(@FinancialId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
@@ -44,11 +50,21 @@ BEGIN
     UPDATE app.FinancialTaxProfile SET IsDeleted = 1, DeletedAtUtc = @Now, DeletedBy = @ActorUserId
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
 
+    DECLARE @RemovedFiles TABLE (FileAttachmentId INT PRIMARY KEY, FinancialDocumentId INT NOT NULL);
     UPDATE f SET IsDeleted = 1, DeletedAtUtc = @Now, DeletedBy = @ActorUserId
+    OUTPUT inserted.FileAttachmentId, l.FinancialDocumentId INTO @RemovedFiles
     FROM app.FileAttachment AS f
     JOIN app.FinancialDocumentFile AS l ON l.FileAttachmentId = f.FileAttachmentId
     JOIN app.FinancialDocument AS d ON d.FinancialDocumentId = l.FinancialDocumentId
     WHERE d.FinancialId = @FinancialId AND d.IsDeleted = 0 AND f.IsDeleted = 0;
+
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    SELECT @ActorUserId, N'Delete', N'app.FileAttachment', CAST(r.FileAttachmentId AS NVARCHAR(64)),
+           (SELECT f.FileAttachmentId, r.FinancialDocumentId, @FinancialId AS FinancialId,
+                   f.ProjectId, f.FileName, f.ContentType, f.SizeBytes, f.Sha256, f.StorageLocation
+            FROM app.FileAttachment AS f WHERE f.FileAttachmentId = r.FileAttachmentId
+            FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+    FROM @RemovedFiles AS r;
 
     UPDATE app.FinancialDocument SET IsDeleted = 1, DeletedAtUtc = @Now, DeletedBy = @ActorUserId
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;

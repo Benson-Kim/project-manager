@@ -111,6 +111,7 @@ describe("response headers (ADR-0026 §3)", () => {
     expect(res.status).toBe(201);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("cross-origin-resource-policy")).toBe("same-origin");
     expect(await res.json()).toEqual({ ok: true });
   });
 
@@ -119,9 +120,11 @@ describe("response headers (ADR-0026 §3)", () => {
     expect(h).toMatchObject({
       "Content-Type": "application/pdf",
       "Content-Length": "42",
+      "Accept-Ranges": "none",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
     });
     expect(h["Content-Disposition"]).toMatch(/^attachment; filename="Plan\.pdf"/);
   });

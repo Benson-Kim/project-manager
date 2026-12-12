@@ -236,7 +236,7 @@ const spath = (n) => { const h = sha(n); return `${h.slice(0, 2)}/${h.slice(2, 4
   ok(lrow.DocumentCount === 50 && lrow.DocumentsRequired === 1 && lrow.DocumentsRequiredWithFile === 1 && lrow.DocumentsNotRequired === 1, `list counts ${JSON.stringify(lrow)}`);
 
   // Delete a document cascades its files; deleting the financial cascades everything
-  const [[file2]] = await exec("usp_FinancialDocument_AddFile", { FinancialDocumentId: docs[1].FinancialDocumentId, FileName: "das.pdf", ContentType: "application/pdf", SizeBytes: 5, Sha256: sha(4), StoragePath: spath(4), ActorUserId: PM });
+  const [[file2]] = await exec("usp_FinancialDocument_AddFile", { FinancialDocumentId: docs[1].FinancialDocumentId, FileName: "das.pdf", ContentType: "application/pdf", SizeBytes: 5, Sha256: sha(4), StoragePath: spath(4), QuotaBytes: 100000, ActorUserId: PM });
   const d1 = (await exec("usp_Financial_GetSheet", { FinancialId: fin.FinancialId, ActorUserId: PM }))[5].find((d) => d.FinancialDocumentId === docs[1].FinancialDocumentId);
   await exec("usp_FinancialDocument_Delete", { FinancialDocumentId: d1.FinancialDocumentId, RowVer: d1.RowVer, ActorUserId: PM });
   await expectCode(50001, "file of a deleted document", () =>

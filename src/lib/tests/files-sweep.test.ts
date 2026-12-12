@@ -150,4 +150,20 @@ describe("sweepOrphanFiles (ADR-0026 §5)", () => {
       tempDeleted: 0,
     });
   });
+
+  it("does not overwrite a valid live blob with a stale .sweep artifact and removes empty shards", async () => {
+    const hash = await stored("fresh live data", 31);
+    const aside = `${fileOf(hash)}.00000000-0000-4000-8000-000000000000.sweep`;
+    await writeFile(aside, "stale-corrupt-aside");
+
+    const resKeep = await sweepOrphanFiles(root, new Set([hash]), { graceDays: 30, now: NOW });
+    expect(resKeep.kept).toBe(1);
+    expect(await readFile(fileOf(hash), "utf8")).toBe("fresh live data");
+    expect(await readdir(path.dirname(fileOf(hash)))).toEqual([hash]);
+
+    // Now sweep when unreferenced and past grace period -> empty shard directories are removed.
+    const resDel = await sweepOrphanFiles(root, new Set(), { graceDays: 30, now: NOW });
+    expect(resDel.deleted).toBe(1);
+    expect(await readdir(root)).not.toContain(hash.slice(0, 2));
+  });
 });
