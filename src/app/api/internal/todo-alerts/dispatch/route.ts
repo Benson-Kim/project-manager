@@ -1,45 +1,65 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { getEnv } from "@/lib/env";
+import { wallClockInZone } from "@/lib/local-time";
+import { safeErrorMeta } from "@/lib/log";
+import { resolveTrustedIp } from "@/lib/net/client-ip";
+import { getPushConfig } from "@/lib/push/config";
+import { isExpiredPushSubscription, sendTodoAlertPush } from "@/lib/push/sender";
+import { takeSlot } from "@/lib/rate-limit";
+import { logRefusal } from "@/lib/refusal-log";
 import {
   deactivateAlertSubscription,
   listDuePushDeliveries,
   recordAlertSubscriptionDelivery,
+  type PushDeliveryCursor,
 } from "@/modules/todo-items/repository/alert-subscriptions";
-import { wallClockInZone } from "@/lib/local-time";
-import { getPushConfig } from "@/lib/push/config";
-import { logRefusal } from "@/lib/refusal-log";
 import type { PushDeliveryRow } from "@/modules/todo-items/schemas/alert-subscription";
-import { isExpiredPushSubscription, sendTodoAlertPush } from "@/lib/push/sender";
 
 export const runtime = "nodejs";
+
+const NO_STORE = { "Cache-Control": "no-store" };
+const DISPATCH_CONCURRENCY = 8;
+const DISPATCH_BAD_TOKEN_LIMIT = 10;
+
+let dispatchInFlight = false;
+// Each run takes one bounded page and the next run starts after it, so deliveries that keep
+// failing at the front of the due list cannot starve the ones behind them.
+let resumeAfter: PushDeliveryCursor | null = null;
+
+function sha256Digest(value: string): Buffer {
+  return createHash("sha256").update(value, "utf8").digest();
+}
 
 function hasDispatchToken(request: Request, expected: string): boolean {
   const value = request.headers.get("authorization");
   if (!value?.startsWith("Bearer ")) return false;
-  const supplied = Buffer.from(value.slice("Bearer ".length));
-  const target = Buffer.from(expected);
+  const supplied = sha256Digest(value.slice("Bearer ".length));
+  const target = sha256Digest(expected);
   return supplied.length === target.length && timingSafeEqual(supplied, target);
 }
 
-/**
- * Maximum number of push requests in-flight at once. High enough to overlap
- * network latency across push services; low enough not to exhaust the Node.js
- * connection pool or trigger push-service rate limits.
- */
-const DISPATCH_CONCURRENCY = 8;
+function isPermanentRejection(error: unknown): boolean {
+  if (isExpiredPushSubscription(error)) return true;
+  if (!error || typeof error !== "object" || !("statusCode" in error)) return false;
+  const statusCode = (error as { statusCode?: unknown }).statusCode;
+  return statusCode === 400 || statusCode === 401 || statusCode === 403;
+}
 
-/**
- * Send one delivery and update the running counters. Returns the three deltas
- * so the pool loop can accumulate them without shared mutable state inside the
- * concurrent tasks.
- */
+function clientBucketKey(request: Request): string {
+  try {
+    const { ip } = resolveTrustedIp(request.headers, getEnv().TRUSTED_PROXY_COUNT);
+    return `dispatch:auth:${ip}`;
+  } catch {
+    return "dispatch:auth:unknown";
+  }
+}
+
 async function dispatchOne(
   delivery: PushDeliveryRow,
 ): Promise<{ sent: number; failed: number; retired: number }> {
   try {
     await sendTodoAlertPush(delivery);
-    // Record the delivery so the next same-day invocation skips this alert for this
-    // subscription. Best-effort: a failure here must not suppress the sent count.
     await recordAlertSubscriptionDelivery(
       delivery.AlertSubscriptionId,
       delivery.TodoAlertId,
@@ -48,13 +68,20 @@ async function dispatchOne(
     ).catch((err) => {
       console.warn("[alerts] recordDelivery failed:", {
         alertSubscriptionId: delivery.AlertSubscriptionId,
-        err,
+        ...safeErrorMeta(err),
       });
     });
     return { sent: 1, failed: 0, retired: 0 };
   } catch (error) {
-    if (isExpiredPushSubscription(error)) {
-      await deactivateAlertSubscription(delivery.AlertSubscriptionId, delivery.UserId);
+    if (isPermanentRejection(error)) {
+      await deactivateAlertSubscription(delivery.AlertSubscriptionId, delivery.UserId).catch(
+        (err) => {
+          console.warn("[alerts] deactivateSubscription failed:", {
+            alertSubscriptionId: delivery.AlertSubscriptionId,
+            ...safeErrorMeta(err),
+          });
+        },
+      );
       return { sent: 0, failed: 0, retired: 1 };
     }
     const statusCode =
@@ -64,6 +91,7 @@ async function dispatchOne(
     console.error("[alerts] push send failed:", {
       statusCode,
       alertSubscriptionId: delivery.AlertSubscriptionId,
+      ...safeErrorMeta(error),
     });
     return { sent: 0, failed: 1, retired: 0 };
   }
@@ -76,35 +104,71 @@ async function dispatchOne(
  */
 export async function POST(request: Request): Promise<NextResponse> {
   const config = getPushConfig();
-  if (!config)
-    return NextResponse.json({ error: "Push dispatch is not configured" }, { status: 503 });
+  if (!config) {
+    return NextResponse.json(
+      { error: "Push dispatch is not configured" },
+      { status: 503, headers: NO_STORE },
+    );
+  }
   if (!hasDispatchToken(request, config.dispatchToken)) {
+    const authSlot = takeSlot(clientBucketKey(request), DISPATCH_BAD_TOKEN_LIMIT);
+    if (!authSlot.allowed) {
+      logRefusal("dispatch", "rate-limited");
+      return NextResponse.json(
+        { error: "Too many requests" },
+        {
+          status: 429,
+          headers: { ...NO_STORE, "Retry-After": String(authSlot.retryAfterSeconds) },
+        },
+      );
+    }
     logRefusal("dispatch", "bad-token");
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
   }
 
   const localNow = wallClockInZone(config.timeZone);
-  if (!localNow) return NextResponse.json({ error: "Time zone is not valid" }, { status: 503 });
-
-  const { deliveries, skipped } = await listDuePushDeliveries(localNow);
-  let sent = 0;
-  let failed = 0;
-  let retired = 0;
-
-  // Process deliveries in fixed-size concurrent batches. Each batch of up to
-  // DISPATCH_CONCURRENCY tasks runs in parallel; the next batch starts only
-  // after all tasks in the current batch settle. This keeps the number of
-  // simultaneous outbound connections bounded while still overlapping latency.
-  for (let i = 0; i < deliveries.length; i += DISPATCH_CONCURRENCY) {
-    const results = await Promise.all(
-      deliveries.slice(i, i + DISPATCH_CONCURRENCY).map(dispatchOne),
+  if (!localNow) {
+    return NextResponse.json(
+      { error: "Time zone is not valid" },
+      { status: 503, headers: NO_STORE },
     );
-    for (const r of results) {
-      sent += r.sent;
-      failed += r.failed;
-      retired += r.retired;
-    }
   }
 
-  return NextResponse.json({ attempted: deliveries.length, sent, failed, retired, skipped });
+  if (dispatchInFlight) {
+    return NextResponse.json(
+      { error: "Push dispatch already running" },
+      { status: 409, headers: NO_STORE },
+    );
+  }
+  dispatchInFlight = true;
+
+  try {
+    const { deliveries, skipped, next } = await listDuePushDeliveries(localNow, resumeAfter);
+    resumeAfter = next ?? null;
+    let sent = 0;
+    let failed = 0;
+    let retired = 0;
+
+    for (let i = 0; i < deliveries.length; i += DISPATCH_CONCURRENCY) {
+      const results = await Promise.allSettled(
+        deliveries.slice(i, i + DISPATCH_CONCURRENCY).map(dispatchOne),
+      );
+      for (const r of results) {
+        if (r.status === "fulfilled") {
+          sent += r.value.sent;
+          failed += r.value.failed;
+          retired += r.value.retired;
+        } else {
+          failed += 1;
+        }
+      }
+    }
+
+    return NextResponse.json(
+      { attempted: deliveries.length, sent, failed, retired, skipped },
+      { headers: NO_STORE },
+    );
+  } finally {
+    dispatchInFlight = false;
+  }
 }

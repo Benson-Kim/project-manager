@@ -10,6 +10,7 @@ import { auth } from "@/lib/auth/provider";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
+import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
 import { PrintMinutesButton } from "@/modules/meetings/components/print-minutes-button";
 import { sectionTitle } from "@/modules/meetings/minutes-sections";
@@ -224,6 +225,11 @@ export default async function MeetingMinutesPrintPage({
   const projectId = parseProjectId(id);
   const meetingId = parseProjectId(rawMeetingId);
   if (projectId === null || meetingId === null) notFound();
+  if (!takeUserSlot("exports", session.userId).allowed) {
+    return (
+      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
+    );
+  }
 
   const workspace = await orNotFound(getMeetingWorkspace(meetingId, session.userId));
   const meeting = guardProjectScope(workspace.meeting, projectId);

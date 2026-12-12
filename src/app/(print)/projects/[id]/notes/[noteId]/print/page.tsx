@@ -5,6 +5,7 @@ import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
+import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
 import { NotebookPrint } from "@/modules/notes/components/notebook-print";
 import { getNoteWorkspace } from "@/modules/notes/repository/notes";
@@ -17,6 +18,7 @@ const load = cache(async (rawProjectId: string, rawNoteId: string) => {
   const projectId = parseProjectId(rawProjectId);
   const noteId = parseProjectId(rawNoteId);
   if (projectId === null || noteId === null) notFound();
+  if (!takeUserSlot("exports", session.userId).allowed) return null;
 
   const workspace = await orNotFound(getNoteWorkspace(noteId, session.userId));
   if (!guardProjectScope(workspace.note, projectId)) notFound();
@@ -26,8 +28,8 @@ const load = cache(async (rawProjectId: string, rawNoteId: string) => {
 /** The notebook's title names the saved PDF. */
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { id, noteId } = await params;
-  const { note } = await load(id, noteId);
-  return { title: note.Title ?? messages.notes.untitled };
+  const loaded = await load(id, noteId);
+  return { title: loaded?.note.Title ?? messages.notes.untitled };
 }
 
 /**
@@ -37,5 +39,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  */
 export default async function ProjectNotePrintPage({ params }: { params: Params }) {
   const { id, noteId } = await params;
-  return <NotebookPrint workspace={await load(id, noteId)} />;
+  const workspace = await load(id, noteId);
+  if (!workspace) {
+    return (
+      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
+    );
+  }
+  return <NotebookPrint workspace={workspace} />;
 }

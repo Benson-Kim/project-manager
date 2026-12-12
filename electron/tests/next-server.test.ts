@@ -11,6 +11,7 @@ import {
   bootNextServer,
   DESKTOP_TOKEN_HEADER,
   isAllowedLoopbackHost,
+  stripForwardingHeaders,
   timingSafeTokenEqual,
 } from "../next-bootstrap";
 import { NextServer, type UtilityProcessLike } from "../next-server";
@@ -62,6 +63,23 @@ describe("next-bootstrap HTTP & upgrade guards", () => {
     expect(isAllowedLoopbackHost("localhost:4567", 4567)).toBe(false);
     expect(isAllowedLoopbackHost("127.0.0.1:9999", 4567)).toBe(false);
     expect(isAllowedLoopbackHost(undefined, 4567)).toBe(false);
+  });
+
+  it("strips X-Forwarded-*, Forwarded, and X-Real-IP headers", () => {
+    const hdrs: Record<string, string> = {
+      host: "127.0.0.1:4567",
+      "x-forwarded-for": "1.2.3.4",
+      "X-Forwarded-Proto": "https",
+      "x-forwarded-host": "evil.example",
+      forwarded: "for=1.2.3.4",
+      "x-real-ip": "1.2.3.4",
+      "content-type": "application/json",
+    };
+    stripForwardingHeaders(hdrs);
+    expect(hdrs).toEqual({
+      host: "127.0.0.1:4567",
+      "content-type": "application/json",
+    });
   });
 
   it("binds 127.0.0.1:0, reports port, and enforces Host + desktop token across HTTP and upgrade", async () => {

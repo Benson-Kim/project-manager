@@ -31,6 +31,7 @@ export const CODE_ATTEMPTS = 5;
 
 const LIMITS = {
   startPerEmail: { max: 5, window: HOUR },
+  startPerEmailGlobal: { max: 10, window: HOUR },
   startPerMachine: { max: 5, window: HOUR },
   startPerClient: { max: 20, window: HOUR },
   adminFailure: { max: 10, window: HOUR },
@@ -85,10 +86,12 @@ export class LicenceService {
   ): Promise<Outcome<null>> {
     const { store } = this.deps;
     const emailHash = await hashEmail(email);
+    const ipKey = client ?? "unknown";
     const allowed =
       (await this.allow(`start:e:${emailHash}:${machineHash}`, LIMITS.startPerEmail)) &&
+      (await this.allow(`start:email:${emailHash}`, LIMITS.startPerEmailGlobal)) &&
       (await this.allow(`start:m:${machineHash}`, LIMITS.startPerMachine)) &&
-      (client === null || (await this.allow(`start:ip:${client}`, LIMITS.startPerClient)));
+      (await this.allow(`start:ip:${ipKey}`, LIMITS.startPerClient));
     if (!allowed) return fail("rate_limited");
     const code = randomDigits(6);
     const address = normaliseEmail(email);
@@ -113,7 +116,8 @@ export class LicenceService {
     code: string,
     client: string | null = null,
   ): Promise<Outcome<SignedDocument>> {
-    if (client !== null && !(await this.allow(`verify:ip:${client}`, LIMITS.verifyPerClient))) {
+    const ipKey = client ?? "unknown";
+    if (!(await this.allow(`verify:ip:${ipKey}`, LIMITS.verifyPerClient))) {
       return fail("rate_limited");
     }
     const { store } = this.deps;
@@ -164,7 +168,8 @@ export class LicenceService {
     proof = "",
     client: string | null = null,
   ): Promise<Outcome<SignedDocument>> {
-    if (client !== null && !(await this.allow(`checkin:ip:${client}`, LIMITS.checkinPerClient))) {
+    const ipKey = client ?? "unknown";
+    if (!(await this.allow(`checkin:ip:${ipKey}`, LIMITS.checkinPerClient))) {
       return fail("rate_limited");
     }
     const record = await this.boundLicence(licenceId, machineHash);
@@ -202,7 +207,8 @@ export class LicenceService {
     machineHash: string,
     client: string | null = null,
   ): Promise<Outcome<SignedDocument>> {
-    if (client !== null && !(await this.allow(`redeem:ip:${client}`, LIMITS.redeemPerClient))) {
+    const ipKey = client ?? "unknown";
+    if (!(await this.allow(`redeem:ip:${ipKey}`, LIMITS.redeemPerClient))) {
       return fail("rate_limited");
     }
     if (!(await this.allow(`redeem:${machineHash}`, LIMITS.redeem))) return fail("rate_limited");
@@ -218,7 +224,8 @@ export class LicenceService {
     proof = "",
     client: string | null = null,
   ): Promise<Outcome<null>> {
-    if (client !== null && !(await this.allow(`feedback:ip:${client}`, LIMITS.feedbackPerClient))) {
+    const ipKey = client ?? "unknown";
+    if (!(await this.allow(`feedback:ip:${ipKey}`, LIMITS.feedbackPerClient))) {
       return fail("rate_limited");
     }
     const record = await this.boundLicence(licenceId, machineHash);
@@ -246,7 +253,8 @@ export class LicenceService {
     proof = "",
     client: string | null = null,
   ): Promise<Outcome<null>> {
-    if (client !== null && !(await this.allow(`feedback:ip:${client}`, LIMITS.feedbackPerClient))) {
+    const ipKey = client ?? "unknown";
+    if (!(await this.allow(`feedback:ip:${ipKey}`, LIMITS.feedbackPerClient))) {
       return fail("rate_limited");
     }
     const record = await this.boundLicence(licenceId, machineHash);
@@ -357,8 +365,12 @@ export class LicenceService {
     );
   }
 
-  async noteAdminFailure(client: string): Promise<void> {
-    await this.allow(`admin-fail:${client}`, LIMITS.adminFailure);
+  async noteAdminFailure(client: string): Promise<boolean> {
+    const hits = await this.deps.store.countHit(
+      `admin-fail:${client}`,
+      this.windowStart(LIMITS.adminFailure.window),
+    );
+    return hits > LIMITS.adminFailure.max;
   }
 
   recordAdminEvent(event: {

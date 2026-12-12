@@ -1,5 +1,7 @@
 import { auth } from "@/lib/auth/provider";
+import { acquireExportSlot } from "@/lib/export-limit";
 import { messages } from "@/lib/messages";
+import { PdfLimitError } from "@/lib/pdf";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { isRowUnavailable, orNotFound } from "@/lib/row-access";
 import { getProjectById } from "@/modules/projects/repository/projects";
@@ -34,9 +36,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       headers: { "Retry-After": String(slot.retryAfterSeconds), "Cache-Control": "no-store" },
     });
   }
+  const lease = acquireExportSlot(session.userId);
+  if (!lease.acquired) {
+    return new Response(null, {
+      status: 429,
+      headers: { "Retry-After": String(lease.retryAfterSeconds), "Cache-Control": "no-store" },
+    });
+  }
   const { id } = await params;
   const projectId = parseProjectId(id);
-  if (projectId === null) return status(404);
+  if (projectId === null) {
+    lease.release();
+    return status(404);
+  }
   const type = registerType(new URL(request.url).searchParams.get("type") ?? undefined);
 
   try {
@@ -55,11 +67,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         "Content-Disposition": `attachment; filename="requirements-${projectId}.pdf"`,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
       },
     });
   } catch (err) {
+    if (err instanceof PdfLimitError) return status(422);
     if (isRowUnavailable(err)) return status(404);
     throw err;
+  } finally {
+    lease.release();
   }
 }

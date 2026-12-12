@@ -3,6 +3,7 @@ import { createDatabaseRecovery } from "../../electron/db-recovery";
 import type { Logger } from "../../electron/log";
 import { getServiceState, isListening, startService } from "../../electron/sql-service";
 import { getEnv } from "./env";
+import { safeErrorMeta, singleLine } from "./log";
 
 /** After a failed attempt, requests fail fast instead of each spawning Windows tools again. */
 export const RETRY_AFTER_FAILURE_MS = 30_000;
@@ -11,9 +12,10 @@ const READY_POLL_MS = 2_000;
 
 const log: Logger = {
   file: "",
-  info: (message) => console.info(message),
-  warn: (message) => console.warn(message),
-  error: (message, err) => console.error(message, err),
+  info: (message) => console.info(singleLine(message)),
+  warn: (message) => console.warn(singleLine(message)),
+  error: (message, err) =>
+    console.error(singleLine(message), ...(err === undefined ? [] : [safeErrorMeta(err)])),
 };
 
 export interface WebRecoveryTarget {

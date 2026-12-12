@@ -20,7 +20,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_ProjectPermission_Set
     @ProjectId     INT,
     @UserId        INT,
     @OverridesJson NVARCHAR(MAX),
-    @ActorUserId   INT
+    @ActorUserId   INT,
+    @IpAddress     NVARCHAR(45) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -75,11 +76,12 @@ BEGIN
     SELECT @ProjectId, @UserId, i.[Module], i.Verb, i.Allowed, @ActorUserId
     FROM @In i;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Set', N'app.ProjectPermissionOverride',
             CONCAT(@ProjectId, N':', @UserId), @Before,
             (SELECT [Module], Verb, Allowed FROM app.ProjectPermissionOverride
-             WHERE ProjectId = @ProjectId AND UserId = @UserId ORDER BY [Module], Verb FOR JSON PATH));
+             WHERE ProjectId = @ProjectId AND UserId = @UserId ORDER BY [Module], Verb FOR JSON PATH),
+            @IpAddress);
 
     COMMIT;
 

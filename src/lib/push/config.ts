@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { resolveTimeZone } from "@/lib/local-time";
+import { singleLine } from "@/lib/log";
 
 /** Sentinel value that shipped in .env.example prior to 2026-09 — reject it
  *  so an operator who copies the example file cannot accidentally enable the
@@ -15,7 +16,7 @@ function organisationTimeZone(): string {
       if (invalidZoneLogged) return;
       invalidZoneLogged = true;
       console.warn(
-        `ORGANISATION_TIME_ZONE "${value}" is not an IANA time zone; using this PC's time zone`,
+        `ORGANISATION_TIME_ZONE "${singleLine(value, 64)}" is not an IANA time zone; using this PC's time zone`,
       );
     },
   });

@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import {
   auditLockedLoginAttempt,
+  auditLoginRateLimited,
   auditUnknownUsernameLoginFailure,
   getUserByUsername,
   recordIpLoginAttempt,
@@ -10,6 +11,9 @@ import {
 import { loginInput } from "@/modules/auth/schemas/user";
 import { getAuthUrl, getEnv } from "@/lib/env";
 import { isAppError } from "@/lib/errors";
+import { resolveTrustedIp } from "@/lib/net/client-ip";
+import { limitFor, takeSlot } from "@/lib/rate-limit";
+import { logRefusal } from "@/lib/refusal-log";
 import { getUserPreference } from "@/lib/repositories/user-preference";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "./idle-timeout";
 import { verifyPassword } from "./password";
@@ -86,6 +90,45 @@ function requireAuthSecret(): void {
   getAuthUrl();
 }
 
+const RATE_LIMIT_AUDIT_COOLDOWN_MS = 60_000;
+const MAX_RATE_LIMIT_AUDIT_KEYS = 500;
+const rateLimitAuditAt = new Map<string, number>();
+
+function shouldAuditRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const last = rateLimitAuditAt.get(ip);
+  if (last !== undefined && now - last < RATE_LIMIT_AUDIT_COOLDOWN_MS) {
+    return false;
+  }
+  rateLimitAuditAt.delete(ip);
+  if (rateLimitAuditAt.size >= MAX_RATE_LIMIT_AUDIT_KEYS) {
+    const oldest = rateLimitAuditAt.keys().next().value;
+    if (oldest !== undefined) rateLimitAuditAt.delete(oldest);
+  }
+  rateLimitAuditAt.set(ip, now);
+  return true;
+}
+
+/** Reset the per-IP rate-limit audit throttle map (tests only). */
+export function resetRateLimitAuditThrottle(): void {
+  rateLimitAuditAt.clear();
+}
+
+async function verifyPasswordOrOverloaded(
+  hash: string,
+  password: string,
+): Promise<boolean | "overloaded"> {
+  try {
+    return await verifyPassword(hash, password);
+  } catch (err) {
+    if (isAppError(err) && err.code === "RATE_LIMITED") {
+      logRefusal("auth-argon2", "overloaded");
+      return "overloaded";
+    }
+    throw err;
+  }
+}
+
 /** Exported for unit tests: the single login gatekeeper (see module JSDoc). */
 export async function authorizeCredentials(
   credentials: unknown,
@@ -104,29 +147,47 @@ export async function authorizeCredentials(
   const reauthUserId = consumeReauthHandoff(rawReauth, username);
 
   const { TRUSTED_PROXY_COUNT } = getEnv();
-  const ip = getTrustedIp(request.headers, TRUSTED_PROXY_COUNT);
+  const resolvedIp = resolveTrustedIp(request.headers, TRUSTED_PROXY_COUNT);
+  const ip = resolvedIp.ip;
+  if (resolvedIp.anomaly) {
+    logRefusal("auth-login", resolvedIp.anomaly);
+  }
 
-  // 1. Fixed-window IP rate limit — deny before any credential work unless
+  // 1. Rate limits — deny before any credential work unless
   //    this is a cryptographically verified post-password-change handoff.
   if (reauthUserId === null) {
+    if (ip === "unknown") {
+      const compositeSlot = takeSlot(`auth:unknown:${username.toLowerCase()}`, limitFor("auth"));
+      if (!compositeSlot.allowed) {
+        logRefusal("auth-login", "unknown-ip-username-rate-limited");
+        return null;
+      }
+    }
     const rate = await recordIpLoginAttempt(
       ip,
       ip === "unknown" ? SHARED_LOGIN_LIMIT : KNOWN_IP_LOGIN_LIMIT,
     );
-    if (!rate.Allowed) return null;
+    if (!rate.Allowed) {
+      logRefusal("auth-login", "ip-rate-limited");
+      if (shouldAuditRateLimit(ip)) {
+        await auditLoginRateLimited(ip).catch(() => undefined);
+      }
+      return null;
+    }
   }
 
   // 2. Lookup. Unknown username still audits a LoginFailed row, after a
   // verification that costs the same as a real one.
   const user = await getUserByUsername(username);
   if (!user) {
-    await verifyPassword(UNKNOWN_USER_HASH, password);
+    await verifyPasswordOrOverloaded(UNKNOWN_USER_HASH, password);
     await auditUnknownUsernameLoginFailure(ip);
     return null;
   }
 
   if (reauthUserId !== null && user.UserId !== reauthUserId) {
-    await verifyPassword(UNKNOWN_USER_HASH, password);
+    logRefusal("auth-login", "reauth-mismatch");
+    await verifyPasswordOrOverloaded(UNKNOWN_USER_HASH, password);
     return null;
   }
 
@@ -135,13 +196,14 @@ export async function authorizeCredentials(
     user.IsLocked === true ||
     Boolean(user.LockedUntilUtc && user.LockedUntilUtc.getTime() > Date.now());
   if (isLocked) {
-    await verifyPassword(UNKNOWN_USER_HASH, password);
+    await verifyPasswordOrOverloaded(UNKNOWN_USER_HASH, password);
     await auditLockedLoginAttempt(user.UserId, ip).catch(() => undefined);
     return null;
   }
 
   // 4. Verify argon2id hash, then record the outcome (in-proc audit).
-  const ok = await verifyPassword(user.PasswordHash, password);
+  const ok = await verifyPasswordOrOverloaded(user.PasswordHash, password);
+  if (ok === "overloaded") return null;
   if (!ok || !user.IsActive) {
     await recordLoginAttempt(user.UserId, false, ip);
     return null;

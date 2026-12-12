@@ -174,6 +174,29 @@ const deactivateByUser = (userId, actor) =>
   };
   const first = await due();
   ok(first.length === 2, "two alerts due for one subscription are both listed");
+  const page = async (afterAlert, afterSub, batch = 500) => {
+    const [rows] = await exec("usp_TodoAlert_ListPushDeliveries", {
+      LocalNow: new Date(), BatchSize: batch,
+      AfterTodoAlertId: afterAlert, AfterAlertSubscriptionId: afterSub,
+    });
+    return rows;
+  };
+  const ours = (rows) =>
+    rows.filter(
+      (r) =>
+        r.AlertSubscriptionId === sub.AlertSubscriptionId &&
+        (r.TodoAlertId === alertA || r.TodoAlertId === alertB),
+    );
+  const behindA = ours(await page(alertA, sub.AlertSubscriptionId));
+  ok(
+    behindA.length === 1 && behindA[0].TodoAlertId === alertB,
+    "a page starts behind the row it is given, so a row that keeps failing holds nothing back",
+  );
+  ok(
+    ours(await page(alertB, sub.AlertSubscriptionId)).length === 0,
+    "a page lists nothing from before the row it starts behind",
+  );
+  ok((await page(null, null, 1)).length === 1, "a page holds no more than its batch size");
   const day = first[0].AlertDate;
   const record = (alertId, actor = OWNER) =>
     exec("usp_AlertSubscription_RecordDelivery", {

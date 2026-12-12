@@ -17,11 +17,10 @@ const envSchema = z.object({
     .optional(),
   /**
    * How many trusted reverse-proxy hops sit between the internet and this
-   * server. `0` (default) = no proxy; use the connection address (or
-   * `x-forwarded-for` last entry is absent so fall back to unknown). `1` = one
-   * proxy (e.g. Nginx/Caddy) that appends the real client IP; `2` = two hops,
-   * etc. The rightmost N addresses in X-Forwarded-For are stripped (they are
-   * set by trusted infrastructure); the next one is the real client IP.
+   * server. `0` (default) = no proxy; ignore X-Forwarded-For and fall back to
+   * `"unknown"`. `1` = one proxy (e.g. Nginx/Caddy/ALB) that appends the real
+   * client IP; `2` = two hops (e.g. CloudFront -> ALB), etc. The app takes
+   * `addrs[addrs.length - N]` (ignoring any client-injected left prefix).
    * Never set above the number of proxies you actually control.
    */
   TRUSTED_PROXY_COUNT: z.coerce.number().int().min(0).default(0),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { adminHtml, adminScript } from "../src/admin-page";
 import {
   DOCUMENT_AUDIENCE,
@@ -9,6 +9,7 @@ import {
   type SignedDocument,
 } from "../src/crypto";
 import { createHandler } from "../src/handler";
+import { D1Store, type D1Like } from "../src/d1-store";
 import { MemoryStore } from "../src/memory-store";
 import type { LicenceRecord, Mailer } from "../src/ports";
 import {
@@ -30,7 +31,13 @@ const email = "tester@example.com";
 type Payload = Record<string, unknown>;
 
 async function setup(
-  options: { mailer?: Mailer; mailTimeoutMs?: number; readToken?: string } = {},
+  options: {
+    mailer?: Mailer;
+    mailTimeoutMs?: number;
+    readToken?: string;
+    strictClientIp?: boolean;
+    healthCacheMs?: number;
+  } = {},
 ) {
   const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
     "sign",
@@ -56,6 +63,9 @@ async function setup(
     service,
     adminToken,
     readToken: options.readToken,
+    strictClientIp: options.strictClientIp,
+    healthCacheMs: options.healthCacheMs,
+    now: () => clock.at,
     log: (event) => void logged.push(event),
     adminPage: { html: adminHtml, script: `(${adminScript.toString()})();` },
   });
@@ -646,13 +656,23 @@ describe("licence service limits and atomicity", () => {
     expect((await verify(t, email, machineA, fresh)).status).toBe(200);
   });
 
-  it("lets a new machine start after one email is used from many others", async () => {
+  it("caps global trial starts per email across machines at 10 per hour to prevent mail bombing", async () => {
     const t = await setup();
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 10; i++) {
       const machineHash = i.toString(16).padStart(64, "0");
       expect((await t.call("/v1/trial/start", { email, machineHash })).status).toBe(202);
     }
-    expect((await t.call("/v1/trial/start", { email, machineHash: machineB })).status).toBe(202);
+    expect((await t.call("/v1/trial/start", { email, machineHash: machineB })).status).toBe(429);
+    // An unrelated email from a distinct client IP still succeeds.
+    expect(
+      (
+        await t.call(
+          "/v1/trial/start",
+          { email: "fresh@example.com", machineHash: machineB },
+          { "cf-connecting-ip": "203.0.113.11" },
+        )
+      ).status,
+    ).toBe(202);
   });
 
   it("rate limits trial starts per client address", async () => {
@@ -769,6 +789,7 @@ describe("licence admin access", () => {
     expect(minted.status).toBe(200);
     expect(t.store.adminEvents.map((e) => [e.action, e.scope])).toEqual([
       ["/v1/admin/testers", "read"],
+      ["/v1/admin/issue", "forbidden"],
       ["/v1/admin/issue", "mint"],
     ]);
     expect(JSON.stringify(t.store.adminEvents)).not.toContain(minted.body.code as string);
@@ -897,5 +918,222 @@ describe("Chain 2 licence service hardening", () => {
     );
     expect(limited.status).toBe(429);
     expect(hits).toBe(hitsBefore);
+  });
+
+  it("never bypasses IP limits when cf-connecting-ip is missing or invalid, and logs client on 429", async () => {
+    const t = await setup();
+    for (let i = 0; i < 20; i++) {
+      const machineHash = i.toString(16).padStart(64, "2");
+      const reply = await t.call(
+        "/v1/trial/start",
+        { email: `anon${i}@example.com`, machineHash },
+        { "cf-connecting-ip": "not-an-ip, 1.2.3.4" },
+      );
+      expect(reply.status).toBe(202);
+    }
+    const blocked = await t.call("/v1/trial/start", {
+      email: "anon21@example.com",
+      machineHash: machineB,
+    });
+    expect(blocked.status).toBe(429);
+    expect(t.logged).toContainEqual({
+      event: "rate_limited",
+      path: "/v1/trial/start",
+      client: "unknown",
+    });
+
+    const strict = await setup({ strictClientIp: true });
+    const rejected = await strict.call(
+      "/v1/trial/start",
+      { email, machineHash: machineA },
+      { "cf-connecting-ip": "bad ip" },
+    );
+    expect(rejected).toEqual({ status: 400, body: { error: "invalid_client_ip" } });
+  });
+
+  it("caps streamed request bodies at 16 KB even without content-length", async () => {
+    const t = await setup();
+    const oversized = JSON.stringify({ email, machineHash: machineA, pad: "x".repeat(20_000) });
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const bytes = new TextEncoder().encode(oversized);
+        controller.enqueue(bytes.subarray(0, 8192));
+        controller.enqueue(bytes.subarray(8192));
+        controller.close();
+      },
+    });
+    const res = await t.handle(
+      new Request("https://licence.test/v1/trial/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: stream,
+        // @ts-expect-error duplex is required by undici for streaming request bodies
+        duplex: "half",
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("caches GET /health probes for 30s without caching failures", async () => {
+    const t = await setup({ healthCacheMs: 30_000 });
+    let pings = 0;
+    const origPing = t.store.ping.bind(t.store);
+    t.store.ping = async () => {
+      pings += 1;
+      return origPing();
+    };
+    expect((await t.handle(new Request("https://licence.test/health"))).status).toBe(200);
+    expect((await t.handle(new Request("https://licence.test/health"))).status).toBe(200);
+    expect(pings).toBe(1);
+
+    t.clock.at += 31_000;
+    expect((await t.handle(new Request("https://licence.test/health"))).status).toBe(200);
+    expect(pings).toBe(2);
+  });
+
+  it("persists admin_denied audit events with normalized client IP", async () => {
+    const t = await setup();
+    const res = await t.call(
+      "/v1/admin/testers",
+      {},
+      { "cf-connecting-ip": "2001:0db8::1", authorization: "Bearer " + "w".repeat(40) },
+    );
+    expect(res.status).toBe(401);
+    expect(t.store.adminEvents).toContainEqual(
+      expect.objectContaining({
+        action: "/v1/admin/testers",
+        scope: "denied",
+        client: "2001:db8::1",
+      }),
+    );
+  });
+
+  it("persists admin_forbidden and admin_blocked audit events", async () => {
+    const readToken = "r".repeat(40);
+    const t = await setup({ readToken });
+    const forbiddenRes = await t.call(
+      "/v1/admin/convert",
+      { licenceId: "x".repeat(22), kind: "full" },
+      { "cf-connecting-ip": "192.0.2.44", authorization: `Bearer ${readToken}` },
+    );
+    expect(forbiddenRes.status).toBe(403);
+    expect(t.store.adminEvents).toContainEqual(
+      expect.objectContaining({
+        action: "/v1/admin/convert",
+        scope: "forbidden",
+        client: "192.0.2.44",
+      }),
+    );
+
+    const wrongHeaders = {
+      "cf-connecting-ip": "198.51.100.77",
+      authorization: "Bearer " + "w".repeat(40),
+    };
+    for (let i = 0; i < 9; i++) {
+      expect((await t.call("/v1/admin/testers", {}, wrongHeaders)).status).toBe(401);
+    }
+    const concurrent = await Promise.all([
+      t.call("/v1/admin/testers", {}, wrongHeaders),
+      t.call("/v1/admin/testers", {}, wrongHeaders),
+      t.call("/v1/admin/testers", {}, wrongHeaders),
+    ]);
+    expect(concurrent.some((r) => r.status === 429)).toBe(true);
+    expect(t.store.adminEvents).toContainEqual(
+      expect.objectContaining({
+        action: "/v1/admin/testers",
+        scope: "blocked",
+        client: "198.51.100.77",
+      }),
+    );
+  });
+
+  it("scopes D1Store.listTesters consent query to selected licence rows", async () => {
+    const queries: string[] = [];
+    const fakeDb: D1Like = {
+      prepare(sql: string) {
+        queries.push(sql);
+        return {
+          bind() {
+            return this;
+          },
+          async first() {
+            return null;
+          },
+          async all() {
+            return { results: [] };
+          },
+          async run() {
+            return {};
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+    };
+    await new D1Store(fakeDb).listTesters();
+    const consentQuery = queries.find((q) => q.includes("FROM consent"));
+    expect(consentQuery).toContain(
+      "WHERE licence_id IN (SELECT licence_id FROM licence ORDER BY issued_at DESC LIMIT 1000)",
+    );
+  });
+
+  it("worker accepts STRICT_CF_IP='1' and 'true' while keeping other values non-strict", async () => {
+    const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    const pkcs8 = Buffer.from(await crypto.subtle.exportKey("pkcs8", keys.privateKey)).toString(
+      "base64url",
+    );
+    const noopDb: D1Like = {
+      prepare() {
+        return {
+          bind() {
+            return this;
+          },
+          async first() {
+            return null;
+          },
+          async all() {
+            return { results: [] };
+          },
+          async run() {
+            return {};
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+    };
+
+    for (const [value, expectedError] of [
+      ["1", "invalid_client_ip"],
+      ["true", "invalid_client_ip"],
+      ["0", "invalid_request"],
+      [undefined, "invalid_request"],
+    ] as const) {
+      vi.resetModules();
+      const { default: worker } = await import("../src/worker");
+      const res = await worker.fetch(
+        new Request("https://licence.test/v1/trial/start", {
+          method: "POST",
+          headers: { "content-type": "text/plain" },
+          body: "{}",
+        }),
+        {
+          DB: noopDb,
+          SIGNING_KEY_PKCS8: pkcs8,
+          SIGNING_KID: "test",
+          ADMIN_TOKEN: "a".repeat(32),
+          MAIL_API_KEY: "test",
+          MAIL_FROM: "Modulus <trial@example.com>",
+          STRICT_CF_IP: value,
+        },
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: expectedError });
+    }
   });
 });

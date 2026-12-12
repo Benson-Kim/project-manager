@@ -25,6 +25,7 @@ export function registerDatabaseIpc(deps: DatabaseIpcDeps): void {
   const now = deps.now ?? Date.now;
   let inFlight: Promise<boolean> | null = null;
   let lastCompletedAt = -Infinity;
+  let lastOutcome: boolean | null = null;
 
   deps.handle(DATABASE_READY_CHANNEL, async (event, ...args) => {
     const fromApp = mainFrameFromApp(event, deps.serverUrl());
@@ -34,13 +35,25 @@ export function registerDatabaseIpc(deps: DatabaseIpcDeps): void {
     }
     if (inFlight) return inFlight;
     if (now() - lastCompletedAt < cooldownMs) {
+      if (lastOutcome === true) return true;
       refuse("database", "cooldown");
       return false;
     }
-    inFlight = Promise.resolve(deps.ensureReady()).finally(() => {
-      lastCompletedAt = now();
-      inFlight = null;
-    });
+    inFlight = Promise.resolve(deps.ensureReady())
+      .then(
+        (ready) => {
+          lastOutcome = ready;
+          return ready;
+        },
+        (err) => {
+          lastOutcome = false;
+          throw err;
+        },
+      )
+      .finally(() => {
+        lastCompletedAt = now();
+        inFlight = null;
+      });
     return inFlight;
   });
 }

@@ -143,28 +143,109 @@ export async function receiveUpload(
   }
 }
 
+const MAX_COMMIT_TRACK = 10_000;
+const commitGeneration = new Map<string, number>();
+const activeHashCommits = new Map<string, number>();
+
+function bumpCommitGeneration(sha256: string): number {
+  const next = (commitGeneration.get(sha256) ?? 0) + 1;
+  commitGeneration.delete(sha256);
+  if (commitGeneration.size >= MAX_COMMIT_TRACK) {
+    const oldest = commitGeneration.keys().next().value;
+    if (oldest !== undefined) commitGeneration.delete(oldest);
+  }
+  commitGeneration.set(sha256, next);
+  return next;
+}
+
+export interface TrackedCommit {
+  storagePath: string;
+  created: boolean;
+  /** Delete the newly written blob only if no sibling upload shared the hash. */
+  rollback: () => Promise<void>;
+  /** Release the in-flight commit lease for this hash. */
+  release: () => void;
+}
+
+/**
+ * Move a received upload to its hash-named place and return its storage path
+ * plus whether a brand-new stored file was created (`created: false` on dedupe).
+ */
+export async function commitUploadTracked(
+  root: string,
+  upload: ReceivedUpload,
+): Promise<TrackedCommit> {
+  const storagePath = storagePathOf(upload.sha256);
+  const dest = resolveStoredFile(root, storagePath);
+  const sha = upload.sha256;
+  activeHashCommits.set(sha, (activeHashCommits.get(sha) ?? 0) + 1);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    const count = (activeHashCommits.get(sha) ?? 1) - 1;
+    if (count <= 0) activeHashCommits.delete(sha);
+    else activeHashCommits.set(sha, count);
+  };
+
+  try {
+    const gen = bumpCommitGeneration(sha);
+    await mkdir(path.dirname(dest), { recursive: true });
+    if (await reuseStored(dest, upload)) {
+      await discardUpload(upload);
+      return {
+        storagePath,
+        created: false,
+        rollback: async () => undefined,
+        release,
+      };
+    }
+    try {
+      // Replaces a damaged stored file too: the upload's bytes are the ones its name promises.
+      await rename(upload.tempPath, dest);
+      return {
+        storagePath,
+        created: true,
+        rollback: async () => {
+          if (commitGeneration.get(sha) !== gen || (activeHashCommits.get(sha) ?? 0) > 1) {
+            return;
+          }
+          await removeStoredFile(root, storagePath);
+        },
+        release,
+      };
+    } catch (err) {
+      // A parallel upload of the same bytes won the race (or Windows holds the
+      // existing file open for a download): use it only when its bytes are right.
+      if (!(await reuseStored(dest, upload))) throw err;
+      await discardUpload(upload);
+      return {
+        storagePath,
+        created: false,
+        rollback: async () => undefined,
+        release,
+      };
+    }
+  } catch (err) {
+    release();
+    throw err;
+  }
+}
+
+/** Remove a newly committed stored file best-effort when metadata persistence fails. */
+export async function removeStoredFile(root: string, storagePath: string): Promise<void> {
+  const dest = resolveStoredFile(root, storagePath);
+  await unlink(dest).catch(() => undefined);
+}
+
 /**
  * Move a received upload to its hash-named place and return its storage path.
  * When the same bytes are already stored (dedupe), the temp file is dropped.
  */
 export async function commitUpload(root: string, upload: ReceivedUpload): Promise<string> {
-  const storagePath = storagePathOf(upload.sha256);
-  const dest = resolveStoredFile(root, storagePath);
-  await mkdir(path.dirname(dest), { recursive: true });
-  if (await reuseStored(dest, upload)) {
-    await discardUpload(upload);
-    return storagePath;
-  }
-  try {
-    // Replaces a damaged stored file too: the upload's bytes are the ones its name promises.
-    await rename(upload.tempPath, dest);
-  } catch (err) {
-    // A parallel upload of the same bytes won the race (or Windows holds the
-    // existing file open for a download): use it only when its bytes are right.
-    if (!(await reuseStored(dest, upload))) throw err;
-    await discardUpload(upload);
-  }
-  return storagePath;
+  const committed = await commitUploadTracked(root, upload);
+  committed.release();
+  return committed.storagePath;
 }
 
 /**

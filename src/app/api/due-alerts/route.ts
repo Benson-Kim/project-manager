@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth/provider";
 import { parseLocalWallClock } from "@/lib/local-time";
+import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
@@ -42,9 +43,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     rows = await getDueAlerts(session.userId, localNow);
   } catch (error) {
+    const meta = safeErrorMeta(error);
     console.error("[due-alerts] failed:", {
       reference: randomBytes(4).toString("hex"),
-      reason: error instanceof Error ? error.message : undefined,
+      reason: meta.message,
+      ...(meta.code ? { code: meta.code } : {}),
     });
     return NextResponse.json([], { headers: NO_STORE });
   }

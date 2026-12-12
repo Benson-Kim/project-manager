@@ -17,6 +17,7 @@ vi.mock("@/lib/db", () => ({ execProc: vi.fn() }));
 import { uploadsEnabled } from "@/lib/env";
 import { freeBytes } from "@/lib/files/store";
 import { AppError, type AppErrorCode } from "@/lib/errors";
+import { resetRateLimits } from "@/lib/rate-limit";
 import { downloadDeps, uploadDeps } from "../handlers/deps";
 import { fileRoute } from "../handlers/file-route";
 import { getFileSession } from "../handlers/session";
@@ -97,6 +98,25 @@ describe("fileRoute: the proxy's gate for every /api/files route (ADR-0026 §3)"
     const res = await route(request("GET"), { id: "5" });
     expect(res.status).toBe(401);
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("enforces per-user upload/download rate limits (429 + Retry-After) after session and before handler", async () => {
+    vi.stubEnv("RATE_LIMIT_UPLOADS_PER_MINUTE", "1");
+    vi.stubEnv("RATE_LIMIT_DOWNLOADS_PER_MINUTE", "1");
+    try {
+      expect((await route(request("POST", sameOrigin), { id: "5" })).status).toBe(200);
+      const blockedPost = await route(request("POST", sameOrigin), { id: "5" });
+      expect(blockedPost.status).toBe(429);
+      expect(Number(blockedPost.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+
+      expect((await route(request("GET"), { id: "5" })).status).toBe(200);
+      const blockedGet = await route(request("GET"), { id: "5" });
+      expect(blockedGet.status).toBe(429);
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      resetRateLimits();
+      vi.unstubAllEnvs();
+    }
   });
 });
 

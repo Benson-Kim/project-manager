@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { auth } from "@/lib/auth/provider";
 import { toCsv } from "@/lib/csv";
+import { acquireExportSlot } from "@/lib/export-limit";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { isRowUnavailable } from "@/lib/row-access";
 import { financialCsvRows } from "@/modules/financials/calc/export";
@@ -34,10 +35,20 @@ export async function GET(
       headers: { "Retry-After": String(slot.retryAfterSeconds), "Cache-Control": "no-store" },
     });
   }
+  const lease = acquireExportSlot(session.userId);
+  if (!lease.acquired) {
+    return new Response(null, {
+      status: 429,
+      headers: { "Retry-After": String(lease.retryAfterSeconds), "Cache-Control": "no-store" },
+    });
+  }
   const { id, financialId } = await params;
   const projectId = idSchema.safeParse(id);
   const sheetId = idSchema.safeParse(financialId);
-  if (!projectId.success || !sheetId.success) return status(404);
+  if (!projectId.success || !sheetId.success) {
+    lease.release();
+    return status(404);
+  }
 
   try {
     const sheet = await getFinancialSheet(sheetId.data, session.userId);
@@ -53,5 +64,7 @@ export async function GET(
   } catch (err) {
     if (isRowUnavailable(err)) return status(404);
     throw err;
+  } finally {
+    lease.release();
   }
 }

@@ -258,7 +258,12 @@ export class D1Store implements LicenceStore {
       this.db
         .prepare(
           `SELECT licence_id, kind, granted, quote, display_name, at FROM consent
-           WHERE id IN (SELECT MAX(id) FROM consent GROUP BY licence_id, kind)`,
+           WHERE id IN (
+             SELECT MAX(id) FROM consent
+             WHERE licence_id IN (SELECT licence_id FROM licence ORDER BY issued_at DESC LIMIT 1000)
+             GROUP BY licence_id, kind
+           )
+           ORDER BY id DESC LIMIT 2000`,
         )
         .all<ConsentRow>(),
     ]);

@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { z } from "zod";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
 import { financialReport } from "@/modules/financials/calc/report";
 import { getFinancialSheet } from "@/modules/financials/repository/financials";
@@ -13,20 +15,34 @@ import { PrintButton } from "@/components/ui/print-button";
 const M = messages.financials;
 const idSchema = z.coerce.number().int().positive();
 
+const loadSheet = cache(async (rawId: string, rawFinancialId: string) => {
+  const session = await auth.requireSession();
+  const projectId = parseProjectId(rawId);
+  const sheetId = idSchema.safeParse(rawFinancialId);
+  if (projectId === null || !sheetId.success) {
+    return { kind: "not_found" as const };
+  }
+  if (!takeUserSlot("exports", session.userId).allowed) {
+    return { kind: "rate_limited" as const };
+  }
+  const sheet = await orNotFound(getFinancialSheet(sheetId.data, session.userId));
+  if (sheet.financial.projectId !== projectId) {
+    return { kind: "not_found" as const };
+  }
+  return { kind: "ok" as const, projectId, sheet };
+});
+
 /** The browser's "Save as PDF" names the file after the title, so it carries the financial's. */
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string; financialId: string }>;
 }): Promise<Metadata> {
-  const session = await auth.requireSession();
   const { id, financialId } = await params;
-  const sheetId = idSchema.safeParse(financialId);
-  if (parseProjectId(id) === null || !sheetId.success) return { title: M.print };
   try {
-    const sheet = await getFinancialSheet(sheetId.data, session.userId);
-    if (sheet.financial.projectId !== parseProjectId(id)) return { title: M.print };
-    return { title: M.printTitle(sheet.financial.title || messages.app.untitled) };
+    const loaded = await loadSheet(id, financialId);
+    if (loaded.kind !== "ok") return { title: M.print };
+    return { title: M.printTitle(loaded.sheet.financial.title || messages.app.untitled) };
   } catch {
     return { title: M.print };
   }
@@ -44,14 +60,15 @@ export default async function FinancialPrintPage({
 }: {
   params: Promise<{ id: string; financialId: string }>;
 }) {
-  const session = await auth.requireSession();
   const { id, financialId } = await params;
-  const projectId = parseProjectId(id);
-  const sheetId = idSchema.safeParse(financialId);
-  if (projectId === null || !sheetId.success) notFound();
-
-  const sheet = await orNotFound(getFinancialSheet(sheetId.data, session.userId));
-  if (sheet.financial.projectId !== projectId) notFound();
+  const loaded = await loadSheet(id, financialId);
+  if (loaded.kind === "not_found") notFound();
+  if (loaded.kind === "rate_limited") {
+    return (
+      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
+    );
+  }
+  const { projectId, sheet } = loaded;
   const report = financialReport(sheet);
   const D = M.documents;
   const s = report.documentSummary;

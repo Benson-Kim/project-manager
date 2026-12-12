@@ -9,6 +9,9 @@ export interface HandlerDeps {
   readToken?: string;
   log?: (event: LogEvent) => void;
   adminPage: { html: string; script: string };
+  strictClientIp?: boolean;
+  healthCacheMs?: number;
+  now?: () => number;
 }
 
 type Body = Record<string, unknown>;
@@ -16,6 +19,42 @@ type Route = (body: Body, client: string | null) => Promise<Response>;
 type Scope = "read" | "mint";
 
 const MAX_BODY = 16_384;
+const MAX_IP_LENGTH = 45;
+const DEFAULT_HEALTH_CACHE_MS = 30_000;
+const utf8Decoder = new TextDecoder();
+
+/**
+ * Validate and canonicalize a single IPv4 or IPv6 literal from `cf-connecting-ip`
+ * using Web-Standards primitives only (no Node built-ins required).
+ */
+export function normalizeClientIp(raw: string | null): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_IP_LENGTH) return null;
+  if (/[\s%\u0000-\u001f\u007f]/u.test(trimmed)) return null;
+
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(trimmed)) {
+    const octets = trimmed.split(".");
+    for (const part of octets) {
+      const value = Number(part);
+      if (value < 0 || value > 255 || String(value) !== part) return null;
+    }
+    return trimmed;
+  }
+
+  if (trimmed.includes(":") && /^[0-9a-f:.]+$/i.test(trimmed)) {
+    try {
+      const parsed = new URL(`http://[${trimmed}]/`);
+      if (parsed.hostname.startsWith("[") && parsed.hostname.endsWith("]")) {
+        const canonical = parsed.hostname.slice(1, -1).toLowerCase();
+        return canonical.length <= MAX_IP_LENGTH ? canonical : null;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 const PATTERNS = {
   email: /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/,
@@ -100,10 +139,48 @@ function exact(body: Body, fields: readonly string[]): void {
   for (const key of Object.keys(body)) if (!fields.includes(key)) throw new InvalidRequest(key);
 }
 
+async function readLimitedText(request: Request): Promise<string> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null) {
+    const length = Number(declared);
+    if (Number.isFinite(length) && length > MAX_BODY) throw new InvalidRequest("size");
+  }
+  if (!request.body) {
+    const raw = await request.text();
+    if (raw.length > MAX_BODY) throw new InvalidRequest("size");
+    return raw;
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > MAX_BODY) {
+        await reader.cancel().catch(() => undefined);
+        throw new InvalidRequest("size");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return utf8Decoder.decode(combined);
+}
+
 async function readBody(request: Request): Promise<Body> {
   const type = request.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("application/json")) throw new InvalidRequest("content-type");
-  const raw = await request.text();
+  const raw = await readLimitedText(request);
   if (raw.length > MAX_BODY) throw new InvalidRequest("size");
   let parsed: unknown;
   try {
@@ -264,11 +341,24 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     }
     const scope = await scopeOf(request);
     if (!scope) {
-      await service.noteAdminFailure(client);
+      const blocked = await service.noteAdminFailure(client);
+      if (blocked) {
+        await service
+          .recordAdminEvent({ action: pathname, scope: "blocked", client, detail: null })
+          .catch(() => undefined);
+        log({ event: "admin_blocked", path: pathname, client });
+        return json(429, { error: "rate_limited" });
+      }
+      await service
+        .recordAdminEvent({ action: pathname, scope: "denied", client, detail: null })
+        .catch(() => undefined);
       log({ event: "admin_denied", path: pathname, client });
       return json(401, { error: "unauthorised" });
     }
     if (route.scope === "mint" && scope !== "mint") {
+      await service
+        .recordAdminEvent({ action: pathname, scope: "forbidden", client, detail: null })
+        .catch(() => undefined);
       log({ event: "admin_forbidden", path: pathname, client });
       return json(403, { error: "forbidden" });
     }
@@ -285,12 +375,22 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     return response;
   }
 
+  const healthCacheMs = deps.healthCacheMs ?? DEFAULT_HEALTH_CACHE_MS;
+  const clockNow = deps.now ?? (() => Date.now());
+  let lastHealthyAt = -Infinity;
+
   async function health(method: string): Promise<Response> {
     if (method !== "GET") return json(405, { error: "method_not_allowed" });
+    const now = clockNow();
+    if (healthCacheMs > 0 && now - lastHealthyAt < healthCacheMs) {
+      return json(200, { status: "ok" });
+    }
     try {
       await service.checkHealth();
+      lastHealthyAt = clockNow();
       return json(200, { status: "ok" });
     } catch (error) {
+      lastHealthyAt = -Infinity;
       log({ event: "health_failed", error: error instanceof Error ? error.name : "unknown" });
       return json(503, { status: "unavailable" });
     }
@@ -298,7 +398,7 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
 
   return async function handle(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
-    const client = request.headers.get("cf-connecting-ip");
+    const parsedClient = normalizeClientIp(request.headers.get("cf-connecting-ip"));
     try {
       if (pathname === "/health") return await health(request.method);
       if (request.method === "GET" && pathname === "/admin")
@@ -309,10 +409,15 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       const publicRoute = publicRoutes[pathname];
       const adminRoute = adminRoutes[pathname];
       if (!publicRoute && !adminRoute) return json(404, { error: "not_found" });
-      if (adminRoute) return await handleAdmin(request, pathname, adminRoute, client ?? "unknown");
+      if (deps.strictClientIp && !parsedClient) {
+        log({ event: "invalid_client_ip", path: pathname });
+        return json(400, { error: "invalid_client_ip" });
+      }
+      const client = parsedClient ?? "unknown";
+      if (adminRoute) return await handleAdmin(request, pathname, adminRoute, client);
       if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
       const response = await publicRoute(await readBody(request), client);
-      if (response.status === 429) log({ event: "rate_limited", path: pathname });
+      if (response.status === 429) log({ event: "rate_limited", path: pathname, client });
       return response;
     } catch (error) {
       if (error instanceof InvalidRequest) return json(400, { error: "invalid_request" });

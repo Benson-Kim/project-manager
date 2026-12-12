@@ -51,7 +51,7 @@ export const loginAttemptStateSchema = z.object({
 });
 export type LoginAttemptState = z.infer<typeof loginAttemptStateSchema>;
 
-/** usp_LoginAttempt_Check / usp_LoginAttempt_Record result. */
+/** usp_LoginAttempt_Record result. */
 export const rateLimitStateSchema = z.object({
   Allowed: z.boolean(),
   AttemptCount: z.number().int(),

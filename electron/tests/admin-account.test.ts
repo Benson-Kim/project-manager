@@ -45,6 +45,8 @@ describe("ensureAdminAccount", () => {
     const save = db.queries.find((q) => q.includes("BEGIN TRAN")) ?? "";
     expect(save).toMatch(/UPDATE app\.TodoItem SET CreatedBy = @adminId WHERE CreatedBy = 0;/);
     expect(save).toMatch(/UPDATE app\.TodoAlert SET CreatedBy = @adminId WHERE CreatedBy = 0;/);
+    expect(save).toContain("LastFailedLoginUtc = NULL");
+    expect(save).toContain("N'BootstrapAdmin'");
     expect(save.indexOf("UPDATE app.TodoItem")).toBeLessThan(save.indexOf("COMMIT"));
   });
 

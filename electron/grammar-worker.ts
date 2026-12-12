@@ -18,6 +18,8 @@ async function load(wasm: Uint8Array, dialect: string) {
   return loaded;
 }
 
+const MAX_GRAMMAR_TEXT_LENGTH = 32 * 1024;
+
 process.parentPort.on("message", ({ data }) => {
   if (data.wasm) {
     linter = load(data.wasm, data.dialect);
@@ -30,14 +32,26 @@ process.parentPort.on("message", ({ data }) => {
     );
     return;
   }
-  const { id, text } = data as { id: number; text: string };
+  const { id, text } = data as { id: number; text: unknown };
+  if (typeof text !== "string" || text.length > MAX_GRAMMAR_TEXT_LENGTH) {
+    process.parentPort.postMessage({ id, issues: [], failed: "text exceeds size limit" });
+    return;
+  }
   void (async () => {
+    let lints: Awaited<ReturnType<Awaited<ReturnType<typeof load>>["lint"]>> = [];
     try {
-      const lints = await (await linter!).lint(text, { language: "plaintext" });
+      lints = await (await linter!).lint(text, { language: "plaintext" });
       process.parentPort.postMessage({ id, issues: toIssues(text, lints) });
-      for (const lint of lints) lint.free();
     } catch (err) {
       process.parentPort.postMessage({ id, issues: [], failed: String(err) });
+    } finally {
+      for (const lint of lints) {
+        try {
+          lint.free();
+        } catch {
+          /* best effort cleanup */
+        }
+      }
     }
   })();
 });

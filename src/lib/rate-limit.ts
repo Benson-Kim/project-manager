@@ -1,27 +1,33 @@
 /**
- * In-process fixed-window limits per user (ADR-0031). The app runs as one
- * process per deployment (one container, one desktop install), so a
- * process-local counter is exact; it resets on restart, which abuse control
- * can live with. Limits are per minute and per user id, read from the
- * environment at each call so an operator can tune them without a rebuild;
- * 0 turns a limit off.
+ * In-process 2-bucket sliding-window limits with O(1) bounded LRU eviction
+ * (ADR-0031). The app runs as one process per deployment (one container, one
+ * desktop install), so a process-local counter is exact. Limits are per minute,
+ * read from the environment at each call so operators can tune without a rebuild.
+ * Setting `0` turns a limit off in test/development, while production fails
+ * closed unless `ALLOW_UNLIMITED_RATE_LIMITS=true` is explicitly set.
  */
 
 export interface RateLimitVerdict {
   allowed: boolean;
-  /** Seconds until the window turns over; 0 when allowed. */
+  /** Seconds until a request can succeed; 0 when allowed. */
   retryAfterSeconds: number;
 }
 
 export const RATE_LIMITS = {
   /** Every Server Action (src/lib/action.ts). */
   actions: { env: "RATE_LIMIT_ACTIONS_PER_MINUTE", fallback: 240 },
-  /** CSV and PDF route handlers. */
+  /** CSV, PDF, and print routes. */
   exports: { env: "RATE_LIMIT_EXPORTS_PER_MINUTE", fallback: 20 },
   /** Read-only API routes every page loads from (cross-link stickies, due alerts), kept apart from saves. */
   reads: { env: "RATE_LIMIT_READS_PER_MINUTE", fallback: 600 },
   /** Password change attempts per user (brute-force protection on currentPassword). */
   passwordChanges: { env: "RATE_LIMIT_PASSWORD_CHANGES_PER_MINUTE", fallback: 5 },
+  /** Attachment uploads per user (/api/files POST). */
+  uploads: { env: "RATE_LIMIT_UPLOADS_PER_MINUTE", fallback: 30 },
+  /** Attachment downloads per user (/api/files/[id] GET). */
+  downloads: { env: "RATE_LIMIT_DOWNLOADS_PER_MINUTE", fallback: 120 },
+  /** Per-username login guard when client IP is unknown (TRUSTED_PROXY_COUNT=0). */
+  auth: { env: "RATE_LIMIT_AUTH_PER_MINUTE", fallback: 5 },
 } as const;
 
 export type RateLimitKind = keyof typeof RATE_LIMITS;
@@ -29,37 +35,91 @@ export type RateLimitKind = keyof typeof RATE_LIMITS;
 const WINDOW_MS = 60_000;
 export const MAX_TRACKED = 10_000;
 
-const windows = new Map<string, { start: number; count: number }>();
+interface SlidingEntry {
+  prevStart: number;
+  prevCount: number;
+  currStart: number;
+  currCount: number;
+}
 
-/** The configured limit of a kind: a whole number >= 0, else the fallback. */
+const windows = new Map<string, SlidingEntry>();
+
+/** The configured limit of a kind: a whole number >= 0 (failing closed on 0 in production), else fallback. */
 export function limitFor(kind: RateLimitKind): number {
   const { env, fallback } = RATE_LIMITS[kind];
   const raw = process.env[env];
   if (raw === undefined || raw.trim() === "") return fallback;
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= 0 ? value : fallback;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return fallback;
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < 0) return fallback;
+  if (
+    value === 0 &&
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_UNLIMITED_RATE_LIMITS !== "true"
+  ) {
+    return fallback;
+  }
+  return value;
 }
 
-/** Counts one request against `key` in the current minute, enforcing a hard LRU bound. */
+/** Counts one request against `key` using a 2-bucket sliding minute and O(1) LRU eviction. */
 export function takeSlot(key: string, limit: number, now = Date.now()): RateLimitVerdict {
   if (limit <= 0) return { allowed: true, retryAfterSeconds: 0 };
-  const start = now - (now % WINDOW_MS);
-  let window = windows.get(key);
-  if (window && window.start === start) {
-    // Refresh insertion order for LRU eviction.
+  const currStart = now - (now % WINDOW_MS);
+  let entry = windows.get(key);
+
+  if (entry) {
+    // Refresh insertion order for O(1) LRU eviction.
     windows.delete(key);
-    windows.set(key, window);
+    windows.set(key, entry);
+    if (entry.currStart === currStart) {
+      // Current window still active.
+    } else if (entry.currStart === currStart - WINDOW_MS) {
+      entry.prevStart = entry.currStart;
+      entry.prevCount = entry.currCount;
+      entry.currStart = currStart;
+      entry.currCount = 0;
+    } else {
+      entry.prevStart = currStart - WINDOW_MS;
+      entry.prevCount = 0;
+      entry.currStart = currStart;
+      entry.currCount = 0;
+    }
   } else {
-    if (window) windows.delete(key);
-    if (windows.size >= MAX_TRACKED) purgeAndEvict(now);
-    window = { start, count: 0 };
-    windows.set(key, window);
+    if (windows.size >= MAX_TRACKED) {
+      const oldest = windows.keys().next().value;
+      if (oldest !== undefined) windows.delete(oldest);
+    }
+    entry = {
+      prevStart: currStart - WINDOW_MS,
+      prevCount: 0,
+      currStart,
+      currCount: 0,
+    };
+    windows.set(key, entry);
   }
-  window.count += 1;
-  const allowed = window.count <= limit;
+
+  const elapsed = Math.max(0, now - currStart);
+  const weight = (WINDOW_MS - elapsed) / WINDOW_MS;
+  const effective = entry.prevCount * weight + entry.currCount;
+
+  if (effective + 1 <= limit + 1e-9) {
+    entry.currCount += 1;
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  let retryMs: number;
+  if (entry.currCount < limit && entry.prevCount > 0) {
+    const neededElapsed = WINDOW_MS * (1 - (limit - entry.currCount - 1) / entry.prevCount);
+    retryMs = Math.max(1000, neededElapsed - elapsed);
+  } else {
+    retryMs = Math.max(1000, currStart + WINDOW_MS - now);
+  }
+
   return {
-    allowed,
-    retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((start + WINDOW_MS - now) / 1000)),
+    allowed: false,
+    retryAfterSeconds: Math.max(1, Math.ceil(retryMs / 1000)),
   };
 }
 
@@ -80,15 +140,4 @@ export function resetRateLimits(): void {
 /** Tests only: inspect tracked bucket count to verify bounded LRU eviction. */
 export function trackedWindowCount(): number {
   return windows.size;
-}
-
-function purgeAndEvict(now: number): void {
-  for (const [key, window] of windows) {
-    if (window.start + WINDOW_MS <= now) windows.delete(key);
-  }
-  while (windows.size >= MAX_TRACKED) {
-    const oldest = windows.keys().next().value;
-    if (oldest === undefined) break;
-    windows.delete(oldest);
-  }
 }

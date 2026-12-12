@@ -45,6 +45,12 @@ export default defineConfig({
     // the per-user action limit (240 a minute, src/lib/rate-limit.ts) and saves start
     // coming back refused. The limit guards real people, not a harness, so the harness
     // raises its own ceiling; the shipped default and its unit tests are untouched.
-    env: { E2E: "1", RATE_LIMIT_ACTIONS_PER_MINUTE: "20000", RATE_LIMIT_READS_PER_MINUTE: "20000" },
+    env: {
+      E2E: "1",
+      RATE_LIMIT_ACTIONS_PER_MINUTE: "20000",
+      RATE_LIMIT_READS_PER_MINUTE: "20000",
+      RATE_LIMIT_UPLOADS_PER_MINUTE: "2000",
+      RATE_LIMIT_DOWNLOADS_PER_MINUTE: "2000",
+    },
   },
 });

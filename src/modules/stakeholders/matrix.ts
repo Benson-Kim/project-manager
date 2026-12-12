@@ -1,4 +1,4 @@
-import { defuseFormula } from "@/lib/csv";
+import { toCsv as buildCsv } from "@/lib/csv";
 import { messages } from "@/lib/messages";
 
 const S = messages.stakeholders;
@@ -147,11 +147,6 @@ export function summarise(rows: readonly MatrixStakeholder[]): MatrixSummary {
   };
 }
 
-const csvCell = (value: string | number | null) => {
-  const cell = typeof value === "string" ? defuseFormula(value) : String(value ?? "");
-  return `"${cell.replace(/"/g, '""')}"`;
-};
-
 /** RFC 4180 CSV of the whole register, placed or not, for the clipboard. */
 export function toCsv(rows: readonly MatrixStakeholder[]): string {
   const header = [
@@ -163,18 +158,19 @@ export function toCsv(rows: readonly MatrixStakeholder[]): string {
     S.matrix.quadrant,
     S.keyMessageStrategy,
   ];
-  const body = rows.map((row) =>
-    [
-      row.name,
-      row.role,
-      row.stance ? S.stances[row.stance] : "",
-      row.power,
-      row.interest,
-      isPlaced(row) ? S.matrix.quadrants[quadrantOf(row.power, row.interest)] : "",
-      row.plan,
-    ]
-      .map(csvCell)
-      .join(","),
-  );
-  return [header.map(csvCell).join(","), ...body].join("\n");
+  const body = rows.map((row) => [
+    row.name,
+    row.role,
+    row.stance ? S.stances[row.stance] : "",
+    row.power,
+    row.interest,
+    isPlaced(row) ? S.matrix.quadrants[quadrantOf(row.power, row.interest)] : "",
+    row.plan,
+  ]);
+  return buildCsv([header, ...body], {
+    bom: false,
+    lineEnding: "\n",
+    quoteAll: true,
+    trailingNewline: false,
+  });
 }

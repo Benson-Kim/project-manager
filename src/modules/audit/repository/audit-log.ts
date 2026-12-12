@@ -5,6 +5,7 @@ import {
   auditEntrySchema,
   auditLogRowSchema,
   type AuditEntry,
+  type AuditListFilters,
   type AuditLogRow,
 } from "../schemas/audit-log";
 
@@ -17,12 +18,18 @@ export async function listAuditLog(
   params: ListParams,
   actorUserId: number,
   pageSize: number = DEFAULT_PAGE_SIZE,
+  filters?: AuditListFilters,
 ): Promise<{ rows: AuditLogRow[]; totalCount: number }> {
   // The proc appends TotalCount to every row; the row schema strips it.
   const rows = await execProc<AuditLogRow & { TotalCount: number }>("usp_Audit_List", {
     ActorUserId: actorUserId,
     ProjectId: null,
     ...toProcListParams(params, pageSize),
+    ...(filters?.action ? { Action: filters.action } : {}),
+    ...(filters?.ipAddress ? { IpAddress: filters.ipAddress } : {}),
+    ...(filters?.entityId ? { EntityId: filters.entityId } : {}),
+    ...(filters?.fromUtc ? { FromUtc: filters.fromUtc } : {}),
+    ...(filters?.toUtc ? { ToUtc: filters.toUtc } : {}),
   });
   return {
     rows: rows.map((r) => auditLogRowSchema.parse(r)),

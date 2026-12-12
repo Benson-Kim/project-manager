@@ -5,7 +5,11 @@ import { registerLicenceIpc } from "../licence/ipc";
 const WINDOW = { id: "licence-window" };
 const done = { ok: true, status: "active" } as const;
 
-function setup(overrides: Record<string, unknown> = {}, onChanged = vi.fn()) {
+function setup(
+  overrides: Record<string, unknown> = {},
+  onChanged = vi.fn(),
+  opts: { cooldownMs?: number; now?: () => number } = {},
+) {
   const handlers = new Map<
     string,
     (event: { sender: unknown }, input?: unknown) => Promise<unknown>
@@ -31,6 +35,8 @@ function setup(overrides: Record<string, unknown> = {}, onChanged = vi.fn()) {
     appVersion: "1.2.3",
     logError,
     onChanged,
+    cooldownMs: opts.cooldownMs ?? 0,
+    now: opts.now,
   });
   const call = (channel: string, input?: unknown, sender: unknown = WINDOW) =>
     handlers.get(channel)!({ sender }, input);
@@ -183,5 +189,48 @@ describe("licence IPC", () => {
     const { call, logError } = setup({ checkIn: vi.fn(async () => Promise.reject(boom)) });
     expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: false, reason: "failed" });
     expect(logError).toHaveBeenCalledWith("licence:reconnect failed", boom);
+  });
+
+  it("enforces per-channel cooldown and serializes concurrent mutations", async () => {
+    let clock = 5_000;
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const { call } = setup(
+      {
+        requestTrial: vi.fn(async () => {
+          order.push("trial:start");
+          await firstGate;
+          order.push("trial:end");
+          return done;
+        }),
+        redeem: vi.fn(async () => {
+          order.push("redeem");
+          return done;
+        }),
+      },
+      vi.fn(),
+      { cooldownMs: 1_000, now: () => clock },
+    );
+
+    const p1 = call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" });
+    // Second call to same channel within cooldown is rejected.
+    expect(await call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" })).toEqual({
+      ok: false,
+      reason: "rate_limited",
+    });
+    // Concurrent call on another mutating channel queues behind p1.
+    const p2 = call(LICENCE_CHANNELS.redeem, redeem);
+    await Promise.resolve();
+    expect(order).toEqual(["trial:start"]);
+
+    releaseFirst();
+    await Promise.all([p1, p2]);
+    expect(order).toEqual(["trial:start", "trial:end", "redeem"]);
+
+    clock += 1_000;
+    expect(await call(LICENCE_CHANNELS.redeem, redeem)).toEqual(done);
   });
 });

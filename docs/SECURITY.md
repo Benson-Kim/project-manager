@@ -33,8 +33,10 @@ foundation module.
   [SecLists](https://github.com/danielmiessler/SecLists) by Daniel Miessler
   and Jason Haddix, MIT licence
   (<https://github.com/danielmiessler/SecLists/blob/master/LICENSE>).
-- **JWT sessions** (encrypted, `AUTH_SECRET` ≥ 32 random bytes env-only, 8 h
-  maxAge, `SameSite=Lax`/`HttpOnly`/`Secure` Auth.js defaults) with a
+- **JWT sessions** (encrypted, `AUTH_SECRET` ≥ 32 random bytes env-only,
+  `MAX_SESSION_LIFETIME_SECONDS` = 30 days `maxAge` paired with an 8 h default
+  per-user idle timeout per [ADR-0057](adr/ADR-0057-idle-sign-out.md),
+  `SameSite=Lax`/`HttpOnly`/`Secure` Auth.js defaults) with a
   **SessionVersion revocation stamp**: `src/lib/auth/provider.ts` re-checks the
   DB value on every request, so password change / role change / deactivation /
   `usp_User_BumpSessionVersion` revoke all outstanding sessions immediately.
@@ -43,15 +45,30 @@ foundation module.
   per-user lockout with exponential backoff (30 s·2^n from the 5th consecutive
   failure, capped at 30 min, `usp_User_RecordLoginAttempt`) is the primary
   control; the SQL fixed window (`auth.LoginAttempt`, `usp_LoginAttempt_Record`,
-  atomic + self-purging) is 5/min per known client IP and a shared 60/min when
-  no client IP is known (`TRUSTED_PROXY_COUNT=0`). An unknown username is
-  verified against a dummy argon2id hash so timing does not reveal it.
+  atomic `MERGE WITH (HOLDLOCK)` + indexed self-purge outside the transaction)
+  is 5/min per known client IP and a shared 60/min plus per-username composite
+  sliding limit when no client IP is known (`TRUSTED_PROXY_COUNT=0`). Client IPs
+  are resolved right-to-left (`addrs[addrs.length - TRUSTED_PROXY_COUNT]`) via
+  `src/lib/net/client-ip.ts` with syntax/length validation and proxy anomaly
+  logging. Argon2id hash verification and generation run behind an in-process
+  concurrency semaphore (`src/lib/auth/password.ts`) so bursts fail fast with
+  bounded CPU/memory. An unknown username is verified against a dummy argon2id
+  hash so timing does not reveal it.
 - Throttling (ADR-0031): Server Actions 240/min/user (`action()` returns
-  `RATE_LIMITED`), CSV/PDF exports 20/min/user (HTTP 429 + `Retry-After`),
-  in-process fixed windows in `src/lib/rate-limit.ts`; `RATE_LIMIT_*_PER_MINUTE`
-  tunes them, 0 turns one off.
-- All auth events audit-logged in-proc: Login, LoginFailed (incl. unknown
-  usernames, without an EntityId), Logout, SetPassword (never the hash).
+  `RATE_LIMITED`), CSV/PDF exports & print pages 20/min/user plus export
+  concurrency semaphores (`src/lib/export-limit.ts`), uploads 30/min/user,
+  downloads 120/min/user, and reads 600/min/user in-process 2-bucket sliding
+  windows with O(1) bounded LRU eviction (`src/lib/rate-limit.ts`);
+  `RATE_LIMIT_*_PER_MINUTE` tunes them (`0` is refused in `NODE_ENV=production`
+  unless `ALLOW_UNLIMITED_RATE_LIMITS=true` is set). `PdfWriter` enforces bounded
+  pages (500) and byte size (20 MB). Internal `/api/internal/todo-alerts/dispatch`
+  enforces SHA-256 `timingSafeEqual`, bad-token IP rate limiting, single-flight
+  locking, bounded batch size, 5 s Web Push timeouts, and permanent error retirement.
+- All auth and privilege events audit-logged: Login, LoginFailed (incl. unknown
+  usernames without an EntityId, and locked desktop admin attempts),
+  LoginRateLimited (throttled per IP), Logout, PasswordChanged,
+  ChangePasswordFailed, SessionRevoked, BootstrapAdmin, and DesktopRestore
+  (never logging hashes).
 - Seeded admin has `MustChangePassword = 1`; the proxy forces
   `/change-password` (the flag travels in the JWT — edge-safe) until a
   policy-compliant password is set, which also rotates SessionVersion.
@@ -103,10 +120,25 @@ foundation module.
     stored paths are CHECK-constrained to the hash shape, so no row can point
     elsewhere. Names are display-only and cleaned of separators and control
     characters.
+- Only `/api/files` and `/api/internal` sit outside `src/proxy.ts` (verified by
+  `src/tests/security-guardrails.test.ts`):
   - Every `/api/files` route is outside the proxy (so uploads can stream) and
-    is built with `fileRoute`. That applies the proxy's gate: same-origin for
-    anything but GET/HEAD, and a session (refused while a password change is
-    pending). A guardrail test fails any route file there that is not.
+    is built with `fileRoute`. That applies the proxy's gate: same-origin
+    (honouring the right-most `TRUSTED_PROXY_COUNT` hops for forwarded headers)
+    for anything but GET/HEAD, a session (refused while a password change is
+    pending), per-user sliding-window upload/download throttling, and the
+    write-mode licence check. A guardrail test fails any route file there that is not.
+  - Every `/api/internal` route (e.g. `/api/internal/todo-alerts/dispatch`) is
+    outside the proxy so machine-to-machine schedulers can call it without a
+    session cookie; it enforces SHA-256 `timingSafeEqual` bearer-token
+    authentication, bad-token IP rate limiting, and single-flight locking.
+  - Orphan file cleanup (`commitUploadTracked` / `removeStoredFile`) deletes newly
+    committed bytes when metadata persistence fails, and `sweepOrphanFilesAction`
+    enforces a single-flight lock + cooldown.
+- Safe logging (`src/lib/log.ts` & `electron/log.ts`): structured logging
+  neutralizes CWE-117 log injection (newlines, Unicode line separators, ANSI
+  CSI/OSC escapes), masks credentials/tokens/connection strings/user profile
+  paths (CWE-532), and throttles hot error paths (CWE-400).
   - `POST /api/files`: the owner's access proc and a free-space floor BEFORE
     the body is read. Viewers and outsiders get 404.
   - `GET /api/files/<id>`:
@@ -126,12 +158,64 @@ foundation module.
   DENY; nosniff; Referrer-Policy strict-origin-when-cross-origin;
   Permissions-Policy denies camera/microphone/geolocation.
 
+## Reverse proxy & edge hardening (Server edition — ADR-0032)
+
+Bind the Next.js container to `127.0.0.1:3000:3000`, set `AUTH_URL` to the public
+`https://` origin, and set `TRUSTED_PROXY_COUNT` to the exact hop count so
+`resolveTrustedIp()` (`addrs[addrs.length - TRUSTED_PROXY_COUNT]`) and
+`isSameOrigin()` ignore spoofed client prefixes:
+
+- **Nginx (`TRUSTED_PROXY_COUNT=1`):** terminate TLS on 443 and forward to
+  `http://127.0.0.1:3000` with:
+  ```nginx
+  proxy_set_header Host $http_host;
+  proxy_set_header X-Forwarded-Host $http_host;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  ```
+- **Caddy (`TRUSTED_PROXY_COUNT=1`):** Caddy terminates TLS and appends the
+  connecting peer IP to `X-Forwarded-For` (stripping untrusted client entries by
+  default):
+  ```caddyfile
+  app.example.com {
+    reverse_proxy 127.0.0.1:3000
+  }
+  ```
+- **AWS CloudFront → ALB (`TRUSTED_PROXY_COUNT=2`):** CloudFront appends the
+  viewer IP (hop 2) and the ALB appends the CloudFront edge IP (hop 1), so
+  `addrs[addrs.length - 2]` selects the real viewer IP:
+  - **Origin ingress lock:** restrict the ALB security group inbound `443`
+    exclusively to the AWS-managed CloudFront prefix list
+    `com.amazonaws.global.cloudfront.origin-facing`.
+  - **Origin secret header:** inject a rotated custom header at CloudFront
+    (e.g. `X-Origin-Verify` from Secrets Manager) and require an exact header
+    match on the ALB HTTPS listener rule (default action `403`).
+  - **Edge rate limits & DDoS:** attach an **AWS WAFv2** Web ACL (`CLOUDFRONT`
+    scope) with AWS Managed Rules (`AWSManagedRulesCommonRuleSet`,
+    `AWSManagedRulesKnownBadInputsRuleSet`,
+    `AWSManagedRulesAmazonIpReputationList`) and per-IP **rate-based rules**
+    protecting `/login`, `/api/auth/*`, and `/api/files*`, backed by **AWS
+    Shield Advanced** on the CloudFront distribution and ALB.
+  - **Encrypted telemetry & alarms:** send CloudFront, ALB, WAFv2, and
+    CloudTrail logs to S3 encrypted with **SSE-KMS**, scoping both bucket and
+    KMS key policies with `aws:SourceArn` and `aws:SourceAccount` conditions to
+    block confused-deputy log writes, and attach CloudWatch Metric Filters +
+    Alarms for WAF blocks, origin-verify `403`s, 5xx spikes, and KMS/S3 policy
+    changes.
+
 ## Audit logging
 
-- `audit.AuditLog` (actor, action, entity, entity id, before/after JSON, IP,
-  UTC timestamp) written by **every mutating proc**; admin viewer + search
-  procs in module 22. Backup runs and restore rehearsals are recorded via
-  `usp_Backup_RecordRun`.
+- `audit.AuditLog` (actor, action, entity, entity id, before/after JSON, optional
+  IP via `@IpAddress`, UTC timestamp) is written by mutating domain procs;
+  `@IpAddress` is recorded across auth, user/role/admin, project
+  assignee/permission (`usp_ProjectAssignee_Set`, `usp_ProjectPermission_Set`),
+  idle-timeout (`usp_UserPreference_SetIdleTimeout`), and desktop
+  restore/admin-verification procs, indexed for action, IP, actor, and time
+  filters in `Settings > Audit log` (migration 113). Desktop backup runs and
+  copy status are persisted to `backup-status.json` (`electron/backup-status.ts`,
+  shown in `Settings > Backup status`), desktop restores are audited via
+  `DesktopRestore` (`usp_Audit_Insert`), and CI backup/restore rehearsals run
+  via `.github/workflows/backup.yml`.
 
 ## Secrets management
 
