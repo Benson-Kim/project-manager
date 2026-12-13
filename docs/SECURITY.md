@@ -244,7 +244,8 @@ Bind the Next.js container to `127.0.0.1:3000:3000`, set `AUTH_URL` to the publi
   restore/admin-verification procs, indexed for action, IP, actor, and time
   filters in `Settings > Audit log` (migration 113). Desktop backup runs and
   copy status are persisted machine-wide in `%ProgramData%\Modulus\backup-status.json`
-  (`electron/backup-status.ts`, read with `O_NOFOLLOW`, shown in `Settings > Backup status`),
+  (`electron/backup-status.ts`, read with `O_NOFOLLOW`, shown in `Settings > Backup status`;
+  the user's own copy in the app data folder stands in where setup never created that file),
   desktop restores are audited via `DesktopRestore` (`usp_Audit_Insert`), and CI
   backup/restore rehearsals run via `.github/workflows/backup.yml`.
 

@@ -9,6 +9,7 @@ import {
   copyOverdue,
   nextBackupStatus,
   readBackupStatus,
+  readLatestBackupStatus,
   recordBackup,
 } from "../backup-status";
 
@@ -18,10 +19,12 @@ const day1 = new Date("2026-11-01T08:00:00Z");
 const day2 = new Date("2026-11-02T08:00:00Z");
 let dir: string;
 let file: string;
+let userFile: string;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "pm-backup-status-"));
   file = path.join(dir, "backup-status.json");
+  userFile = path.join(dir, "user", "backup-status.json");
   log.warn.mockClear();
 });
 afterEach(() => {
@@ -30,7 +33,7 @@ afterEach(() => {
 
 describe("recordBackup", () => {
   it("writes the run whole and leaves no temporary file", async () => {
-    await recordBackup(file, "daily", { result: ok, copyDir: "D:\\Copies" }, log, day1);
+    await recordBackup({ user: file }, "daily", { result: ok, copyDir: "D:\\Copies" }, log, day1);
     expect(await readBackupStatus(file)).toEqual({
       version: 1,
       lastAttempt: { at: day1.toISOString(), kind: "daily", ok: true },
@@ -41,8 +44,8 @@ describe("recordBackup", () => {
   });
 
   it("keeps the last success and copy when a run fails", async () => {
-    await recordBackup(file, "daily", { result: ok, copyDir: "D:\\Copies" }, log, day1);
-    await recordBackup(file, "manual", { error: new Error("disk full") }, log, day2);
+    await recordBackup({ user: file }, "daily", { result: ok, copyDir: "D:\\Copies" }, log, day1);
+    await recordBackup({ user: file }, "manual", { error: new Error("disk full") }, log, day2);
     const status = await readBackupStatus(file);
     expect(status?.lastAttempt).toEqual({
       at: day2.toISOString(),
@@ -56,7 +59,13 @@ describe("recordBackup", () => {
 
   it("starts again from a file it cannot read", async () => {
     fs.writeFileSync(file, "{ not json");
-    await recordBackup(file, "pre-upgrade", { result: { file: "a.bak", bytes: 1 } }, log, day1);
+    await recordBackup(
+      { user: file },
+      "pre-upgrade",
+      { result: { file: "a.bak", bytes: 1 } },
+      log,
+      day1,
+    );
     expect((await readBackupStatus(file))?.lastAttempt.kind).toBe("pre-upgrade");
   });
 
@@ -64,7 +73,13 @@ describe("recordBackup", () => {
     const blocker = path.join(dir, "blocker");
     fs.writeFileSync(blocker, "");
     await expect(
-      recordBackup(path.join(blocker, "backup-status.json"), "daily", { result: ok }, log, day1),
+      recordBackup(
+        { user: path.join(blocker, "backup-status.json") },
+        "daily",
+        { result: ok },
+        log,
+        day1,
+      ),
     ).resolves.toBeUndefined();
     expect(log.warn).toHaveBeenCalledOnce();
   });
@@ -143,7 +158,7 @@ describe("copyOverdue", () => {
 
   it("scrubs secrets and redacts user paths from recorded errors, and refuses symlinks/oversize files", async () => {
     await recordBackup(
-      file,
+      { user: file },
       "manual",
       {
         error: new Error("Failed sqlcmd -P TopSecretPass at C:\\Users\\alice\\Backups\\file.bak"),
@@ -191,10 +206,115 @@ describe("copyOverdue", () => {
         return realOpen(...args);
       });
     try {
-      await recordBackup(file, "daily", { result: ok }, log, day1);
+      await recordBackup({ machine: file, user: userFile }, "daily", { result: ok }, log, day1);
       expect((await readBackupStatus(file))?.lastAttempt.ok).toBe(true);
+      expect(fs.existsSync(userFile)).toBe(false);
+      expect(log.warn).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+/** The data folder as a standard user sees it: no new files, only the pre-created one rewritten. */
+function refuseNewFilesIn(folder: string, refuseExisting = false) {
+  const realOpen = fsp.open.bind(fsp);
+  return vi.spyOn(fsp, "open").mockImplementation(async (...args: Parameters<typeof realOpen>) => {
+    const target = String(args[0]);
+    const flags = args[1] ?? "r";
+    const writing =
+      typeof flags === "string"
+        ? flags !== "r"
+        : (flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR)) !== 0;
+    if (
+      path.dirname(target) === folder &&
+      (target.endsWith(".tmp") || (refuseExisting && writing))
+    ) {
+      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    }
+    return realOpen(...args);
+  });
+}
+
+describe("recordBackup on a PC with no machine file", () => {
+  it("records in the user file, without a warning, when the data folder refuses new files", async () => {
+    const spy = refuseNewFilesIn(dir);
+    try {
+      await recordBackup({ machine: file, user: userFile }, "daily", { result: ok }, log, day1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.existsSync(file)).toBe(false);
+    expect((await readBackupStatus(userFile))?.lastSuccess?.at).toBe(day1.toISOString());
+    expect(await readLatestBackupStatus({ machine: file, user: userFile })).toEqual(
+      await readBackupStatus(userFile),
+    );
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("reads the status an older release kept per user after an update", async () => {
+    fs.mkdirSync(path.dirname(userFile), { recursive: true });
+    const kept = nextBackupStatus(null, "daily", { result: ok, copyDir: "D:\\Copies" }, day1);
+    fs.writeFileSync(userFile, JSON.stringify(kept, null, 2));
+    expect(await readLatestBackupStatus({ machine: file, user: userFile })).toEqual(kept);
+  });
+
+  it("carries the user file's history into the machine file once setup creates it", async () => {
+    await recordBackup(
+      { user: userFile },
+      "daily",
+      { result: ok, copyDir: "D:\\Copies" },
+      log,
+      day1,
+    );
+    fs.writeFileSync(file, "");
+    const spy = refuseNewFilesIn(dir);
+    try {
+      await recordBackup(
+        { machine: file, user: userFile },
+        "manual",
+        { error: new Error("disk full") },
+        log,
+        day2,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const status = await readBackupStatus(file);
+    expect(status?.lastAttempt).toMatchObject({ at: day2.toISOString(), ok: false });
+    expect(status?.lastSuccess?.at).toBe(day1.toISOString());
+    expect(status?.lastCopy).toEqual({ at: day1.toISOString(), copyDir: "D:\\Copies" });
+    expect(await readLatestBackupStatus({ machine: file, user: userFile })).toEqual(status);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the user file and logs why when the machine file cannot be written", async () => {
+    await recordBackup({ user: file }, "daily", { result: ok }, log, day1);
+    const spy = refuseNewFilesIn(dir, true);
+    try {
+      await recordBackup({ machine: file, user: userFile }, "manual", { result: ok }, log, day2);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await readBackupStatus(file))?.lastAttempt.at).toBe(day1.toISOString());
+    expect((await readBackupStatus(userFile))?.lastAttempt.at).toBe(day2.toISOString());
+    expect((await readLatestBackupStatus({ machine: file, user: userFile }))?.lastAttempt.at).toBe(
+      day2.toISOString(),
+    );
+    expect(log.warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe("readLatestBackupStatus", () => {
+  it("prefers the newest last attempt, and the machine file on a tie", async () => {
+    await recordBackup({ user: file }, "daily", { result: ok }, log, day2);
+    await recordBackup({ user: userFile }, "manual", { result: ok }, log, day1);
+    expect(
+      (await readLatestBackupStatus({ machine: file, user: userFile }))?.lastAttempt.kind,
+    ).toBe("daily");
+    await recordBackup({ user: userFile }, "pre-upgrade", { result: ok }, log, day2);
+    expect(
+      (await readLatestBackupStatus({ machine: file, user: userFile }))?.lastAttempt.kind,
+    ).toBe("daily");
   });
 });

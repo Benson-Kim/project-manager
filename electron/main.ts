@@ -42,9 +42,10 @@ import {
 import { copyReminder, knownCopyOverdue, reminderDue } from "./backup-reminder";
 import {
   BACKUP_STATUS_FILE_NAME,
-  readBackupStatus,
+  readLatestBackupStatus,
   recordBackup,
   type BackupStatus,
+  type BackupStatusFiles,
 } from "./backup-status";
 import { servesRequests, waitForSql } from "./db";
 import { applyDatabaseSchema } from "./db-apply";
@@ -1013,15 +1014,16 @@ async function setUpAttachmentsAction(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Backups
 
-function getBackupStatusFile(cfg: MachineConfig | null): string {
+function getBackupStatusFiles(cfg: MachineConfig | null): BackupStatusFiles {
+  const user = path.join(app.getPath("userData"), BACKUP_STATUS_FILE_NAME);
   return cfg
-    ? path.join(path.dirname(cfg.backupDir), BACKUP_STATUS_FILE_NAME)
-    : path.join(app.getPath("userData"), BACKUP_STATUS_FILE_NAME);
+    ? { machine: path.join(path.dirname(cfg.backupDir), BACKUP_STATUS_FILE_NAME), user }
+    : { user };
 }
 
 /** Every kind of backup goes through here, so the backup status sees each run. */
 async function backupAndRecord(kind: BackupKind, cfg: MachineConfig): Promise<BackupResult> {
-  const statusFile = getBackupStatusFile(cfg);
+  const statusFiles = getBackupStatusFiles(cfg);
   const { backupCopyEnabled, backupCopyDir } = settings.get();
   const dataRoot = path.dirname(cfg.backupDir);
   const copyDir =
@@ -1034,10 +1036,10 @@ async function backupAndRecord(kind: BackupKind, cfg: MachineConfig): Promise<Ba
       uploadsDir: cfg.uploadsDir,
       log,
     });
-    await recordBackup(statusFile, kind, { result, copyDir }, log);
+    await recordBackup(statusFiles, kind, { result, copyDir }, log);
     return result;
   } catch (err) {
-    await recordBackup(statusFile, kind, { error: err }, log);
+    await recordBackup(statusFiles, kind, { error: err }, log);
     throw err;
   }
 }
@@ -1094,7 +1096,7 @@ let copyRemindedAt: Date | null = null;
 
 /** Keeps the tray's "Back up and copy now" in step with the recorded backup status. */
 async function refreshCopyOverdue(): Promise<BackupStatus | null> {
-  const status = await readBackupStatus(getBackupStatusFile(config));
+  const status = await readLatestBackupStatus(getBackupStatusFiles(config));
   setTrayCopyOverdue(knownCopyOverdue(status, new Date()));
   return status;
 }
@@ -1530,7 +1532,7 @@ async function bootstrap(): Promise<void> {
       db: cfg.sqlWeb ?? cfg.sql,
       authSecret: cfg.authSecret,
       uploadsDir: cfg.uploadsDir,
-      backupStatusFile: getBackupStatusFile(cfg),
+      backupStatusFiles: getBackupStatusFiles(cfg),
       licence: licence.server,
       desktopToken,
       sweepToken,

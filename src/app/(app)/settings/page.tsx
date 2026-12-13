@@ -5,7 +5,7 @@ import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { getUserPreference } from "@/lib/repositories/user-preference";
 import { IdleTimeoutSetting } from "@/modules/auth/components/idle-timeout-setting";
-import { backupStatusFile } from "@/modules/backup/repository/backup-status";
+import { backupStatusFiles } from "@/modules/backup/repository/backup-status";
 import { CalendarFeedSetting } from "@/modules/calendar-sync/components/calendar-feed-setting";
 import { CalendarSyncSetting } from "@/modules/calendar-sync/components/calendar-sync-setting";
 import { connectNotice } from "@/modules/calendar-sync/components/sync-notice";
@@ -55,7 +55,7 @@ export default async function Page({
 }) {
   const session = await auth.requireSession();
   const isAdmin = session.role === "Admin";
-  const hasBackupStatus = isAdmin && Boolean(backupStatusFile());
+  const hasBackupStatus = isAdmin && backupStatusFiles().length > 0;
   const preference = await getUserPreference(session.userId).catch(() => ({
     dueSoonDays: DEFAULT_DUE_SOON_DAYS,
     idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,

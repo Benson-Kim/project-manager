@@ -37,10 +37,18 @@ describe("backup status: desktop writer and web reader agree", () => {
     );
   });
 
-  it("on the env that carries the file's path", () => {
-    expect(read("electron/next-server.ts")).toContain("BACKUP_STATUS_FILE:");
-    expect(read("src/modules/backup/repository/backup-status.ts")).toContain(
-      "env.BACKUP_STATUS_FILE",
+  it("on the envs that carry the files' paths", () => {
+    for (const name of ["BACKUP_STATUS_FILE", "BACKUP_STATUS_USER_FILE"]) {
+      expect(read("electron/next-server.ts")).toContain(`${name}:`);
+      expect(read("src/modules/backup/repository/backup-status.ts")).toContain(`env.${name}`);
+    }
+  });
+
+  it("on the newest last attempt winning, the first file on a tie", () => {
+    const newer = /attemptTime\(status\) > attemptTime\(latest\)/;
+    expect(read("electron/backup-status.ts")).toMatch(newer);
+    expect(read("src/modules/backup/repository/backup-status.ts")).toMatch(
+      /Date\.parse\(status\.lastAttempt\.at\) > Date\.parse\(latest\.lastAttempt\.at\)/,
     );
   });
 });

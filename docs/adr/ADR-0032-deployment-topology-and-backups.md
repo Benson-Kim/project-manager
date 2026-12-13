@@ -106,7 +106,9 @@ underlying OS boundary explicit:
   - **Backup & restore hardening:** Desktop backups hold `sp_getapplock('modulus-backup-op')`
     across `BACKUP DATABASE ... WITH CHECKSUM`, `RESTORE VERIFYONLY ... WITH CHECKSUM`, local
     pruning, off-box copy, and `Uploads` mirroring, record machine-wide status in
-    `%ProgramData%\Modulus\backup-status.json` (`O_NOFOLLOW` reads), clean stale `.partial`/`.tmp`
+    `%ProgramData%\Modulus\backup-status.json` (`O_NOFOLLOW` reads; on a PC whose setup never
+    created that file, the user's own `backup-status.json` in the app data folder instead, and
+    readers take the newer of the two), clean stale `.partial`/`.tmp`
     artifacts, and reject `DataRoot` or unsafe remote/reparse paths as `backupCopyDir`. Orphan
     sweeps pair `withSweepGuard()` with SQL `sp_getapplock('file-sweep')`. Restores stage `.bak`
     files inside `Backups\Staging`, verify with `RESTORE VERIFYONLY ... WITH CHECKSUM`, validate
