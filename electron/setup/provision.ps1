@@ -239,10 +239,10 @@ function Assert-MicrosoftAuthenticode([string] $Path) {
   Assert-NoReparsePoint $Path
   $sig = Get-AuthenticodeSignature -LiteralPath $Path
   if ($sig.Status -ne 'Valid' -or $null -eq $sig.SignerCertificate) {
-    throw [ProvisionError]::new(20, "SQL Server binary signature is not valid ($($sig.Status)).")
+    throw [ProvisionError]::new(22, "SQL Server binary signature is not valid ($($sig.Status)).")
   }
   if ($sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=("Microsoft Corporation"|Microsoft Corporation)(,|$)') {
-    throw [ProvisionError]::new(20, "SQL Server binary is not signed by Microsoft Corporation ($($sig.SignerCertificate.Subject)).")
+    throw [ProvisionError]::new(22, "SQL Server binary is not signed by Microsoft Corporation ($($sig.SignerCertificate.Subject)).")
   }
   $eku = $sig.SignerCertificate.Extensions |
     Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
@@ -254,19 +254,26 @@ function Assert-MicrosoftAuthenticode([string] $Path) {
     }
   }
   if (-not $hasCodeSigning) {
-    throw [ProvisionError]::new(20, 'SQL Server binary certificate lacks the Code Signing EKU.')
+    throw [ProvisionError]::new(22, 'SQL Server binary certificate lacks the Code Signing EKU.')
   }
   $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
   try {
     $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+    # Microsoft's signing certificates outlive their validity: the SQL Server media we pin was
+    # signed in 2022 by a certificate that expired in 2023. The signature counts because it was
+    # timestamped while the certificate was valid, which Get-AuthenticodeSignature has checked
+    # ('Valid' above). So with a timestamp, today's date does not fail the chain; without one it does.
+    if ($null -ne $sig.TimeStamperCertificate) {
+      $chain.ChainPolicy.VerificationFlags = [Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreNotTimeValid
+    }
     if (-not $chain.Build($sig.SignerCertificate)) {
-      throw [ProvisionError]::new(20, "SQL Server signature chain failed to build for '$Path'.")
+      throw [ProvisionError]::new(22, "SQL Server signature chain failed to build for '$Path'.")
     }
     $rootCert = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
     $isMsRoot = ($rootCert.Subject -match '(^|,\s*)O=("Microsoft Corporation"|Microsoft Corporation)(,|$)') -or
                 ($rootCert.Subject -match '(^|,\s*)CN=("?Microsoft Root Certificate Authority[^"]*"?)(,|$)')
     if (-not $isMsRoot) {
-      throw [ProvisionError]::new(20, "SQL Server signature root is not Microsoft ($($rootCert.Subject)).")
+      throw [ProvisionError]::new(22, "SQL Server signature root is not Microsoft ($($rootCert.Subject)).")
     }
   } finally {
     $chain.Reset()
@@ -396,7 +403,7 @@ function Install-SqlExpress {
     if ($ExpectedSqlSha256) {
       $actualSha = Get-Sha256Hex $stagedInstaller
       if ($actualSha -ine $ExpectedSqlSha256) {
-        throw [ProvisionError]::new(20, "SQL Server installer SHA-256 mismatch (expected $ExpectedSqlSha256, got $actualSha).")
+        throw [ProvisionError]::new(22, "SQL Server installer SHA-256 mismatch (expected $ExpectedSqlSha256, got $actualSha).")
       }
     }
     Assert-MicrosoftAuthenticode $stagedInstaller
@@ -648,16 +655,16 @@ function Import-PublisherCertificate {
   }
   Assert-NoReparsePoint $script:ScriptRoot
   if (-not (Test-TrustedAdminOwner $script:ScriptRoot)) {
-    throw [ProvisionError]::new(20, 'Refusing publisher.cer from a non-administrator-owned folder.')
+    throw [ProvisionError]::new(22, 'Refusing publisher.cer from a non-administrator-owned folder.')
   }
   $cer = Join-Path $script:ScriptRoot 'publisher.cer'
   if (-not (Test-Path -LiteralPath $cer -PathType Leaf)) {
-    throw [ProvisionError]::new(20, 'Expected publisher.cer is missing.')
+    throw [ProvisionError]::new(22, 'Expected publisher.cer is missing.')
   }
   Assert-NoReparsePoint $cer
   $actual = Get-Sha256Hex $cer
   if ($actual -ine $ExpectedCertSha256) {
-    throw [ProvisionError]::new(20, "publisher.cer SHA-256 mismatch (expected $ExpectedCertSha256, got $actual).")
+    throw [ProvisionError]::new(22, "publisher.cer SHA-256 mismatch (expected $ExpectedCertSha256, got $actual).")
   }
   try {
     $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 $cer
@@ -665,7 +672,7 @@ function Import-PublisherCertificate {
       Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] } |
       Select-Object -First 1
     if ($null -ne $bc -and $bc.CertificateAuthority) {
-      throw [ProvisionError]::new(20, 'Refusing publisher.cer with BasicConstraints CA=true.')
+      throw [ProvisionError]::new(22, 'Refusing publisher.cer with BasicConstraints CA=true.')
     }
     $eku = $cert.Extensions |
       Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
@@ -675,7 +682,7 @@ function Import-PublisherCertificate {
       foreach ($oid in $eku.EnhancedKeyUsages) { $oids += $oid.Value }
     }
     if ($oids.Count -ne 1 -or $oids[0] -ne '1.3.6.1.5.5.7.3.3') {
-      throw [ProvisionError]::new(20, 'Refusing publisher.cer: EKU must be strictly Code Signing (1.3.6.1.5.5.7.3.3 only).')
+      throw [ProvisionError]::new(22, 'Refusing publisher.cer: EKU must be strictly Code Signing (1.3.6.1.5.5.7.3.3 only).')
     }
     foreach ($storeName in @('Root', 'TrustedPublisher')) {
       $store = New-Object System.Security.Cryptography.X509Certificates.X509Store($storeName, 'LocalMachine')
