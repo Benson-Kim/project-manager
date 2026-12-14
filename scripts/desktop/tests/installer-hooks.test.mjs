@@ -57,10 +57,11 @@ describe("NSIS installer security contracts", () => {
 
 describe("NSIS installer first-run experience", () => {
   it("approves the user running the installer, so the first launch needs no second admin prompt", () => {
-    // Taken before elevation, from the installer's own token; only a real local or domain
-    // account SID reaches the elevated script.
+    // Taken before elevation, from the installer's own token. Only an ordinary local or domain
+    // account reaches the elevated script: the built-in Administrator (RID 500) and other RIDs
+    // below 1000 are refused by provision.ps1's Assert-ApprovableSid, which would stop the setup.
     expect(nsh).toContain(
-      "$$u=[string][Security.Principal.WindowsIdentity]::GetCurrent().User.Value; if ($$u -notmatch '^S-1-5-21(-\\d+){4}$$') { $$u='' };",
+      "$$u=[string][Security.Principal.WindowsIdentity]::GetCurrent().User.Value; if ($$u -notmatch '^S-1-5-21(-\\d+){4}$$' -or [uint64]($$u -split '-')[-1] -lt 1000) { $$u='' };",
     );
     expect(nsh).toContain("('$$user = '''+$$u+'''')");
     expect(nsh).toContain("if ($$user) { $$args += @(''-ApproveUserSid'', $$user) }");
