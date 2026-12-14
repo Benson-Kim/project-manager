@@ -24,7 +24,7 @@ export interface ApplyOptions {
   /** Called once, before the first pending migration on an existing database. */
   backupBeforeMigrations?: () => Promise<void>;
   /** Optional packaged resource-integrity gate checked before running scripts. */
-  verifyIntegrity?: () => void;
+  verifyIntegrity?: () => void | Promise<void>;
   /** Unconditionally re-apply bundled stored procedures (used after backup restores). */
   forceReapplyProcs?: boolean;
   /**
@@ -146,7 +146,7 @@ async function pruneRogueDatabaseObjects(
 }
 
 export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResult> {
-  opts.verifyIntegrity?.();
+  await opts.verifyIntegrity?.();
   const { target, log } = opts;
   const result: ApplyResult = {
     createdDatabase: false,

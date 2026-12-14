@@ -54,3 +54,25 @@ describe("NSIS installer security contracts", () => {
     expect(customInstall).not.toMatch(/ExecWait\s+'"\$R3\\Uninstall Project Manager\.exe"/);
   });
 });
+
+describe("NSIS installer first-run experience", () => {
+  it("approves the user running the installer, so the first launch needs no second admin prompt", () => {
+    // Taken before elevation, from the installer's own token; only a real local or domain
+    // account SID reaches the elevated script.
+    expect(nsh).toContain(
+      "$$u=[string][Security.Principal.WindowsIdentity]::GetCurrent().User.Value; if ($$u -notmatch '^S-1-5-21(-\\d+){4}$$') { $$u='' };",
+    );
+    expect(nsh).toContain("('$$user = '''+$$u+'''')");
+    expect(nsh).toContain("if ($$user) { $$args += @(''-ApproveUserSid'', $$user) }");
+  });
+
+  it("keeps the PC from sleeping on its own while the database is set up and updated", () => {
+    const awake = nsh.indexOf("SetThreadExecutionState(i 0x80000001)");
+    const engine = nsh.indexOf("; 3. Database engine");
+    const schema = nsh.indexOf("--apply-database");
+    const released = nsh.indexOf("SetThreadExecutionState(i 0x80000000)");
+    expect(awake).toBeGreaterThan(-1);
+    expect(awake).toBeLessThan(engine);
+    expect(schema).toBeLessThan(released);
+  });
+});
