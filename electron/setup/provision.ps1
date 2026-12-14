@@ -553,6 +553,42 @@ function Start-SqlService([bool] $Restart) {
   Write-Log 'SQL Server is accepting connections.'
 }
 
+# An engine that ran short of memory can stay up, listen and accept sign-ins while it can no
+# longer open the Modulus database (error 945, "cannot be opened due to inaccessible files or
+# insufficient memory or disk space"), and it stays that way until it restarts. On a PC on
+# 2026-12-14 it did for three hours: the repair only checked the port, so it either said it
+# was done or failed with code 50, and nothing the user could do from Modulus fixed it.
+function Get-DatabaseProblem {
+  $masterCs = "Server=tcp:127.0.0.1,$Port;Database=master;Integrated Security=SSPI;Connect Timeout=30"
+  $dbCs = "Server=tcp:127.0.0.1,$Port;Database=$Database;Integrated Security=SSPI;Connect Timeout=30"
+  try {
+    $id = Invoke-Sql $masterCs "SELECT DB_ID(N'$Database');"
+    if ($null -eq $id -or $id -is [DBNull]) { return $null } # Not created yet: nothing to open.
+    Invoke-Sql $dbCs 'SELECT 1;' | Out-Null
+    return $null
+  } catch {
+    return $_.Exception.Message
+  }
+}
+
+function Restore-DatabaseAccess([int] $WaitSeconds = 120) {
+  $problem = Get-DatabaseProblem
+  if (-not $problem) { return }
+  Write-Log "SQL Server cannot open the $Database database: $problem"
+  Start-SqlService $true
+  # Opening it again runs recovery first, which took up to 28 s on that PC.
+  $deadline = (Get-Date).AddSeconds($WaitSeconds)
+  do {
+    $problem = Get-DatabaseProblem
+    if (-not $problem) {
+      Write-Log "The $Database database opens again after the restart."
+      return
+    }
+    Start-Sleep -Seconds 5
+  } while ((Get-Date) -lt $deadline)
+  throw [ProvisionError]::new(40, "SQL Server still cannot open the $Database database after a restart: $problem")
+}
+
 # A stopped engine takes the whole app down: on a client PC the service stopped at 04:59 and
 # stayed stopped while the PC ran on (main.log 2026-10-12). Windows now restarts it after a
 # failure, and the app's watchdog may start it: interactive users get SERVICE_START (RP) on
@@ -1034,6 +1070,7 @@ try {
     }
     Set-ServiceRecovery
     Start-SqlService $false
+    Restore-DatabaseAccess
     Write-Log '=== Service connection repair complete ==='
     exit 0
   }
@@ -1051,6 +1088,7 @@ try {
   $net = Set-NetworkConfiguration $instanceId
   Set-FirewallRule $net.LoopbackOnly
   Start-SqlService $net.Changed
+  Restore-DatabaseAccess
   Set-ServiceRecovery
   Grant-ServiceBackupAccess
 
