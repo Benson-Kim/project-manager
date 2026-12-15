@@ -135,7 +135,7 @@ try {
   Assert-True ('S-1-5-32-545' -notin $sids) 'New-AdminOnlyTempDir must exclude BUILTIN\Users'
   Assert-True ('S-1-1-0' -notin $sids) 'New-AdminOnlyTempDir must exclude Everyone'
 
-  # 6. Set-AccessControl F-01 & Chain 5 access group + split dir/file rights + OWNER RIGHTS + Staging
+  # 6. Set-AccessControl: access group + split dir/file rights + OWNER RIGHTS + Staging
   $dataRoot = Join-Path $tempRoot 'DataRoot'
   Use-DataRoot $dataRoot
   $accessGroupSid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-21-1111111111-2222222222-3333333333-1003'

@@ -30,7 +30,7 @@ each is a new way to leak a record to someone who may not open it.
    fifteen kinds calls `internal.usp_SearchDocument_Sync` (one record; a note brings its pages and a
    board its cards) or `internal.usp_SearchDocument_SyncProject` (a cascade, a restore) inside its
    own transaction. Both refuse to run outside one. Writers that change nothing the index holds are
-   listed, with their reason, in `src/tests/pmo-phase5-sql-guardrails.test.ts`, which fails when a
+   listed, with their reason, in `src/tests/search-calendar-escalation-sql-guardrails.test.ts`, which fails when a
    new writer is neither wired nor listed. A deleted project's rows are removed with it. Seed
    `035_search_document.sql` catches the index up after the procedures are applied (migrations run
    before functions exist), the same way seed 034 catches the assignment index up.

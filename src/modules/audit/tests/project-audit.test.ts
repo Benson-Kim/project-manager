@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { execProc } from "@/tests/db-mock";
 import type { Session } from "@/lib/auth/types";
 
-const execProc = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 let session: Session | null = { userId: 7, username: "pm", role: "User" };
 vi.mock("@/lib/auth/provider", () => ({

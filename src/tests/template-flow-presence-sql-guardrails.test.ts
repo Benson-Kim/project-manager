@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ACTIVE_PROJECT_LIMIT } from "@/modules/projects/schemas/project";
 
 const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const flat = (text: string) => text.replace(/\s+/g, " ");
@@ -60,6 +61,7 @@ const CODE_PREFIX: Record<string, string> = {
   "50003": "FORBIDDEN_ROW",
   "50004": "VALIDATION",
   "50005": "DUPLICATE",
+  "50007": "LIMIT_REACHED",
   "50999": "INTERNAL",
 };
 
@@ -67,7 +69,7 @@ const CODE_PREFIX: Record<string, string> = {
 const transaction = (text: string) =>
   text.slice(text.indexOf("BEGIN TRAN"), text.lastIndexOf("COMMIT"));
 
-describe("phase 6 migrations", () => {
+describe("template, board flow, presence and print layout migrations", () => {
   it.each(MIGRATIONS)("%s keeps the header, then USE and GO, and says it is idempotent", (name) => {
     const raw = read(join("db", "migrations", `${name}.sql`));
     expect(raw.startsWith(`-- ${name}.sql — `)).toBe(true);
@@ -120,7 +122,7 @@ describe("phase 6 migrations", () => {
   });
 });
 
-describe("every phase 6 proc", () => {
+describe("every proc of these features", () => {
   it.each(Object.entries(NEW_PROCS))("%s reaches an access helper", (path, helper) => {
     expect(proc(path)).toMatch(helper);
   });
@@ -393,9 +395,11 @@ describe("project templates and clone", () => {
       expect(text).not.toContain("sp_getapplock");
       expect(text).not.toContain("INSERT INTO app.ProjectAssignee");
     }
-    expect(proc("project/usp_Project_AssertCreateRoom")).toContain(
-      "IF (SELECT COUNT(*) FROM app.Project WHERE CreatedBy = @ActorUserId AND IsDeleted = 0) >= 200",
+    const room = proc("project/usp_Project_AssertCreateRoom");
+    expect(room).toContain(
+      `IF (SELECT COUNT(*) FROM app.Project WHERE CreatedBy = @ActorUserId AND IsDeleted = 0) >= ${ACTIVE_PROJECT_LIMIT}`,
     );
+    expect(room).toContain("THROW 50007, N'LIMIT_REACHED:");
   });
 
   it("brings the search and assignment indexes in line before it commits", () => {

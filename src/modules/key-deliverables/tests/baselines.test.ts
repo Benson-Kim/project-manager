@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { execProc } from "@/tests/db-mock";
 import type { Session } from "@/lib/auth/types";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
@@ -17,10 +18,7 @@ vi.mock("@/lib/auth/provider", () => ({
   },
 }));
 
-const execProc = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 import { AppError } from "@/lib/errors";
 import { captureBaselineAction, deleteBaselineAction, readBaselineAction } from "../actions";

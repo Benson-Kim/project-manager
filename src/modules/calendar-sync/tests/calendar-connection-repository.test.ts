@@ -1,10 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { execProc } from "@/tests/db-mock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const execProc = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 import {
   applyLinkChanges,

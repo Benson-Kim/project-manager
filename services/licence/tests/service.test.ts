@@ -802,7 +802,7 @@ describe("licence admin access", () => {
   });
 });
 
-describe("Chain 2 licence service hardening", () => {
+describe("licence service hardening", () => {
   it("sets strict-transport-security on admin pages, scripts, and JSON replies", async () => {
     const t = await setup();
     for (const req of [

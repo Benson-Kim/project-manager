@@ -1,4 +1,5 @@
 import "@/lib/rich-text/sanitize";
+import { execProc, execProcSets } from "@/tests/db-mock";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/auth/types";
@@ -21,12 +22,7 @@ vi.mock("@/lib/auth/provider", () => ({
   },
 }));
 
-const execProc = vi.fn();
-const execProcSets = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-  execProcSets: (...args: unknown[]) => execProcSets(...args) as Promise<unknown[][]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 import { readBoardMetricsAction } from "../actions";
 import { getBoardMetrics } from "../repository/board-flow";

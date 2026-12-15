@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { execProc } from "@/tests/db-mock";
 
-const execProc = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 import { deleteStakeholder, getStakeholderUsage } from "../repository/stakeholders";
 import { deleteStakeholderInput } from "../schemas/stakeholder";

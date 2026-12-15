@@ -153,8 +153,8 @@ export async function authorizeCredentials(
     logRefusal("auth-login", resolvedIp.anomaly);
   }
 
-  // 1. Rate limits — deny before any credential work unless
-  //    this is a cryptographically verified post-password-change handoff.
+  // A verified post-password-change handoff skips the limits; everyone else meets them before any
+  // credential work.
   if (reauthUserId === null) {
     if (ip === "unknown") {
       const compositeSlot = takeSlot(`auth:unknown:${username.toLowerCase()}`, limitFor("auth"));
@@ -176,7 +176,7 @@ export async function authorizeCredentials(
     }
   }
 
-  // 2. Lookup. Unknown username still audits a LoginFailed row, after a
+  // An unknown username still audits a LoginFailed row, after a
   // verification that costs the same as a real one.
   const user = await getUserByUsername(username);
   if (!user) {
@@ -191,7 +191,7 @@ export async function authorizeCredentials(
     return null;
   }
 
-  // 3. Per-user lockout (prefer SQL Server's SYSUTCDATETIME comparison when present).
+  // SQL Server's own clock decides when the row carries it.
   const isLocked =
     user.IsLocked === true ||
     Boolean(user.LockedUntilUtc && user.LockedUntilUtc.getTime() > Date.now());
@@ -201,7 +201,7 @@ export async function authorizeCredentials(
     return null;
   }
 
-  // 4. Verify argon2id hash, then record the outcome (in-proc audit).
+  // Verify the hash, then record the outcome (in-proc audit).
   const ok = await verifyPasswordOrOverloaded(user.PasswordHash, password);
   if (ok === "overloaded") return null;
   if (!ok || !user.IsActive) {

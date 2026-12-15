@@ -129,7 +129,6 @@ describe("permission dialog state", () => {
       { module: "financials", verb: "read", allowed: false },
     ]);
 
-    // Explicitly allowing read when already permitted emits no redundant override.
     expect(overridesFrom("Viewer", { "notes:read": "allow" })).toEqual([]);
   });
 

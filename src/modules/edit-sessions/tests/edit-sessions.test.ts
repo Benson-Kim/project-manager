@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { execProc } from "@/tests/db-mock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/auth/types";
 
@@ -16,10 +17,7 @@ vi.mock("@/lib/auth/provider", () => ({
   },
 }));
 
-const execProc = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 let slotAllowed = true;
 vi.mock(import("@/lib/rate-limit"), async (importOriginal) => ({

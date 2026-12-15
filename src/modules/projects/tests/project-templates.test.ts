@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { execProc } from "@/tests/db-mock";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/auth/types";
@@ -23,10 +24,7 @@ vi.mock("@/lib/auth/provider", () => ({
   },
 }));
 
-const execProc = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 import { cloneProjectAction, setProjectTemplateAction } from "../actions";
 import { cloneProject, setProjectTemplate } from "../repository/project-templates";

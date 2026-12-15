@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { execProc } from "@/tests/db-mock";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/lib/rich-text/sanitize";
@@ -6,10 +7,7 @@ import type { FormValues } from "@/components/ui/data-view/datasheet";
 
 vi.mock("@/lib/auth/provider", () => ({ auth: {} }));
 
-const execProc = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 const update = vi.fn();
 vi.mock("../actions", () => ({

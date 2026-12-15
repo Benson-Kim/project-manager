@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { execProc, execProcSets } from "@/tests/db-mock";
 
-const execProc = vi.fn();
-const execProcSets = vi.fn();
-vi.mock("@/lib/db", () => ({
-  execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
-  execProcSets: (...args: unknown[]) => execProcSets(...args) as Promise<unknown[][]>,
-}));
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
 import { getWorkload, listMyAssignments } from "../repository/assignments";
 import { assignedEntity, assignmentHref, assignmentRowSchema } from "../schemas/assignment";
