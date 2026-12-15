@@ -122,6 +122,13 @@ export const projectSections: ProjectSection[] = [
     requiresPrince2: true,
   },
   {
+    segment: "governance/products",
+    label: messages.governance.products.section,
+    module: "governance",
+    match: "prefix",
+    requiresPrince2: true,
+  },
+  {
     segment: "governance/quality",
     label: messages.governance.quality.section,
     module: "governance",
@@ -206,6 +213,7 @@ export const projectSectionGroups: ProjectSectionGroup[] = [
       "parking-lot",
       "questions-answers",
       "governance/stages",
+      "governance/products",
       "governance/quality",
       "governance/benefits",
       "governance/lessons",

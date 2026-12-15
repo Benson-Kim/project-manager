@@ -6,6 +6,7 @@ export const GOVERNANCE_TABLES = [
   "stages",
   "tolerances",
   "qualityRecords",
+  "productDescriptions",
   "benefits",
   "followOnActions",
   "lessons",
@@ -35,6 +36,7 @@ export interface GovernanceLocal {
   stages: LocalGovernanceRow[];
   tolerances: LocalGovernanceRow[];
   qualityRecords: LocalGovernanceRow[];
+  productDescriptions: LocalGovernanceRow[];
   benefits: LocalGovernanceRow[];
   followOnActions: LocalGovernanceRow[];
   lessons: LocalGovernanceRow[];
@@ -141,6 +143,35 @@ function resolveAll(input: GovernancePlanInput): Record<GovernanceTable, Resolve
     },
   );
 
+  /**
+   * A product has at most one live description. One the file describes that already has another
+   * description here, or that an earlier entry of the file took, is dropped and named: the
+   * description here stands.
+   */
+  const describedHere = new Map(
+    local.productDescriptions
+      .filter((row) => !row.isDeleted)
+      .map((row) => [row.values.deliverableId as number, row.uid]),
+  );
+  const describedInFile = new Set<number>();
+  const productDescriptions = payload.productDescriptions.map(
+    ({ uid, stageUid: s, deliverableUid: d, ...rest }) => {
+      const id = deliverableId(d, local);
+      const values = { ...rest, stageUid: stageUid(s, stagesInFile), deliverableId: id };
+      const owner = id === null ? undefined : describedHere.get(id);
+      const taken =
+        id !== null && ((owner !== undefined && owner !== uid) || describedInFile.has(id));
+      if (id !== null) describedInFile.add(id);
+      return {
+        uid,
+        label: rest.acceptanceCriteria.slice(0, 80),
+        values,
+        lostRefs: ref(s, values.stageUid),
+        drop: id === null || taken,
+      };
+    },
+  );
+
   const benefits = payload.benefits.map(({ uid, ...values }) => ({
     uid,
     label: values.title,
@@ -172,14 +203,23 @@ function resolveAll(input: GovernancePlanInput): Record<GovernanceTable, Resolve
     };
   });
 
-  return { stages, tolerances, qualityRecords, benefits, followOnActions, lessons, reports };
+  return {
+    stages,
+    tolerances,
+    qualityRecords,
+    productDescriptions,
+    benefits,
+    followOnActions,
+    lessons,
+    reports,
+  };
 }
 
 /**
  * What an import of a governance file would do, decided before anything is written. A row the file
  * does not know is left alone; a row changed here after the file was made keeps what it has; a row
  * deleted here is not brought back; and the tables are planned parents first, so a stage exists
- * before the tolerance, record, action, lesson or report that names it.
+ * before the tolerance, record, description, action, lesson or report that names it.
  */
 export function planGovernance(input: GovernancePlanInput): GovernancePlan {
   const builder = new ReportBuilder();

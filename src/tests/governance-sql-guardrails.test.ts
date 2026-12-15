@@ -51,6 +51,10 @@ describe("the registers read for a transfer carry their local-only references", 
     ],
     ["db/procs/follow-on-action/usp_FollowOnAction_ListForTransfer.sql", ["f.RiskIssueId,"]],
     ["db/procs/lesson/usp_Lesson_ListForTransfer.sql", ["l.RiskIssueId,"]],
+    [
+      "db/procs/product-description/usp_ProductDescription_ListForTransfer.sql",
+      ["d.OwnerPersonId,", "d.OwnerName,", "d.ApproverPersonId,", "d.ApproverName,"],
+    ],
     ["db/procs/governance-report/usp_GovernanceReport_ListForTransfer.sql", ["g.RiskIssueId,"]],
   ];
 

@@ -6,7 +6,7 @@ import {
   CrossLinkMenuContext,
   type CrossLinkMenuContextValue,
 } from "../components/context-menu-bridge";
-import { StickyMark } from "../components/sticky-mark";
+import { FoldedNote, StickyMark } from "../components/sticky-mark";
 import { INLINE_MARK_LIMIT, splitMarks, stickyMarkName } from "../components/sticky-mark-model";
 import type { PageNoteItem } from "../schemas/page-note";
 import { STICKY_COLORS } from "../schemas/location";
@@ -62,6 +62,7 @@ function context(notes: PageNoteItem[]): CrossLinkMenuContextValue {
     cancelPendingCrossLink: vi.fn(),
     openEditCrossLink: vi.fn(),
     openDeleteCrossLink: vi.fn(),
+    changeCrossLink: vi.fn(),
     refresh: vi.fn(),
   };
 }
@@ -113,12 +114,12 @@ describe("sticky mark", () => {
   });
 
   it("hides the mark from assistive technology, since the wrapper carries the name", () => {
-    const html = render(React.createElement(StickyMark, { kind: "linked", color: "sky" }));
+    const html = render(React.createElement(StickyMark, { kind: "note", color: "sky" }));
     expect(html).toContain('aria-hidden="true"');
   });
 
-  it("folds the corner of a linked pair and of the hidden count", () => {
-    for (const kind of ["linked", "more"] as const) {
+  it("folds the corner of a note and of the hidden count", () => {
+    for (const kind of ["note", "more"] as const) {
       const html = render(React.createElement(StickyMark, { kind, color: "pink" }));
       expect(html).toContain(`data-sticky-mark="${kind}"`);
       expect(html).toContain("color-mix(in srgb, var(--sticky-pink), black 28%)");
@@ -126,11 +127,33 @@ describe("sticky mark", () => {
     }
   });
 
-  it("marks only the linked pair with a dot", () => {
-    const linked = render(React.createElement(StickyMark, { kind: "linked", color: "teal" }));
-    const plain = render(React.createElement(StickyMark, { kind: "more", color: "teal" }));
-    expect(linked).toContain("rounded-full");
-    expect(plain).not.toContain("rounded-full");
+  it("draws a note folded away as a plain small note: folded corner, no dot, line size", () => {
+    const html = render(React.createElement(StickyMark, { kind: "note", color: "yellow" }));
+    expect(html).toContain('data-sticky-mark="note"');
+    expect(html).toContain("bg-(--sticky-yellow)");
+    expect(html).toContain("color-mix(in srgb, var(--sticky-yellow), black 28%)");
+    expect(html).toContain("right-0 bottom-0");
+    expect(html).toContain("size-5");
+    expect(html).not.toContain("rounded-full");
+  });
+
+  it("puts a folded note where the note was, named so it can be opened again", () => {
+    const html = render(
+      React.createElement(FoldedNote, {
+        label: "Ask Amina",
+        color: "teal",
+        x: 120,
+        y: 48,
+        testId: "folded",
+        onOpen: () => {},
+      }),
+    );
+    expect(html).toContain('aria-label="Show note: Ask Amina"');
+    expect(html).toMatch(/left:\s*min\(120px,/);
+    expect(html).toMatch(/top:\s*48px/);
+    expect(html).toContain("size-6");
+    expect(html).toContain('data-sticky-mark="note"');
+    expect(html).toContain('data-sticky-color="teal"');
   });
 
   it("draws a link that still waits for its other end dashed and flat", () => {

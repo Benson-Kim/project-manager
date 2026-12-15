@@ -49,7 +49,7 @@ run(async () => {
   }
   ok(of(MANAGER).RoleName !== "Admin", "e2e-pm is no administrator, so it can test that rule");
 
-  // Each run takes its own fortnight, so repeated runs never collide on the one-marker-a-day index.
+  // Each run takes its own fortnight, so repeated runs never meet an earlier run's days.
   const base = 400 + (Math.floor(Date.now() / 1000) % 2000);
   const d = (n) => day(base + n);
 
@@ -64,7 +64,27 @@ run(async () => {
   const [again] = await create(MANAGER, { Dates: JSON.stringify([d(0), d(2)]) });
   ok(
     again.length === 1 && again[0].Date.toISOString().slice(0, 10) === d(2),
-    "a day already marked is left as it is, so re-saving a month is harmless",
+    "an entry already there is left as it is, so re-saving a month is harmless",
+  );
+
+  const [second] = await create(MANAGER, {
+    DayKind: "training",
+    Icon: "books",
+    Dates: JSON.stringify([d(2)]),
+  });
+  ok(second.length === 1, "a second entry of another kind goes on a day already marked");
+  const [third] = await create(MANAGER, { Note: "Dentist", Dates: JSON.stringify([d(2)]) });
+  ok(third.length === 1, "a second vacation with its own note goes on the same day");
+  const [repeat] = await create(MANAGER, { Note: "Dentist", Dates: JSON.stringify([d(2)]) });
+  ok(repeat.length === 0, "the same entry saved twice is stored once");
+  ok(
+    (await list(MANAGER, d(2), d(2)))[0].length === 3,
+    "the owner reads every entry of the day back",
+  );
+  for (const row of [...second, ...third]) await remove(row.NonWorkingDayId, row.RowVer, MANAGER);
+  ok(
+    (await list(MANAGER, d(2), d(2)))[0].length === 1,
+    "taking one entry off leaves the others on the day",
   );
 
   ok((await list(MANAGER, d(0), d(2)))[0].length === 3, "the owner reads their own days back");

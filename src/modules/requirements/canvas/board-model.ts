@@ -248,6 +248,24 @@ export function boardEdges(
   });
 }
 
+/**
+ * The links drawn on the canvas that touch an item: removing its card takes them off the canvas,
+ * though they stay in the register and come back with the card.
+ */
+export function linksTouching(
+  item: Pick<CanvasItem, "Kind" | "ItemId">,
+  items: readonly CanvasItem[],
+  links: readonly CanvasLink[],
+): CanvasLink[] {
+  const onCanvas = onCanvasKeySet(items);
+  const key = itemKey(item.Kind, item.ItemId);
+  return links.filter((link) => {
+    const up = itemKey(link.UpstreamKind, link.UpstreamId);
+    const down = itemKey("Requirement", link.DownstreamId);
+    return onCanvas.has(up) && onCanvas.has(down) && (up === key || down === key);
+  });
+}
+
 /** A card shown with what lies up to `depth` links from it. */
 export type Focus = { key: string; depth: number };
 

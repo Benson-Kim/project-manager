@@ -15,6 +15,7 @@ import {
   entryHasAlert,
   hiddenAlerted,
   matchesCalendarFilters,
+  monthName,
   type CalendarEntry,
   type MonthGrid,
 } from "../calendar";
@@ -371,7 +372,7 @@ export function TodoCalendar({
           className="flex flex-wrap items-center justify-between gap-2"
           data-testid="calendar-header"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className={stepperClass}>
               <button
                 type="button"
@@ -400,6 +401,12 @@ export function TodoCalendar({
                 <Chevron direction="right" size={16} />
               </button>
             </div>
+            <h2
+              data-testid="calendar-month-name"
+              className="min-w-32 text-base font-semibold whitespace-nowrap text-ink"
+            >
+              {monthName(month)}
+            </h2>
             <input
               type="month"
               aria-label={C.goToMonth}
@@ -413,7 +420,7 @@ export function TodoCalendar({
               className={monthField}
             />
             <span aria-live="polite" className="sr-only">
-              {month}
+              {monthName(month)}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -434,7 +441,7 @@ export function TodoCalendar({
         {find.open ? (
           <CalendarFindBar
             find={find}
-            monthLabel={month}
+            monthLabel={monthName(month)}
             onPreviousMonth={() => update({ month: grid.previous })}
             onNextMonth={() => update({ month: grid.next })}
           />

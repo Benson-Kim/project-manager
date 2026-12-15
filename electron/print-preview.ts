@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import type { BrowserWindowConstructorOptions } from "electron";
+import type { BrowserWindowConstructorOptions, MessageBoxOptions } from "electron";
 
 export type PreviewSource = {
   id: number;
@@ -8,15 +8,22 @@ export type PreviewSource = {
   printToPDF(options: { printBackground: boolean; preferCSSPageSize: boolean }): Promise<Buffer>;
 };
 
+type CancellableEvent = { preventDefault(): void };
+
 export type PreviewWindow = {
   loadFile(file: string): Promise<void>;
   once(event: "closed", listener: () => void): void;
   close?: () => void;
+  destroy?: () => void;
   isDestroyed?: () => boolean;
   webContents?: {
     on(
-      event: "will-navigate" | "will-redirect",
-      listener: (event: { preventDefault(): void }) => void,
+      event: "will-navigate" | "will-redirect" | "will-prevent-unload",
+      listener: (event: CancellableEvent) => void,
+    ): void;
+    on(
+      event: "before-input-event",
+      listener: (event: CancellableEvent, input: { type: string; key: string }) => void,
     ): void;
     setWindowOpenHandler(handler: () => { action: "deny" }): void;
   };
@@ -25,10 +32,24 @@ export type PreviewWindow = {
 export const MAX_PREVIEW_WINDOWS = 3;
 export const PREVIEW_COOLDOWN_MS = 2_000;
 
-export type PrintPreviewDeps = {
+export const CLOSE_PREVIEW_QUESTION: MessageBoxOptions = {
+  type: "question",
+  buttons: ["Close", "Keep editing"],
+  defaultId: 0,
+  cancelId: 1,
+  title: "Print preview",
+  message: "Close the print preview?",
+  detail: "Marks drawn on it are not kept.",
+};
+
+export type PrintPreviewDeps<W extends PreviewWindow = PreviewWindow> = {
   writePdf(fileName: string, pdf: Buffer): Promise<string>;
   removePdf(file: string): Promise<void>;
-  openWindow(options: BrowserWindowConstructorOptions): PreviewWindow;
+  openWindow(options: BrowserWindowConstructorOptions): W;
+  /** Asked when marks drawn on the PDF would hold the window open; true closes it. */
+  confirmClose(win: W): Promise<boolean>;
+  /** True while the app quits: the window then closes without asking. */
+  closingWithoutAsking?: () => boolean;
   now?: () => number;
   maxWindows?: number;
   cooldownMs?: number;
@@ -49,8 +70,43 @@ export function previewFileName(title: string): string {
   return `${safe || "Print"}.pdf`;
 }
 
-/** Renders the page through its print stylesheet and opens the pages in a preview window to print from. */
-export function createPrintPreview(deps: PrintPreviewDeps) {
+/**
+ * Chromium's PDF viewer keeps the window open while marks drawn on the PDF are
+ * unsaved, and Electron cancels that close without a word. Ask instead, and let
+ * Escape close the window the same way.
+ */
+function letPreviewClose<W extends PreviewWindow>(win: W, deps: PrintPreviewDeps<W>): void {
+  let asking = false;
+  win.webContents?.on("will-prevent-unload", (event) => {
+    if (deps.closingWithoutAsking?.()) {
+      event.preventDefault();
+      return;
+    }
+    if (asking) return;
+    asking = true;
+    deps
+      .confirmClose(win)
+      .then((close) => {
+        if (close && !win.isDestroyed?.()) win.destroy?.();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        asking = false;
+      });
+  });
+  win.webContents?.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown" || input.key !== "Escape") return;
+    event.preventDefault();
+    win.close?.();
+  });
+}
+
+/**
+ * Renders the page through its print stylesheet and opens the pages in a preview
+ * window to print from. The window has no parent: a child window would sit over
+ * the app and come back with it every time the app is shown.
+ */
+export function createPrintPreview<W extends PreviewWindow>(deps: PrintPreviewDeps<W>) {
   const busy = new Set<number>();
   const lastPreviewAt = new Map<number, number>();
   let openWindows = 0;
@@ -58,10 +114,7 @@ export function createPrintPreview(deps: PrintPreviewDeps) {
   const cooldownMs = deps.cooldownMs ?? PREVIEW_COOLDOWN_MS;
   const now = deps.now ?? Date.now;
 
-  return async function showPrintPreview(
-    source: PreviewSource,
-    parent: BrowserWindowConstructorOptions["parent"],
-  ): Promise<void> {
+  return async function showPrintPreview(source: PreviewSource): Promise<void> {
     if (busy.has(source.id)) return;
     if (openWindows >= maxWindows) return;
     const previous = lastPreviewAt.get(source.id) ?? -Infinity;
@@ -88,7 +141,6 @@ export function createPrintPreview(deps: PrintPreviewDeps) {
       const pdf = await source.printToPDF({ printBackground: true, preferCSSPageSize: true });
       file = await deps.writePdf(previewFileName(source.getTitle()), pdf);
       const win = deps.openWindow({
-        parent,
         width: 960,
         height: 1000,
         autoHideMenuBar: true,
@@ -103,6 +155,7 @@ export function createPrintPreview(deps: PrintPreviewDeps) {
       win.webContents?.on("will-navigate", (event) => event.preventDefault());
       win.webContents?.on("will-redirect", (event) => event.preventDefault());
       win.webContents?.setWindowOpenHandler(() => ({ action: "deny" }));
+      letPreviewClose(win, deps);
       win.once("closed", cleanup);
       try {
         await win.loadFile(file);

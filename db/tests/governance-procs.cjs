@@ -229,6 +229,22 @@ run(async () => {
   await restore("rename");
   ok((await get(first.ReportId, PM)).DocumentNumber === `${first.DocumentNumber}-R1`, "or renamed with -R1");
 
+  // ---- a project with no code is numbered by a token made from its name -----------------------
+  const prefix = (await one("usp_GovernanceSettings_Get", { ActorUserId: ADMIN })).DocumentPrefix.trim();
+  const numberOf = (token) => [prefix, token, "PSR", "0001"].filter((part) => part !== "").join("-");
+  for (const [name, token] of [
+    ["Container Platform Migration (Kubernetes)", "CPMK"],
+    ["Atlas", "ATLAS"],
+    ["Decommissioning!", "DECOMMIS"],
+    ["Phase 2 rollout - east", "P2RE"],
+    ["a b c d e f g h i j", "ABCDEFGH"],
+    ["  (Alpha)   beta  ", "AB"],
+    ["\u2014 !", ""],
+  ]) {
+    const got = (await draft(await project(name), PM)).DocumentNumber;
+    ok(got === numberOf(token), `"${name}" is numbered ${numberOf(token)} (got ${got})`);
+  }
+
   // ---- the global settings are the Admin's ----------------------------------------------------
   const settings = await one("usp_GovernanceSettings_Get", { ActorUserId: ADMIN });
   const settingsSave = (actor, extra = {}) =>

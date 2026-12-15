@@ -26,14 +26,19 @@ import {
   type NonWorkingDayIcon,
   type NonWorkingDayKind,
 } from "../schemas/non-working-day";
-import { NON_WORKING_DAY_EMOJI, nonWorkingDayIconLabel } from "./non-working-day-mark";
+import {
+  NON_WORKING_DAY_EMOJI,
+  nonWorkingDayIconLabel,
+  nonWorkingDayKindLabel,
+} from "./non-working-day-mark";
 
 const N = messages.todoItems.nonWorkingDays;
 const WEEKDAYS = messages.todoItems.repeat.weekdays;
 
 /**
  * Marking days not worked: a mini month, several days at a time, with what they are chosen once
- * for the batch. A statutory holiday is set once for everyone, on every project, so only an
+ * for the batch. A day already marked can be picked again, so one person can have several entries
+ * on it; the list under the month takes an entry off. A statutory holiday is set once for everyone, on every project, so only an
  * administrator offers that choice; vacation and days off are the signed-in person's own.
  */
 export function NonWorkingDaysDialog({
@@ -42,6 +47,7 @@ export function NonWorkingDaysDialog({
   month,
   canSetHoliday,
   days,
+  onChanged,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -49,6 +55,7 @@ export function NonWorkingDaysDialog({
   month: string;
   canSetHoliday: boolean;
   days: readonly NonWorkingDay[];
+  onChanged?: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={N.title} description={N.intro}>
@@ -57,6 +64,7 @@ export function NonWorkingDaysDialog({
           month={month}
           canSetHoliday={canSetHoliday}
           days={days}
+          onChanged={onChanged}
           onDone={() => onOpenChange(false)}
         />
       ) : null}
@@ -68,11 +76,13 @@ function DayPicker({
   month,
   canSetHoliday,
   days,
+  onChanged,
   onDone,
 }: {
   month: string;
   canSetHoliday: boolean;
   days: readonly NonWorkingDay[];
+  onChanged?: () => void;
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -116,6 +126,13 @@ function DayPicker({
     [days, grid.window, who],
   );
   const weeks = Array.from({ length: 6 }, (_, w) => grid.days.slice(w * 7, w * 7 + 7));
+  const entries = grid.days
+    .filter((day) => day.startsWith(month))
+    .flatMap((day) => marked.get(day) ?? []);
+  const entryLabel = (entry: NonWorkingDay) =>
+    entry.note
+      ? `${nonWorkingDayKindLabel(entry.kind)} — ${entry.note}`
+      : nonWorkingDayKindLabel(entry.kind);
   const kinds =
     canSetHoliday && who === "me"
       ? NON_WORKING_DAY_KINDS
@@ -134,7 +151,7 @@ function DayPicker({
       range.push(new Date(ms).toISOString().slice(0, 10));
       if (range.length > MAX_NON_WORKING_DAYS_PER_SAVE) break;
     }
-    const next = [...new Set([...picked, ...range])].filter((d) => !marked.has(d));
+    const next = [...new Set([...picked, ...range])];
     if (next.length > MAX_NON_WORKING_DAYS_PER_SAVE) {
       setSummary(N.tooManyDays(MAX_NON_WORKING_DAYS_PER_SAVE));
       return;
@@ -172,6 +189,7 @@ function DayPicker({
         setPicked([]);
         setNote("");
         notifySaved();
+        onChanged?.();
         router.refresh();
         onDone();
       } else setSummary(result.error.message);
@@ -187,6 +205,7 @@ function DayPicker({
       });
       if (result.ok) {
         notifySaved();
+        onChanged?.();
         router.refresh();
       } else setSummary(result.error.message);
     });
@@ -211,42 +230,31 @@ function DayPicker({
             <tr key={week[0]}>
               {week.map((day) => {
                 const inMonth = day.startsWith(month);
-                const mark = marked.get(day)?.[0];
-                const mine = mark && mark.canEdit;
+                const marks = marked.get(day) ?? [];
                 const chosen = picked.includes(day);
-                if (mark)
-                  return (
-                    <td key={day} className="border border-line p-0.5 text-center">
-                      <button
-                        type="button"
-                        disabled={!mine || pending}
-                        aria-label={mine ? N.remove(formatDate(day)) : N.on(formatDate(day))}
-                        title={mine ? N.remove(formatDate(day)) : N.on(formatDate(day))}
-                        data-testid="non-working-marked"
-                        data-day={day}
-                        onClick={() => (mine ? remove(mark) : undefined)}
-                        className="inline-flex min-h-11 w-full flex-col items-center justify-center rounded text-xs disabled:opacity-60"
-                      >
-                        <span aria-hidden="true" className="tabular-nums">
-                          {Number(day.slice(8))}
-                        </span>
-                        <span aria-hidden="true">{NON_WORKING_DAY_EMOJI[mark.icon]}</span>
-                      </button>
-                    </td>
-                  );
                 return (
                   <td key={day} className="border border-line p-0.5 text-center">
                     <button
                       type="button"
                       disabled={!inMonth || pending}
                       aria-pressed={chosen}
-                      aria-label={formatDate(day)}
+                      aria-label={
+                        marks.length > 0
+                          ? N.dayWithMarks(formatDate(day), marks.map(entryLabel).join(", "))
+                          : formatDate(day)
+                      }
                       data-testid="non-working-day"
                       data-day={day}
+                      data-marks={marks.length}
                       onClick={() => toggle(day)}
-                      className={`inline-flex min-h-11 w-full items-center justify-center rounded text-xs tabular-nums disabled:opacity-40 ${chosen ? "bg-accent-soft font-semibold text-accent" : "text-ink hover:bg-surface-raised"}`}
+                      className={`inline-flex min-h-11 w-full flex-col items-center justify-center rounded text-xs tabular-nums disabled:opacity-40 ${chosen ? "bg-accent-soft font-semibold text-accent" : "text-ink hover:bg-surface-raised"}`}
                     >
-                      {Number(day.slice(8))}
+                      <span>{Number(day.slice(8))}</span>
+                      {marks.length > 0 ? (
+                        <span aria-hidden="true">
+                          {marks.map((mark) => NON_WORKING_DAY_EMOJI[mark.icon]).join("")}
+                        </span>
+                      ) : null}
                     </button>
                   </td>
                 );
@@ -259,6 +267,42 @@ function DayPicker({
       <p className="text-sm text-ink-muted" data-testid="non-working-picked">
         {N.picked(picked.length)}
       </p>
+
+      <section aria-label={N.markedTitle} className="flex flex-col gap-1">
+        <h3 className="text-sm font-medium text-ink">{N.markedTitle}</h3>
+        {entries.length === 0 ? (
+          <p className="text-sm text-ink-muted">{N.none}</p>
+        ) : (
+          <ul className="flex flex-col gap-1" data-testid="non-working-entries">
+            {entries.map((entry) => (
+              <li
+                key={entry.nonWorkingDayId}
+                className="flex items-center justify-between gap-2 text-sm text-ink"
+              >
+                <span className="min-w-0 truncate">
+                  <span className="tabular-nums">{formatDate(entry.day)}</span>{" "}
+                  <span aria-hidden="true">{NON_WORKING_DAY_EMOJI[entry.icon]}</span>{" "}
+                  {entryLabel(entry)}
+                </span>
+                {entry.canEdit ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="mini"
+                    disabled={pending}
+                    aria-label={N.remove(entryLabel(entry), formatDate(entry.day))}
+                    data-testid="non-working-marked"
+                    data-day={entry.day}
+                    onClick={() => remove(entry)}
+                  >
+                    {N.removeShort}
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="flex flex-wrap items-end gap-2">
         <Field label={N.fromLabel} name="nonWorkingFrom">

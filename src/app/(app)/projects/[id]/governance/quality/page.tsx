@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
 import { QualityRegisterView } from "@/modules/governance/components/quality-register-view";
+import { listAllProductDescriptions } from "@/modules/governance/repository/product-descriptions";
 import {
   listQualityRecords,
   listReviewOfProducts,
@@ -42,21 +43,23 @@ export default async function GovernanceQualityPage({
   const project = await orNotFound(getProjectCached(projectId, session.userId));
   if (project.GovernanceMode !== "PRINCE2") notFound();
 
-  const [records, review, stages, deliverables, stakeholders, issues, allows] = await Promise.all([
-    listQualityRecords(projectId, session.userId),
-    listReviewOfProducts(projectId, session.userId),
-    listProjectStages(projectId, session.userId),
-    listDeliverableOptions(projectId, session.userId),
-    listStakeholderOptions(projectId, session.userId),
-    listRiskIssues(
-      { q: undefined, dir: "asc", page: 1 },
-      session.userId,
-      projectId,
-      {},
-      OPTION_PAGE_SIZE,
-    ),
-    getProjectPermissions(projectId, session.userId),
-  ]);
+  const [records, review, stages, deliverables, stakeholders, issues, descriptions, allows] =
+    await Promise.all([
+      listQualityRecords(projectId, session.userId),
+      listReviewOfProducts(projectId, session.userId),
+      listProjectStages(projectId, session.userId),
+      listDeliverableOptions(projectId, session.userId),
+      listStakeholderOptions(projectId, session.userId),
+      listRiskIssues(
+        { q: undefined, dir: "asc", page: 1 },
+        session.userId,
+        projectId,
+        {},
+        OPTION_PAGE_SIZE,
+      ),
+      listAllProductDescriptions(projectId, session.userId),
+      getProjectPermissions(projectId, session.userId),
+    ]);
 
   return (
     <>
@@ -65,6 +68,9 @@ export default async function GovernanceQualityPage({
         <QualityRegisterView
           projectId={projectId}
           records={records}
+          descriptions={Object.fromEntries(
+            descriptions.map((row) => [row.keyDeliverableId, row.status]),
+          )}
           review={review}
           deliverables={deliverables}
           stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
+import { registerSaveWork } from "./save-work";
 
 export type SaveStatus = "saved" | "unsaved" | "saving" | "failed" | "conflict" | "tooLarge";
 
@@ -119,6 +120,11 @@ export function useDrawingSave<TDrawing>({
   useEffect(() => {
     latest.current = drawing;
   });
+  // Ctrl+S and the desktop app's Save write the drawing now, without waiting for the autosave.
+  useEffect(() => {
+    if (!enabled) return;
+    return registerSaveWork(() => void save(latest.current));
+  }, [enabled, save]);
   useEffect(
     () => () => {
       if (enabled && !stopped.current && JSON.stringify(latest.current) !== savedJson.current)

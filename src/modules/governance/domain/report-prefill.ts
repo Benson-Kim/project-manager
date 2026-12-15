@@ -35,6 +35,14 @@ export interface SourceDeliverable {
   isMilestone: boolean;
   actualDate: string | null;
   deadline: string | null;
+  /** Its product description, when the product register holds one (ADR-0094). */
+  description?: SourceProductDescription | null;
+}
+
+/** What the product register says about a product: its status and the date it is due. */
+export interface SourceProductDescription {
+  status: string;
+  targetDate: string | null;
 }
 
 /**
@@ -203,11 +211,23 @@ function overviewFor(reportType: ReportType): ReportOverview {
 
 const textOf = (value: string | null | undefined): string => value ?? "";
 
+/**
+ * A described product reports the register's status, with the target it is due by; anything
+ * else reports the plan's status.
+ */
+function productStatus(item: SourceDeliverable): string {
+  const description = item.description;
+  if (!description) return item.status;
+  return description.targetDate
+    ? `${description.status} (target ${description.targetDate})`
+    : description.status;
+}
+
 function toProductLine(item: SourceDeliverable): ProductLine {
   return {
     reference: item.reference,
     name: item.name,
-    status: item.status,
+    status: productStatus(item),
     notes: item.notes,
   };
 }
@@ -265,9 +285,13 @@ function completedInPeriod(item: SourceDeliverable, sources: ReportSources): boo
   return true;
 }
 
-/** Whether an item is still ahead: not finished, or due after the period closes. */
+/**
+ * Whether an item is still ahead: not finished, not approved in the product register, or due
+ * after the period closes.
+ */
 function dueAfterPeriod(item: SourceDeliverable, sources: ReportSources): boolean {
   if (item.actualDate !== null) return false;
+  if (item.description?.status === "Approved") return false;
   if (sources.periodEnd && item.deadline && item.deadline < sources.periodEnd) return true;
   return true;
 }

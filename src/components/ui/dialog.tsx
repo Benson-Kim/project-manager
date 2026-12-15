@@ -92,14 +92,16 @@ function Header({
     <div
       className={`relative flex items-center border-b border-line bg-surface-raised py-3 pr-14 pl-4 ${className}`}
     >
-      <RadixDialog.Title className="truncate text-sm font-semibold text-ink">
-        {title}
-      </RadixDialog.Title>
-      {description ? (
-        <RadixDialog.Description className="mt-1 text-sm text-ink-muted">
-          {description}
-        </RadixDialog.Description>
-      ) : null}
+      <div className="flex min-w-0 flex-col">
+        <RadixDialog.Title className="truncate text-sm font-semibold text-ink">
+          {title}
+        </RadixDialog.Title>
+        {description ? (
+          <RadixDialog.Description className="mt-1 text-sm text-ink-muted">
+            {description}
+          </RadixDialog.Description>
+        ) : null}
+      </div>
       <CloseButton inspector={inspector} />
     </div>
   );
@@ -181,6 +183,7 @@ export function AnchoredPanel({
   onEscape,
   onOutside,
   testId,
+  bare = false,
   children,
 }: {
   open: boolean;
@@ -191,6 +194,8 @@ export function AnchoredPanel({
   onEscape: () => void;
   onOutside: (target: Node | null) => void;
   testId?: string;
+  /** No frame of its own, for content that brings one, such as a sticky note. */
+  bare?: boolean;
   children: React.ReactNode;
 }) {
   const openerRef = useRef<HTMLElement | null>(null);
@@ -225,7 +230,9 @@ export function AnchoredPanel({
             leftRef.current = true;
             onOutside(event.detail.originalEvent.target as Node | null);
           }}
-          className="fixed z-(--z-dialog) flex flex-col gap-3 overflow-y-auto rounded-lg border border-line bg-surface p-3 shadow-xl"
+          className={`fixed z-(--z-dialog) flex flex-col overflow-y-auto ${
+            bare ? "rounded-xl" : "gap-3 rounded-lg border border-line bg-surface p-3 shadow-xl"
+          }`}
         >
           <RadixDialog.Title className="sr-only">{title}</RadixDialog.Title>
           {children}

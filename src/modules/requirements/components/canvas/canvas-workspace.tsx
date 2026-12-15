@@ -4,10 +4,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useMemo, useState } from "react";
 import { useFullPage } from "@/components/shell/use-full-page";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PrintButton } from "@/components/ui/print-button";
 import { PLAIN_STYLE } from "@/lib/connector-style";
 import { messages } from "@/lib/messages";
-import { itemConnection, type BranchStart } from "../../canvas/board-model";
+import { itemConnection, linksTouching, type BranchStart } from "../../canvas/board-model";
 import { canvasGaps, itemKey } from "../../canvas/gaps";
 import { laneSheets } from "../../canvas/lane-sheets";
 import type { Point } from "../../canvas/layout";
@@ -126,6 +127,14 @@ export function CanvasWorkspace({
     if (canEdit) apply(history.redo(applies, back));
   };
 
+  const [removing, setRemoving] = useState<{ item: CanvasItem; links: number } | null>(null);
+  /** Takes a card off the canvas, asking first when links on the canvas leave with it. */
+  const askToHide = (item: CanvasItem) => {
+    const touching = linksTouching(item, shown, links).length;
+    if (touching === 0) void hide(item);
+    else setRemoving({ item, links: touching });
+  };
+
   const dropItem = (key: string, point: Point) => {
     const item = shown.find((row) => itemKey(row.Kind, row.ItemId) === key);
     if (!item) return;
@@ -235,7 +244,7 @@ export function CanvasWorkspace({
             onMove={(moves) => {
               if (!swim.moveCards(moves)) void move(moves);
             }}
-            onHide={(item) => void hide(item)}
+            onHide={askToHide}
             onDropItem={dropItem}
             onAutoLayout={() => void (swim.lanes ? swim.arrange() : autoLayout())}
             onUndo={undo}
@@ -254,6 +263,20 @@ export function CanvasWorkspace({
         {sheets && <LanePrintSheets sheets={sheets} />}
         {inspector}
       </div>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null);
+        }}
+        title={removing ? M.removeTitle(removing.item.Ref) : ""}
+        body={removing ? M.removeLinksBody(removing.links) : ""}
+        confirmLabel={M.removeFromCanvas}
+        onConfirm={() => {
+          const remove = removing;
+          setRemoving(null);
+          if (remove) void hide(remove.item);
+        }}
+      />
     </div>
   );
 }

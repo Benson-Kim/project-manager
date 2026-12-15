@@ -154,11 +154,13 @@ describe("projectSectionGroups", () => {
       "parking-lot",
       "questions-answers",
       "governance/stages",
+      "governance/products",
       "governance/quality",
       "governance/benefits",
       "governance/lessons",
       "governance/reports",
     ]);
+    expect(section("governance/products").label).toBe("Product register");
     expect(section("governance/reports").label).toBe(messages.governance.reports.section);
     expect(section("governance/reports").module).toBe("governance");
   });
@@ -166,6 +168,7 @@ describe("projectSectionGroups", () => {
   it("the PRINCE2 registers are the only pages that wait on the mode", () => {
     expect(projectSections.filter((s) => s.requiresPrince2).map((s) => s.segment)).toEqual([
       "governance/stages",
+      "governance/products",
       "governance/quality",
       "governance/benefits",
       "governance/lessons",
@@ -202,6 +205,7 @@ describe("projectSectionGroupsFor", () => {
     expect(segmentsFor("PRINCE2", "governance")).toEqual(
       expect.arrayContaining([
         "governance/stages",
+        "governance/products",
         "governance/quality",
         "governance/benefits",
         "governance/lessons",

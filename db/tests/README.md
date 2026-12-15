@@ -149,6 +149,16 @@ and prints `N passed, M failed`.
   print templates kept to their owner or a project's managers, one default per scope, with a layout
   that is not version 1 JSON within the cap refused.
 
+- `product-description-procs.cjs` — migration 147 / ADR-0094: the product register. Only a Manager
+  describes, changes or deletes and every member reads; a product of another project, a stage of
+  another project, missing or over-long criteria, an unknown type or status, and an owner given both
+  as a person and a typed name refused; one live description per product; a stale RowVer a conflict
+  on change and delete; an Internal product neither seen, counted, exported nor described by an
+  external member; tiles counting the whole register whatever the page; the status, type, stage and
+  work-package filters, a literal wildcard search and the sort whitelist; a deleted description kept
+  for the transfer read and the product free to be described again; a deleted product leaving the
+  register; every write audited; and a merge moving owners and approvers to the person kept.
+
 - `risk-issue-procs.cjs` — #14 / ADR-0050: the project access the five risks & issues procs gained,
   which is the module's whole substance (they checked none since module #3). The level each write
   needs and the Viewer that may only read, object-level access across projects for read, update,

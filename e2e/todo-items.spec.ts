@@ -144,6 +144,7 @@ test("priority filter narrows the list", async ({ page }) => {
 test("type (projectOrActivity) filter sits behind the bar's ⋯", async ({ page }) => {
   await page.goto("/projects/2/todos");
   await expect(page.getByRole("heading", { name: messages.todoItems.title })).toBeVisible();
+  await closeAlarmToast(page);
   await page.getByTestId("todo-more").click();
   await page.getByTestId("filter-type-Project").click();
   await expect(page).toHaveURL(/projectOrActivity=Project/);

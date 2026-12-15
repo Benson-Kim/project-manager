@@ -2,14 +2,16 @@ import { z } from "zod";
 import { visibilityScopeSchema } from "@/lib/visibility";
 import { MAX_ROWS } from "@/modules/transfer/envelope";
 import type { PayloadMigrations } from "@/modules/transfer/migrate";
+import { PRODUCT_STATUSES, PRODUCT_TYPES } from "../schemas/product-description";
 import { REPORT_TYPES } from "../schemas/report";
 import { RAG_STATUSES } from "../schemas/stage-tolerance";
 
 /**
  * 2: a report names its work packages as a list, workPackageUids, where 1 named one at most.
  * 3: a report carries its overall status and who may read it.
+ * 4: the product register's descriptions travel too.
  */
-export const GOVERNANCE_SCHEMA_VERSION = 3;
+export const GOVERNANCE_SCHEMA_VERSION = 4;
 
 const uid = z.guid();
 const day = z.iso.date();
@@ -66,6 +68,22 @@ const qualityEntry = z.strictObject({
   result: z.enum(["Planned", "In Review", "Passed", "Conditional", "Off-Spec"]),
   approvalDate: day.nullable(),
   approvalNotes: longText.nullable(),
+});
+
+/**
+ * A product description names its product by the deliverable's key, which the work breakdown
+ * carries across. Its owner and approver stay behind: a directory person exists only where they
+ * were added.
+ */
+const productEntry = z.strictObject({
+  uid,
+  deliverableUid: uid,
+  stageUid: uid.nullable(),
+  productType: z.enum(PRODUCT_TYPES),
+  qualityMethod: z.string().trim().max(150).nullable(),
+  targetDate: day.nullable(),
+  status: z.enum(PRODUCT_STATUSES),
+  acceptanceCriteria: z.string().trim().min(1).max(4000),
 });
 
 const benefitEntry = z.strictObject({
@@ -169,6 +187,7 @@ export const governancePayloadSchema = z.strictObject({
   stages: z.array(stageEntry).max(MAX_ROWS),
   tolerances: z.array(toleranceEntry).max(MAX_ROWS),
   qualityRecords: z.array(qualityEntry).max(MAX_ROWS),
+  productDescriptions: z.array(productEntry).max(MAX_ROWS),
   benefits: z.array(benefitEntry).max(MAX_ROWS),
   followOnActions: z.array(followOnEntry).max(MAX_ROWS),
   lessons: z.array(lessonEntry).max(MAX_ROWS),
@@ -178,6 +197,7 @@ export const governancePayloadSchema = z.strictObject({
 export type StageEntry = z.infer<typeof stageEntry>;
 export type ToleranceEntry = z.infer<typeof toleranceEntry>;
 export type QualityEntry = z.infer<typeof qualityEntry>;
+export type ProductEntry = z.infer<typeof productEntry>;
 export type BenefitEntry = z.infer<typeof benefitEntry>;
 export type FollowOnEntry = z.infer<typeof followOnEntry>;
 export type LessonEntry = z.infer<typeof lessonEntry>;
@@ -203,7 +223,8 @@ function eachReport(payload: unknown, step: (report: object) => object): unknown
 /**
  * Older files brought forward. A version 1 report named at most one work package, deliverableUid;
  * it becomes the one entry of workPackageUids. A version 2 report predates its status and audience,
- * which read as the database defaults.
+ * which read as the database defaults. A version 3 file predates the product register, so it
+ * carries no descriptions.
  */
 export const GOVERNANCE_PAYLOAD_MIGRATIONS: PayloadMigrations = {
   1: (payload) =>
@@ -220,4 +241,8 @@ export const GOVERNANCE_PAYLOAD_MIGRATIONS: PayloadMigrations = {
       visibilityScope: "Shared",
       ...report,
     })),
+  3: (payload) =>
+    typeof payload === "object" && payload !== null
+      ? { productDescriptions: [], ...payload }
+      : payload,
 };

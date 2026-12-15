@@ -6,12 +6,13 @@ vi.mock("@/modules/search/actions", () => ({
   searchGlobalAction: vi.fn(),
 }));
 
+import { AnchorSlot } from "../components/anchor-slot";
 import {
-  AnchorSlot,
   consumeCrossLinkArrival,
   consumeCrossLinkReturnHop,
   rememberCrossLinkReturnHop,
-} from "../components/anchor-slot";
+} from "../components/link-travel";
+import { LinkNoteFooter } from "../components/link-note";
 import {
   readPageEntityFromDom,
   resolveEndpointFromTarget,
@@ -98,6 +99,7 @@ function makeCtx(overrides: Partial<CrossLinkMenuContextValue> = {}): CrossLinkM
     cancelPendingCrossLink: vi.fn(),
     openEditCrossLink: vi.fn(),
     openDeleteCrossLink: vi.fn(),
+    changeCrossLink: vi.fn(),
     refresh: vi.fn(),
     ...overrides,
   };
@@ -343,7 +345,7 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     expect(sameHint.pendingLabel.length).toBe(40);
   });
 
-  it("renders inline AnchorSlot badges with allowlisted hrefs and leaves the rest to the board", () => {
+  it("folds a link beside its record to a note that opens first, and leaves the rest to the board", () => {
     const emptySlot = renderToStaticMarkup(
       React.createElement(
         CrossLinkMenuContext.Provider,
@@ -369,7 +371,10 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
         }),
       ),
     );
-    expect(slotHtml).toContain('href="/projects/5/risks-issues?id=88#cl-row:88"');
+    expect(slotHtml).toContain(`data-testid="cross-link-mark-${SAMPLE_LINK.crossLinkId}"`);
+    expect(slotHtml).toContain('data-sticky-mark="note"');
+    expect(slotHtml).toContain('aria-expanded="false"');
+    expect(slotHtml).not.toContain("href=");
     expect(slotHtml).toContain("Linked mitigation");
     expect(slotHtml).toContain("print:hidden");
     // A note is a sticky placed on the page now, so it is never a mark on a row.
@@ -379,6 +384,19 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     expect(crossLinksOnBoard([SAMPLE_LINK], new Set(["row:12"]))).toEqual([]);
     expect(crossLinksOnBoard([SAMPLE_LINK], new Set<string>())).toEqual([SAMPLE_LINK]);
     expect(crossLinkPlace(SAMPLE_LINK, 3)).toEqual({ x: 120, y: 80 });
+  });
+
+  it("leads from an opened note to the other end by its allowlisted address, or to editing", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(LinkNoteFooter, {
+        link: SAMPLE_LINK,
+        testIdPrefix: "cross-link",
+        onEdit: () => {},
+      }),
+    );
+    expect(html).toContain('href="/projects/5/risks-issues?id=88#cl-row:88"');
+    expect(html).toContain(`data-testid="cross-link-jump-${SAMPLE_LINK.crossLinkId}"`);
+    expect(html).toContain(`data-testid="cross-link-edit-${SAMPLE_LINK.crossLinkId}"`);
   });
 
   it("seats a link made before its end carried a place, and keeps one it was given", () => {

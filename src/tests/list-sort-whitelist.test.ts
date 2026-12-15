@@ -13,6 +13,7 @@ import { KEY_DELIVERABLE_SORT } from "@/modules/key-deliverables/schemas/key-del
 import { KEYWORD_SORT } from "@/modules/keywords/schemas/keyword";
 import { MEETING_SORT } from "@/modules/meetings/schemas/meeting";
 import { NOTE_SORT } from "@/modules/notes/schemas/note";
+import { PRODUCT_DESCRIPTION_SORT } from "@/modules/governance/schemas/product-description";
 import { PARKING_LOT_SORT } from "@/modules/parking-lot/schemas/parking-lot-item";
 import { PROJECT_SORT } from "@/modules/projects/schemas/project";
 import { QUESTION_ANSWER_SORT } from "@/modules/questions-answers/schemas/question-answer";
@@ -64,10 +65,15 @@ const MODULES: Array<[string, ListSort, string]> = [
   ["todo-items", TODO_ITEM_SORT, "db/procs/todo-item/usp_TodoItem_List.sql"],
 ];
 
-/** Settings lists drawn as a plain table, so they have no DataView sort prop to check. */
+/** Lists drawn as a plain table, so they have no DataView sort prop to check. */
 const TABLE_LISTS: Array<[string, ListSort, string]> = [
   ["audit", AUDIT_SORT, "db/procs/audit/usp_Audit_List.sql"],
   ["users", USER_SORT, "db/procs/user/usp_User_List.sql"],
+  [
+    "product register",
+    PRODUCT_DESCRIPTION_SORT,
+    "db/procs/product-description/usp_ProductDescription_List.sql",
+  ],
 ];
 const ALL_SORTED = [...MODULES, ...TABLE_LISTS];
 

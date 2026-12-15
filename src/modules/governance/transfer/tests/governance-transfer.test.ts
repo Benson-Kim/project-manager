@@ -21,6 +21,7 @@ function payload(over: Partial<GovernancePayload> = {}): GovernancePayload {
     stages: [],
     tolerances: [],
     qualityRecords: [],
+    productDescriptions: [],
     benefits: [],
     followOnActions: [],
     lessons: [],
@@ -149,6 +150,7 @@ function local(over: Partial<GovernanceLocal> = {}): GovernanceLocal {
     stages: [],
     tolerances: [],
     qualityRecords: [],
+    productDescriptions: [],
     benefits: [],
     followOnActions: [],
     lessons: [],
@@ -244,6 +246,76 @@ describe("the governance payload", () => {
         reports: [{ ...pack, overallRag: "Blue" }],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("product descriptions in the governance payload", () => {
+  const description = (over: Record<string, unknown> = {}) => ({
+    uid: ROW,
+    deliverableUid: DELIVERABLE,
+    stageUid: null,
+    productType: "Specialist" as const,
+    qualityMethod: null,
+    targetDate: "2026-12-22",
+    status: "Planned" as const,
+    acceptanceCriteria: "Signed off by the board",
+    ...over,
+  });
+
+  it("brings a version 3 file forward with no descriptions", () => {
+    const { productDescriptions: _, ...older } = payload();
+    void _;
+    const migrated = migratePayload(
+      older,
+      3,
+      GOVERNANCE_SCHEMA_VERSION,
+      GOVERNANCE_PAYLOAD_MIGRATIONS,
+    );
+    expect(governancePayloadSchema.parse(migrated).productDescriptions).toEqual([]);
+  });
+
+  it("refuses a description with no acceptance criteria, an unknown status or a day that is not one", () => {
+    const parse = (over: Record<string, unknown>) =>
+      governancePayloadSchema.safeParse(
+        payload({ productDescriptions: [description(over) as never] }),
+      ).success;
+    expect(parse({})).toBe(true);
+    expect(parse({ acceptanceCriteria: " " })).toBe(false);
+    expect(parse({ status: "Baselined" })).toBe(false);
+    expect(parse({ targetDate: "2026-02-30" })).toBe(false);
+    expect(parse({ ownerPersonId: 5 })).toBe(false);
+  });
+
+  it("keeps one description of a product when the file names it twice", () => {
+    const result = planGovernance({
+      local: local({ deliverableIdsByUid: { [DELIVERABLE]: 9 } }),
+      payload: payload({
+        productDescriptions: [description(), description({ uid: OTHER_STAGE })],
+      }),
+      exportedAtMs: EXPORTED_AT,
+    });
+    expect(result.ops.map((op) => op.uid)).toEqual([ROW]);
+    expect(result.report.dropped.total).toBe(1);
+  });
+
+  it("updates the description here when the file's description of the product is the same one", () => {
+    const here: LocalGovernanceRow = {
+      id: 4,
+      uid: ROW,
+      isDeleted: false,
+      updatedAtMs: EXPORTED_AT - 1,
+      rowVer: 2,
+      values: { ...description({ status: "Planned" }), deliverableId: 9 },
+      keep: { OwnerPersonId: 5 },
+    };
+    const result = planGovernance({
+      local: local({ productDescriptions: [here], deliverableIdsByUid: { [DELIVERABLE]: 9 } }),
+      payload: payload({ productDescriptions: [description({ status: "Approved" })] }),
+      exportedAtMs: EXPORTED_AT,
+    });
+    expect(result.ops).toEqual([
+      expect.objectContaining({ table: "productDescriptions", id: 4, keep: { OwnerPersonId: 5 } }),
+    ]);
   });
 });
 

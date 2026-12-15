@@ -7,24 +7,41 @@ import {
   type PreviewWindow,
 } from "../print-preview";
 
-function harness() {
+type Cancellable = { preventDefault(): void };
+
+function harness(answer: boolean | Promise<boolean> = true) {
   let onClosed: (() => void) | undefined;
-  let onWillNavigate: ((e: { preventDefault(): void }) => void) | undefined;
-  let onWillRedirect: ((e: { preventDefault(): void }) => void) | undefined;
+  const listeners = new Map<
+    string,
+    (e: Cancellable, input?: { type: string; key: string }) => void
+  >();
   let windowOpenHandler: (() => { action: "deny" }) | undefined;
+  let destroyed = false;
+  const fire = (event: string, input?: { type: string; key: string }) => {
+    const preventDefault = vi.fn();
+    listeners.get(event)?.({ preventDefault }, input);
+    return preventDefault;
+  };
   const win = {
     loadFile: vi.fn(async () => undefined),
     once: vi.fn((_event: "closed", listener: () => void) => {
       onClosed = listener;
     }),
+    close: vi.fn(() => {
+      fire("will-prevent-unload");
+    }),
+    destroy: vi.fn(() => {
+      destroyed = true;
+      onClosed?.();
+    }),
+    isDestroyed: () => destroyed,
     webContents: {
       on: vi.fn(
         (
-          event: "will-navigate" | "will-redirect",
-          listener: (e: { preventDefault(): void }) => void,
+          event: string,
+          listener: (e: Cancellable, input?: { type: string; key: string }) => void,
         ) => {
-          if (event === "will-navigate") onWillNavigate = listener;
-          if (event === "will-redirect") onWillRedirect = listener;
+          listeners.set(event, listener);
         },
       ),
       setWindowOpenHandler: vi.fn((handler: () => { action: "deny" }) => {
@@ -39,21 +56,17 @@ function harness() {
       void options;
       return win;
     }),
+    confirmClose: vi.fn(async () => answer),
+    closingWithoutAsking: vi.fn(() => false),
   };
   return {
     deps,
     win,
     close: () => onClosed?.(),
-    triggerNavigate: () => {
-      const preventDefault = vi.fn();
-      onWillNavigate?.({ preventDefault });
-      return preventDefault;
-    },
-    triggerRedirect: () => {
-      const preventDefault = vi.fn();
-      onWillRedirect?.({ preventDefault });
-      return preventDefault;
-    },
+    preventUnload: () => fire("will-prevent-unload"),
+    press: (key: string, type = "keyDown") => fire("before-input-event", { type, key }),
+    triggerNavigate: () => fire("will-navigate"),
+    triggerRedirect: () => fire("will-redirect"),
     openWindowResult: () => windowOpenHandler?.(),
   };
 }
@@ -82,12 +95,11 @@ describe("previewFileName", () => {
 });
 
 describe("createPrintPreview", () => {
-  it("renders the page to a PDF and opens it in a sandboxed child window", async () => {
+  it("renders the page to a PDF and opens it in a sandboxed window of its own", async () => {
     const { deps, win } = harness();
     const page = source();
-    const parent = {} as never;
 
-    await createPrintPreview(deps)(page, parent);
+    await createPrintPreview(deps)(page);
 
     expect(page.printToPDF).toHaveBeenCalledWith({
       printBackground: true,
@@ -96,7 +108,6 @@ describe("createPrintPreview", () => {
     expect(deps.writePdf).toHaveBeenCalledWith("Meeting minutes.pdf", Buffer.from("%PDF"));
     expect(deps.openWindow).toHaveBeenCalledWith(
       expect.objectContaining({
-        parent,
         webPreferences: {
           sandbox: true,
           contextIsolation: true,
@@ -105,12 +116,13 @@ describe("createPrintPreview", () => {
         },
       }),
     );
+    expect(deps.openWindow.mock.calls[0]?.[0]).not.toHaveProperty("parent");
     expect(win.loadFile).toHaveBeenCalledWith("C:/tmp/print-preview-x/Meeting minutes.pdf");
   });
 
   it("removes the PDF when the preview window closes", async () => {
     const { deps, close } = harness();
-    await createPrintPreview(deps)(source(), undefined);
+    await createPrintPreview(deps)(source());
 
     expect(deps.removePdf).not.toHaveBeenCalled();
     close();
@@ -125,8 +137,8 @@ describe("createPrintPreview", () => {
     });
     const show = createPrintPreview(deps);
 
-    const first = show(page, undefined);
-    await show(page, undefined);
+    const first = show(page);
+    await show(page);
     finish(Buffer.from("%PDF"));
     await first;
 
@@ -143,15 +155,15 @@ describe("createPrintPreview", () => {
     const page = source({ printToPDF });
     const show = createPrintPreview(deps);
 
-    await expect(show(page, undefined)).rejects.toThrow("render failed");
-    await show(page, undefined);
+    await expect(show(page)).rejects.toThrow("render failed");
+    await show(page);
 
     expect(deps.openWindow).toHaveBeenCalledTimes(1);
   });
 
   it("blocks navigation, redirects, and new windows in the preview window", async () => {
     const h = harness();
-    await createPrintPreview(h.deps)(source(), undefined);
+    await createPrintPreview(h.deps)(source());
 
     expect(h.triggerNavigate()).toHaveBeenCalledOnce();
     expect(h.triggerRedirect()).toHaveBeenCalledOnce();
@@ -170,29 +182,29 @@ describe("createPrintPreview", () => {
           closeHandlers.push(cb);
         }),
       })),
+      confirmClose: vi.fn(async () => true),
       now: () => clock,
       maxWindows: 2,
       cooldownMs: 2_000,
     };
     const show = createPrintPreview(deps);
 
-    await show(source({ id: 1 }), undefined);
-    // Same source within cooldown is ignored.
-    await show(source({ id: 1 }), undefined);
+    await show(source({ id: 1 }));
+    await show(source({ id: 1 }));
     expect(deps.openWindow).toHaveBeenCalledTimes(1);
 
     // Distinct source allowed up to maxWindows (2), 3rd blocked until one closes.
-    await show(source({ id: 2 }), undefined);
-    await show(source({ id: 3 }), undefined);
+    await show(source({ id: 2 }));
+    await show(source({ id: 3 }));
     expect(deps.openWindow).toHaveBeenCalledTimes(2);
 
     closeHandlers.shift()?.();
-    await show(source({ id: 3 }), undefined);
+    await show(source({ id: 3 }));
     expect(deps.openWindow).toHaveBeenCalledTimes(3);
 
     // After cooldown expires for id=1, another window would exceed maxWindows (2 & 3 still open).
     clock += 3_000;
-    await show(source({ id: 1 }), undefined);
+    await show(source({ id: 1 }));
     expect(deps.openWindow).toHaveBeenCalledTimes(3);
   });
 
@@ -214,12 +226,13 @@ describe("createPrintPreview", () => {
         }),
         close: closeWin,
       })),
+      confirmClose: vi.fn(async () => true),
       maxWindows: 1,
       cooldownMs: 0,
     };
     const show = createPrintPreview(deps);
 
-    await expect(show(source({ id: 10 }), undefined)).rejects.toThrow("aborted load");
+    await expect(show(source({ id: 10 }))).rejects.toThrow("aborted load");
 
     // Slot was freed exactly once: a new preview (id=11) succeeds up to maxWindows=1, then 2nd is blocked.
     const holdHandlers: Array<() => void> = [];
@@ -230,8 +243,97 @@ describe("createPrintPreview", () => {
       }),
       close: vi.fn(),
     }));
-    await show(source({ id: 11 }), undefined);
-    await show(source({ id: 12 }), undefined);
+    await show(source({ id: 11 }));
+    await show(source({ id: 12 }));
     expect(deps.openWindow).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("closing a preview that has marks drawn on it", () => {
+  it("asks, and closes the window when the answer is Close", async () => {
+    const h = harness(true);
+    await createPrintPreview(h.deps)(source());
+
+    h.preventUnload();
+    await vi.waitFor(() => expect(h.win.destroy).toHaveBeenCalledOnce());
+
+    expect(h.deps.confirmClose).toHaveBeenCalledWith(h.win);
+    expect(h.deps.removePdf).toHaveBeenCalledWith("C:/tmp/print-preview-x/Meeting minutes.pdf");
+  });
+
+  it("keeps the window and its marks when the answer is Keep editing", async () => {
+    const h = harness(false);
+    await createPrintPreview(h.deps)(source());
+
+    h.preventUnload();
+    await vi.waitFor(() => expect(h.deps.confirmClose).toHaveBeenCalledOnce());
+    await Promise.resolve();
+
+    expect(h.win.destroy).not.toHaveBeenCalled();
+    expect(h.deps.removePdf).not.toHaveBeenCalled();
+  });
+
+  it("asks once while the question is open", async () => {
+    let answer: (close: boolean) => void = () => undefined;
+    const h = harness(new Promise<boolean>((resolve) => (answer = resolve)));
+    await createPrintPreview(h.deps)(source());
+
+    h.preventUnload();
+    h.preventUnload();
+    expect(h.deps.confirmClose).toHaveBeenCalledOnce();
+
+    answer(true);
+    await vi.waitFor(() => expect(h.win.destroy).toHaveBeenCalledOnce());
+  });
+
+  it("asks again after Keep editing", async () => {
+    const h = harness(false);
+    await createPrintPreview(h.deps)(source());
+
+    h.preventUnload();
+    await vi.waitFor(() => expect(h.deps.confirmClose).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    h.preventUnload();
+
+    expect(h.deps.confirmClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes without asking while the app quits", async () => {
+    const h = harness(false);
+    h.deps.closingWithoutAsking.mockReturnValue(true);
+    await createPrintPreview(h.deps)(source());
+
+    expect(h.preventUnload()).toHaveBeenCalledOnce();
+    expect(h.deps.confirmClose).not.toHaveBeenCalled();
+  });
+
+  it("leaves the close alone when the question fails", async () => {
+    const h = harness(Promise.reject(new Error("no dialog")));
+    await createPrintPreview(h.deps)(source());
+
+    h.preventUnload();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(h.win.destroy).not.toHaveBeenCalled();
+  });
+});
+
+describe("Escape in the preview", () => {
+  it("closes the window, through the same question", async () => {
+    const h = harness(true);
+    await createPrintPreview(h.deps)(source());
+
+    expect(h.press("Escape")).toHaveBeenCalledOnce();
+    expect(h.win.close).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(h.win.destroy).toHaveBeenCalledOnce());
+  });
+
+  it("ignores other keys and the key coming back up", async () => {
+    const h = harness(true);
+    await createPrintPreview(h.deps)(source());
+
+    expect(h.press("Enter")).not.toHaveBeenCalled();
+    expect(h.press("Escape", "keyUp")).not.toHaveBeenCalled();
+    expect(h.win.close).not.toHaveBeenCalled();
   });
 });

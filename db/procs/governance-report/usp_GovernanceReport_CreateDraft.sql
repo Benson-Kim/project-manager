@@ -133,28 +133,29 @@ BEGIN
 
     IF @ProjectToken IS NULL
     BEGIN
-        DECLARE @Words TABLE (Ord INT NOT NULL, Word NVARCHAR(400) NOT NULL);
-        INSERT INTO @Words (Ord, Word)
-        SELECT ordinal, value FROM STRING_SPLIT(ISNULL(@ProjectName, N''), N' ', 1)
-        WHERE PATINDEX(N'%[A-Za-z0-9]%', value COLLATE Latin1_General_BIN) > 0;
-
-        IF (SELECT COUNT(*) FROM @Words) = 1
+        DECLARE @Name NVARCHAR(400) = ISNULL(@ProjectName, N''), @At INT = 1, @Ch NCHAR(1),
+                @WordCount INT = 0, @WordCounted BIT = 0,
+                @Initials NVARCHAR(400) = N'', @FirstWord NVARCHAR(400) = N'';
+        WHILE @At <= LEN(@Name)
         BEGIN
-            DECLARE @Word NVARCHAR(400) = (SELECT Word FROM @Words), @At INT = 1, @Kept NVARCHAR(400) = N'';
-            WHILE @At <= LEN(@Word)
+            SET @Ch = SUBSTRING(@Name, @At, 1);
+            IF UNICODE(@Ch) = 32
+                SET @WordCounted = 0;
+            ELSE IF @Ch COLLATE Latin1_General_BIN LIKE N'[A-Za-z0-9]'
             BEGIN
-                IF SUBSTRING(@Word, @At, 1) COLLATE Latin1_General_BIN LIKE N'[A-Za-z0-9]'
-                    SET @Kept += SUBSTRING(@Word, @At, 1);
-                SET @At += 1;
+                IF @WordCounted = 0
+                BEGIN
+                    SET @WordCount += 1;
+                    SET @WordCounted = 1;
+                    SET @Initials += @Ch;
+                END;
+                IF @WordCount = 1
+                    SET @FirstWord += @Ch;
             END;
-            SET @ProjectToken = @Kept;
-        END
-        ELSE
-            SELECT @ProjectToken = STRING_AGG(
-                       SUBSTRING(Word, PATINDEX(N'%[A-Za-z0-9]%', Word COLLATE Latin1_General_BIN), 1), N'')
-                   WITHIN GROUP (ORDER BY Ord)
-            FROM @Words;
+            SET @At += 1;
+        END;
 
+        SET @ProjectToken = CASE WHEN @WordCount = 1 THEN @FirstWord ELSE @Initials END;
         SET @ProjectToken = LEFT(UPPER(ISNULL(@ProjectToken, N'')), 8);
     END;
 

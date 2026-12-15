@@ -3,7 +3,7 @@
 import { createContext, useContext } from "react";
 import { messages } from "@/lib/messages";
 import type { CrossLinkItem } from "../schemas/cross-link";
-import type { LocationAnchor } from "../schemas/location";
+import type { LocationAnchor, StickyColor } from "../schemas/location";
 import type { PageNoteItem } from "../schemas/page-note";
 import type { EndpointWithLabel } from "../schemas/cross-link";
 import type { PendingCrossLinkSource } from "./pending-link-storage";
@@ -22,6 +22,10 @@ export interface CrossLinkMenuContextValue {
   cancelPendingCrossLink: () => void;
   openEditCrossLink: (link: CrossLinkItem) => void;
   openDeleteCrossLink: (link: CrossLinkItem) => void;
+  changeCrossLink: (
+    link: CrossLinkItem,
+    change: { noteText?: string | null; color?: StickyColor },
+  ) => void;
   refresh: () => void;
 }
 

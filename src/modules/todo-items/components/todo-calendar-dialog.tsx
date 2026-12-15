@@ -19,7 +19,7 @@ import { overlapNote } from "../overlaps";
 import { defaultCalendarForm, slotFromForm, type CalendarForm } from "../schemas/calendar-slot";
 import type { TodoItemListRow } from "../schemas/todo-item";
 import { todoItemFormValues } from "../schemas/todo-item-form";
-import { slotProblem } from "../schemas/todo-schedule";
+import { slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
 import { slotOf } from "../planner";
 
 const P = messages.todoItems.planner;
@@ -130,7 +130,7 @@ export function TodoCalendarButton({
       now: localWallClock().slice(0, 16),
       startWas: booked?.start,
     });
-    if (problem) return setError(P[problem]);
+    if (problem) return setError(slotProblemMessage(problem, slot.start));
     startTransition(() => save(form));
   }
 

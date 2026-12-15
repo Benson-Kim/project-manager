@@ -162,6 +162,7 @@ export const stickyNoteSchema = z.object({
   x: pct.min(0).max(PAGE_SHEET_WIDTH).catch(8),
   y: pct.min(0).max(20_000).catch(8),
   text: z.string().max(STICKY_TEXT_MAX),
+  hidden: z.boolean().optional().catch(undefined),
 });
 
 export type StickyNote = z.infer<typeof stickyNoteSchema>;

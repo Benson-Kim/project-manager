@@ -376,7 +376,8 @@ export function BoardWorkspace({
                 anchorKind="subrecord"
                 anchorKey={`card:${card.BoardCardId}`}
                 subEntityId={card.BoardCardId}
-                className="mt-1.5"
+                // Clear of the drag handle, which shows over the card's left edge on hover.
+                className="ms-2 mt-1.5"
               />
             </>
           );

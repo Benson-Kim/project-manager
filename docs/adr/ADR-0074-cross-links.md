@@ -113,6 +113,13 @@ not delete.
     per-person table: `End{A,B}Hidden` on `app.CrossLink` (each end hides on its own screen) and
     `IsHidden` on `app.PageNote`, saved through the existing update procs with their RowVer and
     audit. A hide names the end it applies to.
+- **Beside a record.** A link drawn on a Kanban card, a list row or a Gantt bar is the same folded
+  note. Pressing it opens the note over the page, where its words and colour can be changed, and
+  the link inside leads to the other end, whose own note leads back.
+- **Saving while still writing.** One window's saves to one note go out one at a time, each on top of
+  the version the one before it left, and a list read that began earlier never brings old words back.
+  A note changed in another window is still refused when both changed the same words; otherwise the
+  change is put on top of the newest version, once.
 
 ## 4. Consequences & Trade-offs
 

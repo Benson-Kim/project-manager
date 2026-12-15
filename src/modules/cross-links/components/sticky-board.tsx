@@ -9,8 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { StickyNote } from "@/components/ui/sticky-note";
-import { messages } from "@/lib/messages";
-import { StickyMark, STICKY_MARK_TRIGGER } from "./sticky-mark";
+import { FoldedNote } from "./sticky-mark";
 import {
   STICKY_NOTE_WIDTH,
   STICKY_POS_MAX,
@@ -150,17 +149,15 @@ export function StickyBoard({
       {notes.map((note) => {
         if (note.hidden)
           return (
-            <button
+            <FoldedNote
               key={note.key}
-              type="button"
-              data-testid={`sticky-note-${note.key}-mark`}
-              aria-label={messages.sticky.show(note.markLabel ?? note.text.slice(0, 40))}
-              onClick={() => onHide?.(note.key, false)}
-              style={{ left: stickyLeft(note.x), top: `${note.y}px` }}
-              className={`${STICKY_MARK_TRIGGER} pointer-events-auto absolute`}
-            >
-              <StickyMark kind="linked" color={note.color} size="dock" />
-            </button>
+              testId={`sticky-note-${note.key}-mark`}
+              label={note.markLabel ?? note.text.slice(0, 40)}
+              color={note.color}
+              x={note.x}
+              y={note.y}
+              onOpen={() => onHide?.(note.key, false)}
+            />
           );
         const moving = held === note.key && at !== null;
         return (

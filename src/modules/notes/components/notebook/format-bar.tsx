@@ -3,6 +3,8 @@
 import type { Editor } from "@tiptap/react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { ContextMenu } from "@/components/ui/context-menu";
+import { MenuButton } from "@/components/ui/menu";
 import { usePopoverPlacement } from "@/components/ui/popover-placement";
 import { SharedEditorToolbar, useSharedToolbar } from "@/components/ui/rich-text/shared-toolbar";
 import { useToast } from "@/components/ui/toast";
@@ -73,7 +75,8 @@ export interface FormatBarProps {
   onAddTab: () => void;
   onRenameTab: (sectionId: number, title: string) => void;
   onDeleteTab: (sectionId: number) => void;
-  onMoveTab: (offset: -1 | 1) => void;
+  /** Moves a tab one place; the open tab unless another is named. */
+  onMoveTab: (offset: -1 | 1, sectionId?: number) => void;
   onRemoveTabs: () => void;
   canCreate: boolean;
   canUpdate: boolean;
@@ -188,6 +191,12 @@ function Tabs({
 }: FormatBarProps) {
   const index = sections.findIndex((s) => s.NoteSectionId === activeSectionId);
   const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [menu, setMenu] = useState<{ sectionId: number; at: { x: number; y: number } } | null>(
+    null,
+  );
+  const canRemoveOne = canDelete && sections.length > 1;
+  const menuAt = menu ? sections.findIndex((s) => s.NoteSectionId === menu.sectionId) : -1;
+  const menuTab = menuAt >= 0 ? sections[menuAt] : undefined;
 
   return (
     <div className="flex min-w-0 items-center gap-1">
@@ -224,12 +233,20 @@ function Tabs({
                 role="tab"
                 tabIndex={0}
                 aria-selected={active}
-                aria-keyshortcuts={tabShortcuts(canUpdate, canDelete && sections.length > 1)}
+                aria-keyshortcuts={tabShortcuts(canUpdate, canRemoveOne)}
                 data-testid="note-section"
                 title={canUpdate ? M.tabHint : undefined}
                 onClick={() => onSelectSection(tab.NoteSectionId)}
                 onDoubleClick={() => {
                   if (canUpdate) setRenamingId(tab.NoteSectionId);
+                }}
+                onContextMenu={(event) => {
+                  if (!canUpdate && !canRemoveOne) return;
+                  event.preventDefault();
+                  setMenu({
+                    sectionId: tab.NoteSectionId,
+                    at: { x: event.clientX, y: event.clientY },
+                  });
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
@@ -238,7 +255,7 @@ function Tabs({
                   } else if (event.key === "F2" && canUpdate) {
                     event.preventDefault();
                     setRenamingId(tab.NoteSectionId);
-                  } else if (event.key === "Delete" && canDelete && sections.length > 1) {
+                  } else if (event.key === "Delete" && canRemoveOne) {
                     event.preventDefault();
                     onDeleteTab(tab.NoteSectionId);
                   }
@@ -250,7 +267,7 @@ function Tabs({
                 }`}
               >
                 <span className="max-w-[130px] truncate">{tab.Title}</span>
-                {canDelete && sections.length > 1 ? (
+                {canRemoveOne ? (
                   // Not a button: a control inside a tab is a control a screen reader can land on
                   // with nowhere to go, and a negative tabindex does not change that. It is a mark
                   // the mouse can hit, and the keyboard removes the tab with Delete instead.
@@ -262,7 +279,11 @@ function Tabs({
                     }}
                     title={M.deleteTab}
                     data-testid="note-tab-delete"
-                    className="shrink-0 cursor-pointer text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 hover:text-rose-500"
+                    className={`shrink-0 cursor-pointer text-slate-400 transition-opacity hover:text-rose-500 ${
+                      active
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                    }`}
                   >
                     <svg
                       className="h-3 w-3"
@@ -281,6 +302,48 @@ function Tabs({
             );
           })}
         </div>
+      ) : null}
+
+      {menu && menuTab ? (
+        <ContextMenu at={menu.at} label={M.tabMenu(menuTab.Title)} onClose={() => setMenu(null)}>
+          {canUpdate ? (
+            <>
+              <MenuButton
+                testId="note-tab-menu-rename"
+                shortcut={{ label: "F2", keys: "F2" }}
+                onClick={() => setRenamingId(menuTab.NoteSectionId)}
+              >
+                {M.renameTab}
+              </MenuButton>
+              {menuAt > 0 ? (
+                <MenuButton
+                  testId="note-tab-menu-left"
+                  onClick={() => onMoveTab(-1, menuTab.NoteSectionId)}
+                >
+                  {M.moveTabLeft}
+                </MenuButton>
+              ) : null}
+              {menuAt < sections.length - 1 ? (
+                <MenuButton
+                  testId="note-tab-menu-right"
+                  onClick={() => onMoveTab(1, menuTab.NoteSectionId)}
+                >
+                  {M.moveTabRight}
+                </MenuButton>
+              ) : null}
+            </>
+          ) : null}
+          {canRemoveOne ? (
+            <MenuButton
+              testId="note-tab-menu-delete"
+              tone="danger"
+              shortcut={{ label: "Del", keys: "Delete" }}
+              onClick={() => onDeleteTab(menuTab.NoteSectionId)}
+            >
+              {M.deleteTab}
+            </MenuButton>
+          ) : null}
+        </ContextMenu>
       ) : null}
 
       {canCreate ? (
@@ -328,7 +391,7 @@ function Tabs({
             <button
               type="button"
               onClick={onRemoveTabs}
-              title={M.removeTabs}
+              title={M.removeTabsHint}
               aria-label={M.removeTabs}
               data-testid="note-tabs-remove"
               className={`${TAB_ACTION} text-[11px]`}

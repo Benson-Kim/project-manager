@@ -54,7 +54,7 @@ import {
 import { matchesTodoFilters } from "../calendar";
 import { crowdedGroups, overlapBlockView } from "../overlaps";
 import type { TodoPlannerData } from "../queries/load-todo-planner";
-import { slotProblem } from "../schemas/todo-schedule";
+import { slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
 import type { PlannerBlock as PlannerEntry } from "../planner";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
 import { NonWorkingDaysButton } from "./non-working-days-button";
@@ -141,7 +141,7 @@ function draftSpan(draft: Draft): { top: number; bottom: number } | null {
 function readDraft(draft: Draft, startWas?: string): { slot: Slot } | { problem: string } {
   if (!TIME.test(draft.start) || !TIME.test(draft.end)) return { problem: P.timeFormat };
   const slot = typedSlot(draft.day, draft.start, draft.end, { now: userNow(null), startWas });
-  return slot.problem ? { problem: P[slot.problem] } : { slot };
+  return slot.problem ? { problem: slotProblemMessage(slot.problem, slot.start) } : { slot };
 }
 
 function minuteAt(clientY: number, column: HTMLElement): number {
@@ -409,7 +409,7 @@ export function TodoPlanner({
     const startWas = waiting(todo) ? undefined : todo.start;
     const problem = slotProblem(slot.start, slot.end, { now: userNow(null), startWas });
     if (problem) {
-      setError(P[problem]);
+      setError(slotProblemMessage(problem, slot.start));
       return false;
     }
     const mark: Slot = { start: slot.start, end: slot.end };

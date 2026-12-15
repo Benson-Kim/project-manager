@@ -45,6 +45,11 @@ export function slotProblem(start: string, end: string, clock?: SlotClock): Slot
   return null;
 }
 
+/** What to say about a slot's problem; a start in the past says which time has passed. */
+export function slotProblemMessage(problem: SlotProblem, start: string): string {
+  return problem === "past" ? t.past(start.slice(11, 16), start.slice(0, 10)) : t[problem];
+}
+
 const plannerTime = z.string().refine(isPlannerTime, t.timeFormat);
 const id = z.number().int().positive();
 const localNow = z.string().regex(LOCAL_WALL_CLOCK).optional();
@@ -62,7 +67,7 @@ function checkSlot(
     ctx.addIssue({
       code: "custom",
       path: [problem === "past" ? "start" : "end"],
-      message: t[problem],
+      message: slotProblemMessage(problem, value.start),
     });
   }
 }

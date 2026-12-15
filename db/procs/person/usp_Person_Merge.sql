@@ -3,7 +3,7 @@
 -- the source points at the target afterwards, and the source is soft-deleted.
 --   * Repointed: project members, stakeholder rows, the project's manager / analyst / sponsor,
 --     risk owners, activity assignees and requesters, to-do assignees, question assignees, note
---     owners, days off, and the assignment index.
+--     owners, product owners and approvers, days off, and the assignment index.
 --   * Refused 50005 DUPLICATE when both hold a live stakeholder row in one project: which of the
 --     two rows survives is a decision for a person on that project's register.
 --   * Refused 50004 VALIDATION when both sign in: one person has at most one account.
@@ -83,12 +83,15 @@ BEGIN
     UPDATE app.TodoItem SET AssigneePersonId = @TargetPersonId WHERE AssigneePersonId = @SourcePersonId;
     UPDATE app.QuestionAnswer SET AssignedToPersonId = @TargetPersonId WHERE AssignedToPersonId = @SourcePersonId;
     UPDATE app.Note SET OwnerPersonId = @TargetPersonId WHERE OwnerPersonId = @SourcePersonId;
+    UPDATE app.ProductDescription SET OwnerPersonId = @TargetPersonId WHERE OwnerPersonId = @SourcePersonId;
+    UPDATE app.ProductDescription SET ApproverPersonId = @TargetPersonId WHERE ApproverPersonId = @SourcePersonId;
 
     UPDATE d SET IsDeleted = 1, DeletedAtUtc = @Now, DeletedBy = @ActorUserId
     FROM app.NonWorkingDay AS d
     WHERE d.PersonId = @SourcePersonId AND d.IsDeleted = 0
       AND EXISTS (SELECT 1 FROM app.NonWorkingDay AS t
-                  WHERE t.PersonId = @TargetPersonId AND t.[Date] = d.[Date] AND t.IsDeleted = 0);
+                  WHERE t.PersonId = @TargetPersonId AND t.[Date] = d.[Date] AND t.IsDeleted = 0
+                    AND t.DayKind = d.DayKind AND ISNULL(t.Note, N'') = ISNULL(d.Note, N''));
     UPDATE app.NonWorkingDay
     SET PersonId = @TargetPersonId
     WHERE PersonId = @SourcePersonId;

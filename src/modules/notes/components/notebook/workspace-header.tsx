@@ -399,13 +399,26 @@ export function WorkspaceHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        <span
-          data-testid="note-save-state"
-          className="mr-1.5 hidden items-center gap-1.5 text-[11px] tabular-nums text-slate-500 md:inline-flex dark:text-slate-400"
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-          {status}
-        </span>
+        {dirty && !saving && canUpdate ? (
+          <button
+            type="button"
+            onClick={onSave}
+            data-testid="note-save-state"
+            title={M.saveUnsaved}
+            className="mr-1.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 tabular-nums transition-colors hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+            {status}
+          </button>
+        ) : (
+          <span
+            data-testid="note-save-state"
+            className="mr-1.5 hidden items-center gap-1.5 text-[11px] tabular-nums text-slate-500 md:inline-flex dark:text-slate-400"
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+            {status}
+          </span>
+        )}
 
         {canUpdate ? (
           <button

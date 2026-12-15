@@ -3,6 +3,7 @@ import { toDateInput } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { isPastDay, isPastMinute, userNow } from "@/lib/not-past";
 import { getTodoItemById } from "./repository/todo-items";
+import { slotProblemMessage } from "./schemas/todo-schedule";
 import { listTodoSchedule } from "./repository/todo-schedule";
 
 /**
@@ -46,6 +47,6 @@ export async function assertPastSlotIsStored(
   const booked = await listTodoSchedule({ from: day, to: day }, actorUserId);
   const stored = booked.find((entry) => entry.todoItemId === input.todoItemId);
   if (!stored || stored.start !== input.start) {
-    throw new AppError("VALIDATION", messages.todoItems.planner.past);
+    throw new AppError("VALIDATION", slotProblemMessage("past", input.start));
   }
 }

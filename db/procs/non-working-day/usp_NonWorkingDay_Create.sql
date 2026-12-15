@@ -3,11 +3,12 @@
 -- Two scopes, neither of them a project's:
 --   * a vacation, sick, training or other day off is one person's (ADR-0089). @PersonId NULL
 --     means the actor's own days, kept on the account. Whoever sets someone's days must be allowed to
---     (internal.usp_NonWorkingDay_AssertOwner). Several people away on one date is ordinary; one
---     person keeps one mark a day;
+--     (internal.usp_NonWorkingDay_AssertOwner). Several people away on one date is ordinary, and one
+--     person may have several entries on one day;
 --   * a statutory holiday is set once for the whole app and shows on every project, so it is
 --     Admin only, as the app-wide link settings are, and belongs to nobody.
--- A day already marked in the same scope is left as it is, so re-saving a month is harmless.
+-- An entry that is already there (same owner, day, kind and note) is left as it is, so re-saving
+--   a month is harmless. A date keeps one statutory holiday.
 -- THROW 50001 NOT_FOUND : the person. THROW 50003 FORBIDDEN_ROW : access.
 -- THROW 50004 VALIDATION : the dates, kind or icon.
 USE ProjectManager;
@@ -84,10 +85,12 @@ BEGIN
         SELECT 1 FROM app.NonWorkingDay d WITH (UPDLOCK, HOLDLOCK)
         WHERE d.IsDeleted = 0
           AND d.[Date] = w.[Date]
-          AND ((@PersonId IS NOT NULL AND d.PersonId = @PersonId)
-               OR (@PersonId IS NULL AND @OwnerUserId IS NULL
-                   AND d.UserId IS NULL AND d.PersonId IS NULL)
-               OR (@PersonId IS NULL AND d.UserId = @OwnerUserId))
+          AND ((@PersonId IS NULL AND @OwnerUserId IS NULL
+                AND d.UserId IS NULL AND d.PersonId IS NULL)
+               OR (((@PersonId IS NOT NULL AND d.PersonId = @PersonId)
+                    OR (@PersonId IS NULL AND d.UserId = @OwnerUserId))
+                   AND d.DayKind = @DayKind
+                   AND ISNULL(d.Note, N'') = ISNULL(@Note, N'')))
     );
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)

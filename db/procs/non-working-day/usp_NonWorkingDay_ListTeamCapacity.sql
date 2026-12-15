@@ -54,7 +54,7 @@ BEGIN
     WHERE d.IsDeleted = 0 AND d.DayKind = N'holiday'
       AND d.[Date] BETWEEN @From AND @To
     UNION ALL
-    SELECT t.PersonId,
+    SELECT DISTINCT t.PersonId,
            t.DisplayName,
            d.[Date],
            CAST(N'Unavailable' AS NVARCHAR(20))

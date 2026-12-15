@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { registerSaveWork } from "@/components/shell/save-work";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
@@ -338,18 +339,21 @@ export function NotebookWorkspace({
     });
   };
 
-  // Ctrl/Cmd + S saves the page, as it does everywhere else in the app.
-  const savePageRef = useRef(savePage);
+  // Ctrl/Cmd + S and the desktop app's Save reach the page through the app's one save shortcut.
+  const saveWorkRef = useRef<() => void>(() => undefined);
   useEffect(() => {
-    savePageRef.current = savePage;
+    saveWorkRef.current = () => {
+      if (unsaved) savePage();
+      else toast({ variant: "info", title: M.allSaved });
+    };
   });
+  useEffect(() => {
+    if (!canUpdate) return;
+    return registerSaveWork(() => saveWorkRef.current());
+  }, [canUpdate]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        savePageRef.current();
-      }
       if (event.key === "Escape") {
         setCroppingImageId(null);
         setSelectedImageId(null);
@@ -632,6 +636,8 @@ export function NotebookWorkspace({
   const notebook = notebooks.find((n) => n.NotebookId === note.NotebookId) ?? null;
   const openComments = comments.filter((c) => c.StatusKey === "open").length;
 
+  const unsavedPageTitle = draft.title.trim() || M.untitledPage;
+
   /** Runs next now, or once the user agrees to discard the open page's edits. */
   const guard = (next: () => void) => {
     if (draft.dirty) setAfterDiscard(() => next);
@@ -643,7 +649,6 @@ export function NotebookWorkspace({
     if (next) guard(() => setActivePageId(next.NoteTabId));
   };
 
-  const sectionIndex = section ? sections.indexOf(section) : -1;
   const deletingTab = sections.find((s) => s.NoteSectionId === tabToDelete) ?? null;
   const deletingTabPages =
     groups.find((g) => g.section?.NoteSectionId === tabToDelete)?.pages.length ?? 0;
@@ -690,13 +695,15 @@ export function NotebookWorkspace({
     );
   };
 
-  const moveTab = (offset: -1 | 1) => {
-    const neighbour = sections[sectionIndex + offset];
-    if (!section || !neighbour) return;
+  const moveTab = (offset: -1 | 1, sectionId = section?.NoteSectionId) => {
+    const at = sections.findIndex((s) => s.NoteSectionId === sectionId);
+    const tab = sections[at];
+    const neighbour = sections[at + offset];
+    if (!tab || !neighbour) return;
     run(() =>
       reorderNoteSectionsAction({
         noteId: note.NoteId,
-        order: swapInOrder(tabOrder, section.NoteSectionId, neighbour.NoteSectionId),
+        order: swapInOrder(tabOrder, tab.NoteSectionId, neighbour.NoteSectionId),
       }),
     );
   };
@@ -1155,6 +1162,7 @@ export function NotebookWorkspace({
                 onColour={(id, colour) => changeSticky(id, (n) => ({ ...n, colour }))}
                 onText={(id, text) => changeSticky(id, (n) => ({ ...n, text }))}
                 onRemove={removeSticky}
+                onHide={(id, hidden) => changeSticky(id, (n) => ({ ...n, hidden }))}
               />
 
               <footer className="nb-dim mt-14 flex items-center justify-between border-t border-slate-100 pt-4 text-[11px] text-slate-400 dark:border-slate-800/80">
@@ -1192,7 +1200,7 @@ export function NotebookWorkspace({
               onQuote={setQuote}
               onTab={setDrawer}
               onClose={() => setDrawer(null)}
-              onRun={(call) => run(call as never)}
+              onRun={(call, onOk) => run(call as never, onOk)}
             />
           ) : null}
         </div>
@@ -1268,7 +1276,7 @@ export function NotebookWorkspace({
             }
           }}
           title={messages.feedback.unsavedChangesTitle}
-          body={messages.feedback.unsavedChangesBody}
+          body={M.unsavedWork(draft.dirty ? unsavedPageTitle : null, noteTitleDirty)}
           confirmLabel={messages.feedback.discard}
           onConfirm={() => {
             const resume = resumeNav.current;
@@ -1282,7 +1290,7 @@ export function NotebookWorkspace({
           open={afterDiscard !== null}
           onOpenChange={(open) => !open && setAfterDiscard(null)}
           title={M.discardTitle}
-          body={messages.feedback.unsavedChangesBody}
+          body={M.unsavedWork(unsavedPageTitle, false)}
           confirmLabel={messages.feedback.discard}
           onConfirm={() => {
             const next = afterDiscard;

@@ -35,6 +35,8 @@ const MODULES: Record<string, string> = {
   "quality-record": "governance",
   "project-benefit": "governance",
   "follow-on-action": "governance",
+  // The product register: one description per product of the plan (migration 147).
+  "product-description": "governance",
   // The lessons log and the cross-project lessons library (migration 120).
   lesson: "governance",
   // The governance reports a board reads, and the cover block they carry (migration 121).
@@ -224,6 +226,8 @@ const EXEMPT: Record<string, string> = {
     "internal: holds one space's whiteboard names inside the create and rename procs, after their access check",
   usp_RequirementCanvas_AssertDetails:
     "internal: runs inside the canvas write procs, after their access check",
+  usp_ProductDescription_AssertFields:
+    "internal: runs inside the product description create and update procs, after their access check",
   usp_Todo_FollowBoardCards:
     "internal: runs inside usp_Board_SetProject and usp_BoardCard_Delete, after their access check",
   usp_RequirementLinkRule_List: "app-wide settings, not project data; any active user reads them",
@@ -479,6 +483,9 @@ const VERB_BY_PROC: Record<string, string> = {
   usp_FollowOnAction_ListForTransfer: "read",
   usp_Lesson_ListForTransfer: "read",
   usp_GovernanceReport_ListForTransfer: "read",
+  usp_ProductDescription_ListForTransfer: "read",
+  // The product register's tiles read the register.
+  usp_ProductDescription_Summary: "read",
   usp_RequirementLink_Create: "update",
   usp_RequirementLink_Delete: "update",
   usp_Requirement_DeleteImpact: "delete",

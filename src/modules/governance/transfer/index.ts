@@ -3,6 +3,7 @@ import { execProcSets, execProcTx, type DbTransaction, type ProcParams } from "@
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 import { defineTransfer } from "@/modules/transfer/registry";
 import { visibilityScopeSchema } from "@/lib/visibility";
+import { PRODUCT_STATUSES, PRODUCT_TYPES } from "../schemas/product-description";
 import { REPORT_TYPES } from "../schemas/report";
 import { RAG_STATUSES } from "../schemas/stage-tolerance";
 import {
@@ -13,6 +14,7 @@ import {
   type FollowOnEntry,
   type GovernancePayload,
   type LessonEntry,
+  type ProductEntry,
   type QualityEntry,
   type ReportEntry,
   type StageEntry,
@@ -93,6 +95,23 @@ const qualityRow = z.object({
   ReviewerStakeholderId: localRef,
   OffSpecIssueId: localRef,
   EvidenceAttachmentId: localRef,
+  ...common,
+});
+
+const productRow = z.object({
+  ProductDescriptionId: z.number().int(),
+  ExportUid: uid,
+  DeliverableExportUid: optionalUid,
+  StageExportUid: optionalUid,
+  ProductType: z.enum(PRODUCT_TYPES),
+  QualityMethod: line,
+  TargetDate: date,
+  Status: z.enum(PRODUCT_STATUSES),
+  AcceptanceCriteria: z.string(),
+  OwnerPersonId: localRef,
+  OwnerName: line,
+  ApproverPersonId: localRef,
+  ApproverName: line,
   ...common,
 });
 
@@ -231,6 +250,7 @@ interface Registers {
   stages: z.infer<typeof stageRow>[];
   tolerances: z.infer<typeof toleranceRow>[];
   qualityRecords: z.infer<typeof qualityRow>[];
+  productDescriptions: z.infer<typeof productRow>[];
   benefits: z.infer<typeof benefitRow>[];
   followOnActions: z.infer<typeof followOnRow>[];
   lessons: z.infer<typeof lessonRow>[];
@@ -244,6 +264,7 @@ const EMPTY: Registers = {
   stages: [],
   tolerances: [],
   qualityRecords: [],
+  productDescriptions: [],
   benefits: [],
   followOnActions: [],
   lessons: [],
@@ -269,6 +290,7 @@ async function loadRegisters(projectId: number | null, actorUserId: number): Pro
     stages: await one("usp_ProjectStage_ListForTransfer", stageRow, params),
     tolerances: await one("usp_Tolerance_ListForTransfer", toleranceRow, params),
     qualityRecords: await one("usp_QualityRecord_ListForTransfer", qualityRow, params),
+    productDescriptions: await one("usp_ProductDescription_ListForTransfer", productRow, params),
     benefits: await one("usp_ProjectBenefit_ListForTransfer", benefitRow, params),
     followOnActions: await one("usp_FollowOnAction_ListForTransfer", followOnRow, params),
     lessons: await one("usp_Lesson_ListForTransfer", lessonRow, params),
@@ -358,6 +380,14 @@ const qualityValues = (row: z.infer<typeof qualityRow>) => ({
   approvalNotes: row.ApprovalNotes,
 });
 
+const productValues = (row: z.infer<typeof productRow>) => ({
+  productType: row.ProductType,
+  qualityMethod: row.QualityMethod,
+  targetDate: optionalDay(row.TargetDate),
+  status: row.Status,
+  acceptanceCriteria: row.AcceptanceCriteria,
+});
+
 const benefitValues = (row: z.infer<typeof benefitRow>) => ({
   title: row.Title,
   category: row.Category,
@@ -442,6 +472,14 @@ function buildGovernancePayload(registers: Registers): GovernancePayload {
       stageUid: ref(row.StageExportUid),
       ...qualityValues(row),
     }));
+  const productDescriptions: ProductEntry[] = live(registers.productDescriptions)
+    .filter((row) => row.DeliverableExportUid !== null)
+    .map((row) => ({
+      uid: lower(row.ExportUid),
+      deliverableUid: lower(row.DeliverableExportUid ?? ""),
+      stageUid: ref(row.StageExportUid),
+      ...productValues(row),
+    }));
   const benefits: BenefitEntry[] = live(registers.benefits).map((row) => ({
     uid: lower(row.ExportUid),
     ...benefitValues(row),
@@ -462,7 +500,16 @@ function buildGovernancePayload(registers: Registers): GovernancePayload {
     workPackageUids: row.WorkPackageExportUidsJson,
     ...reportValues(row, registers),
   }));
-  return { stages, tolerances, qualityRecords, benefits, followOnActions, lessons, reports };
+  return {
+    stages,
+    tolerances,
+    qualityRecords,
+    productDescriptions,
+    benefits,
+    followOnActions,
+    lessons,
+    reports,
+  };
 }
 
 /**
@@ -510,6 +557,23 @@ function buildLocal(registers: Registers, deliverableIdsByUid: Record<string, nu
           ReviewerStakeholderId: q.ReviewerStakeholderId,
           OffSpecIssueId: q.OffSpecIssueId,
           EvidenceAttachmentId: q.EvidenceAttachmentId,
+        },
+      ),
+    ),
+    productDescriptions: registers.productDescriptions.map((d) =>
+      row(
+        d.ProductDescriptionId,
+        d,
+        {
+          ...productValues(d),
+          stageUid: ref(d.StageExportUid),
+          deliverableId: deliverableId(ref(d.DeliverableExportUid)),
+        },
+        {
+          OwnerPersonId: d.OwnerPersonId,
+          OwnerName: d.OwnerName,
+          ApproverPersonId: d.ApproverPersonId,
+          ApproverName: d.ApproverName,
         },
       ),
     ),
@@ -690,6 +754,33 @@ async function applyPlan(
               ...op.keep,
             });
       remember(op, row, "QualityRecordId");
+      continue;
+    }
+
+    if (op.table === "productDescriptions") {
+      const params = {
+        KeyDeliverableId: number(v.deliverableId),
+        AcceptanceCriteria: required(v.acceptanceCriteria),
+        ProductType: required(v.productType),
+        StageId: stageId(v.stageUid),
+        QualityMethod: text(v.qualityMethod),
+        TargetDate: dayParam(v.targetDate),
+        Status: required(v.status),
+      };
+      const row =
+        op.id === null
+          ? await write("usp_ProductDescription_Create", {
+              ProjectId: projectId,
+              ...params,
+              ExportUid: op.uid,
+            })
+          : await write("usp_ProductDescription_Update", {
+              ProductDescriptionId: op.id,
+              RowVer: op.rowVer,
+              ...params,
+              ...op.keep,
+            });
+      remember(op, row, "ProductDescriptionId");
       continue;
     }
 

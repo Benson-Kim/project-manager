@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { messages } from "@/lib/messages";
 import {
   applyPlacements,
   boardEdges,
@@ -12,6 +13,7 @@ import {
   itemConnection,
   layoutMoves,
   linkEnds,
+  linksTouching,
   mergeFlowNodes,
   newlyPlacedKeys,
   onCanvasKeySet,
@@ -587,5 +589,46 @@ describe("focus visibility for newly placed cards", () => {
       new Map([["Requirement:3", "Requirement:2"]]),
     );
     expect([...(visible ?? [])].sort()).toEqual(["Requirement:1", "Requirement:2"]);
+  });
+});
+
+describe("removing a card from the canvas", () => {
+  const wbs = item({ ItemId: 4, Kind: "Wbs", Type: "WBS", Ref: "WBS4" });
+  const items = [
+    wbs,
+    item({ ItemId: 1 }),
+    item({ ItemId: 2 }),
+    item({ ItemId: 3, OnCanvas: false }),
+  ];
+  const links = [
+    link({ UpstreamKind: "Wbs", UpstreamId: 4, DownstreamId: 1 }),
+    link({ UpstreamKind: "Wbs", UpstreamId: 4, DownstreamId: 2 }),
+    link({ UpstreamKind: "Wbs", UpstreamId: 4, DownstreamId: 3 }),
+    link({ UpstreamId: 1, DownstreamId: 2 }),
+  ];
+
+  it("counts the links drawn on the canvas that touch the card, upstream or downstream", () => {
+    expect(linksTouching(wbs, items, links)).toHaveLength(2);
+    expect(linksTouching(items[2]!, items, links)).toHaveLength(2);
+  });
+
+  it("leaves out links to cards that are not on the canvas, and other cards' links", () => {
+    expect(linksTouching(wbs, items, links).map((l) => l.DownstreamId)).toEqual([1, 2]);
+    expect(linksTouching(item({ ItemId: 9 }), items, links)).toEqual([]);
+  });
+
+  it("finds none for a card without links, which then goes without a question", () => {
+    expect(linksTouching(wbs, items, [link({ UpstreamId: 1, DownstreamId: 2 })])).toEqual([]);
+  });
+
+  it("says the links are hidden, not deleted", () => {
+    const M = messages.requirements.canvas;
+    expect(M.removeTitle("WBS4")).toBe("Remove WBS4 from the canvas?");
+    expect(M.removeLinksBody(2)).toBe(
+      "Its 2 links are hidden with it, not deleted. Add the item again to bring them back.",
+    );
+    expect(M.removeLinksBody(1)).toBe(
+      "Its link is hidden with it, not deleted. Add the item again to bring it back.",
+    );
   });
 });

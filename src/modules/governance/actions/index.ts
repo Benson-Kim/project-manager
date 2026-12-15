@@ -9,6 +9,11 @@ import {
 } from "../repository/governance-settings";
 import { createLesson, deleteLesson, updateLesson } from "../repository/lessons";
 import {
+  createProductDescription,
+  deleteProductDescription,
+  updateProductDescription,
+} from "../repository/product-descriptions";
+import {
   approveQualityRecord,
   createFollowOnAction,
   createProjectBenefit,
@@ -29,6 +34,11 @@ import {
   updateProjectStage,
 } from "../repository/stages-tolerances";
 import { createLessonInput, deleteLessonInput, updateLessonInput } from "../schemas/lesson";
+import {
+  createProductDescriptionInput,
+  deleteProductDescriptionInput,
+  updateProductDescriptionInput,
+} from "../schemas/product-description";
 import { setProjectGovernanceModeInput, updateGovernanceSettingsInput } from "../schemas/settings";
 import {
   approveQualityRecordInput,
@@ -199,6 +209,37 @@ export const deleteQualityRecordAction = action({
   permission: "governance:delete",
   revalidate: [QUALITY_PAGE],
   handler: (input, ctx) => deleteQualityRecord(input, ctx.session.userId),
+});
+
+/**
+ * The product register (ADR-0094). Same gate as the quality register: `governance:*` resolves to
+ * the project's Manager level and each proc asserts it again. The quality register and the
+ * report drafts read the descriptions, so a change revalidates the quality page too.
+ */
+const PRODUCTS_PAGE = "/projects/[id]/governance/products";
+
+export const createProductDescriptionAction = action({
+  name: "governance.createProductDescription",
+  schema: createProductDescriptionInput,
+  permission: "governance:create",
+  revalidate: [PRODUCTS_PAGE, QUALITY_PAGE],
+  handler: (input, ctx) => createProductDescription(input, ctx.session.userId),
+});
+
+export const updateProductDescriptionAction = action({
+  name: "governance.updateProductDescription",
+  schema: updateProductDescriptionInput,
+  permission: "governance:update",
+  revalidate: [PRODUCTS_PAGE, QUALITY_PAGE],
+  handler: (input, ctx) => updateProductDescription(input, ctx.session.userId),
+});
+
+export const deleteProductDescriptionAction = action({
+  name: "governance.deleteProductDescription",
+  schema: deleteProductDescriptionInput,
+  permission: "governance:delete",
+  revalidate: [PRODUCTS_PAGE, QUALITY_PAGE],
+  handler: (input, ctx) => deleteProductDescription(input, ctx.session.userId),
 });
 
 export const createProjectBenefitAction = action({

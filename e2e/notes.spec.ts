@@ -192,6 +192,40 @@ test("a sticky note is placed, written on and kept on reload", async ({ page }) 
   );
 });
 
+test("a sticky note is minimised to a small note where it was, and opens again", async ({
+  page,
+}) => {
+  await newNotebook(page);
+  await rename(page, `Folded ${Date.now()}`);
+
+  await page.getByTestId("note-insert").click();
+  await page.getByRole("button", { name: M.stickyNote }).click();
+  const sticky = page.locator(`[data-placeholder="${S.placeholder}"]`).first();
+  await sticky.click();
+  await page.keyboard.type("Call the supplier");
+  await page.getByTestId("note-page-title").click();
+
+  const paper = page.locator('[data-testid^="note-sticky-"]').first();
+  const open = (await paper.boundingBox())!;
+  await paper.getByRole("button", { name: S.hide }).click();
+  const mark = page.getByRole("button", { name: S.show("Call the supplier") });
+  await expect(mark).toBeVisible();
+  await expect(sticky).toHaveCount(0);
+  const folded = (await mark.boundingBox())!;
+  expect(folded.width).toBeLessThanOrEqual(24);
+  expect(folded.height).toBeLessThanOrEqual(24);
+  expect(Math.abs(folded.x - open.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(folded.y - open.y)).toBeLessThanOrEqual(2);
+  await savePage(page, "With a folded note");
+
+  await page.reload();
+  await expect(mark).toBeVisible({ timeout: 15_000 });
+  await mark.click();
+  await expect(page.locator(`[data-placeholder="${S.placeholder}"]`).first()).toHaveText(
+    "Call the supplier",
+  );
+});
+
 test("deleting a page asks first and removes it", async ({ page }) => {
   await newNotebook(page);
   await addPage(page, 2);
@@ -215,6 +249,7 @@ test("deleting a page asks first and removes it", async ({ page }) => {
 
 test("adding a page with unsaved edits asks before discarding them", async ({ page }) => {
   await newNotebook(page);
+  await page.getByTestId("note-page-title").fill("Kickoff");
   await editor(page).click();
   await page.keyboard.type("Keep me");
 
@@ -222,6 +257,7 @@ test("adding a page with unsaved edits asks before discarding them", async ({ pa
   await page.getByTestId("note-add-page").click();
   const dialog = page.getByRole("dialog").filter({ hasText: M.discardTitle });
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(M.unsavedWork("Kickoff", false));
   await dialog.getByRole("button", { name: messages.actions.cancel }).click();
   await expect(dialog).toHaveCount(0);
   await openPages(page);
@@ -348,11 +384,21 @@ test("a list search opens the notebook on the page holding the text, where find,
   await page.getByTestId("replace-input").press("Escape");
   await expect(page.getByRole("search", { name: R.find })).toHaveCount(0);
 
-  // Ctrl+S saves the open page, as it does everywhere else in the app.
+  // Ctrl+S saves the open page, as it does everywhere else in the app, and only the page answers.
   await editor(page).press("Control+S");
   await expect(
     page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
   ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(messages.app.nothingToSave)).toHaveCount(0);
+  await expect(page.getByTestId("note-save-state")).toHaveText(M.saved);
+  await editor(page).press("Control+S");
+  await expect(page.getByText(M.allSaved).first()).toBeVisible();
+
+  await editor(page).press("End");
+  await page.keyboard.type(" Three.");
+  await expect(page.getByTestId("note-save-state")).toHaveText(M.unsaved);
+  await page.getByTestId("note-save-state").click();
+  await expect(page.getByTestId("note-save-state")).toHaveText(M.saved, { timeout: 15_000 });
 
   await page.goto(notebookUrl);
   await selectPage(page, 1);
@@ -430,6 +476,35 @@ test("groups pages into tabs, moves a page between them, renames, reorders and r
   await expect(editor(page)).toBeVisible({ timeout: 15_000 });
   expect(await axeClean(page)).toEqual([]);
 
+  // The open tab shows its × without a hover; the others keep it for the hover.
+  const tabCross = (selected: boolean) =>
+    tabs(page)
+      .and(page.locator(`[aria-selected="${selected}"]`))
+      .getByTestId("note-tab-delete");
+  await expect(tabCross(true)).toHaveCSS("opacity", "1");
+  await expect(tabCross(false)).toHaveCSS("opacity", "0");
+
+  // A tab's right-click menu renames, moves and deletes that tab.
+  await tabs(page).nth(1).click({ button: "right" });
+  await expect(page.getByTestId("note-tab-menu-right")).toHaveCount(0);
+  await page.getByTestId("note-tab-menu-left").click();
+  await expect(tabs(page)).toHaveText([M.newTabTitle(1), "Ideas"]);
+  await tabs(page).nth(0).click({ button: "right" });
+  await expect(page.getByTestId("note-tab-menu-left")).toHaveCount(0);
+  await page.getByTestId("note-tab-menu-right").click();
+  await expect(tabs(page)).toHaveText(["Ideas", M.newTabTitle(1)]);
+  await tabs(page).nth(1).click({ button: "right" });
+  await page.getByTestId("note-tab-menu-rename").click();
+  await page.getByTestId("note-tab-title").press("Escape");
+  await expect(tabs(page)).toHaveText(["Ideas", M.newTabTitle(1)]);
+  await tabs(page).nth(1).click({ button: "right" });
+  await page.getByTestId("note-tab-menu-delete").click();
+  const deletingFromMenu = page.getByRole("dialog").filter({ hasText: M.deleteTab });
+  await deletingFromMenu.getByRole("button", { name: messages.actions.cancel }).click();
+  await expect(tabs(page)).toHaveCount(2);
+
+  await expect(page.getByTestId("note-tabs-remove")).toHaveText(M.removeTabs);
+  await expect(page.getByTestId("note-tabs-remove")).toHaveAttribute("title", M.removeTabsHint);
   await page.getByTestId("note-tabs-remove").click();
   const removing = page.getByRole("dialog").filter({ hasText: M.removeTabsConfirm });
   await removing.getByRole("button", { name: M.removeTabs }).click();
@@ -475,11 +550,20 @@ test("the reviews drawer raises a comment on a page, replies to it and closes it
   await savePage(page, "Up for review");
 
   await page.getByTestId("note-reviews").click();
+  const resolvedFilter = page.getByRole("button", { name: M.statusResolved, exact: true });
+  await resolvedFilter.click();
   const comment = page.getByPlaceholder(M.addComment);
   await comment.fill("Is this the signed-off figure?");
   await page.getByTestId("note-comment-post").click();
   const raised = page.getByText("Is this the signed-off figure?");
   await expect(raised).toBeVisible({ timeout: 15_000 });
+  await expect(comment).toHaveValue("");
+
+  await resolvedFilter.click();
+  await expect(page.getByTestId("note-comments-empty")).toHaveText(
+    M.noCommentsMarked(M.statusResolved, 1),
+  );
+  await page.getByRole("button", { name: M.allComments, exact: true }).click();
 
   await page.getByRole("button", { name: M.reply, exact: true }).first().click();
   await page.getByLabel(M.reply, { exact: true }).fill("Checking with finance");

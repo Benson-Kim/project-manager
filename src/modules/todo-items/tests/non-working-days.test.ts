@@ -57,6 +57,16 @@ describe("nonWorkingDaysByDay", () => {
     expect(byDay.get("2026-12-25")?.map((d) => d.nonWorkingDayId)).toEqual([3, 9]);
   });
 
+  it("keeps every entry one person has on one day", () => {
+    const byDay = nonWorkingDaysByDay([
+      day(4, "2026-12-09", "training"),
+      day(2, "2026-12-09", "vacation"),
+      day(3, "2026-12-09", "vacation"),
+    ]);
+    expect(byDay.get("2026-12-09")?.map((d) => d.nonWorkingDayId)).toEqual([2, 3, 4]);
+    expect(daysThatMoveWork(byDay.get("2026-12-09") ?? []).size).toBe(0);
+  });
+
   it("drops days outside the window it is given", () => {
     const byDay = nonWorkingDaysByDay(
       [day(1, "2026-11-30", "off"), day(2, "2026-12-01", "off"), day(3, "2027-01-11", "off")],

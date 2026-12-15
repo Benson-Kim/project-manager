@@ -98,7 +98,7 @@ import { DESKTOP_TOKEN_HEADER } from "./next-bootstrap";
 import { verifyResourceIntegrity } from "./integrity";
 import { paths } from "./paths";
 import { allowPermission } from "./permissions";
-import { createPrintPreview, tempPdfFiles } from "./print-preview";
+import { CLOSE_PREVIEW_QUESTION, createPrintPreview, tempPdfFiles } from "./print-preview";
 import { createSavePage } from "./save-page";
 import {
   dialectFor,
@@ -181,6 +181,9 @@ let databaseRequest: Promise<boolean> | undefined;
 const showPrintPreview = createPrintPreview({
   ...tempPdfFiles(app.getPath("temp")),
   openWindow: (options) => new BrowserWindow({ ...options, icon: paths.icon }),
+  confirmClose: async (win) =>
+    (await dialog.showMessageBox(win, CLOSE_PREVIEW_QUESTION)).response === 0,
+  closingWithoutAsking: () => quitting,
 });
 const savePage = createSavePage({
   async chooseFile(defaultName, parent) {
@@ -417,10 +420,7 @@ async function showContextMenu(contents: WebContents, params: ContextMenuParams)
         if (on) grammar.warm();
         else grammar.stop();
       },
-      printPage: () =>
-        void showPrintPreview(contents, BrowserWindow.fromWebContents(contents) ?? undefined).catch(
-          (err) => pageFailed("print", err),
-        ),
+      printPage: () => void showPrintPreview(contents).catch((err) => pageFailed("print", err)),
       saveWork: () => contents.send(SAVE_WORK_CHANNEL),
       savePageAsPdf: () =>
         void savePage(contents, BrowserWindow.fromWebContents(contents) ?? undefined).catch((err) =>
@@ -1770,7 +1770,7 @@ if (wantsDatabaseDeploy(process.argv)) {
   ipcMain.handle(PRINT_PREVIEW_CHANNEL, (event, ...args) => {
     if (!mainFrameFromApp(event, server?.url) || args.length !== 0)
       throw new Error("Print preview is only for the app's own pages.");
-    return showPrintPreview(event.sender, BrowserWindow.fromWebContents(event.sender) ?? undefined);
+    return showPrintPreview(event.sender);
   });
   registerDatabaseIpc({
     handle: (channel, handler) => ipcMain.handle(channel, handler),

@@ -19,8 +19,8 @@ business. The design has to give the team the second without leaking the first.
 ## Decision
 
 1. **A day away belongs to a person.** `NonWorkingDay.PersonId` names the directory person (R1,
-   migration 134). A statutory holiday names nobody and is app-wide. One live mark per person per
-   date (`UX_NonWorkingDay_Person_Date`); several people away on one date is ordinary.
+   migration 134). A statutory holiday names nobody and is app-wide. Several people away on one date is ordinary, and since migration 148 one person may have
+   several entries on one date; the team capacity read still lists that person once a day.
 
 2. **Who may mark or clear it**: the person themself, an Admin, or a Manager of a live project the
    person belongs to (`internal.usp_NonWorkingDay_AssertOwner`). The Manager level comes from

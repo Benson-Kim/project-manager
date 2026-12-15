@@ -120,6 +120,19 @@ run(async () => {
   });
   const awayIds = team.filter((r) => r.Kind === "Unavailable").map((r) => r.PersonId);
   ok(awayIds.includes(pmPerson) && awayIds.includes(contribPerson), "the team sees both of them away");
+
+  const [pmSecond] = await exec("usp_NonWorkingDay_Create", {
+    DayKind: "training", Icon: "books", Note: null, Dates: JSON.stringify([d(0)]),
+    ActorUserId: PM, PersonId: null,
+  });
+  ok(pmSecond.length === 1, "one person has a second entry on the same date");
+  const [teamAgain] = await exec("usp_NonWorkingDay_ListTeamCapacity", {
+    ActorUserId: VIEWER, ProjectId: P1, From: d(0), To: d(0),
+  });
+  ok(
+    teamAgain.filter((r) => r.Kind === "Unavailable" && r.PersonId === pmPerson).length === 1,
+    "the team sees a person with two entries on a date away once",
+  );
   ok(
     team.every((r) => !("Note" in r) && !("Icon" in r) && !("DayKind" in r)),
     "the team never sees why, nor the note or the mark",
