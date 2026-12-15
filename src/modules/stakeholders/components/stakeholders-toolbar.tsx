@@ -30,7 +30,6 @@ export function StakeholdersToolbar({
       />
       <a
         href={`/projects/${projectId}/stakeholders/export`}
-        download
         data-testid="stakeholders-export-csv"
         className={`${buttonClass("ghost")} min-h-11 print:hidden`}
       >

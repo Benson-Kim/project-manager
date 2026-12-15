@@ -11,7 +11,7 @@ import { MentionPeopleScope } from "@/components/ui/rich-text/mention-people";
 import { RichTextView } from "@/components/ui/rich-text/rich-text-view";
 import { SharedEditorToolbar, SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
 import { auth } from "@/lib/auth/provider";
-import { allowsWithOverrides } from "@/lib/auth/rbac";
+import { permissionCheck } from "@/lib/auth/rbac";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
 import { orNotFound } from "@/lib/row-access";
@@ -66,8 +66,7 @@ export default async function MeetingPage({
     orNotFound(getMeetingRoster(meetingId, session.userId)),
     getProjectAccessInfo(projectId, session.userId),
   ]);
-  const allows = (permission: Parameters<typeof allowsWithOverrides>[2]) =>
-    allowsWithOverrides(access.level, access.overrides, permission);
+  const allows = permissionCheck(access);
   if (!allows("meetings:read")) notFound();
   const meeting = guardProjectScope(workspace.meeting, projectId);
   if (!meeting) notFound();

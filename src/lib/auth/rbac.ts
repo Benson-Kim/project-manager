@@ -151,3 +151,9 @@ export function allowsWithOverrides(
   }
   return canInProject(level, permission);
 }
+
+/** A permission check bound to one person's access level and overrides in one project. */
+export const permissionCheck =
+  (access: { level: AccessLevel | null; overrides: readonly PermissionOverride[] }) =>
+  (permission: Permission): boolean =>
+    allowsWithOverrides(access.level, access.overrides, permission);

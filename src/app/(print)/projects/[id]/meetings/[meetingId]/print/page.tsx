@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
 import { auth } from "@/lib/auth/provider";
-import { allowsWithOverrides } from "@/lib/auth/rbac";
+import { permissionCheck } from "@/lib/auth/rbac";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
 import { takeUserSlot } from "@/lib/rate-limit";
@@ -52,8 +52,7 @@ export default async function MeetingMinutesPrintPage({
     orNotFound(getMeetingWorkspace(meetingId, session.userId)),
     getProjectAccessInfo(projectId, session.userId),
   ]);
-  const allows = (permission: Parameters<typeof allowsWithOverrides>[2]) =>
-    allowsWithOverrides(access.level, access.overrides, permission);
+  const allows = permissionCheck(access);
   if (!allows("meetings:read")) notFound();
   const meeting = guardProjectScope(workspace.meeting, projectId);
   if (!meeting) notFound();

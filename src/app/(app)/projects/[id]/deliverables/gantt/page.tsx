@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
-import { allowsWithOverrides } from "@/lib/auth/rbac";
+import { permissionCheck } from "@/lib/auth/rbac";
 import { flattenSearchParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
@@ -65,8 +65,7 @@ export default async function DeliverablesGanttPage({
       loadLookupLists(KEY_DELIVERABLE_LISTS, session),
       orNull(listBaselines(projectId, session.userId)),
     ]);
-  const allows = (permission: Parameters<typeof allowsWithOverrides>[2]) =>
-    allowsWithOverrides(access.level, access.overrides, permission);
+  const allows = permissionCheck(access);
   if (!allows("key-deliverables:read")) notFound();
   // A deep link to another project's deliverable is treated as not found.
   const openDeliverable = guardProjectScope(openRaw, projectId) ?? undefined;

@@ -1,5 +1,6 @@
 import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
 import { auth } from "@/lib/auth/provider";
+import { emptyReply, retryAfter } from "@/lib/http-replies";
 import { safeErrorMeta } from "@/lib/log";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
@@ -20,7 +21,7 @@ const NO_STORE = "private, no-store";
 export const dynamic = "force-dynamic";
 
 function status(code: number, extra: Record<string, string> = {}): Response {
-  return new Response(null, { status: code, headers: { "Cache-Control": NO_STORE, ...extra } });
+  return emptyReply(code, { ...extra, "Cache-Control": NO_STORE });
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -32,7 +33,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const slot = takeUserSlot("exports", session.userId);
   if (!slot.allowed) {
     logRefusal("calendar-file", "rate-limited");
-    return status(429, { "Retry-After": String(slot.retryAfterSeconds) });
+    return status(429, retryAfter(slot));
   }
   const { id } = await params;
   const projectId = parseProjectId(id);

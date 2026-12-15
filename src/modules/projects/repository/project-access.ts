@@ -1,9 +1,9 @@
 import { cache } from "react";
 import { z } from "zod";
 import {
-  allowsWithOverrides,
   OVERRIDABLE_MODULES,
   OVERRIDE_VERBS,
+  permissionCheck,
   type OverridableModule,
   type PermissionOverride,
 } from "@/lib/auth/rbac";
@@ -87,6 +87,5 @@ export async function getProjectPermissions(
   projectId: number | null,
   actorUserId: number,
 ): Promise<ProjectPermissions> {
-  const { level, overrides } = await getProjectAccessInfo(projectId, actorUserId);
-  return (permission) => allowsWithOverrides(level, overrides, permission);
+  return permissionCheck(await getProjectAccessInfo(projectId, actorUserId));
 }

@@ -1,5 +1,7 @@
 import type { Session } from "@/lib/auth/types";
+import { failedDownload, refuseDownload } from "@/lib/download-refusal";
 import { contentDisposition } from "@/lib/file-names";
+import { fileReply } from "@/lib/http-replies";
 import { getGovernanceSettings } from "../repository/governance-settings";
 import { getGovernanceReport } from "../repository/reports";
 import { renderReportDocx } from "./docx-report";
@@ -27,17 +29,6 @@ export function parseRouteId(raw: string): number | null {
 
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-function refuse(status: number, code: string, message: string): Response {
-  return new Response(JSON.stringify({ ok: false, error: { code, message } }), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-}
-
 /** The file name a download carries: the document number, which is unique inside its project. */
 function fileNameFor(documentNumber: string, extension: string): string {
   const stem = documentNumber.replace(/[\\/:*?"<>|]/g, "-").slice(0, 120) || "report";
@@ -45,6 +36,7 @@ function fileNameFor(documentNumber: string, extension: string): string {
 }
 
 async function respond(
+  request: Request,
   session: Session,
   projectRaw: string,
   reportRaw: string,
@@ -53,56 +45,50 @@ async function respond(
   const projectId = parseRouteId(projectRaw);
   const reportId = parseRouteId(reportRaw);
   if (projectId === null || reportId === null) {
-    return refuse(404, "NOT_FOUND", "Report not found");
+    return refuseDownload(request, 404);
   }
 
-  let bundle: Awaited<ReturnType<typeof getGovernanceReport>>;
   try {
-    bundle = await getGovernanceReport(reportId, session.userId);
-  } catch {
-    // A report the actor cannot reach, and a report that is not there, answer the same way.
-    return refuse(404, "NOT_FOUND", "Report not found");
-  }
-  if (bundle === null || bundle.report.projectId !== projectId) {
-    return refuse(404, "NOT_FOUND", "Report not found");
-  }
+    const bundle = await getGovernanceReport(reportId, session.userId);
+    if (bundle === null || bundle.report.projectId !== projectId) {
+      return refuseDownload(request, 404);
+    }
 
-  const settings = await getGovernanceSettings(session.userId);
-  const { report, revisions, approvals, distribution } = bundle;
-  const body =
-    format === "docx"
-      ? renderReportDocx(report, settings, revisions, approvals, distribution)
-      : renderReportPdf(report, settings, revisions, approvals, distribution);
+    const settings = await getGovernanceSettings(session.userId);
+    const { report, revisions, approvals, distribution } = bundle;
+    const body =
+      format === "docx"
+        ? renderReportDocx(report, settings, revisions, approvals, distribution)
+        : renderReportPdf(report, settings, revisions, approvals, distribution);
 
-  return new Response(new Uint8Array(body), {
-    status: 200,
-    headers: {
-      "Content-Type": format === "docx" ? DOCX_TYPE : "application/pdf",
-      "Content-Disposition": contentDisposition(fileNameFor(report.documentNumber, format)),
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "frame-ancestors 'none'",
-    },
-  });
+    return fileReply(new Uint8Array(body), {
+      contentType: format === "docx" ? DOCX_TYPE : "application/pdf",
+      disposition: contentDisposition(fileNameFor(report.documentNumber, format)),
+    });
+  } catch (err) {
+    return failedDownload(request, `report.${format}`, err);
+  }
 }
 
 /** The 401 a route answers when nobody is signed in. */
-export function refuseUnauthenticated(): Response {
-  return refuse(401, "UNAUTHENTICATED", "Sign in to download this report");
+export function refuseUnauthenticated(request: Request): Response {
+  return refuseDownload(request, 401);
 }
 
 /** GET the Word file of one report, for a session the route has already established. */
 export function governanceReportDocxRoute(
+  request: Request,
   session: Session,
   context: { params: Promise<{ id: string; reportId: string }> },
 ): Promise<Response> {
-  return context.params.then(({ id, reportId }) => respond(session, id, reportId, "docx"));
+  return context.params.then(({ id, reportId }) => respond(request, session, id, reportId, "docx"));
 }
 
 /** GET the A4 PDF of one report, for a session the route has already established. */
 export function governanceReportPdfRoute(
+  request: Request,
   session: Session,
   context: { params: Promise<{ id: string; reportId: string }> },
 ): Promise<Response> {
-  return context.params.then(({ id, reportId }) => respond(session, id, reportId, "pdf"));
+  return context.params.then(({ id, reportId }) => respond(request, session, id, reportId, "pdf"));
 }

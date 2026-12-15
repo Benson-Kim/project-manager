@@ -440,7 +440,10 @@ describe("route inventory", () => {
       )
       .filter((file) => {
         const source = readFileSync(file, "utf8");
-        return !/no-store/.test(source) && !/files\/http/.test(source);
+        const shared =
+          /import \{[^}]*\bNO_STORE\b[^}]*\} from "@\/lib\/http-replies"/.test(source) &&
+          /headers: NO_STORE\b/.test(source);
+        return !shared && !/no-store/.test(source) && !/files\/http/.test(source);
       })
       .map((file) => relative(ROOT, file).split("\\").join("/"));
     expect(missing).toEqual([]);

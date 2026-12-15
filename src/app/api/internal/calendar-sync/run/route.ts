@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { badTokenBucket, hasDispatchToken } from "@/lib/dispatch-auth";
+import { NO_STORE, retryAfter } from "@/lib/http-replies";
 import { refuseIfReadOnly } from "@/lib/licence/write-check";
 import { safeErrorMeta } from "@/lib/log";
 import { takeSlot } from "@/lib/rate-limit";
@@ -10,7 +11,6 @@ import { calendarSyncRuntime } from "@/modules/calendar-sync/sync-runtime";
 
 export const runtime = "nodejs";
 
-const NO_STORE = { "Cache-Control": "no-store" };
 const AREA = "calendar-sync-run";
 const BAD_TOKEN_LIMIT = 10;
 
@@ -36,7 +36,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       logRefusal(AREA, "rate-limited");
       return NextResponse.json(
         { error: "Too many requests" },
-        { status: 429, headers: { ...NO_STORE, "Retry-After": String(slot.retryAfterSeconds) } },
+        { status: 429, headers: retryAfter(slot) },
       );
     }
     logRefusal(AREA, "bad-token");

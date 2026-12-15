@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
-import { allowsWithOverrides } from "@/lib/auth/rbac";
+import { permissionCheck } from "@/lib/auth/rbac";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -80,8 +80,7 @@ export default async function RisksIssuesPage({
     getProjectAccessInfo(projectId, session.userId),
     loadLookupLists(RISK_ISSUE_LISTS, session),
   ]);
-  const allows = (permission: Parameters<typeof allowsWithOverrides>[2]) =>
-    allowsWithOverrides(access.level, access.overrides, permission);
+  const allows = permissionCheck(access);
   if (!allows("risks-issues:read")) notFound();
 
   // Cross-project leak guard: deep links to another project's record yield not-found.

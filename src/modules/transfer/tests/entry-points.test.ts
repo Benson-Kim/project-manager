@@ -15,6 +15,7 @@ vi.mock("@/lib/rate-limit", () => ({ takeUserSlot: (...a: unknown[]) => takeUser
 const { transferExportRoute, parseTransferProjectId, refuseUnauthenticated } =
   await import("../export-route");
 
+const request = new Request("http://localhost/x");
 const session = { userId: 7, role: "User" } as never;
 const context = (id: string, module: string) => ({ params: Promise.resolve({ id, module }) });
 
@@ -58,36 +59,36 @@ describe("the download route", () => {
   });
 
   it("asks nobody to sign in twice", () => {
-    expect(refuseUnauthenticated().status).toBe(401);
+    expect(refuseUnauthenticated(request).status).toBe(401);
   });
 
   it("answers not found for a module that does not travel", async () => {
-    const res = await transferExportRoute(session, context("3", "stakeholders"));
+    const res = await transferExportRoute(request, session, context("3", "stakeholders"));
     expect(res.status).toBe(404);
     expect(buildTransferExport).not.toHaveBeenCalled();
   });
 
   it("answers not found, never forbidden, when the role may not read the module", async () => {
     can.mockReturnValue(false);
-    const res = await transferExportRoute(session, context("3", "governance"));
+    const res = await transferExportRoute(request, session, context("3", "governance"));
     expect(res.status).toBe(404);
   });
 
   it("holds the person to the shared export window", async () => {
     takeUserSlot.mockReturnValue({ allowed: false, retryAfterSeconds: 30 });
-    const res = await transferExportRoute(session, context("3", "governance"));
+    const res = await transferExportRoute(request, session, context("3", "governance"));
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("30");
   });
 
   it("hands back the file as a download that is never framed or cached", async () => {
-    const res = await transferExportRoute(session, context("3", "requirements"));
+    const res = await transferExportRoute(request, session, context("3", "requirements"));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("{}");
     expect(res.headers.get("Content-Disposition")).toContain("attachment");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
+    expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
     expect(buildTransferExport).toHaveBeenCalledWith("requirements", {
       projectId: 3,
       actorUserId: 7,

@@ -1,3 +1,4 @@
+import { emptyReply, retryAfter } from "@/lib/http-replies";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { messages } from "@/lib/messages";
 import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
@@ -17,8 +18,7 @@ import { feedWindow } from "@/modules/calendar-sync/todo-events";
 export const dynamic = "force-dynamic";
 
 const REFRESH_MINUTES = 60;
-const notFound = () =>
-  new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+const notFound = () => emptyReply(404);
 
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const origin = publicOrigin();
@@ -28,11 +28,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   const userId = await resolveCalendarFeed(raw.slice(0, -4));
   if (userId === null) return notFound();
   const slot = takeUserSlot("exports", userId);
-  if (!slot.allowed)
-    return new Response(null, {
-      status: 429,
-      headers: { "Cache-Control": "no-store", "Retry-After": String(slot.retryAfterSeconds) },
-    });
+  if (!slot.allowed) return emptyReply(429, retryAfter(slot));
   // No viewer here: the server's own day decides the window.
   const today = new Date().toISOString().slice(0, 10);
   const events = await loadTodoEvents({

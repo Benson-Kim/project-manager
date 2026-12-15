@@ -54,17 +54,14 @@ export async function loginAction(
       redirectTo: "/",
     });
     // signIn redirects on success (NEXT_REDIRECT is rethrown by the catch).
-    return { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
+    return refusal("INTERNAL");
   } catch (err) {
     if (err instanceof AuthError) {
       // A database that can't be reached fails every sign-in alike, so naming it reveals
       // nothing about the account; calling it a wrong password sent the client hunting
       // for a forgotten one while the database was down (2026-10-12).
       if (isDatabaseUnavailable((err.cause as { err?: unknown } | undefined)?.err)) {
-        return {
-          ok: false,
-          error: { code: "INTERNAL", message: messages.auth.databaseUnavailable },
-        };
+        return refusal("INTERNAL", { message: messages.auth.databaseUnavailable });
       }
       return {
         ok: false,
@@ -116,26 +113,29 @@ async function endSession(redirectTo: string): Promise<void> {
   await signOut({ redirectTo });
 }
 
+function refusal(
+  code: "INTERNAL" | "RATE_LIMITED" | "UNAUTHENTICATED" | "VALIDATION",
+  detail: { message?: string; fieldErrors?: Record<string, string[]> } = {},
+): ActionResult<never> {
+  return { ok: false, error: { code, message: messages.errors[code], ...detail } };
+}
+
+const wrongCurrentPassword = () =>
+  refusal("VALIDATION", {
+    fieldErrors: { currentPassword: [messages.auth.currentPasswordWrong] },
+  });
+
 function mapActionDbError(err: unknown): ActionResult<never> {
   if (isAppError(err) && err.code === "RATE_LIMITED") {
-    return {
-      ok: false,
-      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
-    };
+    return refusal("RATE_LIMITED");
   }
   if (isDatabaseUnavailable(err)) {
-    return {
-      ok: false,
-      error: { code: "INTERNAL", message: messages.auth.databaseUnavailable },
-    };
+    return refusal("INTERNAL", { message: messages.auth.databaseUnavailable });
   }
   if (isDatabaseTimeout(err)) {
-    return {
-      ok: false,
-      error: { code: "INTERNAL", message: messages.errors.databaseTimeout },
-    };
+    return refusal("INTERNAL", { message: messages.errors.databaseTimeout });
   }
-  return { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
+  return refusal("INTERNAL");
 }
 
 type PasswordVerifyResult = { ok: true; matched: boolean } | { ok: false; rateLimited: true };
@@ -159,21 +159,15 @@ export async function changePasswordAction(
     .requireSession({ allowMustChangePassword: true })
     .catch(() => null);
   if (!session) {
-    return {
-      ok: false,
-      error: { code: "UNAUTHENTICATED", message: messages.errors.UNAUTHENTICATED },
-    };
+    return refusal("UNAUTHENTICATED");
   }
 
   if (!(formData instanceof FormData)) {
-    return { ok: false, error: { code: "VALIDATION", message: messages.errors.VALIDATION } };
+    return refusal("VALIDATION");
   }
 
   if (!takeUserSlot("passwordChanges", session.userId).allowed) {
-    return {
-      ok: false,
-      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
-    };
+    return refusal("RATE_LIMITED");
   }
 
   const parsed = changePasswordInput.safeParse(Object.fromEntries(formData.entries()));
@@ -183,10 +177,7 @@ export async function changePasswordAction(
       const key = issue.path.join(".") || "_";
       (fieldErrors[key] ??= []).push(issue.message);
     }
-    return {
-      ok: false,
-      error: { code: "VALIDATION", message: messages.errors.VALIDATION, fieldErrors },
-    };
+    return refusal("VALIDATION", { fieldErrors });
   }
 
   const ip = await getClientIp();
@@ -196,35 +187,19 @@ export async function changePasswordAction(
     if (!account.IsActive) {
       const dummy = await verifyPasswordSafe(UNKNOWN_USER_HASH, parsed.data.currentPassword);
       if (!dummy.ok) {
-        return {
-          ok: false,
-          error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
-        };
+        return refusal("RATE_LIMITED");
       }
       await signOut({ redirect: false }).catch(() => undefined);
-      return {
-        ok: false,
-        error: { code: "UNAUTHENTICATED", message: messages.errors.UNAUTHENTICATED },
-      };
+      return refusal("UNAUTHENTICATED");
     }
     user = await getUserByUsername(account.Username);
   } catch (err) {
     if (isAppError(err) && err.code === "NOT_FOUND") {
       const dummy = await verifyPasswordSafe(UNKNOWN_USER_HASH, parsed.data.currentPassword);
       if (!dummy.ok) {
-        return {
-          ok: false,
-          error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
-        };
+        return refusal("RATE_LIMITED");
       }
-      return {
-        ok: false,
-        error: {
-          code: "VALIDATION",
-          message: messages.errors.VALIDATION,
-          fieldErrors: { currentPassword: [messages.auth.currentPasswordWrong] },
-        },
-      };
+      return wrongCurrentPassword();
     }
     return mapActionDbError(err);
   }
@@ -232,19 +207,9 @@ export async function changePasswordAction(
   if (!user || user.UserId !== session.userId || !user.IsActive) {
     const dummy = await verifyPasswordSafe(UNKNOWN_USER_HASH, parsed.data.currentPassword);
     if (!dummy.ok) {
-      return {
-        ok: false,
-        error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
-      };
+      return refusal("RATE_LIMITED");
     }
-    return {
-      ok: false,
-      error: {
-        code: "VALIDATION",
-        message: messages.errors.VALIDATION,
-        fieldErrors: { currentPassword: [messages.auth.currentPasswordWrong] },
-      },
-    };
+    return wrongCurrentPassword();
   }
 
   const isLocked =
@@ -253,38 +218,22 @@ export async function changePasswordAction(
   if (isLocked) {
     const dummy = await verifyPasswordSafe(UNKNOWN_USER_HASH, parsed.data.currentPassword);
     if (!dummy.ok) {
-      return {
-        ok: false,
-        error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
-      };
+      return refusal("RATE_LIMITED");
     }
     await auditChangePasswordFailed(user.UserId, ip, "locked").catch(() => undefined);
-    return {
-      ok: false,
-      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
-    };
+    return refusal("RATE_LIMITED");
   }
 
   const verified = await verifyPasswordSafe(user.PasswordHash, parsed.data.currentPassword);
   if (!verified.ok) {
-    return {
-      ok: false,
-      error: { code: "RATE_LIMITED", message: messages.errors.RATE_LIMITED },
-    };
+    return refusal("RATE_LIMITED");
   }
   if (!verified.matched) {
     await recordLoginAttempt(user.UserId, false, ip).catch(() => undefined);
     await auditChangePasswordFailed(user.UserId, ip, "wrong_current_password").catch(
       () => undefined,
     );
-    return {
-      ok: false,
-      error: {
-        code: "VALIDATION",
-        message: messages.errors.VALIDATION,
-        fieldErrors: { currentPassword: [messages.auth.currentPasswordWrong] },
-      },
-    };
+    return wrongCurrentPassword();
   }
 
   if (
@@ -313,10 +262,7 @@ export async function changePasswordAction(
   } catch (err) {
     if (isAppError(err) && err.code === "FORBIDDEN_ROW") {
       await signOut({ redirect: false }).catch(() => undefined);
-      return {
-        ok: false,
-        error: { code: "UNAUTHENTICATED", message: messages.errors.UNAUTHENTICATED },
-      };
+      return refusal("UNAUTHENTICATED");
     }
     return mapActionDbError(err);
   }
@@ -337,16 +283,13 @@ export async function changePasswordAction(
       reauthToken,
       redirectTo: "/",
     });
-    return { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
+    return refusal("INTERNAL");
   } catch (err) {
     if (err instanceof AuthError) {
       // Password was changed but re-login failed. The old cookie is now
       // stale (SessionVersion was bumped), so clear it before returning.
       await signOut({ redirect: false });
-      return {
-        ok: false,
-        error: { code: "UNAUTHENTICATED", message: messages.errors.UNAUTHENTICATED },
-      };
+      return refusal("UNAUTHENTICATED");
     }
     throw err;
   }

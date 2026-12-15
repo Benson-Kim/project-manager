@@ -77,6 +77,13 @@ export const messages = {
     fullscreen: "Full screen",
     exitFullscreen: "Exit full screen",
   },
+  downloadRefused: {
+    title: "This file could not be downloaded",
+    unavailable: "The record no longer exists, or you do not have access to it.",
+    tooLarge: "There is too much to fit in one PDF. Export it as CSV instead.",
+    tooMany: (seconds: number) =>
+      `You have asked for several files in a short time. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
+  },
   errors: {
     VALIDATION: "Check the highlighted fields.",
     rejected: "This couldn't be saved. Check the values and try again.",

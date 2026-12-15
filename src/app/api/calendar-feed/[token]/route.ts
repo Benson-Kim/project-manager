@@ -1,4 +1,5 @@
 import { getEnv } from "@/lib/env";
+import { emptyReply, retryAfter } from "@/lib/http-replies";
 import { safeErrorMeta } from "@/lib/log";
 import { resolveTrustedIp } from "@/lib/net/client-ip";
 import { takeSlot } from "@/lib/rate-limit";
@@ -48,10 +49,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const slot = takeSlot(clientKey(request), FEED_READS_PER_MINUTE);
   if (!slot.allowed) {
     logRefusal("calendar-feed", "rate-limited");
-    return new Response(null, {
-      status: 429,
-      headers: { "Retry-After": String(slot.retryAfterSeconds), "Cache-Control": NO_STORE },
-    });
+    return emptyReply(429, { ...retryAfter(slot), "Cache-Control": NO_STORE });
   }
 
   const { token } = await params;
@@ -79,9 +77,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   } catch (err) {
     if (isRowUnavailable(err)) return notFound();
     console.error("[calendar-feed] failed:", safeErrorMeta(err));
-    return new Response(null, {
-      status: 503,
-      headers: { "Retry-After": "60", "Cache-Control": NO_STORE },
-    });
+    return emptyReply(503, { ...retryAfter({ retryAfterSeconds: 60 }), "Cache-Control": NO_STORE });
   }
 }

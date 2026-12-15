@@ -4,13 +4,10 @@ import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
 import { orNotFound } from "@/lib/row-access";
-import { allowsWithOverrides } from "@/lib/auth/rbac";
+import { permissionCheck } from "@/lib/auth/rbac";
 import { NotebookPage } from "@/modules/notes/components/notebook-page";
 import { getNoteWorkspace } from "@/modules/notes/repository/notes";
-import {
-  getProjectAccessInfo,
-  type ProjectPermissions,
-} from "@/modules/projects/repository/project-access";
+import { getProjectAccessInfo } from "@/modules/projects/repository/project-access";
 import { getProjectCached } from "../../get-project";
 import { parseProjectId } from "../../project-id";
 
@@ -39,8 +36,7 @@ export default async function NotePage({
     getProjectAccessInfo(projectId, session.userId),
     orNotFound(getProjectCached(projectId, session.userId)),
   ]);
-  const allows: ProjectPermissions = (permission) =>
-    allowsWithOverrides(access.level, access.overrides, permission);
+  const allows = permissionCheck(access);
   if (!allows("notes:read")) notFound();
   if (!guardProjectScope(workspace.note, projectId)) notFound();
 

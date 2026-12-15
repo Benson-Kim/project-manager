@@ -1,6 +1,7 @@
 import type { Session } from "@/lib/auth/types";
 import type { AppErrorCode } from "@/lib/errors";
 import { isSameOrigin, json } from "@/lib/files/http";
+import { retryAfter } from "@/lib/http-replies";
 import { errorMessage, licenceMessages } from "@/lib/licence/messages";
 import { refuseIfReadOnly } from "@/lib/licence/write-check";
 import { takeUserSlot } from "@/lib/rate-limit";
@@ -48,7 +49,7 @@ export function fileRoute<Context = unknown>(handler: FileHandler<Context>) {
     const slot = takeUserSlot(safe ? "downloads" : "uploads", session.userId);
     if (!slot.allowed) {
       logRefusal("files", "rate-limited");
-      return refuse(429, "RATE_LIMITED", { "Retry-After": String(slot.retryAfterSeconds) });
+      return refuse(429, "RATE_LIMITED", retryAfter(slot));
     }
     if (!safe && (await refuseIfReadOnly())) {
       logRefusal("files", "licence-inactive");
