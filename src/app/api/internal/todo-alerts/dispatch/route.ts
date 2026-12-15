@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { badTokenBucket, hasDispatchToken } from "@/lib/dispatch-auth";
+import { NO_STORE, retryAfter } from "@/lib/http-replies";
 import { wallClockInZone } from "@/lib/local-time";
 import { safeErrorMeta } from "@/lib/log";
 import { getPushConfig } from "@/lib/push/config";
-import { isExpiredPushSubscription, sendTodoAlertPush } from "@/lib/push/sender";
+import { isPermanentPushFailure, sendTodoAlertPush } from "@/lib/push/sender";
 import { takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
 import {
@@ -17,7 +18,6 @@ import { evaluateEscalationsWhenDue } from "@/modules/escalations/evaluate-when-
 
 export const runtime = "nodejs";
 
-const NO_STORE = { "Cache-Control": "no-store" };
 const DISPATCH_CONCURRENCY = 8;
 const DISPATCH_BAD_TOKEN_LIMIT = 10;
 
@@ -25,13 +25,6 @@ let dispatchInFlight = false;
 // Each run takes one bounded page and the next run starts after it, so deliveries that keep
 // failing at the front of the due list cannot starve the ones behind them.
 let resumeAfter: PushDeliveryCursor | null = null;
-
-function isPermanentRejection(error: unknown): boolean {
-  if (isExpiredPushSubscription(error)) return true;
-  if (!error || typeof error !== "object" || !("statusCode" in error)) return false;
-  const statusCode = (error as { statusCode?: unknown }).statusCode;
-  return statusCode === 400 || statusCode === 401 || statusCode === 403;
-}
 
 async function dispatchOne(
   delivery: PushDeliveryRow,
@@ -51,7 +44,7 @@ async function dispatchOne(
     });
     return { sent: 1, failed: 0, retired: 0 };
   } catch (error) {
-    if (isPermanentRejection(error)) {
+    if (isPermanentPushFailure(error)) {
       await deactivateAlertSubscription(delivery.AlertSubscriptionId, delivery.UserId).catch(
         (err) => {
           console.warn("[alerts] deactivateSubscription failed:", {
@@ -97,7 +90,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         { error: "Too many requests" },
         {
           status: 429,
-          headers: { ...NO_STORE, "Retry-After": String(authSlot.retryAfterSeconds) },
+          headers: retryAfter(authSlot),
         },
       );
     }

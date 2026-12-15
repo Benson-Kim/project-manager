@@ -224,11 +224,7 @@ async function bindAndExecute<T>(
   params: ProcParams,
 ): Promise<sql.IProcedureResult<T>> {
   for (const [key, value] of Object.entries(params)) {
-    if (key === "IpAddress" && typeof value === "string") {
-      request.input(key, sql.NVarChar(45), value.slice(0, 45));
-    } else {
-      request.input(key, value);
-    }
+    request.input(key, value);
   }
   try {
     return await request.execute<T>(procName);

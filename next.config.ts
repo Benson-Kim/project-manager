@@ -1,37 +1,8 @@
 import type { NextConfig } from "next";
 
-const authOrigin = (() => {
-  const raw = process.env.AUTH_URL?.trim();
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    return url.protocol === "http:" || url.protocol === "https:" ? url : null;
-  } catch {
-    return null;
-  }
-})();
-
-const isLoopback = (hostname: string) => {
-  const lower = hostname
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-  return lower === "localhost" || lower === "127.0.0.1" || lower === "::1";
-};
-
 // CSP is set per-request with a nonce in src/proxy.ts (Next 16 proxy).
-// HSTS only on HTTPS non-loopback production origins — never preload localhost/HTTP/desktop.
+// HSTS is set there too: whether the site is on HTTPS is known only when it runs.
 const securityHeaders = [
-  ...(process.env.NODE_ENV === "production" &&
-  authOrigin?.protocol === "https:" &&
-  !isLoopback(authOrigin.hostname)
-    ? [
-        {
-          key: "Strict-Transport-Security",
-          value: "max-age=63072000; includeSubDomains; preload",
-        },
-      ]
-    : []),
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -41,15 +12,6 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
-  ...(authOrigin
-    ? {
-        experimental: {
-          serverActions: {
-            allowedOrigins: [authOrigin.host],
-          },
-        },
-      }
-    : {}),
   // argon2 is a native module (node-gyp-build dynamic requires): keep it an
   // external server package instead of letting the bundler trace it.
   serverExternalPackages: ["argon2", "web-push"],

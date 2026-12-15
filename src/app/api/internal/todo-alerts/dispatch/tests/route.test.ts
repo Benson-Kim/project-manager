@@ -45,10 +45,9 @@ vi.mock("@/modules/todo-items/repository/alert-subscriptions", () => ({
 
 // ── Mock sender ───────────────────────────────────────────────────────────────
 const sendTodoAlertPush = vi.fn();
-const isExpiredPushSubscription = vi.fn();
-vi.mock("@/lib/push/sender", () => ({
+vi.mock("@/lib/push/sender", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/push/sender")>()),
   sendTodoAlertPush: (...args: unknown[]) => sendTodoAlertPush(...args),
-  isExpiredPushSubscription: (...args: unknown[]) => isExpiredPushSubscription(...args),
 }));
 
 const evaluateEscalationsWhenDue = vi.fn();
@@ -94,7 +93,6 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     resetRateLimits();
     recordAlertSubscriptionDelivery.mockResolvedValue(undefined);
     deactivateAlertSubscription.mockResolvedValue(undefined);
-    isExpiredPushSubscription.mockReturnValue(false);
     evaluateEscalationsWhenDue.mockResolvedValue(undefined);
   });
 
@@ -193,7 +191,6 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     listDuePushDeliveries.mockResolvedValue(due([makeDelivery(2)]));
     const expiredErr = { statusCode: 404, body: "gone" };
     sendTodoAlertPush.mockRejectedValue(expiredErr);
-    isExpiredPushSubscription.mockReturnValue(true);
     const res = await POST(makeRequest(VALID_TOKEN));
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual({ attempted: 1, sent: 0, failed: 0, retired: 1, skipped: 0 });
@@ -204,7 +201,6 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
   it("counts a non-expired push error as failed", async () => {
     listDuePushDeliveries.mockResolvedValue(due([makeDelivery(3)]));
     sendTodoAlertPush.mockRejectedValue({ statusCode: 500 });
-    isExpiredPushSubscription.mockReturnValue(false);
     const res = await POST(makeRequest(VALID_TOKEN));
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual({ attempted: 1, sent: 0, failed: 1, retired: 0, skipped: 0 });
@@ -239,9 +235,6 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
       if (id === 9) throw { statusCode: 410 }; // expired
       if (id === 10) throw { statusCode: 429 }; // rate-limited / failed
     });
-    isExpiredPushSubscription.mockImplementation(
-      (err: unknown) => (err as { statusCode?: number }).statusCode === 410,
-    );
 
     const res = await POST(makeRequest(VALID_TOKEN));
     expect(res.status).toBe(200);
@@ -302,7 +295,6 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
     async (statusCode) => {
       listDuePushDeliveries.mockResolvedValue(due([makeDelivery(4)]));
       sendTodoAlertPush.mockRejectedValue({ statusCode });
-      isExpiredPushSubscription.mockReturnValue(false);
       const res = await POST(makeRequest(VALID_TOKEN));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
