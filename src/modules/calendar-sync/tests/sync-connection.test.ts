@@ -1,7 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "@/lib/errors";
-import { RECONNECT_MESSAGE, type SyncDeps, syncConnection } from "../sync-connection";
+import {
+  RECONNECT_MESSAGE,
+  type SyncDeps,
+  syncConnection,
+  UNEXPECTED_FAILURE,
+} from "../sync-connection";
 import { CalendarError } from "../two-way/calendar-port";
 import { OAuthError } from "../two-way/oauth-client";
 import type { CalendarProvider, CalendarSyncConfig } from "../two-way/sync-config";
@@ -222,7 +227,7 @@ describe("syncConnection", () => {
     expect(repo.recordSync.mock.calls[0][2]).toMatchObject({ status: "reconnect" });
   });
 
-  it("passes an outage on, noting only that the sync was tried", async () => {
+  it("passes an outage on, noting the failed try and why", async () => {
     repo.getConnectionForSync.mockResolvedValue(connection("google"));
     runSync.mockRejectedValue(new CalendarError("unavailable", "503"));
 
@@ -231,8 +236,16 @@ describe("syncConnection", () => {
     expect(repo.recordSyncAttempt).toHaveBeenCalledExactlyOnceWith(
       3,
       expect.objectContaining({ calendarConnectionId: 7 }),
-      null,
+      { failure: "503", sealedRefreshToken: null },
     );
+  });
+
+  it("never stores the text of an error that is not our own", async () => {
+    repo.getConnectionForSync.mockResolvedValue(connection("google"));
+    loadTodoEvents.mockRejectedValue(new Error("Login failed for user 'sa'"));
+
+    await expect(syncConnection(3, 7, deps())).rejects.toThrow("Login failed");
+    expect(repo.recordSyncAttempt.mock.calls[0][2]).toMatchObject({ failure: UNEXPECTED_FAILURE });
   });
 
   it("notes the try when the provider cannot be reached for a sign-in", async () => {
@@ -262,7 +275,7 @@ describe("syncConnection", () => {
 
     await expect(syncConnection(3, 7, deps())).rejects.toBeInstanceOf(CalendarError);
     expect(repo.recordSync).not.toHaveBeenCalled();
-    const kept = repo.recordSyncAttempt.mock.calls[0][2] as Buffer;
+    const kept = repo.recordSyncAttempt.mock.calls[0][2].sealedRefreshToken as Buffer;
     expect(cipher.open(kept, { userId: 3, purpose: "microsoft" })).toBe("new-grant");
   });
 
@@ -308,7 +321,10 @@ describe("syncConnection", () => {
     });
     expect(refreshAccess).not.toHaveBeenCalled();
     expect(repo.recordSync).not.toHaveBeenCalled();
-    expect(repo.recordSyncAttempt).toHaveBeenCalledOnce();
+    expect(repo.recordSyncAttempt).toHaveBeenCalledExactlyOnceWith(3, expect.anything(), {
+      failure: null,
+      sealedRefreshToken: null,
+    });
   });
 
   it("runs one sync at a time per connection", async () => {

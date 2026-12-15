@@ -94,7 +94,7 @@ edition, the same job runs for every connected user, as the push alerts' dispatc
 
 - `app.CalendarConnection`: UserId, Provider (`google` | `microsoft` | `icloud`),
   AccountEmail, EncryptedRefreshToken (for iCloud, the app-specific password), CalendarId, TimeZone,
-  SyncToken, LastSyncUtc, LastAttemptUtc, Status, LastError.
+  SyncToken, LastSyncUtc, LastAttemptUtc, FailedAttempts, Status, LastError.
 - `app.CalendarEventLink`: ConnectionId, TodoItemId, OccursAt (NULL for a one-off), ExternalEventId,
   ETag, PushedHash (what was last sent), so an unchanged to-do is not re-sent.
 - `app.CalendarFeedToken`: UserId, TokenHash, CreatedAtUtc, RevokedAtUtc.
@@ -153,6 +153,11 @@ their calendar in iCloud would otherwise have no two-way sync on the desktop edi
 - Requests go only to `https` addresses on `icloud.com`, and redirects are followed by hand under
   the same rule. Connecting is limited to five tries a minute per person.
 - It needs no registration, so it is the one account a release without client IDs can connect.
+
+**A sync that keeps failing says so.** Three failures in a row turn the connection's status from `active`
+to `error`, and Settings shows it with the time of the last sync that worked. It is still tried, and
+the first success clears it. `reconnect` is kept for a refused sign-in, which is not tried again. The
+server edition's schedule and what to watch are in [calendar-sync.md](../calendar-sync.md).
 
 **Not built yet.** None of these is asked for, stored or claimed in the app until it is:
 

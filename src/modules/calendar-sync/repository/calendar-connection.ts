@@ -168,17 +168,21 @@ export async function applyLinkChanges(
   });
 }
 
-/** A sync that did not finish: moves the connection behind the others, keeping any rotated grant. */
+/**
+ * A sync that did not finish: moves the connection behind the others, keeping any rotated grant.
+ * `failure` counts towards showing the connection as failing; null when the release, not the sync, is why.
+ */
 export async function recordSyncAttempt(
   actorUserId: number,
   connection: Pick<ConnectionForSync, "calendarConnectionId" | "rowVer">,
-  sealedRefreshToken: Buffer | null,
+  attempt: { failure: string | null; sealedRefreshToken: Buffer | null },
 ): Promise<void> {
   await execProc("usp_CalendarConnection_RecordAttempt", {
     ActorUserId: actorUserId,
     CalendarConnectionId: connection.calendarConnectionId,
     RowVer: connection.rowVer,
-    EncryptedRefreshToken: sealedRefreshToken,
+    EncryptedRefreshToken: attempt.sealedRefreshToken,
+    LastError: attempt.failure,
   });
 }
 

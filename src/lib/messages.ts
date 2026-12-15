@@ -631,8 +631,11 @@ export const messages = {
       providers: { google: "Google Calendar", microsoft: "Outlook", icloud: "iCloud" },
       connect: (name: string) => `Connect ${name}`,
       connectAgain: "Connect again",
+      reconnect: "Connect the calendar again.",
       lastSync: (date: string) => `Last synced ${date}.`,
       neverSynced: "Not synced yet.",
+      failing: (date: string | null) =>
+        `Sync keeps failing. It will try again.${date ? ` Last synced ${date}.` : ""}`,
       syncNow: "Sync now",
       synced: "Calendar synced",
       partial: "Synced. Some changes go at the next sync.",

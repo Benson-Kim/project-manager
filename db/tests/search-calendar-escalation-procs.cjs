@@ -348,6 +348,31 @@ run(async () => {
   ok(order.indexOf(other.CalendarConnectionId) < order.indexOf(connId), "a calendar that failed waits behind one not yet tried");
   await exec("usp_CalendarConnection_Delete", { ActorUserId: CONTRIB, CalendarConnectionId: other.CalendarConnectionId });
 
+  // ---- three failures in a row show as failing; the calendar is still tried, and one success clears it ----
+  const myConnection = async () => (await myCalendars(PM)).find((c) => c.CalendarConnectionId === connId);
+  const fail = async () => attempt(PM, await forSync(PM), { LastError: "unreachable" });
+  await fail();
+  await fail();
+  await attempt(PM, await forSync(PM));
+  ok((await myConnection()).Status === "active", "two failures and a try that is not one leave a calendar active");
+  await fail();
+  const failing = await myConnection();
+  ok(failing.Status === "error" && failing.LastError === "unreachable", "a third failure in a row shows as failing");
+  ok((await active()).some((c) => c.CalendarConnectionId === connId), "a failing calendar is still tried in the background");
+  await record(PM, await forSync(PM));
+  const cleared = await myConnection();
+  ok(cleared.Status === "active" && cleared.LastError === null, "one sync that works clears it");
+  await fail();
+  await fail();
+  ok((await myConnection()).Status === "active", "and the count starts again");
+  await record(PM, await forSync(PM), { Status: "reconnect", LastError: "signed out" });
+  await fail();
+  const refused = await myConnection();
+  ok(refused.Status === "reconnect" && refused.LastError === "signed out", "a failure never hides that the owner has to connect again");
+  await saveConnection(PM);
+  await fail();
+  ok((await myConnection()).Status === "active", "connecting again starts the count afresh");
+
   // ---- calendar links: one live link per person, and none outlives the password or the account ----
   const hexHash = () => hashOf().toString("hex");
   const makeLink = (actor, hash) => one("usp_CalendarFeed_Create", { ActorUserId: actor, TokenHash: hash });

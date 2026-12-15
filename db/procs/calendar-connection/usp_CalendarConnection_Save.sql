@@ -42,7 +42,7 @@ BEGIN
         UPDATE app.CalendarConnection
         SET AccountEmail = @AccountEmail, EncryptedRefreshToken = @EncryptedRefreshToken,
             CalendarId = @CalendarId, TimeZone = @TimeZone, SyncToken = NULL, LastSyncUtc = NULL, LastAttemptUtc = NULL,
-            Status = N'active', LastError = NULL
+            Status = N'active', LastError = NULL, FailedAttempts = 0
         WHERE CalendarConnectionId = @Id;
     END;
 

@@ -1,5 +1,6 @@
 import { AppError } from "@/lib/errors";
 import { dayInZone, isValidTimeZone } from "@/lib/local-time";
+import { messages } from "@/lib/messages";
 import { publicOrigin } from "./feed-origin";
 import { loadTodoEvents } from "./load-todo-events";
 import {
@@ -22,7 +23,8 @@ import { runSync } from "./two-way/sync-run";
 import { createTodoMover } from "./two-way/todo-mover";
 import { SealedValueError, type TokenCipher } from "./two-way/token-crypto";
 
-export const RECONNECT_MESSAGE = "Connect the calendar again.";
+export const RECONNECT_MESSAGE = messages.calendarSync.twoWay.reconnect;
+export const UNEXPECTED_FAILURE = "The sync stopped unexpectedly.";
 
 export type SyncDeps = {
   config: CalendarSyncConfig;
@@ -65,7 +67,7 @@ async function syncOnce(
 ): Promise<SyncResult> {
   const connection = await getConnectionForSync(actorUserId, calendarConnectionId);
   if (!providerReady(deps.config, connection.provider)) {
-    await recordAttemptQuietly(actorUserId, connection);
+    await recordAttemptQuietly(actorUserId, connection, null);
     return { state: "not-set-up" };
   }
   const zone =
@@ -80,7 +82,7 @@ async function syncOnce(
     if (err instanceof SealedValueError && deps.config.keyPerComputer)
       return { state: "elsewhere" };
     if (needsReconnect(err)) return markReconnect(actorUserId, connection);
-    await recordAttemptQuietly(actorUserId, connection);
+    await recordAttemptQuietly(actorUserId, connection, failureText(err));
     throw err;
   }
 
@@ -123,6 +125,7 @@ async function syncOnce(
     await recordAttemptQuietly(
       actorUserId,
       connection,
+      failureText(err),
       sealRotated(connection, deps, opened.rotatedToken),
     );
     throw err;
@@ -163,6 +166,13 @@ function needsReconnect(err: unknown): boolean {
   return false;
 }
 
+/** Our own errors carry fixed text; any other may quote a provider or the database. */
+function failureText(err: unknown): string {
+  return err instanceof OAuthError || err instanceof CalendarError
+    ? err.message
+    : UNEXPECTED_FAILURE;
+}
+
 function sealRotated(
   connection: ConnectionForSync,
   deps: SyncDeps,
@@ -192,9 +202,12 @@ async function markReconnect(
 async function recordAttemptQuietly(
   actorUserId: number,
   connection: ConnectionForSync,
+  failure: string | null,
   sealedRefreshToken: Buffer | null = null,
 ): Promise<void> {
-  await recordSyncAttempt(actorUserId, connection, sealedRefreshToken).catch(() => undefined);
+  await recordSyncAttempt(actorUserId, connection, { failure, sealedRefreshToken }).catch(
+    () => undefined,
+  );
 }
 
 /** A stale row version means another sync of the account finished first; its result stands. */

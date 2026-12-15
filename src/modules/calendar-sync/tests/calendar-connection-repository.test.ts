@@ -218,12 +218,17 @@ describe("calendar connection repository", () => {
   it("notes a sync that did not finish, with the row version it read", async () => {
     execProc.mockResolvedValue([]);
     const rowVer = Buffer.from([0, 0, 0, 0, 0, 0, 0, 5]);
-    await recordSyncAttempt(7, { calendarConnectionId: 4, rowVer }, null);
+    await recordSyncAttempt(
+      7,
+      { calendarConnectionId: 4, rowVer },
+      { failure: "503", sealedRefreshToken: null },
+    );
     expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_RecordAttempt", {
       ActorUserId: 7,
       CalendarConnectionId: 4,
       RowVer: rowVer,
       EncryptedRefreshToken: null,
+      LastError: "503",
     });
   });
 });

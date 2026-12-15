@@ -1,6 +1,8 @@
 -- usp_CalendarConnection_RecordAttempt — note that a sync of the actor's connection was tried and did
 -- not finish, so the background sync takes the others first. Keeps a refresh token the provider
--- rotated before the failure. The last success, the change token and the status stay as they were.
+-- rotated before the failure. The last success and the change token stay as they were.
+-- @LastError: why it failed; three failures in a row turn an active connection to 'error', which the
+-- background sync keeps trying. NULL notes a try that says nothing about the connection's health.
 -- @RowVer: another sync of the account that finished first stands.
 -- Access: own rows only. THROW 50001 NOT_FOUND, 50003 FORBIDDEN_ROW, 50002 CONFLICT.
 USE ProjectManager;
@@ -9,7 +11,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_CalendarConnection_RecordAttempt
     @ActorUserId           INT,
     @CalendarConnectionId  INT,
     @RowVer                BINARY(8),
-    @EncryptedRefreshToken VARBINARY(4000) = NULL
+    @EncryptedRefreshToken VARBINARY(4000) = NULL,
+    @LastError             NVARCHAR(400) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -31,6 +34,11 @@ BEGIN
 
     UPDATE app.CalendarConnection
     SET LastAttemptUtc = SYSUTCDATETIME(),
+        FailedAttempts = CASE WHEN @LastError IS NULL THEN FailedAttempts ELSE FailedAttempts + 1 END,
+        Status = CASE WHEN @LastError IS NOT NULL AND Status = N'active' AND FailedAttempts + 1 >= 3
+                      THEN N'error' ELSE Status END,
+        LastError = CASE WHEN @LastError IS NOT NULL AND Status <> N'reconnect'
+                         THEN @LastError ELSE LastError END,
         EncryptedRefreshToken = COALESCE(@EncryptedRefreshToken, EncryptedRefreshToken)
     WHERE CalendarConnectionId = @CalendarConnectionId;
 

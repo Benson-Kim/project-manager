@@ -44,6 +44,7 @@ BEGIN
         LastSyncUtc = CASE WHEN @Status = N'active' THEN SYSUTCDATETIME() ELSE LastSyncUtc END,
         LastAttemptUtc = SYSUTCDATETIME(),
         Status = @Status,
+        FailedAttempts = CASE WHEN @Status = N'active' THEN 0 ELSE FailedAttempts END,
         LastError = CASE WHEN @Status = N'active' THEN NULL ELSE LEFT(@LastError, 400) END,
         EncryptedRefreshToken = COALESCE(@EncryptedRefreshToken, EncryptedRefreshToken),
         TimeZone = COALESCE(@TimeZone, TimeZone),
