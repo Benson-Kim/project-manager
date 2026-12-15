@@ -52,6 +52,16 @@ export function panelTop(anchor: Span, height: number, up: boolean): number {
 }
 
 /**
+ * Where the room for a panel starts: the window's top edge, or under the app's top bar for a panel
+ * on the page itself, because the bar is drawn over everything in the page. A sheet or a dialog is
+ * drawn over the bar, so a panel there has the whole window.
+ */
+function topEdge(anchor: HTMLElement): number {
+  const bar = anchor.closest("main")?.parentElement?.querySelector(":scope > header");
+  return Math.max(bar?.getBoundingClientRect().bottom ?? 0, 0);
+}
+
+/**
  * Places a dropdown panel (`position: fixed`) against its anchor in the window, so no scrolling
  * form, sheet or dialog it sits in can cut it off or squeeze it: under the anchor, or above it when
  * it would be cut off below and above has more room. Measured before paint each time it opens, and
@@ -82,7 +92,7 @@ export function usePopoverPlacement(
     const place = () => {
       const box = anchor.getBoundingClientRect();
       const page = document.documentElement;
-      const bounds = { top: 0, bottom: page.clientHeight };
+      const bounds = { top: topEdge(anchor), bottom: page.clientHeight };
       panel.style.top = "0px";
       panel.style.left = "0px";
       if (align === "stretch") panel.style.width = `${box.width}px`;

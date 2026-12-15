@@ -107,6 +107,10 @@ export interface FormatBarProps {
  * The strip under the header (ADR-0084): the note's tabs on the left, the formatting controls in
  * the middle — the page's typography beside the editor's own toolbar, which keeps every control
  * it has — and the page switcher on the right.
+ *
+ * It takes no backdrop blur and no z-index. Its menus are fixed to the window, and a blur would hold
+ * them inside the strip, where the workspace cuts them off; a z-index would keep them under the
+ * header above and the sticky notes below.
  */
 export function FormatBar(props: FormatBarProps) {
   const [popover, setPopover] = useState<"font" | "insert" | "pages" | null>(null);
@@ -121,7 +125,7 @@ export function FormatBar(props: FormatBarProps) {
     <div
       data-testid="note-format-bar"
       onClick={(e) => e.stopPropagation()}
-      className="nb-no-print z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 bg-[#FAFAFB]/95 px-4 py-1.5 text-xs backdrop-blur-sm sm:px-6 dark:border-slate-800/60 dark:bg-[#0B0F19]/95"
+      className="nb-no-print flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 bg-[#FAFAFB] px-4 py-1.5 text-xs sm:px-6 dark:border-slate-800/60 dark:bg-[#0B0F19]"
     >
       <Tabs {...props} />
       <Controls {...props} popover={popover} onOpen={open} />

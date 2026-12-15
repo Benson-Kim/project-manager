@@ -584,6 +584,38 @@ test("keeps the editor toolbar in view, under the header, while a long page scro
   await expect(editor(page).locator("strong")).toHaveText("bold");
 });
 
+test("the toolbar's menus open over the header and the page, with nothing cut off", async ({
+  page,
+}) => {
+  // Short enough that the gallery has more room above its button than below it.
+  await page.setViewportSize({ width: 900, height: 500 });
+  await newNotebook(page);
+
+  // What is drawn at a control's middle is that control: not the header, the page, or nothing.
+  const onTop = (control: Locator) =>
+    control.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return hit !== null && el.contains(hit);
+    });
+
+  await page.getByTestId("rich-text-shapes").click();
+  const gallery = page.getByTestId("shape-gallery");
+  await expect(gallery).toBeInViewport({ ratio: 1 });
+  const shapes = gallery.locator("button[data-gallery-item]");
+  for (const shape of [shapes.first(), shapes.last()]) {
+    await shape.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+    expect(await onTop(shape)).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(gallery).toBeHidden();
+
+  await page.getByTestId("note-insert").click();
+  const template = page.getByRole("button", { name: M.template, exact: true });
+  await expect(template).toBeInViewport({ ratio: 1 });
+  expect(await onTop(template)).toBe(true);
+});
+
 test("axe: the shared notes list has no serious or critical violations", async ({ page }) => {
   await page.goto("/notes");
   await expect(page.getByTestId("new-note")).toBeVisible();
