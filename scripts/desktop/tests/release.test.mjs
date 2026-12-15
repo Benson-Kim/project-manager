@@ -220,6 +220,14 @@ describe("notesFromLog", () => {
     expect(notes).toBe("- Search is faster on long lists.");
   });
 
+  it("leaves out a 'none' that gives its reason, and keeps a note that starts with the word", () => {
+    const notes = notesFromLog([
+      merge(41, "chore: hosting\n\nRelease note: none (how the server is hosted).\n"),
+      merge(42, "feat: links\n\nRelease note: None of your saved links change.\n"),
+    ]);
+    expect(notes).toBe("- None of your saved links change.");
+  });
+
   it("caps long lists", () => {
     const many = Array.from({ length: 30 }, (_, i) => merge(i, `feat: change ${i}\n`));
     const notes = notesFromLog(many, 3).split("\n");

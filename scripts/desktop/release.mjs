@@ -151,7 +151,7 @@ export function notesFromLog(entries, max = 25) {
       notes = [body.split("\n").find((l) => l.trim()) ?? ""];
     }
     for (const note of notes) {
-      if (/^none\.?$/i.test(note)) continue;
+      if (/^none\b\s*(\(.*\))?\.?$/i.test(note)) continue;
       const text = userFacing(note);
       if (text) lines.push(`- ${text}`);
     }
