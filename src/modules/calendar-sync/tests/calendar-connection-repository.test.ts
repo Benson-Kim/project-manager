@@ -12,6 +12,7 @@ import {
   listEventLinks,
   listMyCalendarConnections,
   recordSync,
+  recordSyncAttempt,
   saveCalendarConnection,
 } from "../repository/calendar-connection";
 
@@ -212,5 +213,17 @@ describe("calendar connection repository", () => {
         { status: "active", cursor: null, calendarId: null, timeZone: "Nowhere/City" },
       ),
     ).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+
+  it("notes a sync that did not finish, with the row version it read", async () => {
+    execProc.mockResolvedValue([]);
+    const rowVer = Buffer.from([0, 0, 0, 0, 0, 0, 0, 5]);
+    await recordSyncAttempt(7, { calendarConnectionId: 4, rowVer }, null);
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_RecordAttempt", {
+      ActorUserId: 7,
+      CalendarConnectionId: 4,
+      RowVer: rowVer,
+      EncryptedRefreshToken: null,
+    });
   });
 });

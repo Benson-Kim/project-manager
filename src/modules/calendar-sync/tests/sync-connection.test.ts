@@ -12,6 +12,7 @@ const repo = vi.hoisted(() => ({
   listEventLinks: vi.fn(),
   applyLinkChanges: vi.fn(),
   recordSync: vi.fn(),
+  recordSyncAttempt: vi.fn(),
 }));
 vi.mock("../repository/calendar-connection", () => repo);
 
@@ -86,6 +87,7 @@ beforeEach(() => {
   repo.listEventLinks.mockResolvedValue([]);
   repo.applyLinkChanges.mockResolvedValue(undefined);
   repo.recordSync.mockResolvedValue(undefined);
+  repo.recordSyncAttempt.mockResolvedValue(undefined);
   loadTodoEvents.mockResolvedValue([]);
   refreshAccess.mockResolvedValue({
     accessToken: "short-lived",
@@ -220,12 +222,33 @@ describe("syncConnection", () => {
     expect(repo.recordSync.mock.calls[0][2]).toMatchObject({ status: "reconnect" });
   });
 
-  it("passes an outage on without touching the connection", async () => {
+  it("passes an outage on, noting only that the sync was tried", async () => {
     repo.getConnectionForSync.mockResolvedValue(connection("google"));
     runSync.mockRejectedValue(new CalendarError("unavailable", "503"));
 
     await expect(syncConnection(3, 7, deps())).rejects.toBeInstanceOf(CalendarError);
     expect(repo.recordSync).not.toHaveBeenCalled();
+    expect(repo.recordSyncAttempt).toHaveBeenCalledExactlyOnceWith(
+      3,
+      expect.objectContaining({ calendarConnectionId: 7 }),
+      null,
+    );
+  });
+
+  it("notes the try when the provider cannot be reached for a sign-in", async () => {
+    repo.getConnectionForSync.mockResolvedValue(connection("google"));
+    refreshAccess.mockRejectedValue(new OAuthError("unavailable", "503"));
+
+    await expect(syncConnection(3, 7, deps())).rejects.toBeInstanceOf(OAuthError);
+    expect(repo.recordSyncAttempt).toHaveBeenCalledOnce();
+  });
+
+  it("reports why the sync stopped even when the try cannot be noted", async () => {
+    repo.getConnectionForSync.mockResolvedValue(connection("google"));
+    runSync.mockRejectedValue(new CalendarError("unavailable", "503"));
+    repo.recordSyncAttempt.mockRejectedValue(new Error("database down"));
+
+    await expect(syncConnection(3, 7, deps())).rejects.toBeInstanceOf(CalendarError);
   });
 
   it("still keeps a rotated grant when the sync then fails", async () => {
@@ -238,11 +261,9 @@ describe("syncConnection", () => {
     runSync.mockRejectedValue(new CalendarError("unavailable", "503"));
 
     await expect(syncConnection(3, 7, deps())).rejects.toBeInstanceOf(CalendarError);
-    const result = repo.recordSync.mock.calls[0][2];
-    expect(result).toMatchObject({ status: "active", cursor: "cursor-1", calendarId: "cal-1" });
-    expect(cipher.open(result.sealedRefreshToken, { userId: 3, purpose: "microsoft" })).toBe(
-      "new-grant",
-    );
+    expect(repo.recordSync).not.toHaveBeenCalled();
+    const kept = repo.recordSyncAttempt.mock.calls[0][2] as Buffer;
+    expect(cipher.open(kept, { userId: 3, purpose: "microsoft" })).toBe("new-grant");
   });
 
   it("lets a sync that finished first win", async () => {
@@ -287,6 +308,7 @@ describe("syncConnection", () => {
     });
     expect(refreshAccess).not.toHaveBeenCalled();
     expect(repo.recordSync).not.toHaveBeenCalled();
+    expect(repo.recordSyncAttempt).toHaveBeenCalledOnce();
   });
 
   it("runs one sync at a time per connection", async () => {

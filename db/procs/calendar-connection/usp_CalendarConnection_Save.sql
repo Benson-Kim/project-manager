@@ -41,7 +41,7 @@ BEGIN
         DELETE FROM app.CalendarEventLink WHERE CalendarConnectionId = @Id;
         UPDATE app.CalendarConnection
         SET AccountEmail = @AccountEmail, EncryptedRefreshToken = @EncryptedRefreshToken,
-            CalendarId = @CalendarId, TimeZone = @TimeZone, SyncToken = NULL, LastSyncUtc = NULL,
+            CalendarId = @CalendarId, TimeZone = @TimeZone, SyncToken = NULL, LastSyncUtc = NULL, LastAttemptUtc = NULL,
             Status = N'active', LastError = NULL
         WHERE CalendarConnectionId = @Id;
     END;

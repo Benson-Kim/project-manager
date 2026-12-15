@@ -42,6 +42,7 @@ BEGIN
     UPDATE app.CalendarConnection
     SET SyncToken = CASE WHEN @Status = N'active' THEN @SyncToken ELSE SyncToken END,
         LastSyncUtc = CASE WHEN @Status = N'active' THEN SYSUTCDATETIME() ELSE LastSyncUtc END,
+        LastAttemptUtc = SYSUTCDATETIME(),
         Status = @Status,
         LastError = CASE WHEN @Status = N'active' THEN NULL ELSE LEFT(@LastError, 400) END,
         EncryptedRefreshToken = COALESCE(@EncryptedRefreshToken, EncryptedRefreshToken),

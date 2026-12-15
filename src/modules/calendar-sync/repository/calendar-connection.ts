@@ -168,6 +168,20 @@ export async function applyLinkChanges(
   });
 }
 
+/** A sync that did not finish: moves the connection behind the others, keeping any rotated grant. */
+export async function recordSyncAttempt(
+  actorUserId: number,
+  connection: Pick<ConnectionForSync, "calendarConnectionId" | "rowVer">,
+  sealedRefreshToken: Buffer | null,
+): Promise<void> {
+  await execProc("usp_CalendarConnection_RecordAttempt", {
+    ActorUserId: actorUserId,
+    CalendarConnectionId: connection.calendarConnectionId,
+    RowVer: connection.rowVer,
+    EncryptedRefreshToken: sealedRefreshToken,
+  });
+}
+
 /** The result of one sync; a stale rowVer means another sync of the account finished first. */
 export async function recordSync(
   actorUserId: number,

@@ -36,7 +36,7 @@ export type SyncJobSummary = {
 };
 
 /**
- * One pass of the server's background sync: every active connection, oldest sync first, each run as
+ * One pass of the server's background sync: every active connection, the longest untried first, each run as
  * its owner in the zone saved with the connection. One connection's failure never stops the others.
  */
 export async function syncAllConnections(

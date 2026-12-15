@@ -8,6 +8,7 @@ import {
   getConnectionForSync,
   listEventLinks,
   recordSync,
+  recordSyncAttempt,
 } from "./repository/calendar-connection";
 import { feedWindow } from "./todo-events";
 import { CalendarError, type CalendarPort } from "./two-way/calendar-port";
@@ -63,7 +64,10 @@ async function syncOnce(
   deps: SyncDeps,
 ): Promise<SyncResult> {
   const connection = await getConnectionForSync(actorUserId, calendarConnectionId);
-  if (!providerReady(deps.config, connection.provider)) return { state: "not-set-up" };
+  if (!providerReady(deps.config, connection.provider)) {
+    await recordAttemptQuietly(actorUserId, connection);
+    return { state: "not-set-up" };
+  }
   const zone =
     deps.reportedZone && isValidTimeZone(deps.reportedZone)
       ? deps.reportedZone
@@ -76,6 +80,7 @@ async function syncOnce(
     if (err instanceof SealedValueError && deps.config.keyPerComputer)
       return { state: "elsewhere" };
     if (needsReconnect(err)) return markReconnect(actorUserId, connection);
+    await recordAttemptQuietly(actorUserId, connection);
     throw err;
   }
 
@@ -115,14 +120,11 @@ async function syncOnce(
     return { state: outcome.incomplete ? "partial" : "synced", movedBack: outcome.movedBack };
   } catch (err) {
     if (needsReconnect(err)) return markReconnect(actorUserId, connection);
-    if (opened.rotatedToken) {
-      await recordQuietly(actorUserId, connection, {
-        status: connection.status,
-        cursor: connection.cursor,
-        calendarId: connection.calendarId,
-        sealedRefreshToken: sealRotated(connection, deps, opened.rotatedToken),
-      }).catch(() => undefined);
-    }
+    await recordAttemptQuietly(
+      actorUserId,
+      connection,
+      sealRotated(connection, deps, opened.rotatedToken),
+    );
     throw err;
   }
 }
@@ -184,6 +186,15 @@ async function markReconnect(
     lastError: RECONNECT_MESSAGE,
   });
   return { state: "reconnect" };
+}
+
+/** Never hides why the sync itself stopped: an attempt that cannot be noted is let go. */
+async function recordAttemptQuietly(
+  actorUserId: number,
+  connection: ConnectionForSync,
+  sealedRefreshToken: Buffer | null = null,
+): Promise<void> {
+  await recordSyncAttempt(actorUserId, connection, sealedRefreshToken).catch(() => undefined);
 }
 
 /** A stale row version means another sync of the account finished first; its result stands. */
