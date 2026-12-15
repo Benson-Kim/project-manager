@@ -333,6 +333,81 @@ run(async () => {
   ok(resaved.CalendarConnectionId === connId && read4.Status === "active" && read4.SyncToken === null && (await links()).length === 0,
     "signing in again reuses the calendar and starts its links afresh");
 
+  // ---- a calendar that keeps failing goes behind the others in the background run ----
+  const other = await saveConnection(CONTRIB);
+  const attempt = (actor, row, extra = {}) =>
+    exec("usp_CalendarConnection_RecordAttempt", { ActorUserId: actor, CalendarConnectionId: connId, RowVer: row.RowVer, ...extra });
+  await expectCode(50003, "another user cannot note a try", () => attempt(CONTRIB, read4));
+  const rotated = crypto.randomBytes(48);
+  await attempt(PM, read4, { EncryptedRefreshToken: rotated });
+  const tried = await forSync(PM);
+  ok(tried.EncryptedRefreshToken.equals(rotated) && tried.Status === "active" && tried.LastSyncUtc === null,
+    "a failed try keeps the rotated sign-in and does not count as a sync");
+  await expectCode(50002, "a try from a stale read is dropped", () => attempt(PM, read4));
+  const order = (await active()).map((c) => c.CalendarConnectionId);
+  ok(order.indexOf(other.CalendarConnectionId) < order.indexOf(connId), "a calendar that failed waits behind one not yet tried");
+  await exec("usp_CalendarConnection_Delete", { ActorUserId: CONTRIB, CalendarConnectionId: other.CalendarConnectionId });
+
+  // ---- calendar links: one live link per person, and none outlives the password or the account ----
+  const hexHash = () => hashOf().toString("hex");
+  const makeLink = (actor, hash) => one("usp_CalendarFeed_Create", { ActorUserId: actor, TokenHash: hash });
+  const opens = async (hash) => (await one("usp_CalendarFeed_Resolve", { TokenHash: hash }))?.UserId;
+  const opensProject = async (hash) => (await one("usp_CalendarFeedToken_Resolve", { TokenHash: hash }))?.UserId;
+  const userRole = (await exec("usp_Role_List", {}))[0].find((r) => r.Name === "User");
+  const account = await one("usp_User_Create", {
+    Username: `${stamp}-links`, PasswordHash: "placeholder-not-a-hash", DisplayName: `${stamp} links`,
+    RoleId: userRole.RoleId, ActorUserId: ADMIN,
+  });
+  const who = account.UserId;
+  await members(P1, [
+    { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+    { role: "Team member", personName: "links", userId: who, accessLevel: "Viewer" },
+  ]);
+  const setPassword = () =>
+    exec("usp_User_SetPassword", { UserId: who, PasswordHash: "placeholder-not-a-hash", ActorUserId: who });
+  let answered = true;
+  for (let round = 0; round < 10; round += 1) {
+    const calls = [0, 1, 2].flatMap(() => [makeLink(who, hexHash()), setPassword()]);
+    answered &&= (await Promise.allSettled(calls)).every((call) => call.status === "fulfilled");
+  }
+  ok(answered, "links and password changes made at the same moment wait for each other");
+  const together = Array.from({ length: 6 }, hexHash);
+  await Promise.all(together.map((hash) => makeLink(who, hash)));
+  const live = [];
+  for (const hash of together) if ((await opens(hash)) === who) live.push(hash);
+  ok(live.length === 1, "of links made at the same moment exactly one opens");
+  const both = async () => {
+    const mine = hexHash();
+    const team = hashOf();
+    await makeLink(who, mine);
+    await one("usp_CalendarFeedToken_Create", { ActorUserId: who, ProjectId: P1, TokenHash: team, Label: null });
+    ok((await opens(mine)) === who && (await opensProject(team)) === who, "new links open");
+    return { mine, team };
+  };
+  const closed = async ({ mine, team }) => !(await opens(mine)) && !(await opensProject(team));
+
+  const beforeSignOut = await both();
+  await exec("usp_User_BumpSessionVersion", { UserId: who, ActorUserId: who });
+  ok((await opens(beforeSignOut.mine)) === who && (await opensProject(beforeSignOut.team)) === who, "signing out keeps the links");
+  await setPassword();
+  ok(await closed(beforeSignOut), "a new password turns both kinds of link off");
+  const beforeLeaving = await both();
+  const { RowVer: userRowVer } = await one("usp_User_GetById", { UserId: who, ActorUserId: ADMIN });
+  await exec("usp_User_Deactivate", { UserId: who, RowVer: userRowVer, ActorUserId: ADMIN });
+  const setActive = async (isActive) => {
+    const row = await one("usp_User_GetById", { UserId: who, ActorUserId: ADMIN });
+    await exec("usp_User_Update", {
+      UserId: who, DisplayName: row.DisplayName, Email: row.Email, RoleId: row.RoleId, IsActive: isActive,
+      MustChangePassword: 0, RowVer: row.RowVer, ActorUserId: ADMIN,
+    });
+  };
+  await setActive(1);
+  ok(await closed(beforeLeaving), "and reactivating an account does not bring its links back");
+  const beforeSwitchOff = await both();
+  await setActive(0);
+  await setActive(1);
+  ok(await closed(beforeSwitchOff), "nor when it was switched off in the account form");
+
   await apply(PM, [eventLink]);
   await expectCode(50003, "another user cannot disconnect the calendar", () =>
     exec("usp_CalendarConnection_Delete", { ActorUserId: CONTRIB, CalendarConnectionId: connId }));
