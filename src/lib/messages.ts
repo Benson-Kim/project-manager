@@ -5170,6 +5170,8 @@ export const messages = {
       heading: "Calendar links",
       intro:
         "Subscribe from another calendar app. Internal items and who is away are never shared.",
+      unavailable:
+        "Calendar links are not available on this computer. Use “Download calendar file” instead.",
       label: "Name (optional)",
       create: "Make a link",
       createdTitle: "Your new calendar link",

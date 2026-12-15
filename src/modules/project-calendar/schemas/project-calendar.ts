@@ -254,7 +254,7 @@ export const feedTokenOwnerSchema = z
 
 export type FeedTokenOwner = z.output<typeof feedTokenOwnerSchema>;
 
-/** Where a calendar app reads a link: the path only, the page adds its own address. */
+/** Where a calendar app reads a link: the path only, after the server's own address. */
 export const CALENDAR_FEED_PATH = "/api/calendar-feed";
 
 export function calendarFeedPath(token: string): string {

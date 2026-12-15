@@ -1,6 +1,9 @@
 "use server";
 
 import { action } from "@/lib/action";
+import { AppError } from "@/lib/errors";
+import { messages } from "@/lib/messages";
+import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
 import { newCalendarFeedToken } from "../feed-token";
 import { createFeedToken, revokeFeedToken } from "../repository/project-calendar";
 import {
@@ -11,16 +14,20 @@ import {
 
 /**
  * Make a calendar link for one project (Viewer on it, checked in-proc; at most 10 live per user).
- * The answer carries the link's path once; only its hash is kept, so it can never be shown again.
+ * The answer carries the link's address once; only its hash is kept, so it can never be shown
+ * again. The desktop edition makes no link: nothing outside the PC could read it.
  */
 export const createCalendarFeedTokenAction = action({
   name: "project-calendar.createFeedToken",
   schema: createFeedTokenInput,
   permission: "projects:read",
   handler: async (input, ctx) => {
+    const origin = publicOrigin();
+    if (origin === null)
+      throw new AppError("VALIDATION", messages.projectCalendar.feeds.unavailable);
     const { token, hash } = newCalendarFeedToken();
     const feedToken = await createFeedToken(input, hash, ctx.session.userId);
-    return { feedToken, path: calendarFeedPath(token) };
+    return { feedToken, url: `${origin}${calendarFeedPath(token)}` };
   },
 });
 
