@@ -54,12 +54,13 @@ export function outbound(event: IcsEvent, timeZone: string): OutboundEvent {
           start: wallToInstant(event.when.start, timeZone),
           end: wallToInstant(event.when.end, timeZone),
         };
-  return { title: event.title, description: event.description ?? "", when, out: false };
+  return { title: event.title, description: event.description ?? "", when };
 }
 
+/** The trailing `false` is part of every hash already stored; without it each event would look changed and undo a move made in the calendar. */
 export function pushedHash(event: OutboundEvent): string {
   return createHash("sha256")
-    .update(JSON.stringify([event.title, event.description, event.when, event.out]))
+    .update(JSON.stringify([event.title, event.description, event.when, false]))
     .digest("hex");
 }
 

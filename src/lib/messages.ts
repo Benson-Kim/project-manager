@@ -624,7 +624,7 @@ export const messages = {
     },
     twoWay: {
       title: "Calendar sync",
-      intro: "To-dos sync with a Modulus to-dos calendar. Your other events only mark you busy.",
+      intro: "To-dos sync with a Modulus to-dos calendar. Your other events are not read.",
       notSetUp: "Calendar sync is not set up in this version.",
       elsewhere: "Connected on another computer. Connect it again here to sync from this one.",
       none: "No calendar connected.",

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import { escapeText, foldLine, type IcsWhen, nextDay } from "../ics";
 import {
-  type BusyBlock,
   CALENDAR_NAME,
   type CalendarPort,
   CalendarError,
@@ -13,14 +12,12 @@ import {
   type PullResult,
   type RemoteChange,
   type SavedEvent,
-  type SyncWindow,
 } from "./calendar-port";
 import { type FetchLike, OUTBOUND_TIMEOUT_MS } from "./oauth-client";
 import { knownTimeZone, wallToInstant } from "./wall-clock";
 
 export const ICLOUD_ORIGIN = "https://caldav.icloud.com";
 export const MAX_REDIRECTS = 5;
-const MAX_CALENDARS = 20;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const NS = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"';
 
@@ -337,46 +334,6 @@ export function icloudCalendar(
       await ignoreMissing(
         dav({ method: "DELETE", url, headers: existing.etag ? { "if-match": existing.etag } : {} }),
       );
-    },
-
-    async busyBlocks(window: SyncWindow): Promise<BusyBlock[]> {
-      const homeUrl = await calendarHome();
-      const listing = await dav({
-        method: "PROPFIND",
-        url: homeUrl,
-        depth: "1",
-        body: `<d:propfind ${NS}><d:prop><d:resourcetype/><d:displayname/></d:prop></d:propfind>`,
-      });
-      const calendars = elements(listing.text, "response")
-        .filter((entry) => /<(?:[\w-]+:)?calendar\b/i.test(first(entry, "resourcetype") ?? ""))
-        .filter((entry) => decodeXml(first(entry, "displayname") ?? "").trim() !== CALENDAR_NAME)
-        .map((entry) => icloudUrl(decodeXml(first(entry, "href") ?? "").trim(), listing.url.href))
-        .slice(0, MAX_CALENDARS);
-      const start = `${compactDay(window.from)}T000000Z`;
-      const end = `${compactDay(nextDay(window.to))}T000000Z`;
-      const blocks: BusyBlock[] = [];
-      for (const calendar of calendars) {
-        const answer = await dav({
-          method: "REPORT",
-          url: calendar,
-          depth: "1",
-          body: `<c:calendar-query ${NS}><d:prop><c:calendar-data><c:expand start="${start}" end="${end}"/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="${start}" end="${end}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>`,
-        });
-        for (const data of elements(answer.text, "calendar-data")) {
-          for (const event of vevents(decodeXml(data))) {
-            if (icsLine(event, "TRANSP")?.value.toUpperCase() === "TRANSPARENT") continue;
-            const when = whenOf(event, timeZone);
-            if (when?.kind === "time") blocks.push({ start: when.start, end: when.end });
-            if (when?.kind === "day") {
-              blocks.push({
-                start: wallToInstant(`${when.day}T00:00`, timeZone),
-                end: wallToInstant(`${nextDay(when.day)}T00:00`, timeZone),
-              });
-            }
-          }
-        }
-      }
-      return blocks;
     },
   };
 }

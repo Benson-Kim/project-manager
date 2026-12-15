@@ -32,14 +32,6 @@ const pageSchema = z.object({
   nextSyncToken: z.string().optional(),
 });
 const calendarSchema = z.object({ id: z.string().min(1) });
-const busySchema = z.object({
-  calendars: z
-    .record(
-      z.string(),
-      z.object({ busy: z.array(z.object({ start: z.string(), end: z.string() })).default([]) }),
-    )
-    .default({}),
-});
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
@@ -138,22 +130,6 @@ export function googleCalendar(fetchImpl: FetchLike, accessToken: string): Calen
           headers: existing.etag ? { "if-match": existing.etag } : undefined,
         }),
       );
-    },
-
-    async busyBlocks(window) {
-      const response = await call("/freeBusy", {
-        method: "POST",
-        body: {
-          timeMin: `${window.from}T00:00:00Z`,
-          timeMax: `${nextDay(window.to)}T00:00:00Z`,
-          items: [{ id: "primary" }],
-        },
-      });
-      const body = parse(busySchema, await calendarJson(response));
-      return (body.calendars.primary?.busy ?? []).map((block) => ({
-        start: utcInstant(block.start),
-        end: utcInstant(block.end),
-      }));
     },
   };
 }

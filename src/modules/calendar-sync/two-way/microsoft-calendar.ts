@@ -26,7 +26,6 @@ const eventSchema = z.object({
   "@odata.etag": z.string().optional(),
   "@removed": z.unknown().optional(),
   isAllDay: z.boolean().optional(),
-  showAs: z.string().optional(),
   start: timeSchema.optional(),
   end: timeSchema.optional(),
 });
@@ -77,7 +76,7 @@ function eventBody(event: OutboundEvent) {
     body: { contentType: "text", content: event.description },
     isAllDay: day !== null,
     isReminderOn: false,
-    showAs: event.out ? "oof" : "busy",
+    showAs: "busy",
     start: day
       ? { dateTime: `${day}T00:00:00`, timeZone: "UTC" }
       : at((event.when as { start: string }).start),
@@ -172,23 +171,6 @@ export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): Ca
           headers: existing.etag ? { "if-match": existing.etag } : undefined,
         }),
       );
-    },
-
-    async busyBlocks(window) {
-      const query = new URLSearchParams({
-        startDateTime: `${window.from}T00:00:00Z`,
-        endDateTime: `${nextDay(window.to)}T00:00:00Z`,
-        $select: "start,end,showAs,isAllDay",
-        $top: "200",
-      });
-      const blocks: { start: string; end: string }[] = [];
-      await readPages(`${API}/me/calendar/calendarView?${query}`, (page) => {
-        for (const item of page.value) {
-          if (item.showAs === "free" || !item.start || !item.end) continue;
-          blocks.push({ start: graphTime(item.start.dateTime), end: graphTime(item.end.dateTime) });
-        }
-      });
-      return blocks;
     },
   };
 }

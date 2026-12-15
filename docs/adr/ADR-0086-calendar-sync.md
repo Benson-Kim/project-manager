@@ -1,6 +1,6 @@
 # ADR-0086: Calendar Sync with Google, Outlook and Phone Calendars
 
-- Status: Accepted (USER approved 2026-12-10)
+- Status: Accepted (USER approved 2026-12-10); amended 2026-12-15, see section 5
 - Date: 2026-12-10
 - Modules: `todo-items`, `calendar-sync` (new), `settings`, desktop shell
 - Builds on: ADR-0021, ADR-0032, ADR-0059, ADR-0077, ADR-0080, ADR-0089
@@ -36,8 +36,8 @@ Facts that shape the design:
    take up to a day). The token is 32 random bytes, stored only as a SHA-256 hash, shown once, and
    revocable; the feed answers with the to-dos that user may see, as `usp_TodoItem_List` decides.
    The desktop edition does not offer it, since nothing outside the PC can fetch it.
-3. **Connected account** (both editions): "Connect Google" / "Connect Outlook" in Settings. This is
-   the two-way sync, described below.
+3. **Connected account** (both editions): "Connect Google" / "Connect Outlook" / "Connect iCloud"
+   in Settings. This is the two-way sync, described below.
 
 ### 2.2 Connecting an account
 
@@ -47,8 +47,8 @@ Facts that shape the design:
   to `<AUTH_URL>/api/calendar-sync/callback`. The user signs in on Google's or Microsoft's own page;
   the app never sees the password.
 - Scopes, the narrowest that do the job: Google — manage a calendar the app creates
-  (`calendar.app.created`) plus read free/busy; Microsoft Graph — `Calendars.ReadWrite` and
-  `offline_access`.
+  (`calendar.app.created`), plus `openid` and `email` to show which account is connected; Microsoft
+  Graph — `Calendars.ReadWrite` and `offline_access`.
 - The app writes into **its own calendar** ("Modulus to-dos") in the account, created on connect.
   The person can colour it, hide it, or remove it without touching their own events.
 - The refresh token is encrypted with AES-256-GCM before it reaches the database. The key is: on
@@ -62,10 +62,10 @@ Facts that shape the design:
 - A to-do with a due date and no slot → an all-day event on the due date.
 - A repeating to-do → one event per occurrence for the next 90 days, from our own expansion, each
   linked to (TodoItemId, OccursAt). No RRULE: moved and skipped occurrences come through exactly.
-- Time off (ADR-0089) → all-day "out" events, if the person turns that on.
+- Time off (ADR-0089) → all-day "out" events, if the person turns that on. Not built (section 5).
 - Completed and cancelled to-dos are removed from the calendar.
-- The event's title is the to-do's; the description holds the project and a link back (the server
-  URL, or `modulus://todo/<id>` on the desktop). Notes are not sent.
+- The event's title is the to-do's; the description holds the project and, on the server
+  edition, a link back. The desktop edition sends no link (section 5). Notes are not sent.
 
 Only to-dos the person is assigned to or created are sent, never everything they can see.
 
@@ -78,9 +78,10 @@ Only to-dos the person is assigned to or created are sent, never everything they
   never deletes the to-do.
 - **Renaming** is ignored and overwritten on the next push: the app owns the title.
 - **The person's own events** are read as free/busy only, and shown as grey "busy" blocks on the
-  planner so a to-do is not placed on top of a meeting. They are never copied into the app.
-- When both sides changed since the last sync, the app's change wins and the planner shows "Moved
-  back: changed in both places".
+  planner so a to-do is not placed on top of a meeting. They are never copied into the app. Not
+  built (section 5): today the app does not read them at all.
+- When both sides changed since the last sync, the app's change wins and Settings shows "Moved
+  back: changed in both places" after "Sync now".
 
 ### 2.5 How often
 
@@ -91,8 +92,9 @@ edition, the same job runs for every connected user, as the push alerts' dispatc
 
 ### 2.6 Storage
 
-- `app.CalendarConnection`: UserId, Provider (`google` | `microsoft`), AccountEmail,
-  EncryptedRefreshToken, CalendarId, SyncToken, LastSyncUtc, Status, LastError.
+- `app.CalendarConnection`: UserId, Provider (`google` | `microsoft` | `icloud`),
+  AccountEmail, EncryptedRefreshToken (for iCloud, the app-specific password), CalendarId, TimeZone,
+  SyncToken, LastSyncUtc, LastAttemptUtc, Status, LastError.
 - `app.CalendarEventLink`: ConnectionId, TodoItemId, OccursAt (NULL for a one-off), ExternalEventId,
   ETag, PushedHash (what was last sent), so an unchanged to-do is not re-sent.
 - `app.CalendarFeedToken`: UserId, TokenHash, CreatedAtUtc, RevokedAtUtc.
@@ -115,11 +117,12 @@ These are accounts in the business's name; the client IDs are built into the rel
 - Phones get the to-dos through the Google or Outlook account they already have; there is no phone
   app to build or maintain.
 - The desktop edition gains outbound calls to `oauth2.googleapis.com`, `www.googleapis.com`,
-  `login.microsoftonline.com` and `graph.microsoft.com`, only after the person connects.
+  `login.microsoftonline.com`, `graph.microsoft.com` and `*.icloud.com`, only when the person
+  connects.
 - Until Google verification is done, Google sync works for up to 100 named testers; Outlook sync and
   .ics work for everyone.
-- An Apple iCloud calendar is reached through .ics or the subscription link (server edition), not
-  through a connected account.
+- An Apple iCloud calendar is reached through a connected account (section 5), .ics, or the
+  subscription link (server edition).
 
 ## 4. Alternatives Rejected
 
@@ -132,3 +135,28 @@ These are accounts in the business's name; the client IDs are built into the rel
 - **A cloud relay so the desktop can offer a subscription link.** It would put every user's to-dos
   on a server we run; the connected account gets them to the phone without that.
 - **CalDAV (iCloud) two-way.** App-specific passwords and a much larger protocol, for one provider.
+  Reversed by section 5.
+
+## 5. Amendment 2026-12-15: iCloud, and what is not built
+
+**iCloud is a connected account** (USER, 2026-12-11: "Yes, include iCloud"). iPhone users who keep
+their calendar in iCloud would otherwise have no two-way sync on the desktop edition.
+
+- Apple has no OAuth for calendars. The person makes an app-specific password in their Apple account
+  and enters it with their Apple ID. It is checked with Apple before it is stored.
+- The password is kept like a refresh token: sealed with AES-256-GCM, bound to the user and the
+  provider, and never sent back to the browser. It can be opened by the app, so it carries more risk
+  than a Google or Microsoft token: it has no narrow scope. The person ends it at Apple at any time.
+- Apple offers no way for the app to withdraw the password. Disconnecting deletes our copy; the
+  person removes the password in their Apple account. Microsoft offers no such call either, so only
+  Google access is withdrawn at the provider.
+- Requests go only to `https` addresses on `icloud.com`, and redirects are followed by hand under
+  the same rule. Connecting is limited to five tries a minute per person.
+- It needs no registration, so it is the one account a release without client IDs can connect.
+
+**Not built yet.** None of these is asked for, stored or claimed in the app until it is:
+
+- Busy blocks on the planner. The Google free/busy permission is not requested; it is added with the
+  feature, and people who connected before then connect again to grant it.
+- Time off as "out" events.
+- The `modulus://todo/<id>` link back on the desktop edition.

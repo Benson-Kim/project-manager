@@ -93,7 +93,6 @@ describe("google calendar", () => {
       title: "T",
       description: "D",
       when: { kind: "day" as const, day: "2026-12-05" },
-      out: false,
     };
     expect(
       await kindOf(
@@ -112,7 +111,11 @@ describe("google calendar", () => {
     ).toBe("none");
     expect(
       await kindOf(
-        googleCalendar(fakeFetch({ status: 503 }).fetchImpl, access()).busyBlocks(window),
+        googleCalendar(fakeFetch({ status: 503 }).fetchImpl, access()).pullChanges(
+          "c",
+          "t",
+          window,
+        ),
       ),
     ).toBe("unavailable");
   });
@@ -188,22 +191,21 @@ describe("microsoft calendar", () => {
     expect(calls[1].url).toContain("startDateTime=2026-12-02");
   });
 
-  it("sends time off as an all-day out-of-office event", async () => {
+  it("sends an all-day event that ends the next day and shows as busy", async () => {
     const { calls, fetchImpl } = fakeFetch({
       status: 201,
       body: { id: "e1", "@odata.etag": "W/2" },
     });
     const saved = await microsoftCalendar(fetchImpl, access()).saveEvent("c", null, {
-      title: "Leave",
-      description: "Out",
+      title: "Review",
+      description: "Project: Alpha",
       when: { kind: "day", day: "2026-12-24" },
-      out: true,
     });
     expect(saved).toEqual({ id: "e1", etag: "W/2" });
     const body = JSON.parse(String(calls[0].init.body));
     expect(body).toMatchObject({
       isAllDay: true,
-      showAs: "oof",
+      showAs: "busy",
       end: { dateTime: "2026-12-25T00:00:00", timeZone: "UTC" },
     });
   });

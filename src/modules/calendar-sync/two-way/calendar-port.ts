@@ -6,13 +6,12 @@ export const MAX_PAGES = 50;
 
 /** Timed events carry UTC instants; the sync converts them to and from the person's wall clock. */
 export type SyncWindow = { from: string; to: string };
-export type OutboundEvent = { title: string; description: string; when: IcsWhen; out: boolean };
+export type OutboundEvent = { title: string; description: string; when: IcsWhen };
 export type SavedEvent = { id: string; etag: string | null };
 export type RemoteChange =
   | { id: string; removed: true }
   | { id: string; removed: false; etag: string | null; when: IcsWhen };
 export type PullResult = { changes: RemoteChange[]; cursor: string };
-export type BusyBlock = { start: string; end: string };
 
 export interface CalendarPort {
   ensureCalendar(knownId: string | null): Promise<string>;
@@ -23,7 +22,6 @@ export interface CalendarPort {
     event: OutboundEvent,
   ): Promise<SavedEvent>;
   deleteEvent(calendarId: string, existing: SavedEvent): Promise<void>;
-  busyBlocks(window: SyncWindow): Promise<BusyBlock[]>;
 }
 
 export type CalendarErrorKind =

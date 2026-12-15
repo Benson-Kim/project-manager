@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { IcsEvent } from "../ics";
 import { type CalendarPort, CalendarError } from "../two-way/calendar-port";
@@ -58,6 +59,14 @@ describe("two-way sync plan", () => {
       end: "2026-12-14T04:30:00.000Z",
     });
     expect(saves[0]?.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("keeps the hash stored by earlier versions, so an update re-sends nothing", () => {
+    const { title, description, when } = outbound(ONE, ZONE);
+    const stored = createHash("sha256")
+      .update(JSON.stringify([title, description, when, false]))
+      .digest("hex");
+    expect(hashOf(ONE)).toBe(stored);
   });
 
   it("leaves an unchanged to-do and an echo of its own write alone", () => {
@@ -134,7 +143,6 @@ function fakePort(over: Partial<CalendarPort> = {}): CalendarPort {
     pullChanges: vi.fn(async () => ({ changes: [], cursor: "next" })),
     saveEvent: vi.fn(async (_id, existing) => ({ id: existing?.id ?? "new-ev", etag: "s1" })),
     deleteEvent: vi.fn(async () => undefined),
-    busyBlocks: vi.fn(async () => []),
     ...over,
   };
 }

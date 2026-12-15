@@ -122,7 +122,6 @@ describe("iCloud changes", () => {
       title: "x",
       description: "y",
       when: { kind: "day" as const, day: "2026-12-14" },
-      out: false,
     };
     await expect(
       port.saveEvent(

@@ -15,12 +15,7 @@ export const OAUTH_ENDPOINTS: Readonly<Record<OAuthProvider, ProviderEndpoints>>
     authorize: "https://accounts.google.com/o/oauth2/v2/auth",
     token: "https://oauth2.googleapis.com/token",
     revoke: "https://oauth2.googleapis.com/revoke",
-    scopes: [
-      "https://www.googleapis.com/auth/calendar.app.created",
-      "https://www.googleapis.com/auth/calendar.freebusy",
-      "openid",
-      "email",
-    ],
+    scopes: ["https://www.googleapis.com/auth/calendar.app.created", "openid", "email"],
     extraAuthorizeParams: { access_type: "offline", prompt: "consent" },
   },
   microsoft: {
