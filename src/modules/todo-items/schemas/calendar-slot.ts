@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isPlannerTime, nextMidnight } from "./todo-schedule";
+import { isPlannerTime, nextMidnight, slotEnd } from "./todo-schedule";
 
 const plannerTime = z.string().refine(isPlannerTime);
 
@@ -58,11 +58,10 @@ export function formFromSlot(slot: Slot): CalendarForm {
   };
 }
 
-/** An end time of 00:00 means the midnight that closes the day. */
+/** An end time the start has already passed falls on the next day (`slotEnd`). */
 export function slotFromForm(form: CalendarForm): Slot {
   const start = `${form.day}T${form.startTime.slice(0, 5)}`;
-  const endTime = form.endTime.slice(0, 5);
-  return { start, end: endTime === "00:00" ? nextMidnight(start) : `${form.day}T${endTime}` };
+  return { start, end: slotEnd(start, form.endTime.slice(0, 5)) };
 }
 
 /**

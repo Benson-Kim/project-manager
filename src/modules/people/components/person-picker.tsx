@@ -1,25 +1,32 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useAnnouncer } from "@/components/ui/announcer";
 import { Combobox, type ComboboxOption } from "@/components/ui/form/combobox";
 import { Input } from "@/components/ui/form/inputs";
+import { OwnEvents } from "@/components/ui/form/own-events";
 import { useToast } from "@/components/ui/toast";
 import { messages } from "@/lib/messages";
-import { createPersonAction } from "../actions";
+import { personAddRightsAction } from "../actions";
 import { personLabel, pickerChoices } from "../schemas/person-ref";
 import type { Person } from "../schemas/person";
+import { PersonFormDialog } from "./person-form-dialog";
 import { usePeople } from "./use-people";
 
 const P = messages.people.picker;
+
+interface Adding {
+  name: string;
+  details: boolean;
+  rate: boolean;
+}
 
 /**
  * Pick a person from the directory, or type a name for someone it does not hold. The two submit
  * under separate names and only one of them carries a value, which is the rule the row keeps.
  * Until the directory has loaded, and if it cannot be read, the box is a plain name field, so a
  * form never stops working because of the directory. A linked person shows by name there, for
- * display only: the link submits unchanged and no typed name goes with it. With `allowAdd`,
- * "Add as a new person" puts the typed name in the directory and picks it.
+ * display only: the link submits unchanged and no typed name goes with it.
+ * "Add as a new person" opens the add-person dialog on the typed name and picks who it adds.
  */
 export function PersonPicker({
   personIdName,
@@ -29,7 +36,6 @@ export function PersonPicker({
   defaultText,
   people: given,
   maxLength = 255,
-  allowAdd = false,
   className,
   onSelect,
 }: {
@@ -44,15 +50,14 @@ export function PersonPicker({
   /** The directory, when the page already holds it; left out, the picker reads it. */
   people?: readonly Person[];
   maxLength?: number;
-  allowAdd?: boolean;
   className?: string;
   onSelect?: (option: ComboboxOption | null) => void;
 }) {
   const { toast } = useToast();
-  const { announce } = useAnnouncer();
   const { people } = usePeople(given);
   const [added, setAdded] = useState<readonly ComboboxOption[]>([]);
   const [picked, setPicked] = useState<number | null>(defaultPersonId ?? null);
+  const [adding, setAdding] = useState<Adding | null>(null);
   // The box keeps its own choice; a new key starts it again on a newly added person.
   const [generation, setGeneration] = useState(0);
   // The plain field stands in until the directory loads; what was typed there, and the caret,
@@ -96,21 +101,19 @@ export function PersonPicker({
       </div>
     );
 
-  function addPerson(text: string) {
-    const typed = text.trim();
-    if (!typed) return;
-    void createPersonAction({ displayName: typed, reuseByName: true }).then((result) => {
-      if (!result.ok) {
-        toast({ variant: "error", title: result.error.message });
-        return;
-      }
-      const option = { value: String(result.data.personId), label: typed };
-      setAdded((all) => (all.some((o) => o.value === option.value) ? all : [...all, option]));
-      setPicked(result.data.personId);
-      setGeneration((g) => g + 1);
-      onSelect?.(option);
-      announce(P.added(typed));
+  function openAdd(text: string) {
+    void personAddRightsAction({}).then((result) => {
+      if (result.ok) setAdding({ name: text.trim(), ...result.data });
+      else toast({ variant: "error", title: result.error.message });
     });
+  }
+
+  function pickAdded({ personId, displayName }: { personId: number; displayName: string }) {
+    const option = { value: String(personId), label: displayName };
+    setAdded((all) => [...all.filter((o) => o.value !== option.value), option]);
+    setPicked(personId);
+    setGeneration((g) => g + 1);
+    onSelect?.(option);
   }
 
   return (
@@ -125,8 +128,20 @@ export function PersonPicker({
         autoFocus={focusedWhileLoading}
         placeholder={P.placeholder}
         onSelect={onSelect}
-        addNew={allowAdd ? { label: P.addPerson, onChoose: addPerson } : undefined}
+        addNew={{ label: P.addPerson, onChoose: openAdd }}
       />
+      {adding ? (
+        <OwnEvents>
+          <PersonFormDialog
+            person={null}
+            canEditAll={adding.details}
+            canSetRate={adding.rate}
+            initialName={adding.name}
+            onCreated={pickAdded}
+            onClose={() => setAdding(null)}
+          />
+        </OwnEvents>
+      ) : null}
     </div>
   );
 }

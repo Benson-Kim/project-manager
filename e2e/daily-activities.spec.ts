@@ -31,6 +31,24 @@ test("create daily activity happy path — appears in the list", async ({ page }
   await expectListed(page, task);
 });
 
+test("a person not listed yet is added in a dialog, picked, and the activity stays open", async ({
+  page,
+}) => {
+  const name = `E2E Person ${Date.now()}`;
+  await page.goto("/projects/2/daily-activities?id=new");
+  const form = page.getByTestId("daily-activity-form");
+  const requester = form.getByRole("combobox", { name: messages.dailyActivities.requester });
+  await requester.fill(name);
+  await form.getByTestId("combobox-add-new").filter({ visible: true }).click();
+  const dialog = page.getByTestId("person-form");
+  await expect(dialog.getByLabel(messages.people.displayName)).toHaveValue(name);
+  await dialog.getByTestId("person-save").click();
+  await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+  await expect(requester).toHaveValue(name);
+  await expect(form).toBeVisible();
+  await expect(form.getByRole("alert")).toHaveCount(0);
+});
+
 test("validation failure — invalid timeSpent shows inline error", async ({ page }) => {
   await page.goto("/projects/2/daily-activities?id=new");
   const form = page.getByTestId("daily-activity-form");

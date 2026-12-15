@@ -29,7 +29,7 @@ import {
   failureMessage,
   isEditableTarget,
   keepsOnOneLine,
-  RICH_TEXT_CLIP,
+  RICH_TEXT_BODY,
   rowSaveQueue,
 } from "./datasheet";
 import {
@@ -826,8 +826,7 @@ export function DataView<Row>({
                                   className={`relative ${cellClass} ${keepsOnOneLine(rendered) ? "whitespace-nowrap" : `whitespace-pre-line ${style ? "wrap-anywhere" : "wrap-break-word"}`} ${priorityClass[col.priority]}`}
                                 >
                                   {col.edit?.kind === "rich" ? (
-                                    // Rich text keeps to the row height, as in the editable cell.
-                                    <div className={RICH_TEXT_CLIP}>{rendered}</div>
+                                    <div className={RICH_TEXT_BODY}>{rendered}</div>
                                   ) : (
                                     rendered
                                   )}

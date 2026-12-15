@@ -95,7 +95,8 @@ BEGIN
             SELECT t.TodoItemId,
                    LEFT(t.TodoItem, 300) AS Title,
                    CAST(COALESCE(t.ScheduledStart, t.StartDate, t.DueDate) AS DATE) AS StartDay,
-                   CAST(COALESCE(t.ScheduledEnd, t.DueDate, t.ScheduledStart, t.StartDate) AS DATE) AS EndDay,
+                   -- A slot that ends at midnight belongs to the day it closes.
+                   CAST(COALESCE(DATEADD(SECOND, -1, t.ScheduledEnd), t.DueDate, t.ScheduledStart, t.StartDate) AS DATE) AS EndDay,
                    CAST(t.ScheduledStart AS DATETIME2) AS ScheduledStart,
                    CAST(t.ScheduledEnd AS DATETIME2) AS ScheduledEnd,
                    LEFT(t.[Status], 50) AS [Status],

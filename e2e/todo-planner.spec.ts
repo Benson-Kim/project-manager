@@ -214,6 +214,22 @@ test("planner — type 14:00-15:00, set 08:30-08:42, see the list marker, take i
   await expect(page.getByTestId("planner-todo").filter({ hasText: title })).toBeVisible();
 });
 
+test("planner — a to-do booked 23:45 to 01:00 shows on both days", async ({ page }) => {
+  const title = `E2E overnight ${Date.now()}`;
+  const first = addDays(today(), 1);
+  const second = addDays(first, 1);
+  await newTodo(page, title);
+  await openPlanner(page, "/projects/2/todos", first);
+  await book(page, title, first, "23:45", "01:00");
+  await expect(plannerEntry(page, first, title)).toContainText(P.nextDay("01:00"));
+  await expect(plannerEntry(page, second, title)).toHaveCount(1);
+
+  // Opened on the second day alone, the part after midnight is still there.
+  await openPlanner(page, "/projects/2/todos", second);
+  await expect(plannerEntry(page, second, title)).toHaveCount(1);
+  await deleteTodo(page, title);
+});
+
 test("planner — drag a to-do onto 14:00, stretch to 15:30, move an hour, delete", async ({
   page,
 }) => {

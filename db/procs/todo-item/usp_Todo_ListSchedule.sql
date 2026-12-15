@@ -1,5 +1,6 @@
 -- usp_Todo_ListSchedule — the planner's to-dos from @From to @To inclusive (at most 31 days): those
---   placed at a time that starts in the window (ScheduledStart, migration 082). Only placed to-dos
+--   placed at a time that falls in the window, one begun the
+--   evening before included (migration 152). Only placed to-dos
 --   show; a to-do's dates alone never put it on the planner.
 -- Row-level access as usp_Todo_ListCalendar: a supplied @ProjectId must be readable
 -- (dbo.usp_Project_AssertAccess -> FORBIDDEN_ROW 50003); rows follow the to-do rule
@@ -51,7 +52,9 @@ BEGIN
       AND acc.AccessLevel IS NOT NULL
       AND cr.CanRead = 1
       AND (@ProjectId IS NULL OR t.ProjectId = @ProjectId)
-      AND t.ScheduledStart >= @Start AND t.ScheduledStart < @End
+      -- No slot is longer than a day, so the first bound keeps the index seek and drops nothing.
+      AND t.ScheduledStart >= DATEADD(DAY, -1, @Start) AND t.ScheduledStart < @End
+      AND t.ScheduledEnd > @Start
     ORDER BY t.ScheduledStart, t.TodoItemId;
 END;
 GO

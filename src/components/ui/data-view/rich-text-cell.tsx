@@ -5,7 +5,7 @@ import { messages } from "@/lib/messages";
 import { Button } from "../button";
 import { AnchoredPanel, Dialog } from "../dialog";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
-import { panelPosition, previewText, RICH_TEXT_CLIP, type PanelPosition } from "./datasheet";
+import { panelPosition, previewText, RICH_TEXT_BODY, type PanelPosition } from "./datasheet";
 
 type Mode = "closed" | "panel" | "zoom";
 
@@ -14,7 +14,7 @@ const contain = (event: React.SyntheticEvent) => event.stopPropagation();
 
 /**
  * A rich-text datasheet cell (ADR-0023 amendment, ADR-0025). Closed, it shows
- * the formatted text clamped to the row height. Enter, F2 or a click opens
+ * all of its formatted text, the row growing to fit. Enter, F2 or a click opens
  * the shared editor in a panel under the cell; Shift+F2 opens the larger
  * editor (Access's Zoom box). Save or Ctrl+Enter commits, Esc cancels, and
  * leaving the panel commits, as leaving an Access cell does. A failed save
@@ -159,11 +159,11 @@ export function RichTextCell({
           event.preventDefault();
           open(event.shiftKey ? "zoom" : "panel");
         }}
-        className="block h-(--row-h) w-full cursor-text overflow-hidden px-3 py-2 text-left text-sm text-inherit hover:bg-surface-sunken focus:bg-surface focus:text-ink data-invalid:bg-danger-soft print:h-auto print:overflow-visible"
+        className="flex min-h-(--row-h) w-full cursor-text items-center px-3 py-2 text-left text-sm text-inherit hover:bg-surface-sunken focus:bg-surface focus:text-ink data-invalid:bg-danger-soft print:min-h-0"
       >
         {preview ? (
           // Inert: links in the text are not separate stops inside the cell's button.
-          <span inert aria-hidden="true" className={RICH_TEXT_CLIP}>
+          <span inert aria-hidden="true" className={RICH_TEXT_BODY}>
             {display}
           </span>
         ) : hasImage ? (

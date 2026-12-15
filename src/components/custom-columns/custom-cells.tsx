@@ -78,7 +78,7 @@ export function DocumentLinkCell({
           href={safe}
           target="_blank"
           rel="noopener noreferrer"
-          className="truncate text-accent-strong"
+          className="min-w-0 wrap-anywhere text-accent-strong"
           title={safe}
           data-testid="custom-cell-link"
         >
@@ -147,7 +147,7 @@ export function SignOffCell({
     const text = M.signedOff(signedBy ?? "", formatDateTime(signedAt));
     return (
       <span className="flex min-w-0 items-center gap-1 text-xs" data-testid="custom-cell-signed">
-        <span className="truncate" title={text}>
+        <span className="min-w-0 wrap-anywhere" title={text}>
           ✓ {signedBy} · {formatDateTime(signedAt)}
         </span>
         {canEdit ? (

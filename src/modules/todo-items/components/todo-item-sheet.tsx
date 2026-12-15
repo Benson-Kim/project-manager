@@ -752,7 +752,6 @@ export function TodoItemSheet({
                         personIdName="assigneePersonId"
                         textName="assignee"
                         className="text-xs"
-                        allowAdd
                         defaultPersonId={todoItem?.AssigneePersonId}
                         defaultPersonName={todoItem?.AssigneePersonName}
                         defaultText={todoItem?.Assignee}

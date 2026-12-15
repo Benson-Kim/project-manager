@@ -116,6 +116,12 @@ mobile.
 - A failed cell save toasts the field's own message (`failureMessage`), e.g.
   "Due date can't be before start date.", since the cell has nowhere to show it.
 
+## Amendment 2026-12-15: rich-text cells show all their text (client feedback)
+
+A rich-text cell was clamped to the row height, so a column such as Comments showed one line
+beside plain-text columns that showed everything. Rich-text cells now wrap and the row grows to
+fit, as the 2026-10-12 amendment set for plain text. A picture in a cell is kept to 8rem high.
+
 ## Amendment 2026-10-14: rich-text cells (meetings, ADR-0028)
 
 The user decided on 2026-10-11 that rich-text fields are edited in the datasheet, not

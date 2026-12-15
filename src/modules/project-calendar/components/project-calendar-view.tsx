@@ -138,7 +138,7 @@ function WeekDay({
 }) {
   const blocks = items.flatMap((item) => {
     const slot = calendarItemSlot(item);
-    return slot && slot.start.slice(0, 10) === day ? [{ ...slot, item }] : [];
+    return slot ? [{ ...slot, item }] : [];
   });
   const placed = layoutDay(blocks, day);
   return (

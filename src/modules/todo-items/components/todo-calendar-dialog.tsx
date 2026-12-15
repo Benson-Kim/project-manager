@@ -19,7 +19,7 @@ import { overlapNote } from "../overlaps";
 import { defaultCalendarForm, slotFromForm, type CalendarForm } from "../schemas/calendar-slot";
 import type { TodoItemListRow } from "../schemas/todo-item";
 import { todoItemFormValues } from "../schemas/todo-item-form";
-import { slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
+import { runsOvernight, slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
 import { slotOf } from "../planner";
 
 const P = messages.todoItems.planner;
@@ -27,8 +27,8 @@ const P = messages.todoItems.planner;
 type Form = CalendarForm & { dueDate: string };
 
 /**
- * The to-do list's Calendar cell: opens a pop-up that books the to-do on the planner for one
- * day. Several things at the same time are allowed: while a time is picked, a quiet note names
+ * The to-do list's Calendar cell: opens a pop-up that books the to-do on the planner for a
+ * day, its end running on to the next when it passes midnight. Several things at the same time are allowed: while a time is picked, a quiet note names
  * what else is booked then, and Save books it at once.
  */
 export function TodoCalendarButton({
@@ -93,6 +93,8 @@ export function TodoCalendarButton({
       current = false;
     };
   }, [day, startTime, endTime, slotKey, row.TodoItemId]);
+  const slotNow = day && startTime && endTime ? slotFromForm({ day, startTime, endTime }) : null;
+  const overnight = slotNow && runsOvernight(slotNow) ? slotNow.end : null;
   const note = overlaps && overlaps.key === slotKey ? overlaps.note : null;
 
   async function save(current: Form) {
@@ -178,6 +180,15 @@ export function TodoCalendarButton({
             <Field label={P.endTime} name="endTime">
               <Input type="time" required value={form.endTime} onChange={set("endTime")} />
             </Field>
+            {overnight ? (
+              <p
+                className="col-span-2 text-xs text-ink-muted"
+                role="status"
+                data-testid="todo-calendar-overnight"
+              >
+                {P.endsNextDay(overnight.slice(11, 16), overnight.slice(0, 10))}
+              </p>
+            ) : null}
             {note ? (
               <p
                 className="col-span-2 text-xs text-ink-muted"

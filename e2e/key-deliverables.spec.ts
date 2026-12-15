@@ -1398,8 +1398,10 @@ test("WBS requirement More: MoSCoW, criteria, estimate and owner save and come b
   await panel.getByRole("button", { name: messages.actions.save, exact: true }).click();
   await expect(panel.getByRole("alert")).toHaveText(R.estimateInvalid);
   await panel.getByLabel(R.estimateDays).fill("2.5");
-  await panel.getByLabel(R.owner).selectOption({ index: 1 });
-  const owner = (await panel.getByLabel(R.owner).locator("option:checked").textContent()) ?? "";
+  await panel.getByRole("combobox", { name: R.owner }).click();
+  await listedPeople(panel).first().click();
+  const owner = await panel.getByRole("combobox", { name: R.owner }).inputValue();
+  expect(owner).not.toBe("");
   await panel.getByRole("button", { name: messages.actions.save, exact: true }).click();
   await expect(panel).toBeHidden();
   await expect(more).toBeFocused();
@@ -1420,7 +1422,7 @@ test("WBS requirement More: MoSCoW, criteria, estimate and owner save and come b
     `Signed off by the client ${stamp}`,
   );
   await expect(panel.getByLabel(R.estimateDays)).toHaveValue("2.5");
-  await expect(panel.getByLabel(R.owner).locator("option:checked")).toHaveText(owner);
+  await expect(panel.getByRole("combobox", { name: R.owner })).toHaveValue(owner);
   // Escape leaves without saving and gives the focus back to More.
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();

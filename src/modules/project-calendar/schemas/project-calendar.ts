@@ -111,8 +111,8 @@ export function calendarItemTitle(item: CalendarItem): string {
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
- * The item's time block on its first day, "YYYY-MM-DDTHH:MM" at both ends, for the side-by-side
- * layout. A meeting with no end time holds an hour; nothing passes midnight.
+ * The item's time block, "YYYY-MM-DDTHH:MM" at both ends, for the side-by-side
+ * layout. A meeting with no end time holds an hour, by midnight; a to-do may run on past it.
  */
 export function calendarItemSlot(item: CalendarItem): { start: string; end: string } | null {
   if (item.allDay || item.startsAt === null) return null;
@@ -124,8 +124,7 @@ export function calendarItemSlot(item: CalendarItem): { start: string; end: stri
     fallback >= 24 * 60
       ? midnight
       : `${start.slice(0, 10)}T${pad(Math.floor(fallback / 60))}:${pad(fallback % 60)}`;
-  const end = item.endsAt && item.endsAt > start ? item.endsAt : fallbackEnd;
-  return { start, end: end > midnight ? midnight : end };
+  return { start, end: item.endsAt && item.endsAt > start ? item.endsAt : fallbackEnd };
 }
 
 interface KindRoute {

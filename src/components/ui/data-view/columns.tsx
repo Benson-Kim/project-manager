@@ -62,7 +62,7 @@ export function textColumn<Row>(
 
 /**
  * A rich-text column (ADR-0023 amendment, ADR-0025). The cell shows the
- * formatted text clamped to the row height; Enter, F2 or a click opens the
+ * formatted text in full, the row growing to fit; Enter, F2 or a click opens the
  * shared editor in a panel under the cell, Shift+F2 the larger editor (like
  * Access's Zoom box). `view` is the server-rendered RichTextView of the
  * stored HTML, since the sanitiser never ships to the browser; while it is
