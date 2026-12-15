@@ -301,8 +301,24 @@ test("hides a page note to a mark in its place, keeps it hidden, and opens it ag
   await page.reload();
   const kept = page.getByTestId(noteId!);
   await expect(kept).toBeVisible({ timeout: 15_000 });
+
+  // On a phone the note stays on the page instead of making it scroll sideways.
+  await page.setViewportSize({ width: 375, height: 720 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(0);
+  const onPhone = (await kept.boundingBox())!;
+  expect(onPhone.x).toBeGreaterThanOrEqual(0);
+  expect(onPhone.x + onPhone.width).toBeLessThanOrEqual(375);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // The note leaves the page at once and is deleted after: the next test must not find it there.
+  const saveRemove = page.waitForResponse(
+    (res) => res.request().method() === "POST" && Boolean(res.request().headers()["next-action"]),
+  );
   await kept.getByRole("button", { name: S.remove }).click();
   await expect(page.getByTestId(noteId!)).toHaveCount(0);
+  await saveRemove;
 });
 
 test("links selected words and lands on them, opening the link's note at the other end", async ({

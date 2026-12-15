@@ -15,6 +15,7 @@ import {
   STICKY_NOTE_WIDTH,
   STICKY_POS_MAX,
   clampPlace,
+  stickyLeft,
   type StickyColor,
 } from "@/lib/sticky/palette";
 
@@ -85,15 +86,17 @@ export function StickyBoard({
       const rect = board.current?.getBoundingClientRect();
       if (!rect || readOnly) return;
       event.preventDefault();
+      // Taken hold of where it is drawn, which a narrow window can move in from where it was put.
+      const x = clampPlace(note.x, Math.max(rect.width - STICKY_NOTE_WIDTH, 0));
       grab.current = {
         key: note.key,
-        dx: event.clientX - rect.left - note.x,
+        dx: event.clientX - rect.left - x,
         dy: event.clientY - rect.top - note.y,
-        fromX: note.x,
+        fromX: x,
         fromY: note.y,
       };
-      atRef.current = { x: note.x, y: note.y };
-      setAt({ x: note.x, y: note.y });
+      atRef.current = { x, y: note.y };
+      setAt({ x, y: note.y });
       setHeld(note.key);
     },
     [readOnly],
@@ -153,7 +156,7 @@ export function StickyBoard({
               data-testid={`sticky-note-${note.key}-mark`}
               aria-label={messages.sticky.show(note.markLabel ?? note.text.slice(0, 40))}
               onClick={() => onHide?.(note.key, false)}
-              style={{ left: `${note.x}px`, top: `${note.y}px` }}
+              style={{ left: stickyLeft(note.x), top: `${note.y}px` }}
               className={`${STICKY_MARK_TRIGGER} pointer-events-auto absolute`}
             >
               <StickyMark kind="linked" color={note.color} size="dock" />
@@ -168,6 +171,7 @@ export function StickyBoard({
             color={note.color}
             x={moving ? at.x : note.x}
             y={moving ? at.y : note.y}
+            left={stickyLeft(moving ? at.x : note.x)}
             readOnly={readOnly || note.readOnly}
             maxLength={note.maxLength}
             placeholder={note.placeholder}

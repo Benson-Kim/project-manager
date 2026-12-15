@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPlace, stickyPlaceAt, stickySeat } from "@/lib/sticky/palette";
+import { clampPlace, stickyLeft, stickyPlaceAt, stickySeat } from "@/lib/sticky/palette";
 import { stickyHasLink, stickyTextParts } from "@/lib/sticky/text-links";
 
 const PACK = String.raw`C:\Projects\Burton\Pack`;
@@ -22,6 +22,10 @@ describe("where a sticky is put", () => {
     expect(stickyPlaceAt({ x: 5000, y: 60 }, area, 0).x).toBe(1000 - 192);
     expect(clampPlace(-30)).toBe(0);
     expect(clampPlace(999_999)).toBe(20_000);
+  });
+
+  it("draws a note inside a page narrower than the one it was put on", () => {
+    expect(stickyLeft(800)).toBe("min(800px, max(0px, 100% - 192px))");
   });
 });
 
