@@ -38,7 +38,7 @@ export interface DeployDeps {
   /** Taken once, before the first pending migration on an existing database. */
   backup: (cfg: MachineConfig) => Promise<void>;
   apply: (opts: ApplyOptions) => Promise<ApplyResult>;
-  verifyIntegrity?: () => void;
+  verifyIntegrity?: () => void | Promise<void>;
 }
 
 export async function runDatabaseDeploy(deps: DeployDeps): Promise<number> {

@@ -57,8 +57,8 @@ function makePackagedFixture() {
 }
 
 describe("verifyResourceIntegrity & readBakedUpdateConfig", () => {
-  it("skips cleanly in unpackaged dev mode", () => {
-    expect(verifyResourceIntegrity({ isPackaged: false })).toEqual({
+  it("skips cleanly in unpackaged dev mode", async () => {
+    expect(await verifyResourceIntegrity({ isPackaged: false })).toEqual({
       ok: true,
       skipped: true,
       checkedFiles: 0,
@@ -66,10 +66,10 @@ describe("verifyResourceIntegrity & readBakedUpdateConfig", () => {
     expect(readBakedUpdateConfig({ isPackaged: false })).toBeNull();
   });
 
-  it("passes when packaged resources and manifest match 1:1", () => {
+  it("passes when packaged resources and manifest match 1:1", async () => {
     const { resDir, manifestPath } = makePackagedFixture();
     expect(
-      verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
+      await verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
     ).toEqual({ ok: true, skipped: false, checkedFiles: 3 });
 
     expect(readBakedUpdateConfig({ isPackaged: true, manifestPath })).toEqual({
@@ -125,31 +125,53 @@ describe("verifyResourceIntegrity & readBakedUpdateConfig", () => {
     expect(() => readBakedUpdateConfig({ isPackaged: true, manifestPath })).toThrow(IntegrityError);
   });
 
-  it("fails closed when a packaged file is modified", () => {
+  it("fails closed when a packaged file is modified", async () => {
     const { resDir, manifestPath } = makePackagedFixture();
     fs.writeFileSync(path.join(resDir, "standalone", "server.js"), "console.log('pwn');\n");
-    expect(() =>
+    await expect(
       verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
-    ).toThrow(IntegrityError);
+    ).rejects.toThrow(IntegrityError);
   });
 
-  it("fails closed when an expected file is deleted", () => {
+  it("fails closed when an expected file is deleted", async () => {
     const { resDir, manifestPath } = makePackagedFixture();
     fs.rmSync(path.join(resDir, "db", "migrations", "001_init.sql"));
-    expect(() =>
+    await expect(
       verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
-    ).toThrow(/Missing packaged resource file/);
+    ).rejects.toThrow(/Missing packaged resource file/);
   });
 
-  it("fails closed when an unexpected extra file is dropped in standalone or db", () => {
+  it("fails closed when an unexpected extra file is dropped in standalone or db", async () => {
     const { resDir, manifestPath } = makePackagedFixture();
     fs.writeFileSync(path.join(resDir, "standalone", "evil.js"), "evil();\n");
-    expect(() =>
+    await expect(
       verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
-    ).toThrow(/Unexpected extra file/);
+    ).rejects.toThrow(/Unexpected extra file/);
   });
 
-  it("accepts a catch-all route folder, whose name contains two dots", () => {
+  it("hashes many files and still names the one that was changed", async () => {
+    const { resDir, manifestPath, writeManifest, files } = makePackagedFixture();
+    const extra: Record<string, string> = {};
+    for (let i = 0; i < 40; i++) {
+      const rel = `standalone/chunks/c${String(i).padStart(2, "0")}.js`;
+      const content = `chunk ${i}\n`;
+      const full = path.join(resDir, ...rel.split("/"));
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content);
+      extra[rel] = sha256(content);
+    }
+    writeManifest({ files: { ...files, ...extra } });
+    expect(
+      await verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
+    ).toEqual({ ok: true, skipped: false, checkedFiles: 43 });
+
+    fs.writeFileSync(path.join(resDir, "standalone", "chunks", "c23.js"), "changed\n");
+    await expect(
+      verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
+    ).rejects.toThrow("Tampered packaged resource file detected: standalone/chunks/c23.js.");
+  });
+
+  it("accepts a catch-all route folder, whose name contains two dots", async () => {
     const { resDir, manifestPath, writeManifest, files } = makePackagedFixture();
     const rel = "standalone/.next/server/app/api/auth/[...nextauth]/route.js";
     const content = "export const GET = () => {};\n";
@@ -159,7 +181,7 @@ describe("verifyResourceIntegrity & readBakedUpdateConfig", () => {
     writeManifest({ files: { ...files, [rel]: sha256(content) } });
 
     expect(
-      verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
+      await verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
     ).toEqual({ ok: true, skipped: false, checkedFiles: 4 });
   });
 
@@ -172,20 +194,20 @@ describe("verifyResourceIntegrity & readBakedUpdateConfig", () => {
     "/etc/passwd",
     "C:/Windows/System32/evil.dll",
     "evil.js",
-  ])("fails closed on manifest key %s", (rel) => {
+  ])("fails closed on manifest key %s", async (rel) => {
     const { resDir, manifestPath, writeManifest, files } = makePackagedFixture();
     writeManifest({ files: { ...files, [rel]: sha256("evil") } });
-    expect(() =>
+    await expect(
       verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
-    ).toThrow(/Unexpected manifest key/);
+    ).rejects.toThrow(/Unexpected manifest key/);
   });
 
-  it("fails closed when manifest is still in staged mode or missing update config", () => {
+  it("fails closed when manifest is still in staged mode or missing update config", async () => {
     const { resDir, manifestPath, writeManifest } = makePackagedFixture();
     writeManifest({ mode: "staged" });
-    expect(() =>
+    await expect(
       verifyResourceIntegrity({ isPackaged: true, resourcesPath: resDir, manifestPath }),
-    ).toThrow(IntegrityError);
+    ).rejects.toThrow(IntegrityError);
     expect(() => readBakedUpdateConfig({ isPackaged: true, manifestPath })).toThrow(IntegrityError);
   });
 });

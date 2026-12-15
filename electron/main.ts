@@ -6,6 +6,7 @@ import {
   ipcMain,
   Menu,
   powerMonitor,
+  powerSaveBlocker,
   safeStorage,
   screen,
   session,
@@ -213,9 +214,9 @@ process.on("uncaughtException", (err) => log.error("uncaughtException", err));
 process.on("unhandledRejection", (err) => log.error("unhandledRejection", err));
 
 // ---------------------------------------------------------------------------
-function loadArgon2(): Argon2Like {
+async function loadArgon2(): Promise<Argon2Like> {
   // Verify standalone resources before executing native/JS modules from disk.
-  verifyResourceIntegrity();
+  await verifyResourceIntegrity();
   // argon2 is a native module already shipped (and loadable) inside the Next
   // standalone bundle — reuse it instead of packing a second copy.
   const req = createRequire(path.join(paths.standaloneDir, "server.js"));
@@ -789,19 +790,35 @@ function provisionLog(): string {
 }
 
 /**
+ * Keeps Windows from putting the PC to sleep on its own while `work` runs: setting up the engine
+ * or the data takes minutes, and a sleep in the middle leaves it part-way. Closing the lid or
+ * pressing the power button still sleeps the PC; ensureSchemaDeployed recovers from that.
+ */
+async function whileAwake<T>(work: () => Promise<T>): Promise<T> {
+  const blocker = powerSaveBlocker.start("prevent-app-suspension");
+  try {
+    return await work();
+  } finally {
+    powerSaveBlocker.stop(blocker);
+  }
+}
+
+/**
  * Every repair rewrites machine.json for the people allowed to read it, so the one who clicked
  * Repair is approved in the same run; without that the repair would lock them out of their own file.
  */
 async function repairWithApproval(): Promise<number> {
   const sid = await currentUserSid();
   if (!sid) log.warn("[repair] this Windows user could not be identified: nobody is approved");
-  return runElevatedRepair(
-    paths.provisionScript,
-    paths.sqlInstaller,
-    log,
-    APP_BETA,
-    app.isPackaged,
-    sid,
+  return whileAwake(() =>
+    runElevatedRepair(
+      paths.provisionScript,
+      paths.sqlInstaller,
+      log,
+      APP_BETA,
+      app.isPackaged,
+      sid,
+    ),
   );
 }
 
@@ -1259,7 +1276,7 @@ async function restoreAction(): Promise<void> {
   if (!creds) return;
   const verified = await verifyAdminCredentialsWithUser(
     config.sql,
-    loadArgon2() as Argon2Like & Argon2VerifyLike,
+    (await loadArgon2()) as Argon2Like & Argon2VerifyLike,
     creds.identity,
     creds.password,
   );
@@ -1313,13 +1330,13 @@ async function restoreAction(): Promise<void> {
         dbDir: paths.dbDir,
         log,
         forceReapplyProcs: true,
-        verifyIntegrity: () => {
-          verifyResourceIntegrity();
+        verifyIntegrity: async () => {
+          await verifyResourceIntegrity();
         },
         stamp: schemaStampId(app.getVersion()),
       });
       filesNote = await restoreAttachmentFiles(cfg, file);
-      const pwd = await ensureAdminAccount(cfg.sql, loadArgon2(), log);
+      const pwd = await ensureAdminAccount(cfg.sql, await loadArgon2(), log);
       if (pwd)
         await showAdminCredentials(
           pwd,
@@ -1417,9 +1434,10 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
       : "Modulus needs to update your data before it can open.",
     detail:
       (firstTime
-        ? "This happens once, and usually takes a minute or two."
+        ? "This happens once, and usually takes a few minutes."
         : "This happens once after the app is updated, and usually takes a minute or two. " +
           "A copy of your data is saved first.") +
+      " Keep the PC on, with its lid open, until it finishes." +
       "\n\nYou can also do this by running the Modulus installer again.",
     buttons: [firstTime ? "Set up now" : "Update now", "Close Modulus"],
     defaultId: 0,
@@ -1432,7 +1450,7 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
 
   splash?.show();
   setSplashStatus(firstTime ? "Setting up your data…" : "Updating your data…");
-  const code = await runDeployProcess();
+  const code = await deployThroughSleep();
   if (code === DEPLOY_OK && (await readSchemaState(cfg.sql, app.getVersion())).kind === "current") {
     return true;
   }
@@ -1449,6 +1467,28 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
       `If it still fails, send this file for help:\n${log.file}`,
   );
   return false;
+}
+
+/**
+ * Runs the deploy step, and runs it once more if the PC slept while it ran: a sleep breaks its
+ * connection to the database part-way through. Each migration runs in a transaction and is
+ * recorded once applied (db-apply.ts), so the second run picks up where the first stopped.
+ */
+async function deployThroughSleep(): Promise<number> {
+  let slept = false;
+  const onSuspend = () => {
+    slept = true;
+  };
+  powerMonitor.on("suspend", onSuspend);
+  try {
+    const code = await whileAwake(runDeployProcess);
+    if (code === DEPLOY_OK || !slept) return code;
+    log.warn(`[startup] the PC slept during the database update (code ${code}); running it again`);
+    setSplashStatus("The PC went to sleep. Picking up where it stopped…");
+    return await whileAwake(runDeployProcess);
+  } finally {
+    powerMonitor.off("suspend", onSuspend);
+  }
 }
 
 /**
@@ -1495,8 +1535,8 @@ async function applyDatabaseAndExit(): Promise<void> {
       },
       backup: (cfg) => backupAndRecord("pre-upgrade", cfg).then(() => undefined),
       apply: applyDatabaseSchema,
-      verifyIntegrity: () => {
-        verifyResourceIntegrity();
+      verifyIntegrity: async () => {
+        await verifyResourceIntegrity();
       },
     });
     if (code === DEPLOY_NOT_PROVISIONED) {
@@ -1554,8 +1594,9 @@ async function bootstrap(): Promise<void> {
     settings.setDataRoot(path.dirname(cfg.backupDir));
     const sweepToken = cfg.uploadsDir ? crypto.randomBytes(32).toString("hex") : undefined;
 
+    setSplashStatus("Checking Modulus's files…");
+    await verifyResourceIntegrity();
     setSplashStatus("Checking the database…");
-    verifyResourceIntegrity();
     // Before the schema check, which may take a backup this login cannot verify.
     await offerBackupPermission(cfg);
     if (!(await ensureSchemaDeployed(cfg))) {
@@ -1564,7 +1605,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    const adminPassword = await ensureAdminAccount(cfg.sql, loadArgon2(), log);
+    const adminPassword = await ensureAdminAccount(cfg.sql, await loadArgon2(), log);
 
     setSplashStatus("Starting Modulus…");
     const licence = await startLicence({
@@ -1601,8 +1642,8 @@ async function bootstrap(): Promise<void> {
         ),
         loopbackPort: CALENDAR_LOOPBACK_PORT,
       },
-      verifyIntegrity: () => {
-        verifyResourceIntegrity();
+      verifyIntegrity: async () => {
+        await verifyResourceIntegrity();
       },
       log,
       onRestarted: (url) => mainWindow?.loadURL(url).catch(() => undefined),

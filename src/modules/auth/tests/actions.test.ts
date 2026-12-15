@@ -47,7 +47,7 @@ import { UNKNOWN_USER_HASH, signIn, signOut, updateSession } from "@/lib/auth/co
 import { verifyPassword } from "@/lib/auth/password";
 import { auth as authProvider } from "@/lib/auth/provider";
 import { resetReauthHandoffs } from "@/lib/auth/reauth-handoff";
-import { AppError, DatabaseUnavailableError } from "@/lib/errors";
+import { AppError, DatabaseTimeoutError, DatabaseUnavailableError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { resetRateLimits } from "@/lib/rate-limit";
 import { deactivateAlertSubscriptionsByUser } from "@/modules/todo-items/repository/alert-subscriptions";
@@ -263,6 +263,26 @@ describe("changePasswordAction", () => {
     mockDeactivateByUser.mockResolvedValue(undefined);
     mockSetPassword.mockResolvedValue(undefined);
     mockSignOut.mockResolvedValue(undefined as never);
+  });
+
+  it("a database that is not answering is reported as that, not as signed out", async () => {
+    mockRequireSession.mockRejectedValue(new DatabaseUnavailableError());
+    const result = await changePasswordAction(null, changeForm());
+    expect(result).toEqual({
+      ok: false,
+      error: { code: "INTERNAL", message: messages.errors.databaseUnavailable },
+    });
+    expect(mockSetPassword).not.toHaveBeenCalled();
+  });
+
+  it("a database that is too slow to answer is reported as that, not as signed out", async () => {
+    mockRequireSession.mockRejectedValue(new DatabaseTimeoutError());
+    const result = await changePasswordAction(null, changeForm());
+    expect(result).toEqual({
+      ok: false,
+      error: { code: "INTERNAL", message: messages.errors.databaseTimeout },
+    });
+    expect(mockSetPassword).not.toHaveBeenCalled();
   });
 
   it("no session: UNAUTHENTICATED", async () => {

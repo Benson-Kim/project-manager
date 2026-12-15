@@ -239,10 +239,10 @@ function Assert-MicrosoftAuthenticode([string] $Path) {
   Assert-NoReparsePoint $Path
   $sig = Get-AuthenticodeSignature -LiteralPath $Path
   if ($sig.Status -ne 'Valid' -or $null -eq $sig.SignerCertificate) {
-    throw [ProvisionError]::new(20, "SQL Server binary signature is not valid ($($sig.Status)).")
+    throw [ProvisionError]::new(22, "SQL Server binary signature is not valid ($($sig.Status)).")
   }
   if ($sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=("Microsoft Corporation"|Microsoft Corporation)(,|$)') {
-    throw [ProvisionError]::new(20, "SQL Server binary is not signed by Microsoft Corporation ($($sig.SignerCertificate.Subject)).")
+    throw [ProvisionError]::new(22, "SQL Server binary is not signed by Microsoft Corporation ($($sig.SignerCertificate.Subject)).")
   }
   $eku = $sig.SignerCertificate.Extensions |
     Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
@@ -254,19 +254,26 @@ function Assert-MicrosoftAuthenticode([string] $Path) {
     }
   }
   if (-not $hasCodeSigning) {
-    throw [ProvisionError]::new(20, 'SQL Server binary certificate lacks the Code Signing EKU.')
+    throw [ProvisionError]::new(22, 'SQL Server binary certificate lacks the Code Signing EKU.')
   }
   $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
   try {
     $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+    # Microsoft's signing certificates outlive their validity: the SQL Server media we pin was
+    # signed in 2022 by a certificate that expired in 2023. The signature counts because it was
+    # timestamped while the certificate was valid, which Get-AuthenticodeSignature has checked
+    # ('Valid' above). So with a timestamp, today's date does not fail the chain; without one it does.
+    if ($null -ne $sig.TimeStamperCertificate) {
+      $chain.ChainPolicy.VerificationFlags = [Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreNotTimeValid
+    }
     if (-not $chain.Build($sig.SignerCertificate)) {
-      throw [ProvisionError]::new(20, "SQL Server signature chain failed to build for '$Path'.")
+      throw [ProvisionError]::new(22, "SQL Server signature chain failed to build for '$Path'.")
     }
     $rootCert = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
     $isMsRoot = ($rootCert.Subject -match '(^|,\s*)O=("Microsoft Corporation"|Microsoft Corporation)(,|$)') -or
                 ($rootCert.Subject -match '(^|,\s*)CN=("?Microsoft Root Certificate Authority[^"]*"?)(,|$)')
     if (-not $isMsRoot) {
-      throw [ProvisionError]::new(20, "SQL Server signature root is not Microsoft ($($rootCert.Subject)).")
+      throw [ProvisionError]::new(22, "SQL Server signature root is not Microsoft ($($rootCert.Subject)).")
     }
   } finally {
     $chain.Reset()
@@ -396,7 +403,7 @@ function Install-SqlExpress {
     if ($ExpectedSqlSha256) {
       $actualSha = Get-Sha256Hex $stagedInstaller
       if ($actualSha -ine $ExpectedSqlSha256) {
-        throw [ProvisionError]::new(20, "SQL Server installer SHA-256 mismatch (expected $ExpectedSqlSha256, got $actualSha).")
+        throw [ProvisionError]::new(22, "SQL Server installer SHA-256 mismatch (expected $ExpectedSqlSha256, got $actualSha).")
       }
     }
     Assert-MicrosoftAuthenticode $stagedInstaller
@@ -546,6 +553,42 @@ function Start-SqlService([bool] $Restart) {
   Write-Log 'SQL Server is accepting connections.'
 }
 
+# An engine that ran short of memory can stay up, listen and accept sign-ins while it can no
+# longer open the Modulus database (error 945, "cannot be opened due to inaccessible files or
+# insufficient memory or disk space"), and it stays that way until it restarts. On a PC on
+# 2026-12-14 it did for three hours: the repair only checked the port, so it either said it
+# was done or failed with code 50, and nothing the user could do from Modulus fixed it.
+function Get-DatabaseProblem {
+  $masterCs = "Server=tcp:127.0.0.1,$Port;Database=master;Integrated Security=SSPI;Connect Timeout=30"
+  $dbCs = "Server=tcp:127.0.0.1,$Port;Database=$Database;Integrated Security=SSPI;Connect Timeout=30"
+  try {
+    $id = Invoke-Sql $masterCs "SELECT DB_ID(N'$Database');"
+    if ($null -eq $id -or $id -is [DBNull]) { return $null } # Not created yet: nothing to open.
+    Invoke-Sql $dbCs 'SELECT 1;' | Out-Null
+    return $null
+  } catch {
+    return $_.Exception.Message
+  }
+}
+
+function Restore-DatabaseAccess([int] $WaitSeconds = 120) {
+  $problem = Get-DatabaseProblem
+  if (-not $problem) { return }
+  Write-Log "SQL Server cannot open the $Database database: $problem"
+  Start-SqlService $true
+  # Opening it again runs recovery first, which took up to 28 s on that PC.
+  $deadline = (Get-Date).AddSeconds($WaitSeconds)
+  do {
+    $problem = Get-DatabaseProblem
+    if (-not $problem) {
+      Write-Log "The $Database database opens again after the restart."
+      return
+    }
+    Start-Sleep -Seconds 5
+  } while ((Get-Date) -lt $deadline)
+  throw [ProvisionError]::new(40, "SQL Server still cannot open the $Database database after a restart: $problem")
+}
+
 # A stopped engine takes the whole app down: on a client PC the service stopped at 04:59 and
 # stayed stopped while the PC ran on (main.log 2026-10-12). Windows now restarts it after a
 # failure, and the app's watchdog may start it: interactive users get SERVICE_START (RP) on
@@ -648,16 +691,16 @@ function Import-PublisherCertificate {
   }
   Assert-NoReparsePoint $script:ScriptRoot
   if (-not (Test-TrustedAdminOwner $script:ScriptRoot)) {
-    throw [ProvisionError]::new(20, 'Refusing publisher.cer from a non-administrator-owned folder.')
+    throw [ProvisionError]::new(22, 'Refusing publisher.cer from a non-administrator-owned folder.')
   }
   $cer = Join-Path $script:ScriptRoot 'publisher.cer'
   if (-not (Test-Path -LiteralPath $cer -PathType Leaf)) {
-    throw [ProvisionError]::new(20, 'Expected publisher.cer is missing.')
+    throw [ProvisionError]::new(22, 'Expected publisher.cer is missing.')
   }
   Assert-NoReparsePoint $cer
   $actual = Get-Sha256Hex $cer
   if ($actual -ine $ExpectedCertSha256) {
-    throw [ProvisionError]::new(20, "publisher.cer SHA-256 mismatch (expected $ExpectedCertSha256, got $actual).")
+    throw [ProvisionError]::new(22, "publisher.cer SHA-256 mismatch (expected $ExpectedCertSha256, got $actual).")
   }
   try {
     $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 $cer
@@ -665,7 +708,7 @@ function Import-PublisherCertificate {
       Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] } |
       Select-Object -First 1
     if ($null -ne $bc -and $bc.CertificateAuthority) {
-      throw [ProvisionError]::new(20, 'Refusing publisher.cer with BasicConstraints CA=true.')
+      throw [ProvisionError]::new(22, 'Refusing publisher.cer with BasicConstraints CA=true.')
     }
     $eku = $cert.Extensions |
       Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
@@ -675,7 +718,7 @@ function Import-PublisherCertificate {
       foreach ($oid in $eku.EnhancedKeyUsages) { $oids += $oid.Value }
     }
     if ($oids.Count -ne 1 -or $oids[0] -ne '1.3.6.1.5.5.7.3.3') {
-      throw [ProvisionError]::new(20, 'Refusing publisher.cer: EKU must be strictly Code Signing (1.3.6.1.5.5.7.3.3 only).')
+      throw [ProvisionError]::new(22, 'Refusing publisher.cer: EKU must be strictly Code Signing (1.3.6.1.5.5.7.3.3 only).')
     }
     foreach ($storeName in @('Root', 'TrustedPublisher')) {
       $store = New-Object System.Security.Cryptography.X509Certificates.X509Store($storeName, 'LocalMachine')
@@ -1027,6 +1070,7 @@ try {
     }
     Set-ServiceRecovery
     Start-SqlService $false
+    Restore-DatabaseAccess
     Write-Log '=== Service connection repair complete ==='
     exit 0
   }
@@ -1044,6 +1088,7 @@ try {
   $net = Set-NetworkConfiguration $instanceId
   Set-FirewallRule $net.LoopbackOnly
   Start-SqlService $net.Changed
+  Restore-DatabaseAccess
   Set-ServiceRecovery
   Grant-ServiceBackupAccess
 

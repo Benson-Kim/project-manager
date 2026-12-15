@@ -9,6 +9,7 @@ const dbMocks = vi.hoisted(() => ({
   appliedIds: [] as string[],
   rogueRoutines: [] as Array<{ schema: string; name: string; kind: string }>,
   liveModules: [] as Array<{ schema: string; name: string; definition: string }>,
+  options: { trustworthy: false, autoClose: false },
 }));
 
 vi.mock("../db", () => ({
@@ -27,7 +28,7 @@ vi.mock("../db", () => ({
           dbMocks.queries.push(text);
           if (dbName === "master") return { recordset: [{ exists: 1 }] };
           if (text.includes("sp_getapplock")) return { recordset: [{ lockResult: 0 }] };
-          if (text.includes("is_trustworthy_on")) return { recordset: [{ on: false }] };
+          if (text.includes("is_trustworthy_on")) return { recordset: [dbMocks.options] };
           if (text.includes("FROM app.SchemaMigrations")) {
             return { recordset: dbMocks.appliedIds.map((MigrationId) => ({ MigrationId })) };
           }
@@ -61,6 +62,7 @@ afterEach(() => {
   dbMocks.appliedIds = [];
   dbMocks.rogueRoutines = [];
   dbMocks.liveModules = [];
+  dbMocks.options = { trustworthy: false, autoClose: false };
 });
 
 const target = {
@@ -114,6 +116,33 @@ describe("hashSqlModules (sys.sql_modules integrity)", () => {
     ]);
     expect(tamperedDef).not.toBe(base);
     expect(movedSchema).not.toBe(base);
+  });
+});
+
+function emptyDbDir(): string {
+  const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "pm-dbapply-"));
+  tempDirs.push(dbDir);
+  for (const sub of ["migrations", "procs", "seed"]) fs.mkdirSync(path.join(dbDir, sub));
+  return dbDir;
+}
+
+describe("applyDatabaseSchema database options", () => {
+  it("turns AUTO_CLOSE off so the database is not shut whenever the app is idle", async () => {
+    dbMocks.options = { trustworthy: false, autoClose: true };
+    await applyDatabaseSchema({ target, dbDir: emptyDbDir(), log: log as never });
+    expect(dbMocks.batches).toContain("ALTER DATABASE [ProjectManager] SET AUTO_CLOSE OFF");
+    expect(dbMocks.batches.some((b) => b.includes("TRUSTWORTHY"))).toBe(false);
+  });
+
+  it("changes nothing when the options are already right", async () => {
+    await applyDatabaseSchema({ target, dbDir: emptyDbDir(), log: log as never });
+    expect(dbMocks.batches.some((b) => b.startsWith("ALTER DATABASE"))).toBe(false);
+  });
+
+  it("still turns an unexpected TRUSTWORTHY ON off", async () => {
+    dbMocks.options = { trustworthy: true, autoClose: false };
+    await applyDatabaseSchema({ target, dbDir: emptyDbDir(), log: log as never });
+    expect(dbMocks.batches).toContain("ALTER DATABASE [ProjectManager] SET TRUSTWORTHY OFF");
   });
 });
 

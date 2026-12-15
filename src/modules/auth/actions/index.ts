@@ -130,7 +130,8 @@ function mapActionDbError(err: unknown): ActionResult<never> {
     return refusal("RATE_LIMITED");
   }
   if (isDatabaseUnavailable(err)) {
-    return refusal("INTERNAL", { message: messages.auth.databaseUnavailable });
+    // Not the sign-in wording: this is the password change, and the user is signed in.
+    return refusal("INTERNAL", { message: messages.errors.databaseUnavailable });
   }
   if (isDatabaseTimeout(err)) {
     return refusal("INTERNAL", { message: messages.errors.databaseTimeout });
@@ -155,10 +156,14 @@ export async function changePasswordAction(
   _prev: ActionResult<never> | null,
   formData: FormData,
 ): Promise<ActionResult<never>> {
-  const session = await authProvider
-    .requireSession({ allowMustChangePassword: true })
-    .catch(() => null);
-  if (!session) {
+  let session: Awaited<ReturnType<typeof authProvider.requireSession>>;
+  try {
+    session = await authProvider.requireSession({ allowMustChangePassword: true });
+  } catch (err) {
+    // Checking the session reads the account. A database that is reopening is not
+    // a signed-out user: saying "Sign in to continue" then sent a new admin, who
+    // was signed in, looking for a problem with the sign-in (2026-12-14).
+    if (isDatabaseUnavailable(err) || isDatabaseTimeout(err)) return mapActionDbError(err);
     return refusal("UNAUTHENTICATED");
   }
 
