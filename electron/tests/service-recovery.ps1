@@ -103,10 +103,29 @@ $branch = $ast.Find({
     $node.Clauses[0].Item2.Extent.Text.Contains('Start-SqlService')
 }, $true)
 Assert-True ($null -ne $branch) 'Provisioning must have a service-only repair path'
-$allowed = @('Get-Service', 'Set-ServiceRecovery', 'Start-SqlService', 'Write-Log')
+$allowed = @('Get-Service', 'Set-ServiceRecovery', 'Start-SqlService', 'Restore-DatabaseAccess', 'Write-Log')
 $commands = $branch.Clauses[0].Item2.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)
 foreach ($command in $commands) {
   Assert-True ($command.GetCommandName() -in $allowed) 'Service-only repair must not change SQL logins, data folders or machine.json'
+}
+# The one step that may restart a running engine (it can no longer open the database) is held to
+# the same rule: it restarts the service, and it only ever reads from SQL Server.
+$stepCommands = @{
+  'Restore-DatabaseAccess' = @('Get-DatabaseProblem', 'Start-SqlService', 'Write-Log', 'Get-Date', 'Start-Sleep')
+  'Get-DatabaseProblem'    = @('Invoke-Sql', 'Out-Null')
+}
+$queries = @()
+foreach ($name in $stepCommands.Keys) {
+  $step = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+  Assert-True ($null -ne $step) "Missing provisioning function $name"
+  foreach ($command in $step.Body.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+    Assert-True ($command.GetCommandName() -in $stepCommands[$name]) "$name must not run $($command.GetCommandName())"
+    if ($command.GetCommandName() -eq 'Invoke-Sql') { $queries += $command.CommandElements[2].Value }
+  }
+}
+Assert-True ($queries.Count -eq 2) 'The database check asks whether the database exists and whether it opens'
+foreach ($query in $queries) {
+  Assert-True ($query -match '^SELECT [^;]*;$') "The database check must only read: $query"
 }
 # The negative cases simulate native failures; do not leak their exit code to the CI host.
 $global:LASTEXITCODE = 0
