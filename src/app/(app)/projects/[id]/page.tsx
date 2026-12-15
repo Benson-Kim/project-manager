@@ -133,7 +133,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         </div>
       ) : null}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_30rem]">
-        <main className="min-w-0">
+        <div className="min-w-0">
           {isPrince2 ? (
             <div className="mb-6 flex flex-col gap-4">
               <ProjectBoardCard assignees={assignees} />
@@ -157,7 +157,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               }
             />
           </LookupListsScope>
-        </main>
+        </div>
 
         <aside className="min-w-0 xl:sticky xl:top-6 xl:self-start">
           {canEdit ? (

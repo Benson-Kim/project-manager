@@ -45,9 +45,9 @@ export default async function ProjectWorkspaceLayout({
           allowedSections={allowedModulesMap(allows)}
         />
       </div>
-      <main data-print-bare className="flex flex-col flex-1 py-6 sm:py-8">
+      <div data-print-bare className="flex flex-col flex-1 py-6 sm:py-8">
         {children}
-      </main>
+      </div>
     </div>
   );
 }
