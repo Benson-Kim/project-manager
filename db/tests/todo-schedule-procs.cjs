@@ -7,36 +7,11 @@
 // 3 e2e-pm, 5 e2e-viewer) and locally: node db/tests/todo-schedule-procs.cjs. Leaves to-dos
 // behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 const OWNER = 3;
 const OTHER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
-
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 
 const today = new Date();
 const day = (n) =>
@@ -59,13 +34,7 @@ const lastAudit = async (entity, id) => {
   return row && (await exec("usp_Audit_GetById", { AuditLogId: row.AuditLogId, ActorUserId: ADMIN }))[0][0];
 };
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
 
   // ---- a typed entry: a new to-do that holds its slot ---------------------------------------------
   const [[typed]] = await exec("usp_TodoItem_Create", {
@@ -142,11 +111,4 @@ const lastAudit = async (entity, id) => {
   ok((await panel()).includes(todo.TodoItemId), "a cleared to-do goes back to the panel");
   const [[stillThere]] = await exec("usp_TodoItem_GetById", { TodoItemId: todo.TodoItemId, ActorUserId: OWNER });
   ok(stillThere && stillThere.IsDeleted !== true, "the to-do itself stays");
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(2);
 });

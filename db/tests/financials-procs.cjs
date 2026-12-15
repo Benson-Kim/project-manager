@@ -5,44 +5,13 @@
 // locally: node db/tests/financials-procs.cjs. Creates two throwaway projects as e2e-pm and
 // leaves soft-deleted rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, run } = require("./support/harness.cjs");
 const currencyVectors = require("../../src/modules/financials/tests/currency-vectors.json");
 
 const ADMIN = 1;
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
-
-function request(params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return req;
-}
-
-async function exec(proc, params) {
-  return (await request(params).execute(proc)).recordsets;
-}
-
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 
 async function project(name) {
   const [[row]] = await exec("usp_Project_Create", {
@@ -52,12 +21,7 @@ async function project(name) {
   return row.ProjectId;
 }
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433), database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
   const stamp = Date.now();
   const P = await project(`fin-check-${stamp}`);
   const Q = await project(`fin-check-q-${stamp}`);
@@ -510,10 +474,4 @@ async function project(name) {
   ok(mixedEvm.MixedCurrency === true && mixedEvm.BAC === null && mixedEvm.AC === null, "mixed currencies leave earned value unadded");
 
   await exec("usp_FinancialTemplate_Delete", { FinancialTemplateId: tpl.FinancialTemplateId, RowVer: (await exec("usp_FinancialTemplate_GetById", { FinancialTemplateId: tpl.FinancialTemplateId, ActorUserId: PM }))[0][0].RowVer, ActorUserId: ADMIN });
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error("CRASH", e.number, e.message);
-  process.exit(2);
 });

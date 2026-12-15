@@ -5,38 +5,13 @@
 // 5 e2e-viewer) and locally: node db/tests/checklist-procs.cjs. Creates throwaway projects and
 // leaves soft-deleted rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
 const { openAuditTrail } = require("./support/audit-trail.cjs");
 
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
 
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-const one = async (proc, params) => (await exec(proc, params))[0]?.[0];
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 async function project(name) {
   const row = await one("usp_Project_Create", {
     ProjectName: name, A1: 0, DA: 0, DAS: 0, DO: 0,
@@ -77,14 +52,7 @@ const cellOf = (row, col) => cells(row).find((c) => c.columnId === col.Checklist
 let trail;
 const audits = async (entity, id) => (await trail.of(entity, id)).map((r) => r.Action);
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-    requestTimeout: 300000,
-  });
+run(async () => {
   trail = await openAuditTrail(exec);
   const stamp = Date.now();
   const P = await project(`checklist-${stamp}`);
@@ -271,11 +239,4 @@ const audits = async (entity, id) => (await trail.of(entity, id)).map((r) => r.A
   const results = await Promise.allSettled([setCell(bRow, bCol, "one"), setCell(bRow, bCol, "two", CONTRIB)]);
   ok(results.filter((r) => r.status === "fulfilled").length === 1, "two cell writes on one version: one lands");
   ok(results.filter((r) => r.status === "rejected").every((r) => r.reason.number === 50002), "the other gets a conflict");
-
-  await pool.close();
-  console.log(`${passes} passed, ${failures} failed`);
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(1);
 });

@@ -6,44 +6,12 @@
 // (including empty tokens from trailing/double commas), per-kind TopPerKind no-starvation, and
 // ranking order. Runs as pm_web (EXECUTE-only) against ProjectManager_t1028 or CI ProjectManager.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
-
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-
-async function one(proc, params) {
-  const [[row]] = await exec(proc, params);
-  return row;
-}
-
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 
 const searchGlobal = (actor, search, kinds = null, topPerKind = 25) =>
   exec("usp_Search_Global", {
@@ -111,16 +79,7 @@ const createSupplier = (projectId, name, extra = {}, actor = PM) =>
     ...extra,
   });
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost",
-    port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-    requestTimeout: 300000,
-  });
+run(async () => {
 
   const stamp = `gs${Date.now().toString(36)}`;
   const createdProjects = [];
@@ -575,12 +534,5 @@ const createSupplier = (projectId, name, extra = {}, actor = PM) =>
         });
       } catch {}
     }
-    if (pool) await pool.close();
   }
-
-  console.log(`${passes} passed, ${failures} failed`);
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(1);
 });

@@ -4,45 +4,16 @@
 // raises the same alert twice, or an upload that slips past the attachment quota.
 //
 // Runs against the seeded database in the CI db-apply job (E2E_SEED=1: users 1 admin, 3 e2e-pm,
-// 4 e2e-contributor, 5 e2e-viewer) and locally: node db/tests/pmo-phase5-procs.cjs.
+// 4 e2e-contributor, 5 e2e-viewer) and locally: node db/tests/search-calendar-escalation-procs.cjs.
 // Leaves rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
+const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
 const crypto = require("node:crypto");
-const sql = require("mssql");
 
 const ADMIN = 1;
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
-
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-async function one(proc, params) {
-  const [[row]] = await exec(proc, params);
-  return row;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 
 const d = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const hashOf = () => crypto.createHash("sha256").update(crypto.randomBytes(32)).digest();
@@ -61,15 +32,7 @@ const members = (projectId, assignees) =>
 const search = async (actor, text, kinds = null) =>
   (await exec("usp_Search_Global", { ActorUserId: actor, Search: text, Kinds: kinds, TopPerKind: 25 }))[0];
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost",
-    port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
   const stamp = `p5-${Date.now().toString(36)}`;
 
   // P1: Manager, Contributor and Viewer. P2: the contributor is an external Viewer.
@@ -375,11 +338,4 @@ const search = async (actor, text, kinds = null) =>
     exec("usp_CalendarConnection_Delete", { ActorUserId: CONTRIB, CalendarConnectionId: connId }));
   await exec("usp_CalendarConnection_Delete", { ActorUserId: PM, CalendarConnectionId: connId });
   ok(!(await myCalendars(PM)).some((c) => c.CalendarConnectionId === connId), "disconnecting removes the calendar with its links");
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(2);
 });

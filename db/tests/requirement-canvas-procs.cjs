@@ -4,37 +4,13 @@
 // 4 e2e-contributor, 5 e2e-viewer) and locally: node db/tests/requirement-canvas-procs.cjs. Creates
 // throwaway projects and leaves soft-deleted rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
 
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 async function project(name) {
   const [[row]] = await exec("usp_Project_Create", {
     ProjectName: name, A1: 0, DA: 0, DAS: 0, DO: 0,
@@ -79,14 +55,7 @@ const itemOf = (rows, kind, id) => rows.find((r) => r.Kind === kind && r.ItemId 
 const wbsLinks = async (requirementId) =>
   (await exec("usp_RequirementLink_List", { RequirementId: requirementId, ActorUserId: PM }))[0].filter((l) => l.Direction === "Wbs");
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-    requestTimeout: 300000,
-  });
+run(async () => {
   const stamp = Date.now();
   const P = await project(`canvas-${stamp}`);
   const Q = await project(`canvas-q-${stamp}`);
@@ -352,11 +321,4 @@ const wbsLinks = async (requirementId) =>
   ok(raced.every((r) => r.status === "fulfilled"), "parallel adds all succeed");
   const nodeRows = (await items(id)).filter((r) => r.Kind === "Requirement" && r.ItemId === race.RequirementId);
   ok(nodeRows.length === 1 && nodeRows[0].OnCanvas === true, "parallel adds leave one node");
-
-  await pool.close();
-  console.log(`${passes} passed, ${failures} failed`);
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(1);
 });

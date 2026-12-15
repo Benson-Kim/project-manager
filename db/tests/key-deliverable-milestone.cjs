@@ -8,41 +8,21 @@
 // and locally: node db/tests/key-deliverable-milestone.cjs. Creates throwaway projects and leaves
 // soft-deleted rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, ok, run } = require("./support/harness.cjs");
 
 const PM = 3;
 const DAY = (iso) => new Date(`${iso}T00:00:00Z`);
-let pool;
-let failures = 0;
-let passes = 0;
 
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
 /** The proc must refuse, and the reason must be the one named. */
-async function refuses(label, reason, run) {
+async function refuses(label, reason, call) {
   try {
-    await run();
-    failures++;
-    console.log("FAIL", `${label} (it was allowed)`);
+    await call();
   } catch (e) {
     const message = String(e.message || e);
-    if (message.includes(reason)) passes++;
-    else {
-      failures++;
-      console.log("FAIL", `${label} (refused with: ${message})`);
-    }
+    ok(message.includes(reason), `${label} (refused with: ${message})`);
+    return;
   }
+  ok(false, `${label} (it was allowed)`);
 }
 async function project(name) {
   const [[row]] = await exec("usp_Project_Create", {
@@ -67,13 +47,7 @@ async function onGantt(projectId, id) {
   return rows.find((r) => r.KeyDeliverableId === id);
 }
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
   const stamp = Date.now();
   const P = await project(`kdm-${stamp}`);
 
@@ -220,11 +194,4 @@ async function onGantt(projectId, id) {
   ok(day(phaseNow.StartDate) === "2026-11-02" && day(phaseNow.Deadline) === "2026-11-10",
     "the parent's span is rolled up to the milestone's day");
   ok(leaf && phaseNow, "the branch is intact");
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(2);
 });

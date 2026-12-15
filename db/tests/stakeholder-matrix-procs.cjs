@@ -5,37 +5,13 @@
 // locally: node db/tests/stakeholder-matrix-procs.cjs. Creates throwaway projects and leaves rows
 // behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
 
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 async function project(name) {
   const [[row]] = await exec("usp_Project_Create", {
     ProjectName: name, A1: 0, DA: 0, DAS: 0, DO: 0,
@@ -61,14 +37,7 @@ const place = async (id, power, interest, rowVer, actor = PM) =>
 const matrix = async (projectId, actor = PM) =>
   (await exec("usp_Stakeholder_Matrix", { ProjectId: projectId, ActorUserId: actor }))[0];
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-    requestTimeout: 300000,
-  });
+run(async () => {
   const stamp = Date.now();
   const P = await project(`matrix-${stamp}`);
   const Q = await project(`matrix-q-${stamp}`);
@@ -142,11 +111,4 @@ const matrix = async (projectId, actor = PM) =>
     "a place in one project leaves the same person's place in another alone");
   const qMoved = await place(q1.StakeholderId, 60, 60, q1.RowVer);
   ok(qMoved.Power === 60 && (await get(a.StakeholderId)).Power === 85, "moving them in the other project leaves this one");
-
-  await pool.close();
-  console.log(`${passes} passed, ${failures} failed`);
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(1);
 });

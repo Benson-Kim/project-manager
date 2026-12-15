@@ -124,7 +124,7 @@ and prints `N passed, M failed`.
   merge and offboard moving open work to the person kept or named, Admin only, never oneself; and
   a day away lowering capacity in the workload heatmap.
 
-- `pmo-phase5-procs.cjs` — the search index, the project calendar and its feed links, escalations
+- `search-calendar-escalation-procs.cjs` — the search index, the project calendar and its feed links, escalations
   and attachments on more records (ADR-0091): a risk found by its text with the markup dropped, an
   Internal item found by its manager but never by an external member, a to-do with no project found
   by its owner only, a deleted record leaving the index; the calendar showing an Internal item to
@@ -136,7 +136,7 @@ and prints `N passed, M failed`.
   quota or from a viewer, an external member never reaching an Internal item's files, and a renamed
   file keeping its extension.
 
-- `pmo-phase6-procs.cjs` — project templates and cloning, board flow and deliverable status sync,
+- `template-flow-presence-procs.cjs` — project templates and cloning, board flow and deliverable status sync,
   flow metrics, who has a record open, and minutes print layouts (ADR-0092): a template flag set by a
   manager only with a stale save refused; a clone moving every date by the new start, keeping its
   deliverable tree and requirement links, copying no team member, actual, progress or status,
@@ -191,7 +191,8 @@ and prints `N passed, M failed`.
   in the note, and a window wider than the calendar reads.
 
 Run one locally against the test database: `DB_NAME=ProjectManager_t1028 node db/tests/financials-procs.cjs`.
-`.env` fills the other `DB_*` values but names the real database, so `support/test-env.cjs` refuses
+Every suite starts from `support/harness.cjs`: the connection, `exec`, `one`, `ok`, `expectCode`
+and `run`. `.env` fills the other `DB_*` values but names the real database, so `support/test-env.cjs` refuses
 to start when `DB_NAME` is unset, or is `ProjectManager` outside CI.
 Never run them against a database anyone depends on: they create projects and leave
 soft-deleted rows behind.

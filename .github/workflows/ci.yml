@@ -315,8 +315,8 @@ jobs:
           node db/tests/cross-links-procs.cjs
           node db/tests/governance-procs.cjs
           node db/tests/people-procs.cjs
-          node db/tests/pmo-phase5-procs.cjs
-          node db/tests/pmo-phase6-procs.cjs
+          node db/tests/search-calendar-escalation-procs.cjs
+          node db/tests/template-flow-presence-procs.cjs
           node db/tests/note-page-template-procs.cjs
 
   e2e-tests:

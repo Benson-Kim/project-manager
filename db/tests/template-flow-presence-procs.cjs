@@ -5,51 +5,22 @@
 // person who may not open the record, or a print layout that is not the JSON it claims to be.
 //
 // Runs against the seeded database in the CI db-apply job (E2E_SEED=1: users 1 admin, 3 e2e-pm,
-// 4 e2e-contributor, 5 e2e-viewer) and locally: node db/tests/pmo-phase6-procs.cjs.
+// 4 e2e-contributor, 5 e2e-viewer) and locally: node db/tests/template-flow-presence-procs.cjs.
 // Leaves rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
 // Reads go through the procedures only, as the CI login may run nothing else. What only a table
-// shows (flow stamps, move history, presence pruning) is pinned in src/tests/pmo-phase6-sql-guardrails.test.ts.
-require("./support/test-env.cjs");
+// shows (flow stamps, move history, presence pruning) is pinned in src/tests/template-flow-presence-sql-guardrails.test.ts.
+const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
 const crypto = require("node:crypto");
-const sql = require("mssql");
 const { openAuditTrail } = require("./support/audit-trail.cjs");
 
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
 
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-async function one(proc, params) {
-  const [[row]] = await exec(proc, params);
-  return row;
-}
 async function list(proc, params) {
   return (await exec(proc, { PageSize: 100, ...params }))[0];
 }
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
-
 const d = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const day = (value) => (value ? new Date(value).toISOString().slice(0, 10) : null);
 
@@ -74,15 +45,7 @@ const COLUMNS = JSON.stringify([
   { name: "Done", category: "done", wipLimit: null },
 ]);
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost",
-    port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
   const stamp = `p6-${Date.now().toString(36)}`;
   const trail = await openAuditTrail(exec);
 
@@ -388,11 +351,4 @@ const COLUMNS = JSON.stringify([
   const p3Board = await one("usp_Whiteboard_Create", { ProjectId: P3, Name: `${stamp} p3`, ActorUserId: PM });
   await expectCode(50003, "a non-member cannot join a whiteboard", () =>
     beat(CONTRIB, crypto.randomUUID(), "view", "whiteboard", p3Board.WhiteboardId));
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(2);
 });

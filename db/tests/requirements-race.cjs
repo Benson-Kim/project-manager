@@ -6,19 +6,9 @@
 // node db/tests/requirements-race.cjs. Creates a throwaway project as e2e-pm, so never point it at
 // a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, ok, run } = require("./support/harness.cjs");
 const ADMIN = 1;
 const PM = 3;
-let pool;
-let failures = 0;
-let passes = 0;
-const ok = (c, l) => (c ? passes++ : (failures++, console.log("FAIL", l)));
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
 const settle = (fns) => Promise.allSettled(fns.map((f) => f()));
 const codes = (rs) => rs.map((r) => (r.status === "fulfilled" ? "ok" : (r.reason.number ?? r.reason.code)));
 /** The links a deleted requirement still had when its delete ran, from the delete's audit row. */
@@ -33,13 +23,7 @@ async function create(params) {
   return (await exec("usp_Requirement_Create", { ActorUserId: PM, ...params }))[0][0];
 }
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true }, pool: { max: 30 },
-  });
+run(async () => {
   const stamp = Date.now();
   const project = async (name) =>
     (await exec("usp_Project_Create", {
@@ -139,8 +123,4 @@ async function create(params) {
   );
   const orders = after.map((r) => r.sortOrder).sort((a, b) => a - b);
   ok(JSON.stringify(orders) === JSON.stringify([1, 2, 3, 4, 5, 6]), `parallel moves leave 1..n (${orders})`);
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(2); });
+});

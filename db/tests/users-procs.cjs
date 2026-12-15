@@ -9,50 +9,14 @@
 // locally: node db/tests/users-procs.cjs. Creates throwaway accounts and leaves them deactivated,
 // so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 const ROUNDS = 5;
 // Not a password hash: the procs only require a value, and these accounts never sign in.
 const PLACEHOLDER_HASH = "placeholder-not-a-hash";
-let pool;
-let failures = 0;
-let passes = 0;
 
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-async function one(proc, params) {
-  const [[row]] = await exec(proc, params);
-  return row;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn, text) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code && (!text || e.message.includes(text)),
-      `${label}: expected ${code}${text ? ` "${text}"` : ""}, got ${e.number} ${e.message}`);
-  }
-}
-
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
   const [roles] = await exec("usp_Role_List", {});
   const ADMIN_ROLE = roles.find((r) => r.Name === "Admin").RoleId;
   const USER_ROLE = roles.find((r) => r.Name === "User").RoleId;
@@ -161,7 +125,7 @@ async function expectCode(code, label, fn, text) {
     ok(admins === 1, `race ${round}: exactly one of the two is still an Admin`);
   }
 
-  // Chain 3: BumpSessionVersion authorization, deactivated self-SetPassword, lockout TOCTOU & Unlock.
+  // Session version, a deactivated user's own password, and the lockout with its unlock.
   await expectCode(50003, "a User cannot bump another user's SessionVersion", () =>
     exec("usp_User_BumpSessionVersion", { UserId: user, ActorUserId: other }));
   await expectCode(50003, "a NULL actor cannot bump SessionVersion", () =>
@@ -199,11 +163,4 @@ async function expectCode(code, label, fn, text) {
   ok(loginAfterUnlock.FailedLoginCount === 0, "account can sign in again after unlock");
 
   for (const id of created) await deactivate(id, ADMIN);
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(2);
 });

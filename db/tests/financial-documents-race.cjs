@@ -4,18 +4,8 @@
 // after the seeds and locally: node db/tests/financial-documents-race.cjs. Creates a throwaway
 // project as e2e-pm, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, ok, run } = require("./support/harness.cjs");
 const PM = 3;
-let pool;
-let failures = 0;
-let passes = 0;
-const ok = (c, l) => (c ? passes++ : (failures++, console.log("FAIL", l)));
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
 /** The live checklist of a financial, from usp_Financial_GetSheet (set 6). */
 const documents = async (financialId) =>
   (await exec("usp_Financial_GetSheet", { FinancialId: financialId, ActorUserId: PM }))[5];
@@ -24,12 +14,7 @@ const spath = (h) => `${h.slice(0, 2)}/${h.slice(2, 4)}/${h}`;
 const settle = (fns) => Promise.allSettled(fns.map((f) => f()));
 const codes = (rs) => rs.map((r) => (r.status === "fulfilled" ? "ok" : r.reason.number));
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433), database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true }, pool: { max: 30 },
-  });
+run(async () => {
   const stamp = Date.now();
   const project = async (name) =>
     (await exec("usp_Project_Create", {
@@ -104,8 +89,4 @@ const codes = (rs) => rs.map((r) => (r.status === "fulfilled" ? "ok" : r.reason.
   const [[pd]] = await exec("usp_FinancialDocument_Create", { FinancialId: probe.FinancialId, Name: "Probe", ActorUserId: PM });
   const [[bucket]] = await exec("usp_FinancialDocument_CanAddFile", { FinancialDocumentId: pd.FinancialDocumentId, ActorUserId: PM });
   ok(Number(bucket.UsedBytes) === 0, `no live attachment on a deleted owner (${bucket.UsedBytes} bytes live)`);
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(2); });
+});
