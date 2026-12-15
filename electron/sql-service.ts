@@ -201,6 +201,14 @@ async function runProvisioning(
       "This PC needs the full Modulus installer to set up its database engine. Run it once, then open Modulus again.",
     );
   }
+  if (code === SETUP_FILE_REJECTED) {
+    log.error(
+      "[repair] provisioning refused a setup file that failed its checks; see provision.log",
+    );
+    throw new Error(
+      "Modulus could not confirm that its database engine's setup file is genuine, so it was not run. Download the full Modulus installer again and run it. Details are in provision.log.",
+    );
+  }
   if (code === SETUP_FILE_UNVERIFIED) {
     log.error(
       "[repair] a setup file did not match the one this build shipped with; nothing was run",
@@ -215,6 +223,9 @@ async function runProvisioning(
 // provision.ps1 exits with this when the engine must be installed but this copy of Modulus came
 // from an update, which leaves the SQL Server setup files out.
 const ENGINE_SETUP_FILES_MISSING = 20;
+// provision.ps1 exits with this when a setup file it was given fails a check: the SQL Server
+// media's hash or Microsoft signature, or the publisher certificate. Nothing was run.
+const SETUP_FILE_REJECTED = 22;
 
 async function elevated(command: string): Promise<number> {
   try {

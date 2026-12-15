@@ -246,9 +246,9 @@ try {
 
   $script:ExpectedCertSha256 = '0' * 64
   $threwMismatch = $false
-  try { Import-PublisherCertificate } catch [ProvisionError] { $threwMismatch = $_.Exception.Code -eq 20 }
+  try { Import-PublisherCertificate } catch [ProvisionError] { $threwMismatch = $_.Exception.Code -eq 22 }
   Assert-True $threwMismatch 'Import-PublisherCertificate must reject hash mismatch when script dir is checked'
-  # Note: if current user is not Admin, Test-TrustedAdminOwner returns false first (still ProvisionError 20).
+  # Note: if current user is not Admin, Test-TrustedAdminOwner returns false first (still ProvisionError 22).
   # Also verify directly when Test-TrustedAdminOwner is stubbed to true for non-elevated test runs:
   function Test-TrustedAdminOwner([string] $Path) { return $true }
 

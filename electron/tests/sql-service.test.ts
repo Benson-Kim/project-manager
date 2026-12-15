@@ -186,6 +186,17 @@ describe("service-only repair", () => {
     );
   });
 
+  it("does not send a PC to the full installer when a setup file failed its checks", async () => {
+    ps.error = Object.assign(new Error("failed"), { code: 22 });
+    const repair = runElevatedRepair("C:\provision.ps1", "C:\media\sql.exe", log);
+    await expect(repair).rejects.toThrow(
+      "could not confirm that its database engine's setup file is genuine",
+    );
+    await expect(
+      runElevatedRepair("C:\provision.ps1", "C:\media\sql.exe", log),
+    ).rejects.not.toThrow("needs the full Modulus installer");
+  });
+
   it("propagates the repair exit code instead of reporting success", async () => {
     ps.error = Object.assign(new Error("failed"), { code: 40 });
     expect(await runElevatedServiceRepair("script.ps1", "sql.exe", target, log)).toBe(40);

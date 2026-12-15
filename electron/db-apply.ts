@@ -24,7 +24,7 @@ export interface ApplyOptions {
   /** Called once, before the first pending migration on an existing database. */
   backupBeforeMigrations?: () => Promise<void>;
   /** Optional packaged resource-integrity gate checked before running scripts. */
-  verifyIntegrity?: () => void;
+  verifyIntegrity?: () => void | Promise<void>;
   /** Unconditionally re-apply bundled stored procedures (used after backup restores). */
   forceReapplyProcs?: boolean;
   /**
@@ -70,19 +70,31 @@ async function withDbApplyLock<T>(pool: sql.ConnectionPool, fn: () => Promise<T>
   }
 }
 
-async function disableTrustworthyIfSet(
+/**
+ * Database options every deploy puts right. TRUSTWORTHY ON would let a restored
+ * .bak escalate. AUTO_CLOSE ON is SQL Server Express's default: the database
+ * shuts whenever the pool sits idle and the next request reopens it. That took
+ * 28 s on a new PC (2026-12-14) and a password change made then failed.
+ */
+async function enforceDatabaseOptions(
   pool: sql.ConnectionPool,
   dbName: string,
   log: Logger,
 ): Promise<void> {
   const r = await pool
     .request()
-    .query<{ on: boolean }>(
-      "SELECT is_trustworthy_on AS [on] FROM sys.databases WHERE database_id = DB_ID()",
+    .query<{ trustworthy: boolean; autoClose: boolean }>(
+      "SELECT is_trustworthy_on AS [trustworthy], is_auto_close_on AS [autoClose] " +
+        "FROM sys.databases WHERE database_id = DB_ID()",
     );
-  if (r.recordset[0]?.on) {
+  const options = r.recordset[0];
+  if (options?.trustworthy) {
     log.warn(`[db-apply] disabling unexpected TRUSTWORTHY ON on ${dbName}`);
     await pool.request().batch(`ALTER DATABASE ${quoteName(dbName)} SET TRUSTWORTHY OFF`);
+  }
+  if (options?.autoClose) {
+    log.info(`[db-apply] turning AUTO_CLOSE off on ${dbName}`);
+    await pool.request().batch(`ALTER DATABASE ${quoteName(dbName)} SET AUTO_CLOSE OFF`);
   }
 }
 
@@ -146,7 +158,7 @@ async function pruneRogueDatabaseObjects(
 }
 
 export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResult> {
-  opts.verifyIntegrity?.();
+  await opts.verifyIntegrity?.();
   const { target, log } = opts;
   const result: ApplyResult = {
     createdDatabase: false,
@@ -175,7 +187,7 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
   const pool = await connect(target, target.database, 1);
   try {
     await withDbApplyLock(pool, async () => {
-      await disableTrustworthyIfSet(pool, target.database, log);
+      await enforceDatabaseOptions(pool, target.database, log);
       const applied = await readAppliedIds(pool);
 
       // ---- migrations ------------------------------------------------------
@@ -256,7 +268,7 @@ export async function applyDatabaseSchema(opts: ApplyOptions): Promise<ApplyResu
         await runScript(pool, content, id, log);
         result.seedsApplied.push(id);
       }
-      await disableTrustworthyIfSet(pool, target.database, log);
+      await enforceDatabaseOptions(pool, target.database, log);
       // Last, and only on the way out without an error.
       if (opts.stamp) await replaceStamp(pool, opts.stamp);
     });

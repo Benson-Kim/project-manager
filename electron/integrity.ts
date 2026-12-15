@@ -84,31 +84,51 @@ function readManifest(manifestPath: string): IntegrityManifest {
   return m as IntegrityManifest;
 }
 
-function sha256File(filePath: string): string {
+async function sha256File(filePath: string): Promise<string> {
   const hash = crypto.createHash("sha256");
-  const fd = fs.openSync(filePath, "r");
+  const file = await fs.promises.open(filePath, "r");
   try {
     const buf = Buffer.allocUnsafe(65536);
     for (;;) {
-      const n = fs.readSync(fd, buf, 0, buf.length, null);
-      if (n === 0) break;
-      hash.update(n === buf.length ? buf : buf.subarray(0, n));
+      const { bytesRead } = await file.read(buf, 0, buf.length, null);
+      if (bytesRead === 0) break;
+      hash.update(bytesRead === buf.length ? buf : buf.subarray(0, bytesRead));
     }
   } finally {
-    fs.closeSync(fd);
+    await file.close();
   }
   return hash.digest("hex");
 }
 
-function collectActualTree(
+/**
+ * Files hashed at once. On a fresh install the antivirus scans each file the first time it is
+ * opened, so overlapping a few reads is far quicker than one after another.
+ */
+const HASH_CONCURRENCY = 8;
+
+/** Each file's SHA-256, in the order given, reading at most HASH_CONCURRENCY at a time. */
+async function sha256Files(files: string[]): Promise<string[]> {
+  const out = new Array<string>(files.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < files.length) {
+      const i = next++;
+      out[i] = await sha256File(files[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(HASH_CONCURRENCY, files.length) }, worker));
+  return out;
+}
+
+async function collectActualTree(
   resourcesPath: string,
   rootSubdir: "db" | "standalone",
   out: Map<string, string>,
-): void {
+): Promise<void> {
   const rootDir = path.join(resourcesPath, rootSubdir);
   let rootStat: fs.Stats;
   try {
-    rootStat = fs.lstatSync(rootDir);
+    rootStat = await fs.promises.lstat(rootDir);
   } catch {
     throw new IntegrityError(`Required resource folder is missing: ${rootSubdir}`);
   }
@@ -116,13 +136,13 @@ function collectActualTree(
     throw new IntegrityError(`Resource folder is invalid or a symlink: ${rootSubdir}`);
   }
 
-  const walk = (dir: string, relPrefix: string): void => {
-    const entries = fs
-      .readdirSync(dir, { withFileTypes: true })
-      .sort((a, b) => a.name.localeCompare(b.name));
+  const walk = async (dir: string, relPrefix: string): Promise<void> => {
+    const entries = (await fs.promises.readdir(dir, { withFileTypes: true })).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
-      const st = fs.lstatSync(full);
+      const st = await fs.promises.lstat(full);
       if (st.isSymbolicLink()) {
         throw new IntegrityError(
           `Unexpected symlink in packaged resources: ${relPrefix}/${entry.name}`,
@@ -130,7 +150,7 @@ function collectActualTree(
       }
       const rel = `${relPrefix}/${entry.name}`;
       if (st.isDirectory()) {
-        walk(full, rel);
+        await walk(full, rel);
       } else if (st.isFile()) {
         out.set(rel, full);
       } else {
@@ -138,7 +158,7 @@ function collectActualTree(
       }
     }
   };
-  walk(rootDir, rootSubdir);
+  await walk(rootDir, rootSubdir);
 }
 
 /**
@@ -155,9 +175,12 @@ function isSafeRelativeKey(rel: string): boolean {
 /**
  * Verifies resources/db/**, resources/standalone/**, and resources/app-update.yml
  * against the SHA-256 manifest sealed inside app.asar. Fails closed in packaged
- * builds on any missing, modified, symlinked, or unexpected extra file.
+ * builds on any missing, modified, symlinked, or unexpected extra file. All file reads are
+ * asynchronous, so the app's windows keep responding while thousands of files are hashed.
  */
-export function verifyResourceIntegrity(opts: IntegrityCheckOptions = {}): IntegrityCheckResult {
+export async function verifyResourceIntegrity(
+  opts: IntegrityCheckOptions = {},
+): Promise<IntegrityCheckResult> {
   const packaged = detectPackaged(opts.isPackaged);
   if (!packaged) return { ok: true, skipped: true, checkedFiles: 0 };
 
@@ -192,12 +215,12 @@ export function verifyResourceIntegrity(opts: IntegrityCheckOptions = {}): Integ
   }
 
   const actual = new Map<string, string>();
-  collectActualTree(resourcesPath, "db", actual);
-  collectActualTree(resourcesPath, "standalone", actual);
+  await collectActualTree(resourcesPath, "db", actual);
+  await collectActualTree(resourcesPath, "standalone", actual);
 
   const appUpdatePath = path.join(resourcesPath, APP_UPDATE_YML);
-  if (fs.existsSync(appUpdatePath)) {
-    const st = fs.lstatSync(appUpdatePath);
+  const st = await fs.promises.lstat(appUpdatePath).catch(() => null);
+  if (st) {
     if (st.isSymbolicLink() || !st.isFile()) {
       throw new IntegrityError(`${APP_UPDATE_YML} is not a regular file.`);
     }
@@ -209,13 +232,18 @@ export function verifyResourceIntegrity(opts: IntegrityCheckOptions = {}): Integ
       throw new IntegrityError(`Unexpected extra file in packaged resources: ${rel}.`);
     }
   }
-  for (const [rel, expectedHex] of expected) {
+  const files: string[] = [];
+  for (const rel of expected.keys()) {
     const full = actual.get(rel);
     if (!full) {
       throw new IntegrityError(`Missing packaged resource file: ${rel}.`);
     }
-    const actualHex = sha256File(full).toLowerCase();
-    if (actualHex !== expectedHex) {
+    files.push(full);
+  }
+  const hashes = await sha256Files(files);
+  let i = 0;
+  for (const [rel, expectedHex] of expected) {
+    if (hashes[i++].toLowerCase() !== expectedHex) {
       throw new IntegrityError(`Tampered packaged resource file detected: ${rel}.`);
     }
   }
