@@ -21,7 +21,7 @@ nightly backup rehearsal) · host-run backups ([ADR-0032](docs/adr/ADR-0032-depl
 
 ```sh
 cp .env.example .env          # set strong MSSQL_SA_PASSWORD and DB_APP_PASSWORD (= DB_PASSWORD)
-docker compose up -d mssql    # start SQL Server 2022
+docker compose up -d mssql    # start SQL Server 2022 (Express; MSSQL_PID in .env changes the edition)
 set -a; . ./.env; set +a      # the scripts read MSSQL_SA_PASSWORD and DB_APP_*
 ./scripts/db-apply.sh         # migrations + procs + seeds + the app's login (needs sqlcmd)
 npm ci

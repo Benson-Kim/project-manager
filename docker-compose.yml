@@ -1,4 +1,4 @@
-# Local development: SQL Server 2022 + the Next.js app.
+# The server edition (ADR-0032), also used for local development: SQL Server 2022 + the Next.js app.
 # Copy .env.example to .env first. Apply the schema and the app's login with
 # scripts/db-apply.sh (as sa) before the app container can connect.
 services:
@@ -7,7 +7,9 @@ services:
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?set in .env}"
-      MSSQL_PID: Developer
+      # Express is free for production use (up to 10 GB per database). Developer is licensed for
+      # development and testing only, so it must be asked for in .env, never be the default.
+      MSSQL_PID: "${MSSQL_PID:-Express}"
     ports:
       - "127.0.0.1:1433:1433"
     volumes:
