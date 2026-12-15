@@ -13,6 +13,7 @@ import {
   sectionHref,
   sectionLinkHref,
   sectionRuns,
+  visibleSectionGroups,
   type ProjectSectionGroup,
 } from "./project-sections";
 
@@ -147,11 +148,16 @@ function openReducer(state: OpenState, action: OpenAction): OpenState {
 export function ProjectSectionNav({
   projectId,
   governanceMode,
+  allowedSections,
 }: {
   projectId: number;
   governanceMode: string;
+  allowedSections?: Readonly<Record<string, boolean>>;
 }) {
-  const groups = useMemo(() => projectSectionGroupsFor(governanceMode), [governanceMode]);
+  const groups = useMemo(
+    () => visibleSectionGroups(allowedSections, projectSectionGroupsFor(governanceMode)),
+    [allowedSections, governanceMode],
+  );
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const financialId = pathname.includes("/financials/") ? searchParams.get("f") : null;

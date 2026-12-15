@@ -14,11 +14,15 @@ import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "@/lib/auth/idle-tim
  * in src/lib/auth/provider.ts and callbacks.jwt — this gate is routing, not
  * the last defence.
  */
-// /calendar/feed: a private subscription link, fetched by calendar services with no session; its
-// route checks the token in the path (ADR-0086).
+/**
+ * /api/calendar-feed (a project's calendar) and /calendar/feed (a person's to-dos) are read by
+ * calendar apps, which carry no session: each route admits a request only by the secret link in
+ * its path, and sets its own no-store.
+ */
 const PUBLIC_PATHS = [
   "/login",
   "/api/auth",
+  "/api/calendar-feed",
   "/calendar/feed",
   "/manifest.webmanifest",
   "/sw.js",

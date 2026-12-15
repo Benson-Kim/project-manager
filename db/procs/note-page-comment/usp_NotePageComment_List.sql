@@ -13,14 +13,23 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @RowProjectId INT, @Found BIT = 0;
-    SELECT @RowProjectId = ProjectId, @Found = 1
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @Found BIT = 0;
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope, @Found = 1
     FROM app.Note WHERE NoteId = @NoteId AND IsDeleted = 0;
     IF @Found = 0
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
     IF @RowProjectId IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess

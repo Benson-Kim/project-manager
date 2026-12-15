@@ -186,6 +186,80 @@ describe("projects repository", () => {
     expect(untouched.ObjectiveAlignmentSet).toBe(0);
   });
 
+  it("a row without the governance columns still parses, and an unknown mode does not", async () => {
+    execProc.mockResolvedValue([dbRow()]);
+    const row = await getProjectById(2, 7);
+    expect(row.ProjectCode ?? null).toBeNull();
+    expect(row.GovernanceMode ?? "Standard").toBe("Standard");
+    expect(row.TailoringNotes ?? null).toBeNull();
+    execProc.mockResolvedValueOnce([dbRow({ GovernanceMode: "Agile" })]);
+    await expect(getProjectById(2, 7)).rejects.toThrow();
+
+    execProc.mockResolvedValue([
+      dbRow({ ProjectCode: "INV-01", GovernanceMode: "PRINCE2", TailoringNotes: "Two stages" }),
+    ]);
+    const governed = await getProjectById(2, 7);
+    expect(governed.ProjectCode).toBe("INV-01");
+    expect(governed.GovernanceMode).toBe("PRINCE2");
+    expect(governed.TailoringNotes).toBe("Two stages");
+  });
+
+  it("never sends the governance fields: only usp_Project_SetGovernanceMode changes them", async () => {
+    execProc.mockResolvedValue([dbRow()]);
+    const governance = { projectCode: "INV-01", governanceMode: "PRINCE2", tailoringNotes: "x" };
+    await updateProject({ projectId: 2, rowVer: 2001, projectName: "X", ...governance }, 7);
+    await createProject({ projectName: "X", ...governance }, 7);
+    for (const [, sent] of execProc.mock.calls as [string, Record<string, unknown>][]) {
+      expect(sent).not.toHaveProperty("ProjectCode");
+      expect(sent).not.toHaveProperty("GovernanceMode");
+      expect(sent).not.toHaveProperty("TailoringNotes");
+    }
+  });
+
+  it("sends the schedule settings only when set, and reads a row from before migration 131", async () => {
+    execProc.mockResolvedValue([dbRow()]);
+    const before = await getProjectById(2, 7);
+    expect(before.ProgressRollupMode ?? "Duration").toBe("Duration");
+    expect(before.WorkingDaysMode ?? "Calendar").toBe("Calendar");
+
+    execProc.mockReset();
+    execProc.mockResolvedValue([dbRow()]);
+    await updateProject({ projectId: 2, rowVer: 2001, projectName: "X" }, 7);
+    const [, untouched] = execProc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(untouched).not.toHaveProperty("ProgressRollupMode");
+    expect(untouched).not.toHaveProperty("WorkingDaysMode");
+    expect(untouched).not.toHaveProperty("WorkweekMask");
+
+    execProc.mockReset();
+    execProc.mockResolvedValue([
+      dbRow({ ProgressRollupMode: "Effort", WorkingDaysMode: "SunThu", WorkweekMask: 31 }),
+    ]);
+    const row = await updateProject(
+      {
+        projectId: 2,
+        rowVer: 2001,
+        projectName: "X",
+        progressRollupMode: "Effort",
+        workingDaysMode: "SunThu",
+      },
+      7,
+    );
+    const [, sent] = execProc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(sent.ProgressRollupMode).toBe("Effort");
+    expect(sent.WorkingDaysMode).toBe("SunThu");
+    expect(row).toMatchObject({ WorkingDaysMode: "SunThu", WorkweekMask: 31 });
+  });
+
+  it("rejects an unknown roll-up or working-days mode before touching the database", async () => {
+    await expect(
+      createProject({ projectName: "X", progressRollupMode: "Weighted" as "Equal" }, 7),
+    ).rejects.toThrow();
+    await expect(
+      createProject({ projectName: "X", workingDaysMode: "Weekends" as "MonFri" }, 7),
+    ).rejects.toThrow();
+    expect(execProc).not.toHaveBeenCalled();
+  });
+
   it("sends the empty set as an empty array, which clears the objectives", async () => {
     execProc.mockResolvedValue([dbRow()]);
     await updateProject(

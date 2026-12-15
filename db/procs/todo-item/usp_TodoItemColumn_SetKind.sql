@@ -16,8 +16,8 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT, @OldKind VARCHAR(20);
-    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldKind = Kind
+    DECLARE @Found BIT = 0, @ProjectId INT, @CurrentVer BIGINT, @OldKind VARCHAR(20), @DisplayName NVARCHAR(255);
+    SELECT @Found = 1, @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldKind = Kind, @DisplayName = NULLIF(LEFT(Name, 255), N'')
     FROM app.TodoItemColumn WHERE TodoItemColumnId = @TodoItemColumnId AND IsDeleted = 0;
     IF @Found = 0
         THROW 50001, N'NOT_FOUND:Column not found', 1;
@@ -69,8 +69,9 @@ BEGIN
     INSERT INTO app.TodoItemColumnOption (TodoItemColumnId, ProjectId, Label, SortOrder, CreatedBy)
     SELECT @TodoItemColumnId, @ProjectId, Label, Place + 1, @ActorUserId FROM @Options;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'SetKind', N'app.TodoItemColumn', CAST(@TodoItemColumnId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'SetKind', N'app.TodoItemColumn', CAST(@TodoItemColumnId AS NVARCHAR(64)),
+            @DisplayName,
             (SELECT @OldKind AS kind FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
             (SELECT @Kind AS kind FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

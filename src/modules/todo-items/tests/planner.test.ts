@@ -24,6 +24,7 @@ import {
   createPlannerEntryInput,
   scheduleTodoItemInput,
   slotProblem,
+  slotProblemMessage,
   unscheduleTodoItemInput,
 } from "../schemas/todo-schedule";
 import { messages } from "@/lib/messages";
@@ -204,7 +205,11 @@ describe("planner inputs", () => {
     vi.setSystemTime(new Date("2026-11-18T12:00:00Z"));
     const localNow = "2026-11-18T14:01:00";
     const early = scheduleTodoItemInput.safeParse({ ...slot, localNow });
-    expect(early.error?.issues[0]).toMatchObject({ path: ["start"], message: t.past });
+    expect(early.error?.issues[0]).toMatchObject({
+      path: ["start"],
+      message: "14:00 on 2026-11-18 has passed. Pick a time from now on.",
+    });
+    expect(t.past("14:00", "2026-11-18")).toBe(early.error?.issues[0]?.message);
     expect(
       scheduleTodoItemInput.safeParse({ ...slot, localNow: "2026-11-18T14:00:59" }).success,
     ).toBe(true);
@@ -495,5 +500,20 @@ describe("retireHeld", () => {
     // refresh still in flight; the block was reinstated under a project it has nothing to do with.
     const carried = retireHeld([block(1), block(2)], [], { 2: { entry: block(2), until: 5 } });
     expect(withHeld([block(3)], [], Object.values(carried))).toEqual([block(3)]);
+  });
+});
+
+describe("slotProblemMessage", () => {
+  it("says which time has passed", () => {
+    expect(slotProblemMessage("past", "2026-12-09T11:00")).toBe(
+      "11:00 on 2026-12-09 has passed. Pick a time from now on.",
+    );
+  });
+
+  it("keeps the other problems' wording", () => {
+    expect(slotProblemMessage("order", "2026-12-09T11:00")).toBe(messages.todoItems.planner.order);
+    expect(slotProblemMessage("midnight", "2026-12-09T23:00")).toBe(
+      messages.todoItems.planner.midnight,
+    );
   });
 });

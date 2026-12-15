@@ -13,13 +13,22 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @MeetingId INT;
-    SELECT @RowProjectId = m.ProjectId, @MeetingId = a.MeetingId
+    DECLARE @RowProjectId INT, @MeetingId INT, @VisibilityScope VARCHAR(10), @AgendaText NVARCHAR(MAX);
+    SELECT @RowProjectId = m.ProjectId, @MeetingId = a.MeetingId, @VisibilityScope = m.VisibilityScope, @AgendaText = a.AgendaItem
     FROM app.MeetingAgendaItem AS a
     LEFT JOIN app.Meeting AS m ON m.MeetingId = a.MeetingId
     WHERE a.MeetingAgendaItemId = @MeetingAgendaItemId AND a.IsDeleted = 0
       AND (a.MeetingId IS NULL OR m.IsDeleted = 0);
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:MeetingAgendaItem not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingAgendaItem not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -80,14 +89,16 @@ BEGIN
     OUTPUT 'ActionFollowUps', inserted.MeetingActionFollowUpId INTO @Removed (Kind, Id)
     WHERE IsDeleted = 0 AND MeetingActionItemId IN (SELECT Id FROM @Actions);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Delete', N'app.MeetingAgendaItem', CAST(@MeetingAgendaItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Delete', N'app.MeetingAgendaItem', CAST(@MeetingAgendaItemId AS NVARCHAR(64)), @RowProjectId, LEFT(TRIM(@AgendaText), 255), @Before,
             (SELECT a.MeetingAgendaItemId, a.IsDeleted, a.DeletedAtUtc, a.DeletedBy,
                     JSON_QUERY((SELECT Id FROM @Removed WHERE Kind = 'DiscussionPoints' FOR JSON PATH)) AS DiscussionPoints,
                     JSON_QUERY((SELECT Id FROM @Removed WHERE Kind = 'ActionItems' FOR JSON PATH)) AS ActionItems,
                     JSON_QUERY((SELECT Id FROM @Removed WHERE Kind = 'ActionFollowUps' FOR JSON PATH)) AS ActionFollowUps
              FROM app.MeetingAgendaItem AS a WHERE a.MeetingAgendaItemId = @MeetingAgendaItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
 
     COMMIT;
 

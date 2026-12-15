@@ -5,44 +5,13 @@
 // locally: node db/tests/financials-procs.cjs. Creates two throwaway projects as e2e-pm and
 // leaves soft-deleted rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, run } = require("./support/harness.cjs");
 const currencyVectors = require("../../src/modules/financials/tests/currency-vectors.json");
 
 const ADMIN = 1;
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
-
-function request(params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return req;
-}
-
-async function exec(proc, params) {
-  return (await request(params).execute(proc)).recordsets;
-}
-
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 
 async function project(name) {
   const [[row]] = await exec("usp_Project_Create", {
@@ -52,12 +21,7 @@ async function project(name) {
   return row.ProjectId;
 }
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433), database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
   const stamp = Date.now();
   const P = await project(`fin-check-${stamp}`);
   const Q = await project(`fin-check-q-${stamp}`);
@@ -369,11 +333,145 @@ async function project(name) {
   // db/verify/app_login.sql separately asserts must be true. The constraint is verified as the
   // admin login in db/verify/currency_check.sql, in this same CI job.
 
+  // Budget control (migration 132): suppliers on lines, purchase orders and their drawdowns, the
+  // WBS sync, the reconciliation, live earned value, the charter estimate and logged time.
+  const [[finC]] = await exec("usp_Financial_Create", { ProjectId: P, Title: "Control", FirstFiscalYear: 2023, ActorUserId: PM });
+  const [[supP]] = await exec("usp_Supplier_Create", { ProjectId: P, SupplierName: `Acme ${stamp}`, ContractEndDate: "2027-03-31", ActorUserId: PM });
+  const [[supQ]] = await exec("usp_Supplier_Create", { ProjectId: Q, SupplierName: `Other ${stamp}`, ActorUserId: PM });
+  const ctlLine = (extra) => ({
+    FinancialId: finC.FinancialId, Section: "operating", Description: "Services",
+    AmountsJson: JSON.stringify([{ fiscalYear: 2023, amount: "1000.00" }]), ActorUserId: PM, ...extra,
+  });
+  const [[cl]] = await exec("usp_FinancialLine_Create", ctlLine({ SupplierId: supP.SupplierId }));
+  ok(cl.SupplierId === supP.SupplierId, "a line names a supplier of its own project");
+  await expectCode(50004, "a line cannot name another project's supplier", () =>
+    exec("usp_FinancialLine_Create", ctlLine({ SupplierId: supQ.SupplierId })));
+
+  const po = (extra) => ({
+    FinancialLineId: cl.FinancialLineId, TransactionDate: "2024-01-15", Amount: "600.00",
+    TransactionKind: "committed", PurchaseOrderRef: "PO-1", ActorUserId: PM, ...extra,
+  });
+  await expectCode(50004, "a purchase order must be positive", () => exec("usp_FinancialTransaction_Create", po({ Amount: "-5.00" })));
+  await expectCode(50004, "an unknown transaction kind", () => exec("usp_FinancialTransaction_Create", po({ TransactionKind: "loan" })));
+  await expectCode(50004, "a transaction cannot name another project's supplier", () =>
+    exec("usp_FinancialTransaction_Create", po({ SupplierId: supQ.SupplierId })));
+  await expectCode(50003, "a viewer cannot raise a purchase order", () => exec("usp_FinancialTransaction_Create", po({ ActorUserId: VIEWER })));
+  const [[order]] = await exec("usp_FinancialTransaction_Create", po());
+  ok(order.TransactionKind === "committed" && order.PurchaseOrderRef === "PO-1", "a purchase order is kept as committed");
+  await expectCode(50004, "a purchase order cannot draw down another", () =>
+    exec("usp_FinancialTransaction_Create", po({ CommitmentId: order.FinancialTransactionId })));
+  const [[qOrder]] = await exec("usp_FinancialTransaction_Create", {
+    FinancialLineId: qLine.FinancialLineId, TransactionDate: "2024-01-15", Amount: "10.00", TransactionKind: "committed", ActorUserId: PM,
+  });
+  await expectCode(50004, "an invoice cannot draw down another project's order", () =>
+    exec("usp_FinancialTransaction_Create", {
+      FinancialLineId: cl.FinancialLineId, TransactionDate: "2024-02-01", Amount: "1.00", CommitmentId: qOrder.FinancialTransactionId, ActorUserId: PM,
+    }));
+  const [[drawn]] = await exec("usp_FinancialTransaction_Create", {
+    FinancialLineId: cl.FinancialLineId, TransactionDate: "2024-02-01", Amount: "250.00", CommitmentId: order.FinancialTransactionId, ActorUserId: PM,
+  });
+  ok(drawn.TransactionKind === "actual" && drawn.CommitmentId === order.FinancialTransactionId, "an invoice draws down the order");
+  const orderEdit = (extra) => ({
+    FinancialTransactionId: order.FinancialTransactionId, FinancialLineId: cl.FinancialLineId, TransactionDate: "2024-01-15",
+    Amount: "600.00", TransactionKind: "committed", RowVer: order.RowVer, ActorUserId: PM, ...extra,
+  });
+  await expectCode(50004, "an order invoices draw down cannot become an invoice", () =>
+    exec("usp_FinancialTransaction_Update", orderEdit({ TransactionKind: "actual" })));
+  await expectCode(50004, "an order invoices draw down cannot be deleted", () =>
+    exec("usp_FinancialTransaction_Delete", { FinancialTransactionId: order.FinancialTransactionId, RowVer: order.RowVer, ActorUserId: PM }));
+  await expectCode(50002, "a stale purchase order edit", () =>
+    exec("usp_FinancialTransaction_Update", orderEdit({ Amount: "700.00", RowVer: Number(order.RowVer) - 1 })));
+  const sheetC = await exec("usp_Financial_GetSheet", { FinancialId: finC.FinancialId, ActorUserId: VIEWER });
+  ok(sheetC[4].some((t) => t.TransactionKind === "committed" && t.PurchaseOrderRef === "PO-1"), "the sheet carries the order");
+  ok(sheetC[7].some((s) => s.SupplierId === supP.SupplierId && s.ContractEndDate === "2027-03-31"), "the sheet lists the project's suppliers");
+  ok(!sheetC[7].some((s) => s.SupplierId === supQ.SupplierId), "never another project's supplier");
+
+  // WBS sync and reconciliation
+  const [[kd]] = await exec("usp_KeyDeliverable_Create", {
+    ProjectId: P, KeyRequirement: "Design", Budget: "1500.00", Deadline: "2024-02-01", ActorUserId: PM,
+  });
+  await exec("usp_FinancialLine_ImportWbs", { FinancialId: finC.FinancialId, ActorUserId: PM });
+  let [, , wbsLines, wbsAmounts] = await exec("usp_Financial_GetSheet", { FinancialId: finC.FinancialId, ActorUserId: PM });
+  const linked = wbsLines.find((l) => l.KeyDeliverableId === kd.KeyDeliverableId);
+  ok(linked && Number(linked.WbsBudget) === 1500, "an imported line carries its item's WBS budget");
+  await exec("usp_FinancialLine_Update", {
+    FinancialLineId: linked.FinancialLineId, Section: "operating", Description: linked.Description,
+    AmountsJson: JSON.stringify([{ fiscalYear: 2023, amount: "100.00" }, { fiscalYear: 2024, amount: "300.00" }]),
+    RowVer: linked.RowVer, ActorUserId: PM,
+  });
+  let recon = await exec("usp_Financial_GetReconciliation", { ProjectId: P, ActorUserId: VIEWER });
+  let reconFin = recon[1].find((f) => f.FinancialId === finC.FinancialId);
+  ok(reconFin && reconFin.LinkedLines === 1 && reconFin.OutOfSyncLines === 1, "the reconciliation counts a line that left its WBS budget");
+  ok(Number(recon[0][0].WbsTotalBudget) === 1500, "the WBS total adds the leaf budgets");
+  await expectCode(50003, "the reconciliation of a project the reader is not on", () =>
+    exec("usp_Financial_GetReconciliation", { ProjectId: Q, ActorUserId: VIEWER }));
+  await expectCode(50003, "a viewer cannot sync lines from the WBS", () =>
+    exec("usp_FinancialLine_SyncFromWbs", { FinancialId: finC.FinancialId, ActorUserId: VIEWER }));
+  await expectCode(50003, "syncing another project's financial", () =>
+    exec("usp_FinancialLine_SyncFromWbs", { FinancialId: finQ.FinancialId, ActorUserId: VIEWER }));
+  const [[synced]] = await exec("usp_FinancialLine_SyncFromWbs", { FinancialId: finC.FinancialId, ActorUserId: PM });
+  ok(synced.Updated === 1, `sync rewrites the line that drifted (${JSON.stringify(synced)})`);
+  [, , wbsLines, wbsAmounts] = await exec("usp_Financial_GetSheet", { FinancialId: finC.FinancialId, ActorUserId: PM });
+  const phased = wbsAmounts.filter((a) => a.FinancialLineId === linked.FinancialLineId).map((a) => [a.FiscalYear, Number(a.Amount)]);
+  ok(JSON.stringify(phased) === JSON.stringify([[2023, 375], [2024, 1125]]), `sync keeps the line's phasing (${JSON.stringify(phased)})`);
+  const [[again]] = await exec("usp_FinancialLine_SyncFromWbs", { FinancialId: finC.FinancialId, ActorUserId: PM });
+  ok(again.Updated === 0 && again.Unchanged >= 1, "a second sync changes nothing");
+  recon = await exec("usp_Financial_GetReconciliation", { ProjectId: P, ActorUserId: VIEWER });
+  reconFin = recon[1].find((f) => f.FinancialId === finC.FinancialId);
+  ok(reconFin.OutOfSyncLines === 0 && recon[0][0].MixedCurrency === false, "in line after the sync, in one currency");
+
+  // The charter estimate
+  const [[proj]] = await exec("usp_Project_GetById", { ProjectId: P, ActorUserId: PM });
+  const charterEdit = (extra) => ({ ProjectId: P, FinancingCost: "1500.00", RowVer: proj.RowVer, ActorUserId: PM, ...extra });
+  await expectCode(50003, "a contributor cannot set the charter estimate", () =>
+    exec("usp_Project_SetCharterEstimate", charterEdit({ ActorUserId: CONTRIB })));
+  await expectCode(50003, "the charter estimate of a project the actor is not on", () =>
+    exec("usp_Project_SetCharterEstimate", charterEdit({ ProjectId: Q, ActorUserId: VIEWER })));
+  await expectCode(50004, "a negative charter estimate", () => exec("usp_Project_SetCharterEstimate", charterEdit({ FinancingCost: "-1" })));
+  await expectCode(50004, "a charter estimate with a third decimal", () => exec("usp_Project_SetCharterEstimate", charterEdit({ FinancingCost: "1.005" })));
+  const [[charter]] = await exec("usp_Project_SetCharterEstimate", charterEdit());
+  ok(Number(charter.FinancingCost) === 1500 && String(charter.RowVer) !== String(proj.RowVer), "the charter takes the estimate");
+  await expectCode(50002, "a stale charter estimate", () => exec("usp_Project_SetCharterEstimate", charterEdit()));
+
+  // Logged time
+  const [[act]] = await exec("usp_DailyActivity_Create", {
+    ProjectId: P, Task: "Design work", TimeSpent: "2.50", KeyDeliverableId: kd.KeyDeliverableId, FinancialLineId: cl.FinancialLineId,
+    IsBillable: true, HourlyRateSnapshot: "100.00", ActivityDate: "2024-02-15", ActorUserId: CONTRIB,
+  });
+  ok(Number(act.TimeSpent) === 2.5 && act.KeyDeliverableId === kd.KeyDeliverableId && act.IsBillable === true, "time is logged in hundredths against a WBS item");
+  await expectCode(50004, "a third decimal of an hour", () =>
+    exec("usp_DailyActivity_Create", { ProjectId: P, TimeSpent: "1.005", ActorUserId: CONTRIB }));
+  await expectCode(50004, "another project's budget line", () =>
+    exec("usp_DailyActivity_Create", { ProjectId: P, FinancialLineId: qLine.FinancialLineId, ActorUserId: CONTRIB }));
+  await expectCode(50004, "a project-less activity cannot link", () =>
+    exec("usp_DailyActivity_Create", { KeyDeliverableId: kd.KeyDeliverableId, ActorUserId: CONTRIB }));
+  const options = await exec("usp_DailyActivityLink_ListOptions", { ProjectId: P, ActorUserId: VIEWER });
+  ok(options[0].some((o) => o.KeyDeliverableId === kd.KeyDeliverableId), "the link options list the project's WBS items");
+  ok(options[2].some((o) => o.FinancialLineId === cl.FinancialLineId) && !options[2].some((o) => o.FinancialLineId === qLine.FinancialLineId),
+    "the link options list this project's budget lines only");
+  await expectCode(50003, "link options of a project the reader is not on", () =>
+    exec("usp_DailyActivityLink_ListOptions", { ProjectId: Q, ActorUserId: VIEWER }));
+
+  // Live earned value: AC is the invoice plus the billable time, never the open order
+  const [[evm], , evmWeeks] = await exec("usp_Financial_GetEvmSnapshot", { ProjectId: P, AsOfDate: "2024-03-31", ActorUserId: VIEWER });
+  ok(evm.BacSource === "financial" && evm.PvSource === "financial", "without a baseline, BAC and PV come from the financials");
+  ok(Number(evm.AC) === 500 && Number(evm.AcLabour) === 250, `AC is 250 invoiced plus 250 of billable time (${evm.AC})`);
+  ok(Number(evm.ActualHours) === 2.5 && evmWeeks.length === 8, "logged hours and eight weeks of them");
+  await expectCode(50004, "earned value needs a day", () =>
+    exec("usp_Financial_GetEvmSnapshot", { ProjectId: P, AsOfDate: null, ActorUserId: VIEWER }));
+  await expectCode(50003, "earned value of a project the reader is not on", () =>
+    exec("usp_Financial_GetEvmSnapshot", { ProjectId: Q, AsOfDate: "2024-03-31", ActorUserId: VIEWER }));
+
+  // Money in two currencies is never added
+  const [[finM]] = await exec("usp_Financial_Create", { ProjectId: P, Title: "Dollars", FirstFiscalYear: 2023, ActorUserId: PM });
+  await exec("usp_Financial_Update", {
+    FinancialId: finM.FinancialId, Title: "Dollars", FirstFiscalYear: 2023, HorizonYears: 5, FiscalYearStartMonth: 4,
+    EscalationRate: "0", FlagThresholdRate: "0.1", CurrencyCode: "USD", RowVer: finM.RowVer, ActorUserId: PM,
+  });
+  recon = await exec("usp_Financial_GetReconciliation", { ProjectId: P, ActorUserId: VIEWER });
+  ok(recon[0][0].MixedCurrency === true && recon[0][0].CurrencyCode === null, "two currencies make the project mixed");
+  const [[mixedEvm]] = await exec("usp_Financial_GetEvmSnapshot", { ProjectId: P, AsOfDate: "2024-03-31", ActorUserId: VIEWER });
+  ok(mixedEvm.MixedCurrency === true && mixedEvm.BAC === null && mixedEvm.AC === null, "mixed currencies leave earned value unadded");
+
   await exec("usp_FinancialTemplate_Delete", { FinancialTemplateId: tpl.FinancialTemplateId, RowVer: (await exec("usp_FinancialTemplate_GetById", { FinancialTemplateId: tpl.FinancialTemplateId, ActorUserId: PM }))[0][0].RowVer, ActorUserId: ADMIN });
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error("CRASH", e.number, e.message);
-  process.exit(2);
 });

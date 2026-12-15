@@ -59,6 +59,9 @@ BEGIN
         UpdatedBy    = @ActorUserId
     WHERE RequirementId = @RequirementId;
 
+    -- A requirement's tick, estimate or allocation feeds its deliverables' progress (migration 131).
+    EXEC internal.usp_KeyDeliverable_RollUp @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
+
     COMMIT;
 
     SELECT @RowProjectId AS ProjectId;

@@ -54,6 +54,11 @@ function dbRow(overrides: Record<string, unknown> = {}) {
     AssignedTo: "Bob",
     TaskType: "Technical",
     Progress: 50,
+    KeyDeliverableId: null,
+    BoardCardId: null,
+    FinancialLineId: null,
+    IsBillable: false,
+    HourlyRateSnapshot: null,
     CreatedAtUtc: new Date("2025-06-01T00:00:00Z"),
     UpdatedAtUtc: null,
     RowVer: "88",
@@ -90,8 +95,58 @@ describe("daily-activities actions", () => {
     fd.set("progress", "80");
     await createDailyActivityAction(fd);
     const [, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
-    expect(params.TimeSpent).toBe(3);
+    expect(params.TimeSpent).toBe("3.00");
     expect(params.Progress).toBe(80);
+  });
+
+  it("create logs hours to the hundredth against the project's items, billable at a rate", async () => {
+    execProc.mockResolvedValue([dbRow({ TimeSpent: 1.25, IsBillable: true })]);
+    const fd = new FormData();
+    fd.set("projectId", "3");
+    fd.set("timeSpent", "1.25");
+    fd.set("keyDeliverableId", "41");
+    fd.set("boardCardId", "");
+    fd.set("financialLineId", "8");
+    fd.set("isBillable", "on");
+    fd.set("hourlyRateSnapshot", "95.5");
+    const result = await createDailyActivityAction(fd);
+    expect(result.ok).toBe(true);
+    const [, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(params).toMatchObject({
+      TimeSpent: "1.25",
+      KeyDeliverableId: 41,
+      BoardCardId: null,
+      FinancialLineId: 8,
+      IsBillable: true,
+      HourlyRateSnapshot: "95.50",
+    });
+  });
+
+  it("create refuses a third decimal of an hour and a negative rate before the proc", async () => {
+    const fd = new FormData();
+    fd.set("projectId", "3");
+    fd.set("timeSpent", "1.255");
+    fd.set("hourlyRateSnapshot", "-1");
+    const result = await createDailyActivityAction(fd);
+    expect(result).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+    if (!result.ok) {
+      expect(result.error.fieldErrors?.timeSpent).toBeDefined();
+      expect(result.error.fieldErrors?.hourlyRateSnapshot).toBeDefined();
+    }
+    expect(execProc).not.toHaveBeenCalled();
+  });
+
+  it("update passes on the proc's refusal of an item in another project", async () => {
+    execProc.mockRejectedValue(new AppError("VALIDATION", "That item is not in this project"));
+    const fd = new FormData();
+    fd.set("dailyActivityId", "10");
+    fd.set("rowVer", "88");
+    fd.set("projectId", "3");
+    fd.set("keyDeliverableId", "999");
+    expect(await updateDailyActivityAction(fd)).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION" },
+    });
   });
 
   it("create surfaces the proc's FORBIDDEN_ROW when the project level is too low", async () => {

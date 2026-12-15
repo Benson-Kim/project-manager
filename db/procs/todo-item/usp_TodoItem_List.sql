@@ -47,7 +47,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'todo-items:read';
 
     -- Open occurrences count from the last 31 days; one day more covers the user's time zone.
     DECLARE @OpenSince DATE = DATEADD(DAY, -32, CAST(SYSUTCDATETIME() AS DATE));
@@ -68,6 +68,7 @@ BEGIN
            [Assignee],
            [TodoType],
            [AssigneePersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = TodoItem.AssigneePersonId) AS AssigneePersonName,
            [EffortHours],
            [Notes],
            [SortKey],
@@ -108,24 +109,27 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.TodoItem
     CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, TodoItem.ProjectId, TodoItem.CreatedBy) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, TodoItem.ProjectId, N'todo-items') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, TodoItem.ProjectId, N'todo-items') ov
     OUTER APPLY (SELECT r.RepeatUnit, r.RepeatEvery, r.StartTime, r.Weekdays, r.MonthMode, r.Ordinal,
                         r.[Weekday], r.EndsOn, r.EndsAfter, r.MonthDay, r.ScheduleBasis,
                         r.WeekendHandling, r.YearMonth, r.YearDay
                  FROM app.TodoRecurrence r WHERE r.TodoItemId = TodoItem.TodoItemId) rec
+    OUTER APPLY (SELECT lp.DisplayName AS AssigneeLinkedName FROM app.Person AS lp WHERE lp.PersonId = TodoItem.AssigneePersonId) AS assigneep
     WHERE IsDeleted = 0
       AND (@ProjectId         IS NULL OR ProjectId         = @ProjectId)
       AND (ISNULL(@WithoutProject, 0) = 0 OR ProjectId IS NULL)
       AND (ISNULL(@Unscheduled, 0) = 0 OR ScheduledStart IS NULL)
       AND (@Search            IS NULL
            OR [TodoItem] LIKE N'%' + @Search + N'%' ESCAPE N'\'
-           OR [Assignee] LIKE N'%' + @Search + N'%' ESCAPE N'\')
+           OR COALESCE(assigneep.AssigneeLinkedName, TodoItem.[Assignee]) LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@Status            IS NULL OR [Status]           = @Status)
       AND (@Priority          IS NULL OR [Priority]         = @Priority)
       AND (@ProjectOrActivity IS NULL OR [ProjectOrActivity] = @ProjectOrActivity)
       -- Visibility = the to-do rule (ADR-0021): Admin sees all; otherwise your own to-dos outside
       -- any project or in projects you are assigned to, plus every to-do of the projects you manage.
       AND acc.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
     ORDER BY
         CASE WHEN @SortBy = N'DueDate'    AND @SortDir = 'asc'  THEN [DueDate]    END ASC,
         CASE WHEN @SortBy = N'DueDate'    AND @SortDir = 'desc' THEN [DueDate]    END DESC,

@@ -74,8 +74,9 @@ BEGIN
 
     DECLARE @DecisionId INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Decision', CAST(@DecisionId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.Decision', CAST(@DecisionId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Title)), 255), N''),
             (SELECT DecisionId, [ProjectId], DecisionNumber, [Title], [DateLogged],
                     [OwnerStakeholderId], [Status], [ProblemContext], [OptionsConsidered],
                     [Rationale], [NextSteps], [SupersededByDecisionId]
@@ -86,6 +87,10 @@ BEGIN
          @DecisionId = @DecisionId, @Labels = @ImpactedAreas, @ActorUserId = @ActorUserId;
     EXEC internal.usp_Decision_ReplaceStakeholders
          @DecisionId = @DecisionId, @Ids = @StakeholderIds, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Decision', @EntityId = @DecisionId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'decision', @EntityId = @DecisionId;
 
     COMMIT;
 

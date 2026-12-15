@@ -14,7 +14,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 1;
+         @MinLevel = N'Viewer', @Permission = N'whiteboard:read', @AllowProjectless = 1;
 
     SELECT WhiteboardId, Name, CAST(RowVer AS BIGINT) AS RowVer
     FROM app.Whiteboard

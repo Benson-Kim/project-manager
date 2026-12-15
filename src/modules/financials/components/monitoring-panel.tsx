@@ -24,12 +24,15 @@ import {
   parseMoney,
 } from "../calc/money";
 import { calculateSheet } from "../calc/sheet";
-import type { SheetDto, TransactionDto } from "../schemas/financial";
+import { formatDate } from "@/lib/format";
+import { TRANSACTION_KINDS, type SheetDto, type TransactionDto } from "../schemas/financial";
 import { DatasheetTable, RecordRow, useDatasheetFeedback, useSavedRows } from "./datasheet-table";
 import { newTransactionValues, transactionValues, withTransactionCell } from "./transaction-cells";
+import { commitmentChoices, supplierChoices, supplierName } from "./transaction-choices";
 import { TransactionSheet } from "./transaction-sheet";
 
 const M = messages.financials;
+const FC = messages.financialControl;
 const P = M.placeholders.transaction;
 const transactionId = (t: TransactionDto) => t.id;
 
@@ -45,6 +48,9 @@ function StatusBadge({ status }: { status: MonitorStatus }) {
   return <Badge value={M.status[status]} tone={STATUS_TONE[status]} />;
 }
 
+/** Budget | Committed (PO) | Actual spent | Open PO | Available balance | Status. */
+const FIGURE_COLUMNS = 6;
+
 function Figures({ figures, currency }: { figures: MonitorFigures; currency: string }) {
   return (
     <>
@@ -52,12 +58,18 @@ function Figures({ figures, currency }: { figures: MonitorFigures; currency: str
         {formatMoney(figures.budgetBeforeTax, currency)}
       </td>
       <td className="px-3 py-2 text-right tabular-nums">
+        {formatMoney(figures.committedBeforeTax, currency)}
+      </td>
+      <td className="px-3 py-2 text-right tabular-nums">
         {formatMoney(figures.spentBeforeTax, currency)}
       </td>
       <td className="px-3 py-2 text-right tabular-nums">
-        {formatMoney(figures.balanceBeforeTax, currency)}
+        {formatMoney(figures.openPoBeforeTax, currency)}
+      </td>
+      <td className="px-3 py-2 text-right tabular-nums">
+        {formatMoney(figures.availableBeforeTax, currency)}
         <span className="block text-xs text-ink-muted">
-          {formatMoney(figures.balance, currency)}
+          {formatMoney(figures.available, currency)}
         </span>
       </td>
       <td className="px-3 py-2">
@@ -69,9 +81,11 @@ function Figures({ figures, currency }: { figures: MonitorFigures; currency: str
 
 /**
  * Budget monitoring (ADR-0029, the workbook's "Monitoring execution budget"):
- * per line, for all years or one fiscal year, the budget, what was spent and
- * the balance before tax (tax included underneath), flagged by the
- * financial's threshold; then every transaction, with no fixed number of rows,
+ * per line, for all years or one fiscal year, the budget, the purchase orders
+ * raised, what was spent, the orders still open and the balance available
+ * before tax (tax included underneath), flagged by the financial's threshold;
+ * spending by supplier with each contract's end; then every transaction, with
+ * no fixed number of rows,
  * in a datasheet like every list's: cells edited where they are, a new-entry
  * row to record an invoice, and ↗ to its sheet.
  */
@@ -100,6 +114,11 @@ export function MonitoringPanel({
   const pick = <T extends { total: MonitorFigures; cells: MonitorFigures[] }>(row: T) =>
     yearIndex === null ? row.total : row.cells[yearIndex]!;
   const shown = transactions.filter((t) => year === "all" || t.fiscalYear === Number(year));
+  const liveSheet = { ...sheet, transactions };
+  const orders = commitmentChoices(liveSheet);
+  const suppliers = supplierChoices(liveSheet);
+  const contractEnd = (supplierId: number | null) =>
+    sheet.suppliers.find((s) => s.id === supplierId)?.contractEnd ?? null;
   const opened = openId === null ? undefined : transactions.find((t) => t.id === openId);
 
   const columns: DataViewColumn<TransactionDto>[] = [
@@ -134,6 +153,17 @@ export function MonitoringPanel({
       initial: sheet.lines[0] ? String(sheet.lines[0].id) : "",
       placeholder: P.line,
     }),
+    choiceColumn({
+      key: "kind",
+      header: FC.po.kind,
+      priority: 1,
+      field: "kind",
+      value: (t) => t.kind,
+      choices: TRANSACTION_KINDS.map((k) => ({ value: k, label: FC.po.kinds[k] })),
+      clearable: false,
+      initial: "actual",
+      placeholder: FC.po.kind,
+    }),
     textColumn({
       key: "reference",
       header: M.reference,
@@ -151,6 +181,35 @@ export function MonitoringPanel({
       value: (t) => t.description,
       placeholder: P.description,
       maxLength: 255,
+    }),
+    textColumn({
+      key: "purchaseOrderRef",
+      header: FC.po.reference,
+      priority: 2,
+      field: "purchaseOrderRef",
+      value: (t) => t.purchaseOrderRef,
+      placeholder: FC.po.reference,
+      maxLength: 100,
+    }),
+    choiceColumn({
+      key: "commitmentId",
+      header: FC.po.drawsDown,
+      priority: 2,
+      field: "commitmentId",
+      value: (t) => (t.commitmentId === null ? null : String(t.commitmentId)),
+      choices: orders,
+      emptyLabel: FC.po.noOrder,
+      placeholder: FC.po.drawsDown,
+    }),
+    choiceColumn({
+      key: "supplierId",
+      header: FC.po.supplier,
+      priority: 2,
+      field: "supplierId",
+      value: (t) => (t.supplierId === null ? null : String(t.supplierId)),
+      choices: suppliers,
+      emptyLabel: FC.po.lineSupplier,
+      placeholder: FC.po.supplier,
     }),
     {
       key: "amount",
@@ -268,10 +327,16 @@ export function MonitoringPanel({
                   {M.budgetLabel}
                 </th>
                 <th scope="col" className="px-3 py-2 text-right">
-                  {M.spent}
+                  {FC.po.committed}
                 </th>
                 <th scope="col" className="px-3 py-2 text-right">
-                  {M.balance}
+                  {FC.po.actualSpent}
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">
+                  {FC.po.openPo}
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">
+                  {FC.po.available}
                 </th>
                 <th scope="col" className="px-3 py-2 text-left">
                   {M.statusLabel}
@@ -315,12 +380,72 @@ export function MonitoringPanel({
           </table>
         </div>
         <p className="text-sm text-ink-muted">
-          {M.balance}: {M.beforeTax} / <span className="text-xs">{M.withTax}</span>
+          {FC.po.available}: {M.beforeTax} / <span className="text-xs">{M.withTax}</span>
         </p>
         {monitor.uncounted.length > 0 ? (
           <p className="text-sm text-warning">{M.uncounted}</p>
         ) : null}
       </Panel>
+
+      {monitor.suppliers.length > 0 ? (
+        <Panel id="fin-suppliers" title={FC.po.bySupplier}>
+          <div
+            className="relative overflow-x-auto rounded-md border border-line bg-surface"
+            tabIndex={0}
+            role="region"
+            aria-label={FC.po.bySupplier}
+          >
+            <table className="min-w-full border-collapse text-sm" data-testid="supplier-spend">
+              <thead>
+                <tr className="border-b border-line bg-surface-raised font-medium text-ink-muted">
+                  <th scope="col" className="px-3 py-2 text-left">
+                    {FC.po.supplier}
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right">
+                    {FC.po.committed}
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right">
+                    {FC.po.actualSpent}
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right">
+                    {FC.po.openPo}
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-left">
+                    {FC.po.contractEnd}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {monitor.suppliers.map((s) => {
+                  const end = contractEnd(s.supplierId);
+                  return (
+                    <tr
+                      key={s.supplierId ?? "none"}
+                      className="border-t border-line"
+                      data-testid="supplier-spend-row"
+                    >
+                      <th scope="row" className="px-3 py-2 text-left font-normal">
+                        {supplierName(sheet, s.supplierId)}
+                      </th>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {formatMoney(s.committedBeforeTax, f.currency)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {formatMoney(s.spentBeforeTax, f.currency)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {formatMoney(s.openPoBeforeTax, f.currency)}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums">{end ? formatDate(end) : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-sm text-ink-muted">{M.beforeTax}</p>
+        </Panel>
+      ) : null}
 
       <Panel id="fin-transactions" title={M.transactions}>
         <DatasheetTable label={M.transactions} columns={columns}>
@@ -374,7 +499,11 @@ function SectionRows({
   return (
     <>
       <tr className="border-t border-line">
-        <th scope="colgroup" colSpan={5} className="px-3 py-2 text-left font-semibold">
+        <th
+          scope="colgroup"
+          colSpan={FIGURE_COLUMNS + 1}
+          className="px-3 py-2 text-left font-semibold"
+        >
           {M.sections[section]}
         </th>
       </tr>

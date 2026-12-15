@@ -25,10 +25,11 @@ BEGIN
        OR (@DiscussionPointId IS NOT NULL AND @AgendaItemId IS NOT NULL)
         THROW 50004, N'VALIDATION:Give either DiscussionPointId or AgendaItemId', 1;
 
-    DECLARE @RowProjectId INT, @MeetingId INT;
+    DECLARE @RowProjectId INT, @MeetingId INT, @VisibilityScope VARCHAR(10), @ParentName NVARCHAR(255);
     IF @DiscussionPointId IS NOT NULL
     BEGIN
-        SELECT @MeetingId = a.MeetingId, @RowProjectId = m.ProjectId
+        SELECT @MeetingId = a.MeetingId, @RowProjectId = m.ProjectId,
+               @VisibilityScope = m.VisibilityScope, @ParentName = LEFT(dp.DiscussionPoint, 255)
         FROM app.MeetingDiscussionPoint AS dp
         JOIN app.MeetingAgendaItem AS a ON a.MeetingAgendaItemId = dp.AgendaItemId AND a.IsDeleted = 0
         LEFT JOIN app.Meeting AS m ON m.MeetingId = a.MeetingId
@@ -39,7 +40,8 @@ BEGIN
     END
     ELSE
     BEGIN
-        SELECT @MeetingId = a.MeetingId, @RowProjectId = m.ProjectId
+        SELECT @MeetingId = a.MeetingId, @RowProjectId = m.ProjectId,
+               @VisibilityScope = m.VisibilityScope, @ParentName = LEFT(a.AgendaItem, 255)
         FROM app.MeetingAgendaItem AS a
         LEFT JOIN app.Meeting AS m ON m.MeetingId = a.MeetingId
         WHERE a.MeetingAgendaItemId = @AgendaItemId AND a.IsDeleted = 0
@@ -47,6 +49,15 @@ BEGIN
         IF @@ROWCOUNT = 0
             THROW 50001, N'NOT_FOUND:MeetingAgendaItem not found', 1;
     END;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
@@ -103,10 +114,10 @@ BEGIN
     JOIN @Siblings AS s ON s.Id = ai.MeetingActionItemId
     WHERE ai.SortOrder <> o.Position;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'ReorderActionItems',
             CASE WHEN @DiscussionPointId IS NOT NULL THEN N'app.MeetingDiscussionPoint' ELSE N'app.MeetingAgendaItem' END,
-            CAST(COALESCE(@DiscussionPointId, @AgendaItemId) AS NVARCHAR(64)), @Before,
+            CAST(COALESCE(@DiscussionPointId, @AgendaItemId) AS NVARCHAR(64)), @RowProjectId, @ParentName, @Before,
             (SELECT o.Id AS id, o.Position AS SortOrder FROM @Order AS o ORDER BY o.Position FOR JSON PATH));
 
     COMMIT;

@@ -110,13 +110,21 @@ BEGIN
         EXEC internal.usp_Requirement_ReplaceAllocations
              @RequirementId = @Id, @Ids = @KeyDeliverableIds, @ActorUserId = @ActorUserId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Requirement', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.Requirement', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Requirement)), 255), N''),
             (SELECT RequirementId, ProjectId, RequirementType, Number, ParentRequirementId,
                     Requirement, IsMet, [MoSCoW], AcceptanceCriteria, EstimateDays, OwnerStakeholderId,
                     ExportUid
              FROM app.Requirement WHERE RequirementId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    -- A requirement's tick, estimate or allocation feeds its deliverables' progress (migration 131).
+    EXEC internal.usp_KeyDeliverable_RollUp @ProjectId = @ProjectId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Requirement', @EntityId = @Id;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'requirement', @EntityId = @Id;
 
     COMMIT;
 

@@ -3,7 +3,7 @@ import { isPlannerTime, nextMidnight } from "./todo-schedule";
 
 const plannerTime = z.string().refine(isPlannerTime);
 
-export const scheduleConflictInput = z.strictObject({
+export const scheduleOverlapsInput = z.strictObject({
   todoItemId: z.number().int().positive(),
   start: plannerTime,
   end: plannerTime,
@@ -31,19 +31,23 @@ export interface SlotSource {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Slots that only touch (one ends as the other starts) do not clash. */
+/** Slots that only touch (one ends as the other starts) do not overlap. */
 export function slotsOverlap(a: Slot, b: Slot): boolean {
   return a.start < b.end && b.start < a.end;
 }
 
-export function findConflict<T extends Slot & { todoItemId: number }>(
+/**
+ * Every other to-do sharing some of this slot, earliest first. Overlaps are allowed: this is
+ * what the add-to-calendar dialog names, never a reason to refuse a time.
+ */
+export function findOverlaps<T extends Slot & { todoItemId: number }>(
   slot: Slot,
   others: readonly T[],
   todoItemId: number,
-): T | null {
-  return (
-    others.find((other) => other.todoItemId !== todoItemId && slotsOverlap(slot, other)) ?? null
-  );
+): T[] {
+  return others
+    .filter((other) => other.todoItemId !== todoItemId && slotsOverlap(slot, other))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 }
 
 export function formFromSlot(slot: Slot): CalendarForm {

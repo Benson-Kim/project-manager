@@ -18,4 +18,15 @@ describe("per-row access (ADR-0023)", () => {
     expect(canEditDeliverable({ ActorAccess: "Contributor" })).toBe(false);
     expect(canEditDeliverable({ ActorAccess: "Manager" })).toBe(true);
   });
+
+  it("revoking read blocks all verbs on the row even if write grants are present", () => {
+    const row = {
+      ActorAccess: "Manager" as const,
+      ActorGrants: "update,delete",
+      ActorRevokes: "read",
+    };
+    expect(rowAllows("notes:read")(row)).toBe(false);
+    expect(rowAllows("notes:update")(row)).toBe(false);
+    expect(rowAllows("notes:delete")(row)).toBe(false);
+  });
 });

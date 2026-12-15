@@ -6,8 +6,9 @@ import { currencyOrNone, NO_CURRENCY } from "@/lib/currency/currencies";
 import { listParamsSchema } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
+import { viewerToday } from "@/lib/viewer-day";
 import { ProjectMath } from "@/modules/financials/components/project-math/project-math";
-import { listFinancials } from "@/modules/financials/repository/financials";
+import { getEvmSnapshot, listFinancials } from "@/modules/financials/repository/financials";
 import { getProjectMathState } from "@/modules/financials/repository/project-math-state";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { listNonWorkingDays } from "@/modules/todo-items/repository/non-working-days";
@@ -49,6 +50,11 @@ export default async function ProjectMathPage({
     getProjectPermissions(projectId, session.userId),
     listNonWorkingDays(workingDayWindow(), session.userId),
   ]);
+  if (!allows("financials:read")) notFound();
+  // Live figures are a read over other sections; without them the cards still work typed.
+  const evm = await getEvmSnapshot(projectId, await viewerToday(), session.userId).catch(
+    () => null,
+  );
   const currencies = rows.map((row) => ({
     id: row.FinancialId,
     currency: currencyOrNone(row.CurrencyCode),
@@ -66,6 +72,11 @@ export default async function ProjectMathPage({
       nonWorkingDays={viewerDaysOff(notWorked).map((day) => day.day)}
       saved={saved}
       canSave={allows("financials:update")}
+      live={{
+        projectId,
+        evm,
+        risksHref: allows("risks-issues:read") ? `/projects/${projectId}/risks-issues` : null,
+      }}
     />
   );
 }

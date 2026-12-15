@@ -3,6 +3,11 @@ import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { listChoice } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
 import { richTextSchema, RICH_TEXT_FIELD_MAX } from "@/lib/rich-text/schema";
+import {
+  optionalPersonId,
+  personCell,
+  personFormValues,
+} from "@/modules/people/schemas/person-ref";
 import type { QuestionAnswerRow } from "./question-answer";
 
 /**
@@ -27,6 +32,7 @@ export const questionAnswerFormSchema = z.object({
   category: listChoice,
   priority: listChoice,
   assignedTo: optionalText(255),
+  assignedToPersonId: optionalPersonId,
 });
 
 export type QuestionAnswerFormValues = z.output<typeof questionAnswerFormSchema>;
@@ -38,8 +44,18 @@ export const updateQuestionAnswerFormSchema = questionAnswerFormSchema.extend({
 
 export type UpdateQuestionAnswerFormValues = z.output<typeof updateQuestionAnswerFormSchema>;
 
+/** Who answers, as a question shows it and the list's cell edits it: a person, or a typed name. */
+export const QUESTION_ASSIGNED_TO = personCell<QuestionAnswerRow>({
+  field: "assignedTo",
+  personField: "assignedToPersonId",
+  personId: (row) => row.AssignedToPersonId,
+  personName: (row) => row.AssignedToPersonName,
+  text: (row) => row.AssignedTo,
+});
+
 /** A Q&A record as the update form's values — what a datasheet cell edit sends (ADR-0023). */
 export function questionAnswerFormValues(row: QuestionAnswerRow): FormValues {
+  const assignedTo = personFormValues(row.AssignedToPersonId, formText(row.AssignedTo));
   return {
     questionAnswerId: String(row.QuestionAnswerId),
     rowVer: String(row.RowVer),
@@ -48,6 +64,7 @@ export function questionAnswerFormValues(row: QuestionAnswerRow): FormValues {
     answer: formText(row.Answer),
     category: formText(row.Category),
     priority: formText(row.Priority),
-    assignedTo: formText(row.AssignedTo),
+    assignedTo: assignedTo.text,
+    assignedToPersonId: assignedTo.personId,
   };
 }

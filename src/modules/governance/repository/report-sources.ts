@@ -1,8 +1,10 @@
-import { buildWbs } from "@/modules/key-deliverables/schemas/wbs";
+import { buildWbs, itemProgress, planProgress } from "@/modules/key-deliverables/schemas/wbs";
+import { calendarFor } from "@/modules/key-deliverables/schemas/work-calendar";
 import { getWbs } from "@/modules/key-deliverables/repository/key-deliverables";
 import { listRiskIssues } from "@/modules/risks-issues/repository/risk-issues";
 import { listProjectBenefits, listFollowOnActions, listReviewOfProducts } from "./quality-benefits";
 import { listLessons } from "./lessons";
+import { listAllProductDescriptions } from "./product-descriptions";
 import { listProjectStages, listTolerances } from "./stages-tolerances";
 import { listProjectAssignees } from "@/modules/projects/repository/project-assignees";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
@@ -130,30 +132,62 @@ export async function gatherReportSources(
    * project and reads it unfiltered.
    */
   const reviewStageId = scope.reportType === "ESR" ? scope.stageId : null;
+  /** A status pack reads the plan and the risk register only, so a project run without the method has one too. */
+  const governed = scope.reportType !== "PSR";
+  const none = Promise.resolve([] as never[]);
 
-  const [wbs, issues, stages, tolerances, reviews, benefits, followOnActions, lessons, assignees] =
-    await Promise.all([
-      getWbs(projectId, actorUserId),
-      readAllPages(
-        (page, pageSize) =>
-          listRiskIssues({ q: undefined, dir: "asc", page }, actorUserId, projectId, {}, pageSize),
-        PAGE_SIZE,
-      ),
-      listProjectStages(projectId, actorUserId),
-      listTolerances(projectId, actorUserId),
-      listReviewOfProducts(projectId, actorUserId, reviewStageId),
-      listProjectBenefits(projectId, actorUserId),
-      listFollowOnActions(projectId, actorUserId),
-      listLessons(projectId, actorUserId),
-      listProjectAssignees(projectId, actorUserId),
-    ]);
+  const [
+    wbs,
+    issues,
+    stages,
+    tolerances,
+    reviews,
+    benefits,
+    followOnActions,
+    lessons,
+    assignees,
+    descriptions,
+  ] = await Promise.all([
+    getWbs(projectId, actorUserId),
+    readAllPages(
+      (page, pageSize) =>
+        listRiskIssues({ q: undefined, dir: "asc", page }, actorUserId, projectId, {}, pageSize),
+      PAGE_SIZE,
+    ),
+    governed ? listProjectStages(projectId, actorUserId) : none,
+    governed ? listTolerances(projectId, actorUserId) : none,
+    governed ? listReviewOfProducts(projectId, actorUserId, reviewStageId) : none,
+    governed ? listProjectBenefits(projectId, actorUserId) : none,
+    governed ? listFollowOnActions(projectId, actorUserId) : none,
+    governed ? listLessons(projectId, actorUserId) : none,
+    governed ? listProjectAssignees(projectId, actorUserId) : none,
+    governed ? listAllProductDescriptions(projectId, actorUserId) : none,
+  ]);
 
   const tree = buildWbs(wbs.items);
+  const rollup = {
+    mode: wbs.rollupMode,
+    calendar: calendarFor(
+      wbs.workingDays.mode,
+      wbs.workingDays.workweekMask,
+      wbs.workingDays.holidays,
+    ),
+  };
+  const progressPct =
+    tree.rootIds.length === 0
+      ? null
+      : Math.round(planProgress(tree, itemProgress(tree, rollup), rollup));
   const workPackageOf = (id: number): number => {
     let node = tree.nodes.get(id)!;
     while (node.parentId !== null) node = tree.nodes.get(node.parentId)!;
     return node.item.id;
   };
+  const describedAs = new Map(
+    descriptions.map((row) => [
+      row.keyDeliverableId,
+      { status: row.status, targetDate: asDate(row.targetDate) },
+    ]),
+  );
   const everyItem: SourceDeliverable[] = tree.order.map((id) => {
     const node = tree.nodes.get(id)!;
     return {
@@ -164,8 +198,10 @@ export async function gatherReportSources(
       notes: asText(node.item.note),
       stageId: null,
       isWorkPackage: node.depth === 1,
+      isMilestone: node.item.isMilestone,
       actualDate: asDate(node.item.actualDate),
       deadline: asDate(node.item.end),
+      description: describedAs.get(id) ?? null,
     };
   });
   const deliverables = withinWorkPackages(everyItem, scope.workPackageIds);
@@ -252,5 +288,6 @@ export async function gatherReportSources(
         : (registerEntries.find((entry) => entry.reference === String(scope.riskIssueId)) ?? null),
     periodStart: scope.periodStart,
     periodEnd: scope.periodEnd,
+    progressPct,
   };
 }

@@ -38,6 +38,7 @@ import {
   type Choices,
 } from "../schemas/participant-roster";
 import { notifySaved } from "@/lib/cross-window";
+import { useEditGate } from "@/modules/edit-sessions/components/edit-presence";
 
 const M = messages.meetings;
 const NO_CHOICES: Choices = new Map();
@@ -68,7 +69,7 @@ export function ParticipantsPanel({
   meetingId,
   projectId,
   roster,
-  canEdit,
+  canEdit: mayEdit,
   canAddStakeholder,
   headingId,
 }: {
@@ -79,6 +80,7 @@ export function ParticipantsPanel({
   canAddStakeholder: boolean;
   headingId: string;
 }) {
+  const canEdit = useEditGate(mayEdit);
   const router = useRouter();
   const { toast } = useToast();
   const { announce } = useAnnouncer();

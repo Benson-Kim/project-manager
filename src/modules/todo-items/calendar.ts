@@ -1,4 +1,5 @@
 import { isCalendarDay, isCalendarMonth } from "@/lib/day-input";
+import { messages } from "@/lib/messages";
 import { nextDayWorked } from "./non-working-days";
 import { expandOccurrences, type CalendarWindow, type Occurrence } from "./recurrence";
 import { isClosedStatus } from "./schemas/todo-item";
@@ -182,6 +183,12 @@ function utcDay(year: number, month: number, day: number): number {
 export function calendarMonth(value: string | undefined, today: string): string {
   if (value === undefined || !isCalendarMonth(value)) return today.slice(0, 7);
   return value > LAST_MONTH ? LAST_MONTH : value;
+}
+
+/** "December 2026" for "2026-12", in English whatever language the PC is set to. */
+export function monthName(month: string): string {
+  const [year, monthNumber] = month.split("-");
+  return `${messages.todoItems.repeat.months[Number(monthNumber) - 1]} ${year}`;
 }
 
 /** The day `?day=` names for a new to-do, or null when it is not a real "YYYY-MM-DD" date. */

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildWbs, type WbsItem } from "../schemas/wbs";
+import { calendarFor } from "../schemas/work-calendar";
+import { draggedWorkingDays, shifted } from "../components/gantt-span";
 import {
   DEPENDENCY_TYPES,
   LAG_MAX_DAYS,
@@ -310,5 +312,42 @@ describe("holding the links the editor shows", () => {
     const wbs = buildWbs(pair());
     expect(isSatisfied(link(1, 1, 2), wbs)).toBe(true);
     expect(isSatisfied(link(2, 1, 2, { lagDays: 30 }), wbs)).toBe(false);
+  });
+});
+
+describe("scheduling in working days (migration 131)", () => {
+  const monFri = calendarFor("MonFri", 62, []);
+
+  it("starts a finish-to-start successor on the next working day, and keeps its working length", () => {
+    const items = [
+      // Thursday to Friday.
+      item(1, null, 1, { start: d("2026-01-01"), end: d("2026-01-02") }),
+      // Two working days, starting too early.
+      item(2, null, 2, { start: d("2026-01-01"), end: d("2026-01-02") }),
+    ];
+    const next = cascadeSchedule(items, [link(1, 1, 2)], monFri);
+    expect(spanOf(next, 2)).toEqual(["2026-01-05", "2026-01-06"]);
+    expect(violatedLinks([link(1, 1, 2)], buildWbs(next), monFri)).toEqual([]);
+  });
+
+  it("counts a lag in working days, skipping a statutory holiday", () => {
+    const withHoliday = calendarFor("MonFri", 62, ["2026-01-05"]);
+    const items = [
+      item(1, null, 1, { start: d("2026-01-01"), end: d("2026-01-02") }),
+      item(2, null, 2, { start: d("2026-01-01"), end: d("2026-01-01") }),
+    ];
+    const next = cascadeSchedule(items, [{ ...link(1, 1, 2), lagDays: 1 }], withHoliday);
+    // Friday + 1 + a 1-day lag: Monday is a holiday, Tuesday is the lag, Wednesday the start.
+    expect(spanOf(next, 2)).toEqual(["2026-01-07", "2026-01-07"]);
+  });
+
+  it("moves a dragged bar by working days, so it keeps its working length over a weekend", () => {
+    const span = { start: d("2026-01-01"), end: d("2026-01-02") };
+    const days = draggedWorkingDays(span, "move", 4, monFri);
+    expect(days).toBe(2);
+    expect(shifted(span, "move", days, monFri)).toEqual({
+      start: d("2026-01-05"),
+      end: d("2026-01-06"),
+    });
   });
 });

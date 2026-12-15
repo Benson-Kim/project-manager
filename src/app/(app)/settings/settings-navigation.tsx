@@ -37,6 +37,11 @@ export function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
     },
     ...(isAdmin ? adminTabs : []),
     {
+      href: "/settings/people",
+      label: messages.people.title,
+      testId: "people-link",
+    },
+    {
       href: "/settings/financial-templates",
       label: messages.financials.templates.title,
       testId: "financial-templates-link",

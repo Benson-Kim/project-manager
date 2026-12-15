@@ -117,8 +117,10 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Stakeholder was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Stakeholder', CAST(@StakeholderId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Stakeholder', CAST(@StakeholderId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(CONCAT(ISNULL(@FirstName, N''), N' ', ISNULL(@LastName, N'')))), 255), N''),
+            @Before,
             (SELECT StakeholderId, [ProjectId], [FirstName], [LastName], [DepartmentOrganization], [ProjectRole], [RoleDescription], [PhoneNumber], [PhoneExt], [Mobile], [EmailAddress], [PhysicalLocation], [OrgTitle], [CommunicationPreference], [EngagementLevel], [CommunicationPurpose], [KeyMessageStrategy], [CommunicationFrequency], [AdditionalNotes], [Power], [Interest], [Stance]
              FROM app.Stakeholder WHERE StakeholderId = @StakeholderId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
@@ -149,7 +151,8 @@ BEGIN
            [Stance],
            CreatedAtUtc,
            UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           PersonId
     FROM app.Stakeholder
     WHERE StakeholderId = @StakeholderId;
 END;

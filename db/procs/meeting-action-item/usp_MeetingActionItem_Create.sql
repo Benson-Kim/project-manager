@@ -38,11 +38,11 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @ParentAgendaId INT;
+    DECLARE @RowProjectId INT, @ParentAgendaId INT, @VisibilityScope VARCHAR(10);
 
     IF @DiscussionPointId IS NOT NULL
     BEGIN
-        SELECT @ParentAgendaId = dp.AgendaItemId, @MeetingId = a.MeetingId, @RowProjectId = m.ProjectId
+        SELECT @ParentAgendaId = dp.AgendaItemId, @MeetingId = a.MeetingId, @RowProjectId = m.ProjectId, @VisibilityScope = m.VisibilityScope
         FROM app.MeetingDiscussionPoint AS dp
         JOIN app.MeetingAgendaItem AS a ON a.MeetingAgendaItemId = dp.AgendaItemId AND a.IsDeleted = 0
         LEFT JOIN app.Meeting AS m ON m.MeetingId = a.MeetingId
@@ -56,7 +56,7 @@ BEGIN
     END
     ELSE IF @AgendaItemId IS NOT NULL
     BEGIN
-        SELECT @MeetingId = a.MeetingId, @RowProjectId = m.ProjectId
+        SELECT @MeetingId = a.MeetingId, @RowProjectId = m.ProjectId, @VisibilityScope = m.VisibilityScope
         FROM app.MeetingAgendaItem AS a
         LEFT JOIN app.Meeting AS m ON m.MeetingId = a.MeetingId
         WHERE a.MeetingAgendaItemId = @AgendaItemId AND a.IsDeleted = 0
@@ -66,7 +66,7 @@ BEGIN
     END
     ELSE IF @MeetingId IS NOT NULL
     BEGIN
-        SELECT @RowProjectId = m.ProjectId
+        SELECT @RowProjectId = m.ProjectId, @VisibilityScope = m.VisibilityScope
         FROM app.Meeting AS m
         WHERE m.MeetingId = @MeetingId AND m.IsDeleted = 0;
         IF @@ROWCOUNT = 0
@@ -74,6 +74,15 @@ BEGIN
     END
     ELSE
         THROW 50004, N'VALIDATION:DiscussionPointId, AgendaItemId or MeetingId is required', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
@@ -134,12 +143,14 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.MeetingActionItem', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.MeetingActionItem', CAST(@Id AS NVARCHAR(64)), @RowProjectId, LEFT(TRIM(@Action), 255),
             (SELECT MeetingActionItemId, [MeetingId], [AgendaItemId], [DiscussionPointId], [Action],
                     [AssignedToStakeholderId], [AssigneeOther], [DueDate], [Status], [OnHoldReason], SortOrder
              FROM app.MeetingActionItem WHERE MeetingActionItemId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.MeetingActionItem', @EntityId = @Id;
 
     COMMIT;
 

@@ -13,7 +13,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_QuestionAnswer_Create
     @Category    NVARCHAR(255)  = NULL,
     @Priority    NVARCHAR(255)  = NULL,
     @AssignedTo  NVARCHAR(255)  = NULL,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @AssignedToPersonId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -33,16 +34,21 @@ BEGIN
 
     BEGIN TRAN;
 
-    INSERT INTO app.QuestionAnswer (ProjectId, Question, Answer, Category, Priority, AssignedTo, CreatedBy)
-    VALUES (@ProjectId, @Question, @Answer, @Category, @Priority, @AssignedTo, @ActorUserId);
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId, @Text = @AssignedTo OUTPUT;
+
+    INSERT INTO app.QuestionAnswer (ProjectId, Question, Answer, Category, Priority, AssignedTo, AssignedToPersonId, CreatedBy)
+    VALUES (@ProjectId, @Question, @Answer, @Category, @Priority, @AssignedTo, @AssignedToPersonId, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.QuestionAnswer', CAST(@Id AS NVARCHAR(64)),
-            (SELECT QuestionAnswerId, ProjectId, Question, Answer, Category, Priority, AssignedTo
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.QuestionAnswer', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Question)), 255), N''),
+            (SELECT QuestionAnswerId, ProjectId, Question, Answer, Category, Priority, AssignedTo, AssignedToPersonId
              FROM app.QuestionAnswer WHERE QuestionAnswerId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.QuestionAnswer', @EntityId = @Id;
 
     COMMIT;
 
@@ -53,6 +59,8 @@ BEGIN
            Category,
            Priority,
            AssignedTo,
+           AssignedToPersonId,
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = QuestionAnswer.AssignedToPersonId) AS AssignedToPersonName,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

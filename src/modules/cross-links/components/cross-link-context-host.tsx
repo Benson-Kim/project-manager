@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -15,6 +14,8 @@ import {
   createPageNoteAction,
   deleteCrossLinkAction,
   deletePageNoteAction,
+  getCrossLinkAction,
+  getPageNoteAction,
   updateCrossLinkAction,
   updatePageNoteAction,
 } from "../actions";
@@ -38,15 +39,12 @@ import {
   resolveFallbackPageLabel,
   writeElectronContextMenuHint,
 } from "./anchor-capture";
-import {
-  consumeCrossLinkArrival,
-  consumeCrossLinkReturnHop,
-  rememberCrossLinkReturnHop,
-} from "./anchor-slot";
 import { ArrivalReturn } from "./arrival-return";
 import { crossLinkPlace, crossLinksOnBoard } from "./board-stickies";
 import { CrossLinkMenuContext, crossLinkMenuEntries } from "./context-menu-bridge";
 import { CrossLinkDialog } from "./cross-link-dialog";
+import { LinkNoteFooter } from "./link-note";
+import { consumeCrossLinkArrival, consumeCrossLinkReturnHop } from "./link-travel";
 import {
   clearPendingCrossLink,
   readPendingCrossLink,
@@ -55,6 +53,13 @@ import {
   type PendingCrossLinkSource,
 } from "./pending-link-storage";
 import { PendingPortalDock } from "./pending-portal-dock";
+import {
+  RecordSaves,
+  changedElsewhere,
+  changedFields,
+  linkFrom,
+  linkWordsDiffer,
+} from "./record-saves";
 import { StickyBoard, type BoardSticky } from "./sticky-board";
 import { passageRange, selectedPassage, showPassage } from "./passage-dom";
 
@@ -107,6 +112,12 @@ const PASSAGE_TRY_MS = 250;
 const PASSAGE_SHOWN_MS = 8000;
 const ATTENTION_MS = 3600;
 
+/** Only the person who wrote a note can change it, so a conflict is their own other window. */
+function saveTrouble(error: { code: string; message: string }): string {
+  if (error.code === "CONFLICT") return messages.crossLinks.changedElsewhereToast;
+  return error.message || messages.crossLinks.saveFailedToast;
+}
+
 /** A link's note and a page note share one board, so each says which it is. */
 function linkKey(crossLinkId: number): string {
   return `link-${crossLinkId}`;
@@ -117,6 +128,14 @@ type DraftNote = {
   color: StickyColor;
   x: number;
   y: number;
+};
+
+type LinkChange = {
+  linkTitle?: string;
+  noteText?: string | null;
+  color?: StickyColor;
+  place?: { x: number; y: number };
+  hidden?: boolean;
 };
 
 type LinkDialogState =
@@ -201,8 +220,18 @@ function CrossLinkContextHostInner({
     fallbackLabel: string;
   }>({ entityId: null, label: null, fallbackLabel: "Current page" });
   const [mountedAnchorKeys, setMountedAnchorKeys] = useState<Set<string>>(() => new Set());
-  const [links, setLinks] = useState<CrossLinkItem[]>(stickies?.links ?? []);
+  const [links, drawLinks] = useState<CrossLinkItem[]>(stickies?.links ?? []);
   const [notes, setNotes] = useState<PageNoteItem[]>(stickies?.notes ?? []);
+  /** The links as last changed, for a press that also ends the writing on one of them. */
+  const shownLinks = useRef(links);
+  const setLinks = useCallback((next: (all: CrossLinkItem[]) => CrossLinkItem[]) => {
+    shownLinks.current = next(shownLinks.current);
+    drawLinks(shownLinks.current);
+  }, []);
+  const [linkSaves] = useState(
+    () => new RecordSaves<CrossLinkItem>((link) => link.crossLinkId, linkFrom),
+  );
+  const [noteSaves] = useState(() => new RecordSaves<PageNoteItem>((note) => note.pageNoteId));
   const [loading, setLoading] = useState(false);
   /** The scope the page already came with, spent the first time that scope is asked for. */
   const preloadedScope = useRef(stickies?.scopeKey ?? null);
@@ -235,17 +264,18 @@ function CrossLinkContextHostInner({
   );
   const queryEntityId =
     location && isWorkspaceScopedModule(location.moduleKey) ? location.entityId : null;
-  const scopeKey = useMemo(
+  // Told apart by value: a filter or an opened record changes the address, not the screen, and the
+  // stickies on it stay where they are.
+  const scopeModule = location?.moduleKey ?? null;
+  const scopeProject = location?.projectId ?? null;
+  const scope = useMemo(
     () =>
-      location
-        ? locationScopeKey({
-            moduleKey: location.moduleKey,
-            projectId: location.projectId,
-            entityId: queryEntityId,
-          })
+      scopeModule
+        ? { moduleKey: scopeModule, projectId: scopeProject, entityId: queryEntityId }
         : null,
-    [location, queryEntityId],
+    [scopeModule, scopeProject, queryEntityId],
   );
+  const scopeKey = useMemo(() => (scope ? locationScopeKey(scope) : null), [scope]);
 
   const currentPageEndpoint = useMemo<EndpointWithLabel | null>(
     () =>
@@ -319,27 +349,23 @@ function CrossLinkContextHostInner({
   const loadSeqRef = useRef(0);
   const loadLocationStickies = useCallback(async () => {
     const seq = ++loadSeqRef.current;
-    if (!location) {
-      setLinks([]);
+    if (!scope) {
+      setLinks(() => []);
       setNotes([]);
       return;
     }
     setLoading(true);
     try {
-      const res = await readLocationStickies({
-        moduleKey: location.moduleKey,
-        projectId: location.projectId,
-        entityId: queryEntityId,
-      });
+      const res = await readLocationStickies(scope);
       if (seq !== loadSeqRef.current) return;
       if (res) {
-        setLinks(res.links);
-        setNotes(res.notes);
+        setLinks(() => linkSaves.current(res.links));
+        setNotes(noteSaves.current(res.notes));
       }
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [location, queryEntityId]);
+  }, [scope, setLinks, linkSaves, noteSaves]);
 
   useEffect(() => {
     let active = true;
@@ -348,20 +374,20 @@ function CrossLinkContextHostInner({
       const alreadyHere = preloadedScope.current !== null && preloadedScope.current === scopeKey;
       preloadedScope.current = null;
       if (alreadyHere) return;
-      setLinks([]);
+      setLinks(() => []);
       setNotes([]);
       await loadLocationStickies();
     });
     return () => {
       active = false;
     };
-  }, [scopeKey, loadLocationStickies]);
+  }, [scopeKey, loadLocationStickies, setLinks]);
 
   useEffect(() => onOtherWindowSaved(() => void loadLocationStickies()), [loadLocationStickies]);
 
   const noteTrouble = useCallback(
-    async (message: string) => {
-      toast({ variant: "error", title: message || messages.crossLinks.saveFailedToast });
+    async (error: { code: string; message: string }) => {
+      toast({ variant: "error", title: saveTrouble(error) });
       await loadLocationStickies();
     },
     [toast, loadLocationStickies],
@@ -375,40 +401,45 @@ function CrossLinkContextHostInner({
     ) => {
       const next = { ...note, ...change };
       setNotes((all) => all.map((n) => (n.pageNoteId === next.pageNoteId ? next : n)));
-      const res = await updatePageNoteAction({
-        pageNoteId: note.pageNoteId,
-        body: next.body,
-        color: next.color,
-        posX: next.posX,
-        posY: next.posY,
-        isHidden: change.isHidden,
-        rowVer: note.rowVer,
+      const res = await noteSaves.change(note, {
+        send: (base) =>
+          updatePageNoteAction({
+            pageNoteId: note.pageNoteId,
+            body: change.body ?? base.body,
+            color: change.color ?? base.color,
+            posX: change.posX ?? base.posX,
+            posY: change.posY ?? base.posY,
+            isHidden: change.isHidden,
+            rowVer: base.rowVer,
+          }),
+        reread: () => getPageNoteAction({ pageNoteId: note.pageNoteId }),
+        clashes: (base, fresh) => changedElsewhere(base, fresh, change),
       });
       if (!res.ok) {
-        await noteTrouble(res.error.message);
+        await noteTrouble(res.error);
         return;
       }
-      const saved = res.data;
-      setNotes((all) => all.map((n) => (n.pageNoteId === saved.pageNoteId ? saved : n)));
+      if (!noteSaves.saving(note)) setNotes((all) => noteSaves.current(all));
       notifySaved();
     },
-    [noteTrouble],
+    [noteTrouble, noteSaves],
   );
 
   const removePageNote = useCallback(
     async (note: PageNoteItem) => {
       setNotes((all) => all.filter((n) => n.pageNoteId !== note.pageNoteId));
-      const res = await deletePageNoteAction({
-        pageNoteId: note.pageNoteId,
-        rowVer: note.rowVer,
+      const res = await noteSaves.remove(note, {
+        send: (base) => deletePageNoteAction({ pageNoteId: note.pageNoteId, rowVer: base.rowVer }),
+        reread: () => getPageNoteAction({ pageNoteId: note.pageNoteId }),
+        clashes: (base, fresh) => base.body !== fresh.body,
       });
       if (!res.ok) {
-        await noteTrouble(res.error.message);
+        await noteTrouble(res.error);
         return;
       }
       notifySaved();
     },
-    [noteTrouble],
+    [noteTrouble, noteSaves],
   );
 
   /** A new note is only written down once it says something; an empty one simply goes. */
@@ -426,7 +457,7 @@ function CrossLinkContextHostInner({
         posY: pending.y,
       });
       if (!res.ok) {
-        await noteTrouble(res.error.message);
+        await noteTrouble(res.error);
         return;
       }
       const saved = res.data;
@@ -680,6 +711,29 @@ function CrossLinkContextHostInner({
     });
   }
 
+  const sendLinkChange = useCallback(
+    (link: CrossLinkItem, change: LinkChange) => {
+      const { place, hidden, ...words } = change;
+      return linkSaves.change(link, {
+        send: (base) =>
+          updateCrossLinkAction({
+            crossLinkId: link.crossLinkId,
+            linkTitle: words.linkTitle ?? base.linkTitle,
+            noteText: words.noteText === undefined ? base.noteText : words.noteText,
+            color: words.color ?? base.color,
+            side: link.side,
+            posX: place?.x,
+            posY: place?.y,
+            hidden,
+            rowVer: base.rowVer,
+          }),
+        reread: () => getCrossLinkAction({ crossLinkId: link.crossLinkId }),
+        clashes: (base, fresh) => changedElsewhere(base, fresh, words),
+      });
+    },
+    [linkSaves],
+  );
+
   async function handleCrossLinkSubmit(data: {
     linkTitle: string;
     noteText: string | null;
@@ -702,15 +756,10 @@ function CrossLinkContextHostInner({
               noteText: data.noteText,
               color: data.color,
             })
-          : await updateCrossLinkAction({
-              crossLinkId: linkDialog.link.crossLinkId,
-              linkTitle: data.linkTitle,
-              noteText: data.noteText,
-              color: data.color,
-              rowVer: linkDialog.link.rowVer,
-            });
+          : await sendLinkChange(linkDialog.link, changedFields(linkDialog.link, data));
       if (!res.ok) {
-        setDialogError(res.error.message);
+        setDialogError(saveTrouble(res.error));
+        if (res.error.code === "CONFLICT") await loadLocationStickies();
         return;
       }
       if (linkDialog.mode === "create") {
@@ -730,15 +779,20 @@ function CrossLinkContextHostInner({
     if (!deleteConfirm) return;
     setMutationPending(true);
     try {
-      const res = await deleteCrossLinkAction({
-        crossLinkId: deleteConfirm.link.crossLinkId,
-        rowVer: deleteConfirm.link.rowVer,
+      const { link } = deleteConfirm;
+      const res = await linkSaves.remove(link, {
+        send: (base) =>
+          deleteCrossLinkAction({ crossLinkId: link.crossLinkId, rowVer: base.rowVer }),
+        reread: () => getCrossLinkAction({ crossLinkId: link.crossLinkId }),
+        clashes: linkWordsDiffer,
       });
       if (!res.ok) {
-        toast({
-          variant: "error",
-          title: res.error.message || messages.crossLinks.saveFailedToast,
-        });
+        toast({ variant: "error", title: saveTrouble(res.error) });
+        if (res.error.code === "CONFLICT") {
+          setDeleteConfirm(null);
+          setLinkDialog(null);
+        }
+        await loadLocationStickies();
         return;
       }
       setDeleteConfirm(null);
@@ -751,53 +805,9 @@ function CrossLinkContextHostInner({
     }
   }
 
-  const contextValue = useMemo(
-    () => ({
-      location,
-      pageLabel: pageDomState.fallbackLabel,
-      pendingSource,
-      links,
-      notes,
-      loading,
-      currentUserId,
-      openAddPageNote,
-      startCrossLink,
-      completeCrossLink,
-      cancelPendingCrossLink,
-      openEditCrossLink: (link: CrossLinkItem) => {
-        setDialogError(null);
-        setLinkDialog({ mode: "edit", link });
-      },
-      openDeleteCrossLink: (link: CrossLinkItem) => setDeleteConfirm({ kind: "link", link }),
-      refresh: () => void loadLocationStickies(),
-    }),
-    [
-      location,
-      pageDomState.fallbackLabel,
-      pendingSource,
-      links,
-      notes,
-      loading,
-      currentUserId,
-      openAddPageNote,
-      startCrossLink,
-      completeCrossLink,
-      cancelPendingCrossLink,
-      loadLocationStickies,
-    ],
-  );
-
   /** One save for every change to a link's note: its words, its colour and where it was put. */
   const saveCrossLink = useCallback(
-    async (
-      link: CrossLinkItem,
-      change: {
-        noteText?: string | null;
-        color?: StickyColor;
-        place?: { x: number; y: number };
-        hidden?: boolean;
-      },
-    ) => {
+    async (link: CrossLinkItem, change: LinkChange) => {
       const noteText = change.noteText === undefined ? link.noteText : change.noteText;
       const color = change.color ?? link.color;
       const hidden = change.hidden ?? link.here.hidden;
@@ -817,36 +827,61 @@ function CrossLinkContextHostInner({
             : one,
         ),
       );
-      const res = await updateCrossLinkAction({
-        crossLinkId: link.crossLinkId,
-        linkTitle: link.linkTitle,
-        noteText,
-        color,
-        side: link.side,
-        posX: change.place?.x,
-        posY: change.place?.y,
-        hidden: change.hidden,
-        rowVer: link.rowVer,
-      });
+      const res = await sendLinkChange(link, change);
       if (!res.ok) {
-        toast({
-          variant: "error",
-          title: res.error.message || messages.crossLinks.saveFailedToast,
-        });
+        toast({ variant: "error", title: saveTrouble(res.error) });
         await loadLocationStickies();
         return;
       }
-      const saved = res.data;
-      setLinks((all) =>
-        all.map((one) =>
-          one.crossLinkId === link.crossLinkId
-            ? { ...one, rowVer: saved.rowVer, updatedAtUtc: saved.updatedAtUtc }
-            : one,
-        ),
-      );
+      if (!linkSaves.saving(link)) setLinks((all) => linkSaves.current(all));
       notifySaved();
     },
-    [toast, loadLocationStickies],
+    [toast, loadLocationStickies, sendLinkChange, setLinks, linkSaves],
+  );
+
+  const openEditCrossLink = useCallback((link: CrossLinkItem) => {
+    const shown = shownLinks.current.find((one) => one.crossLinkId === link.crossLinkId) ?? link;
+    setDialogError(null);
+    setLinkDialog({ mode: "edit", link: shown });
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({
+      location,
+      pageLabel: pageDomState.fallbackLabel,
+      pendingSource,
+      links,
+      notes,
+      loading,
+      currentUserId,
+      openAddPageNote,
+      startCrossLink,
+      completeCrossLink,
+      cancelPendingCrossLink,
+      openEditCrossLink,
+      openDeleteCrossLink: (link: CrossLinkItem) => setDeleteConfirm({ kind: "link", link }),
+      changeCrossLink: (
+        link: CrossLinkItem,
+        change: { noteText?: string | null; color?: StickyColor },
+      ) => void saveCrossLink(link, change),
+      refresh: () => void loadLocationStickies(),
+    }),
+    [
+      location,
+      pageDomState.fallbackLabel,
+      pendingSource,
+      links,
+      notes,
+      loading,
+      currentUserId,
+      openAddPageNote,
+      startCrossLink,
+      completeCrossLink,
+      cancelPendingCrossLink,
+      loadLocationStickies,
+      saveCrossLink,
+      openEditCrossLink,
+    ],
   );
 
   const boardLinks = useMemo(
@@ -880,34 +915,11 @@ function CrossLinkContextHostInner({
         markLabel: link.linkTitle,
         heading: <span data-testid={`board-cross-link-${link.crossLinkId}`}>{link.linkTitle}</span>,
         footer: (
-          <div className="flex items-center justify-between gap-1 text-[11px] font-medium">
-            <Link
-              href={link.there.href}
-              onClick={() => rememberCrossLinkReturnHop(link)}
-              data-testid={`board-cross-link-jump-${link.crossLinkId}`}
-              className="min-w-0 truncate underline-offset-2 hover:underline"
-            >
-              ↗ {messages.crossLinks.targetPrefix}: {link.there.label}
-              {link.there.passage ? (
-                <span
-                  data-testid={`board-cross-link-passage-${link.crossLinkId}`}
-                  className="block truncate font-normal italic opacity-80"
-                >
-                  “{link.there.passage.exact}”
-                </span>
-              ) : null}
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setDialogError(null);
-                setLinkDialog({ mode: "edit", link });
-              }}
-              className="nb-plain-focus shrink-0 opacity-70 hover:opacity-100"
-            >
-              {messages.crossLinks.editAction}
-            </button>
-          </div>
+          <LinkNoteFooter
+            link={link}
+            testIdPrefix="board-cross-link"
+            onEdit={() => openEditCrossLink(link)}
+          />
         ),
       });
     });
@@ -921,7 +933,7 @@ function CrossLinkContextHostInner({
         unhideable: true,
       });
     return placed;
-  }, [notes, boardLinks, draft, revealed, attentionKey]);
+  }, [notes, boardLinks, draft, revealed, attentionKey, openEditCrossLink]);
 
   const noteForKey = useCallback(
     (key: string) => notes.find((note) => String(note.pageNoteId) === key) ?? null,

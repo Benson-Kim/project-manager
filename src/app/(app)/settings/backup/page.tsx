@@ -6,7 +6,10 @@ import { auth } from "@/lib/auth/provider";
 import { formatDateTime } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { BACKUP_COPY_OVERDUE_DAYS, backupSizeMb, knownCopyOverdue } from "@/modules/backup/model";
-import { backupStatusFile, readBackupStatus } from "@/modules/backup/repository/backup-status";
+import {
+  backupStatusFiles,
+  readLatestBackupStatus,
+} from "@/modules/backup/repository/backup-status";
 
 const B = messages.settings.backup;
 
@@ -21,9 +24,9 @@ export const metadata: Metadata = { title: `${B.title} — ${messages.app.name}`
 export default async function BackupStatusPage() {
   const session = await auth.requireSession();
   if (session.role !== "Admin") notFound();
-  const file = backupStatusFile();
-  if (!file) notFound();
-  const status = await readBackupStatus(file);
+  const files = backupStatusFiles();
+  if (files.length === 0) notFound();
+  const status = await readLatestBackupStatus(files);
   const success = status?.lastSuccess;
   const attempt = status?.lastAttempt;
   const copy = status?.lastCopy;

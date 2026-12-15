@@ -1,5 +1,6 @@
+import { failedDownload, refuseBusyDownload, refuseDownload } from "@/lib/download-refusal";
+import { fileReply } from "@/lib/http-replies";
 import { takeUserSlot } from "@/lib/rate-limit";
-import { isRowUnavailable } from "@/lib/row-access";
 import { messages } from "@/lib/messages";
 import { calendarMonth, monthGrid } from "@/modules/todo-items/calendar";
 import { recordTodoCalendarAdd } from "@/modules/todo-items/repository/todo-items";
@@ -8,18 +9,11 @@ import { icsCalendar } from "./ics";
 import { loadTodoEvents } from "./load-todo-events";
 import { feedWindow } from "./todo-events";
 
-const status = (code: number, headers: Record<string, string> = {}) =>
-  new Response(null, { status: code, headers: { "Cache-Control": "no-store", ...headers } });
-
 /** A calendar file's response: a download, or (for a subscription) served inline. */
 export function icsResponse(body: string, fileName: string, download: boolean): Response {
-  return new Response(body, {
-    headers: {
-      "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${fileName}"`,
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
+  return fileReply(body, {
+    contentType: "text/calendar; charset=utf-8",
+    disposition: `${download ? "attachment" : "inline"}; filename="${fileName}"`,
   });
 }
 
@@ -33,21 +27,22 @@ const positiveId = (value: string | null) =>
  */
 export async function todoIcsResponse({
   userId,
-  url,
+  request,
   today,
   projectId,
   withoutProject = false,
   fileStem,
 }: {
   userId: number;
-  url: URL;
+  request: Request;
   today: string;
   projectId: number | null;
   withoutProject?: boolean;
   fileStem: string;
 }): Promise<Response> {
   const slot = takeUserSlot("exports", userId);
-  if (!slot.allowed) return status(429, { "Retry-After": String(slot.retryAfterSeconds) });
+  if (!slot.allowed) return refuseBusyDownload(request, slot);
+  const url = new URL(request.url);
   const todoItemId = positiveId(url.searchParams.get("id"));
   const month = calendarMonth(url.searchParams.get("month") ?? undefined, today);
   const window = todoItemId === null ? monthGrid(month).window : feedWindow(today);
@@ -61,7 +56,7 @@ export async function todoIcsResponse({
       today,
       origin: publicOrigin(),
     });
-    if (todoItemId !== null && events.length === 0) return status(404);
+    if (todoItemId !== null && events.length === 0) return refuseDownload(request, 404);
     // The drawer stops offering "Add to calendar" until the to-do next changes.
     if (todoItemId !== null) await recordTodoCalendarAdd(todoItemId, userId);
     const fileName = todoItemId === null ? `${fileStem}-${month}.ics` : `todo-${todoItemId}.ics`;
@@ -71,7 +66,6 @@ export async function todoIcsResponse({
       true,
     );
   } catch (err) {
-    if (isRowUnavailable(err)) return status(404);
-    throw err;
+    return failedDownload(request, "todos.ics", err);
   }
 }

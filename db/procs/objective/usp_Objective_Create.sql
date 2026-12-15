@@ -29,11 +29,14 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Objective', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.Objective', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(COALESCE(@ObjectiveText, @QMeasurable))), 255), N''),
             (SELECT ObjectiveId, [ProjectId], [QMeasurable], [QSuccess], [QAlignmentStrategy], [ObjectiveText]
              FROM app.Objective WHERE ObjectiveId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'objective', @EntityId = @Id;
 
     COMMIT;
 

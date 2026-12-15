@@ -24,13 +24,22 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @MeetingId INT;
-    SELECT @RowProjectId = m.ProjectId, @MeetingId = ai.MeetingId
+    DECLARE @RowProjectId INT, @MeetingId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = m.ProjectId, @MeetingId = ai.MeetingId, @VisibilityScope = m.VisibilityScope
     FROM app.MeetingActionItem AS ai
     LEFT JOIN app.Meeting AS m ON m.MeetingId = ai.MeetingId
     WHERE ai.MeetingActionItemId = @MeetingActionItemId AND ai.IsDeleted = 0
       AND (ai.MeetingId IS NULL OR m.IsDeleted = 0);
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -71,12 +80,14 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.MeetingActionFollowUp', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.MeetingActionFollowUp', CAST(@Id AS NVARCHAR(64)), @RowProjectId, LEFT(TRIM(@FollowUp), 255),
             (SELECT MeetingActionFollowUpId, MeetingActionItemId, [FollowUp],
                     [AssignedToStakeholderId], [FollowUpDate], [DueDate], SortOrder
              FROM app.MeetingActionFollowUp WHERE MeetingActionFollowUpId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.MeetingActionFollowUp', @EntityId = @Id;
 
     COMMIT;
 

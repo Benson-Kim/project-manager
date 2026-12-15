@@ -21,8 +21,9 @@ BEGIN
        OR @Power NOT BETWEEN 0 AND 100 OR @Interest NOT BETWEEN 0 AND 100
         THROW 50004, N'VALIDATION:Power and Interest are 0 to 100', 1;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId
+    DECLARE @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(CONCAT(ISNULL([FirstName], N''), N' ', ISNULL([LastName], N'')))), 255), N'')
     FROM app.Stakeholder WHERE StakeholderId = @StakeholderId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Stakeholder not found', 1;
@@ -50,8 +51,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Stakeholder was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Stakeholder', CAST(@StakeholderId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Stakeholder', CAST(@StakeholderId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT StakeholderId, [ProjectId], [Power], [Interest]
              FROM app.Stakeholder WHERE StakeholderId = @StakeholderId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

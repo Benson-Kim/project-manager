@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { messages } from "../src/lib/messages";
+import { monthName } from "../src/modules/todo-items/calendar";
 import { addDays, HOUR_PX } from "../src/modules/todo-items/planner";
 import { closeAlarmToast } from "./support/alarms";
 import { calendarEntry, localDay } from "./support/calendar";
@@ -347,6 +348,12 @@ test("planner — Month carries its month, a day's planner icon opens that day",
   await page.getByTestId("calendar-mode-month").click();
   await expect(page.getByTestId("todo-calendar")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`month=${month}`));
+  await expect(page.getByTestId("calendar-month-name")).toHaveText(monthName(month));
+  await page.getByTestId("calendar-next").click();
+  await expect(page).toHaveURL(new RegExp(`month=${next}`));
+  await expect(page.getByTestId("calendar-month-name")).toHaveText(monthName(next));
+  await page.getByTestId("calendar-previous").click();
+  await expect(page.getByTestId("calendar-month-name")).toHaveText(monthName(month));
   await page.getByTestId("calendar-next").click();
   await expect(page).toHaveURL(new RegExp(`month=${next}`));
   await page.getByTestId("calendar-mode-planner").click();
@@ -369,7 +376,7 @@ test("planner — a booking that starts earlier today is refused", async ({ page
     await form.getByLabel(P.start, { exact: true }).fill("00:00");
     await form.getByLabel(P.end, { exact: true }).fill("00:01");
     await form.getByRole("button", { name: P.schedule }).click();
-    await expect(page.getByTestId("planner-error")).toHaveText(P.past);
+    await expect(page.getByTestId("planner-error")).toHaveText(P.past("00:00", day));
     await expect(plannerEntry(page, day, title)).toHaveCount(0);
   } finally {
     await deleteTodo(page, title);
@@ -415,7 +422,10 @@ test("planner — a to-do dropped on a past hour stays put until its time is fix
     await expect(held).toBeVisible();
     await expect(held).toHaveAttribute("data-held", "true");
     await expect(page.getByTestId("planner-held-hint")).toBeVisible();
-    await expect(page.getByTestId("planner-error")).toHaveText(P.past);
+    const passed = P.past("HH:MM", day).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await expect(page.getByTestId("planner-error")).toHaveText(
+      new RegExp(`^${passed.replace("HH:MM", "\\d{2}:\\d{2}")}$`),
+    );
 
     // Cancel puts the held to-do back in the list; nothing is booked.
     await page.getByTestId("planner-selected").getByRole("button", { name: P.cancel }).click();
@@ -440,7 +450,9 @@ test("planner — a to-do dropped on a past hour stays put until its time is fix
   }
 });
 
-test("to-do list — the Calendar cell books a slot and warns before a clash", async ({ page }) => {
+test("to-do list — the Calendar cell books a slot and names what else is at that time", async ({
+  page,
+}) => {
   test.slow();
   test.skip(new Date().getHours() >= 23, "no free slot left today");
   const stamp = Date.now();
@@ -452,28 +464,21 @@ test("to-do list — the Calendar cell books a slot and warns before a clash", a
     await page.goto(`/projects/2/todos?q=${encodeURIComponent(`E2E cal ${stamp}`)}`);
     await closeAlarmToast(page);
     const dialog = page.getByRole("dialog");
-    async function book(title: string) {
+    async function pick(title: string) {
       await page.getByRole("button", { name: P.openCalendar(title) }).click();
       const form = page.getByTestId("todo-calendar-form");
       await form.getByLabel(messages.todoItems.startDate).fill(today());
       await form.getByLabel(P.startTime).fill("23:20");
       await form.getByLabel(P.endTime).fill("23:50");
-      await form.getByRole("button", { name: P.addToCalendar }).click();
+      return form;
     }
-    await book(first);
+    await (await pick(first)).getByRole("button", { name: P.addToCalendar }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-    await book(second);
-    const clash = page.getByTestId("todo-calendar-conflict");
-    await expect(clash).toContainText(P.conflictBody);
-    await clash.getByRole("button", { name: messages.actions.cancel }).click();
-    await expect(page.getByTestId("todo-calendar-form").getByLabel(P.startTime)).toHaveValue(
-      "23:20",
+    const form = await pick(second);
+    await expect(form.getByTestId("todo-calendar-overlaps")).toContainText(
+      P.alsoAtThisTime(`${first} 23:20-23:50`),
     );
-    await page
-      .getByTestId("todo-calendar-form")
-      .getByRole("button", { name: P.addToCalendar })
-      .click();
-    await clash.getByRole("button", { name: P.continue }).click();
+    await form.getByRole("button", { name: P.addToCalendar }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByRole("button", { name: P.openCalendar(second) })).toContainText("23:20");
   } finally {

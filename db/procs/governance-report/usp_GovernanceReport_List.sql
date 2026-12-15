@@ -5,9 +5,11 @@
 --   authored content, and a project's documents together would be megabytes of it.
 -- Row-level access: a supplied @ProjectId must be accessible (dbo.usp_Project_AssertAccess ->
 --   FORBIDDEN_ROW 50003); a cross-project read (@ProjectId NULL) returns only rows of projects the
---   actor is assigned to (Admin sees all). LIKE wildcards in @Search are escaped.
+--   actor is assigned to (Admin sees all) and whose governance no per-person
+--   override hides (dbo.ufn_Permission_CanRead). LIKE wildcards in @Search are escaped.
 -- ActorAccess (ADR-0023) and ActorGrants / ActorRevokes (ADR-0024) of 'governance'.
 -- Entity app.GovernanceReport (migration 121). Module: governance.
+-- An Internal report is hidden from the project's external members (dbo.ufn_Visibility_CanSee).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_List
@@ -34,7 +36,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'governance:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -57,6 +59,8 @@ BEGIN
            g.DocumentNumber,
            g.VersionLabel,
            g.ReleaseState,
+           g.OverallRag,
+           g.VisibilityScope,
            g.ReportDate,
            g.PeriodStart,
            g.PeriodEnd,
@@ -79,8 +83,11 @@ BEGIN
     LEFT JOIN app.ProjectStage s ON s.StageId = g.StageId AND s.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = g.RiskIssueId AND r.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, g.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, g.ProjectId, N'governance') cr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, g.ProjectId, g.VisibilityScope) vis
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, g.ProjectId, N'governance') ov
     WHERE g.IsDeleted = 0
+      AND vis.CanSee = 1
       AND (@ProjectId IS NULL OR g.ProjectId = @ProjectId)
       AND (@ReportType IS NULL OR g.ReportType = @ReportType)
       AND (@ReleaseState IS NULL OR g.ReleaseState = @ReleaseState)
@@ -89,6 +96,7 @@ BEGIN
            OR g.DocumentNumber LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR g.AuthorName LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY
         CASE WHEN @SortBy = N'ReportDate' AND @SortDir = 'asc'  THEN g.ReportDate END ASC,
         CASE WHEN @SortBy = N'ReportDate' AND @SortDir = 'desc' THEN g.ReportDate END DESC,

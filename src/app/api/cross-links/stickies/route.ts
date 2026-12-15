@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { auth } from "@/lib/auth/provider";
 import { can } from "@/lib/auth/rbac";
 import { AppError, type AppErrorCode } from "@/lib/errors";
+import { retryAfter } from "@/lib/http-replies";
 import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { logRefusal } from "@/lib/refusal-log";
@@ -75,7 +76,7 @@ export async function GET(request: Request) {
   const slot = takeUserSlot("reads", session.userId);
   if (!slot.allowed) {
     logRefusal("stickies", "rate-limited");
-    return refuse(429, "RATE_LIMITED", { "Retry-After": String(slot.retryAfterSeconds) });
+    return refuse(429, "RATE_LIMITED", retryAfter(slot));
   }
 
   const params = new URL(request.url).searchParams;

@@ -23,9 +23,18 @@ BEGIN
     IF @MeetingId IS NULL OR @StakeholderId IS NULL
         THROW 50004, N'VALIDATION:MeetingId and StakeholderId are required', 1;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Meeting WHERE MeetingId = @MeetingId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope FROM app.Meeting WHERE MeetingId = @MeetingId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Meeting not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -53,8 +62,11 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.MeetingParticipant', CAST(@Id AS NVARCHAR(64)),
+    DECLARE @DisplayName NVARCHAR(255) =
+        LEFT((SELECT NULLIF(TRIM(CONCAT(FirstName, N' ', LastName)), N'') FROM app.Stakeholder WHERE StakeholderId = @StakeholderId), 255);
+
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.MeetingParticipant', CAST(@Id AS NVARCHAR(64)), @RowProjectId, @DisplayName,
             (SELECT MeetingParticipantId, [MeetingId], [StakeholderId], GuestName, GuestOrganization, [IsApology]
              FROM app.MeetingParticipant WHERE MeetingParticipantId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

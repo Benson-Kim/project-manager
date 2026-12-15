@@ -43,9 +43,12 @@ BEGIN
     VALUES (@ChecklistId, @ProjectId, @Title, @Sort, @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.ChecklistItem', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.ChecklistItem', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(@Title, 255), N''),
             (SELECT @ChecklistId AS checklistId, @Title AS title FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.ChecklistItem', @EntityId = @Id;
 
     COMMIT;
 

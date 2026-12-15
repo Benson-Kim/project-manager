@@ -38,6 +38,7 @@ export default async function WhiteboardPage({
     orNotFound(listWhiteboards(projectId, session.userId)),
     getProjectPermissions(projectId, session.userId),
   ]);
+  if (!allows("whiteboard:read")) notFound();
   const picked =
     boards.find((each) => String(each.WhiteboardId) === raw.board) ?? boards[0] ?? null;
   const row = picked

@@ -5,7 +5,15 @@ vi.mock("@/lib/db", () => ({
   execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
 }));
 
-import { choicesFrom, overridesFrom } from "../components/permission-matrix";
+import {
+  choicesFrom,
+  choicesFromTemplate,
+  isReadDenied,
+  overridesFrom,
+  syncExternalForUser,
+  withChoice,
+} from "../components/permission-matrix";
+import { listPermissionTemplates } from "../repository/permission-templates";
 import { getProjectPermissions } from "../repository/project-access";
 import { listProjectPermissions, setProjectPermissions } from "../repository/project-permissions";
 
@@ -106,5 +114,93 @@ describe("permission dialog state", () => {
       { module: "parking-lot", verb: "update", allowed: false },
       { module: "parking-lot", verb: "delete", allowed: true },
     ]);
+  });
+
+  it("denying read clears write grants and saves only the read deny override", () => {
+    const start = choicesFrom([
+      { module: "financials", verb: "create", allowed: true },
+      { module: "financials", verb: "update", allowed: true },
+    ]);
+    const denied = withChoice(start, "financials", "read", "deny");
+    expect(isReadDenied(denied, "financials")).toBe(true);
+    expect(denied["financials:create"]).toBe("");
+    expect(denied["financials:update"]).toBe("");
+    expect(overridesFrom("Contributor", denied)).toEqual([
+      { module: "financials", verb: "read", allowed: false },
+    ]);
+
+    expect(overridesFrom("Viewer", { "notes:read": "allow" })).toEqual([]);
+  });
+
+  it("rejects saving write grants alongside denied read", async () => {
+    await expect(
+      setProjectPermissions(
+        {
+          projectId: 2,
+          userId: 4,
+          overrides: [
+            { module: "financials", verb: "read", allowed: false },
+            { module: "financials", verb: "create", allowed: true },
+          ],
+        },
+        3,
+      ),
+    ).rejects.toThrow();
+    expect(execProc).not.toHaveBeenCalled();
+  });
+
+  it("syncs isExternal across duplicate roles for one userId", () => {
+    const team = [
+      { role: "Sponsor", userId: 9, isExternal: false },
+      { role: "Auditor", userId: 9, isExternal: false },
+      { role: "Team member", userId: 12, isExternal: false },
+    ];
+    expect(syncExternalForUser(team, 9, true)).toEqual([
+      { role: "Sponsor", userId: 9, isExternal: true },
+      { role: "Auditor", userId: 9, isExternal: true },
+      { role: "Team member", userId: 12, isExternal: false },
+    ]);
+  });
+});
+
+describe("permission presets (usp_PermissionTemplate_List)", () => {
+  beforeEach(() => execProc.mockReset());
+
+  it("loads presets, parses OverridesJson, and converts into dialog choices", async () => {
+    execProc.mockResolvedValue([
+      {
+        PermissionTemplateId: 1,
+        Name: "External Vendor",
+        Description: "Vendor access limited to deliverables and Q&A.",
+        DefaultAccessLevel: "Contributor",
+        DefaultIsExternal: 1,
+        OverridesJson:
+          '[{"module":"financials","verb":"read","allowed":false},{"Module":"decisions","Verb":"delete","Allowed":true}]',
+        IsBuiltIn: 1,
+        SortOrder: 40,
+        RowVer: "1",
+      },
+    ]);
+    const templates = await listPermissionTemplates(7);
+    expect(execProc).toHaveBeenCalledWith("usp_PermissionTemplate_List", { ActorUserId: 7 });
+    expect(templates).toEqual([
+      {
+        permissionTemplateId: 1,
+        name: "External Vendor",
+        description: "Vendor access limited to deliverables and Q&A.",
+        defaultAccessLevel: "Contributor",
+        defaultIsExternal: true,
+        overrides: [
+          { module: "financials", verb: "read", allowed: false },
+          { module: "decisions", verb: "delete", allowed: true },
+        ],
+        isBuiltIn: true,
+        sortOrder: 40,
+      },
+    ]);
+    expect(choicesFromTemplate(templates[0])).toEqual({
+      "financials:read": "deny",
+      "decisions:delete": "allow",
+    });
   });
 });

@@ -37,8 +37,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @CurrentVer BIGINT;
-    SELECT @CurrentVer = CAST(ph.RowVer AS BIGINT)
+    DECLARE @CurrentVer BIGINT, @ProjectId INT;
+    SELECT @CurrentVer = CAST(ph.RowVer AS BIGINT), @ProjectId = b.ProjectId
     FROM app.Board b WITH (UPDLOCK, HOLDLOCK)
     JOIN app.BoardPhase ph ON ph.BoardId = b.BoardId
     WHERE b.BoardId = @BoardId AND b.IsDeleted = 0
@@ -69,8 +69,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:The phase was changed by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.BoardPhase', CAST(@BoardPhaseId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.BoardPhase', CAST(@BoardPhaseId AS NVARCHAR(64)), @ProjectId, LEFT(@Name, 255), @Before,
             (SELECT BoardPhaseId, BoardId, [Name], StartDate, EndDate, SortOrder
              FROM app.BoardPhase WHERE BoardPhaseId = @BoardPhaseId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));

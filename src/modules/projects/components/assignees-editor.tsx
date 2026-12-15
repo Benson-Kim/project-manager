@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { useAnnouncer } from "@/components/ui/announcer";
+import { Badge } from "@/components/ui/badge";
 import { IconButton } from "@/components/ui/data-view/datasheet-cells";
 import { ListEditorDialog } from "@/components/ui/data-view/list-editor-dialog";
 import { Combobox } from "@/components/ui/form/combobox";
@@ -20,7 +21,9 @@ import {
 } from "@/modules/stakeholders/components/stakeholder-quick-create";
 import { setProjectAssigneesAction } from "../actions";
 import type { UserOption } from "../repository/user-options";
+import type { PermissionTemplate } from "../schemas/permission-template";
 import type { ProjectAssigneeRow } from "../schemas/project";
+import { syncExternalForUser } from "./permission-matrix";
 import { PermissionsDialog, type PermissionsTarget } from "./permissions-dialog";
 import { notifySaved } from "@/lib/cross-window";
 
@@ -38,18 +41,22 @@ const accessLabels: Record<AccessLevel, string> = {
 interface Person {
   personName: string;
   userId: number | null;
+  personId?: number | null;
 }
 
 interface Member extends Person {
   role: string;
   accessLevel: AccessLevel;
+  isExternal: boolean;
 }
 
 const toMember = (a: ProjectAssigneeRow): Member => ({
   role: a.Role,
   personName: a.PersonName,
   userId: a.UserId,
+  personId: a.PersonId ?? null,
   accessLevel: a.AccessLevel,
+  isExternal: a.IsExternal,
 });
 
 /** usp_ProjectAssignee_Set identifies a member by (role, personName). */
@@ -75,19 +82,25 @@ export function AssigneesEditor({
   stakeholders,
   canEdit,
   overrides: initialOverrides,
+  templates = [],
   actorUserId,
   isAdmin,
   canAddStakeholder,
+  directory = [],
 }: {
   projectId: number;
   initial: ProjectAssigneeRow[];
   users: UserOption[];
   stakeholders: string[];
+  /** People in the directory who have no sign-in account, offered by name with their link. */
+  directory?: readonly { personId: number; displayName: string }[];
   canEdit: boolean;
   /** The person picker may create a stakeholder in place (stakeholders:create). */
   canAddStakeholder: boolean;
   /** Each member's permission overrides by user id (loaded for Managers only). */
   overrides: Record<number, PermissionOverride[]>;
+  /** Role presets for the permissions dialog (optional for test callers). */
+  templates?: PermissionTemplate[];
   actorUserId: number;
   isAdmin: boolean;
 }) {
@@ -109,34 +122,40 @@ export function AssigneesEditor({
   const [picked, setPicked] = useState<Person | null>(null);
   const [newTitle, setNewTitle] = useState(defaultTitle);
   const [newAccess, setNewAccess] = useState<AccessLevel>("Contributor");
+  const [newIsExternal, setNewIsExternal] = useState(false);
   const [comboboxKey, setComboboxKey] = useState(0);
   const [pickedValue, setPickedValue] = useState("");
   const [created, setCreated] = useState<string[]>([]);
   const quick = useStakeholderQuickCreate(canEdit && canAddStakeholder);
 
-  // Combobox values: "user:<id>" for accounts, "name:<name>" for stakeholders.
-  const people = useMemo(
-    () =>
-      new Map<string, Person>([
-        ...users.map((u): [string, Person] => [
-          `user:${u.UserId}`,
-          { personName: u.DisplayName, userId: u.UserId },
-        ]),
-        ...[...stakeholders, ...created].map((name): [string, Person] => [
-          `name:${name}`,
-          { personName: name, userId: null },
-        ]),
+  // Combobox values: "user:<id>" for accounts, "person:<id>" for directory people without one,
+  // "name:<name>" for stakeholders the directory does not hold.
+  const people = useMemo(() => {
+    const listed = new Set(directory.map((p) => p.displayName));
+    return new Map<string, Person>([
+      ...users.map((u): [string, Person] => [
+        `user:${u.UserId}`,
+        { personName: u.DisplayName, userId: u.UserId },
       ]),
-    [users, stakeholders, created],
-  );
+      ...directory.map((p): [string, Person] => [
+        `person:${p.personId}`,
+        { personName: p.displayName, userId: null, personId: p.personId },
+      ]),
+      ...[...stakeholders, ...created]
+        .filter((name) => !listed.has(name))
+        .map((name): [string, Person] => [`name:${name}`, { personName: name, userId: null }]),
+    ]);
+  }, [users, directory, stakeholders, created]);
   const personOptions = useMemo(
     () =>
       [...people].map(([value, person]) => ({
         value,
         label:
-          person.userId === null
-            ? messages.projects.assigneeStakeholderOption(person.personName)
-            : person.personName,
+          person.userId !== null
+            ? person.personName
+            : person.personId
+              ? messages.people.picker.directoryOption(person.personName)
+              : messages.projects.assigneeStakeholderOption(person.personName),
       })),
     [people],
   );
@@ -164,19 +183,33 @@ export function AssigneesEditor({
   const update = (target: Member, change: Partial<Member>) =>
     saveTeam(members.map((m) => (sameSlot(m, target) ? { ...m, ...change } : m)));
 
+  const toggleExternal = (target: Member, nextExternal: boolean) => {
+    if (target.userId === null) return;
+    if (!isAdmin && target.userId === actorUserId) return;
+    saveTeam(syncExternalForUser(members, target.userId, nextExternal));
+  };
+
   const remove = (target: Member) => saveTeam(members.filter((m) => !sameSlot(m, target)));
 
   const add = () => {
     if (!picked) return;
+    const effectiveExternal =
+      picked.userId === null || (!isAdmin && picked.userId === actorUserId) ? false : newIsExternal;
     const member: Member = {
       ...picked,
       role: newTitle,
       accessLevel: picked.userId === null ? "Viewer" : newAccess,
+      isExternal: effectiveExternal,
     };
     if (members.some((m) => sameSlot(m, member))) return;
-    saveTeam([...members, member], () => {
+    const base =
+      member.userId === null
+        ? members
+        : syncExternalForUser(members, member.userId, member.isExternal);
+    saveTeam([...base, member], () => {
       setPicked(null);
       setPickedValue("");
+      setNewIsExternal(false);
       setComboboxKey((k) => k + 1);
       toast({ variant: "success", title: messages.projects.teamSaved });
     });
@@ -242,6 +275,15 @@ export function AssigneesEditor({
                 {messages.projects.assigneeAccess}
               </th>
               {canEdit ? (
+                <th
+                  scope="col"
+                  className="border border-line bg-surface-raised px-2 py-2 text-center font-medium text-ink-muted"
+                  title={messages.projects.externalHint}
+                >
+                  {messages.projects.externalBadge}
+                </th>
+              ) : null}
+              {canEdit ? (
                 <th scope="col" className="w-20 border border-line bg-surface-raised px-2 py-2">
                   <span className="sr-only">{messages.datasheet.actions}</span>
                 </th>
@@ -252,7 +294,7 @@ export function AssigneesEditor({
             {members.length === 0 ? (
               <tr>
                 <td
-                  colSpan={canEdit ? 4 : 3}
+                  colSpan={canEdit ? 5 : 3}
                   className="border border-line px-2 py-3 text-ink-muted"
                 >
                   {messages.projects.noAssignees}
@@ -263,9 +305,18 @@ export function AssigneesEditor({
               const memberOverrides = m.userId === null ? [] : (overrides[m.userId] ?? []);
               const canManagePermissions =
                 canEdit && m.userId !== null && (isAdmin || m.userId !== actorUserId);
+              const canToggleExternal =
+                canEdit && m.userId !== null && (isAdmin || m.userId !== actorUserId);
               return (
                 <tr key={`${m.role}:${m.personName}`}>
-                  <td className="border border-line px-2 py-2 text-ink">{m.personName}</td>
+                  <td className="border border-line px-2 py-2 text-ink">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>{m.personName}</span>
+                      {m.isExternal ? (
+                        <Badge value={messages.projects.externalBadge} tone="orange" />
+                      ) : null}
+                    </div>
+                  </td>
                   <td className={canEdit ? cell : "border border-line px-2 py-2 text-ink-muted"}>
                     {canEdit
                       ? titleSelect(
@@ -303,6 +354,27 @@ export function AssigneesEditor({
                     )}
                   </td>
                   {canEdit ? (
+                    <td className="border border-line px-2 py-0 text-center">
+                      {m.userId === null ? (
+                        <span className="text-ink-muted">—</span>
+                      ) : (
+                        <input
+                          type="checkbox"
+                          aria-label={messages.projects.externalToggleFor(m.personName)}
+                          title={
+                            canToggleExternal
+                              ? messages.projects.externalHint
+                              : messages.projects.externalSelfNote
+                          }
+                          checked={m.isExternal}
+                          disabled={pending || !canToggleExternal}
+                          onChange={(e) => toggleExternal(m, e.target.checked)}
+                          className="size-4 cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-50"
+                        />
+                      )}
+                    </td>
+                  ) : null}
+                  {canEdit ? (
                     <td className="border border-line px-1 py-0">
                       <div className="flex items-center justify-end">
                         {canManagePermissions ? (
@@ -315,6 +387,7 @@ export function AssigneesEditor({
                                   personName: m.personName,
                                   accessLevel: m.accessLevel,
                                   accessLabel: accessLabels[m.accessLevel],
+                                  isExternal: m.isExternal,
                                   overrides: memberOverrides,
                                 })
                               }
@@ -355,7 +428,14 @@ export function AssigneesEditor({
                     defaultValue={pickedValue}
                     addNew={quick.addNew}
                     onSelect={(option) => {
-                      setPicked(option ? (people.get(option.value) ?? null) : null);
+                      const nextPerson = option ? (people.get(option.value) ?? null) : null;
+                      setPicked(nextPerson);
+                      if (nextPerson?.userId != null) {
+                        const existing = members.find((m) => m.userId === nextPerson.userId);
+                        setNewIsExternal(existing ? existing.isExternal : false);
+                      } else {
+                        setNewIsExternal(false);
+                      }
                       if (option) setSummary(null);
                     }}
                   />
@@ -381,6 +461,26 @@ export function AssigneesEditor({
                       </option>
                     ))}
                   </select>
+                </td>
+                <td className="border border-line px-2 py-0 text-center">
+                  <input
+                    type="checkbox"
+                    aria-label={`${messages.datasheet.newEntry}: ${messages.projects.externalToggle}`}
+                    title={messages.projects.externalHint}
+                    checked={
+                      picked?.userId != null && (isAdmin || picked.userId !== actorUserId)
+                        ? newIsExternal
+                        : false
+                    }
+                    disabled={
+                      pending ||
+                      !picked ||
+                      picked.userId === null ||
+                      (!isAdmin && picked.userId === actorUserId)
+                    }
+                    onChange={(e) => setNewIsExternal(e.target.checked)}
+                    className="size-4 cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-50"
+                  />
                 </td>
                 <td className="border border-line px-1 py-0">
                   <div className="flex items-center justify-end">
@@ -421,6 +521,7 @@ export function AssigneesEditor({
       <PermissionsDialog
         projectId={projectId}
         target={permissionsFor}
+        templates={templates}
         onClose={() => setPermissionsFor(null)}
         onSaved={(userId, saved) => setOverrides((current) => ({ ...current, [userId]: saved }))}
       />

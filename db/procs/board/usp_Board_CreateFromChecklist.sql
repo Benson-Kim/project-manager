@@ -139,8 +139,8 @@ BEGIN
            i.Title, i.Notes, i.AssigneeId, i.DueDate, CAST(i.Position AS BIGINT) * 1048576, @ActorUserId
     FROM @Items i;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Board', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.Board', CAST(@Id AS NVARCHAR(64)), @ProjectId, LEFT(@Name, 255),
             (SELECT b.BoardId, b.ProjectId, b.[Name], FromChecklistId = @ChecklistId, Method = @Method,
                     BoardSprintId = @SprintId,
                     CardCount = (SELECT COUNT(*) FROM app.BoardCard c WHERE c.BoardId = b.BoardId),
@@ -151,6 +151,8 @@ BEGIN
                                FOR JSON PATH, INCLUDE_NULL_VALUES)
              FROM app.Board b WHERE b.BoardId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board', @EntityId = @Id;
 
     COMMIT;
 

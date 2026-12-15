@@ -784,6 +784,7 @@ test("Undo takes back a move, a link and a removal from the canvas, and they sta
   await expect(undo).toBeDisabled();
 
   const actions = countActions(page);
+  const settled = savesSettled(page);
   const laidOut = await transform();
   await node.click();
   await node.focus();
@@ -814,12 +815,51 @@ test("Undo takes back a move, a link and a removal from the canvas, and they sta
   await undo.click();
   await expect(nodes).toHaveCount(2);
   await expect(undo).toBeDisabled();
+  await settled();
 
   await page.reload();
   await expect(nodes).toHaveCount(2);
   await expect(edges).toHaveCount(0);
   expect(await transform()).toBe(laidOut);
   expect(errors).toEqual([]);
+});
+
+test("Remove from canvas asks first when links touch the card, and Undo brings the card and its link back", async ({
+  page,
+}) => {
+  const projectId = await createProject(page);
+  const stamp = Date.now();
+  const business = `E2E remove business ${stamp}`;
+  const stakeholder = `E2E remove stakeholder ${stamp}`;
+  await addRequirement(page, projectId, "BR", business);
+  await addRequirement(page, projectId, "SR", stakeholder);
+  await canvasWithAll(page, projectId, 2);
+
+  const nodes = page.locator(".react-flow__node");
+  const edges = page.locator(".react-flow__edge");
+  const node = nodes.filter({ hasText: business });
+  await node.click({ button: "right" });
+  await page.getByTestId("canvas-menu-link-downstream").click();
+  await nodes.filter({ hasText: stakeholder }).click();
+  await expect(edges).toHaveCount(1, { timeout: 15_000 });
+
+  await node.click({ button: "right" });
+  await page.getByTestId("canvas-menu-hide").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(M.removeLinksBody(1));
+  await dialog.getByRole("button", { name: messages.actions.cancel }).click();
+  await expect(nodes).toHaveCount(2);
+  await expect(edges).toHaveCount(1);
+
+  await node.click({ button: "right" });
+  await page.getByTestId("canvas-menu-hide").click();
+  await dialog.getByRole("button", { name: M.removeFromCanvas }).click();
+  await expect(nodes).toHaveCount(1);
+  await expect(edges).toHaveCount(0);
+
+  await page.getByTestId("canvas-undo").click();
+  await expect(nodes).toHaveCount(2);
+  await expect(edges).toHaveCount(1, { timeout: 15_000 });
 });
 
 test("Redo makes an undone move and link again, and a new change leaves it nothing to redo", async ({

@@ -87,6 +87,38 @@ const qualityRow = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const DESCRIPTION = "12121212-1212-4121-8121-121212121212";
+
+const productRow = (over: Record<string, unknown> = {}) => ({
+  ProductDescriptionId: 51,
+  ExportUid: DESCRIPTION.toUpperCase(),
+  DeliverableExportUid: PRODUCT.toUpperCase(),
+  StageExportUid: null,
+  ProductType: "Specialist",
+  QualityMethod: "Peer inspection",
+  TargetDate: new Date("2026-12-22T00:00:00Z"),
+  Status: "Planned",
+  AcceptanceCriteria: "Signed off by the board",
+  OwnerPersonId: 5,
+  OwnerName: null,
+  ApproverPersonId: null,
+  ApproverName: "Project Board",
+  ...common,
+  ...over,
+});
+
+const productEntry = (over: Record<string, unknown> = {}) => ({
+  uid: DESCRIPTION,
+  deliverableUid: PRODUCT,
+  stageUid: null,
+  productType: "Specialist" as const,
+  qualityMethod: "Peer inspection",
+  targetDate: "2026-12-22",
+  status: "Planned" as const,
+  acceptanceCriteria: "Signed off by the board",
+  ...over,
+});
+
 const reportRow = (over: Record<string, unknown> = {}) => ({
   ReportId: 41,
   ExportUid: REPORT.toUpperCase(),
@@ -97,6 +129,8 @@ const reportRow = (over: Record<string, unknown> = {}) => ({
   DocumentNumber: "ALP-CKR-001",
   VersionLabel: "0.1",
   ReleaseState: "Draft",
+  OverallRag: "Green",
+  VisibilityScope: "Shared",
   ReportDate: new Date("2026-03-01T00:00:00Z"),
   PeriodStart: null,
   PeriodEnd: null,
@@ -126,6 +160,7 @@ interface Sets {
   stages?: unknown[];
   tolerances?: unknown[];
   qualityRecords?: unknown[];
+  productDescriptions?: unknown[];
   benefits?: unknown[];
   followOnActions?: unknown[];
   lessons?: unknown[];
@@ -145,6 +180,8 @@ function database(sets: Sets) {
         return [sets.tolerances ?? []];
       case "usp_QualityRecord_ListForTransfer":
         return [sets.qualityRecords ?? []];
+      case "usp_ProductDescription_ListForTransfer":
+        return [sets.productDescriptions ?? []];
       case "usp_ProjectBenefit_ListForTransfer":
         return [sets.benefits ?? []];
       case "usp_FollowOnAction_ListForTransfer":
@@ -172,13 +209,16 @@ function database(sets: Sets) {
           ? 21
           : proc.includes("QualityRecord")
             ? 31
-            : 41;
+            : proc.includes("ProductDescription")
+              ? 51
+              : 41;
     return [
       {
         StageId: id,
         ToleranceId: id,
         LessonId: id,
         QualityRecordId: id,
+        ProductDescriptionId: id,
         BenefitId: id,
         FollowOnActionId: id,
         ReportId: id,
@@ -200,6 +240,7 @@ const envelope = (payload: Partial<GovernancePayload>) =>
       stages: [],
       tolerances: [],
       qualityRecords: [],
+      productDescriptions: [],
       benefits: [],
       followOnActions: [],
       lessons: [],
@@ -440,6 +481,8 @@ describe("importing a governance file", () => {
           documentNumber: "ALP-CKR-001",
           versionLabel: "0.1",
           releaseState: "Draft",
+          overallRag: "Green",
+          visibilityScope: "Shared",
           reportDate: "2026-03-01",
           periodStart: null,
           periodEnd: null,
@@ -499,6 +542,8 @@ describe("importing a governance file", () => {
           documentNumber: "ALP-ESR-001",
           versionLabel: "2.0",
           releaseState: "Final",
+          overallRag: "Green",
+          visibilityScope: "Shared",
           reportDate: "2026-03-01",
           periodStart: null,
           periodEnd: null,
@@ -696,6 +741,8 @@ describe("importing a governance file", () => {
           documentNumber: "ALP-CKR-001",
           versionLabel: "1.0",
           releaseState: "Final",
+          overallRag: "Green",
+          visibilityScope: "Shared",
           reportDate: "2026-03-01",
           periodStart: null,
           periodEnd: null,
@@ -725,5 +772,113 @@ describe("importing a governance file", () => {
       SnapshotJson: '{"registers":[]}',
       VersionLabel: "1.0",
     });
+  });
+});
+
+describe("product descriptions in a governance file", () => {
+  it("carry the product by its key and the target as a calendar day, never the people", async () => {
+    database({ productDescriptions: [productRow()] });
+    const [entry] = (await exported(ctx)).productDescriptions;
+
+    expect(entry).toEqual(productEntry());
+    expect(entry).not.toHaveProperty("ownerPersonId");
+    expect(entry).not.toHaveProperty("approverName");
+  });
+
+  it("leave out a description deleted here, or one whose product the file cannot name", async () => {
+    database({
+      productDescriptions: [
+        productRow(),
+        productRow({ ProductDescriptionId: 52, ExportUid: ELSEWHERE, IsDeleted: true }),
+        productRow({ ProductDescriptionId: 53, ExportUid: QUALITY, DeliverableExportUid: null }),
+      ],
+    });
+    expect((await exported(ctx)).productDescriptions).toHaveLength(1);
+  });
+
+  it("are written as new descriptions of the product here, with the key they travelled under", async () => {
+    database({ deliverables: [{ KeyDeliverableId: 99, ExportUid: PRODUCT, IsDeleted: false }] });
+    const plan = await governanceTransfer.planImport(
+      ctx,
+      envelope({ productDescriptions: [productEntry()] }),
+    );
+    expect(plan.report.added).toBe(1);
+    await plan.apply(tx, 7);
+
+    expect(callTo("usp_ProductDescription_Create")).toEqual({
+      ProjectId: 7,
+      KeyDeliverableId: 99,
+      AcceptanceCriteria: "Signed off by the board",
+      ProductType: "Specialist",
+      StageId: null,
+      QualityMethod: "Peer inspection",
+      TargetDate: new Date("2026-12-22T00:00:00Z"),
+      Status: "Planned",
+      ExportUid: DESCRIPTION,
+      ActorUserId: 3,
+    });
+  });
+
+  it("count a description that has not changed as unchanged", async () => {
+    database({
+      productDescriptions: [productRow()],
+      deliverables: [{ KeyDeliverableId: 99, ExportUid: PRODUCT, IsDeleted: false }],
+    });
+    const plan = await governanceTransfer.planImport(
+      ctx,
+      envelope({ productDescriptions: [productEntry()] }),
+    );
+    expect(plan.report.unchanged).toBe(1);
+    await plan.apply(tx, 7);
+    expect(procs()).toEqual([]);
+  });
+
+  it("keep the owner and approver they have here when a file changes the description", async () => {
+    database({
+      productDescriptions: [productRow()],
+      deliverables: [{ KeyDeliverableId: 99, ExportUid: PRODUCT, IsDeleted: false }],
+    });
+    const plan = await governanceTransfer.planImport(
+      ctx,
+      envelope({ productDescriptions: [productEntry({ status: "Approved" })] }),
+    );
+    expect(plan.report.updated).toBe(1);
+    await plan.apply(tx, 7);
+
+    expect(callTo("usp_ProductDescription_Update")).toMatchObject({
+      ProductDescriptionId: 51,
+      RowVer: 3,
+      Status: "Approved",
+      OwnerPersonId: 5,
+      OwnerName: null,
+      ApproverPersonId: null,
+      ApproverName: "Project Board",
+    });
+  });
+
+  it("drop a description of a product already described here, which stands", async () => {
+    database({
+      productDescriptions: [productRow({ ExportUid: ELSEWHERE })],
+      deliverables: [{ KeyDeliverableId: 99, ExportUid: PRODUCT, IsDeleted: false }],
+    });
+    const plan = await governanceTransfer.planImport(
+      ctx,
+      envelope({ productDescriptions: [productEntry()] }),
+    );
+    expect(plan.report.added).toBe(0);
+    expect(plan.report.dropped.total).toBe(1);
+    await plan.apply(tx, 7);
+    expect(procs()).toEqual([]);
+  });
+
+  it("drop a description whose product the project here does not have", async () => {
+    database({ deliverables: [] });
+    const plan = await governanceTransfer.planImport(
+      ctx,
+      envelope({ productDescriptions: [productEntry()] }),
+    );
+    expect(plan.report.dropped.total).toBe(1);
+    await plan.apply(tx, 7);
+    expect(procs()).toEqual([]);
   });
 });

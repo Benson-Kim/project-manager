@@ -155,7 +155,7 @@ describe("searchGlobalAction", () => {
     if (!tooShort.ok) expect(tooShort.error.code).toBe("VALIDATION");
     expect(execProc).not.toHaveBeenCalled();
 
-    const badKind = await searchGlobalAction({ q: "alpha", kinds: ["decision"] });
+    const badKind = await searchGlobalAction({ q: "alpha", kinds: ["lesson"] as never });
     expect(badKind.ok).toBe(false);
     if (!badKind.ok) expect(badKind.error.code).toBe("VALIDATION");
     expect(execProc).not.toHaveBeenCalled();
@@ -405,7 +405,7 @@ describe("searchBrowseAction", () => {
 
   it("rejects an unknown kind, a bad page and signed-out callers before touching the database", async () => {
     for (const bad of [
-      { kind: "project" },
+      { kind: "lesson" },
       { kind: "keyword", page: 0 },
       { kind: "keyword", pageSize: 500 },
     ]) {
@@ -476,7 +476,7 @@ describe("SearchPage browse mode", () => {
 
     execProc.mockReset();
     const ignored = renderToStaticMarkup(
-      await SearchPage({ searchParams: Promise.resolve({ browse: "project" }) }),
+      await SearchPage({ searchParams: Promise.resolve({ browse: "lesson" }) }),
     );
     expect(ignored).not.toContain('data-testid="search-browse-results"');
     expect(execProc).not.toHaveBeenCalled();

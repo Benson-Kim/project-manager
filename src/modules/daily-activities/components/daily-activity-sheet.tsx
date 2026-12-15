@@ -4,12 +4,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Attachments } from "@/components/ui/attachments/attachments";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { StoredDates } from "@/components/ui/form/stored-dates";
-import { DatePicker, Input, Textarea } from "@/components/ui/form/inputs";
+import { DatePicker, Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { SectionHeading } from "@/components/ui/form/section-heading";
 import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions";
@@ -23,7 +24,12 @@ import {
   deleteDailyActivityAction,
   updateDailyActivityAction,
 } from "../actions";
-import type { DailyActivityRow } from "../schemas/daily-activity";
+import {
+  NO_LINK_OPTIONS,
+  type DailyActivityLinkOptions,
+  type DailyActivityRow,
+  type LinkOption,
+} from "../schemas/daily-activity";
 import {
   dailyActivityFormSchema,
   updateDailyActivityFormSchema,
@@ -32,6 +38,33 @@ import { buildTodoFromDailyActivityAction } from "@/modules/todo-items/actions";
 import type { AttachmentRow } from "@/modules/file-storage/schemas/attachment";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { notifySaved } from "@/lib/cross-window";
+import { PersonPicker } from "@/modules/people/components/person-picker";
+
+const T = messages.financialControl.time;
+
+/** A link select; a saved link missing from the options (hidden or since deleted) stays as is. */
+function LinkSelect({
+  name,
+  options,
+  current,
+}: {
+  name: string;
+  options: readonly LinkOption[];
+  current: number | null;
+}) {
+  const known = current === null || options.some((o) => o.value === String(current));
+  return (
+    <Select name={name} defaultValue={current === null ? "" : String(current)}>
+      <option value="">{T.noLink}</option>
+      {known ? null : <option value={String(current)}>{`#${current}`}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </Select>
+  );
+}
 
 /**
  * Daily Activity detail/edit sheet  default pattern): edit is the
@@ -47,6 +80,7 @@ export function DailyActivitySheet({
   canEdit,
   canDelete,
   canCreateTodo,
+  linkOptions = NO_LINK_OPTIONS,
 }: {
   activity: DailyActivityRow | null;
   /** The open activity's attachments (usp_DailyActivity_ListFiles); null when none is open. */
@@ -58,6 +92,8 @@ export function DailyActivitySheet({
   canEdit: boolean;
   canDelete: boolean;
   canCreateTodo?: boolean;
+  /** What this project's time can be logged against; empty on the cross-project page. */
+  linkOptions?: DailyActivityLinkOptions;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -68,20 +104,34 @@ export function DailyActivitySheet({
   const [buildSummary, setBuildSummary] = useState<string | null>(null);
 
   const close = () => update({ id: null });
+  // Time is logged against items of the activity's own project; a project-less one has none.
+  const hasProject = (activity ? activity.ProjectId : projectId) !== null;
 
-  const { pending, summary, conflict, confirmDelete, setConfirmDelete, onSubmit, onDelete } =
-    useSheetFormActions({
-      isEdit: activity !== null,
-      onSuccess: close,
-      form,
-      createAction: createDailyActivityAction,
-      updateAction: updateDailyActivityAction,
-      deleteAction: () =>
-        deleteDailyActivityAction({
-          dailyActivityId: activity!.DailyActivityId,
-          rowVer: activity!.RowVer,
-        }),
-    });
+  const {
+    pending,
+    summary,
+    conflict,
+    recovery,
+    confirmDelete,
+    setConfirmDelete,
+    onSubmit,
+    onDelete,
+  } = useSheetFormActions({
+    isEdit: activity !== null,
+    onSuccess: close,
+    form,
+    createAction: createDailyActivityAction,
+    copy: {
+      name: activity?.Task ?? activity?.MyActivity ?? messages.dailyActivities.newActivity,
+      identity: ["dailyActivityId", "rowVer"],
+    },
+    updateAction: updateDailyActivityAction,
+    deleteAction: () =>
+      deleteDailyActivityAction({
+        dailyActivityId: activity!.DailyActivityId,
+        rowVer: activity!.RowVer,
+      }),
+  });
 
   const onBuildTodo = () => {
     if (!activity) return;
@@ -120,13 +170,7 @@ export function DailyActivitySheet({
         className="flex flex-col gap-5"
       >
         <ErrorSummary message={summary} />
-        {conflict ? (
-          <div>
-            <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-              {messages.dailyActivities.reload}
-            </Button>
-          </div>
-        ) : null}
+        <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
         <input type="hidden" name="projectId" value={activity?.ProjectId ?? projectId ?? 0} />
         {activity ? (
           <>
@@ -214,14 +258,26 @@ export function DailyActivitySheet({
                 name="requester"
                 errors={form.errors.requester}
               >
-                <Input name="requester" defaultValue={activity?.Requester ?? ""} />
+                <PersonPicker
+                  personIdName="requesterPersonId"
+                  textName="requester"
+                  defaultPersonId={activity?.RequesterPersonId}
+                  defaultPersonName={activity?.RequesterPersonName}
+                  defaultText={activity?.Requester}
+                />
               </Field>
               <Field
                 label={messages.dailyActivities.assignedTo}
                 name="assignedTo"
                 errors={form.errors.assignedTo}
               >
-                <Input name="assignedTo" defaultValue={activity?.AssignedTo ?? ""} />
+                <PersonPicker
+                  personIdName="assignedToPersonId"
+                  textName="assignedTo"
+                  defaultPersonId={activity?.AssignedToPersonId}
+                  defaultPersonName={activity?.AssignedToPersonName}
+                  defaultText={activity?.AssignedTo}
+                />
               </Field>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -271,7 +327,8 @@ export function DailyActivitySheet({
                   type="number"
                   name="timeSpent"
                   min={0}
-                  max={9999}
+                  max={9999.99}
+                  step={0.01}
                   aria-label={`${messages.dailyActivities.timeSpent} (${messages.dailyActivities.timeSpentSuffix})`}
                   defaultValue={
                     activity?.TimeSpent !== null ? String(activity?.TimeSpent ?? "") : ""
@@ -290,6 +347,65 @@ export function DailyActivitySheet({
                   max={100}
                   aria-label={`${messages.dailyActivities.progress} (${messages.dailyActivities.progressSuffix})`}
                   defaultValue={activity?.Progress !== null ? String(activity?.Progress ?? "") : ""}
+                />
+              </Field>
+            </div>
+            {hasProject ? (
+              <div
+                className="grid grid-cols-1 gap-4 sm:grid-cols-3"
+                role="group"
+                aria-label={T.section}
+              >
+                <Field
+                  label={T.keyDeliverable}
+                  name="keyDeliverableId"
+                  errors={form.errors.keyDeliverableId}
+                >
+                  <LinkSelect
+                    name="keyDeliverableId"
+                    options={linkOptions.keyDeliverables}
+                    current={activity?.KeyDeliverableId ?? null}
+                  />
+                </Field>
+                <Field label={T.boardCard} name="boardCardId" errors={form.errors.boardCardId}>
+                  <LinkSelect
+                    name="boardCardId"
+                    options={linkOptions.boardCards}
+                    current={activity?.BoardCardId ?? null}
+                  />
+                </Field>
+                <Field
+                  label={T.financialLine}
+                  name="financialLineId"
+                  errors={form.errors.financialLineId}
+                >
+                  <LinkSelect
+                    name="financialLineId"
+                    options={linkOptions.financialLines}
+                    current={activity?.FinancialLineId ?? null}
+                  />
+                </Field>
+              </div>
+            ) : null}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Switch
+                name="isBillable"
+                label={T.billable}
+                defaultChecked={activity?.IsBillable ?? false}
+              />
+              <Field
+                label={T.hourlyRate}
+                name="hourlyRateSnapshot"
+                errors={form.errors.hourlyRateSnapshot}
+              >
+                <Input
+                  type="number"
+                  name="hourlyRateSnapshot"
+                  min={0}
+                  step={0.01}
+                  defaultValue={
+                    activity?.HourlyRateSnapshot != null ? String(activity.HourlyRateSnapshot) : ""
+                  }
                 />
               </Field>
             </div>

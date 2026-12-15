@@ -59,6 +59,7 @@ BEGIN
         ON t.TodoItemId = a.TodoItemId AND t.IsDeleted = 0
        AND COALESCE(a.RecipientUserId, t.CreatedBy) = s.UserId
     CROSS APPLY dbo.ufn_TodoItem_AccessLevel(r.Name, s.UserId, t.ProjectId, t.CreatedBy) AS acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(r.Name, s.UserId, t.ProjectId, N'todo-alerts') AS acr
     WHERE s.IsDeleted = 0
       AND (
             @AfterTodoAlertId IS NULL
@@ -67,6 +68,7 @@ BEGIN
                 AND s.AlertSubscriptionId > ISNULL(@AfterAlertSubscriptionId, 0))
           )
       AND acc.AccessLevel IS NOT NULL
+      AND acr.CanRead = 1
       AND (s.ExpirationTimeUtc IS NULL OR s.ExpirationTimeUtc > @NowUtc)
       AND NOT EXISTS (
             SELECT 1 FROM app.TodoAlertDelivery AS d

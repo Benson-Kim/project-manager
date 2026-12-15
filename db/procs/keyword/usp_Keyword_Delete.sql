@@ -13,8 +13,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([Keyword])), 255), N'')
     FROM app.Keyword WHERE KeywordId = @KeywordId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
         THROW 50001, N'NOT_FOUND:Keyword not found', 1;
@@ -46,8 +47,8 @@ BEGIN
         THROW 50002, N'CONFLICT:Keyword was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Keyword', CAST(@KeywordId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Delete', N'app.Keyword', CAST(@KeywordId AS NVARCHAR(64)), @DisplayName, @Before);
 
     COMMIT;
 END;

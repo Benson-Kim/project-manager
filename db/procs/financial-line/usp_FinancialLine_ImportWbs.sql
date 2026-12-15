@@ -21,6 +21,9 @@ BEGIN
          @FinancialId = @FinancialId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'financials:create';
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
     BEGIN TRAN;
 
     DECLARE @First SMALLINT, @Horizon TINYINT, @StartMonth TINYINT, @ProjectId INT;
@@ -52,9 +55,12 @@ BEGIN
                                AND l.IsDeleted = 0) THEN 1 ELSE 0 END
     FROM app.KeyDeliverable AS k
     JOIN dbo.ufn_KeyDeliverable_WbsCode(@ProjectId) AS w ON w.KeyDeliverableId = k.KeyDeliverableId
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @ProjectId, N'key-deliverables') AS kcr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, k.VisibilityScope) AS kvis
     CROSS APPLY (SELECT COALESCE(k.Deadline, k.StartDate) AS D) AS d
     CROSS APPLY (SELECT YEAR(d.D) - CASE WHEN MONTH(d.D) >= @StartMonth THEN 0 ELSE 1 END AS Y) AS fy
     WHERE k.ProjectId = @ProjectId AND k.IsDeleted = 0 AND k.Budget > 0
+      AND kcr.CanRead = 1 AND kvis.CanSee = 1
       AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS c
                       WHERE c.ParentKeyDeliverableId = k.KeyDeliverableId AND c.IsDeleted = 0);
 
@@ -82,10 +88,12 @@ BEGIN
     FROM @Added AS a
     JOIN @Items AS i ON i.KeyDeliverableId = a.KeyDeliverableId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
     SELECT @ActorUserId, N'Create', N'app.FinancialLine', CAST(a.FinancialLineId AS NVARCHAR(64)),
+           @ProjectId, NULLIF(LEFT(i.[Description], 255), N''),
            (SELECT * FROM dbo.ufn_FinancialLine_Row(a.FinancialLineId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @Added AS a;
+    FROM @Added AS a
+    JOIN @Items AS i ON i.KeyDeliverableId = a.KeyDeliverableId;
 
     COMMIT;
 

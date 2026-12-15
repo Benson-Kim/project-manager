@@ -6,31 +6,24 @@
 // node db/tests/requirements-race.cjs. Creates a throwaway project as e2e-pm, so never point it at
 // a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, ok, run } = require("./support/harness.cjs");
+const ADMIN = 1;
 const PM = 3;
-let pool;
-let failures = 0;
-let passes = 0;
-const ok = (c, l) => (c ? passes++ : (failures++, console.log("FAIL", l)));
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
 const settle = (fns) => Promise.allSettled(fns.map((f) => f()));
-const codes = (rs) => rs.map((r) => (r.status === "fulfilled" ? "ok" : r.reason.number));
+const codes = (rs) => rs.map((r) => (r.status === "fulfilled" ? "ok" : (r.reason.number ?? r.reason.code)));
+/** The links a deleted requirement still had when its delete ran, from the delete's audit row. */
+async function linksAtDelete(projectId, requirementId) {
+  const [[row]] = await exec("usp_Audit_List", {
+    ActorUserId: ADMIN, ProjectId: projectId, Action: "Delete", EntityId: String(requirementId),
+  });
+  const [[entry]] = await exec("usp_Audit_GetById", { AuditLogId: row.AuditLogId, ActorUserId: ADMIN });
+  return (JSON.parse(entry.BeforeJson).ValidatedByJson ?? []).map((v) => v.id);
+}
 async function create(params) {
   return (await exec("usp_Requirement_Create", { ActorUserId: PM, ...params }))[0][0];
 }
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true }, pool: { max: 30 },
-  });
+run(async () => {
   const stamp = Date.now();
   const project = async (name) =>
     (await exec("usp_Project_Create", {
@@ -56,18 +49,29 @@ async function create(params) {
   for (let round = 0; round < 15; round++) {
     const need = await create({ ProjectId: P, RequirementType: "BR", Requirement: `need ${round}` });
     const sol = await create({ ProjectId: P, RequirementType: "FR", Requirement: `sol ${round}` });
-    await settle([
+    const [link, removal] = codes(await settle([
       () => exec("usp_Requirement_Update", {
         RequirementId: sol.RequirementId, RequirementType: "FR", Requirement: sol.Requirement, IsMet: 0,
         ValidatesSet: 1, ValidatesIds: JSON.stringify([need.RequirementId]), RowVer: sol.RowVer, ActorUserId: PM,
       }),
       () => exec("usp_Requirement_Delete", { RequirementId: need.RequirementId, RowVer: need.RowVer, ChildAction: "Orphan", ActorUserId: PM }),
-    ]);
+    ]));
+    ok(link === "ok" || link === 50004, `round ${round}: the link is saved or refused (${link})`);
+    // A delete that never ran (a timeout, a lost connection) leaves the need live and its link
+    // valid, so it is reported as a failed call and not as a bad link.
+    ok(removal === "ok", `round ${round}: the delete goes through (${removal})`);
+    if (removal !== "ok") continue;
     // The lock serialises the two, and a delete removes traces both ways, so the surviving
     // solution never validates the deleted need.
     const suspect = (await exec("usp_Requirement_GetById", { RequirementId: sol.RequirementId, ActorUserId: PM }))[0][0];
     const validates = JSON.parse(suspect.ValidatesJson || "[]");
     ok(validates.every((v) => v.id !== need.RequirementId), `round ${round}: no link to the deleted need`);
+    // Every read leaves deleted requirements out, so a leftover link would not show above. A saved
+    // link must have been there when the delete ran, because only then did the delete remove it.
+    if (link === "ok") {
+      ok((await linksAtDelete(P, need.RequirementId)).includes(sol.RequirementId),
+        `round ${round}: the link was saved before the delete, which removed it`);
+    }
   }
   // The register must never surface a link to a deleted requirement (ufn filters IsDeleted).
   const all = (await exec("usp_Requirement_List", { ActorUserId: PM, ProjectId: P, PageSize: 500 }))[0];
@@ -119,8 +123,4 @@ async function create(params) {
   );
   const orders = after.map((r) => r.sortOrder).sort((a, b) => a - b);
   ok(JSON.stringify(orders) === JSON.stringify([1, 2, 3, 4, 5, 6]), `parallel moves leave 1..n (${orders})`);
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(2); });
+});

@@ -22,3 +22,27 @@ describe("ThemeScript", () => {
     expect(layout).not.toContain("next/script");
   });
 });
+
+/** Runs the pre-paint script against a stored choice and the PC's setting, returning data-theme. */
+function prePaintTheme(stored: string | null, pcIsDark: boolean): string | undefined {
+  const attributes = new Map<string, string>();
+  const run = new Function("localStorage", "matchMedia", "document", themeInitScript) as (
+    ...args: unknown[]
+  ) => void;
+  run({ getItem: () => stored }, () => ({ matches: pcIsDark }), {
+    documentElement: { setAttribute: (name: string, value: string) => attributes.set(name, value) },
+  });
+  return attributes.get("data-theme");
+}
+
+describe("the starting theme", () => {
+  it("follows the PC when nothing is stored, which is the System choice", () => {
+    expect(prePaintTheme(null, true)).toBe("dark");
+    expect(prePaintTheme(null, false)).toBe("light");
+  });
+
+  it("keeps a stored light or dark whatever the PC is set to", () => {
+    expect(prePaintTheme("light", true)).toBe("light");
+    expect(prePaintTheme("dark", false)).toBe("dark");
+  });
+});

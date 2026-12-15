@@ -14,7 +14,7 @@ import { messages } from "@/lib/messages";
 import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
 import { deleteWhiteboardAction } from "../actions";
 import type { WhiteboardSummary } from "../schemas/whiteboard";
-import type { WithRowVer } from "./use-whiteboard-save";
+import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { WhiteboardForm } from "./whiteboard-form";
 
 const M = messages.whiteboard;

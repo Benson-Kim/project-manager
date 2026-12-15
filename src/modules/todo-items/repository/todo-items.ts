@@ -1,4 +1,5 @@
 import { execProc } from "@/lib/db";
+import { personRef } from "@/modules/people/schemas/person-ref";
 import { AppError } from "@/lib/errors";
 import { parseLocalWallClock } from "@/lib/local-time";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
@@ -30,6 +31,7 @@ import {
  */
 
 function toProcParams(input: CreateTodoItemParsed) {
+  const assignee = personRef(input.assigneePersonId, input.assignee);
   return {
     DailyActivityId: input.dailyActivityId ?? null,
     ProjectOrActivity: input.projectOrActivity ?? null,
@@ -38,11 +40,11 @@ function toProcParams(input: CreateTodoItemParsed) {
     DueDate: input.dueDate ?? null,
     Priority: input.priority ?? null,
     Status: input.status ?? null,
-    Assignee: input.assignee ?? null,
+    Assignee: assignee.text,
     TodoType: input.todoType ?? null,
-    AssigneePersonId: input.assigneePersonId ?? null,
     EffortHours: input.effortHours ?? null,
     Notes: input.notes ?? null,
+    AssigneePersonId: assignee.personId,
   };
 }
 

@@ -53,6 +53,7 @@ export default async function MeetingsPage({
     getListPreference(session.userId, "meetings").catch(() => null),
     getProjectPermissions(projectId, session.userId),
   ]);
+  if (!allows("meetings:read")) notFound();
 
   // Rich text renders here, on the server, where the sanitiser lives (ADR-0025).
   const items: MeetingListItem[] = rows.map((row) => ({

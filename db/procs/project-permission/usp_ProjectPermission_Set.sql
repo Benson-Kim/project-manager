@@ -1,17 +1,17 @@
 -- usp_ProjectPermission_Set — replaces one person's permission overrides in one project (ADR-0024),
 -- from the team's cog. @OverridesJson lists only the differences from their access level, e.g.
---   [{"module": "parking-lot", "verb": "create", "allowed": true},
---    {"module": "daily-activities", "verb": "delete", "allowed": false}]
+--   [{"module": "financials", "verb": "read", "allowed": false},
+--    {"module": "parking-lot", "verb": "create", "allowed": true}]
 --   * module: an overridable section (the list below = OVERRIDABLE_MODULES in src/lib/auth/rbac.ts;
---     the charter and the team never take overrides); verb: create, update or delete.
---   * Reading always follows the access level, so there is no "read" override.
+--     the charter, team, project-audit and recycle-bin never take overrides);
+--     verb: read, create, update or delete.
+--   * Denying 'read' on a section prevents any 'allow' override on create/update/delete of that section.
 -- Rules (each failure is VALIDATION 50004 unless noted):
 --   * Manager on the project (FORBIDDEN_ROW 50003) — the people who manage the team.
---   * @UserId must be a live team member linked to that account (overrides belong to a membership;
---     dbo.usp_ProjectAssignee_Set deletes them when the person leaves).
+--   * @UserId must be a live team member linked to that account.
 --   * A non-Admin can't change their own overrides (no one widens or locks their own access).
 --   * Each section and verb at most once.
--- Writes one audit row (EntityName app.ProjectPermissionOverride, EntityId '<ProjectId>:<UserId>').
+-- Writes one audit row (EntityName app.ProjectPermissionOverride, ProjectId, EntityId '<ProjectId>:<UserId>').
 -- Returns the person's overrides as saved (shape of dbo.usp_ProjectPermission_List).
 -- Entity app.ProjectPermissionOverride. Module: projects (team permissions).
 USE ProjectManager;
@@ -27,21 +27,6 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    IF NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @ProjectId AND IsDeleted = 0)
-        THROW 50001, N'NOT_FOUND:Project not found', 1;
-
-    EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Manager';
-
-    IF NOT EXISTS (SELECT 1 FROM app.ProjectAssignee
-                   WHERE ProjectId = @ProjectId AND UserId = @UserId AND IsDeleted = 0)
-        THROW 50004, N'VALIDATION:Only team members with an account can have permissions here', 1;
-
-    DECLARE @ActorRole NVARCHAR(50);
-    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
-    IF @ActorRole <> N'Admin' AND @UserId = @ActorUserId
-        THROW 50004, N'VALIDATION:You can''t change your own permissions', 1;
-
     IF @OverridesJson IS NULL OR ISJSON(@OverridesJson) <> 1 OR LEFT(LTRIM(@OverridesJson), 1) <> N'['
         THROW 50004, N'VALIDATION:Overrides must be a JSON array', 1;
 
@@ -53,7 +38,7 @@ BEGIN
 
     IF EXISTS (SELECT 1 FROM @In
                WHERE Allowed IS NULL
-                  OR Verb IS NULL OR Verb NOT IN (N'create', N'update', N'delete')
+                  OR Verb IS NULL OR Verb NOT IN (N'read', N'create', N'update', N'delete')
                   OR [Module] IS NULL
                   OR [Module] NOT IN (N'assumptions-constraints', N'boards', N'bpmn', N'checklists', N'cross-links', N'daily-activities', N'decisions', N'financial-tax-invoices',
                                       N'financials', N'governance',
@@ -63,8 +48,37 @@ BEGIN
         THROW 50004, N'VALIDATION:Each override needs a section, an action and allow or deny', 1;
     IF EXISTS (SELECT 1 FROM @In GROUP BY [Module], Verb HAVING COUNT(*) > 1)
         THROW 50004, N'VALIDATION:Each section and action can be set only once', 1;
+    IF EXISTS (
+        SELECT 1 FROM @In r
+        JOIN @In w ON w.[Module] = r.[Module]
+        WHERE r.Verb = N'read' AND r.Allowed = 0
+          AND w.Verb IN (N'create', N'update', N'delete') AND w.Allowed = 1
+    )
+        THROW 50004, N'VALIDATION:Cannot grant write access on a section where read is denied', 1;
 
     BEGIN TRAN;
+
+    DECLARE @ProjectName NVARCHAR(255);
+    SELECT @ProjectName = ProjectName
+    FROM app.Project WITH (UPDLOCK, HOLDLOCK)
+    WHERE ProjectId = @ProjectId AND IsDeleted = 0;
+    IF @ProjectName IS NULL
+        THROW 50001, N'NOT_FOUND:Project not found', 1;
+
+    EXEC dbo.usp_Project_AssertAccess
+         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Manager';
+
+    DECLARE @TargetName NVARCHAR(255);
+    SELECT TOP (1) @TargetName = PersonName
+    FROM app.ProjectAssignee
+    WHERE ProjectId = @ProjectId AND UserId = @UserId AND IsDeleted = 0;
+    IF @TargetName IS NULL
+        THROW 50004, N'VALIDATION:Only team members with an account can have permissions here', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF @ActorRole <> N'Admin' AND @UserId = @ActorUserId
+        THROW 50004, N'VALIDATION:You can''t change your own permissions', 1;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT [Module], Verb, Allowed FROM app.ProjectPermissionOverride
@@ -76,9 +90,9 @@ BEGIN
     SELECT @ProjectId, @UserId, i.[Module], i.Verb, i.Allowed, @ActorUserId
     FROM @In i;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Set', N'app.ProjectPermissionOverride',
-            CONCAT(@ProjectId, N':', @UserId), @Before,
+            CONCAT(@ProjectId, N':', @UserId), @ProjectId, LEFT(@TargetName, 255), @Before,
             (SELECT [Module], Verb, Allowed FROM app.ProjectPermissionOverride
              WHERE ProjectId = @ProjectId AND UserId = @UserId ORDER BY [Module], Verb FOR JSON PATH),
             @IpAddress);

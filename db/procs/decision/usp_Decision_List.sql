@@ -37,7 +37,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'decisions:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -69,6 +69,7 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.Decision d
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, d.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, d.ProjectId, N'decisions') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, d.ProjectId, N'decisions') ov
     WHERE d.IsDeleted = 0
       AND (@ProjectId IS NULL OR d.ProjectId = @ProjectId)
@@ -83,6 +84,7 @@ BEGIN
                              ELSE CAST(d.DecisionNumber AS NVARCHAR(10)) END
               LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY
         CASE WHEN @SortBy = N'DecisionNumber' AND @SortDir = 'asc'  THEN DecisionNumber END ASC,
         CASE WHEN @SortBy = N'DecisionNumber' AND @SortDir = 'desc' THEN DecisionNumber END DESC,

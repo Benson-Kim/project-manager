@@ -82,6 +82,7 @@ function headerParams(input: HeaderValues) {
     MeetingFormat: input.meetingFormat ?? null,
     MeetingLink: input.meetingLink ?? null,
     NextMeetingLink: input.nextMeetingLink ?? null,
+    VisibilityScope: input.visibilityScope ?? null,
   };
 }
 

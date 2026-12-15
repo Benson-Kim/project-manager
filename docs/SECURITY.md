@@ -123,16 +123,14 @@ foundation module.
     re-read exactness / idle + total upload timeouts are enforced while streaming; per-project quota
     requires a positive `@QuotaBytes` under `sp_getapplock` (`50006`), isolating project-less uploads
     per uploader (`file-quota:user:<ActorUserId>`).
-  - Bytes live outside the web root and SQL, named by SHA-256 in `UPLOADS_DIR` via the local POSIX
-    CAS runtime (`src/lib/files/store.ts`, with `PosixStorageAdapter` and `S3StorageAdapter` staged
-    under `src/lib/files/storage-adapter.ts` and `src/lib/files/s3-adapter.ts` ready for
-    server-edition multi-node wiring per ADR-0026/ADR-0032); stored paths
+  - Bytes live outside the web root and SQL, named by SHA-256 in `UPLOADS_DIR` by
+    `src/lib/files/store.ts`; stored paths
     are CHECK-constrained to the hash shape and verified against `storagePathOf(Sha256)` on
     download, using `O_NOFOLLOW` / `lstat` ancestor checks to block symlink and NTFS junction
     traversal. Names strip separators, control/BiDi/invisible format characters, lone
     surrogates, and prefix Windows reserved device names, with UTF-16 surrogate-safe
     truncation in both TypeScript and SQL `usp_*_RenameFile`.
-  - Orphan file cleanup (`commitUploadTracked` / `removeStoredFile`) deletes newly
+  - Orphan file cleanup (`commitUpload(...).settle(false)`) deletes newly
     committed bytes when metadata persistence fails. `sweepOrphanFilesAction`, the
     token-authenticated internal maintenance route `/api/internal/files/sweep`
     (`FILES_SWEEP_TOKEN`), and the desktop idle maintenance timer share single-flight
@@ -244,7 +242,8 @@ Bind the Next.js container to `127.0.0.1:3000:3000`, set `AUTH_URL` to the publi
   restore/admin-verification procs, indexed for action, IP, actor, and time
   filters in `Settings > Audit log` (migration 113). Desktop backup runs and
   copy status are persisted machine-wide in `%ProgramData%\Modulus\backup-status.json`
-  (`electron/backup-status.ts`, read with `O_NOFOLLOW`, shown in `Settings > Backup status`),
+  (`electron/backup-status.ts`, read with `O_NOFOLLOW`, shown in `Settings > Backup status`;
+  the user's own copy in the app data folder stands in where setup never created that file),
   desktop restores are audited via `DesktopRestore` (`usp_Audit_Insert`), and CI
   backup/restore rehearsals run via `.github/workflows/backup.yml`.
 

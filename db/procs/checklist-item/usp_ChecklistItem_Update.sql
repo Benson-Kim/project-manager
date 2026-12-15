@@ -36,10 +36,13 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Row was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.ChecklistItem', CAST(@ChecklistItemId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.ChecklistItem', CAST(@ChecklistItemId AS NVARCHAR(64)),
+            NULLIF(LEFT(@Title, 255), N''),
             (SELECT @OldTitle AS title FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
             (SELECT @Title AS title FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.ChecklistItem', @EntityId = @ChecklistItemId;
 
     COMMIT;
 

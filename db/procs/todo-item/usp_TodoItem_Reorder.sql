@@ -23,8 +23,10 @@ BEGIN
 
     DECLARE @ProjectId INT;
     DECLARE @OldSortKey INT;
+    DECLARE @DisplayName NVARCHAR(255);
     SELECT @ProjectId = ProjectId,
-           @OldSortKey = [SortKey]
+           @OldSortKey = [SortKey],
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([TodoItem])), 255), N'')
     FROM app.TodoItem
     WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
 
@@ -79,8 +81,8 @@ BEGIN
         THROW 50002, N'CONFLICT:TodoItem was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Reorder', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Reorder', N'app.TodoItem', CAST(@TodoItemId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT TodoItemId, ProjectId, [SortKey]
              FROM app.TodoItem WHERE TodoItemId = @TodoItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

@@ -37,4 +37,36 @@ describe("per-person permission overrides (ADR-0024)", () => {
     expect(canDelete({ ActorAccess: "Contributor" })).toBe(false);
     expect(canDelete({ ActorAccess: null, ActorGrants: "delete" })).toBe(false);
   });
+
+  it("denying read revokes every verb even when write overrides or grants exist", () => {
+    const deniedRead: PermissionOverride[] = [
+      { module: "financials", verb: "read", allowed: false },
+      { module: "financials", verb: "create", allowed: true },
+      { module: "financials", verb: "update", allowed: true },
+      { module: "financials", verb: "delete", allowed: true },
+    ];
+    expect(allowsWithOverrides("Manager", deniedRead, "financials:read")).toBe(false);
+    expect(allowsWithOverrides("Manager", deniedRead, "financials:create")).toBe(false);
+    expect(allowsWithOverrides("Manager", deniedRead, "financials:update")).toBe(false);
+    expect(allowsWithOverrides("Manager", deniedRead, "financials:delete")).toBe(false);
+    expect(allowsWithOverrides("Manager", deniedRead, "notes:read")).toBe(true);
+
+    const rowDenied = {
+      ActorAccess: "Manager" as const,
+      ActorGrants: "create,update,delete",
+      ActorRevokes: "read",
+    };
+    expect(rowAllows("financials:read")(rowDenied)).toBe(false);
+    expect(rowAllows("financials:create")(rowDenied)).toBe(false);
+    expect(rowAllows("financials:update")(rowDenied)).toBe(false);
+    expect(rowAllows("financials:delete")(rowDenied)).toBe(false);
+  });
+
+  it("an explicit read allow never elevates access above the membership level", () => {
+    const readAllowOnly: PermissionOverride[] = [
+      { module: "financials", verb: "read", allowed: true },
+    ];
+    expect(allowsWithOverrides(null, readAllowOnly, "financials:read")).toBe(false);
+    expect(rowAllows("financials:read")({ ActorAccess: null, ActorGrants: "read" })).toBe(false);
+  });
 });

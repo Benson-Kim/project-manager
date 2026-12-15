@@ -28,8 +28,9 @@ import { notifySaved } from "@/lib/cross-window";
 /**
  * A record's attachments (ADR-0026 §10, checklist rows 43–44): uploaded files
  * and locations ("where I put the files"). Reusable by any owner in
- * ATTACHMENT_OWNERS; the rows come from the page (usp_<Owner>_ListFiles) and
- * reload with router.refresh() — the client never fetches them.
+ * ATTACHMENT_OWNERS; the rows come from usp_<Owner>_ListFiles, through the page
+ * (reloaded with router.refresh()) or through a sheet that loads them itself
+ * and passes `reload`.
  *
  * It lives INSIDE the record's <form>, so:
  *  - the file input has no name (the record's FormData never carries a File);
@@ -51,6 +52,8 @@ export interface AttachmentsProps {
    * no file upload, but locations, downloads, rename and remove still work.
    */
   uploadsEnabled: boolean;
+  /** Reads the rows again after a change, for a sheet that loaded them itself. */
+  reload?: () => void;
 }
 
 interface Upload {
@@ -68,9 +71,11 @@ export function Attachments({
   canAdd,
   canRemove,
   uploadsEnabled,
+  reload,
 }: AttachmentsProps) {
   const canUpload = canAdd && uploadsEnabled;
   const router = useRouter();
+  const refresh = () => (reload ? reload() : router.refresh());
   const { toast } = useToast();
   const { announce } = useAnnouncer();
   const headingId = useId();
@@ -106,7 +111,7 @@ export function Attachments({
       setUploads((u) => u.filter((x) => x.key !== key));
       if (outcome.ok) {
         confirm(messages.attachments.uploaded(outcome.fileName));
-        router.refresh();
+        refresh();
         notifySaved();
       } else {
         fail(file.name, outcome.message);
@@ -125,7 +130,7 @@ export function Attachments({
         const result = await call();
         if (result.ok) {
           confirm(success);
-          router.refresh();
+          refresh();
           notifySaved();
           resolve({ ok: true });
           return;

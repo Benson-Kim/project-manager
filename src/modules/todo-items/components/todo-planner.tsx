@@ -52,11 +52,13 @@ import {
   type Slot,
 } from "../planner";
 import { matchesTodoFilters } from "../calendar";
+import { crowdedGroups, overlapBlockView } from "../overlaps";
 import type { TodoPlannerData } from "../queries/load-todo-planner";
-import { slotProblem } from "../schemas/todo-schedule";
+import { slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
 import type { PlannerBlock as PlannerEntry } from "../planner";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
 import { NonWorkingDaysButton } from "./non-working-days-button";
+import { OverlapBadge, OverlapMoreChip } from "./overlap-parts";
 import { TimeOffBadge } from "./time-off";
 import { newButtonClass, stepClass, stepperClass, todayClass } from "./todo-calendar";
 import { TodoViewBar } from "./todo-view-bar";
@@ -139,7 +141,7 @@ function draftSpan(draft: Draft): { top: number; bottom: number } | null {
 function readDraft(draft: Draft, startWas?: string): { slot: Slot } | { problem: string } {
   if (!TIME.test(draft.start) || !TIME.test(draft.end)) return { problem: P.timeFormat };
   const slot = typedSlot(draft.day, draft.start, draft.end, { now: userNow(null), startWas });
-  return slot.problem ? { problem: P[slot.problem] } : { slot };
+  return slot.problem ? { problem: slotProblemMessage(slot.problem, slot.start) } : { slot };
 }
 
 function minuteAt(clientY: number, column: HTMLElement): number {
@@ -407,7 +409,7 @@ export function TodoPlanner({
     const startWas = waiting(todo) ? undefined : todo.start;
     const problem = slotProblem(slot.start, slot.end, { now: userNow(null), startWas });
     if (problem) {
-      setError(P[problem]);
+      setError(slotProblemMessage(problem, slot.start));
       return false;
     }
     const mark: Slot = { start: slot.start, end: slot.end };
@@ -1034,57 +1036,90 @@ export function TodoPlanner({
                         style={{ top: (quarter * HOUR_PX) / 4 }}
                       />
                     ))}
-                    {layoutDay(shown, day).map(({ entry, top, bottom, column, columns: count }) => (
-                      <div
-                        key={
-                          entry.occursAt
+                    {layoutDay(shown, day).map((placed) => {
+                      const { entry, top, bottom, column } = placed;
+                      const view = overlapBlockView(placed, entry.title);
+                      if (!view.shown) return null;
+                      const count = view.columns;
+                      return (
+                        <div
+                          key={
+                            entry.occursAt
+                              ? `${entry.todoItemId}@${entry.occursAt}`
+                              : entry.todoItemId
+                          }
+                          role="button"
+                          tabIndex={0}
+                          aria-pressed={selectedId === entry.todoItemId}
+                          aria-label={view.label}
+                          title={view.label}
+                          data-testid="planner-entry"
+                          data-todo-id={entry.todoItemId}
+                          data-status={entry.status ?? ""}
+                          data-held={waiting(entry) ? "true" : undefined}
+                          data-overlap={view.badge ?? undefined}
+                          className={`absolute ${editable(entry) ? "cursor-grab" : "cursor-pointer"} touch-none select-none overflow-hidden rounded-md border px-1.5 py-0.5 text-xs ${view.tone ?? statusClass(entry.status)} ${
+                            waiting(entry) ? "border-dashed" : ""
+                          } ${selectedId === entry.todoItemId ? "ring-2 ring-accent" : ""}`}
+                          style={{
+                            top: minutesToPx(top),
+                            height: Math.max(minutesToPx(bottom - top), 16),
+                            left: `calc(${(column / count) * 100}% + 2px)`,
+                            width: `calc(${100 / count}% - 4px)`,
+                          }}
+                          onPointerDown={(e) => onPointerDown(e, entry, "move")}
+                          onPointerCancel={cancelGesture}
+                          onDoubleClick={(e) => openFrom(e, entry)}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter" && e.key !== " ") return;
+                            e.preventDefault();
+                            select(entry);
+                          }}
+                        >
+                          <OverlapBadge badge={view.badge} />
+                          {view.narrow ? (
+                            <span className="block truncate tabular-nums">
+                              {entry.start.slice(11, 16)}
+                            </span>
+                          ) : (
+                            <>
+                              <span className="block truncate font-medium">{entry.title}</span>
+                              <TimeOffBadge
+                                personId={entry.assigneePersonId}
+                                day={entry.start.slice(0, 10)}
+                                className="text-[0.65rem]"
+                              />
+                              <span className="block tabular-nums">{slotTimes(entry)}</span>
+                            </>
+                          )}
+                          {editable(entry) ? (
+                            <span
+                              aria-hidden
+                              title={P.resize}
+                              data-testid="planner-entry-resize"
+                              className="absolute inset-x-0 bottom-0 cursor-ns-resize rounded-b-md hover:bg-ink/15"
+                              style={{
+                                height: gripHeight(Math.max(minutesToPx(bottom - top), 16)),
+                              }}
+                              onPointerDown={(e) => onPointerDown(e, entry, "resize")}
+                            />
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                    {crowdedGroups(layoutDay(shown, day)).map((group) => (
+                      <OverlapMoreChip
+                        key={group.group}
+                        hidden={group.hidden}
+                        style={{ top: minutesToPx(group.top) }}
+                        items={group.entries.map(({ entry }) => ({
+                          key: entry.occursAt
                             ? `${entry.todoItemId}@${entry.occursAt}`
-                            : entry.todoItemId
-                        }
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={selectedId === entry.todoItemId}
-                        aria-label={`${entry.title} ${slotTimes(entry)}`}
-                        data-testid="planner-entry"
-                        data-todo-id={entry.todoItemId}
-                        data-status={entry.status ?? ""}
-                        data-held={waiting(entry) ? "true" : undefined}
-                        className={`absolute ${editable(entry) ? "cursor-grab" : "cursor-pointer"} touch-none select-none overflow-hidden rounded-md border px-1.5 py-0.5 text-xs ${statusClass(entry.status)} ${
-                          waiting(entry) ? "border-dashed" : ""
-                        } ${selectedId === entry.todoItemId ? "ring-2 ring-accent" : ""}`}
-                        style={{
-                          top: minutesToPx(top),
-                          height: Math.max(minutesToPx(bottom - top), 16),
-                          left: `calc(${(column / count) * 100}% + 2px)`,
-                          width: `calc(${100 / count}% - 4px)`,
-                        }}
-                        onPointerDown={(e) => onPointerDown(e, entry, "move")}
-                        onPointerCancel={cancelGesture}
-                        onDoubleClick={(e) => openFrom(e, entry)}
-                        onKeyDown={(e) => {
-                          if (e.key !== "Enter" && e.key !== " ") return;
-                          e.preventDefault();
-                          select(entry);
-                        }}
-                      >
-                        <span className="block truncate font-medium">{entry.title}</span>
-                        <TimeOffBadge
-                          personId={entry.assigneePersonId}
-                          day={entry.start.slice(0, 10)}
-                          className="text-[0.65rem]"
-                        />
-                        <span className="block tabular-nums">{slotTimes(entry)}</span>
-                        {editable(entry) ? (
-                          <span
-                            aria-hidden
-                            title={P.resize}
-                            data-testid="planner-entry-resize"
-                            className="absolute inset-x-0 bottom-0 cursor-ns-resize rounded-b-md hover:bg-ink/15"
-                            style={{ height: gripHeight(Math.max(minutesToPx(bottom - top), 16)) }}
-                            onPointerDown={(e) => onPointerDown(e, entry, "resize")}
-                          />
-                        ) : null}
-                      </div>
+                            : String(entry.todoItemId),
+                          label: `${entry.title} ${slotTimes(entry)}`,
+                          onSelect: () => select(entry),
+                        }))}
+                      />
                     ))}
                   </div>
                 ))}

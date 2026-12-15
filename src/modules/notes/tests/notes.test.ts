@@ -198,14 +198,16 @@ describe("notes repository", () => {
     expect(tabs).toEqual([]);
   });
 
-  it("create forwards the title and the first page title", async () => {
+  it("create forwards the title, the first page title, and VisibilityScope", async () => {
     execProc.mockResolvedValue([noteRow()]);
     const row = await createNote({ projectId: 2, title: "Kickoff notes" }, 7);
     expect(row.NoteId).toBe(4);
+    expect(row.VisibilityScope).toBe("Shared");
     expect(execProc).toHaveBeenCalledWith("usp_Note_Create", {
       ProjectId: 2,
       Title: "Kickoff notes",
       FirstTabTitle: messages.notes.firstPageTitle,
+      VisibilityScope: "Shared",
       ActorUserId: 7,
     });
   });
@@ -218,7 +220,7 @@ describe("notes repository", () => {
     expect(params.ProjectId).toBeNull();
   });
 
-  it("update carries rowVer for optimistic concurrency", async () => {
+  it("update carries rowVer and optional VisibilityScope for optimistic concurrency", async () => {
     execProc.mockResolvedValue([noteRow({ Title: "Renamed" })]);
     await updateNote(
       {
@@ -239,6 +241,7 @@ describe("notes repository", () => {
       StatusKey: "in-review",
       TargetDate: "2026-03-01",
       TagsJson: '["design"]',
+      VisibilityScope: null,
       RowVer: 42,
       ActorUserId: 1,
     });

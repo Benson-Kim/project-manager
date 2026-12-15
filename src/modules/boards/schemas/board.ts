@@ -102,6 +102,8 @@ export const updateBoardInput = z.object({
   rowVer: rowVerSchema,
   name: boardName,
   description: boardDescription,
+  /** Opt-in: a move into a mapped column sets the linked deliverable's status. Left out keeps it. */
+  syncDeliverableStatus: z.boolean().optional(),
 });
 
 export type UpdateBoardInput = z.input<typeof updateBoardInput>;

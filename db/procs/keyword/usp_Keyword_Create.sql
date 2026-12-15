@@ -27,8 +27,9 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Keyword', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.Keyword', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Keyword)), 255), N''),
             (SELECT KeywordId, [ProjectId], [Keyword], [Definition]
              FROM app.Keyword WHERE KeywordId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

@@ -8,6 +8,7 @@ import { GovernanceReportEditor } from "@/modules/governance/components/governan
 import { buildReportDocument } from "@/modules/governance/exports/report-document";
 import { getGovernanceSettings } from "@/modules/governance/repository/governance-settings";
 import { getGovernanceReport } from "@/modules/governance/repository/reports";
+import { reportTypesFor } from "@/modules/governance/schemas/report";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { getProjectCached } from "../../../get-project";
 import { parseProjectId } from "../../../project-id";
@@ -32,14 +33,13 @@ export default async function GovernanceReportPage({
   if (projectId === null || parsedReportId === null) notFound();
 
   const project = await orNotFound(getProjectCached(projectId, session.userId));
-  if (project.GovernanceMode !== "PRINCE2") notFound();
-
   const [bundle, settings, allows] = await Promise.all([
     getGovernanceReport(parsedReportId, session.userId).catch(() => null),
     getGovernanceSettings(session.userId),
     getProjectPermissions(projectId, session.userId),
   ]);
   if (bundle === null || bundle.report.projectId !== projectId) notFound();
+  if (!reportTypesFor(project.GovernanceMode).includes(bundle.report.reportType)) notFound();
 
   const preview = buildReportDocument(
     bundle.report,

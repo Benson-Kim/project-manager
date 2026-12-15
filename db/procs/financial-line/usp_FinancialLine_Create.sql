@@ -3,7 +3,8 @@
 -- Access: Manager with 'financials:create' on the financial's project (usp_Financial_AssertAccess).
 -- Validation (50004): section operating / capital / other; description 1-255; category and
 --   funding source at most 150; supplier 255; G/L 100; comments 1000; the tax profile, when set,
---   is a live profile of THIS financial; at most 300 live lines per financial, counted under an
+--   is a live profile of THIS financial; the supplier (@SupplierId), when set, is a live supplier of
+--   the financial's project; at most 300 live lines per financial, counted under an
 --   update lock on the financial row, which also pins the horizon the amounts are checked against.
 -- Audited in-transaction; returns dbo.ufn_FinancialLine_Row.
 USE ProjectManager;
@@ -17,6 +18,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_FinancialLine_Create
     @Supplier              NVARCHAR(500)  = NULL,
     @GlAccount             NVARCHAR(200)  = NULL,
     @FinancialTaxProfileId INT            = NULL,
+    @SupplierId            INT            = NULL,
     @IsRecurrent           BIT            = 0,
     @Comments              NVARCHAR(2000) = NULL,
     @AmountsJson           NVARCHAR(MAX)  = N'[]',
@@ -46,8 +48,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @First SMALLINT, @Horizon TINYINT;
-    SELECT @First = FirstFiscalYear, @Horizon = HorizonYears
+    DECLARE @First SMALLINT, @Horizon TINYINT, @ProjectId INT;
+    SELECT @First = FirstFiscalYear, @Horizon = HorizonYears, @ProjectId = ProjectId
     FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @First IS NULL
@@ -61,11 +63,16 @@ BEGIN
                          AND FinancialId = @FinancialId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:The tax profile does not belong to this financial', 1;
 
+    IF @SupplierId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Supplier
+                       WHERE SupplierId = @SupplierId AND ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:The supplier does not belong to this project', 1;
+
     INSERT INTO app.FinancialLine (FinancialId, [Section], [Description], CostCategory, FundingSource,
-                                   Supplier, GlAccount, FinancialTaxProfileId, IsRecurrent, Comments,
+                                   Supplier, SupplierId, GlAccount, FinancialTaxProfileId, IsRecurrent, Comments,
                                    SortOrder, CreatedBy)
     VALUES (@FinancialId, @Section, @Description, @CostCategory, @FundingSource,
-            @Supplier, @GlAccount, @FinancialTaxProfileId, ISNULL(@IsRecurrent, 0), @Comments,
+            @Supplier, @SupplierId, @GlAccount, @FinancialTaxProfileId, ISNULL(@IsRecurrent, 0), @Comments,
             ISNULL((SELECT MAX(SortOrder) FROM app.FinancialLine
                     WHERE FinancialId = @FinancialId AND [Section] = @Section AND IsDeleted = 0), 0) + 1,
             @ActorUserId);
@@ -75,8 +82,9 @@ BEGIN
          @FinancialLineId = @Id, @AmountsJson = @AmountsJson,
          @FirstFiscalYear = @First, @HorizonYears = @Horizon;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.FinancialLine', CAST(@Id AS NVARCHAR(64)),
+            @ProjectId, NULLIF(LEFT(@Description, 255), N''),
             (SELECT * FROM dbo.ufn_FinancialLine_Row(@Id) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

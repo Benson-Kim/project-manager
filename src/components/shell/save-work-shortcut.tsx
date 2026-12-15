@@ -3,7 +3,14 @@
 import { useEffect } from "react";
 import { useToast } from "@/components/ui/toast";
 import { messages } from "@/lib/messages";
-import { DIALOG, formToSave, isSaveShortcut, isWorkForm, type SaveCandidates } from "./save-work";
+import {
+  DIALOG,
+  isSaveShortcut,
+  isWorkForm,
+  registeredSaveWork,
+  saveTarget,
+  type SaveCandidates,
+} from "./save-work";
 
 type DesktopBridge = { onSaveWork?: (listener: () => void) => () => void };
 
@@ -38,16 +45,20 @@ function candidates(from: Element | null): SaveCandidates<HTMLFormElement> {
   };
 }
 
-/** Ctrl+S, and Save on the desktop app's right-click menu, press the Save button of the form being edited. */
+/**
+ * Ctrl+S, and Save on the desktop app's right-click menu, press the Save button of the form being
+ * edited, or save the open work that registered itself (a notebook page, a drawing).
+ */
 export function SaveWorkShortcut() {
   const { toast } = useToast();
 
   useEffect(() => {
     let menuTarget: EventTarget | null = null;
     const save = (from: Element | null) => {
-      const form = formToSave(candidates(from));
-      const button = form && saveButton(form);
-      if (form && button) form.requestSubmit(button);
+      const target = saveTarget(candidates(from), registeredSaveWork());
+      if (target && "work" in target) return target.work();
+      const button = target && saveButton(target.form);
+      if (target && button) target.form.requestSubmit(button);
       else toast({ variant: "info", title: messages.app.nothingToSave });
     };
     const onKey = (event: KeyboardEvent) => {

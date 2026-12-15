@@ -34,8 +34,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = BoardId FROM app.Board WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = BoardId, @ProjectId = ProjectId FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Board not found', 1;
@@ -87,18 +87,25 @@ BEGIN
         WHERE BoardId = @BoardId AND BoardColumnId = @BoardColumnId AND IsDeleted = 0;
     END;
 
+    DECLARE @ColName NVARCHAR(255) =
+        (SELECT LEFT([Name], 255) FROM app.BoardColumn WHERE BoardColumnId = @BoardColumnId);
+
     UPDATE app.BoardColumn SET
         IsDeleted = 1,
         DeletedAtUtc = SYSUTCDATETIME(),
         DeletedBy = @ActorUserId
     WHERE BoardColumnId = @BoardColumnId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Delete', N'app.BoardColumn', CAST(@BoardColumnId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Delete', N'app.BoardColumn', CAST(@BoardColumnId AS NVARCHAR(64)), @ProjectId, @ColName,
             (SELECT @BoardId AS BoardId, @Cards AS CardCount
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
             (SELECT @TargetColumnId AS MovedToColumnId, @Cards AS MovedCards
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board', @EntityId = @BoardId;
 
     COMMIT;
 

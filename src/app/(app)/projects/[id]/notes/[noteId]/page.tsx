@@ -4,9 +4,11 @@ import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
 import { orNotFound } from "@/lib/row-access";
+import { permissionCheck } from "@/lib/auth/rbac";
 import { NotebookPage } from "@/modules/notes/components/notebook-page";
 import { getNoteWorkspace } from "@/modules/notes/repository/notes";
-import { getProjectPermissions } from "@/modules/projects/repository/project-access";
+import { getProjectAccessInfo } from "@/modules/projects/repository/project-access";
+import { getProjectCached } from "../../get-project";
 import { parseProjectId } from "../../project-id";
 
 export const metadata: Metadata = {
@@ -29,11 +31,21 @@ export default async function NotePage({
   const noteId = parseProjectId(rawNoteId);
   if (projectId === null || noteId === null) notFound();
 
-  const [workspace, allows] = await Promise.all([
+  const [workspace, access, project] = await Promise.all([
     orNotFound(getNoteWorkspace(noteId, session.userId)),
-    getProjectPermissions(projectId, session.userId),
+    getProjectAccessInfo(projectId, session.userId),
+    orNotFound(getProjectCached(projectId, session.userId)),
   ]);
+  const allows = permissionCheck(access);
+  if (!allows("notes:read")) notFound();
   if (!guardProjectScope(workspace.note, projectId)) notFound();
 
-  return <NotebookPage workspace={workspace} allows={allows} />;
+  return (
+    <NotebookPage
+      workspace={workspace}
+      allows={allows}
+      project={{ name: project.ProjectName, canShareTemplates: access.level === "Manager" }}
+      isExternal={access.isExternal}
+    />
+  );
 }

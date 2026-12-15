@@ -35,6 +35,8 @@ const MODULES: Record<string, string> = {
   "quality-record": "governance",
   "project-benefit": "governance",
   "follow-on-action": "governance",
+  // The product register: one description per product of the plan (migration 147).
+  "product-description": "governance",
   // The lessons log and the cross-project lessons library (migration 120).
   lesson: "governance",
   // The governance reports a board reads, and the cover block they carry (migration 121).
@@ -63,9 +65,18 @@ const MODULES: Record<string, string> = {
   "financial-transaction": "financial-tax-invoices",
   "financial-tax-profile": "financial-tax-invoices",
   "project-math": "financials",
+  // Baselines freeze the work breakdown, so they are read and written under its permissions.
+  "project-baseline": "key-deliverables",
   project: "projects",
   "project-assignee": "projects",
+  "project-audit": "projects",
+  "recycle-bin": "projects",
   search: "projects",
+  // The project calendar (ADR-0091): Viewer on the project, each kind filtered by its own
+  // section's read permission and visibility inside.
+  "project-calendar": "projects",
+  // Escalation rules shape how the project raises alerts, so only its Manager changes them.
+  "escalation-rule": "projects",
   meeting: "meetings",
   // @ mentions (migration 106): written from the meeting minutes today, and
   // guarded as the text that carries them is.
@@ -82,7 +93,10 @@ const MODULES: Record<string, string> = {
 /** Proc name suffix -> permission verb. */
 const VERBS: Record<string, string> = {
   GetById: "read",
+  GetByIdForProject: "audit",
   List: "read",
+  ListForProject: "audit",
+  Restore: "restore",
   ListForLocation: "read",
   ListCalendar: "read",
   // The planner's placed to-dos (migration 082).
@@ -102,6 +116,8 @@ const VERBS: Record<string, string> = {
   // Boards (ADR-0038): the whole board in five sets, and the card sheet's assignee picker.
   GetBoard: "read",
   ListAssignees: "read",
+  // What a stakeholder still holds, read before removing them (ADR-0083).
+  GetUsage: "read",
   Create: "create",
   // Packaging adds board cards, with read access to each source requirement project.
   Package: "create",
@@ -210,6 +226,8 @@ const EXEMPT: Record<string, string> = {
     "internal: holds one space's whiteboard names inside the create and rename procs, after their access check",
   usp_RequirementCanvas_AssertDetails:
     "internal: runs inside the canvas write procs, after their access check",
+  usp_ProductDescription_AssertFields:
+    "internal: runs inside the product description create and update procs, after their access check",
   usp_Todo_FollowBoardCards:
     "internal: runs inside usp_Board_SetProject and usp_BoardCard_Delete, after their access check",
   usp_RequirementLinkRule_List: "app-wide settings, not project data; any active user reads them",
@@ -260,8 +278,22 @@ const EXEMPT: Record<string, string> = {
     "checks a column's work-in-progress limit inside the card write procs' transaction, after their own access check; it refuses to run outside one",
   usp_BoardCard_AssertAssignee:
     "checks an assignee against the board's project inside the card write procs' transaction, after their own access check; it refuses to run outside one",
+  usp_Project_PortfolioSummary:
+    "filters active projects via ufn_AccessLevel_Resolve + per-module ufn_Permission_CanRead + ufn_Visibility_CanSee",
   usp_Requirement_AssertPlanning:
     "checks the planning fields inside the requirement write procs' transaction, after their own access check; it refuses to run outside one",
+  // Purchase orders and logged time (migration 132).
+  usp_FinancialTransaction_AssertLinks:
+    "checks a transaction's kind, purchase order and supplier inside the transaction write procs' transaction, after their own access check; it refuses to run outside one",
+  usp_DailyActivity_AssertTimeLinks:
+    "checks logged hours, rate and what they are logged against inside the activity write procs' transaction, after their own access check; it refuses to run outside one",
+  // Project templates (migration 138): the gates every way of making a project shares.
+  usp_Project_AssertCreateRoom:
+    "the create limit inside usp_Project_Create and usp_Project_Clone's transaction; any user may create a project, and it refuses to run outside one",
+  usp_Project_AddCreator:
+    "makes the creator the new project's Manager inside usp_Project_Create and usp_Project_Clone's transaction; it refuses to run outside one",
+  usp_Project_CloneColumns:
+    "copies register columns inside usp_Project_Clone's transaction, after its access check, skipping a register the actor cannot read; it refuses to run outside one",
 };
 
 /**
@@ -451,6 +483,9 @@ const VERB_BY_PROC: Record<string, string> = {
   usp_FollowOnAction_ListForTransfer: "read",
   usp_Lesson_ListForTransfer: "read",
   usp_GovernanceReport_ListForTransfer: "read",
+  usp_ProductDescription_ListForTransfer: "read",
+  // The product register's tiles read the register.
+  usp_ProductDescription_Summary: "read",
   usp_RequirementLink_Create: "update",
   usp_RequirementLink_Delete: "update",
   usp_Requirement_DeleteImpact: "delete",
@@ -476,6 +511,29 @@ const VERB_BY_PROC: Record<string, string> = {
   // Project Math inputs (one row per project, under financials).
   usp_ProjectMathState_Get: "read",
   usp_ProjectMathState_Save: "update",
+  usp_RecycleBin_List: "restore",
+  // Choosing Standard or PRINCE2 governance reshapes the project, so only its Manager does it.
+  usp_Project_SetGovernanceMode: "manage",
+  // Viewer on the charter; each metric block is gated by ufn_Permission_CanRead inside.
+  usp_Project_HealthSummary: "read",
+  // Capturing a baseline makes a new snapshot of the plan.
+  usp_ProjectBaseline_Capture: "create",
+  // Budget control (migration 132): syncing rewrites linked lines' amounts; the reconciliation
+  // and earned value read the financials; copying a figure into the charter edits the charter.
+  usp_FinancialLine_SyncFromWbs: "update",
+  usp_Financial_GetReconciliation: "read",
+  usp_Financial_GetEvmSnapshot: "read",
+  usp_Project_SetCharterEstimate: "update",
+  // Turning an escalation on or off, or changing its threshold, edits the project's settings.
+  usp_EscalationRule_Upsert: "update",
+  // Marking a project as a template is a charter setting, so only its Manager does it.
+  usp_Project_SetTemplate: "manage",
+  // Cloning reads the source project; the new project is made through the create gate.
+  usp_Project_Clone: "read",
+  // Flow metrics read the board.
+  usp_Board_GetMetrics: "read",
+  // A meeting's print layout is part of its minutes.
+  usp_Meeting_SetPrintLayout: "update",
   // Noting that the reader downloaded a to-do to their own calendar changes only their own row,
   // never the to-do: anyone who can read it may add it (ADR-0086 step 1).
   usp_TodoItem_RecordCalendarAdd: "read",
@@ -536,6 +594,39 @@ const writeChecks = (proc: Proc) =>
   [...proc.source.matchAll(WHOLE_CALL)]
     .map(([call]) => call)
     .filter((call) => /@MinLevel\s*=\s*N'(Contributor|Manager)'/.test(call));
+const readChecks = (proc: Proc) =>
+  [...proc.source.matchAll(WHOLE_CALL)]
+    .map(([call]) => call)
+    .filter((call) => /@MinLevel\s*=\s*N'Viewer'/.test(call));
+
+describe("read checks name their permission for per-person read denials", () => {
+  const reads = procs.filter(
+    (p) =>
+      !(p.name in EXEMPT) &&
+      !(p.name in CROSS_SCOPE) &&
+      !(p.name in CREATOR_DELETE) &&
+      verbOf(p.name) === "read",
+  );
+
+  it.each(
+    reads
+      .filter((p) => (OVERRIDABLE_MODULES as readonly string[]).includes(MODULES[p.folder]!))
+      .map((p) => [p.name, p] as const),
+  )("%s passes exactly <module>:read on every Viewer read check", (name, proc) => {
+    const permission = `${MODULES[proc.folder]}:read`;
+    const checks = readChecks(proc);
+    expect(checks, name).not.toHaveLength(0);
+    for (const call of checks) expect(call, name).toContain(`@Permission = N'${permission}'`);
+  });
+
+  it.each(
+    reads
+      .filter((p) => !(OVERRIDABLE_MODULES as readonly string[]).includes(MODULES[p.folder]!))
+      .map((p) => [p.name, p] as const),
+  )("%s (charter / team) never lets an override decide", (name, proc) => {
+    for (const call of readChecks(proc)) expect(call, name).not.toContain("@Permission");
+  });
+});
 
 describe("write checks name their permission for per-person overrides (ADR-0024)", () => {
   const writes = procs.filter(
@@ -638,6 +729,10 @@ describe("a cross-scope proc asks every scope it crosses (ADR-0038 decision 23)"
 const UNSCOPED: Record<string, string> = {
   "access-level": "the access helpers themselves — they resolve the rule every other proc calls",
   "alert-subscription": "per-user push endpoints, keyed by the authenticated actor",
+  assignment:
+    "the actor's own work across projects, each row passing ufn_AccessLevel_Resolve, the section's read permission and ufn_Visibility_CanSee; the index writers are internal and run inside the register writers after their checks",
+  "calendar-connection":
+    "each person's own connected calendar accounts and the event links under them, keyed by the actor's user id; the background list returns ids only and each sync then runs as that user",
   "calendar-sync":
     "each person's own calendar link, keyed by the session's user id; Resolve is keyed by the token's hash and only names whose calendar it opens (ADR-0086)",
   audit:
@@ -650,16 +745,34 @@ const UNSCOPED: Record<string, string> = {
   "lookup-list":
     "global dropdown lists; usp_LookupList_Set lets Admins and Managers of a live project through in-proc (ufn_LookupList_CanEdit)",
   "non-working-day":
-    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc; someone's time off is gated by ufn_Person_CanSetTimeOff (ADR-0089)",
+    "each person's own vacation and days off, keyed by the authenticated actor; the statutory holidays are app-wide and Admin-only in-proc; someone's time off is gated by ufn_Person_CanSetTimeOff (an Admin, or a Manager of a project they are on, ADR-0089); the team view says only who is away (ADR-0090)",
+  "permission-template":
+    "global role permission presets readable by active users to configure project teams",
   person:
-    "the people directory, not project data (ADR-0089): read by every signed-in person; changed by an Admin or whoever added them, an account's person only through Users",
+    "the app-wide people directory (ADR-0083, ADR-0089): reads masked per actor, project membership resolved through ufn_AccessLevel_Resolve; writes Admin, project Manager or whoever added a person with no account, an account's person only through Users",
   "project-permission": "per-person overrides; it asserts the project itself",
+  resource:
+    "workload across the actor's readable projects; a named project asserts Viewer, and demand on any other project is only summed into one unnamed row",
   "governance-settings":
     "the one row of workspace governance settings and the PRINCE2 dropdown presets, which belong to no project: usp_GovernanceSettings_Get serves any signed-in account, and usp_GovernanceSettings_Update and usp_Governance_ApplyPrince2Presets check the Admin role themselves, as the dropdown lists and the link rules do",
   role: "the reference list of roles, holding no project's rows",
+  "search-document":
+    "the search index (ADR-0091): its writers are internal and run inside the register writers after their checks, refusing to run outside a transaction; its access rule (ufn_SearchDocument_CanSee) is applied by the search procs",
+  "calendar-feed-token":
+    "the actor's own calendar links: list and revoke are keyed by the actor, create asserts Viewer on the project itself, and resolve re-checks the link's user's access on every fetch",
+  escalation:
+    "the system evaluation run, with no actor; each recipient must pass ufn_AccessLevel_Resolve, the section's read permission and ufn_Visibility_CanSee before an alert is raised",
+  "escalation-alert":
+    "the actor's own alerts, each re-checked through ufn_AccessLevel_Resolve and the project's live state; dismissing someone else's is refused",
   user: "identity; Admin only at the action gate and in the procs (user-sql-guardrails), not per project",
   "view-preference": "per-user UI preference, keyed by the session's own user id",
   "user-preference": "the user's own settings, keyed by the session's own user id",
+  "minutes-print-template":
+    "minutes print layouts (ADR-0092): personal ones keyed by their owner, shared ones listed through ufn_AccessLevel_Resolve and ufn_Permission_CanRead(meetings), written by their owner or a Manager of their project via usp_Project_AssertAccess",
+  "edit-session":
+    "who has a record open (ADR-0092): the heartbeat asserts read on the record's project as its GetById does, and release removes only the actor's own row",
+  "note-page-template":
+    "page templates (ADR-0093): personal ones keyed by their owner, shared ones listed through ufn_AccessLevel_Resolve and ufn_Permission_CanRead(notes), written by their owner or a Manager of their project via usp_Project_AssertAccess; hidden starters keyed by the actor",
 };
 
 /**

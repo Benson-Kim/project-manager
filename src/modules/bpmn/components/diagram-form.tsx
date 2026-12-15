@@ -10,7 +10,7 @@ import { messages } from "@/lib/messages";
 import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
 import { createDiagramAction, renameDiagramAction } from "../actions";
 import { DIAGRAM_NAME_MAX } from "../model/diagram";
-import type { WithRowVer } from "./use-diagram-save";
+import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { notifySaved } from "@/lib/cross-window";
 
 const M = messages.bpmn;

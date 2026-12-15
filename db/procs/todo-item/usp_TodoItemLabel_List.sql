@@ -12,7 +12,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 1;
+         @MinLevel = N'Viewer', @Permission = N'todo-items:read', @AllowProjectless = 1;
 
     SELECT ColumnKey, Label, CAST(RowVer AS BIGINT) AS RowVer
     FROM app.TodoItemLabel

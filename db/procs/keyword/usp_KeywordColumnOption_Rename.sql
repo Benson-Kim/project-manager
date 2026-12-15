@@ -50,8 +50,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Someone else changed this choice', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Rename', N'app.KeywordColumnOption', CAST(@KeywordColumnOptionId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Rename', N'app.KeywordColumnOption', CAST(@KeywordColumnOptionId AS NVARCHAR(64)),
+            NULLIF(LEFT(@Label, 255), N''),
             (SELECT @Old AS label FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
             (SELECT @Label AS label FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

@@ -1,6 +1,6 @@
 # ADR-0083 — One person record: `app.Person` is the directory
 
-Status: Proposed · Date: 2026-12-04 · Session: people model
+Status: Accepted · 2026-12-10 (proposed 2026-12-04) · Session: people model
 Builds on ADR-0021 (per-project access levels), ADR-0002 (stored-procedure-only data access),
 ADR-0012 (the proc error contract) and ADR-0082 (migrations are a deploy step).
 **ADR-0021 is not amended and not superseded.**

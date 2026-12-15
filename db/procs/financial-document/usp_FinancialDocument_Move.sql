@@ -19,14 +19,15 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @FinancialId INT =
-        (SELECT FinancialId FROM app.FinancialDocument
-         WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0);
+    DECLARE @FinancialId INT, @DocName NVARCHAR(255);
+    SELECT @FinancialId = FinancialId, @DocName = NULLIF(LEFT(LTRIM(RTRIM([Name])), 255), N'')
+    FROM app.FinancialDocument
+    WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0;
     IF @FinancialId IS NULL
         THROW 50001, N'NOT_FOUND:Document not found', 1;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = FinancialId, @ProjectId = ProjectId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
@@ -64,8 +65,9 @@ BEGIN
             UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE FinancialDocumentId IN (@FinancialDocumentId, @NeighbourId);
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
         VALUES (@ActorUserId, N'Move', N'app.FinancialDocument', CAST(@FinancialDocumentId AS NVARCHAR(64)),
+                @ProjectId, @DocName,
                 (SELECT @Position AS SortOrder FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
                 (SELECT @Target AS SortOrder FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END;

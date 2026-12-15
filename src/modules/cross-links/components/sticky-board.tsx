@@ -9,12 +9,12 @@ import {
   type ReactNode,
 } from "react";
 import { StickyNote } from "@/components/ui/sticky-note";
-import { messages } from "@/lib/messages";
-import { StickyMark, STICKY_MARK_TRIGGER } from "./sticky-mark";
+import { FoldedNote } from "./sticky-mark";
 import {
   STICKY_NOTE_WIDTH,
   STICKY_POS_MAX,
   clampPlace,
+  stickyLeft,
   type StickyColor,
 } from "@/lib/sticky/palette";
 
@@ -85,15 +85,17 @@ export function StickyBoard({
       const rect = board.current?.getBoundingClientRect();
       if (!rect || readOnly) return;
       event.preventDefault();
+      // Taken hold of where it is drawn, which a narrow window can move in from where it was put.
+      const x = clampPlace(note.x, Math.max(rect.width - STICKY_NOTE_WIDTH, 0));
       grab.current = {
         key: note.key,
-        dx: event.clientX - rect.left - note.x,
+        dx: event.clientX - rect.left - x,
         dy: event.clientY - rect.top - note.y,
-        fromX: note.x,
+        fromX: x,
         fromY: note.y,
       };
-      atRef.current = { x: note.x, y: note.y };
-      setAt({ x: note.x, y: note.y });
+      atRef.current = { x, y: note.y };
+      setAt({ x, y: note.y });
       setHeld(note.key);
     },
     [readOnly],
@@ -147,17 +149,15 @@ export function StickyBoard({
       {notes.map((note) => {
         if (note.hidden)
           return (
-            <button
+            <FoldedNote
               key={note.key}
-              type="button"
-              data-testid={`sticky-note-${note.key}-mark`}
-              aria-label={messages.sticky.show(note.markLabel ?? note.text.slice(0, 40))}
-              onClick={() => onHide?.(note.key, false)}
-              style={{ left: `${note.x}px`, top: `${note.y}px` }}
-              className={`${STICKY_MARK_TRIGGER} pointer-events-auto absolute`}
-            >
-              <StickyMark kind="linked" color={note.color} size="dock" />
-            </button>
+              testId={`sticky-note-${note.key}-mark`}
+              label={note.markLabel ?? note.text.slice(0, 40)}
+              color={note.color}
+              x={note.x}
+              y={note.y}
+              onOpen={() => onHide?.(note.key, false)}
+            />
           );
         const moving = held === note.key && at !== null;
         return (
@@ -168,6 +168,7 @@ export function StickyBoard({
             color={note.color}
             x={moving ? at.x : note.x}
             y={moving ? at.y : note.y}
+            left={stickyLeft(moving ? at.x : note.x)}
             readOnly={readOnly || note.readOnly}
             maxLength={note.maxLength}
             placeholder={note.placeholder}

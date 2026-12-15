@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { messages } from "@/lib/messages";
+import { visibilityScopeSchema } from "@/lib/visibility";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 import {
   PAGE_LAYOUT_MAX,
@@ -47,6 +48,7 @@ export const noteRowSchema = z.object({
   StatusKey: z.enum(NOTE_STATUSES).nullable(),
   TargetDate: z.coerce.date().nullable(),
   TagsJson: z.string().nullable(),
+  VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
@@ -107,6 +109,7 @@ export interface NoteWorkspace {
 export const createNoteSchema = z.object({
   projectId: z.preprocess((v) => (v === undefined || v === "" ? null : v), id.nullable()),
   title,
+  visibilityScope: visibilityScopeSchema.optional(),
 });
 const tags = z
   .array(z.string().trim().min(1).max(NOTE_TAG_MAX))
@@ -134,6 +137,7 @@ export const updateNoteSchema = z.object({
     .nullish()
     .transform((v) => v || null),
   tags,
+  visibilityScope: visibilityScopeSchema.optional(),
   rowVer: rowVerSchema,
 });
 export const deleteNoteSchema = z.object({ noteId: id, rowVer: rowVerSchema });

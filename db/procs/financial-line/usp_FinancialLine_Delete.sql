@@ -13,8 +13,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @FinancialId INT;
-    SELECT @FinancialId = FinancialId FROM app.FinancialLine
+    DECLARE @FinancialId INT, @DisplayName NVARCHAR(255);
+    SELECT @FinancialId = FinancialId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([Description])), 255), N'')
+    FROM app.FinancialLine
     WHERE FinancialLineId = @FinancialLineId AND IsDeleted = 0;
     IF @FinancialId IS NULL
         THROW 50001, N'NOT_FOUND:Budget line not found', 1;
@@ -25,8 +26,9 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK) WHERE FinancialId = @FinancialId;
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = FinancialId, @ProjectId = ProjectId
+    FROM app.Financial WITH (UPDLOCK, HOLDLOCK) WHERE FinancialId = @FinancialId;
 
     IF EXISTS (SELECT 1 FROM app.FinancialTransaction WHERE FinancialLineId = @FinancialLineId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:This line has transactions; remove or move them first', 1;
@@ -43,8 +45,8 @@ BEGIN
         THROW 50002, N'CONFLICT:The budget line was changed by someone else', 1;
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.FinancialLine', CAST(@FinancialLineId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.FinancialLine', CAST(@FinancialLineId AS NVARCHAR(64)), @ProjectId, @DisplayName, @Before);
 
     COMMIT;
 END;

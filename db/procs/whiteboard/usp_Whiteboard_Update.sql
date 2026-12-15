@@ -17,8 +17,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Found BIT = 0, @RowProjectId INT, @CurrentVer BIGINT, @OldJson NVARCHAR(MAX);
-    SELECT @Found = 1, @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldJson = BoardJson
+    DECLARE @Found BIT = 0, @RowProjectId INT, @CurrentVer BIGINT, @OldJson NVARCHAR(MAX), @DisplayName NVARCHAR(255);
+    SELECT @Found = 1, @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldJson = BoardJson,
+           @DisplayName = NULLIF(LEFT(Name, 255), N'')
     FROM app.Whiteboard
     WHERE WhiteboardId = @WhiteboardId AND IsDeleted = 0;
     IF @Found = 0
@@ -50,8 +51,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Whiteboard was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Whiteboard', CAST(@WhiteboardId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Whiteboard', CAST(@WhiteboardId AS NVARCHAR(64)),
+            @DisplayName,
             (SELECT (SELECT COUNT(*) FROM OPENJSON(@OldJson, N'$.elements')) AS elements
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
             (SELECT (SELECT COUNT(*) FROM OPENJSON(@BoardJson, N'$.elements')) AS elements

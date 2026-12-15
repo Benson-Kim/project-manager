@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { execProc } from "@/lib/db";
+import { personRef } from "@/modules/people/schemas/person-ref";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import {
   createProjectInput,
@@ -23,12 +24,18 @@ import type { ProjectOption } from "../project-options";
  */
 
 function toProcParams(input: CreateProjectParsed) {
+  const manager = personRef(input.projectManagerPersonId, input.projectManager);
+  const analyst = personRef(input.businessAnalystPersonId, input.businessAnalyst);
+  const sponsor = personRef(input.projectSponsorPersonId, input.projectSponsor);
   return {
     ProjectName: input.projectName,
-    ProjectManager: input.projectManager ?? null,
-    BusinessAnalyst: input.businessAnalyst ?? null,
+    ProjectManager: manager.text,
+    BusinessAnalyst: analyst.text,
     ProjectDocs: input.projectDocs ?? null,
-    ProjectSponsor: input.projectSponsor ?? null,
+    ProjectSponsor: sponsor.text,
+    ProjectManagerPersonId: manager.personId,
+    BusinessAnalystPersonId: analyst.personId,
+    ProjectSponsorPersonId: sponsor.personId,
     DateOfProject: input.dateOfProject ?? null,
     ProblemStatement: input.problemStatement ?? null,
     CurrentState: input.currentState ?? null,
@@ -66,6 +73,18 @@ function toProcParams(input: CreateProjectParsed) {
     /** The objectives travel as a JSON array of labels; null is "the form did not show it". */
     ObjectiveAlignment:
       input.objectiveAlignment == null ? null : JSON.stringify(input.objectiveAlignment),
+    ...scheduleParams(input),
+  };
+}
+
+/** Sent only when set: a form without them keeps the project's. The governance mode, code and
+ *  tailoring notes are not the project form's; they go through the governance settings. */
+function scheduleParams(input: CreateProjectParsed) {
+  return {
+    ...(input.progressRollupMode === undefined
+      ? {}
+      : { ProgressRollupMode: input.progressRollupMode }),
+    ...(input.workingDaysMode === undefined ? {} : { WorkingDaysMode: input.workingDaysMode }),
   };
 }
 
@@ -117,8 +136,9 @@ export async function listProjects(
 export const PROJECT_LIST_PAGE_MAX = 100;
 const PROJECT_OPTION_PAGES_MAX = 100;
 
-export const listProjectOptions = cache(async (actorUserId: number): Promise<ProjectOption[]> => {
-  const options: ProjectOption[] = [];
+/** Every project the actor can see, by name: the rows the options and the template picker read. */
+export const listAllProjects = cache(async (actorUserId: number): Promise<ProjectListRow[]> => {
+  const all: ProjectListRow[] = [];
   for (let page = 1; page <= PROJECT_OPTION_PAGES_MAX; page++) {
     const rows = await listProjects(
       { q: undefined, sort: "ProjectName", dir: "asc", view: undefined, page },
@@ -126,13 +146,19 @@ export const listProjectOptions = cache(async (actorUserId: number): Promise<Pro
       {},
       PROJECT_LIST_PAGE_MAX,
     );
-    for (const row of rows) {
-      options.push({ id: row.ProjectId, name: row.ProjectName, access: row.ActorAccess });
-    }
+    all.push(...rows);
     if (rows.length < PROJECT_LIST_PAGE_MAX) break;
   }
-  return options;
+  return all;
 });
+
+export const listProjectOptions = cache(async (actorUserId: number): Promise<ProjectOption[]> =>
+  (await listAllProjects(actorUserId)).map((row) => ({
+    id: row.ProjectId,
+    name: row.ProjectName,
+    access: row.ActorAccess,
+  })),
+);
 
 export async function updateProject(
   input: UpdateProjectInput,

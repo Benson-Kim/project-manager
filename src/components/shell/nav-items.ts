@@ -43,6 +43,7 @@ export const settingsNavItem: NavItem = {
 /** Header page title for the current pathname (top-level routes from the nav registry). */
 export function pageTitleFor(pathname: string): string {
   if (pathname === "/projects/new") return messages.projects.newProject;
+  if (pathname === "/projects/new/template") return messages.projectTemplates.newFromTemplate;
   if (pathname === "/change-password") return messages.auth.changePasswordTitle;
   if (pathname === "/search") return messages.search.title;
   const all = [...navItems, settingsNavItem];

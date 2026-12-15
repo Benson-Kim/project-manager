@@ -30,8 +30,9 @@ BEGIN
     VALUES (@ProjectId, @Name, N'{"version":1,"elements":[],"appState":{"viewBackgroundColor":"#ffffff"}}', @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Whiteboard', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.Whiteboard', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(@Name, 255), N''),
             (SELECT @Id AS whiteboardId, @ProjectId AS projectId, @Name AS name
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 

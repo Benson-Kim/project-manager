@@ -51,6 +51,18 @@ export const DEFAULT_DOCUMENT_NUMBER_PATTERN = "{PREFIX}-{PROJECT}-{CODE}-{SEQ}"
 /** How many digits a sequence number is padded to. */
 export const SEQUENCE_DIGITS = 4;
 
+/** The longest document number the register holds. */
+export const DOCUMENT_NUMBER_MAX = 120;
+
+/** The longest each token can become: the prefix limit, the project code or the first 40
+ * characters of its name, a report code, and an INT's digits. */
+const TOKEN_LONGEST: Readonly<Record<string, number>> = {
+  "{PREFIX}": 32,
+  "{PROJECT}": 40,
+  "{CODE}": 3,
+  "{SEQ}": 10,
+};
+
 /** Pad a sequence number the way the templates do: 1 reads as 0001. */
 export function formatSequence(seq: number): string {
   const safe = Number.isFinite(seq) && seq > 0 ? Math.floor(seq) : 1;
@@ -83,10 +95,26 @@ export function expandDocumentNumber(pattern: string, parts: DocumentNumberParts
   const source = pattern.trim() === "" ? DEFAULT_DOCUMENT_NUMBER_PATTERN : pattern;
   const expanded = source
     .replace(/\{PREFIX\}/g, sanitiseToken(parts.prefix))
-    .replace(/\{PROJECT\}/g, sanitiseToken(parts.project).slice(0, 40))
+    .replace(/\{PROJECT\}/g, sanitiseToken(parts.project).slice(0, TOKEN_LONGEST["{PROJECT}"]))
     .replace(/\{CODE\}/g, sanitiseToken(parts.code))
     .replace(/\{SEQ\}/g, formatSequence(parts.seq));
   const collapsed = collapseSeparators(expanded);
   if (collapsed === "") return `${sanitiseToken(parts.code)}-${formatSequence(parts.seq)}`;
-  return collapsed.slice(0, 120);
+  return collapsed.slice(0, DOCUMENT_NUMBER_MAX);
+}
+
+/**
+ * The longest number a pattern can make, so a pattern that would push the sequence past the end
+ * of the register's column is refused when it is saved. The database matches tokens whatever their
+ * case, so this does too.
+ */
+export function longestDocumentNumber(pattern: string): number {
+  let rest = pattern.trim();
+  let longest = 0;
+  for (const [token, width] of Object.entries(TOKEN_LONGEST)) {
+    const parts = rest.split(new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
+    longest += (parts.length - 1) * width;
+    rest = parts.join("");
+  }
+  return longest + rest.length;
 }

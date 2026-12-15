@@ -1949,6 +1949,14 @@ test("Gantt critical path: highlights critical chain and arrow, leaves slack out
 }) => {
   test.slow();
   const stamp = Date.now();
+  // Float is measured against the project's end date when it has one, so the chain ends there.
+  await page.goto("/projects/2");
+  await expect(page.getByTestId("project-form")).toBeVisible();
+  const projectEnd = await page
+    .getByTestId("project-form")
+    .locator('input[name="endDate"]')
+    .inputValue();
+
   await page.goto("/projects/2/deliverables/gantt?view=gantt&scale=day");
   await expect(page.getByTestId("gantt-board")).toBeVisible();
   await closeAlarmToast(page);
@@ -1972,7 +1980,9 @@ test("Gantt critical path: highlights critical chain and arrow, leaves slack out
     await expect(page.getByTestId("wbs-saving")).toBeHidden({ timeout: 15_000 });
   };
 
-  // The chain starts after the latest dated day on the project, so no other item ends later.
+  // With an end date the chain finishes on it, and everything later is over it whatever its float.
+  // Without one the chain starts after the latest dated day on the project, so no other item ends
+  // later. Either way the chain has no float and the slack item several days of it.
   const shownDates = await page
     .getByTestId("gantt-board")
     .locator(
@@ -1984,7 +1994,9 @@ test("Gantt critical path: highlights critical chain and arrow, leaves slack out
     .match(/\d{4}-\d{2}-\d{2}/g)
     ?.sort()
     .pop();
-  const base = plusDays(lastDay ?? new Date().toISOString().slice(0, 10), 7);
+  const base = projectEnd
+    ? plusDays(projectEnd, -9)
+    : plusDays(lastDay ?? new Date().toISOString().slice(0, 10), 7);
   await setDates(firstId, base, plusDays(base, 4));
   await setDates(secondId, plusDays(base, 5), plusDays(base, 9));
   await setDates(slackId, base, plusDays(base, 2));

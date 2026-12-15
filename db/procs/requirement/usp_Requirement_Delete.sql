@@ -86,17 +86,19 @@ BEGIN
     FROM app.RequirementDeliverable AS a
     JOIN @Doomed AS d ON d.RequirementId = a.RequirementId;
 
-    DECLARE @Before TABLE (RequirementId INT PRIMARY KEY, BeforeJson NVARCHAR(MAX) NOT NULL);
-    INSERT INTO @Before (RequirementId, BeforeJson)
+    DECLARE @Before TABLE (RequirementId INT PRIMARY KEY, DisplayName NVARCHAR(255) NULL, BeforeJson NVARCHAR(MAX) NOT NULL);
+    INSERT INTO @Before (RequirementId, DisplayName, BeforeJson)
     SELECT d.RequirementId,
+           NULLIF(LEFT(LTRIM(RTRIM(r.Requirement)), 255), N''),
            (SELECT r.RequirementId, r.ProjectId, r.RequirementType, r.Number, r.ParentRequirementId,
                    r.Requirement, r.IsMet,
                    l.ValidatesJson, l.ValidatedByJson, l.DeliverablesJson
             FROM app.Requirement AS r
-            OUTER APPLY dbo.ufn_Requirement_Links(r.RequirementId) AS l
+            OUTER APPLY dbo.ufn_Requirement_Links(r.RequirementId, N'Admin', @ActorUserId) AS l
             WHERE r.RequirementId = d.RequirementId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @Doomed AS d;
+    FROM @Doomed AS d
+    JOIN app.Requirement AS r ON r.RequirementId = d.RequirementId;
 
     UPDATE app.Requirement SET
         IsDeleted    = 1,
@@ -139,13 +141,15 @@ BEGIN
         FROM app.Requirement AS r
         JOIN @Promoted AS p ON p.RequirementId = r.RequirementId;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-        SELECT @ActorUserId, N'Update', N'app.Requirement', CAST(p.RequirementId AS NVARCHAR(64)),
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+        SELECT @ActorUserId, @RowProjectId, N'Update', N'app.Requirement', CAST(p.RequirementId AS NVARCHAR(64)),
+               NULLIF(LEFT(LTRIM(RTRIM(r.Requirement)), 255), N''),
                (SELECT @RequirementId AS ParentRequirementId, p.OldNumber AS Number
                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
                (SELECT @ParentId AS ParentRequirementId, p.NewNumber AS Number
                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
-        FROM @Promoted AS p;
+        FROM @Promoted AS p
+        JOIN app.Requirement AS r ON r.RequirementId = p.RequirementId;
     END
 
     DELETE t FROM app.RequirementTrace AS t
@@ -166,10 +170,14 @@ BEGIN
         ON o.RequirementId = d.RequirementId AND o.KeyDeliverableId = d.KeyDeliverableId
     WHERE d.SortOrder <> o.Position;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    SELECT @ActorUserId, N'Delete', N'app.Requirement',
-           CAST(b.RequirementId AS NVARCHAR(64)), b.BeforeJson
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    SELECT @ActorUserId, @RowProjectId, N'Delete', N'app.Requirement',
+           CAST(b.RequirementId AS NVARCHAR(64)), b.DisplayName, b.BeforeJson
     FROM @Before AS b;
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
+
+    EXEC internal.usp_SearchDocument_SyncProject @ProjectId = @RowProjectId;
 
     COMMIT;
 

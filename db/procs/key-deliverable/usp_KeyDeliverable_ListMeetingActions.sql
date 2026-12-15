@@ -11,11 +11,20 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @ProjectId INT;
-    SELECT @ProjectId = kd.ProjectId
+    DECLARE @ProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @ProjectId = kd.ProjectId, @VisibilityScope = kd.VisibilityScope
     FROM app.KeyDeliverable AS kd
     WHERE kd.KeyDeliverableId = @KeyDeliverableId AND kd.IsDeleted = 0;
     IF @ProjectId IS NULL
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -35,7 +44,9 @@ BEGIN
     FROM app.MeetingActionWbsLink AS l
     JOIN app.MeetingActionItem AS ai ON ai.MeetingActionItemId = l.MeetingActionItemId AND ai.IsDeleted = 0
     JOIN app.Meeting AS m ON m.MeetingId = ai.MeetingId AND m.IsDeleted = 0 AND m.ProjectId = @ProjectId
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, m.ProjectId, m.VisibilityScope) mvis
     WHERE l.KeyDeliverableId = @KeyDeliverableId
+      AND mvis.CanSee = 1
     ORDER BY m.StartDate DESC, m.MeetingId DESC, ai.SortOrder, ai.MeetingActionItemId;
 END;
 GO

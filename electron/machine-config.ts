@@ -22,7 +22,7 @@ export interface MachineConfig {
   sql: DbTarget & { instanceName: string };
   /**
    * Optional least-privilege web-server SQL target (pm_web / app_executor).
-   * Absent on PCs provisioned before Chain 2; standard users keep starting
+   * Absent on PCs set up before this was recorded; standard users keep starting
    * without blocking while admins are offered Repair.
    */
   sqlWeb?: DbTarget & { instanceName: string };

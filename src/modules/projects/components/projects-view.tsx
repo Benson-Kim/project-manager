@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { ProjectLink } from "@/components/ui/project-link";
 import { listEmptyState } from "@/components/ui/states";
 import { dateColumn, listColumn, textColumn } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
-import { formCellSaver } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 
 import { rowAllows } from "@/lib/auth/actor-access";
@@ -15,10 +15,13 @@ import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import { ProjectHealthBadges } from "@/modules/governance/components/project-health-badges";
+import type { PortfolioProjectRow } from "@/modules/governance/schemas/portfolio";
 
 import { createProjectAction, updateProjectAction } from "../actions";
 import type { ProjectListRow, ProjectRow } from "../schemas/project";
-import { projectFormValues } from "../schemas/project-form";
+import { PROJECT_MANAGER, projectFormValues } from "../schemas/project-form";
 
 import { ProjectsToolbar } from "./projects-toolbar";
 import { PROJECT_SORT } from "../schemas/project";
@@ -54,11 +57,32 @@ function PriorityBadge({ value }: { value: string | null }) {
 type Row = ProjectListRow;
 const P = messages.projects.placeholders;
 
+/** The project manager's name in the list, or a dash when nobody is named. */
+export function ManagerName({ row }: { row: ProjectRow }) {
+  const name = PROJECT_MANAGER.label(row);
+  return name ? (
+    <span className="text-ink">{name}</span>
+  ) : (
+    <span className="text-ink-faint">—</span>
+  );
+}
+
+/** Marks a project new ones can start from. */
+function TemplateMarker({ row }: { row: ProjectRow }) {
+  return row.IsTemplate ? <Badge value={messages.projectTemplates.marker} tone="blue" /> : null;
+}
+
+/** The project manager on a project's card, when anybody is named. */
+export function ManagerLine({ row }: { row: ProjectRow }) {
+  const name = PROJECT_MANAGER.label(row);
+  return name ? <p className="text-xs text-ink-muted">{name}</p> : null;
+}
+
 const dateCell = (value: Date | null) => (
   <span className="whitespace-nowrap tabular-nums text-ink-muted">{formatDate(value) || "—"}</span>
 );
 
-const columns: DataViewColumn<Row>[] = [
+export const projectColumns: DataViewColumn<Row>[] = [
   textColumn({
     key: "ProjectName",
     header: messages.projects.name,
@@ -69,9 +93,12 @@ const columns: DataViewColumn<Row>[] = [
     maxLength: 255,
     editable: () => false,
     render: (r) => (
-      <ProjectLink projectId={r.ProjectId} className="font-medium text-accent">
-        {r.ProjectName}
-      </ProjectLink>
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <ProjectLink projectId={r.ProjectId} className="font-medium text-accent">
+          {r.ProjectName}
+        </ProjectLink>
+        <TemplateMarker row={r} />
+      </span>
     ),
   }),
   listColumn({
@@ -113,16 +140,11 @@ const columns: DataViewColumn<Row>[] = [
     key: "ProjectManager",
     header: messages.projects.manager,
     priority: 2,
-    field: "projectManager",
-    value: (r) => r.ProjectManager,
+    field: PROJECT_MANAGER.field,
+    value: PROJECT_MANAGER.label,
     placeholder: P.manager,
     maxLength: 255,
-    render: (r) =>
-      r.ProjectManager ? (
-        <span className="text-ink">{r.ProjectManager}</span>
-      ) : (
-        <span className="text-ink-faint">—</span>
-      ),
+    render: (r) => <ManagerName row={r} />,
   }),
   dateColumn({
     key: "StartDate",
@@ -144,8 +166,38 @@ const columns: DataViewColumn<Row>[] = [
   }),
 ];
 
+const H = messages.governance.portfolio;
+
+/** The read-only health column the toolbar toggle adds; it never takes a datasheet editor. */
+function healthColumn(health: ReadonlyMap<number, PortfolioProjectRow>): DataViewColumn<Row> {
+  return {
+    key: "PortfolioHealth",
+    header: messages.projects.healthAndBurn,
+    priority: 1,
+    render: (r) => <ProjectHealthBadges row={health.get(r.ProjectId)} />,
+  };
+}
+
+function HealthToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      data-testid="toggle-project-health"
+      onClick={onToggle}
+      className="min-h-10 shrink-0 rounded-md border border-line px-3 text-sm text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
+    >
+      {on ? H.hideHealth : H.showHealth}
+    </button>
+  );
+}
+
 /** Datasheet edits go through the same update action as the charter. */
-const saveCell = formCellSaver<Row, ProjectRow>(projectFormValues, updateProjectAction);
+export const saveProjectCell = personCellSaver<Row, ProjectRow>(
+  projectFormValues,
+  updateProjectAction,
+  { rowId: (row) => row.ProjectId, cells: [PROJECT_MANAGER] },
+);
 const canEditRow = rowAllows("projects:update");
 
 /**
@@ -162,8 +214,14 @@ export function ProjectsView({
   filtersActive,
   canCreate,
   newProjectAction,
+  fromTemplateAction,
+  portfolioHealth,
 }: {
   rows: ProjectListRow[];
+  /** Shown in the toolbar to people who may create a project. */
+  fromTemplateAction?: React.ReactNode;
+  /** Health per readable project; null or omitted hides the toggle (the summary did not load). */
+  portfolioHealth?: readonly PortfolioProjectRow[] | null;
   /** Shows the datasheet's new-entry row. */
   canCreate: boolean;
   totalCount: number;
@@ -175,6 +233,19 @@ export function ProjectsView({
   newProjectAction?: React.ReactNode;
 }) {
   const router = useRouter();
+  const [showHealth, setShowHealth] = useState(false);
+  const health = useMemo(
+    () => new Map((portfolioHealth ?? []).map((row) => [row.ProjectId, row])),
+    [portfolioHealth],
+  );
+  const healthOn = showHealth && Boolean(portfolioHealth);
+  const shownColumns = useMemo(
+    () =>
+      healthOn
+        ? [projectColumns[0]!, healthColumn(health), ...projectColumns.slice(1)]
+        : projectColumns,
+    [healthOn, health],
+  );
 
   return (
     <DataView
@@ -191,26 +262,32 @@ export function ProjectsView({
         <div className="flex flex-col gap-2">
           <p className="text-sm font-semibold text-ink">{row.ProjectName}</p>
           <div className="flex flex-wrap gap-1.5">
+            <TemplateMarker row={row} />
             <Badge value={row.ProjectStatus} />
             <Badge value={row.ProjectPhase} />
             <Badge value={row.ProjectPriority} />
           </div>
-          {row.ProjectManager ? (
-            <p className="text-xs text-ink-muted">{row.ProjectManager}</p>
-          ) : null}
+          <ManagerLine row={row} />
           {dateRange(row) ? <p className="text-xs text-ink-muted">{dateRange(row)}</p> : null}
+          {healthOn ? <ProjectHealthBadges row={health.get(row.ProjectId)} /> : null}
         </div>
       )}
-      columns={columns}
+      columns={shownColumns}
       sort={PROJECT_SORT}
       datasheet={{
         canEditRow,
-        saveCell,
+        saveCell: saveProjectCell,
         addRow: canCreate ? { add: (values) => createProjectAction(values) } : undefined,
       }}
       renderToolbar={(viewToggle) => (
         <ProjectsToolbar>
-          <div className="ml-auto shrink-0">{viewToggle}</div>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {fromTemplateAction}
+            {portfolioHealth ? (
+              <HealthToggle on={showHealth} onToggle={() => setShowHealth((on) => !on)} />
+            ) : null}
+            {viewToggle}
+          </div>
         </ProjectsToolbar>
       )}
       empty={listEmptyState(filtersActive, messages.projects.emptyBody, newProjectAction)}

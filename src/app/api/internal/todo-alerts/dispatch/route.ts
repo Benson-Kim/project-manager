@@ -1,11 +1,10 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { getEnv } from "@/lib/env";
+import { badTokenBucket, hasDispatchToken } from "@/lib/dispatch-auth";
+import { NO_STORE, retryAfter } from "@/lib/http-replies";
 import { wallClockInZone } from "@/lib/local-time";
 import { safeErrorMeta } from "@/lib/log";
-import { resolveTrustedIp } from "@/lib/net/client-ip";
 import { getPushConfig } from "@/lib/push/config";
-import { isExpiredPushSubscription, sendTodoAlertPush } from "@/lib/push/sender";
+import { isPermanentPushFailure, sendTodoAlertPush } from "@/lib/push/sender";
 import { takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
 import {
@@ -15,10 +14,10 @@ import {
   type PushDeliveryCursor,
 } from "@/modules/todo-items/repository/alert-subscriptions";
 import type { PushDeliveryRow } from "@/modules/todo-items/schemas/alert-subscription";
+import { evaluateEscalationsWhenDue } from "@/modules/escalations/evaluate-when-due";
 
 export const runtime = "nodejs";
 
-const NO_STORE = { "Cache-Control": "no-store" };
 const DISPATCH_CONCURRENCY = 8;
 const DISPATCH_BAD_TOKEN_LIMIT = 10;
 
@@ -26,34 +25,6 @@ let dispatchInFlight = false;
 // Each run takes one bounded page and the next run starts after it, so deliveries that keep
 // failing at the front of the due list cannot starve the ones behind them.
 let resumeAfter: PushDeliveryCursor | null = null;
-
-function sha256Digest(value: string): Buffer {
-  return createHash("sha256").update(value, "utf8").digest();
-}
-
-function hasDispatchToken(request: Request, expected: string): boolean {
-  const value = request.headers.get("authorization");
-  if (!value?.startsWith("Bearer ")) return false;
-  const supplied = sha256Digest(value.slice("Bearer ".length));
-  const target = sha256Digest(expected);
-  return supplied.length === target.length && timingSafeEqual(supplied, target);
-}
-
-function isPermanentRejection(error: unknown): boolean {
-  if (isExpiredPushSubscription(error)) return true;
-  if (!error || typeof error !== "object" || !("statusCode" in error)) return false;
-  const statusCode = (error as { statusCode?: unknown }).statusCode;
-  return statusCode === 400 || statusCode === 401 || statusCode === 403;
-}
-
-function clientBucketKey(request: Request): string {
-  try {
-    const { ip } = resolveTrustedIp(request.headers, getEnv().TRUSTED_PROXY_COUNT);
-    return `dispatch:auth:${ip}`;
-  } catch {
-    return "dispatch:auth:unknown";
-  }
-}
 
 async function dispatchOne(
   delivery: PushDeliveryRow,
@@ -73,7 +44,7 @@ async function dispatchOne(
     });
     return { sent: 1, failed: 0, retired: 0 };
   } catch (error) {
-    if (isPermanentRejection(error)) {
+    if (isPermanentPushFailure(error)) {
       await deactivateAlertSubscription(delivery.AlertSubscriptionId, delivery.UserId).catch(
         (err) => {
           console.warn("[alerts] deactivateSubscription failed:", {
@@ -100,7 +71,8 @@ async function dispatchOne(
 /**
  * Called by a trusted scheduler once per minute. It is intentionally separate
  * from user-facing auth: the bearer token is a server-only secret and the
- * route is the wake-up for the event-driven Web Push sender.
+ * route is the wake-up for the event-driven Web Push sender, and for the project escalation
+ * run (at most once per interval; its failure never stops the pushes).
  */
 export async function POST(request: Request): Promise<NextResponse> {
   const config = getPushConfig();
@@ -111,14 +83,14 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
   if (!hasDispatchToken(request, config.dispatchToken)) {
-    const authSlot = takeSlot(clientBucketKey(request), DISPATCH_BAD_TOKEN_LIMIT);
+    const authSlot = takeSlot(badTokenBucket("dispatch", request), DISPATCH_BAD_TOKEN_LIMIT);
     if (!authSlot.allowed) {
       logRefusal("dispatch", "rate-limited");
       return NextResponse.json(
         { error: "Too many requests" },
         {
           status: 429,
-          headers: { ...NO_STORE, "Retry-After": String(authSlot.retryAfterSeconds) },
+          headers: retryAfter(authSlot),
         },
       );
     }
@@ -143,6 +115,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   dispatchInFlight = true;
 
   try {
+    await evaluateEscalationsWhenDue();
     const { deliveries, skipped, next } = await listDuePushDeliveries(localNow, resumeAfter);
     resumeAfter = next ?? null;
     let sent = 0;

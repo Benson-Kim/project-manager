@@ -17,8 +17,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @FinancialDocumentId INT;
-    SELECT @FinancialDocumentId = l.FinancialDocumentId
+    DECLARE @FinancialDocumentId INT, @FileName NVARCHAR(255);
+    SELECT @FinancialDocumentId = l.FinancialDocumentId, @FileName = NULLIF(LEFT(f.FileName, 255), N'')
     FROM app.FinancialDocumentFile l
     JOIN app.FileAttachment f ON f.FileAttachmentId = l.FileAttachmentId
     WHERE l.FileAttachmentId = @FileAttachmentId AND f.IsDeleted = 0;
@@ -28,8 +28,8 @@ BEGIN
     DECLARE @FinancialId INT =
         (SELECT FinancialId FROM app.FinancialDocument
          WHERE FinancialDocumentId = @FinancialDocumentId AND IsDeleted = 0);
-    DECLARE @LockedFinancial INT;
-    SELECT @LockedFinancial = FinancialId
+    DECLARE @LockedFinancial INT, @ProjectId INT;
+    SELECT @LockedFinancial = FinancialId, @ProjectId = ProjectId
     FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @LockedFinancial IS NULL
@@ -65,8 +65,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Attachment was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.FileAttachment', CAST(@FileAttachmentId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.FileAttachment', CAST(@FileAttachmentId AS NVARCHAR(64)), @ProjectId, @FileName, @Before);
 
     COMMIT;
 END;

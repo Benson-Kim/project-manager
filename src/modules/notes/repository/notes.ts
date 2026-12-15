@@ -173,6 +173,7 @@ export async function createNote(input: CreateNoteValues, actorUserId: number): 
     ProjectId: input.projectId,
     Title: input.title,
     FirstTabTitle: messages.notes.firstPageTitle,
+    VisibilityScope: input.visibilityScope ?? "Shared",
     ActorUserId: actorUserId,
   });
   return noteRowSchema.parse(rows[0]);
@@ -186,6 +187,7 @@ export async function updateNote(input: UpdateNoteValues, actorUserId: number): 
     StatusKey: input.status,
     TargetDate: input.targetDate,
     TagsJson: input.tags.length ? JSON.stringify(input.tags) : null,
+    VisibilityScope: input.visibilityScope ?? null,
     RowVer: input.rowVer,
     ActorUserId: actorUserId,
   });

@@ -35,12 +35,23 @@ BEGIN
         THROW 50004, N'VALIDATION:Say whether the item is a milestone', 1;
 
     DECLARE @CurrentVer BIGINT, @RowProjectId INT, @CurrentIsMilestone BIT,
-            @CurrentStart DATETIME2, @CurrentEnd DATETIME2, @RequestedDate DATETIME2;
+            @CurrentStart DATETIME2, @CurrentEnd DATETIME2, @RequestedDate DATETIME2,
+            @VisibilityScope VARCHAR(10), @DisplayName NVARCHAR(255);
     SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
            @CurrentIsMilestone = [IsMilestone],
-           @CurrentStart = StartDate, @CurrentEnd = [Deadline], @RequestedDate = [RequestedDate]
+           @CurrentStart = StartDate, @CurrentEnd = [Deadline], @RequestedDate = [RequestedDate],
+           @VisibilityScope = VisibilityScope, @DisplayName = LEFT(NULLIF(TRIM([KeyRequirement]), N''), 255)
     FROM app.KeyDeliverable WHERE KeyDeliverableId = @KeyDeliverableId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -96,8 +107,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:KeyDeliverable was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(64)), @RowProjectId, @DisplayName,
             (SELECT @CurrentIsMilestone AS [IsMilestone], @CurrentStart AS StartDate,
                     @CurrentEnd AS [Deadline]
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
@@ -107,6 +118,8 @@ BEGIN
 
     EXEC internal.usp_KeyDeliverable_RollUp
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @KeyDeliverableId;
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
 
     COMMIT;
 

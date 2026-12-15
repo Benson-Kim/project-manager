@@ -123,8 +123,9 @@ BEGIN
             Reason NVARCHAR(2000) N'$.reason', Suggestions NVARCHAR(MAX) N'$.suggestions' AS JSON) AS v;
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.Financial', CAST(@FinancialId AS NVARCHAR(64)),
+            @ProjectId, NULLIF(LEFT(@Title, 255), N''),
             (SELECT f.*, @FinancialTemplateId AS FinancialTemplateId,
                     (SELECT COUNT(*) FROM app.FinancialLine WHERE FinancialId = @FinancialId) AS LineCount,
                     (SELECT COUNT(*) FROM app.FinancialDocument WHERE FinancialId = @FinancialId) AS DocumentCount

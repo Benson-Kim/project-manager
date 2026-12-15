@@ -129,11 +129,18 @@ export interface PlacedEntry<T> {
   bottom: number;
   column: number;
   columns: number;
+  /** Which run of touching-in-time entries it belongs to, counted from the top of the day. */
+  group: number;
+  /** How many other entries share some of its time. */
+  overlaps: number;
 }
 
-/** The day's entries with their minutes and side-by-side columns where they overlap. */
+/**
+ * The day's entries with their minutes and side-by-side columns where they overlap. Overlaps are
+ * allowed everywhere; this only decides where each block sits so every one stays visible.
+ */
 export function layoutDay<T extends Slot>(entries: readonly T[], day: string): PlacedEntry<T>[] {
-  const placed = entries
+  const placed: PlacedEntry<T>[] = entries
     .filter((entry) => entry.start.slice(0, 10) === day)
     .map((entry) => ({
       entry,
@@ -141,12 +148,15 @@ export function layoutDay<T extends Slot>(entries: readonly T[], day: string): P
       bottom: toMinutes(entry.end, day),
       column: 0,
       columns: 1,
+      group: 0,
+      overlaps: 0,
     }))
     .sort((a, b) => a.top - b.top || b.bottom - a.bottom);
 
   let group: typeof placed = [];
   let columnEnds: number[] = [];
   let groupEnd = -1;
+  let groupIndex = -1;
   const close = () => group.forEach((item) => (item.columns = columnEnds.length));
 
   for (const item of placed) {
@@ -154,10 +164,18 @@ export function layoutDay<T extends Slot>(entries: readonly T[], day: string): P
       close();
       group = [];
       columnEnds = [];
+      groupIndex += 1;
     }
     const free = columnEnds.findIndex((end) => end <= item.top);
     item.column = free === -1 ? columnEnds.length : free;
+    item.group = groupIndex;
     columnEnds[item.column] = item.bottom;
+    for (const other of group) {
+      if (other.bottom > item.top && item.bottom > other.top) {
+        other.overlaps += 1;
+        item.overlaps += 1;
+      }
+    }
     group.push(item);
     groupEnd = Math.max(groupEnd, item.bottom);
   }

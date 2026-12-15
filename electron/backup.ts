@@ -2,8 +2,10 @@ import { randomBytes } from "crypto";
 import { constants as fsConstants } from "fs";
 import fs from "fs/promises";
 import path from "path";
+import { messages } from "../src/lib/messages";
+import { isNetworkPath } from "./backup-folder";
 import { connect, quoteName, sql, type DbTarget } from "./db";
-import { redactUserPaths, type Logger } from "./log";
+import type { Logger } from "./log";
 import { mirrorUploads } from "./uploads-mirror";
 
 /**
@@ -12,7 +14,7 @@ import { mirrorUploads } from "./uploads-mirror";
  * Flow: BACKUP DATABASE into `backupDir` (%ProgramData%\Modulus\Backups,
  * which the provisioning script makes writable for the SQL Server service —
  * the service cannot write into a user's Documents/OneDrive), verify it, then
- * copy it to the user's chosen copy folder (OneDrive / network share / USB) so
+ * copy it to the user's chosen copy folder (OneDrive / mapped network drive / USB) so
  * a dead disk or stolen laptop doesn't take the backups with it.
  *
  * Express edition does not support WITH COMPRESSION; a project-management
@@ -48,7 +50,7 @@ async function assertNotSymlink(target: string): Promise<void> {
   try {
     const stat = await fs.lstat(target);
     if (stat.isSymbolicLink()) {
-      throw new Error(`Refusing symbolic link at ${redactUserPaths(target)}`);
+      throw new Error(`Refusing symbolic link at ${target}`);
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -69,7 +71,7 @@ async function assertNoSymlinkAncestors(dir: string): Promise<void> {
 async function assertRegularNonSymlinkFile(file: string): Promise<void> {
   const stat = await fs.lstat(file);
   if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new Error(`Refusing symbolic link or non-regular file at ${redactUserPaths(file)}`);
+    throw new Error(`Refusing symbolic link or non-regular file at ${file}`);
   }
 }
 
@@ -89,9 +91,7 @@ async function cleanStaleTempFiles(dir: string, log: Logger): Promise<void> {
       if (st.isSymbolicLink() || !st.isFile() || st.mtimeMs > cutoff) continue;
       await fs.unlink(candidate);
     } catch (err) {
-      log.warn(
-        `[backup] could not prune stale temp file ${redactUserPaths(candidate)}: ${String(err)}`,
-      );
+      log.warn(`[backup] could not prune stale temp file ${candidate}: ${String(err)}`);
     }
   }
 }
@@ -215,7 +215,7 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
   try {
     return await withBackupAppLock(pool, async () => {
       try {
-        log.info(`[backup] ${kind} -> ${redactUserPaths(file)}`);
+        log.info(`[backup] ${kind} -> ${file}`);
         await pool
           .request()
           .input("file", sql.NVarChar, file)
@@ -235,10 +235,7 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
           (s) => `${s.size} byte(s)`,
           () => "no file",
         );
-        log.error(
-          `[backup] ${kind} failed after writing ${wrote} to ${redactUserPaths(file)}`,
-          err,
-        );
+        log.error(`[backup] ${kind} failed after writing ${wrote} to ${file}`, err);
         // A partial or unverified file would pass for today's backup (latestBackup) and stop retries.
         await fs.unlink(file).catch(() => undefined);
         throw err;
@@ -278,11 +275,11 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
         } catch (err) {
           // The local backup is still good; surface the copy problem to the user.
           result.copyError = err instanceof Error ? err.message : String(err);
-          log.warn(`[backup] copy to ${redactUserPaths(opts.copyDir)} failed: ${result.copyError}`);
+          log.warn(`[backup] copy to ${opts.copyDir} failed: ${result.copyError}`);
         }
       }
       log.info(
-        `[backup] ok (${(size / 1048576).toFixed(1)} MB)${result.copy ? `, copied to ${redactUserPaths(result.copy)}` : ""}` +
+        `[backup] ok (${(size / 1048576).toFixed(1)} MB)${result.copy ? `, copied to ${result.copy}` : ""}` +
           (result.uploadsCopied ? `, ${result.uploadsCopied} new attachment file(s) copied` : ""),
       );
       return result;
@@ -346,8 +343,8 @@ export async function restoreDatabase(
   opts: { target: DbTarget; backupDir: string; log: Logger },
 ): Promise<void> {
   const { target, log } = opts;
-  if (bakFile.trim().startsWith("\\\\")) {
-    throw new Error("Refusing to restore directly from a network UNC path.");
+  if (isNetworkPath(bakFile)) {
+    throw new Error(messages.desktopBackup.restoreFromNetwork);
   }
   await assertNoSymlinkAncestors(path.dirname(bakFile));
   await assertRegularNonSymlinkFile(bakFile);
@@ -437,7 +434,7 @@ export async function restoreDatabase(
         moves.push(`MOVE @l${i} TO @p${i}`);
       });
 
-      log.info(`[restore] restoring ${target.database} from ${redactUserPaths(bakFile)}`);
+      log.info(`[restore] restoring ${target.database} from ${bakFile}`);
       const exists = currentData.length > 0;
       if (exists)
         await pool.request().batch(`ALTER DATABASE ${db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE`);

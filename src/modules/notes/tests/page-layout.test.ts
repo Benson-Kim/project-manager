@@ -51,7 +51,21 @@ describe("page layout", () => {
     });
     expect(parsed.blocks).toHaveLength(2);
     expect(parsed.stickyNotes[0]!.text).toBe("Ask Amina");
+    expect(parsed.stickyNotes[0]!.hidden).toBeUndefined();
     expect(parsed.fontFamily).toBe("font-serif");
+  });
+
+  it("keeps a note folded away, and reads a bad flag as not folded", () => {
+    const note = { id: "s1", colour: "mint", x: 100, y: 200, text: "Ask Amina" };
+    const parsed = pageLayoutSchema.parse({
+      ...emptyPageLayout(),
+      stickyNotes: [
+        { ...note, hidden: true },
+        { ...note, id: "s2", hidden: "yes" },
+      ],
+    });
+    expect(parsed.stickyNotes[0]!.hidden).toBe(true);
+    expect(parsed.stickyNotes[1]!.hidden).toBeUndefined();
   });
 
   it("pulls a value that is out of range back to a sensible one", () => {

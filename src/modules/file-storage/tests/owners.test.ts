@@ -69,6 +69,37 @@ describe.each(ATTACHMENT_OWNERS.map((owner) => [owner, ownerConfig(owner)] as co
   },
 );
 
+it("covers the three original owners and the eight registers, each guarded by its own section", () => {
+  expect([...ATTACHMENT_OWNERS]).toEqual([
+    "daily-activity",
+    "financial-document",
+    "note",
+    "project",
+    "key-deliverable",
+    "requirement",
+    "supplier",
+    "meeting",
+    "decision",
+    "risk-issue",
+    "board-card",
+  ]);
+  const sections: Record<string, string> = {
+    project: "projects",
+    "key-deliverable": "key-deliverables",
+    requirement: "requirements",
+    supplier: "suppliers",
+    meeting: "meetings",
+    decision: "decisions",
+    "risk-issue": "risks-issues",
+    "board-card": "boards",
+  };
+  for (const [owner, section] of Object.entries(sections)) {
+    const config = ownerConfig(owner as (typeof ATTACHMENT_OWNERS)[number]);
+    expect(config.permissions).toEqual({ read: `${section}:read`, update: `${section}:update` });
+    expect(config.inlineFiles).toBeUndefined();
+  }
+});
+
 it("every owner key has exactly one registry entry", () => {
   expect(Object.keys(ATTACHMENT_OWNER_CONFIG).sort()).toEqual([...ATTACHMENT_OWNERS].sort());
 });

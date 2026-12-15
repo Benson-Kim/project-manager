@@ -365,14 +365,20 @@ describe("board card schema guardrails", () => {
 describe("board card SQL guardrails", () => {
   it("has the card procs and their two internal helpers", () => {
     expect(cardProcs.sort()).toEqual([
+      "usp_BoardCard_AddFile.sql",
       "usp_BoardCard_AssertAssignee.sql",
+      "usp_BoardCard_CanAddFile.sql",
       "usp_BoardCard_Create.sql",
       "usp_BoardCard_Delete.sql",
       "usp_BoardCard_GetById.sql",
+      "usp_BoardCard_GetFile.sql",
       "usp_BoardCard_LinkRequirement.sql",
+      "usp_BoardCard_ListFiles.sql",
       "usp_BoardCard_Move.sql",
       "usp_BoardCard_Package.sql",
       "usp_BoardCard_PackageDeliverables.sql",
+      "usp_BoardCard_RemoveFile.sql",
+      "usp_BoardCard_RenameFile.sql",
       "usp_BoardCard_Update.sql",
     ]);
   });

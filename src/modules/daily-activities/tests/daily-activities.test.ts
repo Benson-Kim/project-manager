@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const execProc = vi.fn();
+const execProcSets = vi.fn();
 vi.mock("@/lib/db", () => ({
   execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
+  execProcSets: (...args: unknown[]) => execProcSets(...args) as Promise<unknown[][]>,
 }));
 
 import { listParamsSchema, parseListParams } from "@/lib/list-params";
@@ -12,6 +14,7 @@ import {
   deleteDailyActivity,
   getDailyActivityById,
   listDailyActivities,
+  listDailyActivityLinkOptions,
   setDailyActivityProject,
   updateDailyActivity,
 } from "../repository/daily-activities";
@@ -35,6 +38,11 @@ function dbRow(overrides: Record<string, unknown> = {}) {
     AssignedTo: "Bob",
     TaskType: "Technical",
     Progress: 50,
+    KeyDeliverableId: null,
+    BoardCardId: null,
+    FinancialLineId: null,
+    IsBillable: false,
+    HourlyRateSnapshot: null,
     CreatedAtUtc: new Date("2025-06-01T00:00:00Z"),
     UpdatedAtUtc: null,
     RowVer: "88",
@@ -68,8 +76,49 @@ describe("daily-activities repository", () => {
     execProc.mockResolvedValue([dbRow()]);
     await createDailyActivity({ projectId: 3, timeSpent: 4, progress: 75 }, 7);
     const [, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
-    expect(params.TimeSpent).toBe(4);
+    expect(params.TimeSpent).toBe("4.00");
     expect(params.Progress).toBe(75);
+    expect(params).toMatchObject({
+      KeyDeliverableId: null,
+      BoardCardId: null,
+      FinancialLineId: null,
+      IsBillable: false,
+      HourlyRateSnapshot: null,
+    });
+  });
+
+  it("sends hours and the rate as decimal text, never as a float", async () => {
+    execProc.mockResolvedValue([dbRow({ TimeSpent: 0.1, HourlyRateSnapshot: 120 })]);
+    const row = await createDailyActivity(
+      { projectId: 3, timeSpent: 0.1, hourlyRateSnapshot: 120, isBillable: true, boardCardId: 5 },
+      7,
+    );
+    const [, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(params).toMatchObject({
+      TimeSpent: "0.10",
+      HourlyRateSnapshot: "120.00",
+      IsBillable: true,
+      BoardCardId: 5,
+    });
+    expect(row).toMatchObject({ TimeSpent: 0.1, HourlyRateSnapshot: 120 });
+    await expect(createDailyActivity({ projectId: 3, timeSpent: 10000 }, 7)).rejects.toThrow();
+  });
+
+  it("lists what a project's time can be logged against", async () => {
+    execProcSets.mockResolvedValue([
+      [{ KeyDeliverableId: 41, Label: "1.2 Design", PlannedHours: 16 }],
+      [{ BoardCardId: 5, Label: "Sprint board: Wire the API" }],
+      [{ FinancialLineId: 8, Label: "Budget: Networking" }],
+    ]);
+    expect(await listDailyActivityLinkOptions(3, 7)).toEqual({
+      keyDeliverables: [{ value: "41", label: "1.2 Design" }],
+      boardCards: [{ value: "5", label: "Sprint board: Wire the API" }],
+      financialLines: [{ value: "8", label: "Budget: Networking" }],
+    });
+    expect(execProcSets).toHaveBeenLastCalledWith("usp_DailyActivityLink_ListOptions", {
+      ProjectId: 3,
+      ActorUserId: 7,
+    });
   });
 
   it("getById sends only the actor id (no role, ADR-0021) and parses the row", async () => {

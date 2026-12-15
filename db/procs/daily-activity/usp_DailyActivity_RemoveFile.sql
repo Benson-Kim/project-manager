@@ -18,8 +18,10 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @DailyActivityId INT;
-    SELECT @DailyActivityId = l.DailyActivityId
+    DECLARE @DailyActivityId INT, @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @DailyActivityId = l.DailyActivityId,
+           @ProjectId = f.ProjectId,
+           @DisplayName = NULLIF(LEFT(f.FileName, 255), N'')
     FROM app.DailyActivityFile l
     JOIN app.FileAttachment f ON f.FileAttachmentId = l.FileAttachmentId
     WHERE l.FileAttachmentId = @FileAttachmentId AND f.IsDeleted = 0;
@@ -63,8 +65,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Attachment was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.FileAttachment', CAST(@FileAttachmentId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.FileAttachment', CAST(@FileAttachmentId AS NVARCHAR(64)), @DisplayName, @Before);
 
     COMMIT;
 END;

@@ -35,7 +35,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'daily-activities:read';
 
     SELECT
         da.DailyActivityId,
@@ -50,9 +50,11 @@ BEGIN
         END AS Label
     FROM app.DailyActivity da
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, da.ProjectId, 1) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, da.ProjectId, N'daily-activities') cr
     WHERE da.IsDeleted = 0
       AND (@ProjectId IS NULL OR da.ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY da.RequestDate DESC, da.DailyActivityId DESC;
 END;
 GO

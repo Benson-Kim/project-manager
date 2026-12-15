@@ -16,8 +16,9 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = FinancialId FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
+    DECLARE @Lock INT, @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @Lock = FinancialId, @ProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(Title)), 255), N'')
+    FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @Lock IS NULL
         THROW 50001, N'NOT_FOUND:Financial not found', 1;
@@ -58,19 +59,21 @@ BEGIN
     JOIN app.FinancialDocument AS d ON d.FinancialDocumentId = l.FinancialDocumentId
     WHERE d.FinancialId = @FinancialId AND d.IsDeleted = 0 AND f.IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     SELECT @ActorUserId, N'Delete', N'app.FileAttachment', CAST(r.FileAttachmentId AS NVARCHAR(64)),
+           @ProjectId, NULLIF(LEFT(f2.FileName, 255), N''),
            (SELECT f.FileAttachmentId, r.FinancialDocumentId, @FinancialId AS FinancialId,
                    f.ProjectId, f.FileName, f.ContentType, f.SizeBytes, f.Sha256, f.StorageLocation
             FROM app.FileAttachment AS f WHERE f.FileAttachmentId = r.FileAttachmentId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @RemovedFiles AS r;
+    FROM @RemovedFiles AS r
+    JOIN app.FileAttachment AS f2 ON f2.FileAttachmentId = r.FileAttachmentId;
 
     UPDATE app.FinancialDocument SET IsDeleted = 1, DeletedAtUtc = @Now, DeletedBy = @ActorUserId
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Financial', CAST(@FinancialId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.Financial', CAST(@FinancialId AS NVARCHAR(64)), @ProjectId, @DisplayName, @Before);
 
     COMMIT;
 END;

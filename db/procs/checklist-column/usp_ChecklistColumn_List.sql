@@ -16,7 +16,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'checklists:read', @AllowProjectless = 0;
 
     SELECT ChecklistColumnId, ChecklistId, Name, Kind, ActionKind, SortOrder,
            CAST(RowVer AS BIGINT) AS RowVer

@@ -6,6 +6,9 @@
 -- Row-level access: Contributor on the board with 'boards:update' (dbo.usp_Board_AssertAccess).
 -- Lowering a WIP limit may leave a column already over the new limit; that is allowed (ADR-0038) —
 --   the column shows as over and takes nothing new. Never moves the column between boards.
+-- @MappedStatusSet (ADR-0092): 1 sets @MappedDeliverableStatus, the work-item status a card's work
+--   item takes when it moves into this column on a board that syncs (NULL clears it); 0 keeps it.
+--   The status must be a live label of 'key-deliverable.status', or the one the column already has.
 -- Entity app.BoardColumn. Module: boards (ADR-0038).
 USE ProjectManager;
 GO
@@ -15,7 +18,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_BoardColumn_Update
     @Name          NVARCHAR(60),
     @Category      VARCHAR(10),
     @WipLimit      INT = NULL,
-    @ActorUserId   INT
+    @ActorUserId   INT,
+    @MappedDeliverableStatus NVARCHAR(255) = NULL,
+    @MappedStatusSet         BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -37,8 +42,9 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @CurrentVer BIGINT;
-    SELECT @CurrentVer = CAST(bc.RowVer AS BIGINT)
+    DECLARE @CurrentVer BIGINT, @ProjectId INT, @CurrentMapped NVARCHAR(255);
+    SELECT @CurrentVer = CAST(bc.RowVer AS BIGINT), @ProjectId = b.ProjectId,
+           @CurrentMapped = bc.MappedDeliverableStatus
     FROM app.Board b WITH (UPDLOCK, HOLDLOCK)
     JOIN app.BoardColumn bc ON bc.BoardId = b.BoardId
     WHERE b.BoardId = @BoardId AND bc.BoardColumnId = @BoardColumnId AND bc.IsDeleted = 0;
@@ -57,8 +63,16 @@ BEGIN
                  AND BoardColumnId <> @BoardColumnId AND LTRIM(RTRIM([Name])) = @Name)
         THROW 50005, N'DUPLICATE:A column with this name already exists', 1;
 
+    IF @MappedStatusSet = 1
+    BEGIN
+        SET @MappedDeliverableStatus = NULLIF(LTRIM(RTRIM(@MappedDeliverableStatus)), N'');
+        EXEC dbo.usp_LookupList_AssertLabel
+             @ListKey = N'key-deliverable.status', @Label = @MappedDeliverableStatus OUTPUT,
+             @CurrentLabel = @CurrentMapped;
+    END;
+
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT BoardColumnId, BoardId, [Name], Category, WipLimit, SortOrder
+        (SELECT BoardColumnId, BoardId, [Name], Category, WipLimit, SortOrder, MappedDeliverableStatus
          FROM app.BoardColumn WHERE BoardColumnId = @BoardColumnId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES);
 
@@ -66,6 +80,8 @@ BEGIN
         [Name]       = @Name,
         Category     = @Category,
         WipLimit     = @WipLimit,
+        MappedDeliverableStatus = CASE WHEN @MappedStatusSet = 1 THEN @MappedDeliverableStatus
+                                       ELSE MappedDeliverableStatus END,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE BoardColumnId = @BoardColumnId AND IsDeleted = 0
@@ -73,9 +89,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:The column was changed by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.BoardColumn', CAST(@BoardColumnId AS NVARCHAR(64)), @Before,
-            (SELECT BoardColumnId, BoardId, [Name], Category, WipLimit, SortOrder
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.BoardColumn', CAST(@BoardColumnId AS NVARCHAR(64)), @ProjectId, LEFT(@Name, 255), @Before,
+            (SELECT BoardColumnId, BoardId, [Name], Category, WipLimit, SortOrder, MappedDeliverableStatus
              FROM app.BoardColumn WHERE BoardColumnId = @BoardColumnId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
@@ -87,7 +103,8 @@ BEGIN
            Category,
            WipLimit,
            SortOrder,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           MappedDeliverableStatus
     FROM app.BoardColumn
     WHERE BoardColumnId = @BoardColumnId;
 END;

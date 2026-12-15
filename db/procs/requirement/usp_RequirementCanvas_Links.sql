@@ -20,7 +20,10 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'requirements:read', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
     SELECT 'Requirement' AS UpstreamKind, t.ValidatesRequirementId AS UpstreamId,
            t.RequirementId AS DownstreamId, t.LinkStatus, CAST(t.RowVer AS BIGINT) AS RowVer,
@@ -42,9 +45,12 @@ BEGIN
     JOIN app.RequirementDeliverable AS d ON d.RequirementId = r.RequirementId
     JOIN app.KeyDeliverable AS kd
         ON kd.KeyDeliverableId = d.KeyDeliverableId AND kd.IsDeleted = 0
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @RowProjectId, N'key-deliverables') kcr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, kd.VisibilityScope) kvis
     LEFT JOIN app.RequirementCanvasLinkStyle AS s
         ON s.RequirementCanvasId = @RequirementCanvasId AND s.UpstreamKind = 'Wbs'
        AND s.UpstreamId = d.KeyDeliverableId AND s.DownstreamId = d.RequirementId
-    WHERE r.ProjectId = @RowProjectId AND r.IsDeleted = 0 AND d.LinkStatus <> 'Retired';
+    WHERE r.ProjectId = @RowProjectId AND r.IsDeleted = 0 AND d.LinkStatus <> 'Retired'
+      AND kcr.CanRead = 1 AND kvis.CanSee = 1;
 END;
 GO

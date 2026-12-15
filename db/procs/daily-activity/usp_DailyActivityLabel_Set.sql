@@ -51,9 +51,10 @@ BEGIN
         INSERT INTO app.DailyActivityLabel (ProjectId, ColumnKey, Label, CreatedBy)
         VALUES (@ProjectId, @ColumnKey, @Label, @ActorUserId);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Rename', N'app.DailyActivityLabel',
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Rename', N'app.DailyActivityLabel',
             ISNULL(CAST(@ProjectId AS NVARCHAR(30)), N'none') + N':' + @ColumnKey,
+            NULLIF(LEFT(@Label, 255), N''),
             (SELECT @Old AS label FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
             (SELECT @Label AS label FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

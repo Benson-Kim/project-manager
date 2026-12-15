@@ -44,8 +44,9 @@ BEGIN
 
     DECLARE @Id INT = CAST(SCOPE_IDENTITY() AS INT);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.ResponsibilityMatrix', CAST(@Id AS NVARCHAR(64)), NULL,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.ResponsibilityMatrix', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(@Name, 255), N''), NULL,
             (SELECT ResponsibilityMatrixId, ProjectId, Name, FrameworkCode, RowKind
              FROM app.ResponsibilityMatrix WHERE ResponsibilityMatrixId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

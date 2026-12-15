@@ -142,13 +142,22 @@ BEGIN
             THROW 50004, N'VALIDATION:A test case cannot go on a top-level WBS item', 1;
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Requirement',
-            CAST(@RequirementId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Requirement',
+            CAST(@RequirementId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Requirement)), 255), N''),
+            @Before,
             (SELECT RequirementId, ProjectId, RequirementType, Number, ParentRequirementId,
                     Requirement, IsMet
              FROM app.Requirement WHERE RequirementId = @RequirementId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    -- A requirement's tick, estimate or allocation feeds its deliverables' progress (migration 131).
+    EXEC internal.usp_KeyDeliverable_RollUp @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Requirement', @EntityId = @RequirementId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'requirement', @EntityId = @RequirementId;
 
     COMMIT;
 

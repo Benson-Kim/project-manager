@@ -28,6 +28,8 @@ const CROSS_PROJECT_LISTS = [
   "src/modules/boards/components/board-workspace.tsx",
   "src/modules/todo-items/components/todo-view.tsx",
   "src/modules/daily-activities/components/daily-activities-view.tsx",
+  "src/modules/governance/components/portfolio-health-strip.tsx",
+  "src/modules/governance/components/portfolio-reports-hub.tsx",
 ];
 
 const source = (path: string) => readFileSync(path, "utf8");

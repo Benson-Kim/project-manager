@@ -1,5 +1,6 @@
 import { parseHttpUrl } from "@/lib/auth/https-origin";
 import { contentDisposition } from "@/lib/file-names";
+import { DOWNLOAD_POLICY, NO_STORE } from "@/lib/http-replies";
 
 /**
  * HTTP helpers for the /api/files handlers (ADR-0026 §3). Those routes are
@@ -90,7 +91,7 @@ export function isSameOrigin(headers: Headers): boolean {
 }
 
 const BASE_HEADERS = {
-  "Cache-Control": "no-store",
+  ...NO_STORE,
   "X-Content-Type-Options": "nosniff",
   "Cross-Origin-Resource-Policy": "same-origin",
 };
@@ -119,6 +120,6 @@ export function downloadHeaders(file: {
     "Content-Length": String(file.size),
     "Accept-Ranges": "none",
     "Content-Disposition": contentDisposition(file.fileName),
-    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
+    "Content-Security-Policy": DOWNLOAD_POLICY,
   };
 }

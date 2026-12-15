@@ -17,8 +17,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @ProjectId INT, @CurrentVer BIGINT, @ItemName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT),
+           @ItemName = NULLIF(LEFT(LTRIM(RTRIM(Requirement)), 200), N'')
     FROM app.Requirement WHERE RequirementId = @RequirementId AND IsDeleted = 0;
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Requirement not found', 1;
@@ -27,9 +28,9 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'requirements:update', @AllowProjectless = 0;
 
-    DECLARE @Kind VARCHAR(20) = (
-        SELECT Kind FROM app.RequirementColumn
-        WHERE RequirementColumnId = @RequirementColumnId AND ProjectId = @ProjectId AND IsDeleted = 0);
+    DECLARE @Kind VARCHAR(20), @ColName NVARCHAR(80);
+    SELECT @Kind = Kind, @ColName = Name FROM app.RequirementColumn
+    WHERE RequirementColumnId = @RequirementColumnId AND ProjectId = @ProjectId AND IsDeleted = 0;
     IF @Kind IS NULL
         THROW 50001, N'NOT_FOUND:Column not found', 1;
     IF @CurrentVer <> @RowVer
@@ -104,9 +105,11 @@ BEGIN
             VALUES (@RequirementId, @RequirementColumnId, @ProjectId, @Text, @Date, @Link, @OptionId, @ActorUserId);
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.RequirementCell',
+    DECLARE @CellDisplay NVARCHAR(255) = NULLIF(LEFT(CONCAT(COALESCE(@ItemName, N'Requirement'), N' / ', @ColName), 255), N'');
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.RequirementCell',
             CAST(@RequirementId AS NVARCHAR(30)) + N':' + CAST(@RequirementColumnId AS NVARCHAR(30)),
+            @CellDisplay,
             @Before,
             (SELECT @Value AS [value] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 

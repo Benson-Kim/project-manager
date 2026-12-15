@@ -73,14 +73,12 @@ export function takeSlot(key: string, limit: number, now = Date.now()): RateLimi
     // Refresh insertion order for O(1) LRU eviction.
     windows.delete(key);
     windows.set(key, entry);
-    if (entry.currStart === currStart) {
-      // Current window still active.
-    } else if (entry.currStart === currStart - WINDOW_MS) {
+    if (entry.currStart === currStart - WINDOW_MS) {
       entry.prevStart = entry.currStart;
       entry.prevCount = entry.currCount;
       entry.currStart = currStart;
       entry.currCount = 0;
-    } else {
+    } else if (entry.currStart !== currStart) {
       entry.prevStart = currStart - WINDOW_MS;
       entry.prevCount = 0;
       entry.currStart = currStart;

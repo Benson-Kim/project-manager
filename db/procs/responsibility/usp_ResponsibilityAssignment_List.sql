@@ -18,6 +18,9 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Viewer', @Permission = N'stakeholders:read', @AllowProjectless = 0;
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
     DECLARE @FrameworkCode NVARCHAR(20), @RowKind NVARCHAR(20);
     SELECT @FrameworkCode = FrameworkCode, @RowKind = RowKind
     FROM app.ResponsibilityMatrix
@@ -41,18 +44,26 @@ BEGIN
     JOIN app.Stakeholder s ON s.StakeholderId = a.StakeholderId AND s.IsDeleted = 0
     LEFT JOIN app.KeyDeliverable kd ON kd.KeyDeliverableId = a.KeyDeliverableId
     LEFT JOIN app.Decision d ON d.DecisionId = a.DecisionId
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @ProjectId, N'key-deliverables') kcr
+    OUTER APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, kd.VisibilityScope) kvis
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @ProjectId, N'decisions') dcr
     WHERE a.ResponsibilityMatrixId = @ResponsibilityMatrixId
-      AND (kd.IsDeleted = 0 OR d.IsDeleted = 0)
+      AND ((kd.IsDeleted = 0 AND kcr.CanRead = 1 AND kvis.CanSee = 1)
+           OR (d.IsDeleted = 0 AND dcr.CanRead = 1))
     UNION ALL
     SELECT k.KeyDeliverableId, NULL, k.StakeholderId, @AssigneeRole,
            CAST(CASE WHEN mb.StakeholderId IS NULL THEN 0 ELSE 1 END AS BIT)
     FROM app.KeyDeliverableAssignee k
     JOIN app.KeyDeliverable kd ON kd.KeyDeliverableId = k.KeyDeliverableId
                               AND kd.ProjectId = @ProjectId AND kd.IsDeleted = 0
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @ProjectId, N'key-deliverables') kcr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, kd.VisibilityScope) kvis
     JOIN app.Stakeholder s ON s.StakeholderId = k.StakeholderId AND s.IsDeleted = 0
     LEFT JOIN app.ResponsibilityMember mb ON mb.ResponsibilityMatrixId = @ResponsibilityMatrixId
                                          AND mb.StakeholderId = k.StakeholderId
     WHERE @AssigneeRole IS NOT NULL
+      AND kcr.CanRead = 1
+      AND kvis.CanSee = 1
       AND NOT EXISTS (SELECT 1 FROM app.ResponsibilityAssignment a
                       WHERE a.ResponsibilityMatrixId = @ResponsibilityMatrixId
                         AND a.KeyDeliverableId = k.KeyDeliverableId AND a.StakeholderId = k.StakeholderId)

@@ -51,6 +51,7 @@ export default async function NotesPage({
     getListPreference(session.userId, "notes").catch(() => null),
     getProjectPermissions(projectId, session.userId),
   ]);
+  if (!allows("notes:read")) notFound();
 
   const newNote = allows("notes:create") ? <NewNoteButton projectId={projectId} /> : undefined;
 

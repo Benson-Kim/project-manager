@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   calendarDay,
@@ -6,6 +7,7 @@ import {
   entryHasAlert,
   hiddenAlertCount,
   monthGrid,
+  monthName,
 } from "../calendar";
 import { notesFirstLine } from "../schemas/todo-recurrence";
 import type { RecurrenceRule } from "../recurrence";
@@ -440,5 +442,24 @@ describe("notesFirstLine", () => {
     const line = notesFirstLine(`<p>${"a".repeat(300)}</p>`);
     expect(line).toHaveLength(140);
     expect(line?.endsWith("…")).toBe(true);
+  });
+});
+
+describe("monthName", () => {
+  it("names the month and year in English", () => {
+    expect(monthName("2026-12")).toBe("December 2026");
+    expect(monthName("2027-01")).toBe("January 2027");
+  });
+
+  it("follows Previous and Next across a year", () => {
+    const december = monthGrid("2026-12");
+    expect(monthName(december.next)).toBe("January 2027");
+    expect(monthName(december.previous)).toBe("November 2026");
+  });
+
+  it("does not depend on the PC's language", () => {
+    const source = readFileSync("src/modules/todo-items/calendar.ts", "utf8");
+    const body = source.slice(source.indexOf("export function monthName"));
+    expect(body.slice(0, body.indexOf("\n}"))).not.toMatch(/Intl|toLocale/);
   });
 });

@@ -21,8 +21,10 @@ import {
   createKeyDeliverableInput,
   keyDeliverableListRowSchema,
   keyDeliverableRowSchema,
+  parseHolidaysJson,
   parsePredecessorsJson,
   rowVerSchema,
+  scheduleSettingsOf,
   updateKeyDeliverableInput,
   wbsRowSchema,
   wbsWindowSchema,
@@ -67,6 +69,9 @@ export async function createKeyDeliverable(
     ...fieldParams(parsed),
     Color: parsed.color ?? null,
     Budget: parsed.budget ?? null,
+    PercentComplete: parsed.percentComplete ?? null,
+    PlannedHours: parsed.plannedHours ?? null,
+    VisibilityScope: parsed.visibilityScope ?? "Shared",
     ParentKeyDeliverableId: parsed.parentId ?? null,
     AfterKeyDeliverableId: parsed.afterId ?? null,
     IsMilestone: parsed.isMilestone ?? false,
@@ -114,7 +119,7 @@ export async function updateKeyDeliverable(
   return keyDeliverableRowSchema.parse(rows[0]);
 }
 
-/** usp_KeyDeliverable_Update's parameters: an omitted colour or budget is kept. */
+/** usp_KeyDeliverable_Update's parameters: an omitted colour, budget, percent or effort is kept. */
 function updateParams(input: UpdateKeyDeliverableInput) {
   const parsed = updateKeyDeliverableInput.parse(input);
   return {
@@ -124,6 +129,11 @@ function updateParams(input: UpdateKeyDeliverableInput) {
     ColorSet: parsed.color === undefined ? 0 : 1,
     Budget: parsed.budget ?? null,
     BudgetSet: parsed.budget === undefined ? 0 : 1,
+    PercentComplete: parsed.percentComplete ?? null,
+    PercentCompleteSet: parsed.percentComplete === undefined ? 0 : 1,
+    PlannedHours: parsed.plannedHours ?? null,
+    PlannedHoursSet: parsed.plannedHours === undefined ? 0 : 1,
+    VisibilityScope: parsed.visibilityScope ?? null,
     RowVer: parsed.rowVer,
   };
 }
@@ -157,6 +167,7 @@ export async function getWbs(projectId: number, actorUserId: number): Promise<Wb
   });
   const project = rows[0] ? wbsWindowSchema.parse(rows[0]) : null;
   const itemRows = rows.filter((r) => r.KeyDeliverableId != null);
+  const holidays = parseHolidaysJson(project?.HolidaysJson);
   return {
     items: itemRows.map((r) => wbsRowSchema.parse(r)),
     // Each row carries the links it is the successor of, so the graph arrives once; flattened here
@@ -167,6 +178,7 @@ export async function getWbs(projectId: number, actorUserId: number): Promise<Wb
     projectStart: project?.ProjectStartDate ?? null,
     projectEnd: project?.ProjectEndDate ?? null,
     stamp: project?.Stamp ?? 0,
+    ...scheduleSettingsOf(project ?? undefined, holidays),
   };
 }
 

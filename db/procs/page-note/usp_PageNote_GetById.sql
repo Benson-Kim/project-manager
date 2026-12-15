@@ -25,8 +25,8 @@ BEGIN
     EXEC dbo.usp_PageNote_AssertAccess
          @ModuleKey = @ModuleKey, @StoredProjectId = @StoredProjectId,
          @EntityId = @EntityId, @SubEntityId = @SubEntityId, @AnchorKey = @AnchorKey,
-         @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @CreatedBy = @CreatedBy,
-         @LiveProjectId = @LiveProjectId OUTPUT;
+         @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'page-notes:read',
+         @CreatedBy = @CreatedBy, @LiveProjectId = @LiveProjectId OUTPUT;
 
     SELECT PageNoteId,
            ModuleKey,

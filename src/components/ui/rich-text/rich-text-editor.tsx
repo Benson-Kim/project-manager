@@ -50,6 +50,8 @@ export interface RichTextEditorProps {
   imageUpload?: ImageUploadTarget;
   /** The people `@` may name here; the page's own by default. */
   mentionPeople?: readonly MentionPerson[];
+  /** Placeholder names whose `{{name}}` tokens are shown as chips (a page template). */
+  placeholderNames?: readonly string[];
   /** Test hook on the wrapper. */
   testId?: string;
 }
@@ -67,6 +69,7 @@ export function RichTextEditor({
   findSeed,
   imageUpload,
   mentionPeople,
+  placeholderNames,
   testId,
 }: RichTextEditorProps) {
   const field = useFieldContext();
@@ -105,6 +108,7 @@ export function RichTextEditor({
           findSeed={findSeed}
           imageUpload={imageUpload}
           mentionPeople={people}
+          placeholderNames={placeholderNames}
         />
       ) : (
         <EditorPlaceholder height={height} />

@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
+import type { VisibilityScope } from "@/lib/visibility";
 import {
   createPageCommentAction,
   deletePageCommentAction,
@@ -14,6 +16,17 @@ import { NOTE_STATUSES } from "../../schemas/note";
 import type { NotebookWithNotes } from "../../schemas/notebook";
 import { COMMENT_STATUSES, type CommentStatus, type PageComment } from "../../schemas/page-comment";
 import { readingMinutes } from "../../notebook/page-model";
+import {
+  type CommentFilter,
+  commentsUnder,
+  emptyComments,
+  filterShowingPosted,
+} from "../../notebook/review-filter";
+
+type RunAction = (
+  call: () => Promise<{ ok: boolean } & Record<string, unknown>>,
+  onOk?: () => void,
+) => void;
 
 const M = messages.notes;
 
@@ -36,6 +49,7 @@ export interface NoteMetadataFields {
   status: NoteStatus | "";
   targetDate: string;
   tags: string[];
+  visibilityScope: VisibilityScope;
 }
 
 /**
@@ -54,6 +68,7 @@ export function ReviewsDrawer({
   words,
   canUpdate,
   canDelete,
+  isExternal = false,
   onDeleteNote,
   onMoveToNotebook,
   metadata,
@@ -72,6 +87,7 @@ export function ReviewsDrawer({
   words: number;
   canUpdate: boolean;
   canDelete: boolean;
+  isExternal?: boolean;
   notebooks: NotebookWithNotes[];
   onDeleteNote: () => void;
   onMoveToNotebook: (notebookId: number | null) => void;
@@ -80,7 +96,7 @@ export function ReviewsDrawer({
   onQuote: (quote: string) => void;
   onTab: (tab: "reviews" | "metadata") => void;
   onClose: () => void;
-  onRun: (call: () => Promise<{ ok: boolean } & Record<string, unknown>>) => void;
+  onRun: RunAction;
 }) {
   return (
     <aside
@@ -140,6 +156,7 @@ export function ReviewsDrawer({
           words={words}
           canUpdate={canUpdate}
           canDelete={canDelete}
+          isExternal={isExternal}
           metadata={metadata}
           onMetadata={onMetadata}
           onDeleteNote={onDeleteNote}
@@ -165,15 +182,16 @@ function Reviews({
   canUpdate: boolean;
   canDelete: boolean;
   onQuote: (quote: string) => void;
-  onRun: (call: () => Promise<{ ok: boolean } & Record<string, unknown>>) => void;
+  onRun: RunAction;
 }) {
-  const [filter, setFilter] = useState<CommentStatus | "all">("all");
+  const [filter, setFilter] = useState<CommentFilter>("all");
   const [body, setBody] = useState("");
   const [status, setStatus] = useState<CommentStatus>("open");
   const [replyTo, setReplyTo] = useState<number | null>(null);
   const [replyBody, setReplyBody] = useState("");
 
-  const shown = comments.filter((c) => filter === "all" || c.StatusKey === filter);
+  const shown = commentsUnder(comments, filter);
+  const empty = emptyComments(filter, comments.length);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -196,7 +214,14 @@ function Reviews({
 
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {shown.length === 0 ? (
-          <div className="py-10 text-center text-xs text-slate-400">{M.noComments}</div>
+          <div
+            className="py-10 text-center text-xs text-slate-400"
+            data-testid="note-comments-empty"
+          >
+            {empty.kind === "filtered" && filter !== "all"
+              ? M.noCommentsMarked(COMMENT_LABELS[filter], empty.hidden)
+              : M.noComments}
+          </div>
         ) : (
           shown.map((comment) => (
             <article
@@ -246,7 +271,7 @@ function Reviews({
                         }),
                       )
                     }
-                    aria-label={M.statusOpen}
+                    aria-label={M.status}
                     className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 focus:outline-none dark:bg-slate-800 dark:text-slate-300"
                   >
                     {COMMENT_STATUSES.map((key) => (
@@ -308,14 +333,17 @@ function Reviews({
                     type="button"
                     onClick={() => {
                       if (!replyBody.trim()) return;
-                      onRun(() =>
-                        replyToPageCommentAction({
-                          commentId: comment.NotePageCommentId,
-                          body: replyBody,
-                        }),
+                      onRun(
+                        () =>
+                          replyToPageCommentAction({
+                            commentId: comment.NotePageCommentId,
+                            body: replyBody,
+                          }),
+                        () => {
+                          setReplyBody("");
+                          setReplyTo(null);
+                        },
                       );
-                      setReplyBody("");
-                      setReplyTo(null);
                     }}
                     data-testid="note-reply-post"
                     className="rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-medium text-white dark:bg-brand-600"
@@ -355,7 +383,7 @@ function Reviews({
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value as CommentStatus)}
-              aria-label={M.statusOpen}
+              aria-label={M.status}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
               {COMMENT_STATUSES.map((key) => (
@@ -368,16 +396,21 @@ function Reviews({
               type="button"
               onClick={() => {
                 if (!body.trim()) return;
-                onRun(() =>
-                  createPageCommentAction({
-                    noteTabId: page.NoteTabId,
-                    body,
-                    quoteText: quote || null,
-                    status,
-                  }),
+                const posted = status;
+                onRun(
+                  () =>
+                    createPageCommentAction({
+                      noteTabId: page.NoteTabId,
+                      body,
+                      quoteText: quote || null,
+                      status: posted,
+                    }),
+                  () => {
+                    setBody("");
+                    onQuote("");
+                    setFilter((current) => filterShowingPosted(current, posted));
+                  },
                 );
-                setBody("");
-                onQuote("");
               }}
               data-testid="note-comment-post"
               className="rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-medium text-white hover:opacity-90 dark:bg-brand-600"
@@ -398,6 +431,7 @@ function Metadata({
   words,
   canUpdate,
   canDelete,
+  isExternal,
   metadata,
   onMetadata,
   onDeleteNote,
@@ -409,6 +443,7 @@ function Metadata({
   words: number;
   canUpdate: boolean;
   canDelete: boolean;
+  isExternal: boolean;
   metadata: NoteMetadataFields;
   onMetadata: (fields: NoteMetadataFields, save: boolean) => void;
   onDeleteNote: () => void;
@@ -494,6 +529,28 @@ function Metadata({
             ))}
           </select>
         </div>
+
+        {note.ProjectId !== null ? (
+          <div>
+            <label className="mb-1 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+              {messages.visibility.label}
+            </label>
+            <VisibilitySelect
+              value={metadata.visibilityScope}
+              disabled={!canUpdate}
+              isExternal={isExternal}
+              testId="note-visibility"
+              ariaLabel={messages.visibility.label}
+              onChange={(visibilityScope) => set({ visibilityScope })}
+              className="w-full rounded-lg border border-slate-200 bg-transparent px-2.5 py-1.5 dark:border-slate-700"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              {metadata.visibilityScope === "Internal"
+                ? messages.visibility.internalHint
+                : messages.visibility.sharedHint}
+            </p>
+          </div>
+        ) : null}
 
         <div>
           <label className="mb-1.5 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">

@@ -99,13 +99,15 @@ BEGIN
             VALUES (@ProjectId, COALESCE(NULLIF(@Title, N''), N'Checklist item'), @Start, @Due,
                     N'Not Started', @ActorUserId);
             SET @TodoId = SCOPE_IDENTITY();
+            EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @TodoId;
 
             UPDATE app.ChecklistItem
             SET TodoItemId = @TodoId, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
             WHERE ChecklistItemId = @ItemId;
 
-            INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-            VALUES (@ActorUserId, N'AddToCalendar', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
+            INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+            VALUES (@ActorUserId, @ProjectId, N'AddToCalendar', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
+                    COALESCE(NULLIF(@Title, N''), N'Checklist item'),
                     (SELECT @TodoId AS TodoItemId, @ItemId AS ChecklistItemId, @ProjectId AS ProjectId,
                             @Start AS StartDate, @Due AS DueDate
                      FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
@@ -116,8 +118,9 @@ BEGIN
             INSERT INTO app.TodoAlert ([TodoItemId], [AlertDay], [RecipientUserId], [IsDismissed], CreatedBy)
             VALUES (@TodoId, CAST(COALESCE(@Due, @Start) AS DATETIME2), @Recipient, 0, @ActorUserId);
 
-            INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-            VALUES (@ActorUserId, N'Create', N'app.TodoAlert', CAST(SCOPE_IDENTITY() AS NVARCHAR(64)),
+            INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+            VALUES (@ActorUserId, @ProjectId, N'Create', N'app.TodoAlert', CAST(SCOPE_IDENTITY() AS NVARCHAR(64)),
+                    COALESCE(NULLIF(@Title, N''), N'Checklist item'),
                     (SELECT @TodoId AS TodoItemId, COALESCE(@Due, @Start) AS AlertDay,
                             @Recipient AS RecipientUserId
                      FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

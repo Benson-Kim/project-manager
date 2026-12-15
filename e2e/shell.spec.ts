@@ -49,6 +49,16 @@ test("theme toggle flips html[data-theme] and persists across reload", async ({ 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
+test("the theme follows the PC until the user picks one, then keeps the pick", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => localStorage.setItem("theme", "light"));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.evaluate(() => localStorage.removeItem("theme"));
+});
+
 test("notifications bell is filled with a dot for the seeded overdue to-dos and lists them", async ({
   page,
 }) => {

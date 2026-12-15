@@ -10,6 +10,7 @@ import type { UndoStep } from "@/lib/undo/history";
 import type { VersionBook } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import type { useZodForm } from "./use-zod-form";
+import { useFormRecovery } from "./use-form-recovery";
 import { notifySaved } from "@/lib/cross-window";
 
 type ZodFormHandle = ReturnType<typeof useZodForm>;
@@ -20,7 +21,7 @@ type ZodFormHandle = ReturnType<typeof useZodForm>;
  *   - confirms a save or delete with a success toast and an announcement (ADR-0008)
  *   - shows the error summary when client-side validation fails
  *   - maps action errors → form.setErrors / summary message
- *   - surfaces the CONFLICT reload prompt
+ *   - surfaces a CONFLICT with the shared recovery choices (download, save as new, reload)
  *   - wires the delete confirmation flow
  *
  * Usage: destructure the returned values and wire them to buttons / ConfirmDialog.
@@ -33,6 +34,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
   updateAction,
   deleteAction,
   undo,
+  copy,
 }: {
   isEdit: boolean;
   onSuccess: () => void;
@@ -42,6 +44,12 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
   deleteAction: (args: TDelete) => Promise<ActionResult<unknown>>;
   /** The save as a page undo step (ADR-0063), from what it saved and the form it sent. */
   undo?: (saved: TCreate | TUpdate, data: FormData, book: VersionBook) => UndoStep | null;
+  /**
+   * How a refused edit is kept: the record's name for the downloaded copy and the fields that
+   * make the form this record. "Save as new copy" goes through createAction unless `canCreate`
+   * is false.
+   */
+  copy?: { name: string; identity: readonly string[]; canCreate?: boolean };
 }) {
   const pageHistory = usePageHistory();
   const router = useRouter();
@@ -51,6 +59,16 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { toast } = useToast();
   const { announce } = useAnnouncer();
+  const { track, recovery } = useFormRecovery({
+    name: copy?.name ?? messages.conflictRecovery.record,
+    identity: copy?.identity ?? [],
+    create: copy && copy.canCreate !== false ? createAction : undefined,
+    onCreated: () => {
+      setConflict(false);
+      setSummary(null);
+      onSuccess();
+    },
+  });
   const confirm = useCallback(
     (title: string) => {
       toast({ variant: "success", title });
@@ -63,6 +81,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
     (e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault();
       const formElement = e.currentTarget;
+      track(formElement);
       const valid = form.validate(formElement);
       if (!valid) {
         setSummary(messages.errors.summaryTitle);
@@ -96,7 +115,18 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
         }
       });
     },
-    [isEdit, createAction, updateAction, onSuccess, form, router, confirm, undo, pageHistory],
+    [
+      isEdit,
+      createAction,
+      updateAction,
+      onSuccess,
+      form,
+      router,
+      confirm,
+      undo,
+      pageHistory,
+      track,
+    ],
   );
 
   const onDelete = useCallback(
@@ -119,5 +149,14 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
     [deleteAction, onSuccess, router, confirm],
   );
 
-  return { pending, summary, conflict, confirmDelete, setConfirmDelete, onSubmit, onDelete };
+  return {
+    pending,
+    summary,
+    conflict,
+    recovery,
+    confirmDelete,
+    setConfirmDelete,
+    onSubmit,
+    onDelete,
+  };
 }

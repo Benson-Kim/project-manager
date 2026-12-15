@@ -17,10 +17,17 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT;
-    SELECT @ProjectId = ProjectId FROM app.GovernanceReport
+    DECLARE @ProjectId INT, @ReportScope VARCHAR(10);
+    SELECT @ProjectId = ProjectId, @ReportScope = VisibilityScope FROM app.GovernanceReport
     WHERE ReportId = @ReportId AND IsDeleted = 0;
     IF @ProjectId IS NULL
+        THROW 50001, N'NOT_FOUND:Report not found', 1;
+
+    -- An Internal report does not exist for an external member of its project.
+    DECLARE @ScopeRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ScopeRole OUTPUT;
+    IF EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ScopeRole, @ActorUserId, @ProjectId, @ReportScope)
+               WHERE CanSee = 0)
         THROW 50001, N'NOT_FOUND:Report not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess

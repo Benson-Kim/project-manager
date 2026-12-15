@@ -7,7 +7,7 @@ import {
   textColumn,
 } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
-import { addUndo, formCellSaver, richContent } from "@/components/ui/data-view/datasheet";
+import { addUndo, richContent } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import type { WithRichViews } from "@/components/ui/rich-text/rich-views";
 import { ListBadge } from "@/components/ui/lookup-lists";
@@ -19,6 +19,7 @@ import type { OptionColor } from "@/lib/lookup-lists";
 import type { ViewMode } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
+import { personCellSaver } from "@/modules/people/schemas/person-ref";
 import { createRiskIssueAction, updateRiskIssueAction, deleteRiskIssueAction } from "../actions";
 import {
   isClosed,
@@ -28,7 +29,7 @@ import {
   type RiskIssueListRow,
   type RiskIssueRow,
 } from "../schemas/risk-issue";
-import { riskIssueFormValues } from "../schemas/risk-issue-form";
+import { RISK_ISSUE_OWNER, riskIssueFormValues } from "../schemas/risk-issue-form";
 import { RiskIssueToolbar } from "./risk-issue-toolbar";
 
 export type RiskIssueListItem = WithRichViews<RiskIssueListRow, "Description" | "MitigationPlan">;
@@ -39,7 +40,7 @@ const P = messages.risksIssues.placeholders;
 export const riskIssueLabel = (row: { Description: string | null }) =>
   richTextToPlain(row.Description) || messages.app.untitled;
 
-const columns: DataViewColumn<Row>[] = [
+export const riskIssueColumns: DataViewColumn<Row>[] = [
   richTextColumn({
     key: "Description",
     header: messages.risksIssues.description,
@@ -101,8 +102,8 @@ const columns: DataViewColumn<Row>[] = [
     key: "Owner",
     header: messages.risksIssues.owner,
     priority: 2,
-    field: "owner",
-    value: (r) => r.Owner,
+    field: RISK_ISSUE_OWNER.field,
+    value: RISK_ISSUE_OWNER.label,
     placeholder: P.owner,
     maxLength: 255,
   }),
@@ -134,7 +135,11 @@ const columns: DataViewColumn<Row>[] = [
 ];
 
 /** Datasheet edits go through the same update action as the Sheet (ADR-0023). */
-const saveCell = formCellSaver<Row, RiskIssueRow>(riskIssueFormValues, updateRiskIssueAction);
+export const saveRiskIssueCell = personCellSaver<Row, RiskIssueRow>(
+  riskIssueFormValues,
+  updateRiskIssueAction,
+  { rowId: (row) => row.RiskIssueId, cells: [RISK_ISSUE_OWNER] },
+);
 const canEditRow = rowAllows("risks-issues:update");
 
 /** A closed record is muted in the list as on its card (ADR-0050). */
@@ -208,11 +213,11 @@ export function RisksIssuesView({
           </div>
         </div>
       )}
-      columns={columns}
+      columns={riskIssueColumns}
       sort={RISK_ISSUE_SORT}
       datasheet={{
         canEditRow,
-        saveCell,
+        saveCell: saveRiskIssueCell,
         addRow: canCreate
           ? {
               undo: addUndo(

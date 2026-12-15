@@ -191,6 +191,65 @@ describe("key-deliverables repository", () => {
     ]);
   });
 
+  it("update keeps percent complete and planned hours unless sent, and a blank clears them", async () => {
+    execProc.mockResolvedValue([dbRow({ PercentComplete: 40, PlannedHours: 12.5 })]);
+    const base = { keyDeliverableId: 7, projectId: 24, keyRequirement: "R", rowVer: 2001 };
+    const row = await updateKeyDeliverable(base, 7);
+    await updateKeyDeliverable({ ...base, percentComplete: "", plannedHours: null }, 7);
+    await updateKeyDeliverable({ ...base, percentComplete: "62.5", plannedHours: 8 }, 7);
+    const sent = execProc.mock.calls.map((c) => c[1] as Record<string, unknown>);
+    expect(
+      sent.map((p) => [p.PercentCompleteSet, p.PercentComplete, p.PlannedHoursSet, p.PlannedHours]),
+    ).toEqual([
+      [0, null, 0, null],
+      [1, null, 1, null],
+      [1, 62.5, 1, 8],
+    ]);
+    expect(row).toMatchObject({ PercentComplete: 40, PlannedHours: 12.5 });
+  });
+
+  it("refuses a percent outside 0 to 100 or negative hours before touching the database", async () => {
+    const base = { keyDeliverableId: 7, projectId: 24, keyRequirement: "R", rowVer: 2001 };
+    await expect(updateKeyDeliverable({ ...base, percentComplete: 101 }, 7)).rejects.toThrow();
+    await expect(updateKeyDeliverable({ ...base, percentComplete: -1 }, 7)).rejects.toThrow();
+    await expect(updateKeyDeliverable({ ...base, plannedHours: -0.5 }, 7)).rejects.toThrow();
+    await expect(updateKeyDeliverable({ ...base, plannedHours: 1.234 }, 7)).rejects.toThrow();
+    expect(execProc).not.toHaveBeenCalled();
+  });
+
+  it("create sends a stated percent and planned hours, and none when left out", async () => {
+    execProc.mockResolvedValue([dbRow()]);
+    const base = { projectId: 24, keyRequirement: "R" };
+    await createKeyDeliverable(base, 7);
+    await createKeyDeliverable({ ...base, percentComplete: 10, plannedHours: 4 }, 7);
+    const sent = execProc.mock.calls.map((c) => c[1] as Record<string, unknown>);
+    expect(sent.map((p) => [p.PercentComplete, p.PlannedHours])).toEqual([
+      [null, null],
+      [10, 4],
+    ]);
+    expect(sent[0]).not.toHaveProperty("PercentCompleteSet");
+  });
+
+  it("forwards VisibilityScope on create (default Shared) and update", async () => {
+    execProc.mockResolvedValueOnce([dbRow({ VisibilityScope: "Internal" })]);
+    const created = await createKeyDeliverable(
+      { projectId: 24, keyRequirement: "Internal task", visibilityScope: "Internal" },
+      7,
+    );
+    expect(created.VisibilityScope).toBe("Internal");
+    expect((execProc.mock.calls[0]?.[1] as Record<string, unknown>).VisibilityScope).toBe(
+      "Internal",
+    );
+
+    execProc.mockResolvedValueOnce([dbRow()]);
+    const updated = await updateKeyDeliverable(
+      { keyDeliverableId: 7, projectId: 24, keyRequirement: "R", rowVer: 2001 },
+      7,
+    );
+    expect(updated.VisibilityScope).toBe("Shared");
+    expect((execProc.mock.calls[1]?.[1] as Record<string, unknown>).VisibilityScope).toBeNull();
+  });
+
   it("refuses a negative budget, or one with fractions of a cent", async () => {
     const base = { keyDeliverableId: 7, projectId: 24, keyRequirement: "R", rowVer: 2001 };
     await expect(updateKeyDeliverable({ ...base, budget: -1 }, 7)).rejects.toThrow();
@@ -240,7 +299,10 @@ describe("key-deliverables repository", () => {
         assignees: [{ id: 3, name: "Maggy Yerlan" }],
         requirements: [],
         budget: null,
+        percentComplete: null,
+        plannedHours: null,
         note: null,
+        visibilityScope: "Shared",
         rowVer: 2001,
       });
       expect(data.items[1]).toMatchObject({ id: 8, parentId: 7, color: "red", rowVer: 2002 });
@@ -317,6 +379,41 @@ describe("key-deliverables repository", () => {
       await expect(getWbs(24, 7)).rejects.toThrow();
     });
 
+    it("reads the schedule settings and holidays, and a database before migration 131 as before", async () => {
+      execProc.mockResolvedValueOnce([wbsDbRow()]);
+      const before = await getWbs(24, 7);
+      expect(before.rollupMode).toBe("Duration");
+      expect(before.workingDays).toEqual({ mode: "Calendar", workweekMask: 62, holidays: [] });
+      execProc.mockResolvedValueOnce([
+        wbsDbRow({
+          PercentComplete: 25,
+          PlannedHours: 16,
+          ProgressRollupMode: "Effort",
+          WorkingDaysMode: "SunThu",
+          WorkweekMask: 31,
+          HolidaysJson: '["2026-12-25","2027-01-01"]',
+        }),
+        wbsDbRow({ KeyDeliverableId: 8, HolidaysJson: null }),
+      ]);
+      const after = await getWbs(24, 7);
+      expect(after.rollupMode).toBe("Effort");
+      expect(after.workingDays).toEqual({
+        mode: "SunThu",
+        workweekMask: 31,
+        holidays: ["2026-12-25", "2027-01-01"],
+      });
+      expect(after.items[0]).toMatchObject({ percentComplete: 25, plannedHours: 16 });
+    });
+
+    it("refuses holidays or settings the database could not have produced", async () => {
+      execProc.mockResolvedValueOnce([wbsDbRow({ HolidaysJson: '["25/12/2026"]' })]);
+      await expect(getWbs(24, 7)).rejects.toThrow();
+      execProc.mockResolvedValueOnce([wbsDbRow({ WorkingDaysMode: "Weekends" })]);
+      await expect(getWbs(24, 7)).rejects.toThrow();
+      execProc.mockResolvedValueOnce([wbsDbRow({ PercentComplete: 140 })]);
+      await expect(getWbs(24, 7)).rejects.toThrow();
+    });
+
     it("reads the project window from the one row of a project without items", async () => {
       execProc.mockResolvedValue([projectOnlyRow()]);
       expect(await getWbs(24, 7)).toEqual({
@@ -325,6 +422,8 @@ describe("key-deliverables repository", () => {
         projectStart: new Date("2026-01-01"),
         projectEnd: null,
         stamp: 90002,
+        rollupMode: "Duration",
+        workingDays: { mode: "Calendar", workweekMask: 62, holidays: [] },
       });
     });
 

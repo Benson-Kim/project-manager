@@ -130,8 +130,10 @@ BEGIN
         THROW 50002, N'CONFLICT:Decision was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Decision', CAST(@DecisionId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Decision', CAST(@DecisionId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@Title)), 255), N''),
+            @Before,
             (SELECT DecisionId, [ProjectId], DecisionNumber, [Title], [DateLogged],
                     [OwnerStakeholderId], [Status], [ProblemContext], [OptionsConsidered],
                     [Rationale], [NextSteps], [SupersededByDecisionId]
@@ -144,6 +146,10 @@ BEGIN
     IF @StakeholderIdsSet = 1
         EXEC internal.usp_Decision_ReplaceStakeholders
              @DecisionId = @DecisionId, @Ids = @StakeholderIds, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Decision', @EntityId = @DecisionId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'decision', @EntityId = @DecisionId;
 
     COMMIT;
 

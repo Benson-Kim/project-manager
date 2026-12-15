@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SettingsStore, isSafeBackupCopyDir } from "../user-settings";
 
 describe("isSafeBackupCopyDir & SettingsStore hardening", () => {
@@ -37,12 +37,46 @@ describe("isSafeBackupCopyDir & SettingsStore hardening", () => {
       expect(() => store.set({ backupCopyDir: "\\\\evil\\share" })).toThrow();
       expect(() => store.set({ backupCopyDir: "C:\\ProgramData\\Modulus\\Backups" })).toThrow();
 
-      // Atomic temp write leaves no lingering *.tmp files
       store.set({ trayHintShown: true });
       const leftover = fs.readdirSync(dir).filter((f) => f.includes(".tmp"));
       expect(leftover).toEqual([]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("a copy folder that is no longer accepted", () => {
+    const share = "\\\\nas\\backups";
+    let dir: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "modulus-settings-"));
+    });
+    afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const saved = (settings: object) =>
+      fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings));
+
+    it("is remembered across restarts until the user has been told", () => {
+      saved({ backupCopyDir: share, backupCopyEnabled: true });
+      new SettingsStore(dir).set({ trayHintShown: true });
+
+      const restarted = new SettingsStore(dir);
+      expect(restarted.get()).toMatchObject({ backupCopyEnabled: false, refusedCopyDir: share });
+
+      restarted.set({ refusedCopyDir: undefined });
+      expect(new SettingsStore(dir).get().refusedCopyDir).toBeUndefined();
+    });
+
+    it("is remembered when only the data folder rules it out", () => {
+      const inside = "C:\\ProgramData\\Modulus\\Copies";
+      saved({ backupCopyDir: inside, backupCopyEnabled: true });
+      const store = new SettingsStore(dir);
+      store.setDataRoot("C:\\ProgramData\\Modulus");
+      expect(store.get().refusedCopyDir).toBe(inside);
+    });
+
+    it("is not mentioned when nothing was being copied there", () => {
+      saved({ backupCopyDir: share, backupCopyEnabled: false });
+      expect(new SettingsStore(dir).get().refusedCopyDir).toBeUndefined();
+    });
   });
 });

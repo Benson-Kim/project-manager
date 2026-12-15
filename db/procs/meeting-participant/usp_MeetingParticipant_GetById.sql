@@ -12,8 +12,8 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = m.ProjectId
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = m.ProjectId, @VisibilityScope = m.VisibilityScope
     FROM app.MeetingParticipant AS mp
     LEFT JOIN app.Meeting AS m ON m.MeetingId = mp.MeetingId
     WHERE mp.MeetingParticipantId = @MeetingParticipantId AND mp.IsDeleted = 0
@@ -21,9 +21,18 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:MeetingParticipant not found', 1;
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
+        THROW 50001, N'NOT_FOUND:MeetingParticipant not found', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'meetings:read', @AllowProjectless = 0;
 
     SELECT mp.MeetingParticipantId,
            mp.MeetingId,

@@ -15,10 +15,11 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @CurrentVer BIGINT =
-        (SELECT CAST(RowVer AS BIGINT)
-         FROM app.Project WITH (UPDLOCK, HOLDLOCK)
-         WHERE ProjectId = @ProjectId AND IsDeleted = 0);
+    DECLARE @CurrentVer BIGINT, @ProjectName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT),
+           @ProjectName = NULLIF(LEFT(LTRIM(RTRIM([ProjectName])), 255), N'')
+    FROM app.Project WITH (UPDLOCK, HOLDLOCK)
+    WHERE ProjectId = @ProjectId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
         THROW 50001, N'NOT_FOUND:Project not found', 1;
 
@@ -47,8 +48,8 @@ BEGIN
         THROW 50002, N'CONFLICT:Project was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Project', CAST(@ProjectId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @ProjectId, N'Delete', N'app.Project', CAST(@ProjectId AS NVARCHAR(64)), @ProjectName, @Before);
 
     -- Cascade soft-deletes strictly parent-before-child so lock order matches every domain proc
     -- and no concurrent AddFile/Update can deadlock or insert a live attachment under a deleted owner.
@@ -136,15 +137,59 @@ BEGIN
               JOIN app.Financial AS fin ON fin.FinancialId = fd.FinancialId
               WHERE fdf.FileAttachmentId = f.FileAttachmentId AND fin.ProjectId = @ProjectId
           )
+          OR EXISTS (
+              SELECT 1 FROM app.ProjectFile AS pf
+              WHERE pf.FileAttachmentId = f.FileAttachmentId AND pf.ProjectId = @ProjectId
+          )
+          OR EXISTS (
+              SELECT 1 FROM app.KeyDeliverableFile AS kdf
+              JOIN app.KeyDeliverable AS kdfo ON kdfo.KeyDeliverableId = kdf.KeyDeliverableId
+              WHERE kdf.FileAttachmentId = f.FileAttachmentId AND kdfo.ProjectId = @ProjectId
+          )
+          OR EXISTS (
+              SELECT 1 FROM app.RequirementFile AS rqf
+              JOIN app.Requirement AS rqfo ON rqfo.RequirementId = rqf.RequirementId
+              WHERE rqf.FileAttachmentId = f.FileAttachmentId AND rqfo.ProjectId = @ProjectId
+          )
+          OR EXISTS (
+              SELECT 1 FROM app.SupplierFile AS spf
+              JOIN app.Supplier AS spfo ON spfo.SupplierId = spf.SupplierId
+              WHERE spf.FileAttachmentId = f.FileAttachmentId AND spfo.ProjectId = @ProjectId
+          )
+          OR EXISTS (
+              SELECT 1 FROM app.MeetingFile AS mtf
+              JOIN app.Meeting AS mtfo ON mtfo.MeetingId = mtf.MeetingId
+              WHERE mtf.FileAttachmentId = f.FileAttachmentId AND mtfo.ProjectId = @ProjectId
+          )
+          OR EXISTS (
+              SELECT 1 FROM app.DecisionFile AS dcf
+              JOIN app.Decision AS dcfo ON dcfo.DecisionId = dcf.DecisionId
+              WHERE dcf.FileAttachmentId = f.FileAttachmentId AND dcfo.ProjectId = @ProjectId
+          )
+          OR EXISTS (
+              SELECT 1 FROM app.RiskIssueFile AS rif
+              JOIN app.RiskIssue AS rifo ON rifo.RiskIssueId = rif.RiskIssueId
+              WHERE rif.FileAttachmentId = f.FileAttachmentId AND rifo.ProjectId = @ProjectId
+          )
+          OR EXISTS (
+              SELECT 1 FROM app.BoardCardFile AS bcf
+              JOIN app.BoardCard AS bc ON bc.BoardCardId = bcf.BoardCardId
+              JOIN app.Board AS bb ON bb.BoardId = bc.BoardId
+              WHERE bcf.FileAttachmentId = f.FileAttachmentId AND bb.ProjectId = @ProjectId
+          )
       );
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     SELECT @ActorUserId, N'Delete', N'app.FileAttachment', CAST(r.FileAttachmentId AS NVARCHAR(64)),
+           @ProjectId, NULLIF(LEFT(f2.FileName, 255), N''),
            (SELECT f.FileAttachmentId, @ProjectId AS ProjectId, f.FileName,
                    f.ContentType, f.SizeBytes, f.Sha256, f.StorageLocation
             FROM app.FileAttachment AS f WHERE f.FileAttachmentId = r.FileAttachmentId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @RemovedFiles AS r;
+    FROM @RemovedFiles AS r
+    JOIN app.FileAttachment AS f2 ON f2.FileAttachmentId = r.FileAttachmentId;
+
+    DELETE FROM app.SearchDocument WHERE ProjectId = @ProjectId;
 
     COMMIT;
 END;

@@ -16,6 +16,11 @@ import { applyRate, shareOf } from "./money";
  *   captured on the transaction. The status compares pre-tax figures, as the
  *   workbook's monitoring did: rounding each invoice's tax separately can put a
  *   fully spent line a cent over its rounded tax-included budget.
+ * - Purchase orders: a 'committed' transaction is money promised, not spent.
+ *   Its open amount is what the invoices drawn against it have not yet used,
+ *   held between 0 and the order, so an invoice is never counted twice. The
+ *   available balance is the budget less spending and open orders, and the
+ *   status reads it.
  */
 
 export const SECTIONS = ["operating", "capital", "other"] as const;
@@ -42,6 +47,8 @@ export interface CalcLine {
   isRecurrent: boolean;
   /** Typed pre-tax amounts by fiscal year. */
   amounts: ReadonlyMap<number, bigint>;
+  /** Who the line pays; a transaction's own supplier wins. */
+  supplierId?: number | null;
 }
 
 export interface CalcTransaction {
@@ -50,6 +57,11 @@ export interface CalcTransaction {
   fiscalYear: number;
   amountCents: bigint;
   taxRateMicros: bigint;
+  /** 'committed' is a purchase order; anything else is an invoice or credit note. */
+  kind?: "actual" | "committed";
+  /** The purchase order an invoice draws down. */
+  commitmentId?: number | null;
+  supplierId?: number | null;
 }
 
 export type AmountSource = "typed" | "escalated" | "none";
@@ -182,9 +194,29 @@ export interface MonitorFigures {
   budget: bigint;
   spentBeforeTax: bigint;
   spent: bigint;
+  /** Budget less spending. */
   balanceBeforeTax: bigint;
   balance: bigint;
+  /** Purchase orders raised, and the part of them no invoice has drawn yet. */
+  committedBeforeTax: bigint;
+  committed: bigint;
+  openPoBeforeTax: bigint;
+  openPo: bigint;
+  /** Budget less spending and open purchase orders. */
+  availableBeforeTax: bigint;
+  available: bigint;
   status: MonitorStatus;
+}
+
+/** Spending and purchase orders per supplier; supplierId null gathers what names none. */
+export interface SupplierFigures {
+  supplierId: number | null;
+  spentBeforeTax: bigint;
+  spent: bigint;
+  committedBeforeTax: bigint;
+  committed: bigint;
+  openPoBeforeTax: bigint;
+  openPo: bigint;
 }
 
 export interface MonitorCell extends MonitorFigures {
@@ -204,6 +236,8 @@ export interface Monitor {
   total: { cells: MonitorCell[]; total: MonitorFigures };
   /** Transactions dated outside the horizon or on a line not in the sheet: listed, not counted. */
   uncounted: number[];
+  /** Counted spending and orders by supplier, named suppliers first by id, then none. */
+  suppliers: SupplierFigures[];
 }
 
 /**
@@ -224,24 +258,62 @@ interface Sums {
   budget: bigint;
   spentBeforeTax: bigint;
   spent: bigint;
+  committedBeforeTax: bigint;
+  committed: bigint;
+  openPoBeforeTax: bigint;
+  openPo: bigint;
 }
 
-const zeroSums = (): Sums => ({ budgetBeforeTax: 0n, budget: 0n, spentBeforeTax: 0n, spent: 0n });
+const SUM_KEYS = [
+  "budgetBeforeTax",
+  "budget",
+  "spentBeforeTax",
+  "spent",
+  "committedBeforeTax",
+  "committed",
+  "openPoBeforeTax",
+  "openPo",
+] as const satisfies readonly (keyof Sums)[];
+
+const zeroSums = (): Sums =>
+  Object.fromEntries(SUM_KEYS.map((key) => [key, 0n])) as unknown as Sums;
 
 function figures(s: Sums, thresholdMicros: bigint): MonitorFigures {
   return {
     ...s,
     balanceBeforeTax: s.budgetBeforeTax - s.spentBeforeTax,
     balance: s.budget - s.spent,
-    status: statusOf(s.budgetBeforeTax, s.spentBeforeTax, thresholdMicros),
+    availableBeforeTax: s.budgetBeforeTax - s.spentBeforeTax - s.openPoBeforeTax,
+    available: s.budget - s.spent - s.openPo,
+    status: statusOf(s.budgetBeforeTax, s.spentBeforeTax + s.openPoBeforeTax, thresholdMicros),
   };
 }
 
 function add(into: Sums, from: Sums): void {
-  into.budgetBeforeTax += from.budgetBeforeTax;
-  into.budget += from.budget;
-  into.spentBeforeTax += from.spentBeforeTax;
-  into.spent += from.spent;
+  for (const key of SUM_KEYS) into[key] += from[key];
+}
+
+const isOrder = (t: CalcTransaction) => t.kind === "committed";
+
+/**
+ * Each purchase order's open pre-tax amount: the order less what live invoices drawn against
+ * it add up to, kept between 0 and the order (a credit note can give back what it drew, never
+ * more than was drawn; an invoice beyond the order closes it without going negative).
+ */
+export function openOrders(transactions: readonly CalcTransaction[]): Map<number, bigint> {
+  const drawn = new Map<number, bigint>();
+  for (const t of transactions) {
+    if (isOrder(t) || t.commitmentId == null) continue;
+    drawn.set(t.commitmentId, (drawn.get(t.commitmentId) ?? 0n) + t.amountCents);
+  }
+  const open = new Map<number, bigint>();
+  for (const t of transactions) {
+    if (!isOrder(t)) continue;
+    const order = t.amountCents > 0n ? t.amountCents : 0n;
+    const used = drawn.get(t.id) ?? 0n;
+    open.set(t.id, order - (used < 0n ? 0n : used > order ? order : used));
+  }
+  return open;
 }
 
 function rollUp(rows: Sums[][], years: number[], thresholdMicros: bigint) {
@@ -280,6 +352,26 @@ export function buildMonitor(
     );
   }
 
+  const lineSupplier = new Map(lines.map((l) => [l.id, l.supplierId ?? null]));
+  const bySupplier = new Map<number | null, SupplierFigures>();
+  const supplierRow = (supplierId: number | null) => {
+    let row = bySupplier.get(supplierId);
+    if (!row) {
+      row = {
+        supplierId,
+        spentBeforeTax: 0n,
+        spent: 0n,
+        committedBeforeTax: 0n,
+        committed: 0n,
+        openPoBeforeTax: 0n,
+        openPo: 0n,
+      };
+      bySupplier.set(supplierId, row);
+    }
+    return row;
+  };
+
+  const open = openOrders(transactions);
   const uncounted: number[] = [];
   for (const t of transactions) {
     const row = sums.get(t.lineId);
@@ -288,8 +380,24 @@ export function buildMonitor(
       continue;
     }
     const cell = row[t.fiscalYear - settings.firstFiscalYear]!;
-    cell.spentBeforeTax += t.amountCents;
-    cell.spent += transactionCost(t);
+    const supplier = supplierRow(t.supplierId ?? lineSupplier.get(t.lineId) ?? null);
+    if (isOrder(t)) {
+      const openBeforeTax = open.get(t.id) ?? 0n;
+      const openWithTax = applyRate(openBeforeTax, t.taxRateMicros);
+      cell.committedBeforeTax += t.amountCents;
+      cell.committed += transactionCost(t);
+      cell.openPoBeforeTax += openBeforeTax;
+      cell.openPo += openWithTax;
+      supplier.committedBeforeTax += t.amountCents;
+      supplier.committed += transactionCost(t);
+      supplier.openPoBeforeTax += openBeforeTax;
+      supplier.openPo += openWithTax;
+    } else {
+      cell.spentBeforeTax += t.amountCents;
+      cell.spent += transactionCost(t);
+      supplier.spentBeforeTax += t.amountCents;
+      supplier.spent += transactionCost(t);
+    }
   }
 
   const monitored = new Map<number, LineMonitor>();
@@ -325,5 +433,8 @@ export function buildMonitor(
       threshold,
     ),
     uncounted,
+    suppliers: [...bySupplier.values()].sort((a, b) =>
+      a.supplierId === null ? 1 : b.supplierId === null ? -1 : a.supplierId - b.supplierId,
+    ),
   };
 }

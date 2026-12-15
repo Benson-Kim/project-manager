@@ -15,6 +15,8 @@
 --   same day, so a caller from before migration 043 (which never sends it) is unaffected.
 --   @Budget (ADR-0052) is optional and >= 0; a new item has no sub-items, so its own budget stands.
 --   @ExportUid is the key a transfer file gave the row; NULL takes a fresh one. It is written here only.
+--   @PercentComplete (0 to 100) and @PlannedHours (>= 0) are optional (migration 131); a new item has
+--   no sub-items, so its own values stand, and its parents' progress is rolled up.
 -- Entity app.KeyDeliverable (source: tblKeyRequirementsDeliverable). Module: key-deliverables (#9).
 USE ProjectManager;
 GO
@@ -32,8 +34,11 @@ CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Create
     @ParentKeyDeliverableId INT           = NULL,
     @AfterKeyDeliverableId  INT           = NULL,
     @IsMilestone            BIT           = 0,
-    @Budget                 DECIMAL(19, 2) = NULL,
-    @ExportUid              UNIQUEIDENTIFIER = NULL,
+    @Budget                  DECIMAL(19, 2) = NULL,
+    @PercentComplete         DECIMAL(5, 2)  = NULL,
+    @PlannedHours            DECIMAL(9, 2)  = NULL,
+    @ExportUid               UNIQUEIDENTIFIER = NULL,
+    @VisibilityScope         VARCHAR(10)    = NULL,
     -- Work package fields (migration 117). All optional: a plan that knows nothing of stages
     -- leaves them NULL and behaves exactly as before.
     @StageId                   INT           = NULL,
@@ -42,15 +47,33 @@ CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Create
     @ReportingFrequency        NVARCHAR(50)  = NULL,
     @WorkPackageConstraints    NVARCHAR(MAX) = NULL,
     @WorkPackageAuthorizedAtUtc DATETIME2    = NULL,
-    @ActorUserId            INT
+    @ActorUserId             INT
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    SET @VisibilityScope = COALESCE(NULLIF(LTRIM(RTRIM(@VisibilityScope)), ''), 'Shared');
+    IF @VisibilityScope NOT IN ('Internal', 'Shared')
+        THROW 50004, N'VALIDATION:VisibilityScope must be Internal or Shared', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'key-deliverables:create', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF @VisibilityScope = 'Internal'
+       AND @ActorRole <> N'Admin'
+       AND EXISTS (
+           SELECT 1
+           FROM app.ProjectAssignee pa
+           WHERE pa.ProjectId = @ProjectId
+             AND pa.UserId = @ActorUserId
+             AND pa.IsDeleted = 0
+             AND pa.IsExternal = 1
+       )
+        THROW 50003, N'FORBIDDEN_ROW:External members cannot mark items internal', 1;
 
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'key-deliverable.priority', @Label = @Priority OUTPUT;
@@ -81,11 +104,25 @@ BEGIN
 
     IF @Budget < 0
         THROW 50004, N'VALIDATION:A budget cannot be negative', 1;
+    IF @PercentComplete < 0 OR @PercentComplete > 100
+        THROW 50004, N'VALIDATION:Percent complete is 0 to 100', 1;
+    IF @PlannedHours < 0
+        THROW 50004, N'VALIDATION:Planned hours cannot be negative', 1;
 
     BEGIN TRAN;
 
     DECLARE @Locked INT;
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @ProjectId;
+
+    IF @ParentKeyDeliverableId IS NOT NULL
+       AND EXISTS (
+           SELECT 1
+           FROM app.KeyDeliverable p
+           CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, p.VisibilityScope) pvis
+           WHERE p.KeyDeliverableId = @ParentKeyDeliverableId AND p.ProjectId = @ProjectId AND p.IsDeleted = 0
+             AND pvis.CanSee = 0
+       )
+        THROW 50001, N'NOT_FOUND:Parent KeyDeliverable not found', 1;
 
     EXEC dbo.usp_KeyDeliverable_AssertPlacement
          @ProjectId = @ProjectId, @ParentKeyDeliverableId = @ParentKeyDeliverableId;
@@ -94,10 +131,12 @@ BEGIN
     IF @AfterKeyDeliverableId IS NOT NULL
     BEGIN
         SELECT @SortOrder = SortOrder + 1
-        FROM app.KeyDeliverable
-        WHERE KeyDeliverableId = @AfterKeyDeliverableId AND ProjectId = @ProjectId AND IsDeleted = 0
-          AND (ParentKeyDeliverableId = @ParentKeyDeliverableId
-               OR (ParentKeyDeliverableId IS NULL AND @ParentKeyDeliverableId IS NULL));
+        FROM app.KeyDeliverable kd
+        CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, kd.VisibilityScope) avis
+        WHERE kd.KeyDeliverableId = @AfterKeyDeliverableId AND kd.ProjectId = @ProjectId AND kd.IsDeleted = 0
+          AND avis.CanSee = 1
+          AND (kd.ParentKeyDeliverableId = @ParentKeyDeliverableId
+               OR (kd.ParentKeyDeliverableId IS NULL AND @ParentKeyDeliverableId IS NULL));
         IF @SortOrder IS NULL
             THROW 50004, N'VALIDATION:The item to insert after is not a sibling', 1;
 
@@ -131,15 +170,17 @@ BEGIN
     INSERT INTO app.KeyDeliverable
         ([ProjectId], ParentKeyDeliverableId, SortOrder, [KeyRequirement], [RequestedDate], StartDate,
          [Deadline], [ActualDate], [Priority], [Status], Color, [IsMilestone], Budget,
+         PercentComplete, PlannedHours,
          StageId, NodeKind, TeamManagerStakeholderId, ReportingFrequency, WorkPackageConstraints,
          WorkPackageAuthorizedAtUtc,
-         ExportUid, CreatedBy)
+         ExportUid, VisibilityScope, CreatedBy)
     VALUES
         (@ProjectId, @ParentKeyDeliverableId, @SortOrder, @KeyRequirement, @RequestedDate, @StartDate,
          @Deadline, @ActualDate, @Priority, @Status, @Color, @IsMilestone, @Budget,
+         @PercentComplete, @PlannedHours,
          @StageId, @NodeKind, @TeamManagerStakeholderId, @ReportingFrequency,
          @WorkPackageConstraints, @WorkPackageAuthorizedAtUtc,
-         ISNULL(@ExportUid, NEWID()), @ActorUserId);
+         ISNULL(@ExportUid, NEWID()), @VisibilityScope, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -160,12 +201,15 @@ BEGIN
           );
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.KeyDeliverable', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.KeyDeliverable', CAST(@Id AS NVARCHAR(64)), @ProjectId,
+            LEFT(NULLIF(TRIM(@KeyRequirement), N''), 255),
             (SELECT KeyDeliverableId, [ProjectId], ParentKeyDeliverableId, SortOrder, [KeyRequirement],
                     [RequestedDate], StartDate, [Deadline], [ActualDate], [Priority], [Status], Color,
                     [IsMilestone],
-                    Budget, ExportUid,
+                    Budget, PercentComplete, PlannedHours, ExportUid, VisibilityScope,
+                    StageId, NodeKind, TeamManagerStakeholderId, ReportingFrequency,
+                    WorkPackageConstraints, WorkPackageAuthorizedAtUtc,
                     (SELECT CAST(a.StakeholderId AS NVARCHAR(20)) AS id
                      FROM app.KeyDeliverableAssignee AS a
                      WHERE a.KeyDeliverableId = @Id
@@ -178,6 +222,10 @@ BEGIN
 
     EXEC internal.usp_KeyDeliverable_CascadeDependencies
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'key-deliverable', @EntityId = @Id;
 
     COMMIT;
 
@@ -195,6 +243,8 @@ BEGIN
            kd.Color,
            kd.[IsMilestone],
            kd.Budget,
+           kd.PercentComplete,
+           kd.PlannedHours,
            kd.StageId,
            kd.NodeKind,
            kd.TeamManagerStakeholderId,
@@ -202,6 +252,7 @@ BEGIN
            kd.WorkPackageConstraints,
            kd.WorkPackageAuthorizedAtUtc,
            kd.Note,
+           kd.VisibilityScope,
            CAST(0 AS BIT) AS HasChildren,
            kd.CreatedAtUtc,
            kd.UpdatedAtUtc,

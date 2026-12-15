@@ -15,13 +15,22 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = m.ProjectId
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = m.ProjectId, @VisibilityScope = m.VisibilityScope
     FROM app.MeetingAgendaItem AS a
     LEFT JOIN app.Meeting AS m ON m.MeetingId = a.MeetingId
     WHERE a.MeetingAgendaItemId = @MeetingAgendaItemId AND a.IsDeleted = 0
       AND (a.MeetingId IS NULL OR m.IsDeleted = 0);
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:MeetingAgendaItem not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingAgendaItem not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -52,8 +61,8 @@ BEGIN
         THROW 50002, N'CONFLICT:MeetingAgendaItem was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.MeetingAgendaItem', CAST(@MeetingAgendaItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.MeetingAgendaItem', CAST(@MeetingAgendaItemId AS NVARCHAR(64)), @RowProjectId, LEFT(TRIM(@AgendaItem), 255), @Before,
             (SELECT MeetingAgendaItemId, [MeetingId], [AgendaItem], SortOrder
              FROM app.MeetingAgendaItem WHERE MeetingAgendaItemId = @MeetingAgendaItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

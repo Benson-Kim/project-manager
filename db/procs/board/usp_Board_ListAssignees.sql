@@ -22,7 +22,8 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_Board_AssertAccess
-         @BoardId = @BoardId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @BoardId = @BoardId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Viewer', @Permission = N'boards:read';
 
     DECLARE @ProjectId INT;
     SELECT @ProjectId = ProjectId FROM app.Board WHERE BoardId = @BoardId AND IsDeleted = 0;

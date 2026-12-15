@@ -39,7 +39,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'key-deliverables:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -58,6 +58,9 @@ BEGIN
            kd.[Status],
            kd.Color,
            kd.[IsMilestone],
+           kd.PercentComplete,
+           kd.PlannedHours,
+           kd.VisibilityScope,
            CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
                                   WHERE ch.ParentKeyDeliverableId = kd.KeyDeliverableId
                                     AND ch.IsDeleted = 0)
@@ -92,10 +95,14 @@ BEGIN
     LEFT JOIN dbo.ufn_KeyDeliverable_WbsCode(@ProjectId) AS w
         ON w.KeyDeliverableId = kd.KeyDeliverableId
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, kd.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, kd.ProjectId, N'key-deliverables') cr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) vis
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, kd.ProjectId, N'key-deliverables') ov
     WHERE kd.IsDeleted = 0
       AND (@ProjectId IS NULL OR kd.ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
+      AND vis.CanSee = 1
       AND (@Search IS NULL OR kd.[KeyRequirement] LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@Status IS NULL OR kd.[Status] = @Status)
       AND (@Priority IS NULL OR kd.[Priority] = @Priority)

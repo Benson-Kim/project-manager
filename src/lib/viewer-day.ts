@@ -17,12 +17,17 @@ export function parseViewerTimeZone(raw: string | undefined): string | null {
   return ZONE_SHAPE.test(value) && isValidTimeZone(value) ? value : null;
 }
 
+/** The zone the viewer's browser reported, or null before the shell has written the cookie. */
+export async function viewerTimeZone(): Promise<string | null> {
+  const store = await cookies();
+  return parseViewerTimeZone(store.get(VIEWER_TIME_ZONE_COOKIE)?.value);
+}
+
 /**
  * The day the viewer is on, "YYYY-MM-DD" (ADR-0077). Every screen that asks "what day is it now"
  * reads it here, so no two screens disagree. Falls back to the server's UTC day for the first
  * request of a browser, before the shell has written the cookie.
  */
 export async function viewerToday(now: Date = new Date()): Promise<string> {
-  const store = await cookies();
-  return dayInZone(parseViewerTimeZone(store.get(VIEWER_TIME_ZONE_COOKIE)?.value), now);
+  return dayInZone(await viewerTimeZone(), now);
 }

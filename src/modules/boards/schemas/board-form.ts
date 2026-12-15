@@ -27,11 +27,20 @@ export function boardFormSchema<T extends z.ZodType>(
       if (typeof values[key] === "string")
         values[key] = values[key] === "" ? null : Number(values[key]);
     }
-    for (const key of ["dueDate", "startDate", "endDate", "color", "title"]) {
+    for (const key of [
+      "dueDate",
+      "startDate",
+      "endDate",
+      "color",
+      "title",
+      "mappedDeliverableStatus",
+    ]) {
       if (values[key] === "") values[key] = null;
     }
     if ("removeForeignCards" in defaults)
       values.removeForeignCards = record.removeForeignCards === "on";
+    if ("syncDeliverableStatus" in defaults)
+      values.syncDeliverableStatus = record.syncDeliverableStatus === "on";
     return values;
   }, schema);
 }

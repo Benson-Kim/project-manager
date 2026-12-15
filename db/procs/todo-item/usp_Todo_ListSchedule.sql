@@ -25,7 +25,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'todo-items:read';
 
     DECLARE @Start DATETIME2(0) = CAST(@From AS DATETIME2(0));
     DECLARE @End   DATETIME2(0) = DATEADD(DAY, 1, CAST(@To AS DATETIME2(0)));
@@ -46,8 +46,10 @@ BEGIN
            t.ScheduledEnd
     FROM app.TodoItem t
     CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') cr
     WHERE t.IsDeleted = 0
       AND acc.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
       AND (@ProjectId IS NULL OR t.ProjectId = @ProjectId)
       AND t.ScheduledStart >= @Start AND t.ScheduledStart < @End
     ORDER BY t.ScheduledStart, t.TodoItemId;

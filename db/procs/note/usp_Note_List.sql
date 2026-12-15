@@ -38,7 +38,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'notes:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -53,6 +53,7 @@ BEGIN
            n.StatusKey,
            n.TargetDate,
            n.TagsJson,
+           n.VisibilityScope,
            n.CreatedAtUtc,
            n.UpdatedAtUtc,
            CAST(n.RowVer AS BIGINT) AS RowVer,
@@ -66,6 +67,8 @@ BEGIN
     LEFT JOIN app.Project AS p ON p.ProjectId = n.ProjectId
     LEFT JOIN app.Notebook AS nb ON nb.NotebookId = n.NotebookId AND nb.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, n.ProjectId, 1) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, n.ProjectId, N'notes') cr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, n.ProjectId, n.VisibilityScope) vis
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, n.ProjectId, N'notes') ov
     CROSS APPLY (SELECT COUNT(*) AS TabCount,
                         MAX(COALESCE(t.UpdatedAtUtc, t.CreatedAtUtc)) AS TabEditedAtUtc
@@ -77,6 +80,8 @@ BEGIN
     WHERE n.IsDeleted = 0
       AND (@ProjectId IS NULL OR n.ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
+      AND vis.CanSee = 1
       AND (@WithoutProject = 0 OR n.ProjectId IS NULL)
       AND (@NotebookId IS NULL OR n.NotebookId = @NotebookId)
       AND (@WithoutNotebook = 0 OR n.NotebookId IS NULL)

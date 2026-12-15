@@ -50,6 +50,8 @@ const line = {
   CostCategory: null,
   FundingSource: null,
   Supplier: null,
+  SupplierId: null,
+  KeyDeliverableId: null,
   GlAccount: null,
   FinancialTaxProfileId: null,
   IsRecurrent: false,
@@ -68,6 +70,10 @@ const tx = {
   Description: null,
   Amount: 1,
   TaxRate: 0,
+  TransactionKind: "actual",
+  CommitmentId: null,
+  PurchaseOrderRef: null,
+  SupplierId: null,
   RowVer: "16",
 };
 const definition = {

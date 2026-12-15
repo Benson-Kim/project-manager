@@ -1,0 +1,185 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { z } from "zod";
+import { action } from "@/lib/action";
+import { safeErrorMeta } from "@/lib/log";
+import {
+  deleteCalendarConnection,
+  getConnectionForSync,
+  listMyCalendarConnections,
+  saveCalendarConnection,
+} from "../repository/calendar-connection";
+import { queueOwnCalendarSync } from "../own-calendars";
+import { syncConnection } from "../sync-connection";
+import { calendarSyncRuntime, readyProviders } from "../sync-runtime";
+import { CalendarError } from "../two-way/calendar-port";
+import { icloudCalendar } from "../two-way/icloud-calendar";
+import { authorizeUrl, revokeAtProvider } from "../two-way/oauth-client";
+import { PENDING_COOKIE, PENDING_TTL_MS, sealPending } from "../two-way/pending-authorization";
+import { personTimeZone, reportedTimeZone } from "../two-way/person-time-zone";
+import { createPkcePair, randomUrlToken } from "../two-way/pkce";
+import {
+  CALENDAR_PROVIDERS,
+  OAUTH_PROVIDERS,
+  type OAuthProvider,
+  providerReady,
+} from "../two-way/sync-config";
+
+const NOT_SET_UP_MESSAGE = "Calendar sync is not set up in this version.";
+const ICLOUD_REFUSED = "Apple did not accept that Apple ID and app-specific password.";
+
+const noInput = z.object({}).strict();
+const byId = z.object({ calendarConnectionId: z.number().int().positive() }).strict();
+const startInput = z.object({ provider: z.enum(OAUTH_PROVIDERS) }).strict();
+const icloudInput = z
+  .object({
+    appleId: z.string().trim().toLowerCase().email().max(254),
+    appPassword: z
+      .string()
+      .transform((value) => value.replace(/[\s-]/g, "").toLowerCase())
+      .pipe(z.string().regex(/^[a-z]{16}$/, "Enter the 16-letter app-specific password.")),
+  })
+  .strict();
+
+const notSetUp = { outcome: "not-set-up", message: NOT_SET_UP_MESSAGE } as const;
+
+function readyRuntime(provider: (typeof CALENDAR_PROVIDERS)[number]) {
+  const runtime = calendarSyncRuntime();
+  if (!runtime.cipher || !providerReady(runtime.config, provider)) return null;
+  return { config: runtime.config, cipher: runtime.cipher };
+}
+
+/** The person's own connections, and which calendars this version can connect to. */
+export const listCalendarConnectionsAction = action({
+  name: "calendar-sync.listConnections",
+  schema: noInput,
+  permission: "todo-items:read",
+  licence: "read",
+  handler: async (_input, ctx) => {
+    const ready = readyProviders(calendarSyncRuntime());
+    return { connections: await listMyCalendarConnections(ctx.session.userId), ready };
+  },
+});
+
+/** The provider's sign-in address; the code comes back to the callback route. */
+export const startCalendarConnectAction = action({
+  name: "calendar-sync.startConnect",
+  schema: startInput,
+  permission: "todo-items:read",
+  licence: "read",
+  handler: async (input, ctx) => {
+    const provider: OAuthProvider = input.provider;
+    const runtime = readyRuntime(provider);
+    const client = runtime?.config.clients[provider];
+    const redirectUri = runtime?.config.redirectUri;
+    if (!runtime || !client || !redirectUri) return notSetUp;
+    const { cipher } = runtime;
+    const pkce = createPkcePair();
+    const state = randomUrlToken();
+    const sealed = sealPending(cipher, ctx.session.userId, {
+      provider,
+      state,
+      verifier: pkce.verifier,
+      redirectUri,
+      expiresAt: Date.now() + PENDING_TTL_MS,
+    });
+    (await cookies()).set(PENDING_COOKIE, sealed, {
+      httpOnly: true,
+      secure: redirectUri.startsWith("https:"),
+      sameSite: "lax",
+      path: "/",
+      maxAge: PENDING_TTL_MS / 1000,
+    });
+    const url = authorizeUrl(provider, client, { redirectUri, state, challenge: pkce.challenge });
+    return { outcome: "redirect", url } as const;
+  },
+});
+
+/** Connects iCloud after Apple accepts the app-specific password; the password never comes back. */
+export const connectIcloudAction = action({
+  name: "calendar-sync.connectIcloud",
+  schema: icloudInput,
+  permission: "todo-items:read",
+  licence: "read",
+  handler: async (input, ctx) => {
+    const runtime = readyRuntime("icloud");
+    if (!runtime) return notSetUp;
+    const timeZone = await personTimeZone();
+    const port = icloudCalendar(fetch, input, timeZone);
+    let calendarId: string;
+    try {
+      calendarId = await port.ensureCalendar(null);
+    } catch (err) {
+      if (err instanceof CalendarError && err.kind === "rejected") {
+        return { outcome: "refused", message: ICLOUD_REFUSED } as const;
+      }
+      throw err;
+    }
+    const connection = await saveCalendarConnection(ctx.session.userId, {
+      provider: "icloud",
+      accountEmail: input.appleId,
+      sealedRefreshToken: runtime.cipher.seal(input.appPassword, {
+        userId: ctx.session.userId,
+        purpose: "icloud",
+      }),
+      calendarId,
+      timeZone,
+    });
+    return { outcome: "connected", connection } as const;
+  },
+});
+
+/** Withdraws the app's access at the provider where it offers that, then forgets the connection. */
+export const deleteCalendarConnectionAction = action({
+  name: "calendar-sync.deleteConnection",
+  schema: byId,
+  permission: "todo-items:read",
+  licence: "read",
+  handler: async (input, ctx) => {
+    const userId = ctx.session.userId;
+    const connection = await getConnectionForSync(userId, input.calendarConnectionId);
+    const { cipher } = calendarSyncRuntime();
+    if (cipher && connection.provider !== "icloud") {
+      try {
+        const grant = cipher.open(connection.sealedRefreshToken, {
+          userId: connection.userId,
+          purpose: connection.provider,
+        });
+        await revokeAtProvider(fetch, connection.provider, grant);
+      } catch (err) {
+        console.warn("calendar-sync.revoke failed", safeErrorMeta(err));
+      }
+    }
+    await deleteCalendarConnection(userId, input.calendarConnectionId);
+  },
+});
+
+/** Syncs one of the person's connections now, in the zone their browser reports; it moves to-dos, so a read-only licence stops it. */
+export const syncCalendarConnectionAction = action({
+  name: "calendar-sync.syncNow",
+  schema: byId,
+  permission: "todo-items:read",
+  handler: async (input, ctx) => {
+    const runtime = calendarSyncRuntime();
+    if (!runtime.cipher) return { state: "not-set-up" } as const;
+    return syncConnection(ctx.session.userId, input.calendarConnectionId, {
+      config: runtime.config,
+      cipher: runtime.cipher,
+      fetch,
+      now: new Date(),
+      reportedZone: await reportedTimeZone(),
+    });
+  },
+});
+
+/** The desktop's timer: syncs the person's calendars after the reply. The server edition's scheduled job does this there. */
+export const syncMyCalendarsAction = action({
+  name: "calendar-sync.syncMine",
+  schema: noInput,
+  permission: "todo-items:read",
+  handler: async (_input, ctx) => {
+    if (calendarSyncRuntime().config.keyPerComputer) await queueOwnCalendarSync(ctx.session.userId);
+    return null;
+  },
+});

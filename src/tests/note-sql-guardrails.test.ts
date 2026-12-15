@@ -321,7 +321,7 @@ describe("note SQL guardrails", () => {
       ),
     ).toBe(true);
     expect(text).toMatch(
-      /INSERT INTO audit\.AuditLog \(ActorUserId, Action, EntityName, EntityId, BeforeJson\)\s+SELECT @ActorUserId, N'Delete', N'app\.FileAttachment'[\s\S]*?FROM @Removed r;/,
+      /INSERT INTO audit\.AuditLog \(ActorUserId, Action, EntityName, EntityId(?:, ProjectId, EntityDisplayName)?, BeforeJson\)\s+SELECT @ActorUserId, N'Delete', N'app\.FileAttachment'[\s\S]*?FROM @Removed r/,
     );
     expect(text.indexOf("FROM @Removed r")).toBeLessThan(text.lastIndexOf("COMMIT"));
   });

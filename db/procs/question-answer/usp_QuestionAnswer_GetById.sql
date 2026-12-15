@@ -22,7 +22,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'questions-answers:read', @AllowProjectless = 0;
 
     SELECT QuestionAnswerId,
            ProjectId,
@@ -31,6 +31,8 @@ BEGIN
            Category,
            Priority,
            AssignedTo,
+           AssignedToPersonId,
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = QuestionAnswer.AssignedToPersonId) AS AssignedToPersonName,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

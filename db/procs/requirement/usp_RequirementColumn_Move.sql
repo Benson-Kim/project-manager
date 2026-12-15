@@ -13,8 +13,8 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT, @CurrentVer BIGINT;
-    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @ProjectId INT, @CurrentVer BIGINT, @DisplayName NVARCHAR(255);
+    SELECT @ProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @DisplayName = NULLIF(LEFT(Name, 255), N'')
     FROM app.RequirementColumn WHERE RequirementColumnId = @RequirementColumnId AND IsDeleted = 0;
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Column not found', 1;
@@ -54,8 +54,9 @@ BEGIN
         FROM app.RequirementColumn c JOIN @Order o ON o.ColumnId = c.RequirementColumnId
         WHERE c.SortOrder <> o.Place OR c.RequirementColumnId IN (@RequirementColumnId, @OtherId);
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'Move', N'app.RequirementColumn', CAST(@RequirementColumnId AS NVARCHAR(64)),
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+        VALUES (@ActorUserId, @ProjectId, N'Move', N'app.RequirementColumn', CAST(@RequirementColumnId AS NVARCHAR(64)),
+                @DisplayName,
                 (SELECT @Direction AS direction FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END;
 

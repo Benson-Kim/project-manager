@@ -37,8 +37,10 @@ BEGIN
          @NoteId = @NoteId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'notes:update';
 
-    DECLARE @CurrentVer BIGINT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @CurrentVer BIGINT, @FileProjectId INT, @FileName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT),
+           @FileProjectId = ProjectId,
+           @FileName = FileName
     FROM app.FileAttachment WITH (UPDLOCK, HOLDLOCK)
     WHERE FileAttachmentId = @FileAttachmentId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
@@ -63,8 +65,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Attachment was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.FileAttachment', CAST(@FileAttachmentId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.FileAttachment', CAST(@FileAttachmentId AS NVARCHAR(64)), @FileProjectId, @FileName, @Before);
 
     COMMIT;
 END;

@@ -67,7 +67,7 @@ BEGIN
 
     -- ADR-0089: the account's person follows the account.
     UPDATE app.Person
-    SET DisplayName = @DisplayName,
+    SET DisplayName = LEFT(@DisplayName, 200),
         Email = CASE WHEN EXISTS (SELECT 1 FROM app.Person o
                                   WHERE o.Email = @Email AND o.IsDeleted = 0
                                     AND (o.UserId IS NULL OR o.UserId <> @UserId))

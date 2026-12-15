@@ -4,19 +4,18 @@ import { z } from "zod";
 import { action } from "@/lib/action";
 import { uploadsEnabled } from "@/lib/env";
 import { AppError } from "@/lib/errors";
-import { uploadsRoot } from "@/lib/files/store";
-import { SWEEP_GRACE_DAYS, sweepOrphanFiles } from "@/lib/files/sweep";
-import { SweepCooldownError, withSweepGuard } from "@/lib/files/sweep-guard";
+import { SweepCooldownError } from "@/lib/files/sweep-guard";
 import {
   addLocationAttachment,
-  listRetainedHashes,
+  listAttachments,
   removeAttachment,
   renameAttachment,
 } from "../repository/attachments";
-import { recordFileSweepAudit, withFileSweepLock } from "../repository/sweep";
 import { ownerConfig } from "../repository/owners";
+import { runFileSweep } from "../run-file-sweep";
 import {
   addLocationInput,
+  listAttachmentsInput,
   removeAttachmentInput,
   renameAttachmentInput,
 } from "../schemas/attachment";
@@ -27,6 +26,21 @@ import {
  * an attachment edits the record (user decision 2026-10-10) — and the owner's
  * proc enforces it per project. The sheets refresh with router.refresh().
  */
+
+/**
+ * One record's attachments for a sheet that opens on the client (a board card, a deliverable). The
+ * same owner config and list proc as the server-rendered panel; the proc checks the owner's read.
+ */
+export const listAttachmentsAction = action({
+  name: "attachments.list",
+  schema: listAttachmentsInput,
+  permission: (input) => ownerConfig(input.owner).permissions.read,
+  licence: "read",
+  handler: async (input, ctx) => ({
+    files: await listAttachments(input.owner, input.ownerId, ctx.session.userId),
+    uploadsEnabled: uploadsEnabled(),
+  }),
+});
 
 /** Rename an attachment; a file keeps its extension (the proc restores it). */
 export const renameAttachmentAction = action({
@@ -82,23 +96,7 @@ export const sweepOrphanFilesAction = action({
     // Uploads off (a desktop PC not set up for them yet): nothing is stored to sweep.
     if (!uploadsEnabled()) return { deleted: 0, kept: 0, tempDeleted: 0 };
     try {
-      return await withSweepGuard(() =>
-        withFileSweepLock(async (tx) => {
-          const retained = await listRetainedHashes(SWEEP_GRACE_DAYS, ctx.session.userId, tx);
-          const result = await sweepOrphanFiles(await uploadsRoot(), retained, {
-            graceDays: SWEEP_GRACE_DAYS,
-          });
-          await recordFileSweepAudit(
-            {
-              ...result,
-              source: "action",
-              actorUserId: ctx.session.userId,
-            },
-            tx,
-          );
-          return result;
-        }),
-      );
+      return await runFileSweep({ source: "action", actorUserId: ctx.session.userId });
     } catch (err) {
       if (err instanceof SweepCooldownError) {
         throw new AppError("RATE_LIMITED", err.message);

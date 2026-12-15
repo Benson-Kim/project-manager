@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
@@ -129,36 +130,48 @@ export function RequirementForm({
     onWbs: deliverables.length > 0,
   });
 
-  const { pending, summary, conflict, confirmDelete, setConfirmDelete, onSubmit, onDelete } =
-    useSheetFormActions({
-      isEdit: requirement !== null,
-      onSuccess: onDone,
-      form,
-      createAction: createRequirementAction,
-      updateAction: updateRequirementAction,
-      deleteAction: (choice: DeleteChoice) =>
-        requirement
-          ? deleteRequirementAction({
-              requirementId: requirement.RequirementId,
-              rowVer: requirement.RowVer,
-              ...choice,
-            })
-          : Promise.resolve({
-              ok: false as const,
-              error: { code: "NOT_FOUND" as const, message: "" },
-            }),
-      undo: sheetUndo<RequirementRow>({
-        moduleKey: "requirements",
-        idOf: (row) => row.RequirementId,
-        nameOf: (row) => `${row.Ref} ${row.Requirement}`,
-        before: requirement,
-        toFormValues: requirementFormValues,
-        update: updateRequirementAction,
-        create: createRequirementAction,
-        remove: (row) =>
-          deleteRequirementAction({ requirementId: row.RequirementId, rowVer: row.RowVer }),
-      }),
-    });
+  const {
+    pending,
+    summary,
+    conflict,
+    recovery,
+    confirmDelete,
+    setConfirmDelete,
+    onSubmit,
+    onDelete,
+  } = useSheetFormActions({
+    isEdit: requirement !== null,
+    onSuccess: onDone,
+    form,
+    createAction: createRequirementAction,
+    copy: {
+      name: requirement?.Ref ?? messages.conflictRecovery.record,
+      identity: ["requirementId", "rowVer"],
+    },
+    updateAction: updateRequirementAction,
+    deleteAction: (choice: DeleteChoice) =>
+      requirement
+        ? deleteRequirementAction({
+            requirementId: requirement.RequirementId,
+            rowVer: requirement.RowVer,
+            ...choice,
+          })
+        : Promise.resolve({
+            ok: false as const,
+            error: { code: "NOT_FOUND" as const, message: "" },
+          }),
+    undo: sheetUndo<RequirementRow>({
+      moduleKey: "requirements",
+      idOf: (row) => row.RequirementId,
+      nameOf: (row) => `${row.Ref} ${row.Requirement}`,
+      before: requirement,
+      toFormValues: requirementFormValues,
+      update: updateRequirementAction,
+      create: createRequirementAction,
+      remove: (row) =>
+        deleteRequirementAction({ requirementId: row.RequirementId, rowVer: row.RowVer }),
+    }),
+  });
 
   const [warned, setWarned] = useState<{ text: string; refs: string } | null>(null);
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -182,6 +195,8 @@ export function RequirementForm({
   const typeBlocked = requirement ? typeBlockedReason(requirement) : null;
   const inheritsType = initialParent !== null || (requirement?.Depth ?? 0) > 0;
   const parentLine = requirement ? parentText(requirement) : null;
+  // The update ignores it; "Save as new copy" needs it to keep a sub-requirement under its parent.
+  const parentId = initialParent?.RequirementId ?? requirement?.ParentRequirementId ?? null;
   const deleteBlocked = requirement ? deleteBlockedReason(requirement) : null;
 
   return (
@@ -193,16 +208,10 @@ export function RequirementForm({
       className="flex flex-col gap-5"
     >
       <ErrorSummary message={summary} />
-      {conflict ? (
-        <div>
-          <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-            {M.reload}
-          </Button>
-        </div>
-      ) : null}
+      <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
       <input type="hidden" name="projectId" value={requirement?.ProjectId ?? projectId} />
-      {initialParent ? (
-        <input type="hidden" name="parentRequirementId" value={initialParent.RequirementId} />
+      {parentId !== null ? (
+        <input type="hidden" name="parentRequirementId" value={parentId} />
       ) : null}
       {requirement ? null : <input type="hidden" name="validatesSet" value="1" />}
       {requirement ? (

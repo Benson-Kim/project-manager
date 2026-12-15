@@ -33,7 +33,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'stakeholders:read';
 
     DECLARE @Escaped NVARCHAR(200) = CASE
         WHEN @Search IS NOT NULL THEN REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[')
@@ -64,16 +64,19 @@ BEGIN
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer,
+           PersonId,
            acc.AccessLevel AS ActorAccess,
            ov.Grants AS ActorGrants,
            ov.Revokes AS ActorRevokes,
            TotalCount = COUNT(*) OVER ()
     FROM app.Stakeholder
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, Stakeholder.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, Stakeholder.ProjectId, N'stakeholders') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, Stakeholder.ProjectId, N'stakeholders') ov
     WHERE IsDeleted = 0
       AND (@ProjectId IS NULL OR ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
       AND (@EngagementLevel IS NULL OR [EngagementLevel] = @EngagementLevel)
       AND (@Search IS NULL
            OR [FirstName] LIKE N'%' + @Escaped + N'%' ESCAPE N'\'

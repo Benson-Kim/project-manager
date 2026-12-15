@@ -263,6 +263,7 @@ test.describe.serial("daily activities in list view", () => {
       messages.dailyActivities.activityStatus,
       messages.dailyActivities.comments,
       messages.dailyActivities.columns.completeDate,
+      messages.dailyActivities.timeSpent,
     ]);
 
     await page.goto("/daily-activities?view=list");

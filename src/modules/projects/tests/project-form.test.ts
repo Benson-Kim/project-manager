@@ -196,3 +196,32 @@ describe("the business case and the scope", () => {
     expect(result.success).toBe(false);
   });
 });
+
+describe("the schedule settings (migration 131)", () => {
+  it("keeps them when left out or blank, and takes a listed choice", () => {
+    const left = projectFormSchema.parse({ projectName: "P" });
+    expect(left.progressRollupMode).toBeUndefined();
+    expect(left.workingDaysMode).toBeUndefined();
+    const blank = projectFormSchema.parse({
+      projectName: "P",
+      progressRollupMode: "",
+      workingDaysMode: "",
+    });
+    expect(blank.progressRollupMode).toBeUndefined();
+    const chosen = projectFormSchema.parse({
+      projectName: "P",
+      progressRollupMode: "Budget",
+      workingDaysMode: "MonFri",
+    });
+    expect(chosen).toMatchObject({ progressRollupMode: "Budget", workingDaysMode: "MonFri" });
+  });
+
+  it("rejects a mode outside the lists", () => {
+    expect(
+      projectFormSchema.safeParse({ projectName: "P", workingDaysMode: "Weekends" }).success,
+    ).toBe(false);
+    expect(
+      projectFormSchema.safeParse({ projectName: "P", progressRollupMode: "Weighted" }).success,
+    ).toBe(false);
+  });
+});

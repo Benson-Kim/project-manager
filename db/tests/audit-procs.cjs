@@ -6,51 +6,15 @@
 // CI db-apply job (user 1 = admin) and locally: node db/tests/audit-procs.cjs. Creates throwaway
 // accounts and leaves them deactivated, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 // Larger than any id a test database reaches, and still an INT for the driver.
 const UNKNOWN_ID = 2147483647;
 // Not a password hash: the procs only require a value, and these accounts never sign in.
 const PLACEHOLDER_HASH = "placeholder-not-a-hash";
-let pool;
-let failures = 0;
-let passes = 0;
 
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-async function one(proc, params) {
-  const [[row]] = await exec(proc, params);
-  return row;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn, text) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code && (!text || e.message.includes(text)),
-      `${label}: expected ${code}${text ? ` "${text}"` : ""}, got ${e.number} ${e.message}`);
-  }
-}
-
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
   const [roles] = await exec("usp_Role_List", {});
   const ADMIN_ROLE = roles.find((r) => r.Name === "Admin").RoleId;
   const USER_ROLE = roles.find((r) => r.Name === "User").RoleId;
@@ -100,20 +64,23 @@ async function expectCode(code, label, fn, text) {
   // An Admin's list: TotalCount, newest first, paging, oldest first on request, no JSON.
   const search = `${stamp}50%`;
   const found = await list(ADMIN, { Search: search });
-  ok(found.length === 2 && found.every((r) => r.TotalCount === 2),
+  // Each create writes the account and then the person record it gets.
+  const accounts = (rows) => rows.filter((r) => r.EntityName === "auth.User").map((r) => r.EntityId);
+  ok(found.length === 4 && found.every((r) => r.TotalCount === 4),
     `a "%" is searched literally (${found.length} rows, TotalCount ${found[0]?.TotalCount})`);
   ok(found.every((r) => r.ActorUserId === percent && r.ActorName === `${stamp}50%done`),
     "the search finds the actor by display name, not the lookalike");
-  ok(found[0]?.EntityId === String(second) && found[1]?.EntityId === String(first),
+  ok(found[0]?.EntityId === String(second) && accounts(found).join() === [second, first].join(),
     "the list is newest first");
-  ok(found.every((r) => r.Action === "Create" && r.EntityName === "auth.User"),
+  ok(found.every((r) => r.Action === "Create" && ["auth.User", "app.Person"].includes(r.EntityName)) &&
+    accounts(found).length === 2,
     "each row names its action and record");
   ok(found.every((r) => !("BeforeJson" in r) && !("AfterJson" in r)), "the list carries no JSON");
-  const page2 = await list(ADMIN, { Search: search, PageSize: 1, Page: 2 });
-  ok(page2.length === 1 && page2[0].EntityId === String(first) && page2[0].TotalCount === 2,
-    "page 2 of 1 row each is the older entry, with the same TotalCount");
+  const page2 = await list(ADMIN, { Search: search, PageSize: 2, Page: 2 });
+  ok(page2.length === 2 && accounts(page2).join() === String(first) && page2.every((r) => r.TotalCount === 4),
+    "page 2 of 2 rows each is the older create, with the same TotalCount");
   const oldest = await list(ADMIN, { Search: search, SortBy: "OccurredAtUtc", SortDir: "asc" });
-  ok(oldest[0]?.EntityId === String(first), "oldest first when asked");
+  ok(accounts(oldest).join() === [first, second].join(), "oldest first when asked");
   ok((await list(ADMIN, { Search: `${stamp}50_done` })).length === 0, 'a "_" is searched literally');
   ok((await list(ADMIN, { Search: "create" })).length > 0, "a word of the action finds rows");
 
@@ -126,11 +93,4 @@ async function expectCode(code, label, fn, text) {
   await expectCode(50001, "an unknown id is NOT_FOUND for an Admin", () => entry(UNKNOWN_ID, ADMIN));
 
   for (const id of created) if (id !== gone) await deactivate(id);
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(2);
 });

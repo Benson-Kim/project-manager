@@ -31,9 +31,10 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Someone else renamed this column', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Clear', N'app.DailyActivityLabel',
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @ProjectId, N'Clear', N'app.DailyActivityLabel',
             ISNULL(CAST(@ProjectId AS NVARCHAR(30)), N'none') + N':' + @ColumnKey,
+            NULLIF(LEFT(@Old, 255), N''),
             (SELECT @Old AS label FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

@@ -24,6 +24,7 @@ import {
   type CellEditor,
 } from "./datasheet";
 import { RichTextCell } from "./rich-text-cell";
+import { SortArrows, sortLabel } from "./sort-arrows";
 import { ariaSort, type HeaderSort } from "./sorting";
 import { priorityClass, type DataViewColumn } from "./types";
 
@@ -506,12 +507,7 @@ function SortButton({
   state: HeaderSort;
   onSort: () => void;
 }) {
-  const label =
-    state.active === "asc"
-      ? messages.list.sortedAscending(header)
-      : state.active === "desc"
-        ? messages.list.sortedDescending(header)
-        : messages.list.sortBy(header);
+  const label = sortLabel(header, state);
   return (
     <button
       type="button"
@@ -529,16 +525,7 @@ function SortButton({
       }}
       className="flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-sunken print:hidden"
     >
-      <svg viewBox="0 0 8 16" className="h-4 w-2" aria-hidden="true">
-        <path
-          d="M4 2.5 7 7H1z"
-          className={state.active === "asc" ? "fill-accent" : "fill-current opacity-30"}
-        />
-        <path
-          d="M4 13.5 1 9h6z"
-          className={state.active === "desc" ? "fill-accent" : "fill-current opacity-30"}
-        />
-      </svg>
+      <SortArrows state={state} />
     </button>
   );
 }

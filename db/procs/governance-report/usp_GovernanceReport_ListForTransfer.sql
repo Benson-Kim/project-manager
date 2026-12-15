@@ -12,6 +12,7 @@
 --   each in its own SortOrder and named by its report's ExportUid, because they belong to one
 --   report and carry no key of their own.
 -- Row-level access: dbo.usp_Project_AssertAccess on @ProjectId, Viewer (FORBIDDEN_ROW 50003).
+--   An Internal report, and its cover rows, never reach an external member (dbo.ufn_Visibility_CanSee).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_ListForTransfer
@@ -23,11 +24,16 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'governance:read', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
     SELECT g.ReportId,
            CAST(g.ExportUid AS NVARCHAR(36)) AS ExportUid,
            g.ReportType,
+           g.OverallRag,
+           g.VisibilityScope,
            CAST(s.ExportUid AS NVARCHAR(36)) AS StageExportUid,
            (SELECT CAST(k.ExportUid AS NVARCHAR(36)) AS uid
             FROM app.GovernanceReportWorkPackage AS w
@@ -57,7 +63,9 @@ BEGIN
     FROM app.GovernanceReport AS g
     LEFT JOIN app.ProjectStage AS s
         ON s.StageId = g.StageId AND s.ProjectId = g.ProjectId
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, g.ProjectId, g.VisibilityScope) vis
     WHERE g.ProjectId = @ProjectId
+      AND vis.CanSee = 1
     ORDER BY g.ReportId;
 
     SELECT CAST(g.ExportUid AS NVARCHAR(36)) AS ReportExportUid,
@@ -68,7 +76,9 @@ BEGIN
            r.VersionLabel
     FROM app.GovernanceReportRevision AS r
     JOIN app.GovernanceReport AS g ON g.ReportId = r.ReportId
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, g.ProjectId, g.VisibilityScope) vis
     WHERE g.ProjectId = @ProjectId
+      AND vis.CanSee = 1
     ORDER BY g.ReportId, r.SortOrder, r.RevisionId;
 
     SELECT CAST(g.ExportUid AS NVARCHAR(36)) AS ReportExportUid,
@@ -80,7 +90,9 @@ BEGIN
            a.VersionLabel
     FROM app.GovernanceReportApproval AS a
     JOIN app.GovernanceReport AS g ON g.ReportId = a.ReportId
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, g.ProjectId, g.VisibilityScope) vis
     WHERE g.ProjectId = @ProjectId
+      AND vis.CanSee = 1
     ORDER BY g.ReportId, a.SortOrder, a.ApprovalId;
 
     SELECT CAST(g.ExportUid AS NVARCHAR(36)) AS ReportExportUid,
@@ -90,7 +102,9 @@ BEGIN
            d.VersionLabel
     FROM app.GovernanceReportDistribution AS d
     JOIN app.GovernanceReport AS g ON g.ReportId = d.ReportId
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, g.ProjectId, g.VisibilityScope) vis
     WHERE g.ProjectId = @ProjectId
+      AND vis.CanSee = 1
     ORDER BY g.ReportId, d.SortOrder, d.DistributionId;
 END;
 GO

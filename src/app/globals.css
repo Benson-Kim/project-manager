@@ -1268,6 +1268,198 @@ button:focus-visible {
   margin: 12mm 15mm;
 }
 
+/* The rest of what a minutes layout can ask for: Letter paper, and page numbers at the foot. */
+@page minutesLetter {
+  size: letter portrait;
+  margin: 15mm 12mm;
+}
+
+@page minutesLetterLandscape {
+  size: letter landscape;
+  margin: 12mm 15mm;
+}
+
+@page minutesNumbered {
+  size: A4 portrait;
+  margin: 15mm 12mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLandscapeNumbered {
+  size: A4 landscape;
+  margin: 12mm 15mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLetterNumbered {
+  size: letter portrait;
+  margin: 15mm 12mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLetterLandscapeNumbered {
+  size: letter landscape;
+  margin: 12mm 15mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+/* Narrow and wide margins, for each paper, turn and numbering. */
+@page minutesNarrow {
+  size: A4 portrait;
+  margin: 8mm;
+}
+
+@page minutesNumberedNarrow {
+  size: A4 portrait;
+  margin: 8mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLandscapeNarrow {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@page minutesLandscapeNumberedNarrow {
+  size: A4 landscape;
+  margin: 8mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLetterNarrow {
+  size: letter portrait;
+  margin: 8mm;
+}
+
+@page minutesLetterNumberedNarrow {
+  size: letter portrait;
+  margin: 8mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLetterLandscapeNarrow {
+  size: letter landscape;
+  margin: 8mm;
+}
+
+@page minutesLetterLandscapeNumberedNarrow {
+  size: letter landscape;
+  margin: 8mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesWide {
+  size: A4 portrait;
+  margin: 25mm 22mm;
+}
+
+@page minutesNumberedWide {
+  size: A4 portrait;
+  margin: 25mm 22mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLandscapeWide {
+  size: A4 landscape;
+  margin: 22mm 25mm;
+}
+
+@page minutesLandscapeNumberedWide {
+  size: A4 landscape;
+  margin: 22mm 25mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLetterWide {
+  size: letter portrait;
+  margin: 25mm 22mm;
+}
+
+@page minutesLetterNumberedWide {
+  size: letter portrait;
+  margin: 25mm 22mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@page minutesLetterLandscapeWide {
+  size: letter landscape;
+  margin: 22mm 25mm;
+}
+
+@page minutesLetterLandscapeNumberedWide {
+  size: letter landscape;
+  margin: 22mm 25mm;
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+  }
+}
+
+/* Rich text in the minutes takes the document's chosen text size and line spacing. */
+[data-minutes-document] .rich-text {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* Numbered section headings, when the minutes' look asks for them. */
+.minutes-numbered {
+  counter-reset: minutes-section;
+}
+
+.minutes-numbered [data-minutes-heading]::before {
+  counter-increment: minutes-section;
+  content: counter(minutes-section) ". ";
+}
+
+/* The footer repeats at the foot of every printed page, as a table footer does. */
+@media print {
+  [data-minutes-document] {
+    display: table !important;
+    width: 100%;
+  }
+
+  [data-minutes-document] > [data-minutes-body] {
+    display: table-row-group;
+  }
+
+  [data-minutes-document] > [data-minutes-footer] {
+    display: table-footer-group;
+  }
+}
+
 @media print {
   [data-print-page="minutes"] {
     page: minutes;

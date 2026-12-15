@@ -1,15 +1,17 @@
+import { RecordAttachments } from "@/modules/file-storage/components/record-attachments";
 import { withRichViews } from "@/components/ui/rich-text/rich-views";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
+import { permissionCheck } from "@/lib/auth/rbac";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
-import { getProjectPermissions } from "@/modules/projects/repository/project-access";
+import { getProjectAccessInfo } from "@/modules/projects/repository/project-access";
 import { RiskIssueSheet } from "@/modules/risks-issues/components/risk-issue-sheet";
 import { RisksIssuesView } from "@/modules/risks-issues/components/risks-issues-view";
 import { getRiskIssueById, listRiskIssues } from "@/modules/risks-issues/repository/risk-issues";
@@ -67,7 +69,7 @@ export default async function RisksIssuesPage({
   const project = await orNotFound(getProjectCached(projectId, session.userId));
   const issueControl = project.GovernanceMode === "PRINCE2";
 
-  const [rows, preference, selectedRaw, allows, lookup] = await Promise.all([
+  const [rows, preference, selectedRaw, access, lookup] = await Promise.all([
     orNotFound(
       listForView(listParams, (p, size) =>
         listRiskIssues(p, session.userId, projectId, filters, size),
@@ -75,9 +77,11 @@ export default async function RisksIssuesPage({
     ),
     getListPreference(session.userId, "risks-issues").catch(() => null),
     selectedId ? orNull(getRiskIssueById(selectedId, session.userId)) : null,
-    getProjectPermissions(projectId, session.userId),
+    getProjectAccessInfo(projectId, session.userId),
     loadLookupLists(RISK_ISSUE_LISTS, session),
   ]);
+  const allows = permissionCheck(access);
+  if (!allows("risks-issues:read")) notFound();
 
   // Cross-project leak guard: deep links to another project's record yield not-found.
   const selected = guardProjectScope(selectedRaw, projectId);
@@ -134,6 +138,17 @@ export default async function RisksIssuesPage({
           projectId={projectId}
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
+          isExternal={access.isExternal}
+          attachments={
+            selected ? (
+              <RecordAttachments
+                owner="risk-issue"
+                ownerId={selected.RiskIssueId}
+                actorUserId={session.userId}
+                canEdit={canEdit}
+              />
+            ) : null
+          }
           showIssueControl={issueControl}
           deliverables={deliverables}
           decisions={decisions}

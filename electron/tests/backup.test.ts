@@ -3,6 +3,7 @@ import fsp from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { messages } from "../../src/lib/messages";
 import { backupDatabase, latestBackup, restoreDatabase } from "../backup";
 
 const db = vi.hoisted(() => ({
@@ -192,7 +193,7 @@ describe("restoreDatabase hardening", () => {
         backupDir: dir,
         log: log as never,
       }),
-    ).rejects.toThrow(/network UNC path/);
+    ).rejects.toThrow(messages.desktopBackup.restoreFromNetwork);
     expect(db.batches).toEqual([]);
   });
 

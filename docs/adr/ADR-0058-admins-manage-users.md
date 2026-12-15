@@ -91,17 +91,19 @@ Settings > Backup status (`/settings/backup`, linked under Audit log on the desk
 an Admin this PC's last backup, its last copy off the PC, the last failure of either, and whether
 copies are overdue.
 
-1. A file, not a table. The desktop app writes `backup-status.json` in its user data folder
-   after every backup of the four kinds (daily, Back up now, before an upgrade, before a
+1. A file, not a table. The desktop app writes `backup-status.json` in the machine data folder
+   (`%ProgramData%\Modulus`, created by setup), or in its user data folder on a PC whose setup
+   never created that file, after every backup of the four kinds (daily, Back up now, before an upgrade, before a
    restore), all through one function, to a temporary file renamed over the old one. A table
    would be rolled back by the restore it is meant to report on, and the record is this PC's
    own state, not app data shared by every user. So there is no migration and no proc. Writing
    it never fails a backup or a restore.
 2. One layer for the read. The page calls `notFound()` for a User; with no proc there is no
    second check, and nothing in the file is secret (times, kinds, sizes, the copy folder and an
-   error's text). The web app reads the file by the absolute path the desktop app passes in
-   `BACKUP_STATUS_FILE`, never a path from a request, against a strict schema: a file in any
-   other shape reads as no status rather than being shown in part.
+   error's text). The web app reads the files by the absolute paths the desktop app passes in
+   `BACKUP_STATUS_FILE` and `BACKUP_STATUS_USER_FILE`, never a path from a request, against a
+   strict schema, and shows the newer: a file in any other shape reads as no status rather than
+   being shown in part.
 3. The web edition gets a 404. It has no backup file, so `BACKUP_STATUS_FILE` is empty, the
    page calls `notFound()` for an Admin too, and Settings shows no link.
 4. Copies are overdue after 7 days without one, or at once when none was ever made. The

@@ -18,8 +18,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @CurrentVer BIGINT, @OldLanes NVARCHAR(MAX);
-    SELECT @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldLanes = LanesJson
+    DECLARE @RowProjectId INT, @CurrentVer BIGINT, @OldLanes NVARCHAR(MAX), @CanvasName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldLanes = LanesJson,
+           @CanvasName = NULLIF(LEFT(Name, 255), N'')
     FROM app.RequirementCanvas
     WHERE RequirementCanvasId = @RequirementCanvasId AND IsDeleted = 0;
     IF @RowProjectId IS NULL
@@ -66,9 +67,10 @@ BEGIN
                                  ELSE (SELECT COUNT(*) FROM OPENJSON(@LanesJson, N'$.lanes')) END;
 
     IF @OldCount IS NOT NULL OR @NewCount IS NOT NULL
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-        VALUES (@ActorUserId, N'Update', N'app.RequirementCanvas',
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+        VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.RequirementCanvas',
                 CAST(@RequirementCanvasId AS NVARCHAR(64)),
+                @CanvasName,
                 (SELECT @OldCount AS laneCount FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
                 (SELECT @NewCount AS laneCount FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 

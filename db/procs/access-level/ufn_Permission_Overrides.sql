@@ -15,7 +15,8 @@ CREATE OR ALTER FUNCTION dbo.ufn_Permission_Overrides
 RETURNS TABLE
 AS
 RETURN
-    SELECT Grants  = STRING_AGG(CASE WHEN o.Allowed = 1 THEN CAST(o.Verb AS NVARCHAR(10)) END, N','),
+    SELECT Grants  = CASE WHEN MAX(CASE WHEN o.Verb = N'read' AND o.Allowed = 0 THEN 1 ELSE 0 END) = 1 THEN NULL
+                          ELSE STRING_AGG(CASE WHEN o.Allowed = 1 THEN CAST(o.Verb AS NVARCHAR(10)) END, N',') END,
            Revokes = STRING_AGG(CASE WHEN o.Allowed = 0 THEN CAST(o.Verb AS NVARCHAR(10)) END, N',')
     FROM app.ProjectPermissionOverride o
     WHERE o.ProjectId = @ProjectId

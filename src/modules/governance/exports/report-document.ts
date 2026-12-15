@@ -2,6 +2,7 @@ import { REPORT_GUIDES } from "../domain/quality-criteria";
 import type { GovernanceSettings } from "../schemas/settings";
 import type {
   GovernanceReportDetail,
+  ProductLine,
   ReportApproval,
   ReportBody,
   ReportDistribution,
@@ -144,6 +145,7 @@ function coverBlocks(
         ["Project", report.projectName],
         ["Date", show(report.reportDate)],
         ["Release", report.releaseState],
+        ["Overall status", report.overallRag],
         ["Version", report.versionLabel],
         ["Author", report.authorName],
         ["Owner", show(report.ownerName)],
@@ -569,6 +571,60 @@ function bodyBlocks(body: ReportBody): DocumentBlock[] {
         breaks.has("communicationApproach"),
       );
       section(blocks, "Tailoring", body.tailoring, breaks.has("tailoring"));
+      break;
+    }
+    case "PSR": {
+      section(blocks, "Executive summary", body.executiveSummary);
+      blocks.push({ kind: "heading", level: 2, text: "Status by area" });
+      blocks.push({
+        kind: "fields",
+        entries: [
+          ["Progress", body.progressPct === null ? DASH : `${body.progressPct}%`],
+          ["Schedule", show(body.scheduleRag)],
+          ["Budget", show(body.budgetRag)],
+          ["Scope", show(body.scopeRag)],
+          ["Risk", show(body.riskRag)],
+        ],
+      });
+      section(blocks, "Status comment", body.statusComment);
+      section(blocks, "Schedule", body.scheduleNotes);
+      section(blocks, "Finances", body.financialNotes);
+      const product = (line: ProductLine) => [line.reference, line.name, line.status, line.notes];
+      tableSection(
+        blocks,
+        "Done this period",
+        PRODUCT_HEAD,
+        body.accomplishments.map(product),
+        PRODUCT_WIDTHS,
+      );
+      tableSection(
+        blocks,
+        "Planned next",
+        PRODUCT_HEAD,
+        body.nextPeriodPlan.map(product),
+        PRODUCT_WIDTHS,
+      );
+      tableSection(
+        blocks,
+        "Milestones",
+        PRODUCT_HEAD,
+        body.milestones.map(product),
+        PRODUCT_WIDTHS,
+      );
+      tableSection(
+        blocks,
+        "Key risks and issues",
+        REGISTER_HEAD,
+        body.keyRisks.map((line) => [
+          line.reference,
+          line.description,
+          line.category,
+          line.status,
+          line.owner,
+        ]),
+        REGISTER_WIDTHS,
+      );
+      section(blocks, "Decisions needed", body.decisionsRequired);
       break;
     }
   }

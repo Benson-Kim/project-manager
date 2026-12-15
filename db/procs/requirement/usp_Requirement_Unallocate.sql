@@ -15,8 +15,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(d.RowVer AS BIGINT), @RowProjectId = d.ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(d.RowVer AS BIGINT), @RowProjectId = d.ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(r.Requirement)), 255), N'')
     FROM app.RequirementDeliverable AS d
     JOIN app.Requirement AS r ON r.RequirementId = d.RequirementId AND r.IsDeleted = 0
     JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = d.KeyDeliverableId AND kd.IsDeleted = 0
@@ -27,6 +28,13 @@ BEGIN
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'requirements:update', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF NOT EXISTS (SELECT 1 FROM app.KeyDeliverable kd
+                   CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, kd.VisibilityScope) kvis
+                   WHERE kd.KeyDeliverableId = @KeyDeliverableId AND kvis.CanSee = 1)
+        THROW 50001, N'NOT_FOUND:Requirement is not on this deliverable', 1;
 
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Requirement was modified by someone else', 1;
@@ -58,11 +66,15 @@ BEGIN
         UpdatedBy    = @ActorUserId
     WHERE RequirementId = @RequirementId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Unallocate', N'app.RequirementDeliverable',
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Unallocate', N'app.RequirementDeliverable',
             CAST(@RequirementId AS NVARCHAR(64)),
+            @DisplayName,
             (SELECT @RequirementId AS requirementId, @KeyDeliverableId AS keyDeliverableId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    -- A requirement's tick, estimate or allocation feeds its deliverables' progress (migration 131).
+    EXEC internal.usp_KeyDeliverable_RollUp @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
 
     COMMIT;
 

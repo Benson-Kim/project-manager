@@ -12,6 +12,10 @@
 --   NULL (an app from before this check) moves them unchecked.
 -- Pictures pasted into the comments (IsInline = 1) whose link is no longer in @Comments are
 --   removed and audited, freeing their quota; uploaded attachments are never touched.
+-- Time, links, billable and rate as in _Create (internal.usp_DailyActivity_AssertTimeLinks); a link
+--   the activity already has is kept unchecked while it stays in its project. A move drops the
+--   links that still point at the old project's records; a link chosen with the move must be the
+--   destination's.
 -- Returns ActivityStatus, the status option's label (live or retired), with the row.
 -- Entity app.DailyActivity (source: tblDailyActivityList). Module: database-schema-and-procs (#3).
 -- Dates in order (VALIDATION 50004) only when one of the pair changes: a record saved with them
@@ -31,13 +35,20 @@ CREATE OR ALTER PROCEDURE dbo.usp_DailyActivity_Update
     @Status NVARCHAR(255) = NULL,
     @CompleteDate DATETIME2 = NULL,
     @ContactMethod NVARCHAR(255) = NULL,
-    @TimeSpent INT = NULL,
+    @TimeSpent DECIMAL(38,10) = NULL,
     @AssignedTo NVARCHAR(255) = NULL,
     @TaskType NVARCHAR(255) = NULL,
     @Progress INT = NULL,
+    @KeyDeliverableId INT = NULL,
+    @BoardCardId INT = NULL,
+    @FinancialLineId INT = NULL,
+    @IsBillable BIT = 0,
+    @HourlyRateSnapshot DECIMAL(38,10) = NULL,
     @QuotaBytes BIGINT = NULL,
     @RowVer BIGINT,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @RequesterPersonId INT = NULL,
+    @AssignedToPersonId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -47,8 +58,11 @@ BEGIN
 
     DECLARE @CurrentVer BIGINT, @RowProjectId INT, @CurrentStatusId INT,
             @CurrentContactMethod NVARCHAR(255), @CurrentTaskType NVARCHAR(255),
-            @CurrentRequestDate DATETIME2, @CurrentCompleteDate DATETIME2;
+            @CurrentRequestDate DATETIME2, @CurrentCompleteDate DATETIME2,
+            @CurrentKeyDeliverableId INT, @CurrentBoardCardId INT, @CurrentFinancialLineId INT;
     SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
+           @CurrentKeyDeliverableId = KeyDeliverableId, @CurrentBoardCardId = BoardCardId,
+           @CurrentFinancialLineId = FinancialLineId,
            @CurrentStatusId = ActivityStatusId, @CurrentContactMethod = ContactMethod,
            @CurrentTaskType = TaskType,
            @CurrentRequestDate = RequestDate, @CurrentCompleteDate = CompleteDate
@@ -105,18 +119,38 @@ BEGIN
             OR CAST(@CompleteDate AS DATE) <> CAST(@CurrentCompleteDate AS DATE))
         THROW 50004, N'VALIDATION:CompleteDate cannot be before RequestDate', 1;
 
+    IF @IsMoving = 1
+    BEGIN
+        IF @KeyDeliverableId = @CurrentKeyDeliverableId SET @KeyDeliverableId = NULL;
+        IF @BoardCardId = @CurrentBoardCardId SET @BoardCardId = NULL;
+        IF @FinancialLineId = @CurrentFinancialLineId SET @FinancialLineId = NULL;
+    END;
+
+    DECLARE @KeepCurrent BIT = CASE WHEN @IsMoving = 1 THEN 0 ELSE 1 END;
+    EXEC internal.usp_DailyActivity_AssertTimeLinks
+         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
+         @TimeSpent = @TimeSpent, @HourlyRateSnapshot = @HourlyRateSnapshot,
+         @KeyDeliverableId = @KeyDeliverableId, @BoardCardId = @BoardCardId,
+         @FinancialLineId = @FinancialLineId,
+         @KeepCurrent = @KeepCurrent, @CurrentKeyDeliverableId = @CurrentKeyDeliverableId,
+         @CurrentBoardCardId = @CurrentBoardCardId, @CurrentFinancialLineId = @CurrentFinancialLineId;
+
     DELETE FROM app.DailyActivityCell
     WHERE DailyActivityId = @DailyActivityId AND (@ProjectId IS NULL OR ProjectId <> @ProjectId);
 
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT DailyActivityId, [ProjectId], [ActivityStatusId], [Requester], [Task], [MyActivity], [ActivityDate], [Comments], [RequestDate], [Status], [CompleteDate], [ContactMethod], [TimeSpent], [AssignedTo], [TaskType], [Progress]
+        (SELECT DailyActivityId, [ProjectId], [ActivityStatusId], [Requester], [RequesterPersonId], [Task], [MyActivity], [ActivityDate], [Comments], [RequestDate], [Status], [CompleteDate], [ContactMethod], [TimeSpent], [AssignedTo], [AssignedToPersonId], [TaskType], [Progress], KeyDeliverableId, BoardCardId, FinancialLineId, IsBillable, HourlyRateSnapshot
          FROM app.DailyActivity WHERE DailyActivityId = @DailyActivityId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+
+    EXEC internal.usp_Person_AssertPick @PersonId = @RequesterPersonId, @Text = @Requester OUTPUT;
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId, @Text = @AssignedTo OUTPUT;
 
     UPDATE app.DailyActivity SET
         [ProjectId] = @ProjectId,
         [ActivityStatusId] = @ActivityStatusId,
         [Requester] = @Requester,
+        [RequesterPersonId] = @RequesterPersonId,
         [Task] = @Task,
         [MyActivity] = @MyActivity,
         [ActivityDate] = @ActivityDate,
@@ -129,8 +163,14 @@ BEGIN
         [ContactMethod] = @ContactMethod,
         [TimeSpent] = @TimeSpent,
         [AssignedTo] = @AssignedTo,
+        [AssignedToPersonId] = @AssignedToPersonId,
         [TaskType] = @TaskType,
         [Progress] = @Progress,
+        KeyDeliverableId = @KeyDeliverableId,
+        BoardCardId = @BoardCardId,
+        FinancialLineId = @FinancialLineId,
+        IsBillable = ISNULL(@IsBillable, 0),
+        HourlyRateSnapshot = @HourlyRateSnapshot,
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0
@@ -156,8 +196,9 @@ BEGIN
       AND CHARINDEX(N'/api/files/' + CAST(f.FileAttachmentId AS NVARCHAR(12)) + N'?owner=daily-activity',
                     ISNULL(@Comments, N'')) = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     SELECT @ActorUserId, N'Delete', N'app.FileAttachment', CAST(r.FileAttachmentId AS NVARCHAR(64)),
+           @RowProjectId, (SELECT NULLIF(LEFT(f2.FileName, 255), N'') FROM app.FileAttachment f2 WHERE f2.FileAttachmentId = r.FileAttachmentId),
            (SELECT f.FileAttachmentId, @DailyActivityId AS DailyActivityId, f.ProjectId, f.FileName,
                    f.ContentType, f.SizeBytes, f.Sha256, CAST(1 AS BIT) AS IsInline
             FROM app.FileAttachment f WHERE f.FileAttachmentId = r.FileAttachmentId
@@ -250,8 +291,9 @@ BEGIN
            OR (f.ProjectId IS NULL AND @ProjectId IS NOT NULL)
            OR (f.ProjectId IS NOT NULL AND @ProjectId IS NULL));
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    SELECT @ActorUserId, N'Move', N'app.FileAttachment', CAST(m.FileAttachmentId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    SELECT @ActorUserId, @ProjectId, N'Move', N'app.FileAttachment', CAST(m.FileAttachmentId AS NVARCHAR(64)),
+           NULLIF(LEFT(f2.FileName, 255), N''),
            (SELECT m.FileAttachmentId AS FileAttachmentId, @DailyActivityId AS DailyActivityId,
                    m.OldProjectId AS ProjectId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES),
@@ -259,13 +301,20 @@ BEGIN
                    f.SizeBytes, f.Sha256
             FROM app.FileAttachment f WHERE f.FileAttachmentId = m.FileAttachmentId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
-    FROM @MovedFiles m;
+    FROM @MovedFiles m
+    JOIN app.FileAttachment f2 ON f2.FileAttachmentId = m.FileAttachmentId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.DailyActivity', CAST(@DailyActivityId AS NVARCHAR(64)), @Before,
-            (SELECT DailyActivityId, [ProjectId], [ActivityStatusId], [Requester], [Task], [MyActivity], [ActivityDate], [Comments], [RequestDate], [Status], [CompleteDate], [ContactMethod], [TimeSpent], [AssignedTo], [TaskType], [Progress]
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.DailyActivity', CAST(@DailyActivityId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(COALESCE(@Task, @Requester))), 255), N''),
+            @Before,
+            (SELECT DailyActivityId, [ProjectId], [ActivityStatusId], [Requester], [RequesterPersonId], [Task], [MyActivity], [ActivityDate], [Comments], [RequestDate], [Status], [CompleteDate], [ContactMethod], [TimeSpent], [AssignedTo], [AssignedToPersonId], [TaskType], [Progress], KeyDeliverableId, BoardCardId, FinancialLineId, IsBillable, HourlyRateSnapshot
              FROM app.DailyActivity WHERE DailyActivityId = @DailyActivityId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.DailyActivity', @EntityId = @DailyActivityId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'daily-activity', @EntityId = @DailyActivityId;
 
     COMMIT;
 
@@ -274,6 +323,8 @@ BEGIN
            [ActivityStatusId],
            (SELECT Label FROM app.LookupOption WHERE LookupOptionId = DailyActivity.ActivityStatusId) AS ActivityStatus,
            [Requester],
+           [RequesterPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = DailyActivity.RequesterPersonId) AS RequesterPersonName,
            [Task],
            [MyActivity],
            [ActivityDate],
@@ -284,8 +335,15 @@ BEGIN
            [ContactMethod],
            [TimeSpent],
            [AssignedTo],
+           [AssignedToPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = DailyActivity.AssignedToPersonId) AS AssignedToPersonName,
            [TaskType],
            [Progress],
+           KeyDeliverableId,
+           BoardCardId,
+           FinancialLineId,
+           IsBillable,
+           HourlyRateSnapshot,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

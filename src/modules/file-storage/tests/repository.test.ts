@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const execProc = vi.fn();
+const execProcTx = vi.fn();
 vi.mock("@/lib/db", () => ({
   execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
+  execProcTx: (...args: unknown[]) => execProcTx(...args) as Promise<unknown[]>,
 }));
 
 import {
@@ -173,9 +175,13 @@ describe("attachments repository (ADR-0026): the owner's procs, no role ever sen
   });
 
   it("lists the hashes the sweep must keep", async () => {
-    execProc.mockResolvedValue([{ Sha256: HASH }, { Sha256: "b".repeat(64) }]);
-    expect(await listRetainedHashes(30, 1)).toEqual(new Set([HASH, "b".repeat(64)]));
-    expect(call()).toEqual(["usp_FileAttachment_ListRetained", { GraceDays: 30, ActorUserId: 1 }]);
+    const tx = {} as never;
+    execProcTx.mockResolvedValue([{ Sha256: HASH }, { Sha256: "b".repeat(64) }]);
+    expect(await listRetainedHashes(30, 1, tx)).toEqual(new Set([HASH, "b".repeat(64)]));
+    expect(execProcTx).toHaveBeenCalledWith(tx, "usp_FileAttachment_ListRetained", {
+      GraceDays: 30,
+      ActorUserId: 1,
+    });
   });
 
   it("never sends a role: procs read it from the actor (ADR-0021)", async () => {

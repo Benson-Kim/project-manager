@@ -3,7 +3,8 @@
 --   can read what earlier projects learned. There is no @ProjectId: the actor's access decides the
 --   rows, and a project the actor cannot reach contributes nothing.
 --   Search columns: EventText, Recommendations, LoggedBy and the project name.
--- Row-level access: dbo.ufn_AccessLevel_Resolve per row; Admin sees all. LIKE wildcards escaped.
+-- Row-level access: dbo.ufn_AccessLevel_Resolve per row, and dbo.ufn_Permission_CanRead so a
+--   per-person override can hide a project's governance; Admin sees all. LIKE wildcards escaped.
 -- Entity app.Lesson (migration 120). Module: governance.
 USE ProjectManager;
 GO
@@ -54,8 +55,10 @@ BEGIN
     INNER JOIN app.Project p ON p.ProjectId = l.ProjectId AND p.IsDeleted = 0
     LEFT JOIN app.ProjectStage s ON s.StageId = l.StageId AND s.IsDeleted = 0
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, l.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, l.ProjectId, N'governance') cr
     WHERE l.IsDeleted = 0
       AND acc.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
       AND (@Audience IS NULL OR l.Audience = @Audience)
       AND (@Polarity IS NULL OR l.Polarity = @Polarity)
       AND (@Search IS NULL OR l.EventText LIKE N'%' + @Search + N'%' ESCAPE N'\'

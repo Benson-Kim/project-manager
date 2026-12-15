@@ -1,44 +1,72 @@
 "use server";
 
 import { action } from "@/lib/action";
-import { createPerson, deletePerson, listPeople, updatePerson } from "../repository/people";
+import {
+  createPerson,
+  listPeople,
+  mergePeople,
+  offboardPerson,
+  previewOffboard,
+  updatePerson,
+} from "../repository/people";
 import {
   createPersonInput,
-  deletePersonInput,
   listPeopleInput,
+  mergePeopleInput,
+  offboardInput,
+  personIdInput,
   updatePersonInput,
 } from "../schemas/person";
 
-/**
- * The people directory (ADR-0089). Reading and adding go with reading and adding to-dos, since
- * people are added from the to-do's assignee picker; the procs decide who may change or remove
- * whom (an Admin, or whoever added them; an account's person is changed under Users).
- */
+const DIRECTORY = "/settings/people";
+
+/** The directory as the actor may see it; the proc masks emails and rates. */
 export const listPeopleAction = action({
   name: "people.list",
   schema: listPeopleInput,
-  permission: "todo-items:read",
+  permission: "people:read",
   licence: "read",
-  handler: (input, ctx) => listPeople(ctx.session.userId, input),
+  handler: (input, ctx) => listPeople(input, ctx.session.userId),
 });
 
+/** An administrator or a project manager adds someone; the proc refuses anyone else. */
 export const createPersonAction = action({
   name: "people.create",
   schema: createPersonInput,
-  permission: "todo-items:create",
+  permission: "people:create",
+  revalidate: [DIRECTORY],
   handler: (input, ctx) => createPerson(input, ctx.session.userId),
 });
 
+/** An administrator, or the person themselves for their own name; the proc decides. */
 export const updatePersonAction = action({
   name: "people.update",
   schema: updatePersonInput,
-  permission: "todo-items:create",
+  permission: "people:update",
+  revalidate: [DIRECTORY],
   handler: (input, ctx) => updatePerson(input, ctx.session.userId),
 });
 
-export const deletePersonAction = action({
-  name: "people.delete",
-  schema: deletePersonInput,
-  permission: "todo-items:create",
-  handler: (input, ctx) => deletePerson(input, ctx.session.userId),
+export const mergePeopleAction = action({
+  name: "people.merge",
+  schema: mergePeopleInput,
+  permission: "admin:people",
+  revalidate: [DIRECTORY],
+  handler: (input, ctx) => mergePeople(input, ctx.session.userId),
+});
+
+export const previewOffboardAction = action({
+  name: "people.previewOffboard",
+  schema: personIdInput,
+  permission: "admin:people",
+  licence: "read",
+  handler: (input, ctx) => previewOffboard(input.personId, ctx.session.userId),
+});
+
+export const offboardPersonAction = action({
+  name: "people.offboard",
+  schema: offboardInput,
+  permission: "admin:people",
+  revalidate: [DIRECTORY, "/settings/users"],
+  handler: (input, ctx) => offboardPerson(input, ctx.session.userId),
 });

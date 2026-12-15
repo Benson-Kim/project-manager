@@ -28,8 +28,8 @@ BEGIN
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'stakeholders:update', @AllowProjectless = 0;
 
-    DECLARE @FrameworkCode NVARCHAR(40), @RowKind NVARCHAR(40);
-    SELECT @FrameworkCode = FrameworkCode, @RowKind = RowKind
+    DECLARE @FrameworkCode NVARCHAR(40), @RowKind NVARCHAR(40), @MatrixName NVARCHAR(100);
+    SELECT @FrameworkCode = FrameworkCode, @RowKind = RowKind, @MatrixName = Name
     FROM app.ResponsibilityMatrix
     WHERE ResponsibilityMatrixId = @ResponsibilityMatrixId AND ProjectId = @ProjectId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
@@ -39,12 +39,28 @@ BEGIN
        OR (@RowKind = N'Decision' AND (@DecisionId IS NULL OR @KeyDeliverableId IS NOT NULL))
         THROW 50004, N'VALIDATION:Row does not match the rows of this matrix', 1;
 
-    IF @RowKind = N'WbsItem' AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
-        WHERE KeyDeliverableId = @KeyDeliverableId AND ProjectId = @ProjectId AND IsDeleted = 0)
-        THROW 50001, N'NOT_FOUND:Deliverable not found', 1;
-    IF @RowKind = N'Decision' AND NOT EXISTS (SELECT 1 FROM app.Decision
-        WHERE DecisionId = @DecisionId AND ProjectId = @ProjectId AND IsDeleted = 0)
-        THROW 50001, N'NOT_FOUND:Decision not found', 1;
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
+    DECLARE @KdDisplayName NVARCHAR(255), @DecDisplayName NVARCHAR(255);
+    IF @RowKind = N'WbsItem'
+    BEGIN
+        SELECT @KdDisplayName = NULLIF(LEFT(LTRIM(RTRIM(kd.KeyRequirement)), 255), N'')
+        FROM app.KeyDeliverable kd
+        CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, kd.VisibilityScope) kvis
+        WHERE kd.KeyDeliverableId = @KeyDeliverableId AND kd.ProjectId = @ProjectId AND kd.IsDeleted = 0
+          AND kvis.CanSee = 1;
+        IF @@ROWCOUNT = 0
+            THROW 50001, N'NOT_FOUND:Deliverable not found', 1;
+    END;
+    IF @RowKind = N'Decision'
+    BEGIN
+        SELECT @DecDisplayName = NULLIF(LEFT(LTRIM(RTRIM([Title])), 255), N'')
+        FROM app.Decision
+        WHERE DecisionId = @DecisionId AND ProjectId = @ProjectId AND IsDeleted = 0;
+        IF @@ROWCOUNT = 0
+            THROW 50001, N'NOT_FOUND:Decision not found', 1;
+    END;
 
     DECLARE @OnePerRow BIT = 0, @AssigneeRole NVARCHAR(40);
     IF @RoleCode IS NOT NULL
@@ -178,8 +194,9 @@ BEGIN
             UPDATE app.KeyDeliverable SET UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
             WHERE KeyDeliverableId = @KeyDeliverableId;
 
-            INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-            VALUES (@ActorUserId, N'Update', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(20)),
+            INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+            VALUES (@ActorUserId, @ProjectId, N'Update', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(20)),
+                    @KdDisplayName,
                     (SELECT @KeyDeliverableId AS KeyDeliverableId, @ProjectId AS ProjectId,
                             JSON_QUERY(ISNULL(@KdaBefore, N'[]')) AS Assignees FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
                     (SELECT @KeyDeliverableId AS KeyDeliverableId, @ProjectId AS ProjectId,
@@ -187,10 +204,12 @@ BEGIN
         END;
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.ResponsibilityAssignment',
+    DECLARE @RowDisplay NVARCHAR(255) = NULLIF(LEFT(CONCAT(@MatrixName, N' — ', COALESCE(@KdDisplayName, @DecDisplayName)), 255), N'');
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Update', N'app.ResponsibilityAssignment',
             CASE WHEN @KeyDeliverableId IS NOT NULL THEN CONCAT(@ResponsibilityMatrixId, N':kd', @KeyDeliverableId)
                  ELSE CONCAT(@ResponsibilityMatrixId, N':dec', @DecisionId) END,
+            @RowDisplay,
             @Before,
             (SELECT c.StakeholderId, c.RoleCode FROM (
                 SELECT a.StakeholderId, a.RoleCode FROM app.ResponsibilityAssignment a
@@ -200,6 +219,9 @@ BEGIN
                 SELECT k.StakeholderId, @AssigneeRole FROM app.KeyDeliverableAssignee k
                 WHERE @AssigneeRole IS NOT NULL AND k.KeyDeliverableId = @KeyDeliverableId) c
              ORDER BY c.StakeholderId FOR JSON PATH));
+
+    IF @KeyDeliverableId IS NOT NULL
+        EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.KeyDeliverable', @EntityId = @KeyDeliverableId;
 
     COMMIT;
 

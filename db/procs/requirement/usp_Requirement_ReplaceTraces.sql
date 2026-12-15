@@ -19,8 +19,9 @@ BEGIN
     IF @@TRANCOUNT = 0
         THROW 50004, N'VALIDATION:Links are only replaced inside a requirement write', 1;
 
-    DECLARE @RowProjectId INT, @RowType VARCHAR(3);
-    SELECT @RowProjectId = ProjectId, @RowType = RequirementType
+    DECLARE @RowProjectId INT, @RowType VARCHAR(3), @DisplayName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @RowType = RequirementType,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(Requirement)), 255), N'')
     FROM app.Requirement WHERE RequirementId = @RequirementId AND IsDeleted = 0;
     IF @RowProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Requirement not found', 1;
@@ -95,9 +96,9 @@ BEGIN
         EXEC dbo.usp_Requirement_AssertNoLinkLoop @RequirementId = @RequirementId;
 
     IF @Changed > 0
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-        VALUES (@ActorUserId, N'SetTraces', N'app.Requirement',
-                CAST(@RequirementId AS NVARCHAR(64)), @Before,
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+        VALUES (@ActorUserId, @RowProjectId, N'SetTraces', N'app.Requirement',
+                CAST(@RequirementId AS NVARCHAR(64)), @DisplayName, @Before,
                 (SELECT t.ValidatesRequirementId AS id
                  FROM app.RequirementTrace AS t
                  WHERE t.RequirementId = @RequirementId

@@ -116,7 +116,7 @@ export const OVERRIDABLE_MODULES = [
 
 export type OverridableModule = (typeof OVERRIDABLE_MODULES)[number];
 
-export const OVERRIDE_VERBS = ["create", "update", "delete"] as const;
+export const OVERRIDE_VERBS = ["read", "create", "update", "delete"] as const;
 
 export type OverrideVerb = (typeof OVERRIDE_VERBS)[number];
 
@@ -128,9 +128,11 @@ export interface PermissionOverride {
 }
 
 /**
- * The project rule with overrides (ADR-0024), as dbo.usp_Permission_Require
- * enforces it: for a member (some level), an override of the permission's
- * section and verb decides; otherwise the level does (canInProject).
+ * The project rule with overrides (ADR-0024), matching dbo.usp_Permission_Require:
+ * - An explicit read deny (`verb === "read"`, `allowed === false`) denies EVERY verb on
+ *   that module, even if a write override exists.
+ * - An explicit read allow never elevates `canInProject(level, permission)` — only write
+ *   verbs (`create`, `update`, `delete`) can bypass the level when granted.
  */
 export function allowsWithOverrides(
   level: AccessLevel | null,
@@ -139,8 +141,19 @@ export function allowsWithOverrides(
 ): boolean {
   const parsed = parse(permission);
   if (level && parsed) {
-    const override = overrides.find((o) => o.module === parsed[0] && o.verb === parsed[1]);
-    if (override) return override.allowed;
+    const [module, verb] = parsed;
+    const readOverride = overrides.find((o) => o.module === module && o.verb === "read");
+    if (readOverride && !readOverride.allowed) return false;
+    if (verb !== "read") {
+      const override = overrides.find((o) => o.module === module && o.verb === verb);
+      if (override) return override.allowed;
+    }
   }
   return canInProject(level, permission);
 }
+
+/** A permission check bound to one person's access level and overrides in one project. */
+export const permissionCheck =
+  (access: { level: AccessLevel | null; overrides: readonly PermissionOverride[] }) =>
+  (permission: Permission): boolean =>
+    allowsWithOverrides(access.level, access.overrides, permission);

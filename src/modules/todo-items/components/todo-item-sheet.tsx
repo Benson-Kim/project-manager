@@ -55,6 +55,7 @@ import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { usePageHistory } from "@/components/undo/page-history";
 import { TODO_MODULE_KEY } from "../schemas/todo-item";
 import { sheetUndo } from "@/lib/undo/steps";
+import { compactLabel } from "./compact-label";
 import { occupiedDay, TimeOffBadge } from "./time-off";
 import { notifySaved } from "@/lib/cross-window";
 
@@ -640,7 +641,7 @@ export function TodoItemSheet({
                       <Field
                         label={messages.todoItems.project}
                         name="projectId"
-                        labelClassName="text-[11px] font-medium text-ink-muted"
+                        labelClassName={compactLabel}
                       >
                         <Select
                           name="projectId"
@@ -660,7 +661,7 @@ export function TodoItemSheet({
                       <Field
                         label={messages.todoItems.project}
                         name="projectId"
-                        labelClassName="text-[11px] font-medium text-ink-muted"
+                        labelClassName={compactLabel}
                       >
                         <Input
                           name="projectIdDisplay"
@@ -674,7 +675,7 @@ export function TodoItemSheet({
                     <Field
                       label={messages.todoItems.todoType}
                       name="todoType"
-                      labelClassName="text-[11px] font-medium text-ink-muted"
+                      labelClassName={compactLabel}
                     >
                       <ListSelect
                         list="todo-item.type"
@@ -689,7 +690,7 @@ export function TodoItemSheet({
                     <Field
                       label={messages.todoItems.status}
                       name="status"
-                      labelClassName="text-[11px] font-medium text-ink-muted"
+                      labelClassName={compactLabel}
                     >
                       <ListSelect
                         list="todo-item.status"
@@ -704,7 +705,7 @@ export function TodoItemSheet({
                     <Field
                       label={messages.todoItems.priority}
                       name="priority"
-                      labelClassName="text-[11px] font-medium text-ink-muted"
+                      labelClassName={compactLabel}
                     >
                       <ListSelect
                         list="todo-item.priority"
@@ -720,7 +721,7 @@ export function TodoItemSheet({
                       label={messages.todoItems.startDate}
                       name="startDate"
                       errors={form.errors.startDate}
-                      labelClassName="text-[11px] font-medium text-ink-muted"
+                      labelClassName={compactLabel}
                     >
                       <DatePicker
                         name="startDate"
@@ -732,7 +733,7 @@ export function TodoItemSheet({
                       label={messages.todoItems.dueDate}
                       name="dueDate"
                       errors={form.errors.dueDate}
-                      labelClassName="text-[11px] font-medium text-ink-muted"
+                      labelClassName={compactLabel}
                     >
                       <DatePicker
                         name="dueDate"
@@ -745,20 +746,22 @@ export function TodoItemSheet({
                     <Field
                       label={messages.todoItems.assignee}
                       name="assignee"
-                      labelClassName="text-[11px] font-medium text-ink-muted"
+                      labelClassName={compactLabel}
                     >
                       <PersonPicker
-                        name="assigneePersonId"
-                        freeTextName="assignee"
+                        personIdName="assigneePersonId"
+                        textName="assignee"
                         className="text-xs"
-                        defaultPersonId={todoItem?.AssigneePersonId ?? null}
-                        defaultName={todoItem?.Assignee ?? null}
+                        allowAdd
+                        defaultPersonId={todoItem?.AssigneePersonId}
+                        defaultPersonName={todoItem?.AssigneePersonName}
+                        defaultText={todoItem?.Assignee}
                       />
                     </Field>
                     <Field
                       label={messages.todoItems.effort}
                       name="effortHours"
-                      labelClassName="text-[11px] font-medium text-ink-muted"
+                      labelClassName={compactLabel}
                     >
                       <div className="flex items-center gap-1">
                         {[0.5, 1, 2, 4].map((hours) => (
@@ -802,7 +805,7 @@ export function TodoItemSheet({
                     <Field
                       label={messages.todoItems.linkedActivity}
                       name="dailyActivityId"
-                      labelClassName="text-[11px] font-medium text-ink-muted"
+                      labelClassName={compactLabel}
                     >
                       <Combobox
                         name="dailyActivityId"
@@ -1081,9 +1084,7 @@ export function TodoItemSheet({
                           <p className="font-semibold text-ink">{RT.snoozeChips}</p>
                           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6">
                             <div className="min-w-0 space-y-2">
-                              <p className="text-[11px] font-medium text-ink-muted">
-                                {RT.quickOptions}
-                              </p>
+                              <p className={compactLabel}>{RT.quickOptions}</p>
                               <div className="flex flex-wrap gap-1.5">
                                 {snoozePresets.map((preset) => (
                                   <span
@@ -1143,7 +1144,7 @@ export function TodoItemSheet({
                                 label={messages.todoItems.maxSnoozeCount}
                                 name="maxSnoozeCount"
                                 errors={alertForm.errors.maxSnoozeCount}
-                                labelClassName="text-[11px] font-medium text-ink-muted"
+                                labelClassName={compactLabel}
                               >
                                 <Input
                                   type="number"

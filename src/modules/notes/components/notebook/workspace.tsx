@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { registerSaveWork } from "@/components/shell/save-work";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
@@ -64,18 +65,28 @@ import {
   unpairBento,
   widthForAlign,
 } from "../../notebook/page-model";
+import { fillTemplate } from "../../notebook/placeholders";
+import { draftFromPage } from "../../notebook/template-draft";
 import type { PageTemplate } from "../../notebook/templates";
 import { BlockList } from "./block-list";
 import { ImageDock } from "./image-dock";
 import { ImageEditor } from "./image-editor";
 import type { PageBlockViews } from "./block-views";
 import { FormatBar } from "./format-bar";
+import {
+  PageTemplates,
+  type PageTemplateSetup,
+  type TemplatesView,
+} from "./page-templates/page-templates";
 import { PrintPreview } from "./print-preview";
 import { ReviewsDrawer, type NoteMetadataFields } from "./reviews-drawer";
 import { StickyLayer } from "./sticky-layer";
 import { WorkspaceHeader } from "./workspace-header";
 import { usePageDraft } from "./use-page-layout";
 import type { ResizeHandle } from "./image-frame";
+import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
+import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
+import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
 
 const M = messages.notes;
 
@@ -89,9 +100,12 @@ export interface NotebookWorkspaceProps {
   comments: PageComment[];
   /** Every saved block's words, rendered on the server: a read-only page and the print preview. */
   views: PageBlockViews;
+  /** The person's page templates, with what the page knows to fill them in. */
+  templates: PageTemplateSetup;
   canCreate: boolean;
   canUpdate: boolean;
   canDelete: boolean;
+  isExternal?: boolean;
 }
 
 /**
@@ -114,9 +128,11 @@ export function NotebookWorkspace({
   tabs,
   comments,
   views,
+  templates,
   canCreate,
-  canUpdate,
+  canUpdate: mayUpdate,
   canDelete,
+  isExternal = false,
 }: NotebookWorkspaceProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -139,6 +155,12 @@ export function NotebookWorkspace({
   const pages = group.pages;
   const [activePageId, setActivePageId] = useState<number | null>(found?.NoteTabId ?? null);
   const page = pages.find((p) => p.NoteTabId === activePageId) ?? pages[0] ?? undefined;
+  const presence = useEditSession({
+    entity: EDIT_SESSION_ENTITIES.notePage.name,
+    entityId: page?.NoteTabId ?? null,
+    canEdit: mayUpdate,
+  });
+  const canUpdate = mayUpdate && !presence.viewOnly;
   const pageIndex = page ? pages.indexOf(page) : 0;
 
   const { draft, changeLayout, setTitle, setStatus, markSaved } = usePageDraft(page);
@@ -174,6 +196,7 @@ export function NotebookWorkspace({
   const [hud, setHud] = useState<{ left: number; top: number; text: string } | null>(null);
   const [ghost, setGhost] = useState<{ src: string; left: number; top: number } | null>(null);
   const [drawer, setDrawer] = useState<"reviews" | "metadata" | null>(null);
+  const [templatesView, setTemplatesView] = useState<TemplatesView | null>(null);
   const [quote, setQuote] = useState("");
   const [printOpen, setPrintOpen] = useState(false);
   const [confirm, setConfirm] = useState<"page" | "note" | "tab" | "ungroup" | null>(null);
@@ -186,6 +209,7 @@ export function NotebookWorkspace({
     status: note.StatusKey ?? "",
     targetDate: note.TargetDate ? note.TargetDate.toISOString().slice(0, 10) : "",
     tags: readTags(note.TagsJson),
+    visibilityScope: note.VisibilityScope ?? "Shared",
   }));
 
   const pageTitleRef = useRef<HTMLInputElement>(null);
@@ -298,6 +322,7 @@ export function NotebookWorkspace({
           status: metadata.status || null,
           targetDate: metadata.targetDate || null,
           tags: metadata.tags,
+          visibilityScope: metadata.visibilityScope,
           rowVer: noteRowVer,
         });
         if (!renamed.ok) {
@@ -314,18 +339,21 @@ export function NotebookWorkspace({
     });
   };
 
-  // Ctrl/Cmd + S saves the page, as it does everywhere else in the app.
-  const savePageRef = useRef(savePage);
+  // Ctrl/Cmd + S and the desktop app's Save reach the page through the app's one save shortcut.
+  const saveWorkRef = useRef<() => void>(() => undefined);
   useEffect(() => {
-    savePageRef.current = savePage;
+    saveWorkRef.current = () => {
+      if (unsaved) savePage();
+      else toast({ variant: "info", title: M.allSaved });
+    };
   });
+  useEffect(() => {
+    if (!canUpdate) return;
+    return registerSaveWork(() => saveWorkRef.current());
+  }, [canUpdate]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        savePageRef.current();
-      }
       if (event.key === "Escape") {
         setCroppingImageId(null);
         setSelectedImageId(null);
@@ -608,6 +636,8 @@ export function NotebookWorkspace({
   const notebook = notebooks.find((n) => n.NotebookId === note.NotebookId) ?? null;
   const openComments = comments.filter((c) => c.StatusKey === "open").length;
 
+  const unsavedPageTitle = draft.title.trim() || M.untitledPage;
+
   /** Runs next now, or once the user agrees to discard the open page's edits. */
   const guard = (next: () => void) => {
     if (draft.dirty) setAfterDiscard(() => next);
@@ -619,7 +649,6 @@ export function NotebookWorkspace({
     if (next) guard(() => setActivePageId(next.NoteTabId));
   };
 
-  const sectionIndex = section ? sections.indexOf(section) : -1;
   const deletingTab = sections.find((s) => s.NoteSectionId === tabToDelete) ?? null;
   const deletingTabPages =
     groups.find((g) => g.section?.NoteSectionId === tabToDelete)?.pages.length ?? 0;
@@ -666,13 +695,15 @@ export function NotebookWorkspace({
     );
   };
 
-  const moveTab = (offset: -1 | 1) => {
-    const neighbour = sections[sectionIndex + offset];
-    if (!section || !neighbour) return;
+  const moveTab = (offset: -1 | 1, sectionId = section?.NoteSectionId) => {
+    const at = sections.findIndex((s) => s.NoteSectionId === sectionId);
+    const tab = sections[at];
+    const neighbour = sections[at + offset];
+    if (!tab || !neighbour) return;
     run(() =>
       reorderNoteSectionsAction({
         noteId: note.NoteId,
-        order: swapInOrder(tabOrder, section.NoteSectionId, neighbour.NoteSectionId),
+        order: swapInOrder(tabOrder, tab.NoteSectionId, neighbour.NoteSectionId),
       }),
     );
   };
@@ -777,6 +808,7 @@ export function NotebookWorkspace({
           status: item.StatusKey as NoteRow["StatusKey"],
           targetDate: item.TargetDate,
           tags: readTags(item.TagsJson),
+          visibilityScope: item.VisibilityScope,
           rowVer: item.RowVer,
         }),
       () => {
@@ -849,10 +881,18 @@ export function NotebookWorkspace({
     );
   };
 
-  const applyTemplate = async (template: PageTemplate, mode: "replace" | "new-page") => {
+  const applyTemplate = (template: PageTemplate, mode: "replace" | "new-page") => {
     // A template lays out the writing; the pictures on a page are the ones its
-    // author puts there.
-    const blocks = [newFlowBlock(template.html, null)];
+    // author puts there. Its placeholders take this page's values.
+    const filled = fillTemplate(template, {
+      today: templates.today,
+      projectName: templates.projectName,
+      notebookName: notebook?.Title ?? null,
+      sectionName: section?.Title ?? null,
+      author: templates.author,
+      pageTitle: mode === "new-page" ? template.name : draft.title,
+    });
+    const blocks = [newFlowBlock(filled.html, null)];
     if (mode === "new-page") {
       /**
        * The template is written onto the new page before the screen is read back. Laying it on
@@ -866,10 +906,11 @@ export function NotebookWorkspace({
         blocks,
         stickyNotes: [],
       };
+      const pageTitle = filled.title || template.name;
       startTransition(async () => {
         const created = await createNoteTabAction({
           noteId: note.NoteId,
-          title: template.title,
+          title: pageTitle,
           sectionId: section?.NoteSectionId ?? null,
         });
         if (!created.ok) {
@@ -878,7 +919,7 @@ export function NotebookWorkspace({
         }
         const written = await updateNoteTabAction({
           noteTabId: created.data.NoteTabId,
-          title: template.title,
+          title: pageTitle,
           layout,
           status: created.data.StatusKey ?? null,
           rowVer: created.data.RowVer,
@@ -897,7 +938,7 @@ export function NotebookWorkspace({
       });
       return;
     }
-    setTitle(template.title);
+    if (filled.title) setTitle(filled.title);
     changeLayout((layout) => ({
       ...layout,
       fontFamily: template.fontFamily,
@@ -971,6 +1012,9 @@ export function NotebookWorkspace({
           nameNotebookId={nameNotebookId}
           onNamedNotebook={clearNameNotebook}
         />
+        <div className="px-3 empty:hidden">
+          <EditPresence session={presence} />
+        </div>
 
         <FormatBar
           sections={sections}
@@ -1012,7 +1056,14 @@ export function NotebookWorkspace({
           onPageNumberStyle={setPageNumberStyle}
           onAddSticky={addSticky}
           onInsertImage={insertImage}
-          onApplyTemplate={applyTemplate}
+          onOpenTemplates={() => setTemplatesView({ kind: "choose" })}
+          onSaveAsTemplate={() =>
+            setTemplatesView({
+              kind: "edit",
+              draft: draftFromPage({ title: draft.title, layout: draft.layout }),
+              back: null,
+            })
+          }
           onComment={(text) => {
             setQuote(text);
             setDrawer("reviews");
@@ -1111,6 +1162,7 @@ export function NotebookWorkspace({
                 onColour={(id, colour) => changeSticky(id, (n) => ({ ...n, colour }))}
                 onText={(id, text) => changeSticky(id, (n) => ({ ...n, text }))}
                 onRemove={removeSticky}
+                onHide={(id, hidden) => changeSticky(id, (n) => ({ ...n, hidden }))}
               />
 
               <footer className="nb-dim mt-14 flex items-center justify-between border-t border-slate-100 pt-4 text-[11px] text-slate-400 dark:border-slate-800/80">
@@ -1139,6 +1191,7 @@ export function NotebookWorkspace({
               words={words}
               canUpdate={canUpdate}
               canDelete={canDelete}
+              isExternal={isExternal}
               metadata={metadata}
               onMetadata={(fields, save) => {
                 setMetadata(fields);
@@ -1147,7 +1200,7 @@ export function NotebookWorkspace({
               onQuote={setQuote}
               onTab={setDrawer}
               onClose={() => setDrawer(null)}
-              onRun={(call) => run(call as never)}
+              onRun={(call, onOk) => run(call as never, onOk)}
             />
           ) : null}
         </div>
@@ -1223,7 +1276,7 @@ export function NotebookWorkspace({
             }
           }}
           title={messages.feedback.unsavedChangesTitle}
-          body={messages.feedback.unsavedChangesBody}
+          body={M.unsavedWork(draft.dirty ? unsavedPageTitle : null, noteTitleDirty)}
           confirmLabel={messages.feedback.discard}
           onConfirm={() => {
             const resume = resumeNav.current;
@@ -1237,7 +1290,7 @@ export function NotebookWorkspace({
           open={afterDiscard !== null}
           onOpenChange={(open) => !open && setAfterDiscard(null)}
           title={M.discardTitle}
-          body={messages.feedback.unsavedChangesBody}
+          body={M.unsavedWork(unsavedPageTitle, false)}
           confirmLabel={messages.feedback.discard}
           onConfirm={() => {
             const next = afterDiscard;
@@ -1377,6 +1430,14 @@ export function NotebookWorkspace({
           />
         ) : null}
       </div>
+      <PageTemplates
+        view={templatesView}
+        onView={setTemplatesView}
+        setup={templates}
+        projectId={note.ProjectId}
+        notebookName={notebook?.Title ?? null}
+        onApply={applyTemplate}
+      />
     </SharedToolbarScope>
   );
 }

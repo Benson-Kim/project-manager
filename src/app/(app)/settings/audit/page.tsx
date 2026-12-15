@@ -55,8 +55,10 @@ export default async function AuditLogPage({
             <input
               type="text"
               name="action"
-              defaultValue={filters.action ?? ""}
-              placeholder="LoginFailed"
+              defaultValue={
+                typeof rawSearchParams.action === "string" ? rawSearchParams.action : ""
+              }
+              placeholder={A.actionExample}
               className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
             />
           </label>
@@ -71,7 +73,7 @@ export default async function AuditLogPage({
             />
           </label>
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
-            <span>Entity ID</span>
+            <span>{A.recordId}</span>
             <input
               type="text"
               name="entityId"
@@ -81,7 +83,7 @@ export default async function AuditLogPage({
             />
           </label>
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
-            <span>From UTC</span>
+            <span>{A.fromDate}</span>
             <input
               type="date"
               name="from"
@@ -90,7 +92,7 @@ export default async function AuditLogPage({
             />
           </label>
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
-            <span>To UTC</span>
+            <span>{A.toDate}</span>
             <input
               type="date"
               name="to"
@@ -103,13 +105,13 @@ export default async function AuditLogPage({
               type="submit"
               className="inline-flex h-9 items-center justify-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-hover"
             >
-              Filter
+              {A.filter}
             </button>
             <Link
               href="/settings/audit"
               className="inline-flex h-9 items-center justify-center rounded-lg px-2.5 text-sm text-ink-muted hover:text-ink"
             >
-              Reset
+              {messages.actions.clearFilters}
             </Link>
           </div>
         </form>

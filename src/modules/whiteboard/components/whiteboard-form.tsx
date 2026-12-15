@@ -11,7 +11,7 @@ import { messages } from "@/lib/messages";
 import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
 import { createWhiteboardAction, renameWhiteboardAction } from "../actions";
 import { WHITEBOARD_NAME_MAX } from "../schemas/whiteboard";
-import type { WithRowVer } from "./use-whiteboard-save";
+import type { WithRowVer } from "@/components/shell/use-drawing-save";
 
 const M = messages.whiteboard;
 

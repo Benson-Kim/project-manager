@@ -1,64 +1,103 @@
 import type { PageFontFamily, PageFontSize } from "../schemas/page-layout";
 
 /**
- * The page templates the Insert menu offers (ADR-0084). A template is a title, a typeface and a
- * first block of writing. The pictures on a page are the ones its author puts there.
+ * Page templates (ADR-0084, ADR-0093). A template is a page title, a typeface and size, and a first
+ * block of writing in which placeholders such as `{{today}}` are filled in when it is used. The
+ * pictures on a page are the ones its author puts there, so a template carries none.
+ *
+ * The starters below come with the app. They are neutral outlines: a person duplicates one to make
+ * it their own, or hides the ones they never use. Saved templates live in app.NotePageTemplate.
  */
 
 export interface PageTemplate {
   id: string;
   name: string;
   description: string;
-  title: string;
+  /** Null keeps the page's own title. */
+  title: string | null;
   fontFamily: PageFontFamily;
   fontSize: PageFontSize;
   html: string;
 }
 
-export const PAGE_TEMPLATES: PageTemplate[] = [
+export const STARTER_KEYS = [
+  "meeting-notes",
+  "decision-record",
+  "project-brief",
+  "retrospective",
+  "blank-heading",
+] as const;
+
+export type StarterKey = (typeof STARTER_KEYS)[number];
+
+export type StarterTemplate = PageTemplate & { id: StarterKey };
+
+const EMPTY_ITEM = "<li><p></p></li>";
+
+export const PAGE_TEMPLATES: readonly StarterTemplate[] = [
   {
-    id: "tpl-arch",
-    name: "Architecture Brief",
-    description: "Executive objective, visual hero, and numbered deliverables.",
-    title: "Architecture Brief",
+    id: "meeting-notes",
+    name: "Meeting notes",
+    description: "Who came, the agenda, what was discussed and the actions agreed.",
+    title: "Meeting notes {{today}}",
     fontFamily: "font-sans",
     fontSize: "15px",
     html:
-      "<h2>1. System Objective</h2><p>Outline the primary architectural shift, target latency budgets, and capital constraints.</p>" +
-      "<ol><li>Deploy regional telemetry collectors across Sector A &amp; B.</li><li>Verify sub-15ms failover with zero packet loss.</li></ol>" +
-      "<blockquote>All edge nodes must degrade gracefully during upstream maintenance windows.</blockquote>",
+      "<p><strong>Date:</strong> {{today}} · <strong>Project:</strong> {{projectName}} · <strong>Notes by:</strong> {{author}}</p>" +
+      `<h2>Attendees</h2><ul>${EMPTY_ITEM}</ul>` +
+      `<h2>Agenda</h2><ol>${EMPTY_ITEM}</ol>` +
+      "<h2>Discussion</h2><p></p>" +
+      `<h2>Actions</h2><ul>${EMPTY_ITEM}</ul>`,
   },
   {
-    id: "tpl-rfc",
-    name: "Engineering RFC",
-    description: "Problem framing, tradeoff analysis, and reviewer sign-off.",
-    title: "RFC-042 · Failover Protocol",
+    id: "decision-record",
+    name: "Decision record",
+    description: "The context, the options weighed, the decision and what follows from it.",
+    title: "Decision record",
     fontFamily: "font-serif",
-    fontSize: "16px",
+    fontSize: "17px",
     html:
-      "<h2>Problem Statement</h2><p>Current telemetry streams experience brief buffering spikes when primary uplinks switch over. We propose an <code>active-active</code> mesh layer.</p>" +
-      "<ul><li><strong>Pros:</strong> Sub-15ms failover, linear horizontal scaling.</li><li><strong>Cons:</strong> +8% edge memory overhead.</li></ul>",
+      "<p><strong>Date:</strong> {{today}} · <strong>Recorded by:</strong> {{author}}</p>" +
+      "<h2>Context</h2><p></p>" +
+      `<h2>Options considered</h2><ol>${EMPTY_ITEM}</ol>` +
+      "<h2>Decision</h2><p></p>" +
+      `<h2>Consequences</h2><ul>${EMPTY_ITEM}</ul>`,
   },
   {
-    id: "tpl-retro",
-    name: "Sprint Retrospective",
-    description: "Highlights, friction points, and numbered action owners.",
-    title: "Sprint 14 Retrospective",
-    fontFamily: "font-sans",
-    fontSize: "15px",
-    html:
-      "<h2>Highlights</h2><ul><li>Zero regressions in financial template tax calculations.</li><li>Picture pairing shipped ahead of schedule.</li></ul>" +
-      "<h2>Action Items</h2><ol><li>Finalise compliance rules by Friday.</li><li>Run print-layout checks across multi-page notes.</li></ol>",
-  },
-  {
-    id: "tpl-memo",
-    name: "Executive Memo",
-    description: "Concise decision framing, financial impact, and next steps.",
-    title: "Executive Decision Memo",
+    id: "project-brief",
+    name: "Project brief",
+    description: "Purpose, scope, deliverables, risks and who to contact.",
+    title: "{{projectName}} brief",
     fontFamily: "font-display",
     fontSize: "15px",
     html:
-      "<h2>Decision Requested</h2><p>Approve <strong>$145,000</strong> capital allocation for Phase 2 acoustic pavilion sensor arrays.</p>" +
-      "<blockquote>Recommended Option B delivers a 38% reduction in conduit installation labor.</blockquote>",
+      "<p><strong>Prepared by:</strong> {{author}} · <strong>Date:</strong> {{today}}</p>" +
+      "<h2>Purpose</h2><p></p>" +
+      "<h2>Scope</h2><ul><li><p>In scope:</p></li><li><p>Out of scope:</p></li></ul>" +
+      `<h2>Deliverables</h2><ol>${EMPTY_ITEM}</ol>` +
+      `<h2>Risks and assumptions</h2><ul>${EMPTY_ITEM}</ul>` +
+      "<h2>Contacts</h2><p></p>",
+  },
+  {
+    id: "retrospective",
+    name: "Retrospective",
+    description: "What went well, what to improve, and the actions that follow.",
+    title: "Retrospective {{today}}",
+    fontFamily: "font-sans",
+    fontSize: "15px",
+    html:
+      "<p><strong>Notebook:</strong> {{notebookName}} · <strong>Facilitator:</strong> {{author}}</p>" +
+      `<h2>What went well</h2><ul>${EMPTY_ITEM}</ul>` +
+      `<h2>What to improve</h2><ul>${EMPTY_ITEM}</ul>` +
+      `<h2>Actions</h2><ol>${EMPTY_ITEM}</ol>`,
+  },
+  {
+    id: "blank-heading",
+    name: "Blank with heading",
+    description: "The page's title as a heading, and room to write.",
+    title: null,
+    fontFamily: "font-sans",
+    fontSize: "15px",
+    html: "<h2>{{pageTitle}}</h2><p></p>",
   },
 ];

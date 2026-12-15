@@ -28,8 +28,8 @@ BEGIN
     IF @Locked IS NULL
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = n.ProjectId
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @SectionTitle NVARCHAR(255);
+    SELECT @RowProjectId = n.ProjectId, @VisibilityScope = n.VisibilityScope, @SectionTitle = s.[Title]
     FROM app.NoteSection AS s
     JOIN app.Note AS n ON n.NoteId = s.NoteId AND n.IsDeleted = 0
     WHERE s.NoteSectionId = @NoteSectionId AND s.IsDeleted = 0;
@@ -38,6 +38,15 @@ BEGIN
 
     IF @RowProjectId IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:NoteSection not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:NoteSection not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -108,16 +117,20 @@ BEGIN
                               ISNULL(nt.LayoutJson, N'')) > 0)
       );
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     SELECT @ActorUserId, N'Delete', N'app.FileAttachment', CAST(r.FileAttachmentId AS NVARCHAR(64)),
+           @RowProjectId,
+           (SELECT f.FileName FROM app.FileAttachment f WHERE f.FileAttachmentId = r.FileAttachmentId),
            (SELECT f.FileAttachmentId, @NoteId AS NoteId, f.ProjectId, f.FileName,
                    f.ContentType, f.SizeBytes, f.Sha256, CAST(1 AS BIT) AS IsInline
             FROM app.FileAttachment f WHERE f.FileAttachmentId = r.FileAttachmentId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
     FROM @Unshown r;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.NoteSection', CAST(@NoteSectionId AS NVARCHAR(64)), @Before);
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, N'Delete', N'app.NoteSection', CAST(@NoteSectionId AS NVARCHAR(64)), @RowProjectId, @SectionTitle, @Before);
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'note', @EntityId = @NoteId;
 
     COMMIT;
 END;

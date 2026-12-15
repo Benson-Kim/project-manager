@@ -44,6 +44,7 @@ export function calcLines(sheet: SheetDto): CalcLine[] {
     section: l.section,
     taxProfileId: l.taxProfileId,
     isRecurrent: l.isRecurrent,
+    supplierId: l.supplierId,
     amounts: new Map(
       Object.entries(l.amounts).map(([year, amount]) => [Number(year), cents(amount)]),
     ),
@@ -51,9 +52,9 @@ export function calcLines(sheet: SheetDto): CalcLine[] {
 }
 
 /**
- * Only money already moved. An amount entered as still expected is a forecast: it belongs to the
- * stage's forecast spend, and counting it here would raise reported expenditure and shrink the
- * remaining budget the moment someone wrote down what they expect to pay.
+ * Invoices and purchase orders, never an amount still expected. That one is a forecast: it
+ * belongs to the stage's forecast spend, and counting it here would raise reported expenditure
+ * and shrink the remaining budget the moment someone wrote down what they expect to pay.
  */
 export function calcTransactions(sheet: SheetDto): CalcTransaction[] {
   return sheet.transactions
@@ -64,6 +65,9 @@ export function calcTransactions(sheet: SheetDto): CalcTransaction[] {
       fiscalYear: t.fiscalYear,
       amountCents: cents(t.amount),
       taxRateMicros: micros(t.taxRate),
+      kind: t.kind,
+      commitmentId: t.commitmentId,
+      supplierId: t.supplierId,
     }));
 }
 

@@ -326,6 +326,7 @@ describe("the board read", () => {
     Stamp: "99",
     ActiveSprintId: null,
     BacklogCount: 2,
+    SyncDeliverableStatus: false,
   };
 
   it("sends exactly the parameters usp_Board_GetBoard declares, and parses all five sets", async () => {
@@ -344,6 +345,7 @@ describe("the board read", () => {
           },
           CardCount: 3,
           WipCount: 2,
+          MappedDeliverableStatus: null,
         },
       ],
       [],

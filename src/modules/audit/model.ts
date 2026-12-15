@@ -1,5 +1,5 @@
 import { messages } from "@/lib/messages";
-import type { AuditLogRow } from "./schemas/audit-log";
+import type { AuditLogRow, ProjectAuditLogRow } from "./schemas/audit-log";
 
 const A = messages.settings.audit;
 
@@ -32,6 +32,15 @@ export function actorText(row: Pick<AuditLogRow, "ActorUserId" | "ActorName" | "
 /** What changed: the record's kind in words and its id. */
 export function entityText(row: Pick<AuditLogRow, "EntityName" | "EntityId">): string {
   const kind = humanize(row.EntityName);
+  return row.EntityId ? `${kind} #${row.EntityId}` : kind;
+}
+
+/** What changed in a project audit entry, preferring the denormalized display name when present. */
+export function projectEntityText(
+  row: Pick<ProjectAuditLogRow, "EntityName" | "EntityId" | "EntityDisplayName">,
+): string {
+  const kind = humanize(row.EntityName);
+  if (row.EntityDisplayName) return `${kind}: ${row.EntityDisplayName}`;
   return row.EntityId ? `${kind} #${row.EntityId}` : kind;
 }
 

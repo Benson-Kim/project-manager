@@ -1,9 +1,9 @@
 import { cache } from "react";
 import { z } from "zod";
 import {
-  allowsWithOverrides,
   OVERRIDABLE_MODULES,
   OVERRIDE_VERBS,
+  permissionCheck,
   type OverridableModule,
   type PermissionOverride,
 } from "@/lib/auth/rbac";
@@ -40,12 +40,14 @@ export const toOverrides = (
 const accessRowSchema = z.object({
   AccessLevel: z.enum(ACCESS_LEVELS).nullable(),
   OverridesJson: z.string().nullable().optional(),
+  IsExternal: z.coerce.boolean().optional().default(false),
 });
 
-/** The actor's standing in a project: their level and their per-person overrides (ADR-0024). */
+/** The actor's standing in a project: their level, overrides (ADR-0024), and external flag. */
 export interface ProjectAccess {
   level: AccessLevel | null;
   overrides: PermissionOverride[];
+  isExternal: boolean;
 }
 
 /**
@@ -65,7 +67,7 @@ export const getProjectAccessInfo = cache(
     const overrides = row.OverridesJson
       ? toOverrides(z.array(overrideRowSchema).parse(JSON.parse(row.OverridesJson)))
       : [];
-    return { level: row.AccessLevel, overrides };
+    return { level: row.AccessLevel, overrides, isExternal: row.IsExternal };
   },
 );
 
@@ -85,6 +87,5 @@ export async function getProjectPermissions(
   projectId: number | null,
   actorUserId: number,
 ): Promise<ProjectPermissions> {
-  const { level, overrides } = await getProjectAccessInfo(projectId, actorUserId);
-  return (permission) => allowsWithOverrides(level, overrides, permission);
+  return permissionCheck(await getProjectAccessInfo(projectId, actorUserId));
 }

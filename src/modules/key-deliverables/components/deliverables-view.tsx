@@ -2,8 +2,14 @@
 
 import { Badge } from "@/components/ui/badge";
 import { Sheet } from "@/components/ui/dialog";
+import { ClientRecordAttachments } from "@/modules/file-storage/components/client-record-attachments";
 import { DataView } from "@/components/ui/data-view/data-view";
-import { dateColumn, listColumn, textColumn } from "@/components/ui/data-view/columns";
+import {
+  dateColumn,
+  listColumn,
+  numberColumn,
+  textColumn,
+} from "@/components/ui/data-view/columns";
 import { addUndo, formCellSaver } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
@@ -114,6 +120,29 @@ const columns: DataViewColumn<Row>[] = [
     priority: 3,
     render: (r) => r.AssigneeNames ?? "",
   },
+  // A parent's progress and effort come from its sub-items, so they are shown only.
+  numberColumn({
+    key: "PercentComplete",
+    header: messages.keyDeliverables.schedule.percentComplete,
+    priority: 3,
+    field: "percentComplete",
+    value: (r) => r.PercentComplete ?? null,
+    placeholder: messages.keyDeliverables.schedule.notStated,
+    min: 0,
+    max: 100,
+    render: (r) => (r.PercentComplete == null ? "" : `${r.PercentComplete}%`),
+    editable: (r) => !r.HasChildren,
+  }),
+  numberColumn({
+    key: "PlannedHours",
+    header: messages.keyDeliverables.schedule.plannedHours,
+    priority: 3,
+    field: "plannedHours",
+    value: (r) => r.PlannedHours ?? null,
+    placeholder: messages.keyDeliverables.schedule.plannedHours,
+    min: 0,
+    editable: (r) => !r.HasChildren,
+  }),
 ];
 
 /** Datasheet edits go through the same update action as the Sheet (ADR-0023). */
@@ -143,6 +172,7 @@ export function DeliverablesView({
   canEdit,
   canCreate,
   canDelete,
+  isExternal = false,
   canPackage = false,
   newAction,
 }: {
@@ -163,6 +193,7 @@ export function DeliverablesView({
   /** Shows the datasheet's new-entry row. */
   canCreate: boolean;
   canDelete: boolean;
+  isExternal?: boolean;
   canPackage?: boolean;
   newAction?: React.ReactNode;
 }) {
@@ -253,8 +284,18 @@ export function DeliverablesView({
           canAddStakeholder={canAddStakeholder}
           canEdit={canEdit}
           canDelete={canDelete}
+          isExternal={isExternal}
           onDone={close}
         />
+        {openDeliverable ? (
+          <div className="mt-6">
+            <ClientRecordAttachments
+              owner="key-deliverable"
+              ownerId={openDeliverable.KeyDeliverableId}
+              canEdit={canEdit}
+            />
+          </div>
+        ) : null}
       </Sheet>
     </>
   );

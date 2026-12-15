@@ -323,8 +323,10 @@ in its title bar (its footer shows *Version X.Y.Z*).
 - A backup runs at start-up when the last one is older than 24 h, then hourly
   checks while the app runs. Each is checked with `RESTORE VERIFYONLY`.
 - A backup is always taken before database upgrades and before a restore.
-- Point the copy folder at a different disk, network share or synced cloud
-  folder — copies on the same disk do not survive a disk failure.
+- Point the copy folder at a different disk, mapped network drive or synced
+  cloud folder — copies on the same disk do not survive a disk failure. A
+  network folder needs a drive letter: `\\server\share` is refused, and a copy
+  folder saved that way by an older version is switched off with a message.
 - **Restore:** tray → *Restore from backup…* → verify an active Modulus Admin
   account when prompted → pick any `.bak` (also from another PC). Older backups
   are upgraded to the current schema automatically.

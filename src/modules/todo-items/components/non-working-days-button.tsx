@@ -35,6 +35,7 @@ export function NonWorkingDaysButton({
 }) {
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<readonly NonWorkingDay[]>([]);
+  const [changes, setChanges] = useState(0);
 
   useEffect(() => {
     if (!open || days !== undefined) return;
@@ -46,7 +47,7 @@ export function NonWorkingDaysButton({
     return () => {
       live = false;
     };
-  }, [open, days, month]);
+  }, [open, days, month, changes]);
 
   return (
     <>
@@ -66,6 +67,7 @@ export function NonWorkingDaysButton({
         month={month}
         canSetHoliday={canSetHoliday}
         days={days ?? read}
+        onChanged={() => setChanges((count) => count + 1)}
       />
     </>
   );

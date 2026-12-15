@@ -7,6 +7,8 @@
 -- Row-level access: Contributor on the board with 'boards:update' (dbo.usp_Board_AssertAccess,
 --   NOT_FOUND 50001, FORBIDDEN_ROW 50003). Never changes ProjectId: linking a board to a project is
 --   its own intention, because it crosses two projects' access.
+-- @SyncDeliverableStatus (ADR-0092): 1 lets a move into a column mapped to a work-item status set
+--   that status on the card's work item (dbo.usp_BoardCard_Move); NULL keeps the current setting.
 -- Entity app.Board. Module: boards (ADR-0038).
 USE ProjectManager;
 GO
@@ -15,7 +17,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Board_Update
     @RowVer      BIGINT,
     @Name        NVARCHAR(200),
     @Description NVARCHAR(2000) = NULL,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @SyncDeliverableStatus BIT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -26,8 +29,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @CurrentVer BIGINT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @CurrentVer BIGINT, @ProjectId INT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @ProjectId = ProjectId
     FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
@@ -41,13 +44,14 @@ BEGIN
         THROW 50002, N'CONFLICT:Board was modified by someone else', 1;
 
     DECLARE @Before NVARCHAR(MAX) =
-        (SELECT BoardId, ProjectId, [Name], [Description]
+        (SELECT BoardId, ProjectId, [Name], [Description], SyncDeliverableStatus
          FROM app.Board WHERE BoardId = @BoardId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES);
 
     UPDATE app.Board SET
         [Name]       = LTRIM(RTRIM(@Name)),
         [Description] = @Description,
+        SyncDeliverableStatus = ISNULL(@SyncDeliverableStatus, SyncDeliverableStatus),
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy    = @ActorUserId
     WHERE BoardId = @BoardId AND IsDeleted = 0
@@ -55,11 +59,13 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Board was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Board', CAST(@BoardId AS NVARCHAR(64)), @Before,
-            (SELECT BoardId, ProjectId, [Name], [Description]
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.Board', CAST(@BoardId AS NVARCHAR(64)), @ProjectId, LEFT(LTRIM(RTRIM(@Name)), 255), @Before,
+            (SELECT BoardId, ProjectId, [Name], [Description], SyncDeliverableStatus
              FROM app.Board WHERE BoardId = @BoardId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board', @EntityId = @BoardId;
 
     COMMIT;
 
@@ -70,7 +76,8 @@ BEGIN
            CreatedBy,
            CreatedAtUtc,
            UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           SyncDeliverableStatus
     FROM app.Board
     WHERE BoardId = @BoardId;
 END;

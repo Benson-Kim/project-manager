@@ -27,15 +27,16 @@ export function singleLine(input: unknown, maxLength = 500): string {
   return `${stripped.slice(0, Math.max(0, maxLength - 3))}...`;
 }
 
-/** Mask Bearer/Basic auth headers, URL credentials, JWTs, API keys, and DB secrets. */
+/** Mask Bearer/Basic auth headers, URL credentials, JWTs, API keys, DB secrets, and OAuth tokens and codes. */
 export function redactSecrets(input: string): string {
   return input
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/gi, "$1 [REDACTED]")
     .replace(/\b([a-z][a-z0-9+.-]{1,15}:\/\/)([^:\s/@]+):([^\s/]+)@/gi, "$1[REDACTED]:[REDACTED]@")
     .replace(
-      /\b(password|pwd|secret|token|apikey|api_key|auth_secret|privatekey|vapid_private_key|sa_password|db_password)\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^;\s,&]+)/gi,
-      "$1$2[REDACTED]",
+      /\b(password|pwd|secret|token|apikey|api_key|auth_secret|privatekey|vapid_private_key|sa_password|db_password|refresh_token|access_token|id_token|client_secret|code_verifier)(["']?)\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^;\s,&]+)/gi,
+      "$1$2$3[REDACTED]",
     )
+    .replace(/(^|[?&])code=[^&#\s"']+/gi, "$1code=[REDACTED]")
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}\b/g, "[REDACTED_JWT]")
     .replace(
       /\b(sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|re_[A-Za-z0-9_]{12,})\b/g,

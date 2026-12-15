@@ -1,4 +1,5 @@
 import { execProc } from "@/lib/db";
+import { personRef } from "@/modules/people/schemas/person-ref";
 import { AppError } from "@/lib/errors";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import {
@@ -24,13 +25,15 @@ export interface QAListFilters {
 }
 
 function toProcParams(input: CreateQuestionAnswerParsed) {
+  const assignedTo = personRef(input.assignedToPersonId, input.assignedTo);
   return {
     ProjectId: input.projectId,
     Question: input.question,
     Answer: input.answer ?? null,
     Category: input.category ?? null,
     Priority: input.priority ?? null,
-    AssignedTo: input.assignedTo ?? null,
+    AssignedTo: assignedTo.text,
+    AssignedToPersonId: assignedTo.personId,
   };
 }
 
@@ -81,15 +84,17 @@ export async function updateQuestionAnswer(
   actorUserId: number,
 ): Promise<QuestionAnswerRow> {
   const parsed = updateQuestionAnswerInput.parse(input);
+  const assignedTo = personRef(parsed.assignedToPersonId, parsed.assignedTo);
   const rows = await execProc<QuestionAnswerRow>("usp_QuestionAnswer_Update", {
     QuestionAnswerId: parsed.questionAnswerId,
     Question: parsed.question,
     Answer: parsed.answer ?? null,
     Category: parsed.category ?? null,
     Priority: parsed.priority ?? null,
-    AssignedTo: parsed.assignedTo ?? null,
+    AssignedTo: assignedTo.text,
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
+    AssignedToPersonId: assignedTo.personId,
   });
   if (!rows[0])
     throw new AppError(

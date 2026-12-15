@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultCalendarForm,
-  findConflict,
+  findOverlaps,
   slotFromForm,
   slotsOverlap,
 } from "../schemas/calendar-slot";
@@ -23,18 +23,23 @@ describe("slotsOverlap", () => {
   });
 });
 
-describe("findConflict", () => {
+describe("findOverlaps", () => {
   const others = [
     { todoItemId: 7, title: "Own slot", ...slot("13:00", "14:00") },
+    { todoItemId: 9, title: "Budget review", ...slot("13:45", "14:15") },
     { todoItemId: 8, title: "Site visit", ...slot("13:30", "15:00") },
+    { todoItemId: 10, title: "Later", ...slot("14:00", "15:00") },
   ];
 
-  it("names the first other to-do in the way", () => {
-    expect(findConflict(slot("13:00", "14:00"), others, 7)?.title).toBe("Site visit");
+  it("returns every other to-do sharing the slot, earliest first", () => {
+    expect(findOverlaps(slot("13:00", "14:00"), others, 7).map((o) => o.title)).toEqual([
+      "Site visit",
+      "Budget review",
+    ]);
   });
 
-  it("never counts the to-do against itself", () => {
-    expect(findConflict(slot("13:00", "13:30"), others, 7)).toBeNull();
+  it("never counts the to-do against itself and ignores slots that only touch", () => {
+    expect(findOverlaps(slot("13:00", "13:30"), others, 7)).toEqual([]);
   });
 });
 

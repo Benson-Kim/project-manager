@@ -70,6 +70,7 @@ export default async function AssumptionsConstraintsPage({
     getProjectPermissions(projectId, session.userId),
     loadLookupLists(ASSUMPTION_CONSTRAINT_LISTS, session),
   ]);
+  if (!allows("assumptions-constraints:read")) notFound();
 
   // Cross-project leak guard: deep links to another project's record yield not-found.
   const selected = guardProjectScope(selectedRaw, projectId);

@@ -76,6 +76,7 @@ export default async function QuestionsAnswersPage({
     getProjectPermissions(projectId, session.userId),
     loadLookupLists(QUESTION_ANSWER_LISTS, session),
   ]);
+  if (!allows("questions-answers:read")) notFound();
 
   // Cross-project leak guard: deep links to another project's Q&A yield not-found.
   const selected = guardProjectScope(selectedRaw, projectId);

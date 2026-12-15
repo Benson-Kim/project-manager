@@ -5,10 +5,10 @@ import { refuseUnauthenticated, transferExportRoute } from "@/modules/transfer/e
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string; module: string }> },
 ): Promise<Response> {
   const session = await auth.getSession();
-  if (session === null) return refuseUnauthenticated();
-  return transferExportRoute(session, context);
+  if (session === null) return refuseUnauthenticated(request);
+  return transferExportRoute(request, session, context);
 }

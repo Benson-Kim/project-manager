@@ -15,7 +15,7 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_TodoItem_AssertAccess
-         @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'todo-items:read';
 
     DECLARE @Subscribed BIT = CASE WHEN EXISTS (
         SELECT 1 FROM app.CalendarFeedToken f
@@ -34,6 +34,7 @@ BEGIN
            [Assignee],
            [TodoType],
            [AssigneePersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = t.AssigneePersonId) AS AssigneePersonName,
            [EffortHours],
            [Notes],
            [SortKey],

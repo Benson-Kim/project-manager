@@ -3,7 +3,8 @@
 -- from the row. A section change moves the line to the end of its new section.
 -- Access: Manager with 'financials:update' on the row's project (usp_Financial_AssertAccess).
 -- Validation as usp_FinancialLine_Create; the amounts are checked against the horizon read
--- under an update lock on the financial row. Audited in-transaction; returns the row.
+-- under an update lock on the financial row. The supplier (@SupplierId) is a live supplier of the
+-- project, or the one the line already has. Audited in-transaction; returns the row.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_FinancialLine_Update
@@ -15,6 +16,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_FinancialLine_Update
     @Supplier              NVARCHAR(500)  = NULL,
     @GlAccount             NVARCHAR(200)  = NULL,
     @FinancialTaxProfileId INT            = NULL,
+    @SupplierId            INT            = NULL,
     @IsRecurrent           BIT            = 0,
     @Comments              NVARCHAR(2000) = NULL,
     @AmountsJson           NVARCHAR(MAX)  = N'[]',
@@ -25,8 +27,8 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @FinancialId INT, @CurrentSection VARCHAR(10);
-    SELECT @FinancialId = FinancialId, @CurrentSection = [Section]
+    DECLARE @FinancialId INT, @CurrentSection VARCHAR(10), @CurrentSupplierId INT;
+    SELECT @FinancialId = FinancialId, @CurrentSection = [Section], @CurrentSupplierId = SupplierId
     FROM app.FinancialLine WHERE FinancialLineId = @FinancialLineId AND IsDeleted = 0;
     IF @FinancialId IS NULL
         THROW 50001, N'NOT_FOUND:Budget line not found', 1;
@@ -51,8 +53,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @First SMALLINT, @Horizon TINYINT;
-    SELECT @First = FirstFiscalYear, @Horizon = HorizonYears
+    DECLARE @First SMALLINT, @Horizon TINYINT, @ProjectId INT;
+    SELECT @First = FirstFiscalYear, @Horizon = HorizonYears, @ProjectId = ProjectId
     FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @First IS NULL
@@ -64,6 +66,14 @@ BEGIN
                          AND FinancialId = @FinancialId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:The tax profile does not belong to this financial', 1;
 
+    IF @SupplierId IS NOT NULL
+       AND NOT (@SupplierId = @CurrentSupplierId
+                AND EXISTS (SELECT 1 FROM app.Supplier
+                            WHERE SupplierId = @SupplierId AND ProjectId = @ProjectId))
+       AND NOT EXISTS (SELECT 1 FROM app.Supplier
+                       WHERE SupplierId = @SupplierId AND ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:The supplier does not belong to this project', 1;
+
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT * FROM dbo.ufn_FinancialLine_Row(@FinancialLineId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
@@ -73,6 +83,7 @@ BEGIN
         CostCategory          = @CostCategory,
         FundingSource         = @FundingSource,
         Supplier              = @Supplier,
+        SupplierId            = @SupplierId,
         GlAccount             = @GlAccount,
         FinancialTaxProfileId = @FinancialTaxProfileId,
         IsRecurrent           = ISNULL(@IsRecurrent, 0),
@@ -96,8 +107,9 @@ BEGIN
          @FinancialLineId = @FinancialLineId, @AmountsJson = @AmountsJson,
          @FirstFiscalYear = @First, @HorizonYears = @Horizon;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.FinancialLine', CAST(@FinancialLineId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.FinancialLine', CAST(@FinancialLineId AS NVARCHAR(64)),
+            @ProjectId, NULLIF(LEFT(@Description, 255), N''), @Before,
             (SELECT * FROM dbo.ufn_FinancialLine_Row(@FinancialLineId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

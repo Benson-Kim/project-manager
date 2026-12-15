@@ -103,6 +103,62 @@ and prints `N passed, M failed`.
   phase. The packaging and board-relink races wait for those procs (slices B4-B5); the file
   lists them so the gap is visible.
 
+- `governance-procs.cjs` — governance reports and settings: a Viewer cannot write, a Contributor
+  drafts but cannot finalise, record approvals, set the distribution or delete (not even through a
+  new draft), a stale RowVer conflicts, a linked risk, stakeholder, approver or recipient must
+  belong to the report's project (a link kept from before its target was deleted still saves), only
+  a final report is the project's latest, a read-deny turns that module's health figures NULL, an
+  external member never reads an Internal report or counts an Internal item, the Shared-only
+  health leaves them out, a restored report's number is refused or renamed `-R1`, and only an
+  Admin saves the settings, never with a pattern that can outgrow a document number.
+
+- `people-procs.cjs` — the people directory and the work it indexes (ADR-0083, ADR-0090): only an
+  administrator or a project manager adds people and only an administrator sets or sees a rate,
+  two people never share an email, an external member sees nobody's email but their own; two
+  people away on one date, the team seeing only "unavailable" (never the note, mark or kind), a
+  manager recording and clearing leave for a team member while a viewer or contributor cannot; an
+  external manager neither sees nor restores an Internal item in the recycle bin; work assigned
+  through a stakeholder row reaching that person's list and nobody else's; a record naming a person
+  or a typed name but never both, reading back the person's name; a stakeholder holding
+  open work refused removal without a replacement from the same project, then handing it over;
+  merge and offboard moving open work to the person kept or named, Admin only, never oneself; and
+  a day away lowering capacity in the workload heatmap.
+
+- `search-calendar-escalation-procs.cjs` — the search index, the project calendar and its feed links, escalations
+  and attachments on more records (ADR-0091): a risk found by its text with the markup dropped, an
+  Internal item found by its manager but never by an external member, a to-do with no project found
+  by its owner only, a deleted record leaving the index; the calendar showing an Internal item to
+  its manager while a shared-only feed drops every Internal item and every absence; a feed link
+  never answering its hash, resolving to its reader until revoked, refused when its hash is reused,
+  revoked by its owner only, and at most ten live per person; escalation rules changed by a manager
+  only with a stale save refused, an overdue milestone alerting the manager once however often the
+  evaluation runs, and an alert dismissed by its recipient only; a project file refused over the
+  quota or from a viewer, an external member never reaching an Internal item's files, and a renamed
+  file keeping its extension.
+
+- `template-flow-presence-procs.cjs` — project templates and cloning, board flow and deliverable status sync,
+  flow metrics, who has a record open, and minutes print layouts (ADR-0092): a template flag set by a
+  manager only with a stale save refused; a clone moving every date by the new start, keeping its
+  deliverable tree and requirement links, copying no team member, actual, progress or status,
+  restarting risks open, refusing an unknown part or one the actor cannot read, and copying only the
+  records an external member sees; a card move writing one transition, starting and completing the
+  card, and setting the mapped deliverable status only for an actor who may update deliverables and
+  only on a board with sync on; lead, cycle, weekly, aging and burndown figures with a bad range
+  refused; presence listing one row per person with no email, releasing only the actor's own tab,
+  dropping a tab silent for 45 seconds and hiding an Internal meeting from an external member; and
+  print templates kept to their owner or a project's managers, one default per scope, with a layout
+  that is not version 1 JSON within the cap refused.
+
+- `product-description-procs.cjs` — migration 147 / ADR-0094: the product register. Only a Manager
+  describes, changes or deletes and every member reads; a product of another project, a stage of
+  another project, missing or over-long criteria, an unknown type or status, and an owner given both
+  as a person and a typed name refused; one live description per product; a stale RowVer a conflict
+  on change and delete; an Internal product neither seen, counted, exported nor described by an
+  external member; tiles counting the whole register whatever the page; the status, type, stage and
+  work-package filters, a literal wildcard search and the sort whitelist; a deleted description kept
+  for the transfer read and the product free to be described again; a deleted product leaving the
+  register; every write audited; and a merge moving owners and approvers to the person kept.
+
 - `risk-issue-procs.cjs` — #14 / ADR-0050: the project access the five risks & issues procs gained,
   which is the module's whole substance (they checked none since module #3). The level each write
   needs and the Viewer that may only read, object-level access across projects for read, update,
@@ -139,13 +195,14 @@ and prints `N passed, M failed`.
   future rows; the calendar refuses 63 days, shows moved occurrences, and hides another user's to-do.
 - `non-working-day-procs.cjs` — vacation days, days off and statutory holidays: the two scopes
   cannot be mixed (a holiday needs a project, a personal day refuses one); a personal day is read
-  and removed only by its owner; a project holiday needs the project's Manager to add or remove and
+  only by its owner and removed by its owner, an administrator or their project manager; a project holiday needs the project's Manager to add or remove and
   is hidden from the "no project" filter; a day already marked is left as it is; and the input the
   procs refuse — a date that is not a day, none, more than a window holds, an unknown mark, markup
   in the note, and a window wider than the calendar reads.
 
 Run one locally against the test database: `DB_NAME=ProjectManager_t1028 node db/tests/financials-procs.cjs`.
-`.env` fills the other `DB_*` values but names the real database, so `support/test-env.cjs` refuses
+Every suite starts from `support/harness.cjs`: the connection, `exec`, `one`, `ok`, `expectCode`
+and `run`. `.env` fills the other `DB_*` values but names the real database, so `support/test-env.cjs` refuses
 to start when `DB_NAME` is unset, or is `ProjectManager` outside CI.
 Never run them against a database anyone depends on: they create projects and leave
 soft-deleted rows behind.

@@ -74,11 +74,15 @@ BEGIN
         THROW 50002, N'CONFLICT:ParkingLotItem was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.ParkingLotItem', CAST(@ParkingLotItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.ParkingLotItem', CAST(@ParkingLotItemId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@ParkingLotItem)), 255), N''),
+            @Before,
             (SELECT ParkingLotItemId, [ProjectId], [ParkingLotItem], [StakeholderId], [IsStrikethrough], [Status], [FollowUpActions], [Owner]
              FROM app.ParkingLotItem WHERE ParkingLotItemId = @ParkingLotItemId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.ParkingLotItem', @EntityId = @ParkingLotItemId;
 
     COMMIT;
 

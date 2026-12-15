@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ganttSummary } from "../components/gantt-summary";
-import { buildWbs, type WbsItem, type WbsRequirement } from "../schemas/wbs";
+import { buildWbs, EQUAL_ROLLUP, type WbsItem, type WbsRequirement } from "../schemas/wbs";
+import { EVERY_DAY } from "../schemas/work-calendar";
 
 const day = (d: number) => new Date(Date.UTC(2026, 0, d));
 
@@ -63,6 +64,7 @@ describe("ganttSummary", () => {
         item(3, 1, { name: "Review", start: day(21), end: day(21) }),
         item(4, null, { name: "Launch", start: day(30), end: day(30), isMilestone: true }),
       ]),
+      EQUAL_ROLLUP,
     );
     expect(text.split("\n")).toEqual([
       "Clinic",
@@ -74,7 +76,21 @@ describe("ganttSummary", () => {
   });
 
   it("says when an item has no dates or no name", () => {
-    const text = ganttSummary("P", buildWbs([item(7, null, { name: "" })]));
+    const text = ganttSummary("P", buildWbs([item(7, null, { name: "" })]), EQUAL_ROLLUP);
     expect(text).toMatch(/^P\n1 .+: 0%, No dates$/);
+  });
+
+  it("weighs a parent's sub-items by their working days under the Duration roll-up", () => {
+    const text = ganttSummary(
+      "P",
+      buildWbs([
+        item(1, null, { name: "Design" }),
+        item(2, 1, { name: "Long", start: day(5), end: day(20), status: "In Progress" }),
+        item(3, 1, { name: "Short", start: day(21), end: day(21) }),
+      ]),
+      { mode: "Duration", calendar: EVERY_DAY },
+    );
+    // 16 days at 50 % beside 1 day at 0 %: 800 / 17, not the plain mean of 25 %.
+    expect(text.split("\n")[1]).toBe("1 Design: 47%, 2026-01-05 – 2026-01-21");
   });
 });

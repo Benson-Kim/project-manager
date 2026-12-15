@@ -8,43 +8,16 @@
 // create their own user rather than naming a seeded id. Creates throwaway projects, boards and one
 // user, and leaves soft-deleted rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
 
 // The last call attempted, so an unexpected throw can name itself. Without this the script dies
 // with a bare RequestError and no indication of which of its ~200 calls raised it, and the whole
 // tally is lost with it — which is exactly what the first CI run of the B3 half did.
-let lastCall = null;
-async function exec(proc, params) {
-  lastCall = { proc, params };
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  const res = await req.execute(proc);
-  return res.recordsets;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 async function project(name) {
   const [[row]] = await exec("usp_Project_Create", {
     ProjectName: name, A1: 0, DA: 0, DAS: 0, DO: 0,
@@ -64,15 +37,7 @@ async function board(params) {
   return row;
 }
 
-async function main() {
-  pool = await new sql.ConnectionPool({
-    server: process.env.DB_SERVER || "localhost",
-    port: Number(process.env.DB_PORT || 1433),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    options: { encrypt: true, trustServerCertificate: true },
-  }).connect();
+run(async () => {
 
   // A user with no project assignment anywhere. No seeded id can play this part: 1 and 2 are both
   // Admins, and 3-5 are assigned to every project below. The role comes from a seeded 'User' so the
@@ -898,23 +863,4 @@ async function main() {
   await expectCode(50004, "201 requirements exceed the packaging cap", () => exec("usp_BoardCard_Package", { ...payload, RequirementIds: JSON.stringify(capIds) }));
   const [[atCap]] = await exec("usp_BoardCard_Package", { ...payload, RequirementIds: JSON.stringify(capIds.slice(0, 200)) });
   ok(atCap.AddedCards === 200, "200 requirements are accepted at the cap");
-
-  console.log(`\n${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-}
-
-main().catch(async (e) => {
-  // Name the call and keep the tally: a throw from a call that was expected to succeed used to
-  // take every passing result with it, leaving a stack trace and no way to tell which of the
-  // script's calls raised it.
-  console.log(`\n${passes} passed, ${failures} failed before the error below`);
-  if (lastCall) {
-    console.log(`UNEXPECTED ERROR during ${lastCall.proc}`);
-    console.log(`  params: ${JSON.stringify(lastCall.params)}`);
-    if (e && e.number) console.log(`  code ${e.number} from ${e.procName || "?"}: ${e.message}`);
-  }
-  console.error(e);
-  if (pool) await pool.close();
-  process.exit(1);
 });

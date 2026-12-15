@@ -16,23 +16,11 @@
 // than being quietly dropped.
 //
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, ok, run } = require("./support/harness.cjs");
 const PM = 3;
 const ADMIN = 1;
-let pool;
-let failures = 0;
-let passes = 0;
-const ok = (c, l) => (c ? passes++ : (failures++, console.log("FAIL", l)));
 // The last call attempted, so an unexpected throw can name itself rather than dying as a bare
 // RequestError with no indication of which call raised it.
-let lastCall = null;
-async function exec(proc, params) {
-  lastCall = { proc, params };
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
 const settle = (fns) => Promise.allSettled(fns.map((f) => f()));
 const codes = (rs) => rs.map((r) => (r.status === "fulfilled" ? "ok" : r.reason.number));
 const count = (list, value) => list.filter((c) => c === value).length;
@@ -47,16 +35,7 @@ const board = (boardId) => exec("usp_Board_GetBoard", { BoardId: boardId, ActorU
 const planBoard = (boardId) =>
   exec("usp_Board_GetBoard", { BoardId: boardId, ActorUserId: PM, View: "plan", CardsPerList: 200 });
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost",
-    port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-    pool: { max: 30 },
-  });
+run(async () => {
   const stamp = Date.now();
 
   const [[project]] = await exec("usp_Project_Create", {
@@ -419,17 +398,4 @@ const planBoard = (boardId) =>
     ]));
     ok(late[0] === 50003, `once linked, the board refuses the outsider outright: ${late[0]}`);
   }
-
-  console.log(`\n${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.log(`\n${passes} passed, ${failures} failed before the error below`);
-  if (lastCall) {
-    console.log(`UNEXPECTED ERROR during ${lastCall.proc}`);
-    console.log(`  params: ${JSON.stringify(lastCall.params)}`);
-    if (e && e.number) console.log(`  code ${e.number} from ${e.procName || "?"}: ${e.message}`);
-  }
-  console.error(e);
-  process.exit(2);
 });

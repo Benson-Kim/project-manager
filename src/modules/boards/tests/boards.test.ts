@@ -234,9 +234,12 @@ describe("linking a board to a project is its own intention (ADR-0038 decision 2
       "ActorUserId",
       "BoardId",
       "ProjectId",
+      "QuotaBytes",
       "RemoveForeignCards",
       "RowVer",
     ]);
+    const params = execProc.mock.calls[0][1] as { QuotaBytes: unknown };
+    expect(params.QuotaBytes).toBeGreaterThan(0);
     expect(row.RemovedCards).toBe(2);
     expect(row.RowVer).toBe(41);
   });

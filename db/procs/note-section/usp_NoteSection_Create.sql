@@ -25,13 +25,22 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Note WITH (UPDLOCK, HOLDLOCK) WHERE NoteId = @NoteId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope FROM app.Note WITH (UPDLOCK, HOLDLOCK) WHERE NoteId = @NoteId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
     IF @RowProjectId IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50001, N'NOT_FOUND:Note not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Note not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -78,21 +87,23 @@ BEGIN
 
         SET @FirstPageId = SCOPE_IDENTITY();
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'Create', N'app.NoteTab', CAST(@FirstPageId AS NVARCHAR(64)),
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+        VALUES (@ActorUserId, N'Create', N'app.NoteTab', CAST(@FirstPageId AS NVARCHAR(64)), @RowProjectId, @PageTitle,
                 (SELECT NoteTabId, [NoteId], NoteSectionId, [Title], [SortOrder]
                  FROM app.NoteTab WHERE NoteTabId = @FirstPageId
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.NoteSection', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.NoteSection', CAST(@Id AS NVARCHAR(64)), @RowProjectId, @Title,
             (SELECT s.NoteSectionId, s.[NoteId], s.[Title], s.[SortOrder],
                     (SELECT t.NoteTabId AS id FROM app.NoteTab AS t
                      WHERE t.NoteSectionId = s.NoteSectionId AND t.IsDeleted = 0
                      ORDER BY t.[SortOrder] FOR JSON PATH) AS Pages
              FROM app.NoteSection AS s WHERE s.NoteSectionId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'note', @EntityId = @NoteId;
 
     COMMIT;
 

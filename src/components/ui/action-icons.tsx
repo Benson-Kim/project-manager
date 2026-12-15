@@ -59,6 +59,16 @@ export function EditIcon({ className = "size-4 shrink-0" }: { className?: string
   );
 }
 
+/** Leads away from here, to the place it is drawn beside. */
+export function GoToIcon({ className = "size-4 shrink-0" }: { className?: string }) {
+  return (
+    <svg {...STROKE} data-icon="go-to" className={className}>
+      <path d="M7 17 17 7" />
+      <path d="M8 7h9v9" />
+    </svg>
+  );
+}
+
 /** A calendar with a plus: add this to the user's own calendar. */
 export function CalendarAddIcon({ className = "size-4 shrink-0" }: { className?: string }) {
   return (

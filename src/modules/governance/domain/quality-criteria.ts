@@ -151,6 +151,22 @@ export const REPORT_GUIDES: Record<ReportType, ReportTemplateGuide> = {
       "The tailoring says what was left out of the method and why",
     ],
   },
+  PSR: {
+    name: "Status Pack",
+    purpose:
+      "Tells the sponsor, and the client when it is shared, where the project stands and what it needs from them.",
+    contents:
+      "An executive summary, the overall and per-area status, progress, what was done this period and what comes next, the milestones, the key risks, and the decisions needed.",
+    derivedFrom:
+      "The work breakdown and its milestones, the risks and issues register, and the project's budget figures.",
+    qualityCriteria: [
+      "The overall status matches what the schedule, budget, scope and risk sections say",
+      "Every amber or red area says what is being done about it",
+      "The milestones show their real dates, not the planned ones where they slipped",
+      "Each decision needed names who has to make it and by when",
+      "Nothing marked internal is in a pack shared with the client",
+    ],
+  },
 };
 
 /** The criteria for one report type, as unticked checklist entries. */

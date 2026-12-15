@@ -13,9 +13,18 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId FROM app.Meeting WHERE MeetingId = @MeetingId AND IsDeleted = 0;
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @Subject NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope, @Subject = [Subject] FROM app.Meeting WHERE MeetingId = @MeetingId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:Meeting not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -85,8 +94,8 @@ BEGIN
     OUTPUT 'Participants', inserted.MeetingParticipantId INTO @Removed (Kind, Id)
     WHERE IsDeleted = 0 AND MeetingId = @MeetingId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Delete', N'app.Meeting', CAST(@MeetingId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Delete', N'app.Meeting', CAST(@MeetingId AS NVARCHAR(64)), @RowProjectId, LEFT(NULLIF(TRIM(@Subject), N''), 255), @Before,
             (SELECT m.MeetingId, m.IsDeleted, m.DeletedAtUtc, m.DeletedBy,
                     JSON_QUERY((SELECT Id FROM @Removed WHERE Kind = 'AgendaItems' FOR JSON PATH)) AS AgendaItems,
                     JSON_QUERY((SELECT Id FROM @Removed WHERE Kind = 'DiscussionPoints' FOR JSON PATH)) AS DiscussionPoints,
@@ -95,6 +104,10 @@ BEGIN
                     JSON_QUERY((SELECT Id FROM @Removed WHERE Kind = 'Participants' FOR JSON PATH)) AS Participants
              FROM app.Meeting AS m WHERE m.MeetingId = @MeetingId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'meeting', @EntityId = @MeetingId;
 
     COMMIT;
 END;

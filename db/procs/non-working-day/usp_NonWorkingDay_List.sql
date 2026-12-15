@@ -1,6 +1,9 @@
 -- usp_NonWorkingDay_List — the days in a window that are not worked: every statutory holiday,
---   which is app-wide, plus the actor's own vacation days and days off. Nobody else's personal
---   days are ever returned.
+--   which is app-wide, the actor's own days, and the time off recorded for people (ADR-0089).
+--   Another account's own days are never returned. The kind, mark and note of a person's day are
+--   read only by that person and by those who may change their days
+--   (dbo.ufn_Person_CanSetTimeOff); everyone else learns only that the person is away, as a plain
+--   day off, never why or with what note.
 -- The calendar asks for its six-week grid; the duration sums ask for a few years, so the window
 --   is capped at 1100 days.
 USE ProjectManager;
@@ -18,20 +21,26 @@ BEGIN
     IF @From IS NULL OR @To IS NULL OR @To < @From OR DATEDIFF(DAY, @From, @To) + 1 > 1100
         THROW 50004, N'VALIDATION:Choose a window of 1 to 1100 days', 1;
 
-    -- Holidays, the actor's own days, and everyone's time off (ADR-0089). A person's note is read
-    -- only by those who may change their days; the others see the kind.
+
     SELECT d.NonWorkingDayId, d.UserId,
            COALESCE(d.PersonId, own.PersonId) AS PersonId, p.DisplayName AS PersonName,
-           d.[Date], d.DayKind, d.Icon,
-           CASE WHEN d.PersonId IS NULL OR cs.CanSet = 1 THEN d.Note END AS Note,
-           CAST(CASE WHEN d.PersonId IS NOT NULL THEN cs.CanSet
-                     WHEN d.UserId IS NOT NULL THEN 1
-                     WHEN @ActorRole = N'Admin' THEN 1 ELSE 0 END AS BIT) AS CanEdit,
+           d.[Date],
+           CASE WHEN v.SeesWhy = 1 THEN d.DayKind ELSE N'off' END AS DayKind,
+           CASE WHEN v.SeesWhy = 1 THEN d.Icon ELSE N'tent' END AS Icon,
+           CASE WHEN v.SeesWhy = 1 THEN d.Note END AS Note,
+           CAST(CASE WHEN d.PersonId IS NOT NULL THEN ISNULL(cs.CanSet, 0)
+                     WHEN d.UserId = @ActorUserId THEN 1
+                     WHEN d.UserId IS NULL AND @ActorRole = N'Admin' THEN 1 ELSE 0 END AS BIT) AS CanEdit,
            CAST(d.RowVer AS BIGINT) AS RowVer
     FROM app.NonWorkingDay d
     LEFT JOIN app.Person own ON own.UserId = d.UserId AND own.IsDeleted = 0
     LEFT JOIN app.Person p ON p.PersonId = COALESCE(d.PersonId, own.PersonId)
     OUTER APPLY dbo.ufn_Person_CanSetTimeOff(@ActorRole, @ActorUserId, d.PersonId) cs
+    CROSS APPLY (SELECT SeesWhy = CASE
+                     WHEN d.UserId IS NULL AND d.PersonId IS NULL THEN 1
+                     WHEN d.UserId = @ActorUserId OR p.UserId = @ActorUserId THEN 1
+                     WHEN cs.CanSet = 1 THEN 1
+                     ELSE 0 END) v
     WHERE d.IsDeleted = 0
       AND d.[Date] BETWEEN @From AND @To
       AND (d.UserId IS NULL OR d.UserId = @ActorUserId)

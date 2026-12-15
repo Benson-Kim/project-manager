@@ -277,13 +277,23 @@ describe("what the viewer's day may decide", () => {
       .sort();
     expect(readers).toEqual(
       [
+        "app/(app)/page.tsx",
         "app/(app)/projects/[id]/financials/[financialId]/pdf/route.ts",
+        "app/(app)/reports/page.tsx",
         "app/(app)/projects/[id]/financials/financial-view.tsx",
+        "app/(app)/projects/[id]/financials/project-math/page.tsx",
+        "app/(app)/projects/[id]/page.tsx",
         "app/(app)/projects/[id]/requirements/pdf/route.ts",
         "app/(app)/projects/[id]/todos/export/ics/route.ts",
         "app/(app)/projects/[id]/todos/project-todos-screen.tsx",
+        "app/(app)/projects/[id]/calendar/project-calendar-screen.tsx",
+        "app/(app)/projects/new/template/page.tsx",
         "app/(app)/todo/export/ics/route.ts",
         "app/(app)/todo/todo-screen.tsx",
+        "modules/boards/components/board-page.tsx",
+        "modules/calendar-sync/two-way/person-time-zone.ts",
+        "modules/governance/repository/portfolio-health.ts",
+        "modules/notes/components/notebook-page.tsx",
         "modules/todo-items/queries/load-todo-calendar.ts",
         "modules/todo-items/queries/load-todo-planner.ts",
         "modules/todo-items/repository/todo-items.ts",

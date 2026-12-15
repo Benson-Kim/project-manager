@@ -33,7 +33,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'todo-items:read';
 
     -- DATETIME2 columns: the window ends before the day after @To.
     DECLARE @Start DATETIME2 = CAST(@From AS DATETIME2);
@@ -44,9 +44,11 @@ BEGIN
     SELECT t.TodoItemId, acc.AccessLevel
     FROM app.TodoItem t
     CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') cr
     LEFT JOIN app.TodoRecurrence r ON r.TodoItemId = t.TodoItemId
     WHERE t.IsDeleted = 0
       AND acc.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
       AND (@ProjectId IS NULL OR t.ProjectId = @ProjectId)
       AND (@OnlyMine = 0
            OR t.CreatedBy = @ActorUserId
@@ -84,11 +86,13 @@ BEGIN
     FROM @Shown s
     JOIN app.TodoItem t ON t.TodoItemId = s.TodoItemId
     LEFT JOIN app.TodoRecurrence r ON r.TodoItemId = t.TodoItemId
+    OUTER APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-alerts') acr
     LEFT JOIN app.TodoAlert al
            ON al.TodoItemId = t.TodoItemId
           AND al.IsDeleted = 0
           AND al.IsDismissed = 0
           AND al.AlertDay IS NOT NULL
+          AND acr.CanRead = 1
           AND (t.[Status] IS NULL OR t.[Status] NOT IN (N'Completed', N'Cancelled'))
           AND (al.RecipientUserId = @ActorUserId
                OR (al.RecipientUserId IS NULL

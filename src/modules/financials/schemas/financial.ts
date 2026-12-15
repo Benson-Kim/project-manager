@@ -4,7 +4,13 @@ import { messages } from "@/lib/messages";
 import type { AttachmentRow } from "@/modules/file-storage/schemas/attachment";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 import { currencyOrNone } from "@/lib/currency/currencies";
-import { centsFromDb, centsToDecimal, microsFromDb, microsToFraction } from "../calc/money";
+import {
+  centsFromDb,
+  centsToDecimal,
+  microsFromDb,
+  microsToFraction,
+  parseMoney,
+} from "../calc/money";
 import { toDocumentDto, toDocumentFiles, type DocumentDto } from "./documents";
 import {
   budgetAmountText,
@@ -28,10 +34,15 @@ import {
  */
 
 const M = messages.financials;
+const FC = messages.financialControl;
 
 const decimal = z.union([z.number(), z.string()]);
 const money = (v: number | string) => centsToDecimal(centsFromDb(v));
 const fraction = (v: number | string) => microsToFraction(microsFromDb(v));
+
+/** 'committed' is a purchase order; 'actual' an invoice or credit note, drawn against one or not. */
+export const TRANSACTION_KINDS = ["actual", "committed"] as const;
+export type TransactionKind = (typeof TRANSACTION_KINDS)[number];
 
 const labelsJson = z
   .string()
@@ -180,10 +191,15 @@ export const lineRowSchema = z.object({
   IsRecurrent: z.boolean(),
   Comments: z.string().nullable(),
   SortOrder: z.number().int(),
+  SupplierId: z.number().int().nullable(),
+  KeyDeliverableId: z.number().int().nullable(),
   /** The management stage the line is placed in, null when it is in none (migration 123). */
   StageId: z.number().int().nullable().optional(),
   RowVer: rowVerSchema,
 });
+
+/** A sheet line also carries its WBS item's rolled-up budget as the reader may see it. */
+const sheetLineRowSchema = lineRowSchema.extend({ WbsBudget: decimal.nullable() });
 
 /** A line as a write proc returns it: its amounts as JSON (dbo.ufn_FinancialLine_Row). */
 export const savedLineRowSchema = lineRowSchema.extend({
@@ -208,6 +224,10 @@ export interface LineDto {
   taxProfileId: number | null;
   isRecurrent: boolean;
   comments: string | null;
+  supplierId: number | null;
+  /** The WBS item the line came from, and that item's rolled-up budget (null: hidden or none). */
+  keyDeliverableId: number | null;
+  wbsBudget: string | null;
   /** Typed pre-tax amounts, fiscal year -> "1234.50". */
   amounts: Record<number, string>;
   /** The management stage the line is placed in, null when it is in none. */
@@ -224,6 +244,10 @@ export const transactionRowSchema = z.object({
   Description: z.string().nullable(),
   Amount: decimal,
   TaxRate: decimal,
+  TransactionKind: z.enum(TRANSACTION_KINDS),
+  CommitmentId: z.number().int().nullable(),
+  PurchaseOrderRef: z.string().nullable(),
+  SupplierId: z.number().int().nullable(),
   /** Whether the amount is money still expected rather than money already moved. */
   IsForecast: z.boolean().optional(),
   RowVer: rowVerSchema,
@@ -238,6 +262,11 @@ export interface TransactionDto {
   description: string | null;
   amount: string;
   taxRate: string;
+  kind: TransactionKind;
+  /** The purchase order an invoice draws down. */
+  commitmentId: number | null;
+  purchaseOrderRef: string | null;
+  supplierId: number | null;
   /** True when the amount is still expected rather than already moved. */
   isForecast: boolean;
   rowVer: number;
@@ -256,6 +285,23 @@ const stageOptionRowSchema = z.object({
   Name: z.string(),
 });
 
+export const supplierOptionRowSchema = z.object({
+  SupplierId: z.number().int(),
+  SupplierName: z.string().nullable(),
+  ContractStartDate: z.string().nullable(),
+  ContractEndDate: z.string().nullable(),
+  IsDeleted: z.boolean(),
+});
+
+/** A project supplier a line or transaction may name; a deleted one only while something names it. */
+export interface SupplierOptionDto {
+  id: number;
+  name: string;
+  contractStart: string | null;
+  contractEnd: string | null;
+  isDeleted: boolean;
+}
+
 export interface SheetDto {
   financial: FinancialDto;
   profiles: TaxProfileDto[];
@@ -265,6 +311,8 @@ export interface SheetDto {
   documents: DocumentDto[];
   /** Attachments of those documents, by document id. */
   documentFiles: Record<number, AttachmentRow[]>;
+  /** The project's suppliers (none when suppliers are hidden from the reader). */
+  suppliers: SupplierOptionDto[];
   /** The project's management stages; empty when it is not run in stages. */
   stages: StageOptionDto[];
 }
@@ -278,6 +326,7 @@ export function toSheetDto(sets: unknown[][]): SheetDto {
     transactionRows = [],
     documentRows = [],
     documentFileRows = [],
+    supplierRows = [],
     stageRows = [],
   ] = sets;
   const amounts = new Map<number, Record<number, string>>();
@@ -301,7 +350,7 @@ export function toSheetDto(sets: unknown[][]): SheetDto {
       };
     }),
     lines: lineRows.map((raw) => {
-      const l = lineRowSchema.parse(raw);
+      const l = sheetLineRowSchema.parse(raw);
       return {
         id: l.FinancialLineId,
         section: l.Section,
@@ -313,6 +362,9 @@ export function toSheetDto(sets: unknown[][]): SheetDto {
         taxProfileId: l.FinancialTaxProfileId,
         isRecurrent: l.IsRecurrent,
         comments: l.Comments,
+        supplierId: l.SupplierId,
+        keyDeliverableId: l.KeyDeliverableId,
+        wbsBudget: l.WbsBudget === null ? null : money(l.WbsBudget),
         amounts: amounts.get(l.FinancialLineId) ?? {},
         stageId: l.StageId ?? null,
         rowVer: l.RowVer,
@@ -329,12 +381,26 @@ export function toSheetDto(sets: unknown[][]): SheetDto {
         description: t.Description,
         amount: money(t.Amount),
         taxRate: fraction(t.TaxRate),
+        kind: t.TransactionKind,
+        commitmentId: t.CommitmentId,
+        purchaseOrderRef: t.PurchaseOrderRef,
+        supplierId: t.SupplierId,
         isForecast: t.IsForecast ?? false,
         rowVer: t.RowVer,
       };
     }),
     documents: documentRows.map(toDocumentDto),
     documentFiles: toDocumentFiles(documentFileRows),
+    suppliers: supplierRows.map((raw) => {
+      const s = supplierOptionRowSchema.parse(raw);
+      return {
+        id: s.SupplierId,
+        name: s.SupplierName?.trim() || `#${s.SupplierId}`,
+        contractStart: s.ContractStartDate,
+        contractEnd: s.ContractEndDate,
+        isDeleted: s.IsDeleted,
+      };
+    }),
     stages: stageRows.map((raw) => {
       const s = stageOptionRowSchema.parse(raw);
       return { id: s.StageId, number: s.StageNumber, name: s.Name };
@@ -422,6 +488,7 @@ const lineFields = {
   costCategory: optionalText(150),
   fundingSource: optionalText(150),
   supplier: optionalText(255),
+  supplierId: optionalId,
   glAccount: optionalText(100),
   taxProfileId: optionalId,
   isRecurrent: z.boolean().default(false),
@@ -447,6 +514,14 @@ export const importWbsResultSchema = z.object({
   AlreadyThere: z.number().int().nonnegative(),
 });
 
+export const syncWbsInput = z.object({ financialId: id });
+
+export const syncWbsResultSchema = z.object({
+  Updated: z.number().int().nonnegative(),
+  Unchanged: z.number().int().nonnegative(),
+  Skipped: z.number().int().nonnegative(),
+});
+
 export const moveLineInput = z.object({
   lineId: id,
   direction: z.enum(["up", "down"]),
@@ -463,6 +538,10 @@ const transactionFields = {
   reference: optionalText(100),
   description: optionalText(255),
   amount: transactionAmountText,
+  kind: z.enum(TRANSACTION_KINDS).default("actual"),
+  commitmentId: optionalId,
+  purchaseOrderRef: optionalText(100),
+  supplierId: optionalId,
   // A checkbox reaches the server as "" or "on", a select as "" or "true"; the text is read by
   // hand because z.coerce.boolean would read the string "false" as true.
   isForecast: z
@@ -478,14 +557,31 @@ const transactionFields = {
     .transform((v) => v === true || v === "true" || v === "on"),
 };
 
-export const createTransactionInput = z.object(transactionFields);
+/** A purchase order is a positive amount, draws down nothing and is never still expected; the procs
+ *  check the same. */
+function purchaseOrderRules(
+  t: { kind: TransactionKind; amount: string; commitmentId: number | null; isForecast: boolean },
+  ctx: z.RefinementCtx,
+) {
+  if (t.kind !== "committed") return;
+  if ((parseMoney(t.amount) ?? 0n) <= 0n)
+    ctx.addIssue({ code: "custom", path: ["amount"], message: FC.purchaseOrderPositive });
+  if (t.commitmentId !== null)
+    ctx.addIssue({ code: "custom", path: ["commitmentId"], message: FC.purchaseOrderNoDrawdown });
+  if (t.isForecast)
+    ctx.addIssue({ code: "custom", path: ["isForecast"], message: FC.purchaseOrderNotExpected });
+}
+
+export const createTransactionInput = z.object(transactionFields).superRefine(purchaseOrderRules);
 export type CreateTransactionInput = z.input<typeof createTransactionInput>;
 
-export const updateTransactionInput = z.object({
-  transactionId: id,
-  ...transactionFields,
-  rowVer: rowVerSchema,
-});
+export const updateTransactionInput = z
+  .object({
+    transactionId: id,
+    ...transactionFields,
+    rowVer: rowVerSchema,
+  })
+  .superRefine(purchaseOrderRules);
 export type UpdateTransactionInput = z.input<typeof updateTransactionInput>;
 
 export const deleteTransactionInput = z.object({ transactionId: id, rowVer: rowVerSchema });

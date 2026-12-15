@@ -139,9 +139,10 @@ describe("meetings repository: meetings", () => {
       EndTime: "10:30",
       Objective: null,
       Location: null,
+      VisibilityScope: null,
       ActorUserId: ACTOR,
     });
-    expect(Object.keys(params)).toHaveLength(15);
+    expect(Object.keys(params)).toHaveLength(16);
     expect(row).toMatchObject({ MeetingId: 2, StartTime: "09:00", EndTime: "10:30", RowVer: 1001 });
   });
 

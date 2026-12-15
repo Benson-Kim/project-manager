@@ -105,6 +105,14 @@ export function stickyPlaceAt(
   };
 }
 
+/**
+ * A note's left edge as it is drawn: where it was put, or against the page's right edge on a window
+ * narrower than the one it was put on. The place it was given is kept for the wider window.
+ */
+export function stickyLeft(x: number): string {
+  return `min(${x}px, max(0px, 100% - ${STICKY_NOTE_WIDTH}px))`;
+}
+
 /** Keeps a place on the page: never off the left or the top, never past what a row can hold. */
 export function clampPlace(value: number, max: number = STICKY_POS_MAX): number {
   return Math.round(Math.min(Math.max(value, 0), Math.min(max, STICKY_POS_MAX)));

@@ -58,6 +58,7 @@ export async function listUngroupedNotes(
     StatusKey: row.StatusKey,
     TargetDate: row.TargetDate ? row.TargetDate.toISOString().slice(0, 10) : null,
     TagsJson: row.TagsJson,
+    VisibilityScope: row.VisibilityScope,
     RowVer: row.RowVer,
   }));
 }

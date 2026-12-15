@@ -89,8 +89,10 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Supplier was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Supplier', CAST(@SupplierId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Supplier', CAST(@SupplierId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@SupplierName)), 255), N''),
+            @Before,
             (SELECT SupplierId, [ProjectId], [SupplierName], [ContactPerson], [EmailAddress], [ContractStartDate], [ContractEndDate], [Rating], [Address], [ProvinceOrState], [Country], [PostalCode], [City]
              FROM app.Supplier WHERE SupplierId = @SupplierId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

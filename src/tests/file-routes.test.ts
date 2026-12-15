@@ -13,6 +13,10 @@ const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 const OPEN_WRITES: Record<string, string> = {
   "auth/[...nextauth]": "sign-in and sign-out change only the caller's own session",
+  "edit-sessions/release":
+    "same-origin beacon as a page closes; removes only the caller's own presence row",
+  "internal/calendar-sync/run":
+    "scheduler-only bearer token; syncs each person's own calendar connections, skipped while read-only",
   "internal/files/sweep":
     "scheduler-only bearer token; prunes orphan files on disk under single-flight guard",
   "internal/todo-alerts/dispatch":

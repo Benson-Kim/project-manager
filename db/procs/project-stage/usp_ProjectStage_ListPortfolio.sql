@@ -1,7 +1,8 @@
 -- usp_ProjectStage_ListPortfolio — one row a project for the global /reports hub's first tab:
 --   where each PRINCE2 project the actor can reach has got to, and what its board set.
--- No @ProjectId: CROSS APPLY dbo.ufn_AccessLevel_Resolve with acc.AccessLevel IS NOT NULL is the
---   whole filter, so a project the actor cannot reach contributes nothing, and p.IsDeleted = 0
+-- No @ProjectId: dbo.ufn_AccessLevel_Resolve with acc.AccessLevel IS NOT NULL, and
+--   dbo.ufn_Permission_CanRead for a per-person governance override, are the whole filter, so a
+--   project the actor cannot reach or read contributes nothing, and p.IsDeleted = 0
 --   keeps deleted projects out. Only projects in PRINCE2 mode appear: a Standard project has no
 --   stages to report.
 -- The current stage is the one in progress or in exception, and failing that the next authorised
@@ -51,6 +52,7 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.Project p
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, p.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, p.ProjectId, N'governance') cr
     OUTER APPLY (
         SELECT TOP (1)
                s.StageId,
@@ -92,12 +94,15 @@ BEGIN
     OUTER APPLY (
         SELECT TOP (1) g.ReportType AS LastReportType, g.ReportDate AS LastReportDate
         FROM app.GovernanceReport g
+        CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, g.ProjectId, g.VisibilityScope) vis
         WHERE g.ProjectId = p.ProjectId AND g.IsDeleted = 0
           AND g.ReportType IN ('HGR', 'ESR')
+          AND vis.CanSee = 1
         ORDER BY g.ReportDate DESC, g.ReportId DESC) AS last
     WHERE p.IsDeleted = 0
       AND p.[GovernanceMode] = N'PRINCE2'
       AND acc.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
     ORDER BY CASE WHEN ISNULL(ex.ExceptionCount, 0) > 0 THEN 0 ELSE 1 END ASC,
              p.[ProjectName] ASC,
              p.ProjectId ASC

@@ -20,7 +20,10 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'requirements:read', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
     SELECT l.Direction, l.LinkedId, l.LinkedType, p.Ref AS LinkedRef, n.Requirement AS LinkedText,
            l.Rationale, l.LinkStatus, l.CreatedAtUtc, u.DisplayName AS CreatedByName,
@@ -41,7 +44,10 @@ BEGIN
                  d.Rationale, d.LinkStatus, d.CreatedAtUtc, d.CreatedBy, d.UpdatedAtUtc, d.RowVer
           FROM app.RequirementDeliverable AS d
           JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = d.KeyDeliverableId AND kd.IsDeleted = 0
-          WHERE d.RequirementId = @RequirementId) AS l
+          CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, kd.ProjectId, N'key-deliverables') kcr
+          CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) kvis
+          WHERE d.RequirementId = @RequirementId
+            AND kcr.CanRead = 1 AND kvis.CanSee = 1) AS l
     LEFT JOIN app.Requirement AS n ON l.Direction <> 'Wbs' AND n.RequirementId = l.LinkedId
     OUTER APPLY (SELECT Ref, SortPath FROM dbo.ufn_Requirement_AncestorPath(n.RequirementId)
                  WHERE n.RequirementId IS NOT NULL) AS p

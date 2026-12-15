@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { Sheet } from "@/components/ui/dialog";
@@ -55,6 +56,7 @@ export function DecisionSheet({
   canEdit,
   canDelete,
   canAddStakeholder,
+  attachments,
 }: {
   item: DecisionRow | null;
   isNew: boolean;
@@ -66,6 +68,8 @@ export function DecisionSheet({
   canDelete: boolean;
   /** A person picker may create a stakeholder in place (stakeholders:create). */
   canAddStakeholder: boolean;
+  /** The saved record's files, loaded by the page. */
+  attachments?: React.ReactNode;
 }) {
   const { update, searchParams } = useListUrlState();
   const close = () => update({ id: null, page: searchParams.get("page") ?? null });
@@ -79,31 +83,40 @@ export function DecisionSheet({
   );
   const canAdd = canEdit && canAddStakeholder;
 
-  const { pending, summary, conflict, confirmDelete, setConfirmDelete, onSubmit, onDelete } =
-    useSheetFormActions({
-      isEdit: item !== null,
-      onSuccess: close,
-      form,
-      createAction: createDecisionAction,
-      updateAction: updateDecisionAction,
-      deleteAction: () =>
-        item
-          ? deleteDecisionAction({ decisionId: item.DecisionId, rowVer: item.RowVer })
-          : Promise.resolve({
-              ok: false as const,
-              error: { code: "NOT_FOUND" as const, message: "" },
-            }),
-      undo: sheetUndo<DecisionRow>({
-        moduleKey: "decisions",
-        idOf: (row) => row.DecisionId,
-        nameOf: (row) => row.Title,
-        before: item,
-        toFormValues: decisionFormValues,
-        update: updateDecisionAction,
-        create: createDecisionAction,
-        remove: (row) => deleteDecisionAction({ decisionId: row.DecisionId, rowVer: row.RowVer }),
-      }),
-    });
+  const {
+    pending,
+    summary,
+    conflict,
+    recovery,
+    confirmDelete,
+    setConfirmDelete,
+    onSubmit,
+    onDelete,
+  } = useSheetFormActions({
+    isEdit: item !== null,
+    onSuccess: close,
+    form,
+    createAction: createDecisionAction,
+    copy: { name: item?.Title ?? M.newItem, identity: ["decisionId", "rowVer"] },
+    updateAction: updateDecisionAction,
+    deleteAction: () =>
+      item
+        ? deleteDecisionAction({ decisionId: item.DecisionId, rowVer: item.RowVer })
+        : Promise.resolve({
+            ok: false as const,
+            error: { code: "NOT_FOUND" as const, message: "" },
+          }),
+    undo: sheetUndo<DecisionRow>({
+      moduleKey: "decisions",
+      idOf: (row) => row.DecisionId,
+      nameOf: (row) => row.Title,
+      before: item,
+      toFormValues: decisionFormValues,
+      update: updateDecisionAction,
+      create: createDecisionAction,
+      remove: (row) => deleteDecisionAction({ decisionId: row.DecisionId, rowVer: row.RowVer }),
+    }),
+  });
 
   const open = isNew || item !== null;
 
@@ -123,13 +136,7 @@ export function DecisionSheet({
         className="flex flex-col gap-5"
       >
         <ErrorSummary message={summary} />
-        {conflict ? (
-          <div>
-            <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-              {M.reload}
-            </Button>
-          </div>
-        ) : null}
+        <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
 
         <input type="hidden" name="projectId" value={item?.ProjectId ?? projectId} />
         <input type="hidden" name="impactedAreasSet" value="1" />
@@ -238,6 +245,7 @@ export function DecisionSheet({
               ))}
             </Select>
           </Field>
+          {item ? attachments : null}
         </fieldset>
 
         <div className="flex flex-wrap items-center gap-2 px-4 py-2">

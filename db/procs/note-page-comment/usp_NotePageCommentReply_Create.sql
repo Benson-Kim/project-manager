@@ -34,8 +34,8 @@ BEGIN
     IF @Locked IS NULL
         THROW 50001, N'NOT_FOUND:Comment not found', 1;
 
-    DECLARE @RowProjectId INT, @Found BIT = 0;
-    SELECT @RowProjectId = n.ProjectId, @Found = 1
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10), @Found BIT = 0;
+    SELECT @RowProjectId = n.ProjectId, @VisibilityScope = n.VisibilityScope, @Found = 1
     FROM app.NotePageComment AS c
     JOIN app.NoteTab AS t ON t.NoteTabId = c.NoteTabId AND t.IsDeleted = 0
     JOIN app.Note AS n ON n.NoteId = t.NoteId AND n.IsDeleted = 0
@@ -47,6 +47,15 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:Comment not found', 1;
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
+        THROW 50001, N'NOT_FOUND:Comment not found', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'notes:update', @AllowProjectless = 1;
@@ -56,8 +65,8 @@ BEGIN
 
     DECLARE @ReplyId INT = CAST(SCOPE_IDENTITY() AS INT);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.NotePageCommentReply', CAST(@ReplyId AS NVARCHAR(64)), NULL,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.NotePageCommentReply', CAST(@ReplyId AS NVARCHAR(64)), @RowProjectId, LEFT(@Body, 255), NULL,
             (SELECT NotePageCommentReplyId, NotePageCommentId, Body
              FROM app.NotePageCommentReply WHERE NotePageCommentReplyId = @ReplyId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

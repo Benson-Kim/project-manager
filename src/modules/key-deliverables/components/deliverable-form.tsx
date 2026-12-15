@@ -2,12 +2,14 @@
 
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { StoredDates } from "@/components/ui/form/stored-dates";
-import { DatePicker, Textarea } from "@/components/ui/form/inputs";
+import { DatePicker, Input, Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
+import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { messages } from "@/lib/messages";
@@ -35,6 +37,10 @@ import { todayUtc } from "../schemas/wbs";
  * validation against the same zod schema as the server; CONFLICT surfaces an
  * error summary with a reload affordance.
  */
+function numberText(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
 export function DeliverableForm({
   projectId,
   deliverable,
@@ -42,6 +48,7 @@ export function DeliverableForm({
   canAddStakeholder,
   canEdit,
   canDelete,
+  isExternal = false,
   focusField = null,
   onDone,
 }: {
@@ -51,6 +58,7 @@ export function DeliverableForm({
   canAddStakeholder: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  isExternal?: boolean;
   /** The field the caret starts in — the WBS editor's Assignees… command opens the form on it. */
   focusField?: "assignees" | null;
   onDone: () => void;
@@ -81,38 +89,47 @@ export function DeliverableForm({
     setSelectedAssignees((prev) => withoutPick(prev, id));
   }, []);
 
-  const { pending, summary, conflict, confirmDelete, setConfirmDelete, onSubmit, onDelete } =
-    useSheetFormActions({
-      isEdit: deliverable !== undefined,
-      onSuccess: onDone,
-      form,
-      createAction: createKeyDeliverableAction,
-      updateAction: updateKeyDeliverableAction,
-      deleteAction: () =>
-        deliverable
-          ? deleteKeyDeliverableAction({
-              keyDeliverableId: deliverable.KeyDeliverableId,
-              rowVer: deliverable.RowVer,
-            })
-          : Promise.resolve({
-              ok: false as const,
-              error: { code: "NOT_FOUND" as const, message: "" },
-            }),
-      undo: sheetUndo<KeyDeliverableRow>({
-        moduleKey: "key-deliverables",
-        idOf: (row) => row.KeyDeliverableId,
-        nameOf: (row) => row.KeyRequirement,
-        before: deliverable ?? null,
-        toFormValues: deliverableFormValues,
-        update: updateKeyDeliverableAction,
-        create: createKeyDeliverableAction,
-        remove: (row) =>
-          deleteKeyDeliverableAction({
-            keyDeliverableId: row.KeyDeliverableId,
-            rowVer: row.RowVer,
+  const {
+    pending,
+    summary,
+    conflict,
+    recovery,
+    confirmDelete,
+    setConfirmDelete,
+    onSubmit,
+    onDelete,
+  } = useSheetFormActions({
+    isEdit: deliverable !== undefined,
+    onSuccess: onDone,
+    form,
+    createAction: createKeyDeliverableAction,
+    copy: { name: deliverableName, identity: ["keyDeliverableId", "rowVer"] },
+    updateAction: updateKeyDeliverableAction,
+    deleteAction: () =>
+      deliverable
+        ? deleteKeyDeliverableAction({
+            keyDeliverableId: deliverable.KeyDeliverableId,
+            rowVer: deliverable.RowVer,
+          })
+        : Promise.resolve({
+            ok: false as const,
+            error: { code: "NOT_FOUND" as const, message: "" },
           }),
-      }),
-    });
+    undo: sheetUndo<KeyDeliverableRow>({
+      moduleKey: "key-deliverables",
+      idOf: (row) => row.KeyDeliverableId,
+      nameOf: (row) => row.KeyRequirement,
+      before: deliverable ?? null,
+      toFormValues: deliverableFormValues,
+      update: updateKeyDeliverableAction,
+      create: createKeyDeliverableAction,
+      remove: (row) =>
+        deleteKeyDeliverableAction({
+          keyDeliverableId: row.KeyDeliverableId,
+          rowVer: row.RowVer,
+        }),
+    }),
+  });
 
   return (
     <form
@@ -123,13 +140,7 @@ export function DeliverableForm({
       className="flex flex-col gap-4"
     >
       <ErrorSummary message={summary} />
-      {conflict ? (
-        <div>
-          <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
-            {messages.keyDeliverables.reload}
-          </Button>
-        </div>
-      ) : null}
+      <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
       <input type="hidden" name="projectId" value={projectId} />
       {deliverable ? (
         <>
@@ -231,6 +242,45 @@ export function DeliverableForm({
             >
               <option value="">{messages.projects.none}</option>
             </ListSelect>
+          </Field>
+          {rolledUp ? null : (
+            <>
+              <Field
+                label={messages.keyDeliverables.schedule.percentComplete}
+                name="percentComplete"
+                errors={form.errors.percentComplete}
+              >
+                <Input
+                  name="percentComplete"
+                  inputMode="decimal"
+                  placeholder={messages.keyDeliverables.schedule.notStated}
+                  defaultValue={numberText(deliverable?.PercentComplete)}
+                />
+              </Field>
+              <Field
+                label={messages.keyDeliverables.schedule.plannedHours}
+                name="plannedHours"
+                errors={form.errors.plannedHours}
+              >
+                <Input
+                  name="plannedHours"
+                  inputMode="decimal"
+                  defaultValue={numberText(deliverable?.PlannedHours)}
+                />
+              </Field>
+            </>
+          )}
+          <Field
+            label={messages.visibility.label}
+            name="visibilityScope"
+            errors={form.errors.visibilityScope}
+          >
+            <VisibilitySelect
+              name="visibilityScope"
+              defaultValue={deliverable?.VisibilityScope ?? "Shared"}
+              isExternal={isExternal}
+              testId="deliverable-visibility"
+            />
           </Field>
         </div>
 

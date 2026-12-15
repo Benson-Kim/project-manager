@@ -25,6 +25,7 @@ import {
   rolledEffort,
   type DropZone,
   type Placement,
+  type ProgressRollup,
   type Wbs,
   type WbsNode,
 } from "../schemas/wbs";
@@ -207,6 +208,7 @@ export function WbsDiagram({
   requirementAccess,
   onRequirement,
   statusColors,
+  rollup,
   people = false,
   details = false,
   filtered = null,
@@ -243,6 +245,8 @@ export function WbsDiagram({
   requirementAccess: RequirementAccess;
   onRequirement: RequirementHandlers;
   statusColors: ReadonlyMap<string, OptionColor>;
+  /** How a parent weighs its sub-items' progress, as the project sets it (migration 131). */
+  rollup: ProgressRollup;
   /** Show who is on each item under its name. */
   people?: boolean;
   /** The Details toggle: boxes show their dates, status and work. */
@@ -252,7 +256,7 @@ export function WbsDiagram({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   usePrintFit(scrollRef);
-  const progress = useMemo(() => itemProgress(wbs), [wbs]);
+  const progress = useMemo(() => itemProgress(wbs, rollup), [wbs, rollup]);
   const budgets = useMemo(() => rolledBudget(wbs), [wbs]);
   const effort = useMemo(() => rolledEffort(wbs), [wbs]);
   const drawn = useMemo(() => {
@@ -950,7 +954,10 @@ export function WbsDiagram({
               }`}
             >
               {projectName}
-              <PlanMeta progress={planProgress(wbs, progress)} budget={planBudget(wbs, budgets)} />
+              <PlanMeta
+                progress={planProgress(wbs, progress, rollup)}
+                budget={planBudget(wbs, budgets)}
+              />
             </div>
             {drawn.rootIds.length > 0 ? (
               <span aria-hidden="true" className="h-(--wbs-link) w-px bg-ink-faint" />

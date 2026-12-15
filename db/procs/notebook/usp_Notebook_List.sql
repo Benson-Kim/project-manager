@@ -21,7 +21,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'notes:read';
 
     SELECT nb.NotebookId,
            nb.ProjectId,
@@ -34,16 +34,21 @@ BEGIN
                    n.StatusKey,
                    CONVERT(CHAR(10), n.TargetDate, 23) AS TargetDate,
                    n.TagsJson,
+                   n.VisibilityScope,
                    CAST(n.RowVer AS BIGINT) AS RowVer
             FROM app.Note AS n
+            CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, n.ProjectId, n.VisibilityScope) vis
             WHERE n.NotebookId = nb.NotebookId AND n.IsDeleted = 0
+              AND vis.CanSee = 1
             ORDER BY n.NoteId
             FOR JSON PATH) AS NotesJson
     FROM app.Notebook AS nb
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, nb.ProjectId, 1) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, nb.ProjectId, N'notes') cr
     WHERE nb.IsDeleted = 0
       AND (@ProjectId IS NULL OR nb.ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
     ORDER BY nb.[SortOrder], nb.NotebookId;
 END;
 GO

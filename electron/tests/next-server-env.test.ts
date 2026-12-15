@@ -22,12 +22,18 @@ describe("nextServerEnv: strict OS allowlist and machine configuration", () => {
     expect(env.UPLOADS_DIR).toBe("");
   });
 
-  it("passes this PC's backup status file, and none from the surrounding environment", () => {
-    expect(
-      nextServerEnv({ ...opts, backupStatusFile: "C:\\AD\\backup-status.json" }, 3001, {})
-        .BACKUP_STATUS_FILE,
-    ).toBe("C:\\AD\\backup-status.json");
-    expect(nextServerEnv(opts, 3001, { BACKUP_STATUS_FILE: "C:\\x" }).BACKUP_STATUS_FILE).toBe("");
+  it("passes this PC's backup status files, and none from the surrounding environment", () => {
+    const machine = "C:\\AD\\backup-status.json";
+    const user = "C:\\Users\\u\\AppData\\Roaming\\Modulus\\backup-status.json";
+    const env = nextServerEnv({ ...opts, backupStatusFiles: { machine, user } }, 3001, {});
+    expect(env.BACKUP_STATUS_FILE).toBe(machine);
+    expect(env.BACKUP_STATUS_USER_FILE).toBe(user);
+    const userOnly = nextServerEnv({ ...opts, backupStatusFiles: { user } }, 3001, {});
+    expect(userOnly.BACKUP_STATUS_FILE).toBe(user);
+    expect(userOnly.BACKUP_STATUS_USER_FILE).toBe(user);
+    const outside = { BACKUP_STATUS_FILE: "C:\\x", BACKUP_STATUS_USER_FILE: "C:\\y" };
+    expect(nextServerEnv(opts, 3001, outside).BACKUP_STATUS_FILE).toBe("");
+    expect(nextServerEnv(opts, 3001, outside).BACKUP_STATUS_USER_FILE).toBe("");
   });
 
   it("binds to loopback with the machine's database", () => {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionResult } from "@/lib/action";
 import type { Session } from "@/lib/auth/types";
+import { uploadsQuotaBytes } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 
 const revalidatePath = vi.fn();
@@ -39,6 +40,7 @@ const row = {
   Stamp: "99",
   ActiveSprintId: null,
   BacklogCount: 0,
+  SyncDeliverableStatus: false,
   BoardCardId: 11,
   BoardColumnId: 4,
   BoardSprintId: 5,
@@ -274,7 +276,13 @@ const cases: Case[] = [
     call: actions.setBoardProjectAction,
     input: { boardId: 3, rowVer: 41, projectId: 2, removeForeignCards: true },
     proc: "usp_Board_SetProject",
-    params: { BoardId: 3, RowVer: 41, ProjectId: 2, RemoveForeignCards: true },
+    params: {
+      BoardId: 3,
+      RowVer: 41,
+      ProjectId: 2,
+      RemoveForeignCards: true,
+      QuotaBytes: uploadsQuotaBytes(),
+    },
   },
   {
     name: "package",

@@ -7,11 +7,14 @@ const KEY = "gantt-display";
 
 export interface GanttDisplaySettings extends GanttDisplay {
   criticalPath: boolean;
+  /** With the critical path: also mark the path that sets each key deliverable's own end. */
+  branchSlack: boolean;
 }
 
 export const DEFAULT_GANTT_DISPLAY: GanttDisplaySettings = {
   ...GANTT_DISPLAY,
   criticalPath: false,
+  branchSlack: false,
 };
 
 /** Parses raw localStorage JSON for Gantt display settings, falling back to defaults. */

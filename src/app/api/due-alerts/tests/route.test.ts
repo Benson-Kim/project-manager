@@ -4,6 +4,7 @@ import { resetRateLimits } from "@/lib/rate-limit";
 const mockGetSession = vi.hoisted(() => vi.fn());
 const mockGetDueAlerts = vi.hoisted(() => vi.fn());
 const mockLogRefusal = vi.hoisted(() => vi.fn());
+const mockEvaluateWhenDue = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/auth/provider", () => ({
   auth: { getSession: mockGetSession },
@@ -11,6 +12,10 @@ vi.mock("@/lib/auth/provider", () => ({
 
 vi.mock("@/lib/refusal-log", () => ({
   logRefusal: mockLogRefusal,
+}));
+
+vi.mock("@/modules/escalations/evaluate-when-due", () => ({
+  evaluateEscalationsWhenDue: mockEvaluateWhenDue,
 }));
 
 vi.mock("@/modules/todo-items/repository/todo-items", () => ({
@@ -33,6 +38,7 @@ describe("GET /api/due-alerts", () => {
     resetRateLimits();
     mockGetSession.mockResolvedValue({ userId: 4, username: "contrib", role: "User" });
     mockGetDueAlerts.mockResolvedValue([]);
+    mockEvaluateWhenDue.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -74,6 +80,16 @@ describe("GET /api/due-alerts", () => {
     ]);
     expect(mockGetDueAlerts).toHaveBeenCalledWith(4, expect.anything());
     expect(mockLogRefusal).not.toHaveBeenCalled();
+  });
+
+  it("wakes the escalation run for a signed-in poll, never for a refused one", async () => {
+    await GET(request());
+    expect(mockEvaluateWhenDue).toHaveBeenCalledTimes(1);
+
+    mockEvaluateWhenDue.mockClear();
+    mockGetSession.mockResolvedValue(null);
+    await GET(request());
+    expect(mockEvaluateWhenDue).not.toHaveBeenCalled();
   });
 
   it("answers an empty list, not an error, and logs sanitized reason when the read fails", async () => {

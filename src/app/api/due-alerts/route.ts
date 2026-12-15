@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth/provider";
+import { NO_STORE, retryAfter } from "@/lib/http-replies";
 import { parseLocalWallClock } from "@/lib/local-time";
 import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
+import { evaluateEscalationsWhenDue } from "@/modules/escalations/evaluate-when-due";
 import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
 
 /**
@@ -18,9 +20,9 @@ import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
  * missing or implausible). Returns the authenticated user's due alerts — the
  * alerts they set and those on their own to-dos. 401 when unauthenticated (SW
  * skips silently), 429 when over read quota. Never throws or leaks DB details —
- * returns an empty array on repository errors.
+ * returns an empty array on repository errors. It also wakes the project escalation run, at
+ * most once per interval for the whole server and without waiting for it.
  */
-const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const session = await auth.getSession();
@@ -34,9 +36,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     logRefusal("due-alerts", "rate-limited");
     return NextResponse.json([], {
       status: 429,
-      headers: { ...NO_STORE, "Retry-After": String(slot.retryAfterSeconds) },
+      headers: retryAfter(slot),
     });
   }
+
+  void evaluateEscalationsWhenDue();
 
   const localNow = parseLocalWallClock(request.nextUrl.searchParams.get("now"));
   let rows: Awaited<ReturnType<typeof getDueAlerts>> = [];

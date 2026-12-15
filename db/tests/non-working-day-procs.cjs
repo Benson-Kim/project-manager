@@ -1,8 +1,8 @@
 // Behaviour checks for the non-working-day procs (vacation, days off, statutory holidays).
 // The table holds two scopes in one place, so the whole risk is that one scope's rule leaks into
 // the other: a statutory holiday is app-wide, shows on every project and only an administrator
-// may set or drop one, while a vacation day or a day off is one person's and nobody else's to
-// read or remove. These assertions pin both rules in the procs, where they are enforced, rather
+// may set or drop one, while a vacation day or a day off is one person's: only they read it, and
+// only they, an administrator or their project manager may mark or remove it. These assertions pin both rules in the procs, where they are enforced, rather
 // than in the dialog that calls them.
 //
 // Runs against the seeded database in the CI db-apply job (E2E_SEED=1: users 1 admin, 3 e2e-pm
@@ -10,36 +10,11 @@
 // node db/tests/non-working-day-procs.cjs.
 // Leaves soft-deleted rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-require("./support/test-env.cjs");
-const sql = require("mssql");
+const { exec, expectCode, ok, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 const MANAGER = 3;
 const VIEWER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
-
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
-async function expectCode(code, label, fn) {
-  try {
-    await fn();
-    ok(false, `${label}: expected ${code}, got success`);
-  } catch (e) {
-    ok(e.number === code, `${label}: expected ${code}, got ${e.number} ${e.message}`);
-  }
-}
 
 // Days far enough ahead that no seeded row sits on them, as "YYYY-MM-DD".
 const now = new Date();
@@ -61,15 +36,7 @@ const list = (actor, from, to) =>
 const remove = (id, rowVer, actor) =>
   exec("usp_NonWorkingDay_Delete", { NonWorkingDayId: id, RowVer: rowVer, ActorUserId: actor });
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost",
-    port: Number(process.env.DB_PORT || 1433),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    options: { trustServerCertificate: true, encrypt: true },
-  });
+run(async () => {
 
   // The app login may execute procs and read no table, so the fixture is checked through one.
   const users = await exec("usp_User_List", { ActorUserId: ADMIN, PageSize: 100 })
@@ -82,7 +49,7 @@ const remove = (id, rowVer, actor) =>
   }
   ok(of(MANAGER).RoleName !== "Admin", "e2e-pm is no administrator, so it can test that rule");
 
-  // Each run takes its own fortnight, so repeated runs never collide on the one-marker-a-day index.
+  // Each run takes its own fortnight, so repeated runs never meet an earlier run's days.
   const base = 400 + (Math.floor(Date.now() / 1000) % 2000);
   const d = (n) => day(base + n);
 
@@ -90,14 +57,34 @@ const remove = (id, rowVer, actor) =>
   const [mine] = await create(MANAGER, { Dates: JSON.stringify([d(0), d(1)]) });
   ok(mine.length === 2, "a batch marks every day picked");
   ok(
-    mine.every((r) => r.UserId === MANAGER),
-    "a vacation day is stored under its owner",
+    mine.every((r) => r.UserId === MANAGER && r.PersonId !== null),
+    "a vacation day is stored under its owner and their person",
   );
 
   const [again] = await create(MANAGER, { Dates: JSON.stringify([d(0), d(2)]) });
   ok(
     again.length === 1 && again[0].Date.toISOString().slice(0, 10) === d(2),
-    "a day already marked is left as it is, so re-saving a month is harmless",
+    "an entry already there is left as it is, so re-saving a month is harmless",
+  );
+
+  const [second] = await create(MANAGER, {
+    DayKind: "training",
+    Icon: "books",
+    Dates: JSON.stringify([d(2)]),
+  });
+  ok(second.length === 1, "a second entry of another kind goes on a day already marked");
+  const [third] = await create(MANAGER, { Note: "Dentist", Dates: JSON.stringify([d(2)]) });
+  ok(third.length === 1, "a second vacation with its own note goes on the same day");
+  const [repeat] = await create(MANAGER, { Note: "Dentist", Dates: JSON.stringify([d(2)]) });
+  ok(repeat.length === 0, "the same entry saved twice is stored once");
+  ok(
+    (await list(MANAGER, d(2), d(2)))[0].length === 3,
+    "the owner reads every entry of the day back",
+  );
+  for (const row of [...second, ...third]) await remove(row.NonWorkingDayId, row.RowVer, MANAGER);
+  ok(
+    (await list(MANAGER, d(2), d(2)))[0].length === 1,
+    "taking one entry off leaves the others on the day",
   );
 
   ok((await list(MANAGER, d(0), d(2)))[0].length === 3, "the owner reads their own days back");
@@ -106,14 +93,16 @@ const remove = (id, rowVer, actor) =>
   await expectCode(50003, "nobody else may take another person's day off the calendar", () =>
     remove(mine[0].NonWorkingDayId, mine[0].RowVer, VIEWER),
   );
-  await expectCode(50003, "not even an administrator may touch someone's own day", () =>
-    remove(mine[0].NonWorkingDayId, mine[0].RowVer, ADMIN),
-  );
   await expectCode(50002, "a stale row version refuses the delete", () =>
     remove(mine[0].NonWorkingDayId, Number(mine[0].RowVer) - 1, MANAGER),
   );
   await remove(mine[0].NonWorkingDayId, mine[0].RowVer, MANAGER);
   ok((await list(MANAGER, d(0), d(0)))[0].length === 0, "the owner's own delete took effect");
+  await remove(mine[1].NonWorkingDayId, mine[1].RowVer, ADMIN);
+  ok(
+    (await list(MANAGER, d(1), d(1)))[0].length === 0,
+    "an administrator may clear someone's day, as their manager may (ADR-0090)",
+  );
 
   // ---- a statutory holiday is everyone's, and the administrator's to set ----------------------
   await expectCode(50003, "a manager cannot set a holiday the whole app sees", () =>
@@ -162,18 +151,12 @@ const remove = (id, rowVer, actor) =>
   await expectCode(50004, "a window wider than the years the sums reach is refused", () =>
     list(MANAGER, d(0), d(1200)),
   );
+  await create(MANAGER, { Dates: JSON.stringify([d(999)]) });
   ok(
     (await list(MANAGER, d(0), d(1000)))[0].length >= 2,
     "a window of a few years comes back in one read",
   );
 
-  for (const row of [...mine.slice(1), ...again])
+  for (const row of [...mine.slice(2), ...again])
     await remove(row.NonWorkingDayId, row.RowVer, MANAGER).catch(() => {});
-
-  console.log(`${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(2);
 });

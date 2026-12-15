@@ -14,17 +14,25 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'requirements:read', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
     SELECT c.RequirementCanvasId,
            c.Name,
-           kd.KeyDeliverableId,
+           CASE WHEN kd.KeyDeliverableId IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @ProjectId, N'key-deliverables') kcr WHERE kcr.CanRead = 1)
+                 AND EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, kd.VisibilityScope) kvis WHERE kvis.CanSee = 1)
+                THEN kd.KeyDeliverableId END AS KeyDeliverableId,
            (SELECT COUNT(*)
             FROM app.RequirementCanvasNode AS n
             LEFT JOIN app.Requirement AS r
                 ON r.RequirementId = n.RequirementId AND r.IsDeleted = 0
             LEFT JOIN app.KeyDeliverable AS k
                 ON k.KeyDeliverableId = n.KeyDeliverableId AND k.IsDeleted = 0
+               AND EXISTS (SELECT 1 FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @ProjectId, N'key-deliverables') kcr2 WHERE kcr2.CanRead = 1)
+               AND EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, k.VisibilityScope) kvis2 WHERE kvis2.CanSee = 1)
             WHERE n.RequirementCanvasId = c.RequirementCanvasId
               AND (r.RequirementId IS NOT NULL OR k.KeyDeliverableId IS NOT NULL)) AS NodeCount,
            CAST(c.RowVer AS BIGINT) AS RowVer,

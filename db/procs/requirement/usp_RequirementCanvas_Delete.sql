@@ -38,9 +38,10 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Canvas was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    VALUES (@ActorUserId, N'Delete', N'app.RequirementCanvas',
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Delete', N'app.RequirementCanvas',
             CAST(@RequirementCanvasId AS NVARCHAR(64)),
+            NULLIF(LEFT(@OldName, 255), N''),
             (SELECT @OldName AS name FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

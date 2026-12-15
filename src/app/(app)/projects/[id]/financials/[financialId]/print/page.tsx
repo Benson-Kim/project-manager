@@ -9,6 +9,7 @@ import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
 import { financialReport } from "@/modules/financials/calc/report";
 import { getFinancialSheet } from "@/modules/financials/repository/financials";
+import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { parseProjectId } from "../../../project-id";
 import { PrintButton } from "@/components/ui/print-button";
 
@@ -25,8 +26,11 @@ const loadSheet = cache(async (rawId: string, rawFinancialId: string) => {
   if (!takeUserSlot("exports", session.userId).allowed) {
     return { kind: "rate_limited" as const };
   }
-  const sheet = await orNotFound(getFinancialSheet(sheetId.data, session.userId));
-  if (sheet.financial.projectId !== projectId) {
+  const [sheet, allows] = await Promise.all([
+    orNotFound(getFinancialSheet(sheetId.data, session.userId)),
+    getProjectPermissions(projectId, session.userId),
+  ]);
+  if (!allows("financials:read") || sheet.financial.projectId !== projectId) {
     return { kind: "not_found" as const };
   }
   return { kind: "ok" as const, projectId, sheet };

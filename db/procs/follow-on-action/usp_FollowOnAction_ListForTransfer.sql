@@ -17,7 +17,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'governance:read', @AllowProjectless = 0;
 
     SELECT f.FollowOnActionId,
            CAST(f.ExportUid AS NVARCHAR(36)) AS ExportUid,

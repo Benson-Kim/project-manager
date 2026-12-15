@@ -61,6 +61,25 @@ BEGIN
         FROM app.CrossLink cl;
         RETURN;
     END;
+    IF @LiveLocProjectId IS NOT NULL
+       AND EXISTS (
+           SELECT 1
+           FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @LiveLocProjectId, N'cross-links') cr
+           WHERE cr.CanRead = 0
+       )
+    BEGIN
+        SELECT TOP (0)
+               cl.CrossLinkId, CAST(N'A' AS NVARCHAR(1)) AS Side,
+               cl.EndAModule, cl.EndAProjectId, cl.EndAEntityId, cl.EndASubEntityId,
+               cl.EndAAnchorKind, cl.EndAAnchorKey, cl.EndALabel,
+               cl.EndBModule, cl.EndBProjectId, cl.EndBEntityId, cl.EndBSubEntityId,
+               cl.EndBAnchorKind, cl.EndBAnchorKey, cl.EndBLabel,
+               cl.EndAPosX, cl.EndAPosY, cl.EndBPosX, cl.EndBPosY,
+               cl.LinkTitle, cl.NoteText, cl.Color, cl.CreatedBy, cl.CreatedAtUtc, cl.UpdatedAtUtc,
+               CAST(cl.RowVer AS BIGINT) AS RowVer
+        FROM app.CrossLink cl;
+        RETURN;
+    END;
     DECLARE @LocProjectId INT = @LiveLocProjectId;
 
     SELECT TOP (1000)
@@ -142,6 +161,8 @@ BEGIN
         CROSS APPLY dbo.ufn_CrossLink_ResolveEndpoint(
             cl.EndBModule, cl.EndBProjectId, cl.EndBEntityId, cl.EndBSubEntityId, cl.EndBAnchorKey, @ActorRole, @ActorUserId
         ) resB
+        CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, resA.LiveProjectId, N'cross-links') crA
+        CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, resB.LiveProjectId, N'cross-links') crB
         WHERE cl.IsDeleted = 0
           AND cl.CreatedBy = @ActorUserId
           AND cl.EndAModule = @ModuleKey
@@ -153,6 +174,8 @@ BEGIN
           AND ISNULL(resA.LiveProjectId, -1) = ISNULL(@LocProjectId, -1)
           AND resA.AccessLevel IS NOT NULL
           AND resB.AccessLevel IS NOT NULL
+          AND crA.CanRead = 1
+          AND crB.CanRead = 1
 
         UNION ALL
 
@@ -198,6 +221,8 @@ BEGIN
         CROSS APPLY dbo.ufn_CrossLink_ResolveEndpoint(
             cl.EndBModule, cl.EndBProjectId, cl.EndBEntityId, cl.EndBSubEntityId, cl.EndBAnchorKey, @ActorRole, @ActorUserId
         ) resB
+        CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, resA.LiveProjectId, N'cross-links') crA
+        CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, resB.LiveProjectId, N'cross-links') crB
         WHERE cl.IsDeleted = 0
           AND cl.CreatedBy = @ActorUserId
           AND cl.EndBModule = @ModuleKey
@@ -209,6 +234,8 @@ BEGIN
           AND ISNULL(resB.LiveProjectId, -1) = ISNULL(@LocProjectId, -1)
           AND resA.AccessLevel IS NOT NULL
           AND resB.AccessLevel IS NOT NULL
+          AND crA.CanRead = 1
+          AND crB.CanRead = 1
     ) m
     ORDER BY m.CreatedAtUtc ASC, m.CrossLinkId ASC, m.Side ASC;
 END;

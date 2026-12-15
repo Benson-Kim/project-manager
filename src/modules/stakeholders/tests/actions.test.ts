@@ -219,6 +219,7 @@ describe("stakeholders actions", () => {
       StakeholderId: 1,
       RowVer: 10,
       ActorUserId: 7,
+      ReassignToStakeholderId: null,
     });
     // project-scoped route; sheet calls router.refresh() — no static revalidatePath
     expect(revalidatePath).not.toHaveBeenCalled();

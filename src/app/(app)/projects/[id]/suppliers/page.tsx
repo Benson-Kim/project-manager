@@ -1,3 +1,4 @@
+import { RecordAttachments } from "@/modules/file-storage/components/record-attachments";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -70,6 +71,7 @@ export default async function SuppliersPage({
     orNotFound(supplierColumns.listLabels(projectId, session.userId)),
     orNotFound(supplierColumns.listColumns(projectId, session.userId)),
   ]);
+  if (!allows("suppliers:read")) notFound();
 
   // A deep link to a supplier from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);
@@ -131,6 +133,16 @@ export default async function SuppliersPage({
           projectId={projectId}
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
+          attachments={
+            selected ? (
+              <RecordAttachments
+                owner="supplier"
+                ownerId={selected.SupplierId}
+                actorUserId={session.userId}
+                canEdit={canEdit}
+              />
+            ) : null
+          }
         />
       </LookupListsScope>
     </>

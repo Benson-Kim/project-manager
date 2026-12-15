@@ -3,7 +3,11 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BACKUP_COPY_OVERDUE_DAYS, backupSizeMb, copyOverdue, knownCopyOverdue } from "../model";
-import { backupStatusFile, readBackupStatus } from "../repository/backup-status";
+import {
+  backupStatusFiles,
+  readBackupStatus,
+  readLatestBackupStatus,
+} from "../repository/backup-status";
 import {
   MAX_STATUS_MESSAGE,
   backupStatusSchema,
@@ -28,12 +32,63 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe("backupStatusFile", () => {
-  it("is null in the web edition, where the env is empty or unset", () => {
-    expect(backupStatusFile({})).toBeNull();
-    expect(backupStatusFile({ BACKUP_STATUS_FILE: " " })).toBeNull();
-    expect(backupStatusFile({ BACKUP_STATUS_FILE: "backup-status.json" })).toBeNull();
-    expect(backupStatusFile({ BACKUP_STATUS_FILE: file })).toBe(file);
+describe("backupStatusFiles", () => {
+  it("is empty in the web edition, where the env is empty or unset", () => {
+    expect(backupStatusFiles({})).toEqual([]);
+    expect(backupStatusFiles({ BACKUP_STATUS_FILE: " ", BACKUP_STATUS_USER_FILE: "" })).toEqual([]);
+    expect(backupStatusFiles({ BACKUP_STATUS_FILE: "backup-status.json" })).toEqual([]);
+  });
+
+  it("lists the machine file, then the user file, once each", () => {
+    const userFile = path.join(dir, "user", "backup-status.json");
+    expect(backupStatusFiles({ BACKUP_STATUS_FILE: file })).toEqual([file]);
+    expect(
+      backupStatusFiles({ BACKUP_STATUS_FILE: file, BACKUP_STATUS_USER_FILE: userFile }),
+    ).toEqual([file, userFile]);
+    expect(backupStatusFiles({ BACKUP_STATUS_FILE: file, BACKUP_STATUS_USER_FILE: file })).toEqual([
+      file,
+    ]);
+  });
+});
+
+describe("readLatestBackupStatus", () => {
+  const day2 = new Date(day1.getTime() + 24 * 60 * 60 * 1000);
+  const later: BackupStatus = {
+    ...status,
+    lastAttempt: { at: day2.toISOString(), kind: "manual", ok: true },
+  };
+  let userFile: string;
+
+  beforeEach(() => {
+    userFile = path.join(dir, "user-backup-status.json");
+  });
+
+  it("reads the user file on a PC with no machine file, as kept before the update", async () => {
+    fs.writeFileSync(userFile, JSON.stringify(status));
+    expect(await readLatestBackupStatus([file, userFile])).toEqual(status);
+  });
+
+  it("reads the user file while the machine file is still empty", async () => {
+    fs.writeFileSync(file, "");
+    fs.writeFileSync(userFile, JSON.stringify(status));
+    expect(await readLatestBackupStatus([file, userFile])).toEqual(status);
+  });
+
+  it("reads whichever file holds the newest run, the machine file on a tie", async () => {
+    fs.writeFileSync(file, JSON.stringify(later));
+    fs.writeFileSync(userFile, JSON.stringify(status));
+    expect(await readLatestBackupStatus([file, userFile])).toEqual(later);
+    fs.writeFileSync(file, JSON.stringify(status));
+    fs.writeFileSync(userFile, JSON.stringify(later));
+    expect(await readLatestBackupStatus([file, userFile])).toEqual(later);
+    const tie = { ...status, lastCopy: undefined };
+    fs.writeFileSync(userFile, JSON.stringify(tie));
+    expect(await readLatestBackupStatus([file, userFile])).toEqual(status);
+  });
+
+  it("is null when neither file holds a status", async () => {
+    expect(await readLatestBackupStatus([file, userFile])).toBeNull();
+    expect(await readLatestBackupStatus([])).toBeNull();
   });
 });
 

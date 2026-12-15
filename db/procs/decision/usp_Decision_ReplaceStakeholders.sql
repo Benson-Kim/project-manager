@@ -17,8 +17,8 @@ BEGIN
     IF @@TRANCOUNT = 0
         THROW 50004, N'VALIDATION:Consulted stakeholders are only replaced inside a decision write', 1;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = ProjectId
+    DECLARE @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([Title])), 255), N'')
     FROM app.Decision WHERE DecisionId = @DecisionId AND IsDeleted = 0;
     IF @RowProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Decision not found', 1;
@@ -68,9 +68,9 @@ BEGIN
     SET @Changed = @Changed + @@ROWCOUNT;
 
     IF @Changed > 0
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-        VALUES (@ActorUserId, N'SetStakeholders', N'app.Decision',
-                CAST(@DecisionId AS NVARCHAR(64)), @Before,
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+        VALUES (@ActorUserId, @RowProjectId, N'SetStakeholders', N'app.Decision',
+                CAST(@DecisionId AS NVARCHAR(64)), @DisplayName, @Before,
                 (SELECT s.StakeholderId AS id
                  FROM app.DecisionStakeholder AS s
                  WHERE s.DecisionId = @DecisionId

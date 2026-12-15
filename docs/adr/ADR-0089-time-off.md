@@ -45,8 +45,9 @@ Person row in the migration. Nothing else of ADR-0083 (Stakeholder, Assignment) 
 | vacation / off, own | set | NULL | that user (unchanged) |
 | vacation / off / **sick** / **training**, a person's | NULL | set | everyone who can sign in |
 
-The new kinds `sick` and `training` join `vacation` and `off`. A filtered unique index keeps one
-row per (PersonId, Date). `usp_NonWorkingDay_Create`, `_Delete` and `_List` take the new scope.
+The new kinds `sick` and `training` join `vacation` and `off`. A filtered unique index kept one
+row per (PersonId, Date) until migration 148, which lets a person have several entries on one day;
+an identical entry (same day, kind and note) is still stored once. `usp_NonWorkingDay_Create`, `_Delete` and `_List` take the new scope.
 The dialog gains a "Who" picker (Me / a person / Everyone for a holiday) and a from–to range, which
 it already sends as a list of dates. No new table, proc family or dialog.
 

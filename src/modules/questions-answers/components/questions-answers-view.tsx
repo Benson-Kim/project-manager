@@ -3,7 +3,7 @@
 import { Badge } from "@/components/ui/badge";
 import { listColumn, richTextColumn, textColumn } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
-import { formCellSaver, richContent } from "@/components/ui/data-view/datasheet";
+import { richContent } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import type { WithRichViews } from "@/components/ui/rich-text/rich-views";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
@@ -12,9 +12,10 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { personCellSaver } from "@/modules/people/schemas/person-ref";
 import { createQuestionAnswerAction, updateQuestionAnswerAction } from "../actions";
 import type { QuestionAnswerListRow, QuestionAnswerRow } from "../schemas/question-answer";
-import { questionAnswerFormValues } from "../schemas/question-answer-form";
+import { QUESTION_ASSIGNED_TO, questionAnswerFormValues } from "../schemas/question-answer-form";
 import { QuestionsAnswersToolbar } from "./questions-answers-toolbar";
 import { QUESTION_ANSWER_SORT } from "../schemas/question-answer";
 
@@ -22,7 +23,7 @@ export type QuestionAnswerListItem = WithRichViews<QuestionAnswerListRow, "Answe
 type Row = QuestionAnswerListItem;
 const P = messages.questionsAnswers.placeholders;
 
-const columns: DataViewColumn<Row>[] = [
+export const questionAnswerColumns: DataViewColumn<Row>[] = [
   textColumn({
     key: "Question",
     header: messages.questionsAnswers.question,
@@ -63,17 +64,18 @@ const columns: DataViewColumn<Row>[] = [
     key: "AssignedTo",
     header: messages.questionsAnswers.assignedTo,
     priority: 2,
-    field: "assignedTo",
-    value: (r) => r.AssignedTo,
+    field: QUESTION_ASSIGNED_TO.field,
+    value: QUESTION_ASSIGNED_TO.label,
     placeholder: P.assignedTo,
     maxLength: 255,
   }),
 ];
 
 /** Datasheet edits go through the same update action as the Sheet (ADR-0023). */
-const saveCell = formCellSaver<Row, QuestionAnswerRow>(
+export const saveQuestionAnswerCell = personCellSaver<Row, QuestionAnswerRow>(
   questionAnswerFormValues,
   updateQuestionAnswerAction,
+  { rowId: (row) => row.QuestionAnswerId, cells: [QUESTION_ASSIGNED_TO] },
 );
 const canEditRow = rowAllows("questions-answers:update");
 
@@ -136,11 +138,11 @@ export function QuestionsAnswersView({
           </div>
         </div>
       )}
-      columns={columns}
+      columns={questionAnswerColumns}
       sort={QUESTION_ANSWER_SORT}
       datasheet={{
         canEditRow,
-        saveCell,
+        saveCell: saveQuestionAnswerCell,
         addRow: canCreate
           ? {
               add: (values) =>

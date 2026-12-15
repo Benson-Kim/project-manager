@@ -20,10 +20,19 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId, @VisibilityScope = VisibilityScope
     FROM app.KeyDeliverable WHERE KeyDeliverableId = @KeyDeliverableId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -38,14 +47,15 @@ BEGIN
     DECLARE @Locked INT;
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK) WHERE ProjectId = @RowProjectId;
 
-    DECLARE @Branch TABLE (KeyDeliverableId INT PRIMARY KEY, BeforeJson NVARCHAR(MAX));
-    INSERT INTO @Branch (KeyDeliverableId, BeforeJson)
+    DECLARE @Branch TABLE (KeyDeliverableId INT PRIMARY KEY, DisplayName NVARCHAR(255) NULL, BeforeJson NVARCHAR(MAX));
+    INSERT INTO @Branch (KeyDeliverableId, DisplayName, BeforeJson)
     SELECT b.KeyDeliverableId,
+           LEFT(NULLIF(TRIM(kd.[KeyRequirement]), N''), 255),
            (SELECT kd.KeyDeliverableId, kd.[ProjectId], kd.ParentKeyDeliverableId, kd.[KeyRequirement],
                    kd.StartDate, kd.[Deadline], kd.[AssignedToStakeholderId], kd.[Priority], kd.[Status]
-            FROM app.KeyDeliverable AS kd WHERE kd.KeyDeliverableId = b.KeyDeliverableId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM dbo.ufn_KeyDeliverable_Branch(@KeyDeliverableId) AS b;
+    FROM dbo.ufn_KeyDeliverable_Branch(@KeyDeliverableId) AS b
+    JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = b.KeyDeliverableId;
 
     UPDATE app.KeyDeliverable SET
         IsDeleted    = 1,
@@ -68,8 +78,9 @@ BEGIN
     JOIN @Branch AS b ON b.KeyDeliverableId = kd.KeyDeliverableId
     WHERE kd.IsDeleted = 0;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
-    SELECT @ActorUserId, N'Delete', N'app.KeyDeliverable', CAST(b.KeyDeliverableId AS NVARCHAR(64)), b.BeforeJson
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
+    SELECT @ActorUserId, N'Delete', N'app.KeyDeliverable', CAST(b.KeyDeliverableId AS NVARCHAR(64)),
+           @RowProjectId, b.DisplayName, b.BeforeJson
     FROM @Branch AS b;
 
     -- The branch's allocations go; the requirements stay in the register (ADR-0037). Touch each
@@ -92,12 +103,15 @@ BEGIN
     FROM app.Requirement AS r
     WHERE r.RequirementId IN (SELECT RequirementId FROM @Allocations);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     SELECT @ActorUserId, N'Unallocate', N'app.RequirementDeliverable',
            CAST(a.RequirementId AS NVARCHAR(64)),
+           @RowProjectId,
+           LEFT(r.Requirement, 255),
            (SELECT a.RequirementId AS requirementId, a.KeyDeliverableId AS keyDeliverableId
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @Allocations AS a;
+    FROM @Allocations AS a
+    LEFT JOIN app.Requirement AS r ON r.RequirementId = a.RequirementId;
 
     -- Every dependency touching the branch goes with it, at either end, each audited (ADR-0046
     -- decision 5). Soft-deleted, so the filtered unique index lets the pair be linked again.
@@ -119,13 +133,17 @@ BEGIN
     FROM app.KeyDeliverableDependency AS d
     JOIN @Links AS l ON l.DependencyId = d.DependencyId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson)
     SELECT @ActorUserId, N'Delete', N'app.KeyDeliverableDependency',
-           CAST(l.DependencyId AS NVARCHAR(64)), l.BeforeJson
+           CAST(l.DependencyId AS NVARCHAR(64)), @RowProjectId, NULL, l.BeforeJson
     FROM @Links AS l;
 
     EXEC internal.usp_KeyDeliverable_RollUp
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @KeyDeliverableId;
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
+
+    EXEC internal.usp_SearchDocument_SyncProject @ProjectId = @RowProjectId;
 
     COMMIT;
 

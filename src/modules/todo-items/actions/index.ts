@@ -40,7 +40,7 @@ import {
   unscheduleTodoItem,
 } from "../repository/todo-schedule";
 import { assertPastDatesAreStored, assertPastSlotIsStored } from "../stored-dates";
-import { findConflict, scheduleConflictInput } from "../schemas/calendar-slot";
+import { findOverlaps, scheduleOverlapsInput } from "../schemas/calendar-slot";
 import {
   createPlannerEntryInput,
   renameTodoItemInput,
@@ -57,6 +57,14 @@ import { todoAlertFormSchema, updateTodoAlertFormSchema } from "../schemas/todo-
 import { pushSubscriptionInput } from "../schemas/alert-subscription";
 import { deleteTodoItemInput, dueSoonDaysInput, reorderTodoItemInput } from "../schemas/todo-item";
 import { deleteTodoAlertInput, rowVerSchema } from "../schemas/todo-alert";
+import { queueOwnCalendarSync } from "@/modules/calendar-sync/own-calendars";
+
+/** Once a save lands, the person's calendars get the change after the reply. */
+async function syncedAfter<T>(ctx: { session: { userId: number } }, saved: Promise<T>): Promise<T> {
+  const result = await saved;
+  await queueOwnCalendarSync(ctx.session.userId);
+  return result;
+}
 
 /** A locked label of todo-item.status (migration 018): the alert procs read it by name. */
 const COMPLETED = "Completed";
@@ -70,7 +78,7 @@ export const createTodoItemAction = action({
   name: "todo-items.create",
   schema: todoItemFormSchema,
   permission: "todo-items:create",
-  handler: (input, ctx) => createTodoItem(input, ctx.session.userId),
+  handler: (input, ctx) => syncedAfter(ctx, createTodoItem(input, ctx.session.userId)),
 });
 
 /** A to-do with an alert on a dated Kanban card's due day; a card keeps one, returned again. */
@@ -78,7 +86,8 @@ export const buildTodoFromBoardCardAction = action({
   name: "todo-items.buildFromBoardCard",
   schema: z.object({ boardCardId: z.number().int().positive() }),
   permission: "todo-items:create",
-  handler: (input, ctx) => buildTodoFromBoardCard(input.boardCardId, ctx.session.userId),
+  handler: (input, ctx) =>
+    syncedAfter(ctx, buildTodoFromBoardCard(input.boardCardId, ctx.session.userId)),
 });
 
 /** Update a to-do item (RBAC todo-items:update — project level checked in-proc, ADR-0021; CONFLICT on stale RowVer). */
@@ -88,7 +97,7 @@ export const updateTodoItemAction = action({
   permission: "todo-items:update",
   handler: async (input, ctx) => {
     await assertPastDatesAreStored(input, ctx.session.userId);
-    return updateTodoItem(input, ctx.session.userId);
+    return syncedAfter(ctx, updateTodoItem(input, ctx.session.userId));
   },
 });
 
@@ -113,7 +122,7 @@ export const completeTodoItemAction = action({
       status: COMPLETED,
       localNow: input.localNow ?? localWallClock(),
     });
-    return updateTodoItem(form, ctx.session.userId);
+    return syncedAfter(ctx, updateTodoItem(form, ctx.session.userId));
   },
 });
 
@@ -123,7 +132,7 @@ export const deleteTodoItemAction = action({
   schema: deleteTodoItemInput,
   permission: "todo-items:delete",
   handler: async (input, ctx) => {
-    await deleteTodoItem(input.todoItemId, input.rowVer, ctx.session.userId);
+    await syncedAfter(ctx, deleteTodoItem(input.todoItemId, input.rowVer, ctx.session.userId));
     return { todoItemId: input.todoItemId };
   },
 });
@@ -148,7 +157,7 @@ export const setTodoRecurrenceAction = action({
   name: "todo-items.setRecurrence",
   schema: setTodoRecurrenceInput,
   permission: "todo-items:update",
-  handler: (input, ctx) => setTodoRecurrence(input, ctx.session.userId),
+  handler: (input, ctx) => syncedAfter(ctx, setTodoRecurrence(input, ctx.session.userId)),
 });
 
 /** Stop a to-do repeating (RBAC todo-items:update); its occurrence rows go with the rule. */
@@ -156,7 +165,7 @@ export const clearTodoRecurrenceAction = action({
   name: "todo-items.clearRecurrence",
   schema: clearTodoRecurrenceInput,
   permission: "todo-items:update",
-  handler: (input, ctx) => clearTodoRecurrence(input, ctx.session.userId),
+  handler: (input, ctx) => syncedAfter(ctx, clearTodoRecurrence(input, ctx.session.userId)),
 });
 
 /** Mark, move or skip one occurrence of a series (RBAC todo-items:update). */
@@ -164,7 +173,7 @@ export const setTodoOccurrenceAction = action({
   name: "todo-items.setOccurrence",
   schema: setTodoOccurrenceInput,
   permission: "todo-items:update",
-  handler: (input, ctx) => setTodoOccurrence(input, ctx.session.userId),
+  handler: (input, ctx) => syncedAfter(ctx, setTodoOccurrence(input, ctx.session.userId)),
 });
 
 /**
@@ -236,7 +245,8 @@ export const buildTodoFromDailyActivityAction = action({
     dailyActivityId: z.coerce.number().int().positive(),
   }),
   permission: "todo-items:create",
-  handler: (input, ctx) => buildTodoFromDailyActivity(input.dailyActivityId, ctx.session.userId),
+  handler: (input, ctx) =>
+    syncedAfter(ctx, buildTodoFromDailyActivity(input.dailyActivityId, ctx.session.userId)),
 });
 
 /**
@@ -285,20 +295,22 @@ export const scheduleTodoItemAction = action({
   permission: "todo-items:update",
   handler: async (input, ctx) => {
     await assertPastSlotIsStored(input, ctx.session.userId);
-    return scheduleTodoItem(input, ctx.session.userId);
+    return syncedAfter(ctx, scheduleTodoItem(input, ctx.session.userId));
   },
 });
 
-/** The first other to-do on the user's planner booked across this slot, if any (slots never pass midnight). */
-export const findScheduleConflictAction = action({
-  name: "todo-items.findScheduleConflict",
-  schema: scheduleConflictInput,
+/** Every other to-do on the user's planner booked across this slot (slots never pass midnight). */
+export const findScheduleOverlapsAction = action({
+  name: "todo-items.findScheduleOverlaps",
+  schema: scheduleOverlapsInput,
   permission: "todo-items:read",
   handler: async (input, ctx) => {
     const day = input.start.slice(0, 10);
     const entries = await listTodoSchedule({ from: day, to: day }, ctx.session.userId);
-    const clash = findConflict(input, entries, input.todoItemId);
-    return { conflict: clash ? { title: clash.title, start: clash.start, end: clash.end } : null };
+    const overlaps = findOverlaps(input, entries, input.todoItemId);
+    return {
+      overlaps: overlaps.map(({ title, start, end }) => ({ title, start, end })),
+    };
   },
 });
 
@@ -307,7 +319,7 @@ export const renameTodoItemAction = action({
   name: "todo-items.rename",
   schema: renameTodoItemInput,
   permission: "todo-items:update",
-  handler: (input, ctx) => renameTodoItem(input, ctx.session.userId),
+  handler: (input, ctx) => syncedAfter(ctx, renameTodoItem(input, ctx.session.userId)),
 });
 
 /** Take a to-do off the planner; the to-do stays. */
@@ -315,7 +327,7 @@ export const unscheduleTodoItemAction = action({
   name: "todo-items.unschedule",
   schema: unscheduleTodoItemInput,
   permission: "todo-items:update",
-  handler: (input, ctx) => unscheduleTodoItem(input, ctx.session.userId),
+  handler: (input, ctx) => syncedAfter(ctx, unscheduleTodoItem(input, ctx.session.userId)),
 });
 
 /** A new to-do typed into a planner slot (project level checked in-proc). */
@@ -323,5 +335,5 @@ export const createPlannerEntryAction = action({
   name: "todo-items.createPlannerEntry",
   schema: createPlannerEntryInput,
   permission: "todo-items:create",
-  handler: (input, ctx) => createPlannerEntry(input, ctx.session.userId),
+  handler: (input, ctx) => syncedAfter(ctx, createPlannerEntry(input, ctx.session.userId)),
 });

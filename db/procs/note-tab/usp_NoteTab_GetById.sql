@@ -10,8 +10,8 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @RowProjectId INT;
-    SELECT @RowProjectId = n.ProjectId
+    DECLARE @RowProjectId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = n.ProjectId, @VisibilityScope = n.VisibilityScope
     FROM app.NoteTab AS t
     JOIN app.Note AS n ON n.NoteId = t.NoteId AND n.IsDeleted = 0
     WHERE t.NoteTabId = @NoteTabId AND t.IsDeleted = 0;
@@ -22,9 +22,18 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:NoteTab not found', 1;
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
+        THROW 50001, N'NOT_FOUND:NoteTab not found', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 1;
+         @MinLevel = N'Viewer', @Permission = N'notes:read', @AllowProjectless = 1;
 
     SELECT NoteTabId,
            [NoteId],

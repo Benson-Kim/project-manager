@@ -208,7 +208,8 @@ async function connectedPool(): Promise<sql.ConnectionPool> {
   throw new DatabaseUnavailableError();
 }
 
-export type ProcParams = Record<string, string | number | boolean | Date | null>;
+/** A Buffer binds as VARBINARY: a BINARY(n) parameter such as a hash. */
+export type ProcParams = Record<string, string | number | boolean | Date | Buffer | null>;
 
 export interface ProcResult<T> {
   rows: T[];
@@ -223,11 +224,7 @@ async function bindAndExecute<T>(
   params: ProcParams,
 ): Promise<sql.IProcedureResult<T>> {
   for (const [key, value] of Object.entries(params)) {
-    if (key === "IpAddress" && typeof value === "string") {
-      request.input(key, sql.NVarChar(45), value.slice(0, 45));
-    } else {
-      request.input(key, value);
-    }
+    request.input(key, value);
   }
   try {
     return await request.execute<T>(procName);

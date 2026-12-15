@@ -20,10 +20,12 @@ import {
   parseFraction,
   parseMoney,
 } from "../calc/money";
-import type { SheetDto, TransactionDto } from "../schemas/financial";
+import { TRANSACTION_KINDS, type SheetDto, type TransactionDto } from "../schemas/financial";
+import { commitmentChoices, supplierChoices } from "./transaction-choices";
 import { useFinancialAction } from "./use-financial-action";
 
 const M = messages.financials;
+const FC = messages.financialControl;
 
 /**
  * One invoice in full (ADR-0029), opened from its row in the transactions
@@ -56,6 +58,10 @@ export function TransactionSheet({
     reference: transaction.reference ?? "",
     description: transaction.description ?? "",
     amount: formatMoneyField(transaction.amount),
+    kind: transaction.kind,
+    commitmentId: transaction.commitmentId === null ? "" : String(transaction.commitmentId),
+    purchaseOrderRef: transaction.purchaseOrderRef ?? "",
+    supplierId: transaction.supplierId === null ? "" : String(transaction.supplierId),
     isForecast: transaction.isForecast ? "true" : "",
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -127,6 +133,61 @@ export function TransactionSheet({
             </Select>
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={FC.po.kind} name="kind" errors={err.kind}>
+              <Select
+                value={state.kind}
+                onChange={(e) => {
+                  const kind = TRANSACTION_KINDS.find((k) => k === e.target.value) ?? "actual";
+                  change(
+                    kind === "committed" ? { kind, commitmentId: "", isForecast: "" } : { kind },
+                  );
+                }}
+              >
+                {TRANSACTION_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {FC.po.kinds[k]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {state.kind === "actual" ? (
+              <Field label={FC.po.drawsDown} name="commitmentId" errors={err.commitmentId}>
+                <Select
+                  value={state.commitmentId}
+                  onChange={(e) => change({ commitmentId: e.target.value })}
+                >
+                  <option value="">{FC.po.noOrder}</option>
+                  {commitmentChoices(sheet, transaction.id).map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <div />
+            )}
+            <Field label={FC.po.reference} name="purchaseOrderRef" errors={err.purchaseOrderRef}>
+              <Input
+                value={state.purchaseOrderRef}
+                maxLength={100}
+                spellCheck={false}
+                onChange={(e) => change({ purchaseOrderRef: e.target.value })}
+              />
+            </Field>
+            <Field label={FC.po.supplier} name="supplierId" errors={err.supplierId}>
+              <Select
+                value={state.supplierId}
+                onChange={(e) => change({ supplierId: e.target.value })}
+              >
+                <option value="">{FC.po.lineSupplier}</option>
+                {supplierChoices(sheet, transaction.supplierId).map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
             <Field label={M.date} name="date" errors={err.date}>
               <DatePicker value={state.date} onChange={(e) => change({ date: e.target.value })} />
             </Field>
@@ -161,15 +222,17 @@ export function TransactionSheet({
                 onChange={(e) => change({ amount: e.target.value })}
               />
             </Field>
-            <Field label={M.amountKind} name="isForecast" errors={err.isForecast}>
-              <Select
-                value={state.isForecast}
-                onChange={(e) => change({ isForecast: e.target.value })}
-              >
-                <option value="">{M.amountSpent}</option>
-                <option value="true">{M.amountExpected}</option>
-              </Select>
-            </Field>
+            {state.kind === "actual" ? (
+              <Field label={M.amountKind} name="isForecast" errors={err.isForecast}>
+                <Select
+                  value={state.isForecast}
+                  onChange={(e) => change({ isForecast: e.target.value })}
+                >
+                  <option value="">{M.amountSpent}</option>
+                  <option value="true">{M.amountExpected}</option>
+                </Select>
+              </Field>
+            ) : null}
           </div>
           <Field label={M.description} name="description" errors={err.description}>
             <Input

@@ -3,7 +3,8 @@
 import type { Editor } from "@tiptap/react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { ContextMenu } from "@/components/ui/context-menu";
+import { MenuButton } from "@/components/ui/menu";
 import { usePopoverPlacement } from "@/components/ui/popover-placement";
 import { SharedEditorToolbar, useSharedToolbar } from "@/components/ui/rich-text/shared-toolbar";
 import { useToast } from "@/components/ui/toast";
@@ -21,7 +22,6 @@ import {
 } from "../../schemas/page-layout";
 
 import { newImage } from "../../notebook/page-model";
-import { PAGE_TEMPLATES, type PageTemplate } from "../../notebook/templates";
 import { uploadNoteImage } from "../../notebook/upload-image";
 import { InlineRename } from "./inline-rename";
 import { useDismiss } from "./use-dismiss";
@@ -75,7 +75,8 @@ export interface FormatBarProps {
   onAddTab: () => void;
   onRenameTab: (sectionId: number, title: string) => void;
   onDeleteTab: (sectionId: number) => void;
-  onMoveTab: (offset: -1 | 1) => void;
+  /** Moves a tab one place; the open tab unless another is named. */
+  onMoveTab: (offset: -1 | 1, sectionId?: number) => void;
   onRemoveTabs: () => void;
   canCreate: boolean;
   canUpdate: boolean;
@@ -97,7 +98,10 @@ export interface FormatBarProps {
   onPageNumberStyle: (style: PageNumberStyle) => void;
   onAddSticky: () => void;
   onInsertImage: (image: PageImage) => void;
-  onApplyTemplate: (template: PageTemplate, mode: "replace" | "new-page") => void;
+  /** Opens Insert > Templates. */
+  onOpenTemplates: () => void;
+  /** Opens a new template made from this page. */
+  onSaveAsTemplate: () => void;
   onComment: (quote: string) => void;
   noteId: number;
 }
@@ -106,6 +110,10 @@ export interface FormatBarProps {
  * The strip under the header (ADR-0084): the note's tabs on the left, the formatting controls in
  * the middle — the page's typography beside the editor's own toolbar, which keeps every control
  * it has — and the page switcher on the right.
+ *
+ * It takes no backdrop blur and no z-index. Its menus are fixed to the window, and a blur would hold
+ * them inside the strip, where the workspace cuts them off; a z-index would keep them under the
+ * header above and the sticky notes below.
  */
 export function FormatBar(props: FormatBarProps) {
   const [popover, setPopover] = useState<"font" | "insert" | "pages" | null>(null);
@@ -120,7 +128,7 @@ export function FormatBar(props: FormatBarProps) {
     <div
       data-testid="note-format-bar"
       onClick={(e) => e.stopPropagation()}
-      className="nb-no-print z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 bg-[#FAFAFB]/95 px-4 py-1.5 text-xs backdrop-blur-sm sm:px-6 dark:border-slate-800/60 dark:bg-[#0B0F19]/95"
+      className="nb-no-print flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 bg-[#FAFAFB] px-4 py-1.5 text-xs sm:px-6 dark:border-slate-800/60 dark:bg-[#0B0F19]"
     >
       <Tabs {...props} />
       <Controls {...props} popover={popover} onOpen={open} />
@@ -183,6 +191,12 @@ function Tabs({
 }: FormatBarProps) {
   const index = sections.findIndex((s) => s.NoteSectionId === activeSectionId);
   const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [menu, setMenu] = useState<{ sectionId: number; at: { x: number; y: number } } | null>(
+    null,
+  );
+  const canRemoveOne = canDelete && sections.length > 1;
+  const menuAt = menu ? sections.findIndex((s) => s.NoteSectionId === menu.sectionId) : -1;
+  const menuTab = menuAt >= 0 ? sections[menuAt] : undefined;
 
   return (
     <div className="flex min-w-0 items-center gap-1">
@@ -219,12 +233,20 @@ function Tabs({
                 role="tab"
                 tabIndex={0}
                 aria-selected={active}
-                aria-keyshortcuts={tabShortcuts(canUpdate, canDelete && sections.length > 1)}
+                aria-keyshortcuts={tabShortcuts(canUpdate, canRemoveOne)}
                 data-testid="note-section"
                 title={canUpdate ? M.tabHint : undefined}
                 onClick={() => onSelectSection(tab.NoteSectionId)}
                 onDoubleClick={() => {
                   if (canUpdate) setRenamingId(tab.NoteSectionId);
+                }}
+                onContextMenu={(event) => {
+                  if (!canUpdate && !canRemoveOne) return;
+                  event.preventDefault();
+                  setMenu({
+                    sectionId: tab.NoteSectionId,
+                    at: { x: event.clientX, y: event.clientY },
+                  });
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
@@ -233,7 +255,7 @@ function Tabs({
                   } else if (event.key === "F2" && canUpdate) {
                     event.preventDefault();
                     setRenamingId(tab.NoteSectionId);
-                  } else if (event.key === "Delete" && canDelete && sections.length > 1) {
+                  } else if (event.key === "Delete" && canRemoveOne) {
                     event.preventDefault();
                     onDeleteTab(tab.NoteSectionId);
                   }
@@ -245,7 +267,7 @@ function Tabs({
                 }`}
               >
                 <span className="max-w-[130px] truncate">{tab.Title}</span>
-                {canDelete && sections.length > 1 ? (
+                {canRemoveOne ? (
                   // Not a button: a control inside a tab is a control a screen reader can land on
                   // with nowhere to go, and a negative tabindex does not change that. It is a mark
                   // the mouse can hit, and the keyboard removes the tab with Delete instead.
@@ -257,7 +279,11 @@ function Tabs({
                     }}
                     title={M.deleteTab}
                     data-testid="note-tab-delete"
-                    className="shrink-0 cursor-pointer text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 hover:text-rose-500"
+                    className={`shrink-0 cursor-pointer text-slate-400 transition-opacity hover:text-rose-500 ${
+                      active
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                    }`}
                   >
                     <svg
                       className="h-3 w-3"
@@ -276,6 +302,48 @@ function Tabs({
             );
           })}
         </div>
+      ) : null}
+
+      {menu && menuTab ? (
+        <ContextMenu at={menu.at} label={M.tabMenu(menuTab.Title)} onClose={() => setMenu(null)}>
+          {canUpdate ? (
+            <>
+              <MenuButton
+                testId="note-tab-menu-rename"
+                shortcut={{ label: "F2", keys: "F2" }}
+                onClick={() => setRenamingId(menuTab.NoteSectionId)}
+              >
+                {M.renameTab}
+              </MenuButton>
+              {menuAt > 0 ? (
+                <MenuButton
+                  testId="note-tab-menu-left"
+                  onClick={() => onMoveTab(-1, menuTab.NoteSectionId)}
+                >
+                  {M.moveTabLeft}
+                </MenuButton>
+              ) : null}
+              {menuAt < sections.length - 1 ? (
+                <MenuButton
+                  testId="note-tab-menu-right"
+                  onClick={() => onMoveTab(1, menuTab.NoteSectionId)}
+                >
+                  {M.moveTabRight}
+                </MenuButton>
+              ) : null}
+            </>
+          ) : null}
+          {canRemoveOne ? (
+            <MenuButton
+              testId="note-tab-menu-delete"
+              tone="danger"
+              shortcut={{ label: "Del", keys: "Delete" }}
+              onClick={() => onDeleteTab(menuTab.NoteSectionId)}
+            >
+              {M.deleteTab}
+            </MenuButton>
+          ) : null}
+        </ContextMenu>
       ) : null}
 
       {canCreate ? (
@@ -323,7 +391,7 @@ function Tabs({
             <button
               type="button"
               onClick={onRemoveTabs}
-              title={M.removeTabs}
+              title={M.removeTabsHint}
               aria-label={M.removeTabs}
               data-testid="note-tabs-remove"
               className={`${TAB_ACTION} text-[11px]`}
@@ -346,7 +414,8 @@ function Controls({
   onOpen,
   onAddSticky,
   onInsertImage,
-  onApplyTemplate,
+  onOpenTemplates,
+  onSaveAsTemplate,
   onComment,
   noteId,
 }: FormatBarProps & { popover: string | null; onOpen: (which: "font" | "insert") => void }) {
@@ -534,7 +603,26 @@ function Controls({
               >
                 {M.stickyNote}
               </button>
-              <TemplatesButton onApplyTemplate={onApplyTemplate} />
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTemplates();
+                  onOpen("insert");
+                }}
+                className="rounded-xl bg-slate-100/80 px-2.5 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {M.template}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveAsTemplate();
+                  onOpen("insert");
+                }}
+                className="col-span-2 rounded-xl bg-slate-100/80 px-2.5 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {messages.pageTemplates.saveFromPage}
+              </button>
             </div>
             <div className="border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
               <label className="block cursor-pointer rounded-xl bg-slate-100/80 px-2.5 py-2 text-center font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700">
@@ -551,89 +639,6 @@ function Controls({
         ) : null}
       </div>
     </div>
-  );
-}
-
-function TemplatesButton({
-  onApplyTemplate,
-}: {
-  onApplyTemplate: (template: PageTemplate, mode: "replace" | "new-page") => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="rounded-xl bg-slate-100/80 px-2.5 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
-      >
-        {M.template}
-      </button>
-      {open
-        ? // The Insert popover is frosted, and a frosted ancestor becomes the frame
-          // a fixed overlay is measured against, which would pin this dialog inside
-          // that small panel. It belongs to the page, so it is rendered there.
-          createPortal(
-            <div
-              onClick={() => setOpen(false)}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="nb-pop w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
-              >
-                <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
-                  <h3 className="text-sm font-semibold">{M.templates}</h3>
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    className="text-slate-400 hover:text-slate-700"
-                    aria-label={messages.actions.close}
-                  >
-                    ×
-                  </button>
-                </div>
-                <div className="grid max-h-[70vh] grid-cols-1 gap-3 overflow-y-auto p-5 sm:grid-cols-2">
-                  {PAGE_TEMPLATES.map((template) => (
-                    <div
-                      key={template.id}
-                      className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200/80 p-4 dark:border-slate-800"
-                    >
-                      <div>
-                        <h4 className="text-sm font-semibold">{template.name}</h4>
-                        <p className="mt-1 text-xs text-slate-500">{template.description}</p>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onApplyTemplate(template, "replace");
-                            setOpen(false);
-                          }}
-                          className="flex-1 rounded-lg bg-slate-900 py-1.5 text-xs font-medium text-white dark:bg-brand-600"
-                        >
-                          {messages.actions.confirm}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onApplyTemplate(template, "new-page");
-                            setOpen(false);
-                          }}
-                          className="flex-1 rounded-lg border border-slate-200 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-                        >
-                          {M.addPage}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
   );
 }
 

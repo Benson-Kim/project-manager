@@ -8,7 +8,8 @@
 --   work packages (app.GovernanceReportWorkPackage, migration 126); NULL leaves them as they are.
 -- Project ownership check: @ActorUserId must reach the report's project at Manager
 --   (FORBIDDEN_ROW 50003).
--- Entity app.GovernanceReport (migration 121). Module: governance.
+-- @OverallRag and @VisibilityScope NULL keep what the report holds.
+-- Entity app.GovernanceReport (migrations 121, 130). Module: governance.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_Update
@@ -27,17 +28,37 @@ CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_Update
     @OwnerName                NVARCHAR(255) = NULL,
     @ClientName               NVARCHAR(255) = NULL,
     @DocumentLink             NVARCHAR(500) = NULL,
+    @OverallRag               VARCHAR(10)   = NULL,
+    @VisibilityScope          VARCHAR(10)   = NULL,
     @ActorUserId              INT
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @ProjectId INT;
-    SELECT @ProjectId = ProjectId FROM app.GovernanceReport
+    IF @OverallRag IS NOT NULL AND @OverallRag NOT IN ('Green', 'Amber', 'Red')
+        THROW 50004, N'VALIDATION:The overall status must be green, amber or red', 1;
+
+    IF @VisibilityScope IS NOT NULL AND @VisibilityScope NOT IN ('Internal', 'Shared')
+        THROW 50004, N'VALIDATION:A report is either internal or shared', 1;
+
+    DECLARE @ProjectId INT, @ReportScope VARCHAR(10);
+    SELECT @ProjectId = ProjectId, @ReportScope = VisibilityScope FROM app.GovernanceReport
     WHERE ReportId = @ReportId AND IsDeleted = 0;
     IF @ProjectId IS NULL
         THROW 50001, N'NOT_FOUND:Report not found', 1;
+
+    -- An Internal report does not exist for an external member of its project.
+    DECLARE @ScopeRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ScopeRole OUTPUT;
+    IF EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ScopeRole, @ActorUserId, @ProjectId, @ReportScope)
+               WHERE CanSee = 0)
+        THROW 50001, N'NOT_FOUND:Report not found', 1;
+
+    IF @VisibilityScope = 'Internal'
+       AND EXISTS (SELECT 1 FROM dbo.ufn_Visibility_CanSee(@ScopeRole, @ActorUserId, @ProjectId, 'Internal')
+                   WHERE CanSee = 0)
+        THROW 50003, N'FORBIDDEN_ROW:An external member cannot mark a report internal', 1;
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
@@ -122,6 +143,8 @@ BEGIN
         OwnerName                = @OwnerName,
         ClientName               = @ClientName,
         DocumentLink             = @DocumentLink,
+        OverallRag               = ISNULL(@OverallRag, OverallRag),
+        VisibilityScope          = ISNULL(@VisibilityScope, VisibilityScope),
         UpdatedAtUtc             = @Now,
         UpdatedBy                = @ActorUserId
     WHERE ReportId = @ReportId
@@ -141,7 +164,7 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.GovernanceReport', CAST(@ReportId AS NVARCHAR(64)),
             (SELECT ReportId, [ProjectId], ReportType, DocumentNumber, VersionLabel, ReleaseState,
-                    ReportDate, StageId, RiskIssueId,
+                    ReportDate, StageId, RiskIssueId, OverallRag, VisibilityScope,
                     (SELECT KeyDeliverableId FROM app.GovernanceReportWorkPackage
                      WHERE ReportId = @ReportId ORDER BY SortOrder
                      FOR JSON PATH) AS WorkPackages
@@ -168,6 +191,8 @@ BEGIN
            g.DocumentNumber,
            g.VersionLabel,
            g.ReleaseState,
+           g.OverallRag,
+           g.VisibilityScope,
            g.ReportDate,
            g.PeriodStart,
            g.PeriodEnd,

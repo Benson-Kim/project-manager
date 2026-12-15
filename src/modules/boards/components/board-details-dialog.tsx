@@ -74,7 +74,10 @@ export function BoardDetailsDialog({
   return (
     <BoardForm
       title={M.ui.settings}
-      schema={boardFormSchema(updateBoardInput, identity)}
+      schema={boardFormSchema(updateBoardInput, {
+        ...identity,
+        syncDeliverableStatus: board.header.SyncDeliverableStatus,
+      })}
       save={updateBoardAction}
       close={close}
     >
@@ -88,6 +91,18 @@ export function BoardDetailsDialog({
           maxLength={BOARD_DESCRIPTION_MAX}
         />
       </BoardField>
+      <div className="flex flex-col">
+        <Switch
+          name="syncDeliverableStatus"
+          label={messages.boardFlow.sync.label}
+          defaultChecked={board.header.SyncDeliverableStatus}
+          aria-describedby="board-sync-hint"
+          data-testid="board-sync-deliverable-status"
+        />
+        <p id="board-sync-hint" className="text-sm text-ink-muted">
+          {messages.boardFlow.sync.hint}
+        </p>
+      </div>
     </BoardForm>
   );
 }

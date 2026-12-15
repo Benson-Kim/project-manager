@@ -13,7 +13,7 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_TodoItem_AssertAccess
-         @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'todo-items:read';
 
     UPDATE app.TodoCalendarAdd
     SET AddedAtUtc = SYSUTCDATETIME()

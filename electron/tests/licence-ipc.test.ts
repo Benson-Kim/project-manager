@@ -216,7 +216,6 @@ describe("licence IPC", () => {
     );
 
     const p1 = call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" });
-    // Second call to same channel within cooldown is rejected.
     expect(await call(LICENCE_CHANNELS.trialRequest, { email: "a@b.co" })).toEqual({
       ok: false,
       reason: "rate_limited",

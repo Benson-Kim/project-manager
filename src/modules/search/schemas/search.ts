@@ -1,8 +1,34 @@
 import { z } from "zod";
 import { messages } from "@/lib/messages";
+import { buildLocationHref, type CrossLinkModuleKey } from "@/modules/cross-links/schemas/location";
 
-export const SEARCH_KINDS = ["keyword", "stakeholder", "supplier"] as const;
+/** Kinds read from the search index (app.SearchDocument), in the order their groups show. */
+export const INDEXED_SEARCH_KINDS = [
+  "project",
+  "key-deliverable",
+  "requirement",
+  "risk-issue",
+  "decision",
+  "meeting",
+  "note",
+  "note-tab",
+  "board",
+  "board-card",
+  "todo-item",
+  "daily-activity",
+  "assumption-constraint",
+  "objective",
+  "checklist",
+] as const;
+
+export const SEARCH_KINDS = [
+  "keyword",
+  "stakeholder",
+  "supplier",
+  ...INDEXED_SEARCH_KINDS,
+] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
+export type IndexedSearchKind = (typeof INDEXED_SEARCH_KINDS)[number];
 
 export const SEARCH_MIN_LENGTH = 2;
 export const SEARCH_MAX_LENGTH = 100;
@@ -12,7 +38,6 @@ export const SEARCH_MAX_TOP_PER_KIND = 25;
 export interface SearchKindMeta {
   readonly kind: SearchKind;
   readonly label: () => string;
-  readonly routeSegment: "keywords" | "stakeholders" | "suppliers";
   readonly allowProjectless: boolean;
   readonly buildHref: (projectId: number | null, id: number, query: string) => string | null;
 }
@@ -46,19 +71,87 @@ export function buildSearchHref(
   return `/projects/${projectId}/${routeSegment}?q=${encodeURIComponent(query.trim())}&id=${id}`;
 }
 
+interface IndexedKindRoute {
+  /** The page the record opens on, shared with cross-links so a record has one address. */
+  module: CrossLinkModuleKey;
+  /** False when the hit's id is a child row the page cannot open by itself (it opens the list). */
+  opensRecord: boolean;
+  allowProjectless: boolean;
+}
+
+const INDEXED_KIND_ROUTES: Record<IndexedSearchKind, IndexedKindRoute> = {
+  project: { module: "project-overview", opensRecord: false, allowProjectless: false },
+  "key-deliverable": { module: "deliverables", opensRecord: true, allowProjectless: false },
+  requirement: { module: "requirements", opensRecord: true, allowProjectless: false },
+  "risk-issue": { module: "risks-issues", opensRecord: true, allowProjectless: false },
+  decision: { module: "decisions", opensRecord: true, allowProjectless: false },
+  meeting: { module: "meetings", opensRecord: true, allowProjectless: true },
+  note: { module: "note", opensRecord: true, allowProjectless: true },
+  "note-tab": { module: "note", opensRecord: false, allowProjectless: true },
+  board: { module: "board", opensRecord: true, allowProjectless: true },
+  "board-card": { module: "board", opensRecord: false, allowProjectless: true },
+  "todo-item": { module: "todo", opensRecord: true, allowProjectless: true },
+  "daily-activity": { module: "daily-activity", opensRecord: true, allowProjectless: true },
+  "assumption-constraint": {
+    module: "assumptions-constraints",
+    opensRecord: true,
+    allowProjectless: false,
+  },
+  objective: { module: "objectives", opensRecord: true, allowProjectless: false },
+  checklist: { module: "checklists", opensRecord: true, allowProjectless: false },
+};
+
+/** Modules whose page exists outside a project; the others give a project-less hit no link. */
+const PROJECTLESS_MODULES: ReadonlySet<CrossLinkModuleKey> = new Set([
+  "note",
+  "board",
+  "todo",
+  "daily-activity",
+]);
+
+/** The page an indexed hit opens: the record itself where its page can open it, else its list. */
+export function buildIndexedHref(
+  kind: IndexedSearchKind,
+  projectId: number | null,
+  id: number,
+): string | null {
+  const route = INDEXED_KIND_ROUTES[kind];
+  if (projectId === null) {
+    if (!route.allowProjectless) throw new Error(`Search kind "${kind}" requires a projectId`);
+    if (!PROJECTLESS_MODULES.has(route.module)) return null;
+  }
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error(`Invalid record id for search hit: ${String(id)}`);
+  }
+  const entityId = route.opensRecord ? id : null;
+  return buildLocationHref({
+    moduleKey: route.module,
+    projectId: kind === "project" ? id : projectId,
+    entityId,
+    subEntityId: null,
+    anchorKind: entityId === null ? "page" : "record",
+    anchorKey: null,
+  });
+}
+
+const indexedKindMeta = (kind: IndexedSearchKind): SearchKindMeta => ({
+  kind,
+  label: () => messages.search.kinds[kind],
+  allowProjectless: INDEXED_KIND_ROUTES[kind].allowProjectless,
+  buildHref: (projectId, id) => buildIndexedHref(kind, projectId, id),
+});
+
 /** Canonical ordered registry of searchable entity kinds (ADR-0073 §3.2). */
 export const SEARCH_KIND_REGISTRY: Record<SearchKind, SearchKindMeta> = {
   keyword: {
     kind: "keyword",
     label: () => messages.search.kinds.keyword,
-    routeSegment: "keywords",
     allowProjectless: true,
     buildHref: (projectId, id, query) => buildSearchHref("keywords", projectId, id, query, true),
   },
   stakeholder: {
     kind: "stakeholder",
     label: () => messages.search.kinds.stakeholder,
-    routeSegment: "stakeholders",
     allowProjectless: false,
     buildHref: (projectId, id, query) =>
       buildSearchHref("stakeholders", projectId, id, query, false),
@@ -66,10 +159,12 @@ export const SEARCH_KIND_REGISTRY: Record<SearchKind, SearchKindMeta> = {
   supplier: {
     kind: "supplier",
     label: () => messages.search.kinds.supplier,
-    routeSegment: "suppliers",
     allowProjectless: false,
     buildHref: (projectId, id, query) => buildSearchHref("suppliers", projectId, id, query, false),
   },
+  ...(Object.fromEntries(
+    INDEXED_SEARCH_KINDS.map((kind) => [kind, indexedKindMeta(kind)]),
+  ) as Record<IndexedSearchKind, SearchKindMeta>),
 };
 
 export const globalSearchInput = z.object({
@@ -167,18 +262,26 @@ export const searchHitSchema = z
     projectName: z.string().trim().min(1).nullable(),
     title: z.string().trim().min(1),
     snippet: z.string().trim().min(1).nullable(),
-    href: z.string().startsWith("/projects/").nullable(),
+    href: z
+      .string()
+      .regex(/^\/(?!\/)/)
+      .nullable(),
   })
   .superRefine((hit, ctx) => {
     const meta = SEARCH_KIND_REGISTRY[hit.kind];
     if (hit.projectId === null) {
-      if (!meta.allowProjectless || hit.projectName !== null || hit.href !== null) {
+      const insideProject = hit.href?.startsWith("/projects/") ?? false;
+      if (!meta.allowProjectless || hit.projectName !== null || insideProject) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "Projectless search hit invariant violated",
         });
       }
-    } else if (hit.projectName === null || hit.href === null) {
+    } else if (
+      hit.projectName === null ||
+      hit.href === null ||
+      !new RegExp(`^/projects/${hit.projectId}(?:[/?#]|$)`).test(hit.href)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: "Project-backed search hit must include projectName and href",

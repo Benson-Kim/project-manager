@@ -20,6 +20,7 @@ import {
 } from "../schemas/search";
 import { SearchBrowseResults } from "./search-browse-results";
 import { SearchHitList } from "./search-hit-list";
+import { SearchKindIcon } from "./search-kind-icon";
 
 export interface SearchWorkspaceProps {
   initialQuery: string;
@@ -253,6 +254,7 @@ export function SearchWorkspace({
                     : "border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink"
                 }`}
               >
+                <SearchKindIcon kind={kind} className="mr-1 size-3.5" />
                 {SEARCH_KIND_REGISTRY[kind].label()}
               </button>
             );

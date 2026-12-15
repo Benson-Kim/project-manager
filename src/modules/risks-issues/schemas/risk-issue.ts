@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { listValue, type LookupListKey } from "@/lib/lookup-lists";
+import { visibilityScopeSchema } from "@/lib/visibility";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 
 /**
@@ -48,7 +49,10 @@ export const riskIssueRowSchema = z.object({
   Probability: z.string().nullable(),
   MitigationPlan: z.string().nullable(),
   Owner: z.string().nullable(),
+  OwnerPersonId: z.number().int().positive().nullish(),
+  OwnerPersonName: z.string().nullish(),
   DueDate: z.date().nullable(),
+  VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
   IssueType: z.string().nullable(),
   RaisedBy: z.string().nullable(),
   ReportAuthor: z.string().nullable(),
@@ -89,7 +93,9 @@ export const createRiskIssueInput = z.object({
   probability: listValue.nullish(),
   mitigationPlan: z.string().trim().nullish(),
   owner: z.string().trim().max(255).nullish(),
+  ownerPersonId: z.number().int().positive().nullish(),
   dueDate: z.coerce.date().nullish(),
+  visibilityScope: visibilityScopeSchema.optional(),
   issueType: listValue.nullish(),
   raisedBy: z.string().trim().max(255).nullish(),
   reportAuthor: z.string().trim().max(255).nullish(),

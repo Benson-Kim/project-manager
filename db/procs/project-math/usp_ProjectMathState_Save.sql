@@ -45,9 +45,9 @@ BEGIN
         WHERE ProjectId = @ProjectId;
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, CASE WHEN @Old IS NULL THEN N'Create' ELSE N'Update' END, N'app.ProjectMathState',
-            CAST(@ProjectId AS NVARCHAR(30)), @Old, @StateJson);
+            CAST(@ProjectId AS NVARCHAR(30)), @ProjectId, N'Project Math', @Old, @StateJson);
 
     COMMIT;
 

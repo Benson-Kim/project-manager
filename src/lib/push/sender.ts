@@ -17,12 +17,7 @@ function getWebPushClient(): typeof webpush {
   return webpush;
 }
 
-export function isExpiredPushSubscription(error: unknown): boolean {
-  if (!error || typeof error !== "object" || !("statusCode" in error)) return false;
-  const statusCode = (error as { statusCode?: unknown }).statusCode;
-  return statusCode === 404 || statusCode === 410;
-}
-
+/** The push service will never accept this subscription, so it is retired rather than retried. */
 export function isPermanentPushFailure(error: unknown): boolean {
   if (!error || typeof error !== "object" || !("statusCode" in error)) return false;
   const statusCode = (error as { statusCode?: unknown }).statusCode;

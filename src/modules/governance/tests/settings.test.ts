@@ -66,6 +66,27 @@ describe("governance settings input", () => {
       updateGovernanceSettingsInput.safeParse({ ...valid, documentNumberPattern: "  " }).success,
     ).toBe(false);
   });
+
+  it("refuses a pattern whose longest number would cut the sequence off", () => {
+    const pattern = (text: string) =>
+      updateGovernanceSettingsInput.safeParse({ ...valid, documentNumberPattern: text }).success;
+    expect(pattern("{PREFIX}{PREFIX}{PREFIX}{PREFIX}-{SEQ}")).toBe(false);
+    expect(pattern("{prefix}{prefix}{prefix}{prefix}-{SEQ}")).toBe(false);
+    expect(pattern("{PREFIX}-{PROJECT}-{CODE}-{SEQ}")).toBe(true);
+    expect(pattern(`${"A".repeat(110)}{SEQ}`)).toBe(true);
+    expect(pattern(`${"A".repeat(111)}{SEQ}`)).toBe(false);
+  });
+
+  it("takes a document link only as an http or https address", () => {
+    const link = (text: string) =>
+      updateGovernanceSettingsInput.safeParse({ ...valid, documentLinkBase: text }).success;
+    expect(link("https://files.example.com/pmo/")).toBe(true);
+    expect(link("http://intranet/docs")).toBe(true);
+    expect(link("javascript:alert(1)")).toBe(false);
+    expect(link("file:///c:/docs")).toBe(false);
+    expect(link("https://files.example.com/a b")).toBe(false);
+    expect(link('https://x.example.com/"onmouseover')).toBe(false);
+  });
 });
 
 describe("a project's governance mode", () => {

@@ -21,12 +21,7 @@ vi.mock("../config", () => ({
   }),
 }));
 
-import {
-  isExpiredPushSubscription,
-  isPermanentPushFailure,
-  PUSH_REQUEST_TIMEOUT_MS,
-  sendTodoAlertPush,
-} from "../sender";
+import { isPermanentPushFailure, PUSH_REQUEST_TIMEOUT_MS, sendTodoAlertPush } from "../sender";
 
 function makeDelivery(): PushDeliveryRow {
   return {
@@ -73,11 +68,7 @@ describe("sendTodoAlertPush", () => {
     expect(err).toMatchObject({ code: "ETIMEDOUT" });
   });
 
-  it("distinguishes expired (404/410) from permanent rejections (400/401/403/404/410)", () => {
-    expect(isExpiredPushSubscription({ statusCode: 404 })).toBe(true);
-    expect(isExpiredPushSubscription({ statusCode: 410 })).toBe(true);
-    expect(isExpiredPushSubscription({ statusCode: 403 })).toBe(false);
-
+  it("tells a subscription that will never work from a failure worth retrying", () => {
     for (const code of [400, 401, 403, 404, 410]) {
       expect(isPermanentPushFailure({ statusCode: code })).toBe(true);
     }

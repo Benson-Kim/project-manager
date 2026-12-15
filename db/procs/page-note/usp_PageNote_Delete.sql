@@ -32,7 +32,7 @@ BEGIN
     EXEC dbo.usp_PageNote_AssertAccess
          @ModuleKey = @ModuleKey, @StoredProjectId = @StoredProjectId,
          @EntityId = @EntityId, @SubEntityId = @SubEntityId, @AnchorKey = @AnchorKey,
-         @ActorUserId = @ActorUserId, @MinLevel = N'Viewer',
+         @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'page-notes:read',
          @CreatedBy = @CreatedBy, @AllowOrphan = 1,
          @LiveProjectId = @LiveProjectId OUTPUT, @IsOrphan = @IsOrphan OUTPUT;
 

@@ -24,8 +24,6 @@ IF (SELECT COUNT(*) FROM app.[AssumptionConstraint]) <> 8 SET @Errors += N'Assum
 IF (SELECT COUNT(*) FROM app.[RiskIssue]) <> 2 SET @Errors += N'RiskIssue<>2 (got ' + CAST((SELECT COUNT(*) FROM app.[RiskIssue]) AS NVARCHAR(12)) + N'); ';
 IF (SELECT COUNT(*) FROM app.[Note]) <> 7 SET @Errors += N'Note<>7 (got ' + CAST((SELECT COUNT(*) FROM app.[Note]) AS NVARCHAR(12)) + N'); ';
 IF (SELECT COUNT(*) FROM app.[NoteTab]) <> 7 SET @Errors += N'NoteTab<>7 (got ' + CAST((SELECT COUNT(*) FROM app.[NoteTab]) AS NVARCHAR(12)) + N'); ';
-IF (SELECT COUNT(*) FROM app.[ItResourceCategory]) <> 15 SET @Errors += N'ItResourceCategory<>15 (got ' + CAST((SELECT COUNT(*) FROM app.[ItResourceCategory]) AS NVARCHAR(12)) + N'); ';
-IF (SELECT COUNT(*) FROM app.[ItResourceItem]) <> 18 SET @Errors += N'ItResourceItem<>18 (got ' + CAST((SELECT COUNT(*) FROM app.[ItResourceItem]) AS NVARCHAR(12)) + N'); ';
 IF (SELECT COUNT(*) FROM app.[Financial]) <> 2 SET @Errors += N'Financial<>2 (got ' + CAST((SELECT COUNT(*) FROM app.[Financial]) AS NVARCHAR(12)) + N'); ';
 IF (SELECT COUNT(*) FROM app.[FinancialDocumentType]) <> 9 SET @Errors += N'FinancialDocumentType<>9 (got ' + CAST((SELECT COUNT(*) FROM app.[FinancialDocumentType]) AS NVARCHAR(12)) + N'); ';
 IF (SELECT COUNT(*) FROM app.[FinancialDocument]) <> 9 SET @Errors += N'FinancialDocument<>9 (got ' + CAST((SELECT COUNT(*) FROM app.[FinancialDocument]) AS NVARCHAR(12)) + N'); ';
@@ -36,7 +34,6 @@ DECLARE @ExpectedTodo INT = CASE WHEN N'$(E2E_SEED)' = N'1' THEN 17 ELSE 16 END;
 DECLARE @ExpectedAlert INT = CASE WHEN N'$(E2E_SEED)' = N'1' THEN 5 ELSE 4 END;
 IF (SELECT COUNT(*) FROM app.[TodoItem]) <> @ExpectedTodo SET @Errors += N'TodoItem<>' + CAST(@ExpectedTodo AS NVARCHAR(12)) + N' (got ' + CAST((SELECT COUNT(*) FROM app.[TodoItem]) AS NVARCHAR(12)) + N'); ';
 IF (SELECT COUNT(*) FROM app.[TodoAlert]) <> @ExpectedAlert SET @Errors += N'TodoAlert<>' + CAST(@ExpectedAlert AS NVARCHAR(12)) + N' (got ' + CAST((SELECT COUNT(*) FROM app.[TodoAlert]) AS NVARCHAR(12)) + N'); ';
-IF (SELECT COUNT(*) FROM app.[ExistingSystemInterface]) <> 0 SET @Errors += N'ExistingSystemInterface<>0 (got ' + CAST((SELECT COUNT(*) FROM app.[ExistingSystemInterface]) AS NVARCHAR(12)) + N'); ';
 -- Activity statuses (Access tblActivityStatus, 4 rows) live in the managed list 'daily-activity.status'
 -- since migration 018 dropped app.ActivityStatus (ADR-0022).
 IF (SELECT COUNT(*) FROM app.[LookupOption] WHERE ListKey = N'daily-activity.status') <> 4 SET @Errors += N'daily-activity.status<>4 (got ' + CAST((SELECT COUNT(*) FROM app.[LookupOption] WHERE ListKey = N'daily-activity.status') AS NVARCHAR(12)) + N'); ';

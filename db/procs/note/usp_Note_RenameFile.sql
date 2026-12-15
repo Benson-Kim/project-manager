@@ -42,9 +42,10 @@ BEGIN
          @NoteId = @NoteId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'notes:update';
 
-    DECLARE @CurrentVer BIGINT, @OldName NVARCHAR(255), @IsFile BIT;
+    DECLARE @CurrentVer BIGINT, @OldName NVARCHAR(255), @FileProjectId INT, @IsFile BIT;
     SELECT @CurrentVer = CAST(RowVer AS BIGINT),
            @OldName = FileName,
+           @FileProjectId = ProjectId,
            @IsFile = CASE WHEN Sha256 IS NULL THEN 0 ELSE 1 END
     FROM app.FileAttachment WITH (UPDLOCK, HOLDLOCK)
     WHERE FileAttachmentId = @FileAttachmentId AND IsDeleted = 0;
@@ -80,8 +81,8 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Attachment was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.FileAttachment', CAST(@FileAttachmentId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.FileAttachment', CAST(@FileAttachmentId AS NVARCHAR(64)), @FileProjectId, @FileName, @Before,
             (SELECT FileAttachmentId, FileName FROM app.FileAttachment
              WHERE FileAttachmentId = @FileAttachmentId FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 

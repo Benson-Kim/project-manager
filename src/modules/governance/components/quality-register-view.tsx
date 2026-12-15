@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
+import Link from "next/link";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import {
@@ -21,9 +22,11 @@ import {
   type QualityResult,
   type ReviewOfProductsRow,
 } from "../schemas/quality-benefits";
+import type { ProductStatus } from "../schemas/product-description";
 import type { PickerOption } from "./picker-option";
 
 const L = messages.governance.quality;
+const P = messages.governance.products;
 
 const dateValue = (value: Date | null) => (value ? formatDate(value) : "");
 
@@ -303,6 +306,7 @@ function ApprovalForm({
 export function QualityRegisterView({
   projectId,
   records: initialRecords,
+  descriptions = {},
   review,
   deliverables,
   stages,
@@ -314,6 +318,8 @@ export function QualityRegisterView({
 }: {
   projectId: number;
   records: QualityRecord[];
+  /** Each described product's status in the product register, by product. */
+  descriptions?: Record<number, ProductStatus>;
   review: ReviewOfProductsRow[];
   deliverables: PickerOption[];
   stages: PickerOption[];
@@ -476,6 +482,17 @@ export function QualityRegisterView({
             <span className="text-xs text-ink-muted">{record.qualityMethod}</span>
             <span className="text-xs text-ink-muted">{L.results[record.result]}</span>
             <span className="text-xs text-ink-muted">{record.stageName ?? L.noStage}</span>
+            <Link
+              href={`/projects/${projectId}/governance/products`}
+              data-testid="quality-product-description"
+              className="text-xs text-ink-muted underline-offset-2 hover:underline"
+            >
+              {`${P.descriptionStatus}: ${
+                descriptions[record.keyDeliverableId]
+                  ? P.statuses[descriptions[record.keyDeliverableId]!]
+                  : P.notDescribed
+              }`}
+            </Link>
             {canEdit && editingId !== record.qualityRecordId ? (
               <Button
                 type="button"

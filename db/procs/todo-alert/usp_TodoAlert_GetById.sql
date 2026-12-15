@@ -11,7 +11,7 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_TodoAlert_AssertAccess
-         @TodoAlertId = @TodoAlertId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @TodoAlertId = @TodoAlertId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'todo-alerts:read';
 
     SELECT TodoAlertId,
            [TodoItemId],

@@ -13,6 +13,7 @@ import {
   snoozeTargets,
   type SnoozeUnit,
 } from "../reminder-draft";
+import { compactLabel } from "./compact-label";
 import { newButtonClass } from "./todo-calendar";
 
 const T = messages.todoItems.triage;
@@ -149,7 +150,7 @@ export function SnoozePopover({
               if (custom !== null) pick(custom);
             }}
           >
-            <p className="text-[11px] font-medium text-ink-muted">{T.custom}</p>
+            <p className={compactLabel}>{T.custom}</p>
             <div className="flex items-center gap-1.5">
               <Input
                 type="number"

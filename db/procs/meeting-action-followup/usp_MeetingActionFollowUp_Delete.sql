@@ -14,8 +14,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @MeetingId INT;
-    SELECT @RowProjectId = m.ProjectId, @MeetingId = ai.MeetingId
+    DECLARE @RowProjectId INT, @MeetingId INT, @VisibilityScope VARCHAR(10), @FollowUpText NVARCHAR(MAX);
+    SELECT @RowProjectId = m.ProjectId, @MeetingId = ai.MeetingId,
+           @VisibilityScope = m.VisibilityScope, @FollowUpText = fu.[FollowUp]
     FROM app.MeetingActionFollowUp AS fu
     JOIN app.MeetingActionItem AS ai
         ON ai.MeetingActionItemId = fu.MeetingActionItemId AND ai.IsDeleted = 0
@@ -23,6 +24,15 @@ BEGIN
     WHERE fu.MeetingActionFollowUpId = @MeetingActionFollowUpId AND fu.IsDeleted = 0
       AND (ai.MeetingId IS NULL OR m.IsDeleted = 0);
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:MeetingActionFollowUp not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingActionFollowUp not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -57,12 +67,14 @@ BEGIN
         THROW 50002, N'CONFLICT:MeetingActionFollowUp was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Delete', N'app.MeetingActionFollowUp',
-            CAST(@MeetingActionFollowUpId AS NVARCHAR(64)), @Before,
+            CAST(@MeetingActionFollowUpId AS NVARCHAR(64)), @RowProjectId, LEFT(TRIM(@FollowUpText), 255), @Before,
             (SELECT MeetingActionFollowUpId, IsDeleted, DeletedAtUtc, DeletedBy
              FROM app.MeetingActionFollowUp WHERE MeetingActionFollowUpId = @MeetingActionFollowUpId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.MeetingActionFollowUp', @EntityId = @MeetingActionFollowUpId;
 
     COMMIT;
 

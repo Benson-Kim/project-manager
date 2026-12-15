@@ -26,7 +26,7 @@ BEGIN
 
     EXEC dbo.usp_Note_AssertAccess
          @NoteId = @NoteId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer';
+         @MinLevel = N'Viewer', @Permission = N'notes:read';
 
     SELECT FileAttachmentId,
            FileName,

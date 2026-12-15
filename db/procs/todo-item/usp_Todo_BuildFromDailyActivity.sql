@@ -49,11 +49,14 @@ BEGIN
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'BuildFromDailyActivity', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'BuildFromDailyActivity', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
+            ISNULL(NULLIF(LTRIM(RTRIM(LEFT(@Task, 255))), N''), N'(no task)'),
             (SELECT TodoItemId, [ProjectId], [DailyActivityId], [TodoItem], [Status]
              FROM app.TodoItem WHERE TodoItemId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @Id;
 
     COMMIT;
 

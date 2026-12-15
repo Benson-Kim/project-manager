@@ -16,14 +16,23 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @MeetingId INT;
-    SELECT @RowProjectId = m.ProjectId, @MeetingId = a.MeetingId
+    DECLARE @RowProjectId INT, @MeetingId INT, @VisibilityScope VARCHAR(10);
+    SELECT @RowProjectId = m.ProjectId, @MeetingId = a.MeetingId, @VisibilityScope = m.VisibilityScope
     FROM app.MeetingDiscussionPoint AS dp
     JOIN app.MeetingAgendaItem AS a ON a.MeetingAgendaItemId = dp.AgendaItemId AND a.IsDeleted = 0
     LEFT JOIN app.Meeting AS m ON m.MeetingId = a.MeetingId
     WHERE dp.MeetingDiscussionPointId = @MeetingDiscussionPointId AND dp.IsDeleted = 0
       AND (a.MeetingId IS NULL OR m.IsDeleted = 0);
     IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:MeetingDiscussionPoint not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:MeetingDiscussionPoint not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -54,8 +63,8 @@ BEGIN
         THROW 50002, N'CONFLICT:MeetingDiscussionPoint was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.MeetingDiscussionPoint', CAST(@MeetingDiscussionPointId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.MeetingDiscussionPoint', CAST(@MeetingDiscussionPointId AS NVARCHAR(64)), @RowProjectId, LEFT(TRIM(@DiscussionPoint), 255), @Before,
             (SELECT MeetingDiscussionPointId, [AgendaItemId], [DiscussionPoint], SortOrder
              FROM app.MeetingDiscussionPoint WHERE MeetingDiscussionPointId = @MeetingDiscussionPointId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));

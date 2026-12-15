@@ -10,7 +10,8 @@ BEGIN
     SET NOCOUNT ON;
 
     EXEC dbo.usp_Financial_AssertAccess
-         @FinancialId = @FinancialId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @FinancialId = @FinancialId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Viewer', @Permission = N'financials:read';
 
     SELECT * FROM dbo.ufn_Financial_Row(@FinancialId);
 END;

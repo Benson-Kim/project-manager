@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
@@ -11,14 +11,15 @@ import { toDateInput } from "@/lib/format";
 import { localWallClock } from "@/lib/local-time";
 import { messages } from "@/lib/messages";
 import {
-  findScheduleConflictAction,
+  findScheduleOverlapsAction,
   scheduleTodoItemAction,
   updateTodoItemAction,
 } from "../actions";
+import { overlapNote } from "../overlaps";
 import { defaultCalendarForm, slotFromForm, type CalendarForm } from "../schemas/calendar-slot";
 import type { TodoItemListRow } from "../schemas/todo-item";
 import { todoItemFormValues } from "../schemas/todo-item-form";
-import { slotProblem } from "../schemas/todo-schedule";
+import { slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
 import { slotOf } from "../planner";
 
 const P = messages.todoItems.planner;
@@ -27,7 +28,8 @@ type Form = CalendarForm & { dueDate: string };
 
 /**
  * The to-do list's Calendar cell: opens a pop-up that books the to-do on the planner for one
- * day, warning first when another to-do already holds those times.
+ * day. Several things at the same time are allowed: while a time is picked, a quiet note names
+ * what else is booked then, and Save books it at once.
  */
 export function TodoCalendarButton({
   row,
@@ -41,7 +43,7 @@ export function TodoCalendarButton({
 }) {
   const router = useRouter();
   const [form, setForm] = useState<Form | null>(null);
-  const [clash, setClash] = useState(false);
+  const [overlaps, setOverlaps] = useState<{ key: string; note: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const booked = slotOf(row.ScheduledStart, row.ScheduledEnd);
@@ -59,7 +61,6 @@ export function TodoCalendarButton({
       localWallClock(),
     );
     setForm({ ...initial, dueDate });
-    setClash(false);
     setError(null);
   }
 
@@ -72,6 +73,27 @@ export function TodoCalendarButton({
     setForm((current) => (current ? { ...current, [key]: value } : current));
     setError(null);
   };
+
+  const day = form?.day;
+  const startTime = form?.startTime;
+  const endTime = form?.endTime;
+  const slotKey = form ? `${day} ${startTime} ${endTime}` : null;
+  useEffect(() => {
+    if (!day || !startTime || !endTime || slotKey === null) return;
+    const slot = slotFromForm({ day, startTime, endTime });
+    if (slotProblem(slot.start, slot.end)) return;
+    let current = true;
+    findScheduleOverlapsAction({ todoItemId: row.TodoItemId, ...slot })
+      .then((found) => {
+        if (current)
+          setOverlaps({ key: slotKey, note: found.ok ? overlapNote(found.data.overlaps) : null });
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [day, startTime, endTime, slotKey, row.TodoItemId]);
+  const note = overlaps && overlaps.key === slotKey ? overlaps.note : null;
 
   async function save(current: Form) {
     const slot = slotFromForm(current);
@@ -108,17 +130,7 @@ export function TodoCalendarButton({
       now: localWallClock().slice(0, 16),
       startWas: booked?.start,
     });
-    if (problem) return setError(P[problem]);
-    startTransition(async () => {
-      const found = await findScheduleConflictAction({ todoItemId: row.TodoItemId, ...slot });
-      if (!found.ok) return setError(found.error.message);
-      if (found.data.conflict) return setClash(true);
-      await save(form);
-    });
-  }
-
-  function proceed() {
-    if (!form) return;
+    if (problem) return setError(slotProblemMessage(problem, slot.start));
     startTransition(() => save(form));
   }
 
@@ -141,23 +153,9 @@ export function TodoCalendarButton({
       <Dialog
         open={form !== null}
         onOpenChange={(next) => (next ? undefined : close())}
-        title={clash ? P.conflictTitle : P.addToCalendar}
+        title={P.addToCalendar}
       >
-        {form && clash ? (
-          <div data-testid="todo-calendar-conflict">
-            <p className="text-sm text-ink">{P.conflictBody}</p>
-            {error ? (
-              <p className="mt-2 text-sm text-danger" role="alert">
-                {error}
-              </p>
-            ) : null}
-            <DialogActions onCancel={() => setClash(false)}>
-              <Button type="button" onClick={proceed} disabled={pending}>
-                {P.continue}
-              </Button>
-            </DialogActions>
-          </div>
-        ) : form ? (
+        {form ? (
           <form
             onSubmit={check}
             className="grid grid-cols-2 gap-3"
@@ -180,6 +178,15 @@ export function TodoCalendarButton({
             <Field label={P.endTime} name="endTime">
               <Input type="time" required value={form.endTime} onChange={set("endTime")} />
             </Field>
+            {note ? (
+              <p
+                className="col-span-2 text-xs text-ink-muted"
+                role="status"
+                data-testid="todo-calendar-overlaps"
+              >
+                {note}
+              </p>
+            ) : null}
             {error ? (
               <p className="col-span-2 text-sm text-danger" role="alert">
                 {error}

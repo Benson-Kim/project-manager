@@ -461,7 +461,7 @@ describe("the write procs own the invariants a constraint cannot express (ADR-00
     );
     expect(del).toContain("dbo.ufn_Requirement_DeleteSet(@RequirementId)");
     expect(del).toContain(
-      "INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)",
+      "INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)",
     );
   });
 

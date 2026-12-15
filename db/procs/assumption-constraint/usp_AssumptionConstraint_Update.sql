@@ -77,11 +77,15 @@ BEGIN
         THROW 50002, N'CONFLICT:AssumptionConstraint was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.AssumptionConstraint', CAST(@AssumptionConstraintId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.AssumptionConstraint', CAST(@AssumptionConstraintId AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(COALESCE(@Description, @Type))), 255), N''),
+            @Before,
             (SELECT AssumptionConstraintId, [ProjectId], [Type], [Description], [Validated], [IsValidated], [Impact], [MitigationPlan]
              FROM app.AssumptionConstraint WHERE AssumptionConstraintId = @AssumptionConstraintId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'assumption-constraint', @EntityId = @AssumptionConstraintId;
 
     COMMIT;
 

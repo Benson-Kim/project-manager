@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
-import { Input, Textarea } from "@/components/ui/form/inputs";
+import { Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
@@ -28,6 +28,7 @@ import {
 } from "../actions";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { notifySaved } from "@/lib/cross-window";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 
 /**
  * Q&A detail/edit sheet (ADR-0010 default pattern): URL-synced via ?id=
@@ -261,7 +262,13 @@ export function QuestionAnswerSheet({
               name="assignedTo"
               errors={form.errors.assignedTo}
             >
-              <Input name="assignedTo" defaultValue={questionAnswer?.AssignedTo ?? ""} />
+              <PersonPicker
+                personIdName="assignedToPersonId"
+                textName="assignedTo"
+                defaultPersonId={questionAnswer?.AssignedToPersonId}
+                defaultPersonName={questionAnswer?.AssignedToPersonName}
+                defaultText={questionAnswer?.AssignedTo}
+              />
             </Field>
           </fieldset>
 

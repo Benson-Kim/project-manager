@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
+import { visibilityScopeSchema } from "@/lib/visibility";
 import { rowVerSchema } from "@/modules/projects/schemas/project";
 import { actionLogLinksSchema } from "@/modules/meetings/governance-logs";
 import { minutesSectionKeySchema } from "@/modules/meetings/minutes-sections";
@@ -99,6 +100,13 @@ const meetingFields = {
     .optional()
     .transform((v) => v ?? null),
   NextMeetingLink: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
+  /** The meeting's own print layout (JSON, version 1); null uses the default template. */
+  PrintLayoutJson: z
     .string()
     .nullable()
     .optional()

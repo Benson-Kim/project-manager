@@ -42,6 +42,7 @@ export default async function BpmnPage({
     getProjectPermissions(projectId, session.userId),
     loadLookupLists(["bpmn.step-status"], session),
   ]);
+  if (!allows("bpmn:read")) notFound();
   const picked =
     diagrams.find((each) => String(each.BpmnDiagramId) === raw.diagram) ?? diagrams[0] ?? null;
   const row = picked

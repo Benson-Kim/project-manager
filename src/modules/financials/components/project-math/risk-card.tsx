@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button-styles";
@@ -24,6 +25,7 @@ import {
 } from "./card-ui";
 
 const M = messages.financials.projectMath.risk;
+const L = messages.financialControl.evm;
 
 const SEED: RiskRow[] = [
   { id: 1, label: M.seed[0], probability: "30", impact: "-20000" },
@@ -31,7 +33,7 @@ const SEED: RiskRow[] = [
   { id: 3, label: M.seed[2], probability: "40", impact: "12000" },
 ];
 
-export function RiskCard({ onUse, currency, initial: saved, onChange }: CardProps) {
+export function RiskCard({ onUse, currency, initial: saved, onChange, live }: CardProps) {
   const startWith = useStartValues(saved, SEED);
   const { rows, update, add, remove } = useRowList(startWith);
   useReportValues(onChange, rows);
@@ -110,6 +112,15 @@ export function RiskCard({ onUse, currency, initial: saved, onChange }: CardProp
       </Rows>
 
       <Note>{M.note(summary.counted)}</Note>
+      {live?.risksHref ? (
+        <Link
+          href={live.risksHref}
+          className={buttonClass("ghost", "compact")}
+          data-testid="risk-live"
+        >
+          {L.openRisks}
+        </Link>
+      ) : null}
 
       <Actions>
         <PipeButton

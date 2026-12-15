@@ -16,8 +16,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @CurrentVer BIGINT, @OldJson NVARCHAR(MAX);
-    SELECT @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldJson = DiagramJson
+    DECLARE @RowProjectId INT, @CurrentVer BIGINT, @OldJson NVARCHAR(MAX), @DisplayName NVARCHAR(255);
+    SELECT @RowProjectId = ProjectId, @CurrentVer = CAST(RowVer AS BIGINT), @OldJson = DiagramJson,
+           @DisplayName = NULLIF(LEFT(Name, 255), N'')
     FROM app.BpmnDiagram
     WHERE BpmnDiagramId = @BpmnDiagramId AND IsDeleted = 0;
     IF @RowProjectId IS NULL
@@ -68,8 +69,9 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Diagram was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.BpmnDiagram', CAST(@BpmnDiagramId AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.BpmnDiagram', CAST(@BpmnDiagramId AS NVARCHAR(64)),
+            @DisplayName,
             (SELECT (SELECT COUNT(*) FROM OPENJSON(@OldJson, N'$.pools')) AS pools,
                     (SELECT COUNT(*) FROM OPENJSON(@OldJson, N'$.shapes')) AS shapes,
                     (SELECT COUNT(*) FROM OPENJSON(@OldJson, N'$.flows')) AS flows

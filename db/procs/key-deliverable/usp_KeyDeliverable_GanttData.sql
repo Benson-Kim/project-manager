@@ -33,6 +33,11 @@
 --   moscow, criteria, estimateDays, ownerId, ownerName.
 -- Budget and Note (ADR-0052): the item's own; a parent's budget is its sub-items' sum, derived in
 --   the app (schemas/wbs.ts) as the dates are rolled up here.
+-- Schedule truth (migration 131): each item's PercentComplete (stated on an item without sub-items,
+--   rolled up on one with them) and PlannedHours; the project's ProgressRollupMode, WorkingDaysMode
+--   and WorkweekMask on every row; and, on the first row only, HolidaysJson: the statutory holidays
+--   the working calendar skips, as a JSON array of YYYY-MM-DD strings from a year before the plan's
+--   first start, at most 4000. NULL in 'Calendar' mode, which reads no holidays.
 -- Row-level access: the project must be accessible (dbo.usp_Project_AssertAccess,
 --   FORBIDDEN_ROW 50003; Admin bypass).
 USE ProjectManager;
@@ -49,7 +54,13 @@ BEGIN
         THROW 50001, N'NOT_FOUND:Project not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
-         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+         @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
+         @MinLevel = N'Viewer', @Permission = N'key-deliverables:read';
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    DECLARE @CanReadRequirements BIT =
+        ISNULL((SELECT CanRead FROM dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @ProjectId, N'requirements')), 0);
 
     DECLARE @Stamp BIGINT =
         ISNULL((SELECT MAX(CAST(RowVer AS BIGINT)) FROM app.KeyDeliverable WHERE ProjectId = @ProjectId), 0);
@@ -62,6 +73,22 @@ BEGIN
     IF @RequirementStamp > @Stamp SET @Stamp = @RequirementStamp;
     IF @AllocationStamp > @Stamp SET @Stamp = @AllocationStamp;
     IF @DependencyStamp > @Stamp SET @Stamp = @DependencyStamp;
+
+    DECLARE @HolidaysJson NVARCHAR(MAX) = NULL;
+    IF EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @ProjectId AND WorkingDaysMode <> 'Calendar')
+    BEGIN
+        DECLARE @HolidaysFrom DATE = DATEADD(YEAR, -1, COALESCE(
+            (SELECT CAST(MIN(StartDate) AS DATE) FROM app.KeyDeliverable
+             WHERE ProjectId = @ProjectId AND IsDeleted = 0),
+            (SELECT CAST([StartDate] AS DATE) FROM app.Project WHERE ProjectId = @ProjectId),
+            CAST('19010101' AS DATE)));
+        SELECT @HolidaysJson = N'[' + STRING_AGG(CAST(N'"' + CONVERT(NCHAR(10), h.[Date], 23) + N'"' AS NVARCHAR(MAX)), N',')
+                                      WITHIN GROUP (ORDER BY h.[Date]) + N']'
+        FROM (SELECT TOP (4000) [Date]
+              FROM app.NonWorkingDay
+              WHERE DayKind = N'holiday' AND IsDeleted = 0 AND [Date] >= @HolidaysFrom
+              ORDER BY [Date]) AS h;
+    END;
 
     SELECT kd.KeyDeliverableId,
            kd.ProjectId,
@@ -77,6 +104,8 @@ BEGIN
            kd.Color,
            kd.[IsMilestone],
            kd.Budget,
+           kd.PercentComplete,
+           kd.PlannedHours,
            kd.StageId,
            kd.NodeKind,
            kd.TeamManagerStakeholderId,
@@ -84,9 +113,15 @@ BEGIN
            kd.WorkPackageConstraints,
            kd.WorkPackageAuthorizedAtUtc,
            kd.Note,
+           kd.VisibilityScope,
            kd.CreatedAtUtc,
            p.[StartDate] AS ProjectStartDate,
            p.[EndDate]   AS ProjectEndDate,
+           p.ProgressRollupMode,
+           p.WorkingDaysMode,
+           p.WorkweekMask,
+           CASE WHEN ROW_NUMBER() OVER (ORDER BY kd.ParentKeyDeliverableId, kd.SortOrder, kd.KeyDeliverableId) = 1
+                THEN @HolidaysJson END AS HolidaysJson,
            @Stamp        AS Stamp,
            CAST(kd.RowVer AS BIGINT) AS RowVer,
            (
@@ -131,6 +166,7 @@ BEGIN
                LEFT JOIN app.Stakeholder AS os
                    ON os.StakeholderId = r.OwnerStakeholderId AND os.IsDeleted = 0
                WHERE d.KeyDeliverableId = kd.KeyDeliverableId
+                 AND @CanReadRequirements = 1
                ORDER BY d.SortOrder, r.RequirementId
                FOR JSON PATH, INCLUDE_NULL_VALUES
            ) AS RequirementsJson,
@@ -141,14 +177,23 @@ BEGIN
                       dep.LagDays                 AS lagDays,
                       CAST(dep.RowVer AS BIGINT)  AS rowVer
                FROM app.KeyDeliverableDependency AS dep
+               JOIN app.KeyDeliverable AS pred
+                   ON pred.KeyDeliverableId = dep.PredecessorId AND pred.IsDeleted = 0
+               CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, pred.ProjectId, pred.VisibilityScope) pvis
                WHERE dep.SuccessorId = kd.KeyDeliverableId
                  AND dep.IsDeleted = 0
+                 AND pvis.CanSee = 1
                ORDER BY dep.DependencyId
                FOR JSON PATH
            ) AS PredecessorsJson
     FROM app.Project AS p
     LEFT JOIN app.KeyDeliverable AS kd
         ON kd.ProjectId = p.ProjectId AND kd.IsDeleted = 0
+       AND EXISTS (
+           SELECT 1
+           FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) vis
+           WHERE vis.CanSee = 1
+       )
     WHERE p.ProjectId = @ProjectId
       AND (kd.KeyDeliverableId IS NOT NULL OR @WithProjectRow = 1)
     ORDER BY kd.ParentKeyDeliverableId, kd.SortOrder, kd.KeyDeliverableId;

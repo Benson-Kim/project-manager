@@ -37,7 +37,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'questions-answers:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -49,6 +49,8 @@ BEGIN
            Category,
            Priority,
            AssignedTo,
+           AssignedToPersonId,
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = QuestionAnswer.AssignedToPersonId) AS AssignedToPersonName,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer,
@@ -58,17 +60,20 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.QuestionAnswer
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, QuestionAnswer.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, QuestionAnswer.ProjectId, N'questions-answers') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, QuestionAnswer.ProjectId, N'questions-answers') ov
+    OUTER APPLY (SELECT lp.DisplayName AS AssignedToLinkedName FROM app.Person AS lp WHERE lp.PersonId = QuestionAnswer.AssignedToPersonId) AS assignedp
     WHERE IsDeleted = 0
       AND (@ProjectId IS NULL OR ProjectId = @ProjectId)
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
       AND (@Category  IS NULL OR Category  = @Category)
       AND (@Priority  IS NULL OR Priority  = @Priority)
       AND (
           @Search IS NULL
           OR Question    LIKE N'%' + @Search + N'%' ESCAPE N'\'
           OR Answer      LIKE N'%' + @Search + N'%' ESCAPE N'\'
-          OR AssignedTo  LIKE N'%' + @Search + N'%' ESCAPE N'\'
+          OR COALESCE(assignedp.AssignedToLinkedName, QuestionAnswer.AssignedTo) LIKE N'%' + @Search + N'%' ESCAPE N'\'
       )
     ORDER BY
         CASE WHEN @SortBy = N'Question'   AND @SortDir = 'asc'  THEN Question   END ASC,
@@ -79,8 +84,8 @@ BEGIN
         CASE WHEN @SortBy = N'Category'   AND @SortDir = 'desc' THEN Category   END DESC,
         CASE WHEN @SortBy = N'Priority'   AND @SortDir = 'asc'  THEN Priority   END ASC,
         CASE WHEN @SortBy = N'Priority'   AND @SortDir = 'desc' THEN Priority   END DESC,
-        CASE WHEN @SortBy = N'AssignedTo' AND @SortDir = 'asc'  THEN AssignedTo END ASC,
-        CASE WHEN @SortBy = N'AssignedTo' AND @SortDir = 'desc' THEN AssignedTo END DESC,
+        CASE WHEN @SortBy = N'AssignedTo' AND @SortDir = 'asc'  THEN COALESCE(assignedp.AssignedToLinkedName, QuestionAnswer.AssignedTo) END ASC,
+        CASE WHEN @SortBy = N'AssignedTo' AND @SortDir = 'desc' THEN COALESCE(assignedp.AssignedToLinkedName, QuestionAnswer.AssignedTo) END DESC,
         QuestionAnswerId ASC
     OFFSET (@Page - 1) * @PageSize ROWS FETCH NEXT @PageSize ROWS ONLY;
 END;

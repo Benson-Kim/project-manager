@@ -125,6 +125,19 @@ describe("projects actions", () => {
     expect(params.ActorUserId).toBe(9);
   });
 
+  it("says how many projects are allowed and what to do when the limit is reached", async () => {
+    execProc.mockRejectedValue(new AppError("LIMIT_REACHED", "Active project limit reached"));
+    const fd = new FormData();
+    fd.set("projectName", "Network refresh");
+    const result = await createProjectAction(fd);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("LIMIT_REACHED");
+      expect(result.error.message).toContain("200 active projects");
+      expect(result.error.message).toContain("administrator");
+    }
+  });
+
   it("update surfaces the proc's FORBIDDEN_ROW for a non-Manager", async () => {
     execProc.mockRejectedValue(
       new AppError("FORBIDDEN_ROW", "Your access to this project does not allow this"),
@@ -149,21 +162,27 @@ describe("projects actions", () => {
     if (!result.ok) expect(result.error.code).toBe("CONFLICT");
   });
 
-  it("setAssignees passes the whole team, with access levels, through in one call", async () => {
+  it("setAssignees passes the whole team, with access levels and isExternal, through in one call", async () => {
     execProc.mockResolvedValue([]);
     const result = await setProjectAssigneesAction({
       projectId: 2,
       assignees: [
         { role: "ProjectManager", personName: "Dana Roy", userId: 7, accessLevel: "Manager" },
-        { role: "Sponsor", personName: "Mei Chen", accessLevel: "Viewer" },
+        { role: "Sponsor", personName: "Mei Chen", accessLevel: "Viewer", isExternal: true },
       ],
     });
     expect(result.ok).toBe(true);
     const [proc, params] = execProc.mock.calls[0] as [string, Record<string, unknown>];
     expect(proc).toBe("usp_ProjectAssignee_Set");
     expect(JSON.parse(params.AssigneesJson as string)).toEqual([
-      { role: "ProjectManager", personName: "Dana Roy", userId: 7, accessLevel: "Manager" },
-      { role: "Sponsor", personName: "Mei Chen", accessLevel: "Viewer" },
+      {
+        role: "ProjectManager",
+        personName: "Dana Roy",
+        userId: 7,
+        accessLevel: "Manager",
+        isExternal: false,
+      },
+      { role: "Sponsor", personName: "Mei Chen", accessLevel: "Viewer", isExternal: true },
     ]);
   });
 

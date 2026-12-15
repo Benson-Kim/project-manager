@@ -39,6 +39,7 @@ export default async function ResponsibilityPage({
     getProjectPermissions(projectId, session.userId),
     orNotFound(listStakeholderOptions(projectId, session.userId)),
   ]);
+  if (!allows("stakeholders:read")) notFound();
 
   const selected = matrices.find((m) => m.id === requested) ?? matrices[0] ?? null;
 

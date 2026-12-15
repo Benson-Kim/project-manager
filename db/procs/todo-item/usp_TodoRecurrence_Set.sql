@@ -72,8 +72,10 @@ BEGIN
     IF @YearDay IS NOT NULL AND @YearDay NOT BETWEEN 1 AND 31
         THROW 50004, N'VALIDATION:Choose a yearly day from 1 to 31', 1;
 
-    DECLARE @StartDate DATETIME2;
-    SELECT @StartDate = StartDate FROM app.TodoItem WHERE TodoItemId = @TodoItemId;
+    DECLARE @StartDate DATETIME2, @ProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @StartDate = StartDate, @ProjectId = ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM([TodoItem])), 255), N'')
+    FROM app.TodoItem WHERE TodoItemId = @TodoItemId;
     IF @StartDate IS NULL
         THROW 50004, N'VALIDATION:A repeating to-do needs a start date', 1;
     IF @EndsOn < CAST(@StartDate AS DATE)
@@ -145,9 +147,9 @@ BEGIN
                 JSON_QUERY((SELECT * FROM @Gone ORDER BY OccursAt FOR JSON PATH)));
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, CASE WHEN @Before IS NULL THEN N'Create' ELSE N'Update' END,
-            N'app.TodoRecurrence', CAST(@TodoItemId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, CASE WHEN @Before IS NULL THEN N'Create' ELSE N'Update' END,
+            N'app.TodoRecurrence', CAST(@TodoItemId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT TodoItemId, RepeatUnit, RepeatEvery, StartTime, Weekdays, MonthMode, Ordinal, [Weekday],
                     EndsOn, EndsAfter, MonthDay, ScheduleBasis, WeekendHandling, YearMonth, YearDay
              FROM app.TodoRecurrence WHERE TodoItemId = @TodoItemId

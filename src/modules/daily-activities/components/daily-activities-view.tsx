@@ -15,7 +15,6 @@ import {
   richTextColumn,
   textColumn,
 } from "@/components/ui/data-view/columns";
-import { formCellSaver } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import type { WithRichViews } from "@/components/ui/rich-text/rich-views";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
@@ -27,6 +26,7 @@ import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { personCellSaver } from "@/modules/people/schemas/person-ref";
 import type { ProjectPicker } from "@/modules/projects/project-options";
 import { createDailyActivityAction, updateDailyActivityAction } from "../actions";
 import {
@@ -44,7 +44,7 @@ import {
 } from "../actions/columns";
 import { DAILY_ACTIVITY_BUILT_IN_COLUMNS } from "../schemas/columns";
 import type { DailyActivityListRow, DailyActivityRow } from "../schemas/daily-activity";
-import { dailyActivityFormValues } from "../schemas/daily-activity-form";
+import { DAILY_ACTIVITY_REQUESTER, dailyActivityFormValues } from "../schemas/daily-activity-form";
 import { dailyActivitySortNote } from "./sort-note";
 import { DailyActivitiesToolbar } from "./daily-activities-toolbar";
 import { DAILY_ACTIVITY_SORT } from "../schemas/daily-activity";
@@ -68,22 +68,28 @@ const columnActions: CustomColumnActionSet = {
   deleteChoice: deleteActivityChoiceAction,
 };
 
+/** Who asked, on an activity's card, when anyone is named. */
+export function RequesterLine({ row }: { row: DailyActivityRow }) {
+  const requester = DAILY_ACTIVITY_REQUESTER.label(row);
+  return requester ? <p className="text-xs text-ink-muted">{requester}</p> : null;
+}
+
 /**
  * The datasheet columns in the client's order (daily-activity column spec):
  * Project name, Requester, Request date, Contact method, Task or comments, My
- * activity or response received, My date, Status, Comments, Completed date.
- * Task type, progress, time spent and assigned-to stay in the record sheet.
+ * activity or response received, My date, Status, Comments, Completed date, Time spent.
+ * Task type, progress, assigned-to and what the time was logged against stay in the record sheet.
  * Users can still rearrange them (ADR-0023); this is the default.
  */
-function buildColumns(projects: ProjectPicker): DataViewColumn<Row>[] {
+export function buildColumns(projects: ProjectPicker): DataViewColumn<Row>[] {
   return [
     projectColumn<Row>({ priority: 1, ...projects }),
     textColumn({
       key: "Requester",
       header: M.requester,
       priority: 2,
-      field: "requester",
-      value: (r) => r.Requester,
+      field: DAILY_ACTIVITY_REQUESTER.field,
+      value: DAILY_ACTIVITY_REQUESTER.label,
       placeholder: P.requester,
       maxLength: 255,
     }),
@@ -157,13 +163,32 @@ function buildColumns(projects: ProjectPicker): DataViewColumn<Row>[] {
       value: (r) => r.CompleteDate,
       placeholder: P.date,
     }),
+    {
+      key: "TimeSpent",
+      header: M.timeSpent,
+      priority: 3,
+      render: (r) => (
+        <span className="block text-right tabular-nums">
+          {r.TimeSpent === null ? "" : r.TimeSpent.toFixed(2)}
+        </span>
+      ),
+      edit: {
+        kind: "text",
+        numeric: true,
+        field: "timeSpent",
+        value: (r) => (r.TimeSpent === null ? "" : String(r.TimeSpent)),
+        placeholder: P.timeSpent,
+        maxLength: 8,
+      },
+    },
   ];
 }
 
 /** Datasheet edits go through the same update action as the Sheet (ADR-0023). */
-const saveFormCell = formCellSaver<Row, DailyActivityRow>(
+export const saveDailyActivityCell = personCellSaver<Row, DailyActivityRow>(
   dailyActivityFormValues,
   updateDailyActivityAction,
+  { rowId: (row) => row.DailyActivityId, cells: [DAILY_ACTIVITY_REQUESTER] },
 );
 const canEditRow = rowAllows("daily-activities:update");
 const activityId = (row: Row) => row.DailyActivityId;
@@ -221,7 +246,7 @@ export function DailyActivitiesView({
     canEdit: canEditRow,
     rowId: activityId,
     setCell: setActivityCellAction,
-    fallback: saveFormCell,
+    fallback: saveDailyActivityCell,
   });
   const sortNote = dailyActivitySortNote(shownColumns, {
     sort: searchParams.get("sort"),
@@ -255,7 +280,7 @@ export function DailyActivitiesView({
               </ProjectLink>
             </p>
           ) : null}
-          {row.Requester ? <p className="text-xs text-ink-muted">{row.Requester}</p> : null}
+          <RequesterLine row={row} />
           {row.RequestDate ? (
             <p className="text-xs text-ink-muted">{formatDate(row.RequestDate)}</p>
           ) : null}

@@ -8,6 +8,7 @@ import type { ToolbarCommand } from "./wbs-toolbar";
 
 const W = messages.keyDeliverables.wbs;
 const B = W.board;
+const S = messages.keyDeliverables.schedule;
 
 const DISPLAY_LABELS: Record<keyof GanttDisplay, string> = {
   progress: B.progress,
@@ -25,6 +26,8 @@ export interface GanttToolsProps {
   display: GanttDisplaySettings;
   onDisplay(change: Partial<GanttDisplaySettings>): void;
   undatedCount?: number;
+  /** The baseline choice (GanttBaselinePicker); absent where baselines are not offered. */
+  baseline?: React.ReactNode;
 }
 
 const iconButton =
@@ -43,6 +46,7 @@ export function GanttTools({
   display,
   onDisplay,
   undatedCount = 0,
+  baseline,
 }: GanttToolsProps) {
   return (
     <div
@@ -121,6 +125,21 @@ export function GanttTools({
         </svg>
         {B.criticalPath}
       </button>
+      {display.criticalPath ? (
+        <button
+          type="button"
+          aria-pressed={display.branchSlack}
+          data-testid="gantt-tools-branch-slack"
+          onClick={() => onDisplay({ branchSlack: !display.branchSlack })}
+          className={`flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs focus-visible:outline-2 focus-visible:outline-coral ${
+            display.branchSlack
+              ? "border-warning bg-warning-soft font-semibold text-ink"
+              : "border-transparent text-ink hover:bg-surface-raised"
+          }`}
+        >
+          {S.branchSlack}
+        </button>
+      ) : null}
       {display.criticalPath && undatedCount > 0 ? (
         <span
           data-testid="gantt-critical-path-undated"
@@ -130,6 +149,7 @@ export function GanttTools({
           {B.criticalUndated(undatedCount)}
         </span>
       ) : null}
+      {baseline}
     </div>
   );
 }

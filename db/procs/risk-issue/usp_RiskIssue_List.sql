@@ -39,7 +39,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'risks-issues:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -55,7 +55,10 @@ BEGIN
            ri.[Probability],
            ri.[MitigationPlan],
            ri.[Owner],
+           ri.[OwnerPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = ri.OwnerPersonId) AS OwnerPersonName,
            ri.[DueDate],
+           ri.VisibilityScope,
            ri.[IssueType],
            ri.[RaisedBy],
            ri.[ReportAuthor],
@@ -78,7 +81,10 @@ BEGIN
            TotalCount = COUNT(*) OVER ()
     FROM app.RiskIssue ri
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, ri.ProjectId, 0) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, ri.ProjectId, N'risks-issues') cr
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, ri.ProjectId, ri.VisibilityScope) vis
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, ri.ProjectId, N'risks-issues') ov
+    OUTER APPLY (SELECT lp.DisplayName AS OwnerLinkedName FROM app.Person AS lp WHERE lp.PersonId = ri.OwnerPersonId) AS ownerp
     WHERE ri.IsDeleted = 0
       AND (@ProjectId IS NULL OR ri.ProjectId = @ProjectId)
       AND (@Category IS NULL OR ri.[Category] = @Category)
@@ -87,8 +93,10 @@ BEGIN
       AND (@Severity IS NULL OR ri.[Severity] = @Severity)
       AND (@Search IS NULL OR ri.[Description] LIKE N'%' + @Search + N'%' ESCAPE N'\'
            OR ri.[Category] LIKE N'%' + @Search + N'%' ESCAPE N'\'
-           OR ri.[Owner] LIKE N'%' + @Search + N'%' ESCAPE N'\')
+           OR COALESCE(ownerp.OwnerLinkedName, ri.[Owner]) LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
+      AND cr.CanRead = 1
+      AND vis.CanSee = 1
     ORDER BY
         CASE WHEN @SortBy = N'Category' AND @SortDir = 'asc'  THEN [Category] END ASC,
         CASE WHEN @SortBy = N'Category' AND @SortDir = 'desc' THEN [Category] END DESC,

@@ -6,6 +6,11 @@
 -- Business case and scope (client updates 2026-11-03): the narrative columns are stored as written.
 --   @ObjectiveAlignment is a JSON array of 'project.objective-alignment' labels, replaced inside this
 --   transaction by dbo.usp_Project_ReplaceObjectiveAlignment, which checks each one against the list.
+-- Governance: @GovernanceMode defaults to app.GovernanceSettings' DefaultGovernanceMode; @ProjectCode
+--   is trimmed, at most 32 letters, digits, dots, hyphens or underscores (VALIDATION 50004).
+-- Schedule (migration 131): @ProgressRollupMode ('Duration' | 'Effort' | 'Budget' | 'Equal', NULL =
+--   'Duration') and @WorkingDaysMode ('Calendar' | 'MonFri' | 'SunThu', NULL = 'Calendar'); the
+--   workweek mask is the one the mode names (VALIDATION 50004 for any other value).
 -- Entity app.Project (source: tblProjectFramework). Module: database-schema-and-procs (#3).
 USE ProjectManager;
 GO
@@ -52,10 +57,15 @@ CREATE OR ALTER PROCEDURE dbo.usp_Project_Create
     @ObjectiveAlignment NVARCHAR(MAX) = NULL,
     -- Governance (migration 116): NULL takes the workspace default, so a project starts in the
     -- mode the Admin chose without every caller having to know what that is.
+    @ProjectCode NVARCHAR(64) = NULL,
     @GovernanceMode NVARCHAR(20) = NULL,
-    @ProjectCode NVARCHAR(32) = NULL,
     @TailoringNotes NVARCHAR(MAX) = NULL,
-    @ActorUserId INT
+    @ProgressRollupMode VARCHAR(12) = NULL,
+    @WorkingDaysMode VARCHAR(12) = NULL,
+    @ActorUserId INT,
+    @ProjectManagerPersonId INT = NULL,
+    @BusinessAnalystPersonId INT = NULL,
+    @ProjectSponsorPersonId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -83,36 +93,43 @@ BEGIN
     IF @EndDate < @StartDate OR @EstimatedCompletionDate < @StartDate
         THROW 50004, N'VALIDATION:EndDate and EstimatedCompletionDate cannot be before StartDate', 1;
 
+    SET @ProjectCode = NULLIF(LTRIM(RTRIM(@ProjectCode)), N'');
+    IF LEN(@ProjectCode) > 32
+       OR PATINDEX(N'%[^-A-Za-z0-9._]%', @ProjectCode COLLATE Latin1_General_BIN2) > 0
+        THROW 50004, N'VALIDATION:ProjectCode must be up to 32 letters, digits, dots, hyphens or underscores', 1;
+
+    SET @GovernanceMode = NULLIF(LTRIM(RTRIM(@GovernanceMode)), N'');
     IF @GovernanceMode IS NULL
         SELECT @GovernanceMode = DefaultGovernanceMode FROM app.GovernanceSettings WHERE SettingsId = 1;
     SET @GovernanceMode = ISNULL(@GovernanceMode, N'Standard');
     IF @GovernanceMode NOT IN (N'Standard', N'PRINCE2')
-        THROW 50004, N'VALIDATION:Pick a governance mode', 1;
-    SET @ProjectCode = NULLIF(LTRIM(RTRIM(ISNULL(@ProjectCode, N''))), N'');
+        THROW 50004, N'VALIDATION:GovernanceMode must be Standard or PRINCE2', 1;
+
+    SET @ProgressRollupMode = ISNULL(NULLIF(LTRIM(RTRIM(@ProgressRollupMode)), ''), 'Duration');
+    IF @ProgressRollupMode NOT IN ('Duration', 'Effort', 'Budget', 'Equal')
+        THROW 50004, N'VALIDATION:ProgressRollupMode must be Duration, Effort, Budget or Equal', 1;
+    SET @WorkingDaysMode = ISNULL(NULLIF(LTRIM(RTRIM(@WorkingDaysMode)), ''), 'Calendar');
+    IF @WorkingDaysMode NOT IN ('Calendar', 'MonFri', 'SunThu')
+        THROW 50004, N'VALIDATION:WorkingDaysMode must be Calendar, MonFri or SunThu', 1;
+    DECLARE @WorkweekMask TINYINT = CASE @WorkingDaysMode WHEN 'SunThu' THEN 31 ELSE 62 END;
 
     BEGIN TRAN;
 
-    IF @ActorRole <> N'Admin'
-    BEGIN
-        DECLARE @CreateBucket NVARCHAR(64) = N'project-create:' + CAST(@ActorUserId AS NVARCHAR(12));
-        DECLARE @CreateLock INT;
-        EXEC @CreateLock = sp_getapplock @Resource = @CreateBucket, @LockMode = 'Exclusive',
-                                         @LockOwner = 'Transaction', @LockTimeout = 15000;
-        IF @CreateLock < 0
-            THROW 50999, N'INTERNAL:Project creation lock is busy', 1;
+    EXEC internal.usp_Project_AssertCreateRoom @ActorUserId = @ActorUserId;
 
-        IF (SELECT COUNT(*) FROM app.Project WHERE CreatedBy = @ActorUserId AND IsDeleted = 0) >= 200
-            THROW 50004, N'VALIDATION:Active project limit reached', 1;
-    END;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectManagerPersonId, @Text = @ProjectManager OUTPUT;
+    EXEC internal.usp_Person_AssertPick @PersonId = @BusinessAnalystPersonId, @Text = @BusinessAnalyst OUTPUT;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectSponsorPersonId, @Text = @ProjectSponsor OUTPUT;
 
-    INSERT INTO app.Project ([ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], [GovernanceMode], [ProjectCode], [TailoringNotes], CreatedBy)
-    VALUES (@ProjectName, @ProjectManager, @BusinessAnalyst, @ProjectDocs, @ProjectSponsor, @DateOfProject, @ProblemStatement, @CurrentState, @FutureState, @UserImpact, @Mandate, @ProjectStatusCom, @ExistBusMod, @A1, @DA, @DAS, @DO, @FinancingSource, @FinancingCost, @RecurrentCost, @PurchaseEquipment, @EquipmentNotes, @StartDate, @EndDate, @SimilarProject, @ProjectPriority, @EstimatedCompletionDate, @ProjectStatus, @ProjectPhase, @RiskLevel, @PoRequisitionStatus, @RequisitionStatus, @DoNothing, @AlternativeSolutions, @ExpectedBenefits, @SuccessMetrics, @EstimatedRoi, @ProjectScope, @KeyDependencies, @GovernanceMode, @ProjectCode, @TailoringNotes, @ActorUserId);
+    INSERT INTO app.Project ([ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [ProjectManagerPersonId], [BusinessAnalystPersonId], [ProjectSponsorPersonId], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], ProjectCode, GovernanceMode, TailoringNotes, ProgressRollupMode, WorkingDaysMode, WorkweekMask, CreatedBy)
+    VALUES (@ProjectName, @ProjectManager, @BusinessAnalyst, @ProjectDocs, @ProjectSponsor, @ProjectManagerPersonId, @BusinessAnalystPersonId, @ProjectSponsorPersonId, @DateOfProject, @ProblemStatement, @CurrentState, @FutureState, @UserImpact, @Mandate, @ProjectStatusCom, @ExistBusMod, @A1, @DA, @DAS, @DO, @FinancingSource, @FinancingCost, @RecurrentCost, @PurchaseEquipment, @EquipmentNotes, @StartDate, @EndDate, @SimilarProject, @ProjectPriority, @EstimatedCompletionDate, @ProjectStatus, @ProjectPhase, @RiskLevel, @PoRequisitionStatus, @RequisitionStatus, @DoNothing, @AlternativeSolutions, @ExpectedBenefits, @SuccessMetrics, @EstimatedRoi, @ProjectScope, @KeyDependencies, @ProjectCode, @GovernanceMode, @TailoringNotes, @ProgressRollupMode, @WorkingDaysMode, @WorkweekMask, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Project', CAST(@Id AS NVARCHAR(64)),
-            (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], [GovernanceMode], [ProjectCode], [TailoringNotes]
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @Id, N'Create', N'app.Project', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(LTRIM(RTRIM(@ProjectName)), 255), N''),
+            (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [ProjectManagerPersonId], [BusinessAnalystPersonId], [ProjectSponsorPersonId], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], ProjectCode, GovernanceMode, TailoringNotes, ProgressRollupMode, WorkingDaysMode, WorkweekMask
              FROM app.Project WHERE ProjectId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
@@ -120,28 +137,24 @@ BEGIN
         EXEC internal.usp_Project_ReplaceObjectiveAlignment
              @ProjectId = @Id, @Labels = @ObjectiveAlignment, @ActorUserId = @ActorUserId;
 
-    IF @ActorRole <> N'Admin'
-    BEGIN
-        INSERT INTO app.ProjectAssignee ([ProjectId], [Role], [PersonName], [UserId], [AccessLevel], CreatedBy)
-        SELECT @Id, N'Project manager', u.DisplayName, u.UserId, N'Manager', @ActorUserId
-        FROM auth.[User] u WHERE u.UserId = @ActorUserId;
-        DECLARE @AssigneeId INT = SCOPE_IDENTITY();
+    EXEC internal.usp_Project_AddCreator @ProjectId = @Id, @ActorUserId = @ActorUserId;
 
-        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-        VALUES (@ActorUserId, N'Create', N'app.ProjectAssignee', CAST(@AssigneeId AS NVARCHAR(64)),
-                (SELECT ProjectAssigneeId, [ProjectId], [Role], [PersonName], [UserId], [AccessLevel]
-                 FROM app.ProjectAssignee WHERE ProjectAssigneeId = @AssigneeId
-                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
-    END;
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'project', @EntityId = @Id;
 
     COMMIT;
 
     SELECT ProjectId,
            [ProjectName],
            [ProjectManager],
+           [ProjectManagerPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.ProjectManagerPersonId) AS ProjectManagerPersonName,
            [BusinessAnalyst],
+           [BusinessAnalystPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.BusinessAnalystPersonId) AS BusinessAnalystPersonName,
            [ProjectDocs],
            [ProjectSponsor],
+           [ProjectSponsorPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.ProjectSponsorPersonId) AS ProjectSponsorPersonName,
            [DateOfProject],
            [ProblemStatement],
            [CurrentState],
@@ -176,9 +189,12 @@ BEGIN
            [EstimatedRoi],
            [ProjectScope],
            [KeyDependencies],
-           [GovernanceMode],
-           [ProjectCode],
-           [TailoringNotes],
+           ProjectCode,
+           GovernanceMode,
+           TailoringNotes,
+           ProgressRollupMode,
+           WorkingDaysMode,
+           WorkweekMask,
            ObjectiveAlignment = (SELECT a.Label AS label
                                  FROM app.ProjectObjectiveAlignment AS a
                                  WHERE a.ProjectId = @Id

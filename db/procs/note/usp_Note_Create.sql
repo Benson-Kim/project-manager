@@ -7,10 +7,11 @@
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Note_Create
-    @ProjectId     INT,
-    @Title         NVARCHAR(255) = NULL,
-    @FirstTabTitle NVARCHAR(255) = NULL,
-    @ActorUserId   INT
+    @ProjectId       INT,
+    @Title           NVARCHAR(255) = NULL,
+    @FirstTabTitle   NVARCHAR(255) = NULL,
+    @VisibilityScope VARCHAR(10)   = NULL,
+    @ActorUserId     INT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -20,14 +21,33 @@ BEGIN
     IF @Title IS NULL
         THROW 50004, N'VALIDATION:Title is required', 1;
 
+    SET @VisibilityScope = COALESCE(NULLIF(LTRIM(RTRIM(@VisibilityScope)), ''), 'Shared');
+    IF @VisibilityScope NOT IN ('Internal', 'Shared')
+        THROW 50004, N'VALIDATION:VisibilityScope must be Internal or Shared', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'notes:create', @AllowProjectless = 1;
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF @VisibilityScope = 'Internal'
+       AND @ProjectId IS NOT NULL
+       AND @ActorRole <> N'Admin'
+       AND EXISTS (
+           SELECT 1
+           FROM app.ProjectAssignee pa
+           WHERE pa.ProjectId = @ProjectId
+             AND pa.UserId = @ActorUserId
+             AND pa.IsDeleted = 0
+             AND pa.IsExternal = 1
+       )
+        THROW 50003, N'FORBIDDEN_ROW:External members cannot mark items internal', 1;
+
     BEGIN TRAN;
 
-    INSERT INTO app.Note ([ProjectId], [Title], CreatedBy)
-    VALUES (@ProjectId, @Title, @ActorUserId);
+    INSERT INTO app.Note ([ProjectId], [Title], VisibilityScope, CreatedBy)
+    VALUES (@ProjectId, @Title, @VisibilityScope, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -36,11 +56,13 @@ BEGIN
         INSERT INTO app.NoteTab ([NoteId], [Title], [SortOrder], CreatedBy)
         VALUES (@Id, @FirstTabTitle, 1, @ActorUserId);
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.Note', CAST(@Id AS NVARCHAR(64)),
-            (SELECT NoteId, [ProjectId], [Title]
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.Note', CAST(@Id AS NVARCHAR(64)), @ProjectId, @Title,
+            (SELECT NoteId, [ProjectId], [Title], VisibilityScope
              FROM app.Note WHERE NoteId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'note', @EntityId = @Id;
 
     COMMIT;
 
@@ -52,6 +74,7 @@ BEGIN
            StatusKey,
            TargetDate,
            TagsJson,
+           VisibilityScope,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

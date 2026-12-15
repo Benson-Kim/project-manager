@@ -41,8 +41,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    DECLARE @Lock INT;
-    SELECT @Lock = BoardId
+    DECLARE @Lock INT, @ProjectId INT;
+    SELECT @Lock = BoardId, @ProjectId = ProjectId
     FROM app.Board WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardId = @BoardId AND IsDeleted = 0;
     IF @Lock IS NULL
@@ -82,12 +82,16 @@ BEGIN
             @AssigneeUserId, @DueDate, @StoryPoints, @Color, @SortKey, @ActorUserId);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.BoardCard', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, N'Create', N'app.BoardCard', CAST(@Id AS NVARCHAR(64)), @ProjectId, LEFT(@Title, 255),
             (SELECT BoardCardId, BoardId, BoardColumnId, BoardSprintId, Title,
                     AssigneeUserId, DueDate, StoryPoints, Color, SortKey
              FROM app.BoardCard WHERE BoardCardId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.BoardCard', @EntityId = @Id;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'board-card', @EntityId = @Id;
 
     COMMIT;
 

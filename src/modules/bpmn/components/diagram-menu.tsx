@@ -14,7 +14,7 @@ import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
 import { deleteDiagramAction } from "../actions";
 import type { DiagramSummary } from "../schemas/bpmn";
 import { DiagramForm } from "./diagram-form";
-import type { WithRowVer } from "./use-diagram-save";
+import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { notifySaved } from "@/lib/cross-window";
 
 const M = messages.bpmn;

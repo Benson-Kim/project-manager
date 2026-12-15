@@ -2,7 +2,10 @@
 -- or editing a date in the work breakdown (ADR-0027).
 --   * An item without sub-items takes @StartDate and @Deadline as given.
 --   * An item with sub-items takes its dates from them, so it can only be moved: the whole branch
---     shifts by the same number of days, and a different length is VALIDATION.
+--     shifts by the same number of working days on the project's calendar (every day in
+--     'Calendar' mode; migration 131), and a different length is VALIDATION. The shift is the
+--     working days from the current start to @StartDate, and the branch's dates move by it with
+--     dbo.ufn_WorkCalendar_AddDays, as applyReschedule in schemas/wbs.ts does.
 --   * A milestone is one day, so it can only be moved too: a different length is VALIDATION
 --     (ADR-0046). Converting it back into a task is usp_KeyDeliverable_SetMilestone's job.
 --   Then the dates of the item and the items above it are rolled up; nothing else can move.
@@ -31,12 +34,21 @@ BEGIN
         THROW 50004, N'VALIDATION:Deadline cannot be before StartDate', 1;
 
     DECLARE @CurrentVer BIGINT, @RowProjectId INT, @CurrentStart DATETIME2, @CurrentEnd DATETIME2,
-            @RequestedDate DATETIME2, @IsMilestone BIT;
+            @RequestedDate DATETIME2, @IsMilestone BIT, @VisibilityScope VARCHAR(10);
     SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
            @CurrentStart = StartDate, @CurrentEnd = [Deadline], @RequestedDate = [RequestedDate],
-           @IsMilestone = [IsMilestone]
+           @IsMilestone = [IsMilestone], @VisibilityScope = VisibilityScope
     FROM app.KeyDeliverable WHERE KeyDeliverableId = @KeyDeliverableId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @RowProjectId, @VisibilityScope)
+        WHERE CanSee = 0
+    )
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     EXEC dbo.usp_Project_AssertAccess
@@ -71,20 +83,31 @@ BEGIN
     BEGIN
         IF @CurrentStart IS NULL OR @CurrentEnd IS NULL
             THROW 50004, N'VALIDATION:Give the sub-items dates first', 1;
-        IF DATEDIFF(DAY, @StartDate, @Deadline) <> DATEDIFF(DAY, @CurrentStart, @CurrentEnd)
-            THROW 50004, N'VALIDATION:An item with sub-items can be moved, not stretched', 1;
 
-        DECLARE @Shift INT = DATEDIFF(DAY, @CurrentStart, @StartDate);
+        DECLARE @WorkingDaysMode VARCHAR(12), @WorkweekMask TINYINT;
+        SELECT @WorkingDaysMode = WorkingDaysMode, @WorkweekMask = WorkweekMask
+        FROM app.Project WHERE ProjectId = @RowProjectId;
+
+        DECLARE @Shift INT = dbo.ufn_WorkCalendar_DiffDays(@WorkingDaysMode, @WorkweekMask,
+                                                           CAST(@CurrentStart AS DATE), CAST(@StartDate AS DATE));
+
+        IF dbo.ufn_WorkCalendar_AddDays(@WorkingDaysMode, @WorkweekMask, CAST(@CurrentEnd AS DATE), @Shift)
+           <> CAST(@Deadline AS DATE)
+            THROW 50004, N'VALIDATION:An item with sub-items can be moved, not stretched', 1;
 
         IF EXISTS (SELECT 1
                    FROM dbo.ufn_KeyDeliverable_Branch(@KeyDeliverableId) AS b
                    JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = b.KeyDeliverableId
-                   WHERE b.Depth > 0 AND DATEADD(DAY, @Shift, kd.[Deadline]) < kd.[RequestedDate])
+                   WHERE b.Depth > 0
+                     AND dbo.ufn_WorkCalendar_AddDays(@WorkingDaysMode, @WorkweekMask,
+                                                      CAST(kd.[Deadline] AS DATE), @Shift) < kd.[RequestedDate])
             THROW 50004, N'VALIDATION:A sub-item would end before its requested date', 1;
 
         UPDATE kd SET
-            StartDate    = DATEADD(DAY, @Shift, kd.StartDate),
-            [Deadline]   = DATEADD(DAY, @Shift, kd.[Deadline]),
+            StartDate    = dbo.ufn_WorkCalendar_AddDays(@WorkingDaysMode, @WorkweekMask,
+                                                        CAST(kd.StartDate AS DATE), @Shift),
+            [Deadline]   = dbo.ufn_WorkCalendar_AddDays(@WorkingDaysMode, @WorkweekMask,
+                                                        CAST(kd.[Deadline] AS DATE), @Shift),
             UpdatedAtUtc = SYSUTCDATETIME(),
             UpdatedBy    = @ActorUserId
         OUTPUT inserted.KeyDeliverableId, deleted.StartDate, deleted.[Deadline],
@@ -113,17 +136,21 @@ BEGIN
                    WHERE KeyDeliverableId = @KeyDeliverableId AND CAST(RowVer AS BIGINT) <> @RowVer)
         THROW 50002, N'CONFLICT:KeyDeliverable was modified by someone else', 1;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     SELECT @ActorUserId, N'Reschedule', N'app.KeyDeliverable', CAST(c.KeyDeliverableId AS NVARCHAR(64)),
+           @RowProjectId, LEFT(NULLIF(TRIM(kd.[KeyRequirement]), N''), 255),
            (SELECT c.OldStart AS StartDate, c.OldEnd AS [Deadline] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
            (SELECT c.NewStart AS StartDate, c.NewEnd AS [Deadline] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM @Changed AS c;
+    FROM @Changed AS c
+    JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = c.KeyDeliverableId;
 
     EXEC internal.usp_KeyDeliverable_RollUp
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @KeyDeliverableId;
 
     EXEC internal.usp_KeyDeliverable_CascadeDependencies
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
 
     COMMIT;
 

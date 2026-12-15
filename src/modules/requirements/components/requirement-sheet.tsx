@@ -31,6 +31,7 @@ export function RequirementSheet({
   deliverableOptions,
   canEdit,
   canDelete,
+  attachments,
   matchAgainst,
 }: {
   requirement: RequirementRow | null;
@@ -46,6 +47,8 @@ export function RequirementSheet({
   deliverableOptions: MultiSelectOption[];
   canEdit: boolean;
   canDelete: boolean;
+  /** The saved record's files, loaded by the page. */
+  attachments?: React.ReactNode;
   matchAgainst?: readonly Pick<CanvasItem, "Ref" | "Title">[];
 }) {
   const { update } = useListUrlState();
@@ -95,6 +98,7 @@ export function RequirementSheet({
               canEdit={canEdit}
             />
           ) : null}
+          {requirement ? attachments : null}
         </>
       ) : null}
     </Sheet>

@@ -1,8 +1,8 @@
 -- usp_ProjectAssignee_List — paged/filtered list per ADR-0016. Search columns: PersonName. Sort whitelist: PersonName, Role.
 -- Row-level access: a supplied @ProjectId must be readable (dbo.usp_Project_AssertAccess ->
 --   FORBIDDEN_ROW 50003); cross-project reads return only teams of projects the actor is on
---   (Admin sees all). LIKE wildcards in @Search are escaped. Returns each row's AccessLevel.
--- Entity app.ProjectAssignee (source: (new — req 0.3 one-or-many PMs/sponsors/BAs)). Module: database-schema-and-procs (#3).
+--   (Admin sees all). LIKE wildcards in @Search are escaped. Returns AccessLevel and IsExternal.
+-- Entity app.ProjectAssignee. Module: projects.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_ProjectAssignee_List
@@ -17,7 +17,6 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- The actor's role is read from auth.User, never trusted from the caller.
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
     SET @Page     = CASE WHEN @Page IS NULL OR @Page < 1 THEN 1 ELSE @Page END;
@@ -38,6 +37,8 @@ BEGIN
            [PersonName],
            [UserId],
            pa.[AccessLevel],
+           pa.[IsExternal],
+           pa.PersonId,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer,

@@ -17,8 +17,7 @@ import { finished } from "node:stream/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertNoSymlinkAncestors,
-  commitUpload,
-  commitUploadTracked,
+  commitUpload as commit,
   discardUpload,
   freeBytes,
   receiveUpload,
@@ -33,7 +32,14 @@ import {
   verifySha256,
   UploadTooLargeError,
   uploadsRoot,
+  type ReceivedUpload,
 } from "../files/store";
+
+async function commitUpload(root: string, upload: ReceivedUpload): Promise<string> {
+  const committed = await commit(root, upload);
+  await committed.settle(true);
+  return committed.storagePath;
+}
 
 const sha = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");
 
@@ -265,7 +271,7 @@ describe("storedFilesRoot (downloads)", () => {
   });
 });
 
-describe("Chain 5 upload stream, rollback, and junction safety", () => {
+describe("upload stream, rollback, and junction safety", () => {
   it("times out stalled uploads and removes the partial temp file", async () => {
     const stalled = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -297,15 +303,34 @@ describe("Chain 5 upload stream, rollback, and junction safety", () => {
     const u1 = await receiveUpload(body([data]).stream, root, 1024);
     const u2 = await receiveUpload(body([data]).stream, root, 1024);
 
-    const c1 = await commitUploadTracked(root, u1);
-    const c2 = await commitUploadTracked(root, u2);
-    c1.markPersisted?.();
-    await c1.release();
-
-    await c2.rollback();
-    await c2.release();
+    const c1 = await commit(root, u1);
+    const c2 = await commit(root, u2);
+    await c1.settle(true);
+    await c2.settle(false);
 
     const dest = resolveStoredFile(root, storagePathOf(sha(data)));
+    expect(await readFile(dest)).toEqual(data);
+  });
+
+  it("deletes a refused upload's file once no other upload of it is undecided", async () => {
+    const data = Buffer.from("refused-twice");
+    const dest = resolveStoredFile(root, storagePathOf(sha(data)));
+    const c1 = await commit(root, await receiveUpload(body([data]).stream, root, 1024));
+    const c2 = await commit(root, await receiveUpload(body([data]).stream, root, 1024));
+    await c1.settle(false);
+    await c1.settle(false);
+    expect(await readFile(dest)).toEqual(data);
+    await c2.settle(false);
+    await expect(readFile(dest)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("never deletes a file that was already there, even one it could not read back", async () => {
+    const data = Buffer.from("belongs-to-older-rows");
+    const dest = resolveStoredFile(root, storagePathOf(sha(data)));
+    await mkdir(path.dirname(dest), { recursive: true });
+    await writeFile(dest, "damaged");
+    const tracked = await commit(root, await receiveUpload(body([data]).stream, root, 1024));
+    await tracked.settle(false);
     expect(await readFile(dest)).toEqual(data);
   });
 
@@ -316,9 +341,8 @@ describe("Chain 5 upload stream, rollback, and junction safety", () => {
     await chmod(dest, 0o444);
     try {
       const second = await receiveUpload(body([data]).stream, root, 1024);
-      const tracked = await commitUploadTracked(root, second);
-      await tracked.rollback();
-      await tracked.release();
+      const tracked = await commit(root, second);
+      await tracked.settle(false);
       expect(await readFile(dest)).toEqual(data);
     } finally {
       await chmod(dest, 0o644).catch(() => undefined);

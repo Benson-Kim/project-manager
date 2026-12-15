@@ -1,7 +1,9 @@
-import type { StickyColor } from "../schemas/location";
+import { messages } from "@/lib/messages";
+import { stickyLeft } from "@/lib/sticky/palette";
 import { STICKY_COLOR_STYLES } from "@/lib/sticky/palette";
+import type { StickyColor } from "../schemas/location";
 
-export type StickyMarkKind = "linked" | "waiting" | "more";
+export type StickyMarkKind = "note" | "waiting" | "more";
 export type StickyMarkSize = "inline" | "strip" | "dock";
 
 const SIZE_CLASS: Record<StickyMarkSize, string> = {
@@ -16,8 +18,9 @@ export const STICKY_MARK_TRIGGER =
 const LIFT_CLASS =
   "rotate-1 drop-shadow-sm transition group-hover:rotate-0 group-hover:drop-shadow-md group-focus-visible:rotate-0 group-focus-visible:drop-shadow-md motion-reduce:transition-none";
 
-const FOLDED_FACE = "[clip-path:polygon(0_0,70%_0,100%_30%,100%_100%,0_100%)]";
-const FOLD_CORNER = "absolute top-0 right-0 size-[30%] [clip-path:polygon(0_0,100%_100%,0_100%)]";
+const FOLDED_FACE = "rounded-[2px] [clip-path:polygon(0_0,100%_0,100%_68%,68%_100%,0_100%)]";
+const FOLD_CORNER =
+  "absolute right-0 bottom-0 size-[32%] rounded-tl-[2px] [clip-path:polygon(0_0,100%_0,0_100%)]";
 
 export interface StickyMarkProps {
   kind: StickyMarkKind;
@@ -55,9 +58,40 @@ export function StickyMark({
           style={{ background: `color-mix(in srgb, ${tone.swatchColor}, black 28%)` }}
         />
       ) : null}
-      {kind === "linked" ? (
-        <span className="absolute bottom-[14%] left-[14%] size-[22%] rounded-full bg-current opacity-60" />
-      ) : null}
     </span>
+  );
+}
+
+/**
+ * A note folded away: a small note in its own colour, sitting where the note was put. Pressing
+ * it opens the note again.
+ */
+export function FoldedNote({
+  label,
+  color,
+  x,
+  y,
+  testId,
+  onOpen,
+}: {
+  label: string;
+  color: StickyColor;
+  x: number;
+  y: number;
+  testId?: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label={messages.sticky.show(label)}
+      title={messages.sticky.show(label)}
+      onClick={onOpen}
+      style={{ left: stickyLeft(x), top: `${y}px` }}
+      className={`${STICKY_MARK_TRIGGER} pointer-events-auto absolute size-6 items-center justify-center`}
+    >
+      <StickyMark kind="note" color={color} />
+    </button>
   );
 }

@@ -31,6 +31,8 @@ import {
   packageRequirements,
 } from "../repository/board-package";
 import { listDeliverableOptions } from "@/modules/key-deliverables/repository/key-deliverables";
+import { getBoardMetrics } from "../repository/board-flow";
+import { boardMetricsInput } from "../schemas/board-flow";
 import {
   createBoardPhase,
   deleteBoardPhase,
@@ -334,4 +336,13 @@ export const readPackagingBoardAction = action({
     const board = await getBoard({ boardId: input.boardId, cardsPerList: 1 }, ctx.session.userId);
     return { columns: board.columns, activeSprintId: board.header.ActiveSprintId };
   },
+});
+
+/** The board's flow and burndown figures for a range of days (read only). */
+export const readBoardMetricsAction = action({
+  name: "boards.metrics",
+  schema: boardMetricsInput,
+  permission: "boards:read",
+  licence: "read",
+  handler: (input, ctx) => getBoardMetrics(input, ctx.session.userId),
 });

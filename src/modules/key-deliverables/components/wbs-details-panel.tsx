@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form/field";
 import { ListSelect } from "@/components/ui/form/list-select";
+import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { TONES } from "@/components/ui/tones";
 import { formatDate, toDateInput } from "@/lib/format";
 import { OPTION_COLORS, type OptionColor } from "@/lib/lookup-lists";
@@ -10,7 +11,11 @@ import { messages } from "@/lib/messages";
 import { StakeholderMultiSelect } from "@/modules/stakeholders/components/stakeholder-picker";
 import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeholder-options";
 import { withoutPick, withPick } from "@/modules/stakeholders/stakeholder-picks";
-import { budgetSchema } from "../schemas/key-deliverable";
+import {
+  budgetSchema,
+  percentCompleteSchema,
+  plannedHoursSchema,
+} from "../schemas/key-deliverable";
 import { DONE_STATUS, parseDay, type WbsDetailsPatch, type WbsNode } from "../schemas/wbs";
 import { DraftInput } from "./draft-input";
 import { BoxNote } from "./wbs-box-note";
@@ -21,6 +26,9 @@ import { TaskMeetingActions } from "./task-meeting-actions";
 
 const K = messages.keyDeliverables;
 const P = K.wbs.panel;
+const S = K.schedule;
+
+const numberText = (value: number | null) => (value === null ? "" : String(value));
 
 const LAYOUT_OPTIONS = BRANCH_LAYOUTS.map((value) => ({
   value,
@@ -69,22 +77,30 @@ export function WbsDetailsPanel({
   projectId,
   node,
   canEdit,
+  isExternal = false,
   canDone,
   assigneeOptions,
   canAddStakeholder,
   rolledBudget,
+  progress = null,
+  rolledHours = null,
   subItems,
   on,
 }: {
   projectId: number;
   node: WbsNode;
   canEdit: boolean;
+  isExternal?: boolean;
   /** The status list offers the done status. */
   canDone: boolean;
   assigneeOptions: StakeholderOption[];
   canAddStakeholder: boolean;
   /** The budget the box shows: its own, or its sub-items' sum. */
   rolledBudget: number | null;
+  /** A parent's progress, rolled up from its sub-items under the project's mode. */
+  progress?: number | null;
+  /** A parent's planned hours, the sum of its sub-items'. */
+  rolledHours?: number | null;
   /** How a parent's sub-items are laid out in the diagram (this viewer's choice); null for a leaf. */
   subItems: {
     value: BranchLayout;
@@ -103,6 +119,20 @@ export function WbsDetailsPanel({
   function commitBudget(raw: string) {
     const parsed = budgetSchema.safeParse(raw);
     if (parsed.success && parsed.data !== item.budget) on.update({ budget: parsed.data });
+  }
+
+  function commitPercent(raw: string) {
+    const parsed = percentCompleteSchema.safeParse(raw);
+    if (parsed.success && parsed.data !== (item.percentComplete ?? null)) {
+      on.update({ percentComplete: parsed.data });
+    }
+  }
+
+  function commitHours(raw: string) {
+    const parsed = plannedHoursSchema.safeParse(raw);
+    if (parsed.success && parsed.data !== (item.plannedHours ?? null)) {
+      on.update({ plannedHours: parsed.data });
+    }
   }
 
   /** A blank clears it; anything that is not a usable day is left as it was. */
@@ -282,6 +312,51 @@ export function WbsDetailsPanel({
           <ReadOnly label={parent ? K.rolledUp(K.budget) : K.budget} value={budget || "—"} />
         )}
 
+        {canEdit && !parent ? (
+          <>
+            <Labelled label={S.percentComplete}>
+              <DraftInput
+                commitOnUnmount
+                data-testid="wbs-details-percent"
+                inputMode="decimal"
+                placeholder={S.notStated}
+                value={numberText(item.percentComplete ?? null)}
+                onCommit={commitPercent}
+                className={field}
+              />
+            </Labelled>
+            <Labelled label={S.plannedHours}>
+              <DraftInput
+                commitOnUnmount
+                data-testid="wbs-details-hours"
+                inputMode="decimal"
+                value={numberText(item.plannedHours ?? null)}
+                onCommit={commitHours}
+                className={field}
+              />
+            </Labelled>
+          </>
+        ) : (
+          <>
+            <ReadOnly
+              label={parent ? K.rolledUp(S.percentComplete) : S.percentComplete}
+              value={
+                parent
+                  ? progress === null
+                    ? "—"
+                    : `${Math.round(progress)}%`
+                  : item.percentComplete == null
+                    ? S.notStated
+                    : `${item.percentComplete}%`
+              }
+            />
+            <ReadOnly
+              label={parent ? K.rolledUp(S.plannedHours) : S.plannedHours}
+              value={numberText(parent ? rolledHours : (item.plannedHours ?? null)) || "—"}
+            />
+          </>
+        )}
+
         <div className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-muted">
           <span id={`${headingId}-colour`}>{P.colour}</span>
           <div
@@ -307,6 +382,27 @@ export function WbsDetailsPanel({
             ))}
           </div>
         </div>
+
+        {canEdit ? (
+          <Labelled label={messages.visibility.label}>
+            <VisibilitySelect
+              value={item.visibilityScope ?? "Shared"}
+              isExternal={isExternal}
+              testId="wbs-details-visibility"
+              onChange={(visibilityScope) => on.update({ visibilityScope })}
+              className={field}
+            />
+          </Labelled>
+        ) : (
+          <ReadOnly
+            label={messages.visibility.label}
+            value={
+              (item.visibilityScope ?? "Shared") === "Internal"
+                ? messages.visibility.internal
+                : messages.visibility.shared
+            }
+          />
+        )}
 
         {subItems ? (
           <div className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-muted">

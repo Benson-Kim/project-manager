@@ -78,8 +78,8 @@ BEGIN
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT * FROM dbo.ufn_Financial_Row(@FinancialId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
-    DECLARE @CurrentVer BIGINT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    DECLARE @CurrentVer BIGINT, @ProjectId INT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @ProjectId = ProjectId
     FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
@@ -122,8 +122,9 @@ BEGIN
         UpdatedBy            = @ActorUserId
     WHERE FinancialId = @FinancialId;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Financial', CAST(@FinancialId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.Financial', CAST(@FinancialId AS NVARCHAR(64)),
+            @ProjectId, NULLIF(LEFT(@Title, 255), N''), @Before,
             (SELECT * FROM dbo.ufn_Financial_Row(@FinancialId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

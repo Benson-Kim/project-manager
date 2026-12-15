@@ -15,7 +15,7 @@ import {
   textColumn,
 } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
-import { addUndo, formCellSaver } from "@/components/ui/data-view/datasheet";
+import { addUndo } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { ProjectLink } from "@/components/ui/project-link";
@@ -28,6 +28,7 @@ import type { OptionColor } from "@/lib/lookup-lists";
 import type { ViewMode } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { formatDate } from "@/lib/format";
+import { personCellSaver } from "@/modules/people/schemas/person-ref";
 import type { ProjectPicker } from "@/modules/projects/project-options";
 import {
   TODO_ITEM_SORT,
@@ -38,7 +39,7 @@ import {
   type TodoItemListRow,
   type TodoItemRow,
 } from "../schemas/todo-item";
-import { todoItemFormValues } from "../schemas/todo-item-form";
+import { TODO_ASSIGNEE, todoItemFormValues } from "../schemas/todo-item-form";
 import {
   createTodoItemAction,
   reorderTodoItemAction,
@@ -214,7 +215,7 @@ function CalendarMarker({
   );
 }
 
-function buildColumns(
+export function buildColumns(
   rows: Row[],
   canReorder: boolean,
   projects: ProjectPicker | undefined,
@@ -275,8 +276,8 @@ function buildColumns(
       key: "Assignee",
       header: messages.todoItems.assignee,
       priority: 2,
-      field: "assignee",
-      value: (r) => r.Assignee,
+      field: TODO_ASSIGNEE.field,
+      value: TODO_ASSIGNEE.label,
       placeholder: P.assignee,
       maxLength: 255,
     }),
@@ -344,9 +345,10 @@ function buildColumns(
 }
 
 /** Datasheet edits go through the same update action as the Sheet (ADR-0023). */
-const saveFormCell = formCellSaver<Row, TodoItemRow>(
+export const saveTodoCell = personCellSaver<Row, TodoItemRow>(
   (row) => ({ ...todoItemFormValues(row), localNow: localWallClock() }),
   updateTodoItemAction,
+  { rowId: (row) => row.TodoItemId, cells: [TODO_ASSIGNEE] },
 );
 /** The to-do rule per row (ADR-0021): own to-dos, or every to-do of projects you manage. */
 const canEditRow = rowAllows("todo-items:update");
@@ -421,7 +423,7 @@ export function TodoView({
     canEdit: canEditRow,
     rowId: todoId,
     setCell: setTodoCellAction,
-    fallback: saveFormCell,
+    fallback: saveTodoCell,
     before: "Reorder",
   });
 

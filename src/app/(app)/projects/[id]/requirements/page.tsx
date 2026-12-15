@@ -1,3 +1,4 @@
+import { RecordAttachments } from "@/modules/file-storage/components/record-attachments";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -110,6 +111,7 @@ export default async function RequirementsPage({
     orNotFound(listColumnLabels(projectId, session.userId)),
     orNotFound(listRegisterColumns(projectId, session.userId)),
   ]);
+  if (!allows("requirements:read")) notFound();
 
   // A deep link to a requirement from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);
@@ -187,6 +189,16 @@ export default async function RequirementsPage({
         linkRules={linkRules}
         deliverableOptions={deliverableOptions}
         canEdit={isNew ? canCreate : canEdit}
+        attachments={
+          selected ? (
+            <RecordAttachments
+              owner="requirement"
+              ownerId={selected.RequirementId}
+              actorUserId={session.userId}
+              canEdit={canEdit}
+            />
+          ) : null
+        }
         canDelete={canDelete}
       />
     </>

@@ -100,8 +100,9 @@ BEGIN
     INSERT INTO app.DailyActivityFile (DailyActivityId, FileAttachmentId, IsInline)
     VALUES (@DailyActivityId, @Id, ISNULL(@IsInline, 0));
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson)
-    VALUES (@ActorUserId, N'Create', N'app.FileAttachment', CAST(@Id AS NVARCHAR(64)),
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+    VALUES (@ActorUserId, @ProjectId, N'Create', N'app.FileAttachment', CAST(@Id AS NVARCHAR(64)),
+            NULLIF(LEFT(@FileName, 255), N''),
             (SELECT f.FileAttachmentId, l.DailyActivityId, f.ProjectId, f.FileName, f.ContentType,
                     f.SizeBytes, f.Sha256, f.StorageLocation, l.IsInline
              FROM app.FileAttachment f

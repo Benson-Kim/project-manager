@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { previewText, type RichCellView } from "@/components/ui/data-view/datasheet";
+import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import {
@@ -44,6 +45,8 @@ import {
   type Sibling,
 } from "../schemas/minutes";
 import { decisionTitle } from "../schemas/meeting-form";
+import type { LayoutSectionKey } from "../schemas/print-layout";
+import type { PrintTemplateRow } from "../schemas/print-template";
 import {
   MinutesContext,
   type DeleteTarget,
@@ -56,9 +59,27 @@ import { ActionItemsTable } from "./action-items-table";
 import { CustomSections, SectionHeading } from "./minutes-sections";
 import { AgendaItemForm, OnHoldReasonDialog } from "./minutes-forms";
 import { ActionDoneBox, ActionStatusCell, AgendaBlock, OverdueBadge } from "./minutes-tree";
+import type { RichRenderer } from "./minutes-document";
+import { MinutesPrintLayout } from "./minutes-print-layout";
+import { richFromViews } from "./minutes-rich";
 import { notifySaved } from "@/lib/cross-window";
+import { useEditGate } from "@/modules/edit-sessions/components/edit-presence";
 
 const M = messages.meetings;
+const P = messages.minutesPrint;
+
+/** What the print layout needs beside the minutes: whose page it is and what it may become. */
+export interface MinutesPrintOptions {
+  projectName: string;
+  userId: number;
+  /** The reader's personal templates and this project's shared ones. */
+  templates: readonly PrintTemplateRow[];
+  canShare: boolean;
+  /** The meeting's own formatted fields, rendered on the server. */
+  meetingViews: Partial<Record<"Objective" | "Description" | "Conclusion", RichCellView>>;
+}
+
+type MinutesMode = "editor" | "print";
 
 function requestReorder(
   meetingId: number,
@@ -128,9 +149,9 @@ export function MinutesEditor({
   roster,
   today,
   meetingsHref,
-  canCreate,
-  canEdit,
-  canDelete,
+  canCreate: mayCreate,
+  canEdit: mayEdit,
+  canDelete: mayDelete,
   canLogDecision,
   decisionsHref,
   canLogAssumption,
@@ -141,6 +162,7 @@ export function MinutesEditor({
   taskOptions,
   notes,
   conclusion,
+  print,
 }: {
   workspace: MeetingWorkspace;
   /** Each discussion point's formatted view, rendered on the server (RichTextView). */
@@ -166,7 +188,14 @@ export function MinutesEditor({
   notes?: React.ReactNode;
   /** The meeting's conclusion form, shown after the sections a user added. */
   conclusion?: React.ReactNode;
+  /** Offers the print layout beside the editor. */
+  print?: MinutesPrintOptions;
 }) {
+  const canCreate = useEditGate(mayCreate);
+  const canEdit = useEditGate(mayEdit);
+  const canDelete = useEditGate(mayDelete);
+  const [mode, setMode] = useState<MinutesMode>("editor");
+  const { leave } = useUnsavedPart("minutes-mode", false);
   const router = useRouter();
   const { announce } = useAnnouncer();
   const meetingId = workspace.meeting.MeetingId;
@@ -418,6 +447,12 @@ export function MinutesEditor({
     },
     [sectionViews],
   );
+  const meetingViews = print?.meetingViews;
+  const rich = useMemo<RichRenderer>(
+    () =>
+      richFromViews({ points: pointViews, sections: sectionViews, meeting: meetingViews ?? {} }),
+    [pointViews, sectionViews, meetingViews],
+  );
 
   const context: MinutesContextValue = {
     meetingId,
@@ -454,148 +489,195 @@ export function MinutesEditor({
 
   const siblings = agendaSiblings(tree);
 
-  return (
-    <MinutesContext.Provider value={context}>
-      <div className="flex flex-col gap-6" data-testid="minutes">
-        <section aria-labelledby="agenda-heading" className="flex flex-col gap-3">
-          <SectionHeading
-            sectionKey="Agenda"
-            fallback={M.agenda}
-            heading={(title) => (
-              <h3
-                id="agenda-heading"
-                tabIndex={-1}
-                data-focus-key="agenda-heading"
-                className="text-sm font-medium text-ink focus:outline-none"
+  const failureAlert = failure ? (
+    <div
+      role="alert"
+      className="flex flex-col gap-2 rounded-md border border-danger bg-danger-soft p-3 text-sm text-ink"
+    >
+      <p>{failure.message}</p>
+      {failure.stale ? (
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setFailure(null);
+              router.refresh();
+              notifySaved();
+            }}
+          >
+            {M.reload}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  // The editor's blocks in the order a meeting is written in; the print layout opens each in place.
+  const blocks = {
+    Agenda: (
+      <section aria-labelledby="agenda-heading" className="flex flex-col gap-3">
+        <SectionHeading
+          sectionKey="Agenda"
+          fallback={M.agenda}
+          heading={(title) => (
+            <h3
+              id="agenda-heading"
+              tabIndex={-1}
+              data-focus-key="agenda-heading"
+              className="text-sm font-medium text-ink focus:outline-none"
+            >
+              {title}
+            </h3>
+          )}
+        />
+        {mode === "editor" ? failureAlert : null}
+        {tree.length === 0 ? (
+          <p className="text-sm text-ink-muted">{M.noAgenda}</p>
+        ) : (
+          <ol aria-label={M.agenda} className="flex flex-col gap-4">
+            {tree.map((node, index) => (
+              <AgendaBlock
+                key={node.item.MeetingAgendaItemId}
+                node={node}
+                position={index + 1}
+                siblings={siblings}
+              />
+            ))}
+          </ol>
+        )}
+        {canCreate ? (
+          adding ? (
+            <AgendaItemForm
+              onDone={() => {
+                setAdding(false);
+                focusSoon("agenda-add");
+              }}
+            />
+          ) : (
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11"
+                data-focus-key="agenda-add"
+                onClick={() => setAdding(true)}
               >
+                {M.addAgendaItem}
+              </Button>
+            </div>
+          )
+        ) : null}
+      </section>
+    ),
+    Summary: notes,
+    AddedSections: <CustomSections sections={shown.sections} />,
+    Conclusion: conclusion,
+    CarryOver: (
+      <section
+        aria-labelledby="carried-over-heading"
+        data-testid="carried-over"
+        className="flex flex-col gap-2 rounded-md border border-accent bg-accent-soft p-4"
+      >
+        <div className="flex flex-col gap-0.5">
+          <SectionHeading
+            sectionKey="CarryOver"
+            fallback={M.carriedOver}
+            heading={(title) => (
+              <h3 id="carried-over-heading" className="text-sm font-medium text-ink">
                 {title}
               </h3>
             )}
           />
-          {failure ? (
-            <div
-              role="alert"
-              className="flex flex-col gap-2 rounded-md border border-danger bg-danger-soft p-3 text-sm text-ink"
-            >
-              <p>{failure.message}</p>
-              {failure.stale ? (
-                <div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setFailure(null);
-                      router.refresh();
-                      notifySaved();
-                    }}
-                  >
-                    {M.reload}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-          {tree.length === 0 ? (
-            <p className="text-sm text-ink-muted">{M.noAgenda}</p>
-          ) : (
-            <ol aria-label={M.agenda} className="flex flex-col gap-4">
-              {tree.map((node, index) => (
-                <AgendaBlock
-                  key={node.item.MeetingAgendaItemId}
-                  node={node}
-                  position={index + 1}
-                  siblings={siblings}
-                />
-              ))}
-            </ol>
-          )}
-          {canCreate ? (
-            adding ? (
-              <AgendaItemForm
-                onDone={() => {
-                  setAdding(false);
-                  focusSoon("agenda-add");
-                }}
-              />
-            ) : (
-              <div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11"
-                  data-focus-key="agenda-add"
-                  onClick={() => setAdding(true)}
+          <p className="text-xs text-ink-muted">{M.carriedOverHint}</p>
+        </div>
+        {carried.length === 0 ? (
+          <p className="text-sm text-ink-muted">{M.noCarriedOver}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-line">
+            {carried.map(({ action, overdue: late }) => {
+              const name = itemName(action.Action, M.action);
+              return (
+                <li
+                  key={action.MeetingActionItemId}
+                  data-testid="carried-over-action"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
                 >
-                  {M.addAgendaItem}
-                </Button>
-              </div>
-            )
-          ) : null}
-        </section>
-
-        {notes}
-
-        <CustomSections sections={shown.sections} />
-
-        {conclusion}
-
-        <section
-          aria-labelledby="carried-over-heading"
-          data-testid="carried-over"
-          className="flex flex-col gap-2 rounded-md border border-accent bg-accent-soft p-4"
-        >
-          <div className="flex flex-col gap-0.5">
-            <SectionHeading
-              sectionKey="CarryOver"
-              fallback={M.carriedOver}
-              heading={(title) => (
-                <h3 id="carried-over-heading" className="text-sm font-medium text-ink">
-                  {title}
-                </h3>
-              )}
-            />
-            <p className="text-xs text-ink-muted">{M.carriedOverHint}</p>
-          </div>
-          {carried.length === 0 ? (
-            <p className="text-sm text-ink-muted">{M.noCarriedOver}</p>
-          ) : (
-            <ul className="flex flex-col divide-y divide-line">
-              {carried.map(({ action, overdue: late }) => {
-                const name = itemName(action.Action, M.action);
-                return (
-                  <li
-                    key={action.MeetingActionItemId}
-                    data-testid="carried-over-action"
-                    className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
-                  >
-                    <ActionDoneBox action={action} name={name} />
-                    <span className="min-w-0 grow basis-48 text-ink wrap-anywhere">
-                      {action.Action}
+                  <ActionDoneBox action={action} name={name} />
+                  <span className="min-w-0 grow basis-48 text-ink wrap-anywhere">
+                    {action.Action}
+                  </span>
+                  {action.AssigneeName ? (
+                    <span className="text-ink-muted">{action.AssigneeName}</span>
+                  ) : null}
+                  {action.DueDate ? (
+                    <span className="text-ink-muted tabular-nums">
+                      {formatDate(action.DueDate)}
                     </span>
-                    {action.AssigneeName ? (
-                      <span className="text-ink-muted">{action.AssigneeName}</span>
-                    ) : null}
-                    {action.DueDate ? (
-                      <span className="text-ink-muted tabular-nums">
-                        {formatDate(action.DueDate)}
-                      </span>
-                    ) : null}
-                    {late ? <OverdueBadge /> : null}
-                    <Link
-                      href={`${meetingsHref}/${action.FromMeetingId}`}
-                      aria-label={M.openCarriedMeeting(action.FromSubject ?? messages.app.untitled)}
-                      className="text-accent print:text-ink-muted"
-                    >
-                      {M.carriedFrom(action.FromSubject ?? messages.app.untitled)}
-                    </Link>
-                    <ActionStatusCell action={action} name={name} />
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-        <ActionItemsTable actions={shown.actionItems} />
+                  ) : null}
+                  {late ? <OverdueBadge /> : null}
+                  <Link
+                    href={`${meetingsHref}/${action.FromMeetingId}`}
+                    aria-label={M.openCarriedMeeting(action.FromSubject ?? messages.app.untitled)}
+                    className="text-accent print:text-ink-muted"
+                  >
+                    {M.carriedFrom(action.FromSubject ?? messages.app.untitled)}
+                  </Link>
+                  <ActionStatusCell action={action} name={name} />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    ),
+    ActionItems: <ActionItemsTable actions={shown.actionItems} />,
+  } satisfies Partial<Record<LayoutSectionKey, React.ReactNode>>;
+
+  const switchTo = (next: MinutesMode) => {
+    if (next !== mode) leave(() => setMode(next));
+  };
+
+  return (
+    <MinutesContext.Provider value={context}>
+      <div className="flex flex-col gap-6" data-testid="minutes" data-minutes-mode={mode}>
+        {print ? (
+          <div role="group" aria-label={P.modes} className="flex flex-wrap gap-1 print:hidden">
+            {(["editor", "print"] as const).map((each) => (
+              <Button
+                key={each}
+                type="button"
+                size="compact"
+                variant={mode === each ? "primary" : "secondary"}
+                aria-pressed={mode === each}
+                data-testid={`minutes-mode-${each}`}
+                onClick={() => switchTo(each)}
+              >
+                {each === "editor" ? P.editorMode : P.printLayoutMode}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {print && mode === "print" ? (
+          <>
+            {failureAlert}
+            <MinutesPrintLayout
+              workspace={shown}
+              projectId={projectId}
+              projectName={print.projectName}
+              userId={print.userId}
+              today={today}
+              templates={print.templates}
+              canEdit={canEdit}
+              canShare={print.canShare}
+              rich={rich}
+              blocks={blocks}
+              leave={leave}
+            />
+          </>
+        ) : (
+          Object.entries(blocks).map(([key, block]) => <Fragment key={key}>{block}</Fragment>)
+        )}
       </div>
 
       <ConfirmDialog

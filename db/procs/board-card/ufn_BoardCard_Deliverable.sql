@@ -23,7 +23,7 @@ RETURNS TABLE
 AS
 RETURN
     SELECT CASE WHEN @KeyDeliverableId IS NULL THEN 'none'
-                WHEN da.AccessLevel IS NULL THEN 'restricted'
+                WHEN da.AccessLevel IS NULL OR dcr.CanRead = 0 OR dvis.CanSee = 0 THEN 'restricted'
                 WHEN kd.KeyDeliverableId IS NULL OR kd.IsDeleted = 1 THEN 'removed'
                 ELSE 'live'
            END AS DeliverableState,
@@ -45,7 +45,12 @@ RETURN
     FROM (SELECT @KeyDeliverableId AS Id) AS src
     LEFT JOIN app.KeyDeliverable AS kd ON kd.KeyDeliverableId = src.Id
     OUTER APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, kd.ProjectId, 0) AS da
-    CROSS APPLY (SELECT CASE WHEN da.AccessLevel IS NOT NULL AND kd.IsDeleted = 0
+    OUTER APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, kd.ProjectId, N'key-deliverables') AS dcr
+    OUTER APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) AS dvis
+    CROSS APPLY (SELECT CASE WHEN da.AccessLevel IS NOT NULL
+                                  AND ISNULL(dcr.CanRead, 1) = 1
+                                  AND ISNULL(dvis.CanSee, 1) = 1
+                                  AND kd.IsDeleted = 0
                              THEN 1 ELSE 0 END AS Visible) AS v
     OUTER APPLY (
         SELECT COUNT(*) AS RequirementCount,
@@ -57,6 +62,8 @@ RETURN
                SUM(CASE WHEN r.[MoSCoW] = 'W' THEN 1 ELSE 0 END) AS WontCount
         FROM app.RequirementDeliverable AS d
         JOIN app.Requirement AS r ON r.RequirementId = d.RequirementId AND r.IsDeleted = 0 AND d.LinkStatus <> 'Retired'
+        CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, r.ProjectId, N'requirements') AS rcr
         WHERE d.KeyDeliverableId = kd.KeyDeliverableId AND v.Visible = 1
+          AND rcr.CanRead = 1
     ) AS rc;
 GO

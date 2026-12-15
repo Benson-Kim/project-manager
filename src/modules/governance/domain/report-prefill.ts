@@ -32,8 +32,17 @@ export interface SourceDeliverable {
   notes: string;
   stageId: number | null;
   isWorkPackage: boolean;
+  isMilestone: boolean;
   actualDate: string | null;
   deadline: string | null;
+  /** Its product description, when the product register holds one (ADR-0094). */
+  description?: SourceProductDescription | null;
+}
+
+/** What the product register says about a product: its status and the date it is due. */
+export interface SourceProductDescription {
+  status: string;
+  targetDate: string | null;
 }
 
 /**
@@ -157,6 +166,8 @@ export interface ReportSources {
   /** The reporting period, where the report covers one. */
   periodStart: string | null;
   periodEnd: string | null;
+  /** The whole plan's percent done, as the plan rolls it up; null when there is no plan. */
+  progressPct: number | null;
 }
 
 /** An empty set of sources, which is what a project with nothing in its registers gives. */
@@ -184,6 +195,7 @@ export function emptySources(projectName: string): ReportSources {
     subjectEntry: null,
     periodStart: null,
     periodEnd: null,
+    progressPct: null,
   };
 }
 
@@ -199,11 +211,23 @@ function overviewFor(reportType: ReportType): ReportOverview {
 
 const textOf = (value: string | null | undefined): string => value ?? "";
 
+/**
+ * A described product reports the register's status, with the target it is due by; anything
+ * else reports the plan's status.
+ */
+function productStatus(item: SourceDeliverable): string {
+  const description = item.description;
+  if (!description) return item.status;
+  return description.targetDate
+    ? `${description.status} (target ${description.targetDate})`
+    : description.status;
+}
+
 function toProductLine(item: SourceDeliverable): ProductLine {
   return {
     reference: item.reference,
     name: item.name,
-    status: item.status,
+    status: productStatus(item),
     notes: item.notes,
   };
 }
@@ -261,9 +285,13 @@ function completedInPeriod(item: SourceDeliverable, sources: ReportSources): boo
   return true;
 }
 
-/** Whether an item is still ahead: not finished, or due after the period closes. */
+/**
+ * Whether an item is still ahead: not finished, not approved in the product register, or due
+ * after the period closes.
+ */
 function dueAfterPeriod(item: SourceDeliverable, sources: ReportSources): boolean {
   if (item.actualDate !== null) return false;
+  if (item.description?.status === "Approved") return false;
   if (sources.periodEnd && item.deadline && item.deadline < sources.periodEnd) return true;
   return true;
 }
@@ -487,6 +515,33 @@ export function buildPidDraft(sources: ReportSources): ReportBody {
   };
 }
 
+/** Build the first draft of a status pack. The statuses stay unset until the author judges them. */
+export function buildStatusPackDraft(sources: ReportSources): ReportBody {
+  const open = sources.registerEntries.filter(isOpen);
+  return {
+    reportType: "PSR",
+    overview: overviewFor("PSR"),
+    executiveSummary: "",
+    statusComment: "",
+    progressPct: sources.progressPct,
+    scheduleRag: null,
+    budgetRag: null,
+    scopeRag: null,
+    riskRag: null,
+    scheduleNotes: "",
+    financialNotes: "",
+    accomplishments: sources.deliverables
+      .filter((item) => completedInPeriod(item, sources))
+      .map(toProductLine),
+    nextPeriodPlan: sources.deliverables
+      .filter((item) => dueAfterPeriod(item, sources))
+      .map(toProductLine),
+    milestones: sources.deliverables.filter((item) => item.isMilestone).map(toProductLine),
+    keyRisks: open.filter((entry) => !isRequestForChange(entry)).map(toRegisterLine),
+    decisionsRequired: "",
+  };
+}
+
 /** Build the first draft of whichever document was asked for. */
 export function buildReportDraftFromRegisters(
   reportType: ReportType,
@@ -509,5 +564,7 @@ export function buildReportDraftFromRegisters(
       return buildLessonsDraft(sources);
     case "PID":
       return buildPidDraft(sources);
+    case "PSR":
+      return buildStatusPackDraft(sources);
   }
 }

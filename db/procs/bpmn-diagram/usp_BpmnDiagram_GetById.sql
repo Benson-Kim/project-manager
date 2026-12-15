@@ -19,7 +19,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'bpmn:read', @AllowProjectless = 0;
 
     SELECT BpmnDiagramId, ProjectId, Name, DiagramJson, CAST(RowVer AS BIGINT) AS RowVer
     FROM app.BpmnDiagram

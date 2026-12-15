@@ -21,6 +21,8 @@ export interface LineValues {
   costCategory: string;
   fundingSource: string;
   supplier: string;
+  /** "" names no supplier record; the free-text supplier stays for older lines. */
+  supplierId: string;
   glAccount: string;
   taxProfileId: string;
   isRecurrent: boolean;
@@ -42,6 +44,7 @@ export function lineValues(line: LineDto, years: readonly number[]): LineValues 
     costCategory: line.costCategory ?? "",
     fundingSource: line.fundingSource ?? "",
     supplier: line.supplier ?? "",
+    supplierId: line.supplierId === null ? "" : String(line.supplierId),
     glAccount: line.glAccount ?? "",
     taxProfileId: line.taxProfileId === null ? "" : String(line.taxProfileId),
     isRecurrent: line.isRecurrent,
@@ -63,6 +66,8 @@ export function withCell(line: LineDto, field: string, value: string): LineDto {
       return { ...line, [field]: value || null };
     case "taxProfileId":
       return { ...line, taxProfileId: value ? Number(value) : null };
+    case "supplierId":
+      return { ...line, supplierId: value ? Number(value) : null };
     case "isRecurrent":
       return { ...line, isRecurrent: value === "on" };
     default:
@@ -82,6 +87,7 @@ export function newLineValues(
     costCategory: draft.costCategory ?? "",
     fundingSource: draft.fundingSource ?? "",
     supplier: "",
+    supplierId: draft.supplierId ?? "",
     glAccount: "",
     taxProfileId: draft.taxProfileId ?? "",
     isRecurrent: draft.isRecurrent === "on",

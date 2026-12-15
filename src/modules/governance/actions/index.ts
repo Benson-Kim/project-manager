@@ -9,6 +9,11 @@ import {
 } from "../repository/governance-settings";
 import { createLesson, deleteLesson, updateLesson } from "../repository/lessons";
 import {
+  createProductDescription,
+  deleteProductDescription,
+  updateProductDescription,
+} from "../repository/product-descriptions";
+import {
   approveQualityRecord,
   createFollowOnAction,
   createProjectBenefit,
@@ -29,6 +34,11 @@ import {
   updateProjectStage,
 } from "../repository/stages-tolerances";
 import { createLessonInput, deleteLessonInput, updateLessonInput } from "../schemas/lesson";
+import {
+  createProductDescriptionInput,
+  deleteProductDescriptionInput,
+  updateProductDescriptionInput,
+} from "../schemas/product-description";
 import { setProjectGovernanceModeInput, updateGovernanceSettingsInput } from "../schemas/settings";
 import {
   approveQualityRecordInput,
@@ -50,6 +60,7 @@ import {
   setToleranceInput,
   updateStageInput,
 } from "../schemas/stage-tolerance";
+import { AppError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { getProjectById } from "@/modules/projects/repository/projects";
 import { qualityGatePassed, unmetCriteria } from "../domain/quality-criteria";
@@ -67,6 +78,7 @@ import {
 import {
   deleteReportInput,
   finalizeReportInput,
+  reportTypesFor,
   setApprovalsInput,
   setDistributionInput,
   startReportInput,
@@ -199,6 +211,37 @@ export const deleteQualityRecordAction = action({
   handler: (input, ctx) => deleteQualityRecord(input, ctx.session.userId),
 });
 
+/**
+ * The product register (ADR-0094). Same gate as the quality register: `governance:*` resolves to
+ * the project's Manager level and each proc asserts it again. The quality register and the
+ * report drafts read the descriptions, so a change revalidates the quality page too.
+ */
+const PRODUCTS_PAGE = "/projects/[id]/governance/products";
+
+export const createProductDescriptionAction = action({
+  name: "governance.createProductDescription",
+  schema: createProductDescriptionInput,
+  permission: "governance:create",
+  revalidate: [PRODUCTS_PAGE, QUALITY_PAGE],
+  handler: (input, ctx) => createProductDescription(input, ctx.session.userId),
+});
+
+export const updateProductDescriptionAction = action({
+  name: "governance.updateProductDescription",
+  schema: updateProductDescriptionInput,
+  permission: "governance:update",
+  revalidate: [PRODUCTS_PAGE, QUALITY_PAGE],
+  handler: (input, ctx) => updateProductDescription(input, ctx.session.userId),
+});
+
+export const deleteProductDescriptionAction = action({
+  name: "governance.deleteProductDescription",
+  schema: deleteProductDescriptionInput,
+  permission: "governance:delete",
+  revalidate: [PRODUCTS_PAGE, QUALITY_PAGE],
+  handler: (input, ctx) => deleteProductDescription(input, ctx.session.userId),
+});
+
 export const createProjectBenefitAction = action({
   name: "governance.createBenefit",
   schema: createProjectBenefitInput,
@@ -292,6 +335,9 @@ export const startGovernanceReportAction = action({
   revalidate: [REPORTS_PAGE],
   handler: async (input, ctx) => {
     const project = await getProjectById(input.projectId, ctx.session.userId);
+    if (!reportTypesFor(project.GovernanceMode).includes(input.reportType)) {
+      throw new AppError("VALIDATION", messages.governance.reports.typeNotOffered);
+    }
     const sources = await gatherReportSources(input.projectId, ctx.session.userId, project, {
       reportType: input.reportType,
       stageId: input.stageId,
@@ -302,7 +348,7 @@ export const startGovernanceReportAction = action({
     });
     const body = buildReportDraftFromRegisters(input.reportType, sources);
     return createGovernanceReport(
-      { ...input, nextRevisionDate: null, documentLink: null, body },
+      { ...input, nextRevisionDate: null, documentLink: null, overallRag: "Green", body },
       ctx.session.userId,
     );
   },

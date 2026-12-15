@@ -2,42 +2,12 @@
 // another framework, the assignee role kept in the WBS assignee list and its RowVer bump, decision rows,
 // stale writes, access, audit, the 40-column cap under parallel adds and a race for a one-per-row role. Creates throwaway projects, so never point it
 // at a real database. Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (.env fills gaps).
-if (!process.env.DB_NAME || (process.env.DB_NAME.trim().toLowerCase() === "projectmanager" && !process.env.CI)) {
-  console.error("Set DB_NAME to a test database (e.g. ProjectManager_t1028): ProjectManager is the real one.");
-  process.exit(1);
-}
-try {
-  require("fs")
-    .readFileSync(".env", "utf8")
-    .split(/\r?\n/)
-    .forEach((l) => {
-      const m = l.match(/^([A-Z_0-9]+)=(.*)$/);
-      if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
-    });
-} catch {
-  // No .env: the environment must carry the DB_* values (CI).
-}
-const sql = require("mssql");
+const { exec, ok, run } = require("./support/harness.cjs");
 const { openAuditTrail } = require("./support/audit-trail.cjs");
 
 const PM = 3;
 const OUTSIDER = 5;
-let pool;
-let failures = 0;
-let passes = 0;
 
-async function exec(proc, params) {
-  const req = pool.request();
-  for (const [k, v] of Object.entries(params)) req.input(k, v);
-  return (await req.execute(proc)).recordsets;
-}
-function ok(cond, label) {
-  if (cond) passes++;
-  else {
-    failures++;
-    console.log("FAIL", label);
-  }
-}
 async function code(promise) {
   try {
     await promise;
@@ -118,13 +88,7 @@ async function removeStakeholder(s) {
   await exec("usp_Stakeholder_Delete", { StakeholderId: s, RowVer: row.RowVer, ActorUserId: PM });
 }
 
-(async () => {
-  pool = await sql.connect({
-    server: process.env.DB_SERVER || "localhost", port: Number(process.env.DB_PORT || 1433),
-    user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_NAME,
-    options: { trustServerCertificate: true, encrypt: true },
-    connectionTimeout: 60000, requestTimeout: 60000,
-  });
+run(async () => {
   trail = await openAuditTrail(exec);
 
   const p = await project(`Rm ${Date.now()}`);
@@ -283,11 +247,4 @@ async function removeStakeholder(s) {
     !liveMembers.some((r) => r.StakeholderId === holder) && !liveCells.some((r) => r.StakeholderId === holder),
     "a soft-deleted stakeholder leaves the members and the cells",
   );
-
-  console.log(`responsibility-matrix-procs: ${passes} passed, ${failures} failed`);
-  await pool.close();
-  process.exit(failures ? 1 : 0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(2);
 });

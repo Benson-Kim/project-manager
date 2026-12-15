@@ -18,8 +18,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @CurrentVer BIGINT, @RowProjectId INT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId
+    DECLARE @CurrentVer BIGINT, @RowProjectId INT, @DisplayName NVARCHAR(255);
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT), @RowProjectId = ProjectId,
+           @DisplayName = NULLIF(LEFT(LTRIM(RTRIM(Requirement)), 255), N'')
     FROM app.Requirement WHERE RequirementId = @RequirementId AND IsDeleted = 0;
     IF @CurrentVer IS NULL
         THROW 50001, N'NOT_FOUND:Requirement not found', 1;
@@ -62,11 +63,19 @@ BEGIN
         THROW 50002, N'CONFLICT:Requirement was modified by someone else', 1;
     END
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.Requirement', CAST(@RequirementId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Requirement', CAST(@RequirementId AS NVARCHAR(64)),
+            @DisplayName, @Before,
             (SELECT AcceptanceCriteria, EstimateDays, OwnerStakeholderId
              FROM app.Requirement WHERE RequirementId = @RequirementId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
+
+    -- A requirement's tick, estimate or allocation feeds its deliverables' progress (migration 131).
+    EXEC internal.usp_KeyDeliverable_RollUp @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Requirement', @EntityId = @RequirementId;
+
+    EXEC internal.usp_SearchDocument_Sync @EntityName = N'requirement', @EntityId = @RequirementId;
 
     COMMIT;
 

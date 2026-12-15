@@ -1,8 +1,10 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { criticalPath } from "../schemas/critical-path";
-import { buildWbs, itemProgress, type WbsItem } from "../schemas/wbs";
+import { scheduleAnalysis } from "../schemas/critical-path";
+import { buildWbs, EQUAL_ROLLUP, itemProgress, type WbsItem } from "../schemas/wbs";
+import { calendarFor, EVERY_DAY } from "../schemas/work-calendar";
+import type { BaselineItem } from "../schemas/baseline";
 import type { DependencyType, WbsLink } from "../schemas/wbs-dependencies";
 import { GanttBoard } from "../components/gantt-board";
 import { GanttCard, GanttMilestone } from "../components/gantt-card";
@@ -72,6 +74,7 @@ describe("readGanttDisplay & readStoredGanttDisplay", () => {
       assignees: true,
       milestones: false,
       criticalPath: true,
+      branchSlack: false,
     });
   });
 
@@ -185,7 +188,7 @@ describe("GanttCard, GanttMilestone, and GanttBoard critical path rendering", ()
     ];
     const links: WbsLink[] = [link(1, 1, 5, "FS")];
     const wbs = buildWbs(items);
-    const crit = criticalPath(wbs, links);
+    const crit = scheduleAnalysis(wbs, links);
 
     expect(crit.itemIds.has(1)).toBe(true);
     expect(crit.itemIds.has(2)).toBe(true);
@@ -280,10 +283,11 @@ describe("GanttCard, GanttMilestone, and GanttBoard critical path rendering", ()
         timeline,
         today: d("2026-01-01"),
         display: criticalPathOn,
-        progress: itemProgress(wbs),
+        progress: itemProgress(wbs, EQUAL_ROLLUP),
         milestones: [],
         criticalIds: crit.itemIds,
         criticalLinkIds: crit.linkIds,
+        calendar: EVERY_DAY,
         selectedId: null,
         listingId: null,
         on: {
@@ -297,5 +301,116 @@ describe("GanttCard, GanttMilestone, and GanttBoard critical path rendering", ()
     );
     expect(boardHtml).toContain('data-testid="gantt-group-2-pill" data-critical="true"');
     expect(boardHtml).toContain('data-testid="gantt-lane-3-label" data-critical="true"');
+  });
+});
+
+describe("schedule truth on the Gantt", () => {
+  const handlers = {
+    select: () => {},
+    requirements: () => {},
+    menu: () => {},
+    open: () => {},
+    flush: () => {},
+  };
+
+  function board(
+    extra: Record<string, unknown>,
+    items: WbsItem[] = [item(1, null, "2026-01-05", "2026-01-09")],
+  ) {
+    const wbs = buildWbs(items);
+    const timeline = makeTimeline(
+      "day",
+      { min: d("2026-01-01"), max: d("2026-01-14") },
+      d("2026-01-01"),
+    );
+    return renderToStaticMarkup(
+      React.createElement(GanttBoard, {
+        scrollRef: { current: null },
+        wbs,
+        links: [],
+        timeline,
+        today: d("2026-01-01"),
+        display: criticalPathOn,
+        progress: itemProgress(wbs, EQUAL_ROLLUP),
+        milestones: [],
+        calendar: EVERY_DAY,
+        selectedId: null,
+        listingId: null,
+        on: handlers,
+        ...extra,
+      }),
+    );
+  }
+
+  it("shades the days off only when the project does not work every day", () => {
+    expect(board({})).not.toContain('data-testid="gantt-day-off"');
+    const monFri = board({ calendar: calendarFor("MonFri", 62, []) });
+    // 2026-01-01 to 2026-01-14 holds two weekends at least.
+    expect(monFri.match(/data-testid="gantt-day-off"/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+  });
+
+  it("marks a branch-local critical card apart from the global path, and badges an overrun", () => {
+    const html = board({
+      criticalIds: new Set<number>(),
+      branchIds: new Set([1]),
+      schedule: new Map([
+        [
+          1,
+          {
+            earlyStart: d("2026-01-05"),
+            earlyFinish: d("2026-01-09"),
+            lateStart: d("2026-01-02"),
+            lateFinish: d("2026-01-06"),
+            totalFloatDays: -3,
+            freeFloatDays: -3,
+            isNegativeFloat: true,
+          },
+        ],
+      ]),
+    });
+    expect(html).toContain('data-branch-critical="true"');
+    expect(html).toContain("outline-warning");
+    expect(html).not.toContain('data-testid="gantt-card-1" data-critical="true"');
+    expect(html).toContain('data-testid="gantt-card-1-late"');
+    expect(html).toContain("3 d late");
+  });
+
+  it("draws the baseline bar and the start and finish variance in working days", () => {
+    const base: BaselineItem = {
+      id: 1,
+      start: d("2026-01-02"),
+      end: d("2026-01-07"),
+      plannedHours: null,
+      plannedBudget: null,
+      isMilestone: false,
+      isSummary: false,
+      percentComplete: null,
+      deletedSince: false,
+    };
+    const html = board({ baseline: new Map([[1, base]]), calendar: calendarFor("MonFri", 62, []) });
+    expect(html).toContain('data-testid="gantt-card-1-baseline"');
+    // Start moved Fri 01-02 to Mon 01-05: one working day. End moved Wed 01-07 to Fri 01-09: two.
+    expect(html).toContain('data-testid="gantt-card-1-start-variance"');
+    expect(html).toContain("Starts 1 d after the baseline");
+    expect(html).toContain("Ends 2 d after the baseline");
+    const fresh = board({ baseline: new Map() });
+    expect(fresh).toContain('data-testid="gantt-card-1-new"');
+    expect(fresh).not.toContain('data-testid="gantt-card-1-baseline"');
+  });
+
+  it("offers branch-local slack only while the critical path is shown", () => {
+    const tools = (criticalPath: boolean) =>
+      renderToStaticMarkup(
+        React.createElement(GanttTools, {
+          addItem: { run: () => {}, hidden: true },
+          addMilestone: { run: () => {}, hidden: true },
+          onCopySummary: () => {},
+          display: { ...DEFAULT_GANTT_DISPLAY, criticalPath },
+          onDisplay: () => {},
+        }),
+      );
+    expect(tools(false)).not.toContain('data-testid="gantt-tools-branch-slack"');
+    expect(tools(true)).toContain('data-testid="gantt-tools-branch-slack"');
+    expect(DEFAULT_GANTT_DISPLAY.branchSlack).toBe(false);
   });
 });

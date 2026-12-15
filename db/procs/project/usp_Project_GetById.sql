@@ -22,9 +22,15 @@ BEGIN
     SELECT ProjectId,
            [ProjectName],
            [ProjectManager],
+           [ProjectManagerPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.ProjectManagerPersonId) AS ProjectManagerPersonName,
            [BusinessAnalyst],
+           [BusinessAnalystPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.BusinessAnalystPersonId) AS BusinessAnalystPersonName,
            [ProjectDocs],
            [ProjectSponsor],
+           [ProjectSponsorPersonId],
+           (SELECT p.DisplayName FROM app.Person AS p WHERE p.PersonId = Project.ProjectSponsorPersonId) AS ProjectSponsorPersonName,
            [DateOfProject],
            [ProblemStatement],
            [CurrentState],
@@ -59,9 +65,12 @@ BEGIN
            [EstimatedRoi],
            [ProjectScope],
            [KeyDependencies],
-           [GovernanceMode],
-           [ProjectCode],
-           [TailoringNotes],
+           ProjectCode,
+           GovernanceMode,
+           TailoringNotes,
+           ProgressRollupMode,
+           WorkingDaysMode,
+           WorkweekMask,
            ObjectiveAlignment = (SELECT a.Label AS label
                                  FROM app.ProjectObjectiveAlignment AS a
                                  WHERE a.ProjectId = @ProjectId
@@ -70,7 +79,8 @@ BEGIN
            PlanNote,
            CreatedAtUtc,
            UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           IsTemplate
     FROM app.Project
     WHERE ProjectId = @ProjectId AND IsDeleted = 0;
 END;

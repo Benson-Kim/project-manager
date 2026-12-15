@@ -33,6 +33,8 @@ export const boardHeaderRowSchema = z.object({
   Stamp: rowVerSchema,
   ActiveSprintId: z.number().int().nullable(),
   BacklogCount: z.number().int(),
+  /** Moves into a mapped column set the linked deliverable's status (opt-in). */
+  SyncDeliverableStatus: z.boolean(),
 });
 
 export type BoardHeaderRow = z.infer<typeof boardHeaderRowSchema>;
@@ -46,6 +48,8 @@ export type BoardHeaderRow = z.infer<typeof boardHeaderRowSchema>;
 export const boardViewColumnRowSchema = boardColumnRowSchema.extend({
   CardCount: z.number().int(),
   WipCount: z.number().int(),
+  /** The deliverable status a card's deliverable takes on entering this column, when the board syncs. */
+  MappedDeliverableStatus: z.string().nullable(),
 });
 
 export type BoardViewColumnRow = z.infer<typeof boardViewColumnRowSchema>;

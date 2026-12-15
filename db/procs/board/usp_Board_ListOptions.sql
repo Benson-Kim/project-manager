@@ -22,7 +22,7 @@ BEGIN
 
     IF @ProjectId IS NOT NULL
         EXEC dbo.usp_Project_AssertAccess
-             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer';
+             @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'boards:read';
 
     IF @Search IS NOT NULL
         SET @Search = REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[');
@@ -35,10 +35,12 @@ BEGIN
            acc.AccessLevel AS ActorAccess
     FROM app.Board b
     CROSS APPLY dbo.ufn_Board_AccessLevel(@ActorRole, @ActorUserId, b.ProjectId, b.CreatedBy) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, b.ProjectId, N'boards') cr
     LEFT JOIN app.Project p ON p.ProjectId = b.ProjectId
     WHERE b.IsDeleted = 0
       AND (b.ProjectId IS NULL OR p.IsDeleted = 0)
       AND acc.AccessLevel IS NOT NULL
+      AND cr.CanRead = 1
       AND (@ProjectId IS NULL OR b.ProjectId = @ProjectId)
       AND (ISNULL(@WithoutProject, 0) = 0 OR b.ProjectId IS NULL)
       AND (@Search IS NULL OR b.[Name] LIKE N'%' + @Search + N'%' ESCAPE N'\')

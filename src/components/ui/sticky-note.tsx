@@ -50,7 +50,7 @@ function StickyWords({ text }: { text: string }) {
 /**
  * The sticky note, the same one wherever a note is written: paper in the shared palette, a
  * header that drags it and picks its colour, and words typed straight onto it and kept when the
- * writing stops. A note with a place is left exactly where it was put.
+ * writing stops. A note with a place is left exactly where it was put; `left` draws it elsewhere.
  */
 export function StickyNote({
   text,
@@ -58,6 +58,7 @@ export function StickyNote({
   readOnly = false,
   x,
   y,
+  left,
   autoFocus = false,
   maxLength,
   placeholder = M.placeholder,
@@ -76,6 +77,8 @@ export function StickyNote({
   readOnly?: boolean;
   x?: number;
   y?: number;
+  /** The CSS left edge, for a surface that can be narrower than where the note was put. */
+  left?: string;
   autoFocus?: boolean;
   maxLength?: number;
   placeholder?: string;
@@ -98,7 +101,7 @@ export function StickyNote({
   }, [autoFocus]);
 
   const tone = STICKY_COLOR_STYLES[color];
-  const style: CSSProperties = placed ? { left: `${x}px`, top: `${y}px` } : {};
+  const style: CSSProperties = placed ? { left: left ?? `${x}px`, top: `${y}px` } : {};
 
   return (
     <div

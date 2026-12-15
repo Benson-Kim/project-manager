@@ -20,7 +20,7 @@ BEGIN
 
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
-         @MinLevel = N'Viewer', @AllowProjectless = 0;
+         @MinLevel = N'Viewer', @Permission = N'stakeholders:read', @AllowProjectless = 0;
 
     SELECT StakeholderId,
            [FirstName],

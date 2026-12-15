@@ -1,0 +1,216 @@
+import { randomBytes } from "node:crypto";
+import { execProc } from "@/tests/db-mock";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/db", () => import("@/tests/db-mock"));
+
+import {
+  applyLinkChanges,
+  deleteCalendarConnection,
+  getConnectionForSync,
+  listActiveConnections,
+  listEventLinks,
+  listMyCalendarConnections,
+  recordSync,
+  saveCalendarConnection,
+} from "../repository/calendar-connection";
+
+const summaryRow = {
+  CalendarConnectionId: 4,
+  Provider: "google",
+  AccountEmail: "pat@example.com",
+  TimeZone: "Africa/Nairobi",
+  LastSyncUtc: null,
+  Status: "active",
+  LastError: null,
+  CreatedAtUtc: new Date("2026-12-11T08:00:00Z"),
+};
+
+const summary = {
+  calendarConnectionId: 4,
+  provider: "google",
+  accountEmail: "pat@example.com",
+  timeZone: "Africa/Nairobi",
+  lastSync: null,
+  status: "active",
+  lastError: null,
+  createdAt: "2026-12-11T08:00:00.000Z",
+};
+
+describe("calendar connection repository", () => {
+  beforeEach(() => execProc.mockReset());
+
+  it("lists the person's own connections", async () => {
+    execProc.mockResolvedValue([{ ...summaryRow, LastSyncUtc: new Date("2026-12-11T09:30:00Z") }]);
+    const list = await listMyCalendarConnections(7);
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_ListMine", { ActorUserId: 7 });
+    expect(list).toEqual([{ ...summary, lastSync: "2026-12-11T09:30:00.000Z" }]);
+  });
+
+  it("saves the sealed token as bytes, never as text", async () => {
+    execProc.mockResolvedValue([summaryRow]);
+    const sealed = randomBytes(48);
+    const saved = await saveCalendarConnection(7, {
+      provider: "google",
+      accountEmail: "pat@example.com",
+      sealedRefreshToken: sealed,
+      calendarId: null,
+      timeZone: "Africa/Nairobi",
+    });
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_Save", {
+      ActorUserId: 7,
+      Provider: "google",
+      AccountEmail: "pat@example.com",
+      EncryptedRefreshToken: sealed,
+      CalendarId: null,
+      TimeZone: "Africa/Nairobi",
+    });
+    expect(Buffer.isBuffer(execProc.mock.calls[0]![1].EncryptedRefreshToken)).toBe(true);
+    expect(saved).toEqual(summary);
+  });
+
+  it("refuses an unknown time zone before reaching the database", async () => {
+    await expect(
+      saveCalendarConnection(7, {
+        provider: "icloud",
+        accountEmail: "pat@example.com",
+        sealedRefreshToken: randomBytes(16),
+        calendarId: null,
+        timeZone: "Mars/Olympus",
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    expect(execProc).not.toHaveBeenCalled();
+  });
+
+  it("deletes by id for the acting person", async () => {
+    execProc.mockResolvedValue([]);
+    await deleteCalendarConnection(7, 4);
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_Delete", {
+      ActorUserId: 7,
+      CalendarConnectionId: 4,
+    });
+  });
+
+  it("reads a connection for a sync with its sealed token and row version", async () => {
+    const sealed = randomBytes(48);
+    const rowVer = randomBytes(8);
+    execProc.mockResolvedValue([
+      {
+        CalendarConnectionId: 4,
+        UserId: 7,
+        Provider: "microsoft",
+        AccountEmail: "pat@example.com",
+        EncryptedRefreshToken: sealed,
+        CalendarId: "cal-1",
+        TimeZone: "America/Sao_Paulo",
+        SyncToken: "delta-1",
+        LastSyncUtc: null,
+        Status: "active",
+        RowVer: rowVer,
+      },
+    ]);
+    const connection = await getConnectionForSync(7, 4);
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_GetForSync", {
+      ActorUserId: 7,
+      CalendarConnectionId: 4,
+    });
+    expect(connection).toEqual({
+      calendarConnectionId: 4,
+      userId: 7,
+      provider: "microsoft",
+      accountEmail: "pat@example.com",
+      sealedRefreshToken: sealed,
+      calendarId: "cal-1",
+      timeZone: "America/Sao_Paulo",
+      cursor: "delta-1",
+      status: "active",
+      rowVer,
+    });
+  });
+
+  it("lists active connections for the background sync, capped", async () => {
+    execProc.mockResolvedValue([{ CalendarConnectionId: 4, UserId: 7 }]);
+    expect(await listActiveConnections()).toEqual([{ calendarConnectionId: 4, userId: 7 }]);
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_ListActive", { Limit: 500 });
+  });
+
+  it("maps an occurrence date to YYYY-MM-DD and keeps an undated link as null", async () => {
+    execProc.mockResolvedValue([
+      {
+        TodoItemId: 11,
+        OccursAt: new Date("2027-03-14T09:30:00Z"),
+        ExternalEventId: "ev-1",
+        ETag: '"3"',
+        PushedHash: "h1",
+      },
+      { TodoItemId: 12, OccursAt: null, ExternalEventId: "ev-2", ETag: null, PushedHash: "h2" },
+    ]);
+    const links = await listEventLinks(7, 4);
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarEventLink_List", {
+      ActorUserId: 7,
+      CalendarConnectionId: 4,
+    });
+    expect(links).toEqual([
+      {
+        todoItemId: 11,
+        occursAt: "2027-03-14T09:30:00",
+        externalEventId: "ev-1",
+        etag: '"3"',
+        pushedHash: "h1",
+      },
+      { todoItemId: 12, occursAt: null, externalEventId: "ev-2", etag: null, pushedHash: "h2" },
+    ]);
+  });
+
+  it("sends link changes as one JSON list and skips an empty one", async () => {
+    await applyLinkChanges(7, 4, []);
+    expect(execProc).not.toHaveBeenCalled();
+
+    execProc.mockResolvedValue([]);
+    const changes = [
+      {
+        todoItemId: 11,
+        occursAt: "2027-03-14T09:30:00",
+        externalEventId: "ev-1",
+        etag: null,
+        pushedHash: "h1",
+      },
+      { todoItemId: 12, occursAt: null, remove: true as const },
+    ];
+    await applyLinkChanges(7, 4, changes);
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarEventLink_Apply", {
+      ActorUserId: 7,
+      CalendarConnectionId: 4,
+      Changes: JSON.stringify(changes),
+    });
+  });
+
+  it("records a sync with the calendar it wrote to, and only a known zone", async () => {
+    execProc.mockResolvedValue([]);
+    const rowVer = randomBytes(8);
+    await recordSync(
+      7,
+      { calendarConnectionId: 4, rowVer },
+      { status: "active", cursor: "c2", calendarId: "cal-2", timeZone: "Asia/Kathmandu" },
+    );
+    expect(execProc).toHaveBeenCalledWith("usp_CalendarConnection_RecordSync", {
+      ActorUserId: 7,
+      CalendarConnectionId: 4,
+      RowVer: rowVer,
+      SyncToken: "c2",
+      Status: "active",
+      LastError: null,
+      EncryptedRefreshToken: null,
+      TimeZone: "Asia/Kathmandu",
+      CalendarId: "cal-2",
+    });
+
+    await expect(
+      recordSync(
+        7,
+        { calendarConnectionId: 4, rowVer },
+        { status: "active", cursor: null, calendarId: null, timeZone: "Nowhere/City" },
+      ),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+});

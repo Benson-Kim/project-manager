@@ -3,6 +3,11 @@
 -- financial only (VALIDATION 50004 otherwise). A new line or a new fiscal year re-captures the tax
 -- rate (the line's profile for that year); otherwise the captured rate stays. Fiscal year and
 -- field rules as in _Create, checked under an update lock on the financial row.
+-- Kind, purchase order, supplier and reference rules as in _Create
+-- (internal.usp_FinancialTransaction_AssertLinks): a purchase order that invoices still draw down
+-- cannot become an invoice, and the supplier it already has may stay after that supplier was
+-- deleted.
+-- @IsForecast as in _Create: an amount still expected, never on a purchase order.
 -- Access: Manager, or a per-person grant, on section 'financial-tax-invoices' (update) of the
 -- row's project. Audited; returns the row.
 USE ProjectManager;
@@ -15,6 +20,10 @@ CREATE OR ALTER PROCEDURE dbo.usp_FinancialTransaction_Update
     @Reference              NVARCHAR(200)  = NULL,
     @Description            NVARCHAR(500)  = NULL,
     @Amount                 DECIMAL(19,2),
+    @TransactionKind        VARCHAR(10)    = 'actual',
+    @CommitmentId           INT            = NULL,
+    @PurchaseOrderRef       NVARCHAR(200)  = NULL,
+    @SupplierId             INT            = NULL,
     @IsForecast             BIT            = 0,
     @RowVer                 BIGINT,
     @ActorUserId            INT
@@ -23,8 +32,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @FinancialId INT, @CurrentLineId INT, @CurrentYear SMALLINT;
-    SELECT @FinancialId = l.FinancialId, @CurrentLineId = t.FinancialLineId, @CurrentYear = t.FiscalYear
+    DECLARE @FinancialId INT, @CurrentLineId INT, @CurrentYear SMALLINT, @CurrentSupplierId INT;
+    SELECT @FinancialId = l.FinancialId, @CurrentLineId = t.FinancialLineId, @CurrentYear = t.FiscalYear,
+           @CurrentSupplierId = t.SupplierId
     FROM app.FinancialTransaction AS t
     JOIN app.FinancialLine AS l ON l.FinancialLineId = t.FinancialLineId
     WHERE t.FinancialTransactionId = @FinancialTransactionId AND t.IsDeleted = 0 AND l.IsDeleted = 0;
@@ -37,17 +47,23 @@ BEGIN
 
     SET @Reference   = NULLIF(LTRIM(RTRIM(@Reference)), N'');
     SET @Description = NULLIF(LTRIM(RTRIM(@Description)), N'');
+    SET @PurchaseOrderRef = NULLIF(LTRIM(RTRIM(@PurchaseOrderRef)), N'');
+    SET @TransactionKind = ISNULL(LOWER(LTRIM(RTRIM(@TransactionKind))), 'actual');
+    SET @IsForecast = ISNULL(@IsForecast, 0);
+    IF @IsForecast = 1 AND @TransactionKind = 'committed'
+        THROW 50004, N'VALIDATION:A purchase order cannot be a forecast', 1;
     IF @TransactionDate IS NULL
         THROW 50004, N'VALIDATION:A date is required', 1;
     IF @Amount IS NULL OR @Amount = 0 OR ABS(@Amount) > 999999999.99
         THROW 50004, N'VALIDATION:The amount must be non-zero and at most 999,999,999.99', 1;
-    IF LEN(@Reference) > 100 OR LEN(@Description) > 255
+    IF LEN(@Reference) > 100 OR LEN(@Description) > 255 OR LEN(@PurchaseOrderRef) > 100
         THROW 50004, N'VALIDATION:A field is too long', 1;
 
     BEGIN TRAN;
 
-    DECLARE @First SMALLINT, @Horizon TINYINT, @StartMonth TINYINT;
-    SELECT @First = FirstFiscalYear, @Horizon = HorizonYears, @StartMonth = FiscalYearStartMonth
+    DECLARE @First SMALLINT, @Horizon TINYINT, @StartMonth TINYINT, @ProjectId INT;
+    SELECT @First = FirstFiscalYear, @Horizon = HorizonYears,
+           @StartMonth = FiscalYearStartMonth, @ProjectId = ProjectId
     FROM app.Financial WITH (UPDLOCK, HOLDLOCK)
     WHERE FinancialId = @FinancialId AND IsDeleted = 0;
     IF @First IS NULL
@@ -57,6 +73,11 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM app.FinancialLine
                       WHERE FinancialLineId = @FinancialLineId AND FinancialId = @FinancialId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:The budget line does not belong to this financial', 1;
+
+    EXEC internal.usp_FinancialTransaction_AssertLinks
+         @FinancialId = @FinancialId, @ProjectId = @ProjectId, @TransactionKind = @TransactionKind,
+         @Amount = @Amount, @CommitmentId = @CommitmentId, @SupplierId = @SupplierId,
+         @FinancialTransactionId = @FinancialTransactionId, @CurrentSupplierId = @CurrentSupplierId;
 
     IF @FiscalYear IS NULL
         SET @FiscalYear = CASE WHEN MONTH(@TransactionDate) >= @StartMonth
@@ -79,7 +100,11 @@ BEGIN
         Reference       = @Reference,
         [Description]   = @Description,
         Amount          = @Amount,
-        IsForecast      = ISNULL(@IsForecast, 0),
+        TransactionKind = @TransactionKind,
+        CommitmentId    = @CommitmentId,
+        PurchaseOrderRef = @PurchaseOrderRef,
+        SupplierId      = @SupplierId,
+        IsForecast      = @IsForecast,
         TaxRate         = CASE WHEN @FinancialLineId = @CurrentLineId AND @FiscalYear = @CurrentYear
                                THEN TaxRate ELSE @NewRate END,
         UpdatedAtUtc    = SYSUTCDATETIME(),
@@ -93,8 +118,9 @@ BEGIN
         THROW 50002, N'CONFLICT:The transaction was changed by someone else', 1;
     END;
 
-    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
-    VALUES (@ActorUserId, N'Update', N'app.FinancialTransaction', CAST(@FinancialTransactionId AS NVARCHAR(64)), @Before,
+    INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
+    VALUES (@ActorUserId, N'Update', N'app.FinancialTransaction', CAST(@FinancialTransactionId AS NVARCHAR(64)),
+            @ProjectId, NULLIF(LEFT(COALESCE(@Reference, @PurchaseOrderRef, @Description, CAST(@Amount AS NVARCHAR(32))), 255), N''), @Before,
             (SELECT * FROM dbo.ufn_FinancialTransaction_Row(@FinancialTransactionId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     COMMIT;

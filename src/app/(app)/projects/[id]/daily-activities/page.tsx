@@ -19,6 +19,7 @@ import { activityColumns } from "@/modules/daily-activities/repository/columns";
 import {
   getDailyActivityById,
   listDailyActivities,
+  listDailyActivityLinkOptions,
   type DailyActivityListFilters,
 } from "@/modules/daily-activities/repository/daily-activities";
 import { listAttachments } from "@/modules/file-storage/repository/attachments";
@@ -94,9 +95,15 @@ export default async function DailyActivitiesPage({
     orNotFound(activityColumns.listLabels(projectId, session.userId)),
     orNotFound(activityColumns.listColumns(projectId, session.userId)),
   ]);
+  if (!allows("daily-activities:read")) notFound();
 
   // A deep link to an activity from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);
+  // Only an open sheet needs them; without them the sheet keeps each saved link as it is.
+  const linkOptions =
+    selected || isNew
+      ? await listDailyActivityLinkOptions(projectId, session.userId).catch(() => null)
+      : null;
   const attachments = selected
     ? await listAttachments("daily-activity", selected.DailyActivityId, session.userId)
     : null;
@@ -156,6 +163,7 @@ export default async function DailyActivitiesPage({
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
           canCreateTodo={canCreateTodo}
+          linkOptions={linkOptions ?? undefined}
         />
       </LookupListsScope>
     </>

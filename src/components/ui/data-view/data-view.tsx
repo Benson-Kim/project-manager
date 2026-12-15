@@ -598,7 +598,8 @@ export function DataView<Row>({
                 const numericId =
                   typeof id === "number" ? id : /^[1-9]\d*$/.test(String(id)) ? Number(id) : null;
                 const anchorKey = numericId !== null ? `row:${numericId}` : null;
-                const anchorLabel = rowSelectionLabel(row, getRowLabel) ?? String(id);
+                const anchorLabel = getRowLabel?.(row) ?? String(id);
+                const selectLabel = rowSelectionLabel(row, getRowLabel) ?? String(id);
                 return (
                   <li
                     key={id}
@@ -613,7 +614,7 @@ export function DataView<Row>({
                       index={index}
                       activeIndex={activeIndex}
                       selectable={Boolean(bulkActions)}
-                      selectLabel={anchorLabel}
+                      selectLabel={selectLabel}
                       selected={selected.includes(id)}
                       onToggleSelect={() => toggleSelected(id)}
                       onOpen={onOpen ? () => onOpen(row) : undefined}
@@ -747,7 +748,8 @@ export function DataView<Row>({
                               ? Number(id)
                               : null;
                         const anchorKey = numericId !== null ? `row:${numericId}` : null;
-                        const anchorLabel = rowSelectionLabel(row, getRowLabel) ?? String(id);
+                        const anchorLabel = getRowLabel?.(row) ?? String(id);
+                        const selectLabel = rowSelectionLabel(row, getRowLabel) ?? String(id);
                         return (
                           <tr
                             key={id}
@@ -774,7 +776,7 @@ export function DataView<Row>({
                               <td className={`relative w-11 ${cellClass} px-2 print:hidden`}>
                                 <input
                                   type="checkbox"
-                                  aria-label={anchorLabel}
+                                  aria-label={selectLabel}
                                   checked={selected.includes(id)}
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={() => toggleSelected(id)}
@@ -793,7 +795,7 @@ export function DataView<Row>({
                                     anchorKind="record"
                                     anchorKey={anchorKey}
                                     entityId={numericId}
-                                    className="mt-1"
+                                    className="ms-1.5 align-middle"
                                   />
                                 ) : null;
                               return editable && col.edit && (col.edit.editable?.(row) ?? true) ? (
