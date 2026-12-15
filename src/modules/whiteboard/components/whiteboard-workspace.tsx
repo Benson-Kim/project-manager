@@ -26,7 +26,8 @@ import {
   type WhiteboardRow,
   type WhiteboardSummary,
 } from "../schemas/whiteboard";
-import { useWhiteboardSave, type SaveStatus } from "./use-whiteboard-save";
+import type { SaveStatus } from "@/components/shell/use-drawing-save";
+import { useWhiteboardSave } from "./use-whiteboard-save";
 import type { BoardControls } from "./whiteboard-canvas";
 import { WhiteboardMenu } from "./whiteboard-menu";
 

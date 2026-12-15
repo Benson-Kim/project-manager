@@ -34,7 +34,8 @@ import { Palette, type PaletteItem } from "./palette";
 import { StepInspector } from "./step-inspector";
 import { MatrixView, SwimlaneView } from "./step-views";
 import { useDiagramEditor } from "./use-diagram-editor";
-import { useDiagramSave, type SaveStatus } from "./use-diagram-save";
+import type { SaveStatus } from "@/components/shell/use-drawing-save";
+import { useDiagramSave } from "./use-diagram-save";
 
 const M = messages.bpmn;
 
