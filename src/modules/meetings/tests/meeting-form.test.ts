@@ -96,19 +96,26 @@ describe("meetingFormSchema", () => {
     expect(issues.startDate).toBe(messages.errors.VALIDATION);
   });
 
-  it.each([
-    ["10:00", "09:30"],
-    ["10:00", "10:00"],
-  ])("puts the issue on endTime when it is not after the start (%s → %s)", (start, end) => {
+  it("puts the issue on endTime when it is the start time", () => {
     const issues = issuesOf(
       meetingFormSchema.safeParse({
         projectId: "24",
         subject: "S",
-        startTime: start,
-        endTime: end,
+        startTime: "10:00",
+        endTime: "10:00",
       }),
     );
-    expect(issues).toEqual({ endTime: M.endAfterStart });
+    expect(issues).toEqual({ endTime: M.endIsStart });
+  });
+
+  it.each(["01:00", "00:00"])("takes an end past midnight (23:45 → %s)", (endTime) => {
+    const parsed = meetingFormSchema.parse({
+      projectId: "24",
+      subject: "S",
+      startTime: "23:45",
+      endTime,
+    });
+    expect(parsed).toMatchObject({ startTime: "23:45", endTime });
   });
 
   it("allows one time without the other", () => {
@@ -166,10 +173,10 @@ describe("updateMeetingFormSchema", () => {
         rowVer: "1",
         subject: "S",
         startTime: "11:00",
-        endTime: "10:00",
+        endTime: "11:00",
       }),
     );
-    expect(issues).toEqual({ endTime: M.endAfterStart });
+    expect(issues).toEqual({ endTime: M.endIsStart });
   });
 });
 

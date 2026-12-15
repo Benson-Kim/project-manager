@@ -114,18 +114,33 @@ test("create, edit the header, find it in the list, then delete it", async ({ pa
   await expectNotListed(page, title);
 });
 
-test("validation: a title is required and the end must come after the start", async ({ page }) => {
+test("validation: a title is required and the end must differ from the start", async ({ page }) => {
   const form = await newMeeting(page);
   await form.getByLabel(M.startTime).fill("10:00");
-  await form.getByLabel(M.endTime).fill("09:30");
+  await form.getByLabel(M.endTime).fill("10:00");
   // Blur first: the message that blur shows moves Save down between mousedown and mouseup,
   // so a click that blurs the field as it lands misses the button.
   await form.getByLabel(M.endTime).blur();
-  await expect(form.getByText(M.endAfterStart)).toBeVisible();
+  await expect(form.getByText(M.endIsStart)).toBeVisible();
   await page.getByTestId("meeting-save").click();
   await expect(form.getByText(M.titleRequired)).toBeVisible();
   const summary = page.getByRole("alert").filter({ hasText: messages.errors.summaryTitle });
   await expect(summary).toBeVisible();
+});
+
+test("a meeting may end after midnight, and the form and list say it is the next day", async ({
+  page,
+}) => {
+  const title = `E2E overnight meeting ${Date.now()}`;
+  const form = await newMeeting(page);
+  await form.getByLabel(M.subject).fill(title);
+  await form.getByLabel(M.startTime).fill("23:45");
+  await form.getByLabel(M.endTime).fill("01:00");
+  await expect(form.getByTestId("meeting-ends-next-day")).toHaveText(M.endsNextDay("01:00"));
+  await page.getByTestId("meeting-save").click();
+  await expectToast(page, messages.feedback.saved);
+  await page.goto(`/projects/2/meetings?q=${encodeURIComponent(title)}`);
+  await expect(page.getByText(M.timeRange("23:45", M.nextDay("01:00"))).first()).toBeVisible();
 });
 
 test("a rich-text cell edits in its panel and survives an edit of another cell", async ({

@@ -4,7 +4,7 @@ import { formatDate } from "../src/lib/format";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
 import { escapeRegExp, expectListed } from "./support/datasheet";
-import { listedPeople } from "./support/picker";
+import { listedOptions } from "./support/picker";
 
 // These editors mutate the same seeded project's tree. Run this file's tests in order so one
 // test's refresh cannot replace another test's focused new item while it is being renamed.
@@ -920,7 +920,7 @@ test("WBS item menu: Assignees… opens the details on the picker; the box names
   await picker.press("ArrowDown");
   // The picker's own listbox, not the page's first option: the Status and Priority fields above it
   // are native selects whose "None" option comes first in the DOM and can never be clicked.
-  const option = listedPeople(form).first();
+  const option = listedOptions(form).first();
   const who = ((await option.textContent()) ?? "").trim();
   expect(who).not.toBe("");
   await option.click();
@@ -1297,7 +1297,7 @@ test("WBS details panel: priority, budget, colour, assignees and Done save and c
   await assigneeBox.fill("");
 
   await assigneeBox.click();
-  const option = listedPeople(panel).first();
+  const option = listedOptions(panel).first();
   const who = ((await option.textContent()) ?? "").trim();
   expect(who).not.toBe("");
   await option.click();
@@ -1399,7 +1399,7 @@ test("WBS requirement More: MoSCoW, criteria, estimate and owner save and come b
   await expect(panel.getByRole("alert")).toHaveText(R.estimateInvalid);
   await panel.getByLabel(R.estimateDays).fill("2.5");
   await panel.getByRole("combobox", { name: R.owner }).click();
-  await listedPeople(panel).first().click();
+  await listedOptions(panel).first().click();
   const owner = await panel.getByRole("combobox", { name: R.owner }).inputValue();
   expect(owner).not.toBe("");
   await panel.getByRole("button", { name: messages.actions.save, exact: true }).click();
@@ -1887,7 +1887,7 @@ test("Deliverable assignees: several stakeholders are picked one after another, 
       await picker.click();
       await expect(listbox).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
-    const option = listedPeople(form).first();
+    const option = listedOptions(form).first();
     const who = ((await option.textContent()) ?? "").trim();
     expect(who).not.toBe("");
     expect(names).not.toContain(who);
@@ -1901,10 +1901,10 @@ test("Deliverable assignees: several stakeholders are picked one after another, 
 
   // The third is found by typing part of the name and taken with Enter.
   await picker.press("ArrowDown");
-  const third = ((await listedPeople(form).first().textContent()) ?? "").trim();
+  const third = ((await listedOptions(form).first().textContent()) ?? "").trim();
   expect(names).not.toContain(third);
   await picker.fill(third.slice(0, Math.max(3, third.length - 2)));
-  await expect(listedPeople(form).first()).toHaveText(third);
+  await expect(listedOptions(form).first()).toHaveText(third);
   await picker.press("Enter");
   await expect(remove(third)).toBeVisible();
   await expect(picker).toHaveValue("");

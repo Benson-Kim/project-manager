@@ -27,6 +27,8 @@ import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import type { AddNew } from "@/components/ui/form/adding-combobox";
+import { useAddingProjects } from "@/modules/projects/components/project-combobox";
 import type { ProjectPicker } from "@/modules/projects/project-options";
 import { createDailyActivityAction, updateDailyActivityAction } from "../actions";
 import {
@@ -81,7 +83,7 @@ export function RequesterLine({ row }: { row: DailyActivityRow }) {
  * Task type, progress, assigned-to and what the time was logged against stay in the record sheet.
  * Users can still rearrange them (ADR-0023); this is the default.
  */
-export function buildColumns(projects: ProjectPicker): DataViewColumn<Row>[] {
+export function buildColumns(projects: ProjectPicker & { addNew?: AddNew }): DataViewColumn<Row>[] {
   return [
     projectColumn<Row>({ priority: 1, ...projects }),
     textColumn({
@@ -236,7 +238,8 @@ export function DailyActivitiesView({
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
 }) {
   const { searchParams, update } = useListUrlState();
-  const columns = useMemo(() => buildColumns(projects), [projects]);
+  const pickable = useAddingProjects(projects);
+  const columns = useMemo(() => buildColumns(pickable), [pickable]);
   // A project's own column names replace only the headings; keys, data, sorting and saved
   // layouts stay on the stable keys (ADR-0067).
   const { shownColumns, saveCell } = useCustomColumns<Row>({

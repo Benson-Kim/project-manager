@@ -351,7 +351,7 @@ describe("meetings actions", () => {
     fd.set("rowVer", "1001");
     fd.set("subject", " ");
     fd.set("startTime", "10:00");
-    fd.set("endTime", "09:00");
+    fd.set("endTime", "10:00");
     const result = await updateMeetingAction(fd);
     expect(result.ok).toBe(false);
     if (!result.ok) {

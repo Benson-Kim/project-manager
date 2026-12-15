@@ -88,6 +88,14 @@ run(async () => {
   const full = await cal(PM);
   ok(full.some((i) => i.ItemKind === "milestone" && i.Title === `${stamp} milestone`), "the calendar lists a milestone");
   ok(full.some((i) => i.Title === `${stamp} hidden`), "and an Internal item to its manager");
+  const late = await one("usp_Meeting_Create", {
+    ProjectId: P1, Subject: `${stamp} late meeting`, StartDate: d(4), StartTime: "23:45:00", EndTime: "01:00:00", ActorUserId: PM,
+  });
+  for (const [day, shown] of [[4, true], [5, true], [6, false]])
+    ok((await exec("usp_ProjectCalendar_List", { ActorUserId: PM, ProjectId: P1, From: d(day), To: d(day), Kinds: "meeting", SharedOnly: 0 }))[0]
+      .some((i) => i.ItemId === late.MeetingId) === shown, `a meeting past midnight is ${shown ? "" : "not "}listed on day ${day}`);
+  await expectCode(50004, "a meeting cannot end at its start time", () =>
+    exec("usp_Meeting_Create", { ProjectId: P1, Subject: `${stamp} no length`, StartTime: "10:00:00", EndTime: "10:00:00", ActorUserId: PM }));
   const sharedOnly = await cal(PM, 1);
   ok(!sharedOnly.some((i) => i.VisibilityScope === "Internal"), "a shared-only feed drops every Internal item");
   ok(!sharedOnly.some((i) => i.ItemKind === "absence"), "and every absence");

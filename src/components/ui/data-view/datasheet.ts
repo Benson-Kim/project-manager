@@ -1,3 +1,4 @@
+import type { AddNew } from "../form/adding-combobox";
 import type { ReactNode } from "react";
 import type { ActionResult } from "@/lib/action";
 import {
@@ -54,6 +55,8 @@ export interface CellEditor<Row> {
   currentLabel?: (row: Row) => string | null;
   /** Fixed choices for a select that isn't a managed list (e.g. a project picker). */
   choices?: readonly ListChoice[];
+  /** Ends a select with "Add a …", which opens a dialog and puts what it saves in the cell. */
+  addNew?: AddNew;
   /** Whether the select offers an empty choice ("None"). Defaults to true. */
   clearable?: boolean;
   /** What the empty choice of a clearable select reads in data rows; "None" by default. */

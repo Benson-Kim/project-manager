@@ -29,6 +29,8 @@ import type { ViewMode } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { formatDate } from "@/lib/format";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import type { AddNew } from "@/components/ui/form/adding-combobox";
+import { useAddingProjects } from "@/modules/projects/components/project-combobox";
 import type { ProjectPicker } from "@/modules/projects/project-options";
 import {
   TODO_ITEM_SORT,
@@ -218,7 +220,7 @@ function CalendarMarker({
 export function buildColumns(
   rows: Row[],
   canReorder: boolean,
-  projects: ProjectPicker | undefined,
+  projects: (ProjectPicker & { addNew?: AddNew }) | undefined,
   dueSoonDays: number,
 ): DataViewColumn<Row>[] {
   return [
@@ -410,9 +412,10 @@ export function TodoView({
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
 }) {
   const { update } = useListUrlState();
+  const pickable = useAddingProjects(projects);
   const columns = useMemo(
-    () => buildColumns(rows, canReorder, projects, dueSoonDays),
-    [rows, canReorder, projects, dueSoonDays],
+    () => buildColumns(rows, canReorder, pickable, dueSoonDays),
+    [rows, canReorder, pickable, dueSoonDays],
   );
   // A project's own column names replace only the headings; keys, data, sorting and saved
   // layouts stay on the stable keys (ADR-0067). Added columns go before the reorder buttons.

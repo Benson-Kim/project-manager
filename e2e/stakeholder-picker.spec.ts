@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
 import { waitForRichTextEditors } from "./support/editor";
-import { listedPeople } from "./support/picker";
+import { listedOptions } from "./support/picker";
 
 /**
  * The shared stakeholder picker at each place it is used: search narrows the list, a click picks,
@@ -20,13 +20,13 @@ const S = messages.stakeholders;
 async function searchAndPick(scope: Locator, box: Locator): Promise<string> {
   await expect(async () => {
     await box.click();
-    await expect(listedPeople(scope).first()).toBeVisible({ timeout: 2_000 });
+    await expect(listedOptions(scope).first()).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
-  const name = ((await listedPeople(scope).first().textContent()) ?? "").trim();
+  const name = ((await listedOptions(scope).first().textContent()) ?? "").trim();
   expect(name).not.toBe("");
   await box.fill(name);
-  await expect(listedPeople(scope).first()).toHaveText(name);
-  await listedPeople(scope).getByText(name, { exact: true }).first().click();
+  await expect(listedOptions(scope).first()).toHaveText(name);
+  await listedOptions(scope).getByText(name, { exact: true }).first().click();
   return name;
 }
 

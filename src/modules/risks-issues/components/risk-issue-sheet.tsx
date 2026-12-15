@@ -1,5 +1,6 @@
 "use client";
 
+import { DeliverableCombobox } from "@/modules/key-deliverables/components/deliverable-combobox";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
@@ -10,7 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
-import { Input, Select, Switch } from "@/components/ui/form/inputs";
+import { Input, Switch } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
@@ -419,19 +420,15 @@ export function RiskIssueSheet({
                   name="affectedDeliverableId"
                   errors={form.errors.affectedDeliverableId}
                 >
-                  <Select
+                  <DeliverableCombobox
+                    projectId={projectId}
                     name="affectedDeliverableId"
                     defaultValue={
                       item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""
                     }
-                  >
-                    <option value="">{messages.risksIssues.affectedDeliverableNone}</option>
-                    {deliverables.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.label}
-                      </option>
-                    ))}
-                  </Select>
+                    emptyLabel={messages.risksIssues.affectedDeliverableNone}
+                    options={deliverables.map((d) => ({ value: String(d.id), label: d.label }))}
+                  />
                 </Field>
 
                 <Field
