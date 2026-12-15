@@ -2,7 +2,7 @@
 -- usp_Project_Clone): a non-Admin creator takes their own creation lock, then may hold at most 200
 -- live projects they created. An Admin is not limited.
 -- Internal: runs inside the creating proc's transaction (the lock is owned by it); it refuses to
--- run outside one. THROW 50004 VALIDATION, 50999 INTERNAL when the lock is busy.
+-- run outside one (THROW 50004 VALIDATION). THROW 50007 LIMIT_REACHED at the limit, 50999 INTERNAL when the lock is busy.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE internal.usp_Project_AssertCreateRoom
@@ -28,6 +28,6 @@ BEGIN
         THROW 50999, N'INTERNAL:Project creation lock is busy', 1;
 
     IF (SELECT COUNT(*) FROM app.Project WHERE CreatedBy = @ActorUserId AND IsDeleted = 0) >= 200
-        THROW 50004, N'VALIDATION:Active project limit reached', 1;
+        THROW 50007, N'LIMIT_REACHED:Active project limit reached', 1;
 END;
 GO

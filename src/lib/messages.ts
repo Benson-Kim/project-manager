@@ -281,6 +281,8 @@ export const messages = {
     saved: (column: string) => `${column} list saved`,
   },
   projects: {
+    limitReached: (limit: number) =>
+      `You already have ${limit} active projects. Delete one, or ask an administrator.`,
     placeholders: {
       name: "[New project name…]",
       status: "[Select status…]",

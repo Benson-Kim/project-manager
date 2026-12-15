@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { action } from "@/lib/action";
 import { getClientIp } from "@/lib/auth/client-ip";
+import { messages } from "@/lib/messages";
 import {
   createProject,
   deleteProject,
@@ -11,12 +12,18 @@ import {
   updateProject,
 } from "../repository/projects";
 import { projectFormSchema, updateProjectFormSchema } from "../schemas/project-form";
-import { deleteProjectInput, setProjectAssigneesInput } from "../schemas/project";
+import {
+  ACTIVE_PROJECT_LIMIT,
+  deleteProjectInput,
+  setProjectAssigneesInput,
+} from "../schemas/project";
 import { setProjectAssignees } from "../repository/project-assignees";
 import { setProjectPermissions } from "../repository/project-permissions";
 import { cloneProject, setProjectTemplate } from "../repository/project-templates";
 import { setProjectPermissionsInput } from "../schemas/project-permission";
 import { cloneProjectInput, setProjectTemplateInput } from "../schemas/project-template";
+
+const projectLimit = { LIMIT_REACHED: messages.projects.limitReached(ACTIVE_PROJECT_LIMIT) };
 
 /** Create a project (RBAC projects:create — project level checked in-proc, ADR-0021). */
 export const createProjectAction = action({
@@ -24,6 +31,7 @@ export const createProjectAction = action({
   schema: projectFormSchema,
   permission: "projects:create",
   revalidate: ["/projects"],
+  refusals: projectLimit,
   handler: (input, ctx) => createProject(input, ctx.session.userId),
 });
 
@@ -101,5 +109,6 @@ export const cloneProjectAction = action({
   schema: cloneProjectInput,
   permission: "projects:create",
   revalidate: ["/projects"],
+  refusals: projectLimit,
   handler: (input, ctx) => cloneProject(input, ctx.session.userId),
 });

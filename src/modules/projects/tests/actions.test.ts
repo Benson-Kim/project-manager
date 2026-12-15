@@ -125,6 +125,19 @@ describe("projects actions", () => {
     expect(params.ActorUserId).toBe(9);
   });
 
+  it("says how many projects are allowed and what to do when the limit is reached", async () => {
+    execProc.mockRejectedValue(new AppError("LIMIT_REACHED", "Active project limit reached"));
+    const fd = new FormData();
+    fd.set("projectName", "Network refresh");
+    const result = await createProjectAction(fd);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("LIMIT_REACHED");
+      expect(result.error.message).toContain("200 active projects");
+      expect(result.error.message).toContain("administrator");
+    }
+  });
+
   it("update surfaces the proc's FORBIDDEN_ROW for a non-Manager", async () => {
     execProc.mockRejectedValue(
       new AppError("FORBIDDEN_ROW", "Your access to this project does not allow this"),

@@ -55,6 +55,8 @@ export interface ActionOptions<TSchema extends z.ZodType, TOutput> {
   revalidate?: string[];
   /** "read" for an action that changes no shared data: it keeps working while the licence is inactive. */
   licence?: "read";
+  /** This action's own words for a refusal whose shared copy would not say what to do about it. */
+  refusals?: Partial<Record<AppErrorCode, string>>;
   handler: (input: z.output<TSchema>, ctx: ActionContext) => Promise<TOutput>;
 }
 
@@ -209,11 +211,8 @@ export function action<TSchema extends z.ZodType, TOutput>(
       return { ok: true, data };
     } catch (err) {
       if (isRedirectLike(err)) throw err;
-      return fail(
-        err instanceof AppError ? err.code : "INTERNAL",
-        detailOf(err),
-        databaseFailureMessage(err),
-      );
+      const code = err instanceof AppError ? err.code : "INTERNAL";
+      return fail(code, detailOf(err), databaseFailureMessage(err) ?? options.refusals?.[code]);
     }
   };
 }

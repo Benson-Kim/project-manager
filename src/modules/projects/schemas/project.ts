@@ -7,6 +7,9 @@ import { projectGovernanceModeColumn } from "@/modules/governance/schemas/settin
 import { PROGRESS_ROLLUP_MODES } from "@/modules/key-deliverables/schemas/wbs";
 import { WORKING_DAYS_MODES } from "@/modules/key-deliverables/schemas/work-calendar";
 
+/** Live projects one non-Admin may have created; usp_Project_AssertCreateRoom enforces it. */
+export const ACTIVE_PROJECT_LIMIT = 200;
+
 /**
  * Project (app.Project ← tblProjectFramework) — zod contracts for the
  * database-schema-and-procs module (#3). Row schema mirrors the SELECT shape of
