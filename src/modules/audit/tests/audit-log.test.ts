@@ -70,6 +70,13 @@ describe("listAuditLog", () => {
     );
   });
 
+  it("takes an action as the log shows it or as it is stored, and never drops one it was given", () => {
+    expect(parseAuditFilters({ action: "Login failed" }).action).toBe("Loginfailed");
+    expect(parseAuditFilters({ action: "LoginFailed" }).action).toBe("LoginFailed");
+    expect(parseAuditFilters({ action: "no such action!" }).action).toBe("nosuchaction!");
+    expect(parseAuditFilters({ action: "   " })).not.toHaveProperty("action");
+  });
+
   it("reads an empty page as no entries", async () => {
     execProc.mockResolvedValue([]);
     await expect(listAuditLog(listParamsSchema.parse({}), 1)).resolves.toEqual({

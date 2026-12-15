@@ -95,18 +95,26 @@ function parseDateBound(raw: string, endOfDay: boolean): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
+/**
+ * The log shows an action in words ("Login failed") and stores it as one ("LoginFailed"); the
+ * database compares without regard to case, so dropping the spaces lets either be typed.
+ */
+function storedAction(typed: string): string {
+  return typed.replace(/\s+/g, "");
+}
+
 /** Parse optional URL filter query parameters for Settings > Audit log. */
 export function parseAuditFilters(
   raw: Record<string, string | string[] | undefined>,
 ): AuditListFilters {
-  const actionRaw = firstString(raw.action);
+  const action = storedAction(firstString(raw.action));
   const ipRaw = firstString(raw.ip);
   const entityRaw = firstString(raw.entityId);
   const fromUtc = parseDateBound(firstString(raw.from), false);
   const toUtc = parseDateBound(firstString(raw.to), true);
 
   return {
-    ...(actionRaw && /^[A-Za-z0-9_.-]{1,64}$/.test(actionRaw) ? { action: actionRaw } : {}),
+    ...(action && action.length <= 64 ? { action } : {}),
     ...(ipRaw && ipRaw.length <= 45 ? { ipAddress: ipRaw } : {}),
     ...(entityRaw && entityRaw.length <= 64 ? { entityId: entityRaw } : {}),
     ...(fromUtc ? { fromUtc } : {}),
