@@ -167,15 +167,11 @@ export async function removeAttachment(
 export async function listRetainedHashes(
   graceDays: number,
   actorUserId: number,
-  tx: db.DbTransaction | null = null,
+  tx: db.DbTransaction,
 ): Promise<Set<string>> {
-  const params = {
+  const rows = await db.execProcTx(tx, "usp_FileAttachment_ListRetained", {
     GraceDays: graceDays,
     ActorUserId: actorUserId,
-  };
-  const rows =
-    tx && typeof db.execProcTx === "function"
-      ? await db.execProcTx(tx, "usp_FileAttachment_ListRetained", params)
-      : await execProc("usp_FileAttachment_ListRetained", params);
+  });
   return new Set(rows.map((r) => z.object({ Sha256: z.string() }).parse(r).Sha256));
 }

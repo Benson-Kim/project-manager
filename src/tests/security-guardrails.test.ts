@@ -279,6 +279,7 @@ describe("machine-to-machine route", () => {
   it.each([
     "src/app/api/internal/todo-alerts/dispatch/route.ts",
     "src/app/api/internal/calendar-sync/run/route.ts",
+    "src/app/api/internal/files/sweep/route.ts",
   ])("%s refuses without the shared dispatch token check", (file) => {
     const route = withoutComments(read(file));
     expect(route).toMatch(/from "@\/lib\/dispatch-auth"/);
@@ -292,13 +293,6 @@ describe("machine-to-machine route", () => {
     expect(route.indexOf("await refuseIfReadOnly()")).toBeLessThan(
       route.indexOf("syncAllConnections("),
     );
-  });
-
-  it("the orphan file sweep compares its bearer token in constant time and refuses without one", () => {
-    const route = withoutComments(read("src/app/api/internal/files/sweep/route.ts"));
-    expect(route).toMatch(/timingSafeEqual\(supplied, target\)/);
-    expect(route).toMatch(/supplied\.length === target\.length/);
-    expect(route).toMatch(/hasSweepToken\(request,/);
   });
 });
 

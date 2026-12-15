@@ -378,7 +378,7 @@ refreshes with `router.refresh()`. The client never fetches it.
   - `handleUpload` validates `Content-Length` strictly, checks `UsedBytes >= quotaBytes`
     early for chunked bodies, verifies exact byte length against `Content-Length`, wires
     abort/idle/total timeouts and persistent stream error listeners in `receiveUpload`,
-    and rolls back newly committed blobs (`commitUploadTracked` / `removeStoredFile`) if
+    and rolls back newly committed blobs (`commitUpload(...).settle(false)`) if
     DB registration fails while never unlinking reused shared blobs.
   - All `AddFile` procs and project-moving updates (`usp_DailyActivity_Update`,
     `usp_DailyActivity_SetProject`) require a positive `@QuotaBytes` (`50004`) whenever
@@ -422,11 +422,10 @@ refreshes with `router.refresh()`. The client never fetches it.
     `.bak` tampering), isolates `Backups\Staging` to `SYSTEM`/`Administrators`/SQL Server,
     and recursively checks reparse points on Repair.
 - **Storage backend abstraction & optional AWS S3 + GuardDuty path:**
-  - `src/lib/files/storage-adapter.ts` and `src/lib/files/s3-adapter.ts` stage `StorageAdapter`
-    (`PosixStorageAdapter` and `S3StorageAdapter`), while `src/lib/files/store.ts` remains the
-    active local POSIX content-addressed runtime and all unit tests run 100% offline.
-  - `src/lib/files/s3-adapter.ts` documents and implements the optional multi-instance AWS
-    deployment target: **Amazon S3 General Purpose** with `BucketOwnerEnforced`, Account &
+  - `src/lib/files/store.ts` is the only storage runtime. The staged `StorageAdapter` classes and
+    the hand-written S3 client had no caller and were removed on 2026-12-15; git history keeps
+    them (`db2f9c48`).
+  - The design for an optional multi-instance AWS deployment, should one be planned: **Amazon S3 General Purpose** with `BucketOwnerEnforced`, Account &
     Bucket Block Public Access, SSE-KMS + S3 Bucket Key (`kms:ViaService` +
     `kms:EncryptionContext:aws:s3:arn`), `aws:SecureTransport` deny, S3 VPC Gateway Endpoint
     (`aws:SourceVpc`/`aws:SourceVpce`), `staging/` 1-day lifecycle + abort incomplete

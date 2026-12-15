@@ -294,14 +294,6 @@ export async function receiveUpload(
   }
 }
 
-interface HashBatchState {
-  active: number;
-  anySucceeded: boolean;
-  needsRollbackCleanup: boolean;
-  rollbackRequested: boolean;
-}
-
-const hashBatches = new Map<string, HashBatchState>();
 const hashLocks = new Map<string, Promise<void>>();
 
 async function withHashLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -324,133 +316,121 @@ async function withHashLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export interface TrackedCommit {
-  storagePath: string;
+interface CommitsInFlight {
+  active: number;
+  /** One of them put a file where there was none. */
   created: boolean;
-  /** Signal that metadata persistence succeeded so peers never roll back this blob. */
-  markPersisted?: () => void;
-  /** Delete the newly written blob only if no sibling upload shared or persisted the hash. */
-  rollback: () => Promise<void>;
-  /** Release the in-flight commit lease for this hash. */
-  release: () => Promise<void>;
+  keep: boolean;
+}
+
+const commitsInFlight = new Map<string, CommitsInFlight>();
+
+export interface CommittedUpload {
+  storagePath: string;
+  /**
+   * Call once the attachment's row is saved or refused. With `keep` false the file is deleted, but
+   * only if it is new and no other upload of the same bytes in this process kept it or is undecided.
+   */
+  settle: (keep: boolean) => Promise<void>;
+}
+
+const PLACE_ATTEMPTS = 4;
+
+/**
+ * The orphan sweep removes shard folders it finds empty, perhaps between this upload making its
+ * folder and moving the file in. Each attempt makes the folder again.
+ */
+async function retryWhenFolderVanishes<T>(place: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await place();
+    } catch (err) {
+      const vanished = (err as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+      if (!vanished || attempt >= PLACE_ATTEMPTS) throw err;
+    }
+  }
 }
 
 /**
- * Move a received upload to its hash-named place and return its storage path
- * plus whether a brand-new stored file was created (`created: false` on dedupe).
+ * Put the upload at `dest`, or drop it when the same bytes are already there. Returns whether a file
+ * was put in an empty place: one that was there, even damaged or unreadable, may belong to older
+ * attachments, so only a new file may be deleted again.
  */
-export async function commitUploadTracked(
+async function placeUpload(
   root: string,
+  shard: readonly string[],
+  dest: string,
   upload: ReceivedUpload,
-): Promise<TrackedCommit> {
+): Promise<boolean> {
+  await assertNoSymlinkAncestors(root, shard, { allowMissing: true });
+  await mkdir(path.dirname(dest), { recursive: true });
+  await assertNoSymlinkAncestors(root, shard);
+
+  const wasEmpty = await isAbsent(dest);
+  if (!(await reuseStored(dest, upload)).reusable) {
+    try {
+      await rename(upload.tempPath, dest);
+      return wasEmpty;
+    } catch (err) {
+      const retry = await reuseStored(dest, upload);
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      const locked = code === "EACCES" || code === "EPERM";
+      if (!retry.reusable && !(retry.existedValid && locked)) throw err;
+    }
+  }
+  await discardUpload(upload);
+  return false;
+}
+
+async function isAbsent(file: string): Promise<boolean> {
+  try {
+    await lstat(file);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+/** Move a received upload to its hash-named place. The caller must `settle` it. */
+export async function commitUpload(root: string, upload: ReceivedUpload): Promise<CommittedUpload> {
   const storagePath = storagePathOf(upload.sha256);
   const dest = resolveStoredFile(root, storagePath);
-  const sha = upload.sha256;
-  const batchKey = `${path.resolve(root)}\0${sha}`;
-  const a = sha.slice(0, 2);
-  const b = sha.slice(2, 4);
+  const shard = storagePath.split("/").slice(0, 2);
+  const key = `${path.resolve(root)}\0${upload.sha256}`;
 
-  return withHashLock(batchKey, async () => {
-    let state = hashBatches.get(batchKey);
-    if (!state) {
-      state = {
-        active: 0,
-        anySucceeded: false,
-        needsRollbackCleanup: false,
-        rollbackRequested: false,
-      };
-      hashBatches.set(batchKey, state);
-    }
-    state.active++;
-
-    let persistedByThis = false;
-    let rolledBackByThis = false;
-    let released = false;
-    let releasePromise: Promise<void> | null = null;
-
-    const finalizeLocked = async () => {
-      if (state.active === 0) {
-        if (state.needsRollbackCleanup && state.rollbackRequested && !state.anySucceeded) {
-          state.needsRollbackCleanup = false;
-          await removeStoredFile(root, storagePath);
-        }
-        if (hashBatches.get(batchKey) === state) hashBatches.delete(batchKey);
-      }
-    };
-
-    const markPersisted = () => {
-      if (persistedByThis) return;
-      persistedByThis = true;
-      state.anySucceeded = true;
-      state.needsRollbackCleanup = false;
-    };
-
-    const release = () => {
-      if (!released) {
-        released = true;
-        if (!rolledBackByThis && !persistedByThis) {
-          // Callers that invoke release() without rollback() (e.g. commitUpload) succeeded.
-          state.anySucceeded = true;
-        }
-        releasePromise = withHashLock(batchKey, async () => {
-          state.active = Math.max(0, state.active - 1);
-          await finalizeLocked();
-        });
-      }
-      return releasePromise ?? Promise.resolve();
-    };
-
-    const rollback = async () => {
-      if (rolledBackByThis) return;
-      rolledBackByThis = true;
-      await withHashLock(batchKey, async () => {
-        state.rollbackRequested = true;
-        if (state.active <= 1 && state.needsRollbackCleanup && !state.anySucceeded) {
-          state.needsRollbackCleanup = false;
-          await removeStoredFile(root, storagePath);
-        }
-      });
+  return withHashLock(key, async () => {
+    const commits = commitsInFlight.get(key) ?? { active: 0, created: false, keep: false };
+    commitsInFlight.set(key, commits);
+    commits.active++;
+    const leave = async (keep: boolean) => {
+      commits.keep ||= keep;
+      commits.active--;
+      if (commits.active > 0) return;
+      commitsInFlight.delete(key);
+      if (commits.created && !commits.keep) await removeStoredFile(root, storagePath);
     };
 
     try {
-      await assertNoSymlinkAncestors(root, [a, b], { allowMissing: true });
-      await mkdir(path.dirname(dest), { recursive: true });
-      await assertNoSymlinkAncestors(root, [a, b]);
-
-      const existing = await reuseStored(dest, upload);
-      if (existing.reusable) {
-        await discardUpload(upload);
-        return { storagePath, created: false, markPersisted, rollback, release };
-      }
-
-      try {
-        // Replaces a damaged or untouchable stored file: the upload's bytes match its hash.
-        await rename(upload.tempPath, dest);
-        // Never allow rollback() to delete bytes that already existed validly on disk.
-        if (!existing.existedValid) {
-          state.needsRollbackCleanup = true;
-        }
-        return { storagePath, created: !existing.existedValid, markPersisted, rollback, release };
-      } catch (err) {
-        const retry = await reuseStored(dest, upload);
-        if (!retry.reusable) {
-          const code = (err as NodeJS.ErrnoException | undefined)?.code;
-          if (!retry.existedValid || (code !== "EACCES" && code !== "EPERM")) throw err;
-        }
-        await discardUpload(upload);
-        return { storagePath, created: false, markPersisted, rollback, release };
-      }
+      const created = await retryWhenFolderVanishes(() => placeUpload(root, shard, dest, upload));
+      commits.created ||= created;
     } catch (err) {
-      rolledBackByThis = true;
-      state.active = Math.max(0, state.active - 1);
-      await finalizeLocked();
+      await leave(false);
       throw err;
     }
+    let settled = false;
+    return {
+      storagePath,
+      settle: async (keep) => {
+        if (settled) return;
+        settled = true;
+        await withHashLock(key, () => leave(keep));
+      },
+    };
   });
 }
 
 /** Remove a newly committed stored file best-effort when metadata persistence fails. */
-export async function removeStoredFile(root: string, storagePath: string): Promise<void> {
+async function removeStoredFile(root: string, storagePath: string): Promise<void> {
   const dest = resolveStoredFile(root, storagePath);
   const [a, b] = storagePath.split("/");
   try {
@@ -465,20 +445,9 @@ export async function removeStoredFile(root: string, storagePath: string): Promi
 }
 
 /**
- * Move a received upload to its hash-named place and return its storage path.
- * When the same bytes are already stored (dedupe), the temp file is dropped.
- */
-export async function commitUpload(root: string, upload: ReceivedUpload): Promise<string> {
-  const committed = await commitUploadTracked(root, upload);
-  committed.markPersisted?.();
-  await committed.release();
-  return committed.storagePath;
-}
-
-/**
  * Whether a stored file can stand in for the upload (dedupe). Integrity is
  * verified read-only first so a read-only/read-locked valid blob is never
- * misclassified as missing and deleted by rollback(). Its modification time is
+ * misclassified as missing and replaced. Its modification time is
  * then refreshed under O_RDWR so an orphan cannot be swept while its row saves.
  */
 async function reuseStored(

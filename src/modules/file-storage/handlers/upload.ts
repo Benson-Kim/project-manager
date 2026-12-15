@@ -5,7 +5,7 @@ import { json } from "@/lib/files/http";
 import type { ScanResult } from "@/lib/files/scan";
 import type { SniffResult } from "@/lib/files/sniff";
 import {
-  commitUploadTracked,
+  commitUpload,
   discardUpload,
   receiveUpload,
   UploadAbortedError,
@@ -220,9 +220,10 @@ export async function handleUpload(
         : fail(422, "VALIDATION", messages.attachments.errors.refused);
     }
 
-    const committed = await commitUploadTracked(root, pending);
+    const committed = await commitUpload(root, pending);
     const stored = pending;
     pending = null;
+    let keep = true;
     try {
       const row = await deps.addFile(
         owner,
@@ -238,13 +239,13 @@ export async function handleUpload(
         quotaBytes,
         session.userId,
       );
-      committed.markPersisted?.();
       return json({ ok: true, data: row }, 201);
     } catch (addErr) {
-      await committed.rollback();
+      // Any other failure may have come after the row was saved, so the file stays for the sweep.
+      keep = !(addErr instanceof AppError && addErr.code !== "INTERNAL");
       throw addErr;
     } finally {
-      await committed.release();
+      await committed.settle(keep);
     }
   } catch (err) {
     if (err instanceof UploadTooLargeError) {
