@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { localPathProblem } from "../src/lib/rich-text/links";
 import { backupCopyDir } from "./app-folders";
+import { isNetworkPath } from "./backup-folder";
 import type { Placement } from "./window-placement";
 
 /** Per-Windows-user preferences (machine-wide settings live in machine.json). */
@@ -12,6 +13,8 @@ export interface UserSettings {
   backupCopyDir: string;
   /** Explicit user opt-in before copying backups/uploads into a sync folder (e.g. OneDrive). */
   backupCopyEnabled: boolean;
+  /** A copy folder in use that is no longer accepted; kept until the user has been told. */
+  refusedCopyDir?: string;
   trayHintShown: boolean;
   /**
    * The start-up offer to set up attachments (ADR-0026 §9) was shown once to
@@ -61,7 +64,7 @@ export function isSafeBackupCopyDir(dir: unknown, dataRoot?: string): dir is str
   if (typeof dir !== "string") return false;
   const trimmed = dir.trim();
   if (!trimmed || trimmed.length > 260) return false;
-  if (CONTROL_OR_BIDI.test(dir) || trimmed.startsWith("\\\\")) return false;
+  if (CONTROL_OR_BIDI.test(dir) || isNetworkPath(trimmed)) return false;
   if (/[\\/]\.\.(?:[\\/]|$)/.test(trimmed)) return false;
   if (/^[A-Za-z]:/.test(trimmed) || process.platform === "win32") {
     if (localPathProblem(trimmed) !== null) return false;
@@ -104,6 +107,17 @@ function defaultCopyDir(): string {
   return fallbackCopyDir();
 }
 
+function withSafeCopyDir(settings: UserSettings, dataRoot?: string): UserSettings {
+  const dir: unknown = settings.backupCopyDir;
+  if (isSafeBackupCopyDir(dir, dataRoot)) return settings;
+  return {
+    ...settings,
+    backupCopyDir: fallbackCopyDir(),
+    backupCopyEnabled: false,
+    ...(settings.backupCopyEnabled && typeof dir === "string" ? { refusedCopyDir: dir } : {}),
+  };
+}
+
 export class SettingsStore {
   private readonly file: string;
   private data: UserSettings;
@@ -125,12 +139,7 @@ export class SettingsStore {
       if (st.isSymbolicLink() || !st.isFile() || st.size > 128 * 1024) return;
       const parsed = JSON.parse(fs.readFileSync(this.file, "utf-8")) as Partial<UserSettings>;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const merged = { ...this.data, ...parsed };
-        if (!isSafeBackupCopyDir(merged.backupCopyDir, this.dataRoot)) {
-          merged.backupCopyDir = fallbackCopyDir();
-          merged.backupCopyEnabled = false;
-        }
-        this.data = merged;
+        this.data = withSafeCopyDir({ ...this.data, ...parsed }, this.dataRoot);
       }
     } catch {
       /* first run or unreadable: defaults are safe, nothing secret lives here */
@@ -140,24 +149,16 @@ export class SettingsStore {
   /** Associates the machine DataRoot once machine.json has been loaded. */
   setDataRoot(dataRoot: string): void {
     this.dataRoot = dataRoot;
-    if (!isSafeBackupCopyDir(this.data.backupCopyDir, dataRoot)) {
-      this.data.backupCopyDir = fallbackCopyDir();
-      this.data.backupCopyEnabled = false;
-    }
+    this.data = withSafeCopyDir(this.data, dataRoot);
   }
 
   get(): UserSettings {
-    const out = { ...this.data };
-    if (!isSafeBackupCopyDir(out.backupCopyDir, this.dataRoot)) {
-      out.backupCopyDir = fallbackCopyDir();
-      out.backupCopyEnabled = false;
-    }
-    return out;
+    return { ...withSafeCopyDir(this.data, this.dataRoot) };
   }
 
   set(patch: Partial<UserSettings>): void {
     const next = { ...this.data, ...patch };
-    if (!isSafeBackupCopyDir(next.backupCopyDir, this.dataRoot)) {
+    if ("backupCopyDir" in patch && !isSafeBackupCopyDir(next.backupCopyDir, this.dataRoot)) {
       throw new Error("Backup copy folder must be a safe local folder outside DataRoot.");
     }
     this.data = next;

@@ -187,18 +187,14 @@ export async function recordBackup(
     return;
   } catch (err) {
     if (!fallback || (await exists(first))) {
-      log.warn(
-        `[backup] could not record the backup status in ${redactUserPaths(first)}: ${messageOf(err)}`,
-      );
+      log.warn(`[backup] could not record the backup status in ${first}: ${messageOf(err)}`);
     }
     if (!fallback) return;
   }
   try {
     await writeStatusFile(fallback, payload);
   } catch (err) {
-    log.warn(
-      `[backup] could not record the backup status in ${redactUserPaths(fallback)}: ${messageOf(err)}`,
-    );
+    log.warn(`[backup] could not record the backup status in ${fallback}: ${messageOf(err)}`);
   }
 }
 

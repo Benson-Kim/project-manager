@@ -139,6 +139,23 @@ export const messages = {
     newPasswordSame: "Choose a new password that is different from your current one.",
     passwordContainsName: "Choose a password that does not include your name or username.",
   },
+  desktopBackup: {
+    title: "Backup copies",
+    copyStopped: "Backups are no longer copied to your backup folder.",
+    folderRefused: "This folder cannot be used for backup copies.",
+    useDriveLetter:
+      "Give the network folder a drive letter in File Explorer, then choose that drive.",
+    chooseOutside: "Choose a folder outside the Modulus data folder.",
+    choose: "Choose folder…",
+    later: "Later",
+    folderNotOpened: "The backups folder could not be opened.",
+    openYourself: "Open this folder in File Explorer instead.",
+    notFound: "The folder was not found. Connect its drive, or choose another folder.",
+    notCopying: "Backups are not being copied yet. Choose a backup copy folder in the tray menu.",
+    restoreFromNetwork: "Copy the backup to this PC first, then restore it.",
+    openFolder: "Open folder",
+    close: "OK",
+  },
   desktopDatabase: {
     title: "Connection to your data",
     repair: "Repair connection",

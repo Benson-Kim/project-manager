@@ -28,7 +28,7 @@ export function scrubSecrets(text: string): string {
     .replace(/-[Pp]\s+(?:"[^"]*"|'[^']*'|[^\s]+)/g, "-P [REDACTED]");
 }
 
-/** Replace OS user profile directories cleanly for user-facing dialogs and backup logs. */
+/** For text that can leave this PC (logs, the backup status, the audit trail): hides the Windows user name. */
 export function redactUserPaths(text: string): string {
   const home = os.homedir();
   let out = text;
@@ -84,11 +84,9 @@ export function describeError(err: unknown): string {
   return causes.length === 0 ? head : `${head}\nCaused by: ${causes.join("; ")}`;
 }
 
-/** For a dialog: the same messages, no stack or local user profile paths, so the reason is clear. */
+/** For a dialog on this PC: the same messages without a stack, with paths the user can open. */
 export function errorMessage(err: unknown): string {
-  const head = redactUserPaths(scrubSecrets(err instanceof Error ? err.message : String(err)));
-  const causes = causeMessages(err)
-    .map(redactUserPaths)
-    .filter((m) => m !== head);
+  const head = scrubSecrets(err instanceof Error ? err.message : String(err));
+  const causes = causeMessages(err).filter((m) => m !== head);
   return causes.length === 0 ? head : `${head}\n\n${causes.join("\n")}`;
 }

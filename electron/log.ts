@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { describeError } from "./describe-error";
+import { describeError, redactUserPaths } from "./describe-error";
 
 export { describeError, errorMessage, redactUserPaths } from "./describe-error";
 
@@ -69,7 +69,7 @@ export function createLogger(dir: string, name = "main.log", maxBytes = MAX_BYTE
   let size = sizeOf(file);
 
   const write = (level: string, message: string) => {
-    const line = `${new Date().toISOString()} ${level} ${singleLine(message)}\n`;
+    const line = `${new Date().toISOString()} ${level} ${singleLine(redactUserPaths(message))}\n`;
     const bytes = Buffer.byteLength(line);
     // Rotate while running too: the app runs for weeks in the tray.
     if (size > 0 && size + bytes > maxBytes) {

@@ -57,7 +57,7 @@ describe("errorMessage", () => {
     expect(errorMessage(new Error("nothing else"))).toBe("nothing else");
   });
 
-  it("scrubs secrets, command passwords, and local user profile paths", () => {
+  it("scrubs secrets and command passwords, and keeps a path the user can open", () => {
     const err = Object.assign(
       new Error("failed Bearer tok_abc C:\\Users\\alice\\AppData\\file.bak"),
       { cmd: "sqlcmd -S 127.0.0.1 -P SuperSecret123 --password=hidden" },
@@ -71,7 +71,7 @@ describe("errorMessage", () => {
 
     const shown = errorMessage(err);
     expect(shown).toContain("Bearer [REDACTED]");
-    expect(shown).not.toContain("\\alice\\");
+    expect(shown).toContain("C:\\Users\\alice\\AppData\\file.bak");
     expect(shown).not.toContain("tok_abc");
   });
 });

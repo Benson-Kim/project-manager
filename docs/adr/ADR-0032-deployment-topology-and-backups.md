@@ -14,7 +14,7 @@ who hosts it, or where its backups go:
   can run the desktop app reads `machine.json` (which remains readable to local standard users),
   so the PC itself remains the confidentiality boundary even after the Chain 1 & Chain 2 shared-PC
   hardening. Local verified backups stay in `%ProgramData%\Project Manager\Backups` and off-box
-  copying to a user folder (e.g. OneDrive or a network share) is opt-in (`Choose backup copy
+  copying to a user folder (e.g. OneDrive or a mapped network drive) is opt-in (`Choose backup copy
   folder…`).
 - **Server** (Docker Compose: Next.js + SQL Server 2022): shared data, per-user accounts, the
   access levels and audit trail the rest of the design assumes. It needs a host the office
@@ -77,7 +77,7 @@ who hosts it, or where its backups go:
    throwaway container every night, which is the only automatic proof that the scripts and
    the chain work. It is not a backup of anything.
 5. **Desktop backups** keep verified local snapshots in `%ProgramData%\Project Manager\Backups`,
-   while copying `.bak` files out to a user-chosen folder (e.g. OneDrive or a network share) is
+   while copying `.bak` files out to a user-chosen folder (e.g. OneDrive or a mapped network drive) is
    **opt-in** — disabled by default (`backupCopyEnabled: false`) until the user explicitly selects
    a folder via tray → *Choose backup copy folder…*. SQL Server Express cannot use `BACKUP … WITH
    ENCRYPTION` without a certificate the user would have to keep somewhere safer than the backup
@@ -163,7 +163,7 @@ underlying OS boundary explicit:
 - PLAN.md §5 and §8, STANDARDS §4, SECURITY.md "Secrets" and "Vulnerability management",
   README and `.env.example` are corrected to GitHub Actions and this backup design.
 - Multi-instance deployment is out of scope for the current single-host Docker topology;
-  revisiting it would reopen ADR-0031 (shared limiter store) and adopt the `StorageAdapter`
+  revisiting it would reopen ADR-0031 (shared limiter store) and adopt the
   Amazon S3 General Purpose + SSE-KMS (Bucket Key) + S3 VPC Gateway Endpoint + GuardDuty
   Malware Protection for S3 architecture recorded in ADR-0026 (preferred over Amazon EFS,
   Amazon S3 Files, and Amazon FSx to avoid POSIX symlink/rename races, high per-GB cost,

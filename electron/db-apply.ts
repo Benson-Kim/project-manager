@@ -46,7 +46,7 @@ const SOURCE_DB_NAME = "ProjectManager";
 // SQL Server errors meaning "statement not allowed inside a user transaction".
 const NOT_IN_TRANSACTION_ERRORS = new Set([226, 574, 2010]);
 // Trigger created cleanly by migration 058_assumption_constraint_validated_sync.sql.
-const ALLOWED_TRIGGERS = new Set(["app.tr_assumptionconstraint_validatedsync"]);
+export const ALLOWED_TRIGGERS = new Set(["app.tr_assumptionconstraint_validatedsync"]);
 
 async function withDbApplyLock<T>(pool: sql.ConnectionPool, fn: () => Promise<T>): Promise<T> {
   const res = await pool

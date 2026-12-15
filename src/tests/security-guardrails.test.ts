@@ -155,7 +155,13 @@ describe("desktop shell trust boundary", () => {
       "electron/main.ts",
     ]);
     expect(callArguments(main, /shell\.(?:openPath|showItemInFolder)/).sort()).toEqual(
-      ["target", "path.dirname(log.file)", "path.dirname(log.file)", "dir"].sort(),
+      ["target", "path.dirname(log.file)", "path.dirname(log.file)", "dir", "namedFile"].sort(),
+    );
+    const files = callArguments(main, /(?:await|void) messageAbout/).map(
+      (args) => args.split(",")[0],
+    );
+    expect(new Set(files)).toEqual(
+      new Set(["undefined", "log.file", "r.copy ?? r.file", "safetyBackup"]),
     );
   });
 

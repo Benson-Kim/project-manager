@@ -28,6 +28,15 @@ describe("createLogger", () => {
     expect(fs.readFileSync(path.join(dir, "main.log"), "utf8")).toContain("line 39");
   });
 
+  it("leaves the Windows user name out of every line", () => {
+    const log = createLogger(dir);
+    log.info("copied to C:\\Users\\alice\\OneDrive\\a.bak");
+    log.error("failed", new Error("cannot open C:\\Users\\alice\\x.bak"));
+    const text = fs.readFileSync(log.file, "utf8");
+    expect(text).toContain("~\\OneDrive\\a.bak");
+    expect(text).not.toContain("alice");
+  });
+
   it("rotates a file that is already too big on its first write", () => {
     fs.writeFileSync(path.join(dir, "main.log"), "x".repeat(500));
     createLogger(dir, "main.log", 200).info("after start");

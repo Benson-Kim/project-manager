@@ -58,17 +58,18 @@ import {
   wantsDatabaseDeploy,
 } from "./db-deploy";
 import { describeSchemaState, readSchemaState, schemaStampId } from "./db-schema-state";
+import {
+  copyFolderAdvice,
+  isNetworkPath,
+  openBackupFolder,
+  openFolderChecks,
+} from "./backup-folder";
 import { canVerifyBackups } from "./backup-permission";
 import { createDbWatchdog } from "./db-watchdog";
 import { createDatabaseRecovery, type DatabaseRecovery } from "./db-recovery";
 import { registerDatabaseIpc } from "./database-ipc";
 import { registerLocalPathIpc, registerPickLocalPathIpc } from "./local-path";
-import {
-  hasAnySymlinkAncestorFs,
-  hasRemoteReparseTargetFs,
-  isRemoteDriveWin32,
-  lstatKindFs,
-} from "./local-path-win";
+import { hasRemoteReparseTargetFs, isRemoteDriveWin32, lstatKindFs } from "./local-path-win";
 import { mainFrameFromApp } from "./sender-gate";
 import { contextMenuTemplate, type ContextMenuPageExtras } from "./context-menu";
 import { createExclusive } from "./exclusive";
@@ -561,15 +562,28 @@ function onLicenceStatus(status: LicenceStatus): void {
   else licencePrompt = "due";
 }
 
-async function message(
-  type: "info" | "warning" | "error",
+type MessageType = "info" | "warning" | "error";
+
+async function message(type: MessageType, title: string, text: string, detail?: string) {
+  await messageAbout(undefined, type, title, text, detail);
+}
+
+/** A message that names one of the app's own files, with a button that shows it in its folder. */
+async function messageAbout(
+  namedFile: string | undefined,
+  type: MessageType,
   title: string,
   text: string,
   detail?: string,
 ) {
-  const opts = { type, title, message: text, detail, buttons: ["OK"] };
-  if (mainWindow?.isVisible()) await dialog.showMessageBox(mainWindow, opts);
-  else await dialog.showMessageBox(opts);
+  const { openFolder, close } = messages.desktopBackup;
+  const buttons = namedFile ? [openFolder, close] : [close];
+  const last = buttons.length - 1;
+  const opts = { type, title, message: text, detail, buttons, defaultId: last, cancelId: last };
+  const { response } = mainWindow?.isVisible()
+    ? await dialog.showMessageBox(mainWindow, opts)
+    : await dialog.showMessageBox(opts);
+  if (namedFile && response !== last) shell.showItemInFolder(namedFile);
 }
 
 async function showAdminCredentials(password: string, reason: string): Promise<void> {
@@ -1062,16 +1076,17 @@ async function backupIfDue(): Promise<void> {
         "warning",
         "Backup copy failed",
         "Today's backup was saved on this PC, but copying it to your backup folder failed.",
-        `${redactUserPaths(settings.get().backupCopyDir)}\n\n${redactUserPaths(result.copyError)}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
+        `${settings.get().backupCopyDir}\n\n${result.copyError}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
       );
     }
   } catch (err) {
     log.error("[backup] scheduled backup failed", err);
-    await message(
+    await messageAbout(
+      log.file,
       "error",
       "Backup failed",
       "The automatic backup failed.",
-      `${errorMessage(err)}\n\nLog: ${redactUserPaths(log.file)}`,
+      `${errorMessage(err)}\n\nLog: ${log.file}`,
     );
   }
 }
@@ -1079,11 +1094,12 @@ async function backupIfDue(): Promise<void> {
 async function backupNowAction(): Promise<void> {
   try {
     const r = await runBackup("manual");
-    await message(
+    await messageAbout(
+      r.copy ?? r.file,
       r.copyError ? "warning" : "info",
       "Backup complete",
       r.copyError ? "Backup saved on this PC, but the copy failed." : "Backup complete.",
-      `${redactUserPaths(r.file)}${r.copy ? `\n\nCopied to:\n${redactUserPaths(r.copy)}` : ""}${r.copyError ? `\n\nCopy error: ${redactUserPaths(r.copyError)}` : ""}`,
+      `${r.file}${r.copy ? `\n\nCopied to:\n${r.copy}` : ""}${r.copyError ? `\n\nCopy error: ${r.copyError}` : ""}`,
     );
   } catch (err) {
     log.error("[backup] manual backup failed", err);
@@ -1120,7 +1136,7 @@ async function checkBackups(): Promise<void> {
 async function chooseBackupCopyFolder(): Promise<void> {
   const r = await dialog.showOpenDialog({
     title: "Where should backup copies be kept?",
-    message: "Choose a folder on another drive, a network share, or a OneDrive folder.",
+    message: "Choose a folder on another drive, a mapped network drive, or a OneDrive folder.",
     defaultPath: settings.get().backupCopyDir,
     properties: ["openDirectory", "createDirectory"],
   });
@@ -1130,14 +1146,46 @@ async function chooseBackupCopyFolder(): Promise<void> {
   if (!isSafeBackupCopyDir(chosen, dataRoot)) {
     await message(
       "warning",
-      "Folder cannot be used",
-      "Choose a safe backup copy folder outside the app's data folder.",
+      messages.desktopBackup.title,
+      messages.desktopBackup.folderRefused,
+      `${chosen}\n\n${copyFolderAdvice(chosen)}`,
     );
     return;
   }
-  settings.set({ backupCopyDir: chosen, backupCopyEnabled: true });
-  log.info(`[backup] copy folder enabled and set to ${redactUserPaths(chosen)}`);
+  settings.set({ backupCopyDir: chosen, backupCopyEnabled: true, refusedCopyDir: undefined });
+  log.info(`[backup] copy folder enabled and set to ${chosen}`);
   await backupNowAction();
+}
+
+/** An update can stop accepting a folder that worked before: say so once, or copies just stop. */
+async function explainRefusedCopyFolder(): Promise<void> {
+  const refused = settings.get().refusedCopyDir;
+  if (!refused) return;
+  log.warn(`[backup] copy folder no longer accepted, copying is off: ${refused}`);
+  const copy = messages.desktopBackup;
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    title: copy.title,
+    message: copy.copyStopped,
+    detail: `${refused}\n\n${copyFolderAdvice(refused)}`,
+    buttons: [copy.choose, copy.later],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  settings.set({ refusedCopyDir: undefined });
+  if (response === 0) await chooseBackupCopyFolder();
+}
+
+async function openBackupsFolderAction(): Promise<void> {
+  const { backupCopyDir, backupCopyEnabled } = settings.get();
+  const problem = await openBackupFolder(backupCopyDir, backupCopyEnabled, {
+    ...openFolderChecks,
+    open: (dir) => shell.openPath(dir),
+  });
+  if (!problem) return;
+  const copy = messages.desktopBackup;
+  await message("info", copy.title, copy.folderNotOpened, `${backupCopyDir}\n\n${problem}`);
 }
 
 function promptAdminCredentials(): Promise<{ identity: string; password: string } | null> {
@@ -1235,6 +1283,10 @@ async function restoreAction(): Promise<void> {
   });
   if (pick.canceled || !pick.filePaths[0]) return;
   const file = pick.filePaths[0];
+  if (isNetworkPath(file)) {
+    await message("warning", "Restore backup", messages.desktopBackup.restoreFromNetwork, file);
+    return;
+  }
   const { response } = await dialog.showMessageBox({
     type: "warning",
     title: "Restore backup",
@@ -1249,8 +1301,9 @@ async function restoreAction(): Promise<void> {
   const cfg = config;
   const srv = server;
   let filesNote: string | undefined;
+  let safetyBackup: string | undefined;
   const task = backups.run(async () => {
-    await backupAndRecord("pre-restore", cfg);
+    safetyBackup = (await backupAndRecord("pre-restore", cfg)).file;
     await srv.stopAndWait();
     try {
       await restoreDatabase(file, { target: cfg.sql, backupDir: cfg.backupDir, log });
@@ -1285,15 +1338,21 @@ async function restoreAction(): Promise<void> {
     );
     await message("info", "Restore complete", "Your data was restored from the backup.", filesNote);
   } catch (err) {
-    await recordDesktopRestoreAudit(cfg.sql, "failed", errorMessage(err), verified.userId).catch(
-      () => undefined,
-    );
+    await recordDesktopRestoreAudit(
+      cfg.sql,
+      "failed",
+      redactUserPaths(errorMessage(err)),
+      verified.userId,
+    ).catch(() => undefined);
     log.error("[restore] failed", err);
-    await message(
+    await messageAbout(
+      safetyBackup,
       "error",
       "Restore failed",
       "The restore did not complete.",
-      `${errorMessage(err)}\n\nA safety backup of the previous data is in:\n${redactUserPaths(cfg.backupDir)}`,
+      safetyBackup
+        ? `${errorMessage(err)}\n\nA safety backup of the previous data is here:\n${safetyBackup}`
+        : errorMessage(err),
     );
   }
 }
@@ -1305,13 +1364,11 @@ async function restoreAction(): Promise<void> {
 async function restoreAttachmentFiles(cfg: MachineConfig, bakFile: string): Promise<string> {
   const sources = restoreSources(bakFile, settings.get().backupCopyDir);
   if (!cfg.uploadsDir) {
-    return `Attachments are off on this PC, so their files were not copied back. They stay in ${sources.map(redactUserPaths).join(" and ")}.`;
+    return `Attachments are off on this PC, so their files were not copied back. They stay in ${sources.join(" and ")}.`;
   }
   try {
     const { copied, damaged } = await restoreUploads(sources, cfg.uploadsDir);
-    log.info(
-      `[restore] ${copied} attachment file(s) copied back from ${sources.map(redactUserPaths).join(", ")}`,
-    );
+    log.info(`[restore] ${copied} attachment file(s) copied back from ${sources.join(", ")}`);
     if (damaged.length > 0) {
       log.warn(`[restore] damaged in every source: ${damaged.join(", ")}`);
       return (
@@ -1326,7 +1383,7 @@ async function restoreAttachmentFiles(cfg: MachineConfig, bakFile: string): Prom
     log.error("[restore] attachment files", err);
     return (
       `Attachment files could not all be copied back: ${errorMessage(err)}\n\n` +
-      `Copy ${redactUserPaths(sources[0])} into ${redactUserPaths(cfg.uploadsDir)} (keep the folders inside).`
+      `Copy ${sources[0]} into ${cfg.uploadsDir} (keep the folders inside).`
     );
   }
 }
@@ -1381,14 +1438,15 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
   }
   log.error(`[startup] the database update ended with code ${code}`);
   splash?.hide();
-  await message(
+  await messageAbout(
+    log.file,
     "error",
     firstTime ? "Modulus could not finish setting up" : "Your data could not be updated",
     firstTime
       ? "Modulus could not finish setting up, and part of the setup may already have been made."
       : "Modulus could not finish updating your data, and part of the update may already have been made.",
     "Modulus cannot open until this is finished. Please run the Modulus installer again. " +
-      `If it still fails, send this file for help:\n${redactUserPaths(log.file)}`,
+      `If it still fails, send this file for help:\n${log.file}`,
   );
   return false;
 }
@@ -1553,11 +1611,12 @@ async function bootstrap(): Promise<void> {
           "Still starting… Right after the computer starts, this can take a few minutes.",
         ),
       onFatal: (msg) => {
-        void message(
+        void messageAbout(
+          log.file,
           "error",
           "Modulus stopped",
           msg,
-          `Please restart the app.\nLog: ${redactUserPaths(log.file)}`,
+          `Please restart the app.\nLog: ${log.file}`,
         );
       },
     });
@@ -1577,26 +1636,7 @@ async function bootstrap(): Promise<void> {
       {
         open: showMain,
         backupNow: () => void backupNowAction(),
-        openBackupsFolder: () => {
-          void (async () => {
-            const dir = settings.get().backupCopyDir;
-            const dataRoot = config ? path.dirname(config.backupDir) : undefined;
-            if (!isSafeBackupCopyDir(dir, dataRoot)) return;
-            try {
-              if (/^[A-Za-z]:[\\/]/.test(dir)) {
-                if (await isRemoteDriveWin32(dir)) return;
-                if (await hasRemoteReparseTargetFs(dir)) return;
-                if (hasAnySymlinkAncestorFs(dir)) return;
-              }
-              const st = fs.lstatSync(dir);
-              if (st.isSymbolicLink() || !st.isDirectory()) return;
-            } catch {
-              return;
-            }
-            if (settings.get().backupCopyDir !== dir) return;
-            void shell.openPath(dir);
-          })();
-        },
+        openBackupsFolder: () => void openBackupsFolderAction(),
         chooseBackupCopyFolder: () => void chooseBackupCopyFolder(),
         restore: () => void restoreAction(),
         openLogs: () => void shell.openPath(path.dirname(log.file)),
@@ -1608,6 +1648,7 @@ async function bootstrap(): Promise<void> {
       },
       app.getVersion(),
     );
+    void explainRefusedCopyFolder().catch((err) => log.error("[backup] refused copy folder", err));
     if (licencePrompt === "due") openLicenceWindow();
     licencePrompt = "live";
     const updater = setupAutoUpdater(log, settings, {
@@ -1688,7 +1729,7 @@ async function bootstrap(): Promise<void> {
       type: "error",
       title: "Modulus could not start",
       message: "Modulus could not start.",
-      detail: `${errorMessage(err)}\n\nLog file: ${redactUserPaths(log.file)}`,
+      detail: `${errorMessage(err)}\n\nLog file: ${log.file}`,
       buttons: ["Open log folder", "Close"],
       defaultId: 1,
     });
