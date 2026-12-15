@@ -48,6 +48,7 @@ mkdir -p "$OUT"
 chmod 700 "$OUT" 2>/dev/null || true
 
 sqlrun() { sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -C -b -Q "$1"; }
+sqlval() { sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -C -b -h -1 -W -Q "SET NOCOUNT ON; $1" | tr -d '[:space:]'; }
 
 FULL=""
 DIFF=""
@@ -75,9 +76,17 @@ LOG="$BK_DIR/${DB_NAME}-log-$STAMP.trn"
 # Full recovery model so the log chain exists (no-op if already FULL).
 sqlrun "IF (SELECT recovery_model FROM sys.databases WHERE name = N'$DB_NAME') <> 1 ALTER DATABASE [$DB_NAME] SET RECOVERY FULL;"
 
-sqlrun "BACKUP DATABASE [$DB_NAME] TO DISK = N'$FULL' WITH INIT, COMPRESSION, CHECKSUM;"
-sqlrun "BACKUP DATABASE [$DB_NAME] TO DISK = N'$DIFF' WITH DIFFERENTIAL, COMPRESSION, CHECKSUM;"
-sqlrun "BACKUP LOG [$DB_NAME] TO DISK = N'$LOG' WITH COMPRESSION, CHECKSUM;"
+# Express, the default edition (docker-compose.yml), refuses WITH COMPRESSION and fails the whole
+# backup. Ask for it only where it is known to work; the set is gzipped below either way.
+EDITION="$(sqlval "SELECT CAST(SERVERPROPERTY('Edition') AS NVARCHAR(128));")"
+case "$EDITION" in
+  Enterprise* | Standard* | Developer*) COMPRESS=", COMPRESSION" ;;
+  *) COMPRESS="" ;;
+esac
+
+sqlrun "BACKUP DATABASE [$DB_NAME] TO DISK = N'$FULL' WITH INIT, CHECKSUM$COMPRESS;"
+sqlrun "BACKUP DATABASE [$DB_NAME] TO DISK = N'$DIFF' WITH DIFFERENTIAL, CHECKSUM$COMPRESS;"
+sqlrun "BACKUP LOG [$DB_NAME] TO DISK = N'$LOG' WITH CHECKSUM$COMPRESS;"
 
 pull "$FULL" "$OUT/${DB_NAME}-full-$STAMP.bak"
 pull "$DIFF" "$OUT/${DB_NAME}-diff-$STAMP.bak"
