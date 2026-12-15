@@ -146,6 +146,12 @@ export function Combobox({
     addNew.onChoose(text);
   }, [addNew, query, selected, onPick]);
 
+  // A list that opens under a resting mouse leaves the highlight with the keyboard: only a mouse
+  // that moves takes it, or Enter would choose whatever row happened to land under the pointer.
+  const pointTo = (event: React.MouseEvent, index: number) => {
+    if (event.movementX !== 0 || event.movementY !== 0) setActiveIndex(index);
+  };
+
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -247,7 +253,7 @@ export function Combobox({
               e.preventDefault();
               chooseAddNew();
             }}
-            onMouseEnter={() => setActiveIndex(ADD_NEW)}
+            onMouseMove={(e) => pointTo(e, ADD_NEW)}
           >
             <span aria-hidden="true">+</span>
             {addNew.label}
@@ -266,7 +272,7 @@ export function Combobox({
               e.preventDefault();
               select(option);
             }}
-            onMouseEnter={() => setActiveIndex(index)}
+            onMouseMove={(e) => pointTo(e, index)}
           >
             {option.label}
           </li>
