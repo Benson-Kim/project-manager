@@ -17,9 +17,10 @@ import {
   type WebContents,
 } from "electron";
 import {
-  CALENDAR_LOOPBACK_PORT,
   calendarCallbackListener,
+  type CalendarCallbackListener,
   loadCalendarTokenKey,
+  pickCalendarPort,
 } from "./calendar-loopback";
 import { spawn } from "child_process";
 import crypto from "crypto";
@@ -169,14 +170,27 @@ const grammar = new GrammarChecker({
 
 let config: MachineConfig | null = null;
 let server: NextServer | null = null;
-const calendarSignIn = calendarCallbackListener({
-  onCallback: (query) => {
-    if (!server || !mainWindow) return;
-    mainWindow.loadURL(`${server.url}/api/calendar-sync/callback?${query}`).catch(() => undefined);
-    showMain();
-  },
-  onError: (err) => log.warn(`[calendar-sync] sign-in listener: ${describeError(err)}`),
-});
+let calendarSignIn: CalendarCallbackListener | null = null;
+const listenForCalendarSignIn = (port: number): CalendarCallbackListener =>
+  calendarCallbackListener({
+    port,
+    onCallback: (query) => {
+      if (!server || !mainWindow) return;
+      mainWindow
+        .loadURL(`${server.url}/api/calendar-sync/callback?${query}`)
+        .catch(() => undefined);
+      showMain();
+    },
+    onError: (err) => {
+      log.warn(`[calendar-sync] sign-in listener: ${describeError(err)}`);
+      void message(
+        "warning",
+        "Calendar not connected",
+        "The calendar sign-in could not start.",
+        "Close Modulus, open it again, then connect the calendar.",
+      );
+    },
+  });
 let databaseRecovery: DatabaseRecovery | null = null;
 let databaseRequest: Promise<boolean> | undefined;
 const showPrintPreview = createPrintPreview({
@@ -300,9 +314,11 @@ function guardContents(contents: WebContents, origin: string): void {
     } catch {
       return;
     }
-    void calendarSignIn.watch(target);
-    if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
-      shell.openExternal(target).catch(() => undefined);
+    void (calendarSignIn?.watch(target) ?? Promise.resolve(true)).then((ready) => {
+      if (!ready) return;
+      if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
+        shell.openExternal(target).catch(() => undefined);
+    });
   };
   let placement: Placement | null = null;
   contents.setWindowOpenHandler(({ url: target }) => {
@@ -1626,6 +1642,9 @@ async function bootstrap(): Promise<void> {
         onChanged: onLicenceStatus,
       });
     }
+    const calendarPort = await pickCalendarPort();
+    calendarSignIn?.close();
+    calendarSignIn = listenForCalendarSignIn(calendarPort);
     server = new NextServer({
       standaloneDir: paths.standaloneDir,
       db: cfg.sqlWeb ?? cfg.sql,
@@ -1640,7 +1659,7 @@ async function bootstrap(): Promise<void> {
           path.join(app.getPath("userData"), "calendar-key.bin"),
           safeStorage,
         ),
-        loopbackPort: CALENDAR_LOOPBACK_PORT,
+        loopbackPort: calendarPort,
       },
       verifyIntegrity: async () => {
         await verifyResourceIntegrity();

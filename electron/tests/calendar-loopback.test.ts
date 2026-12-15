@@ -7,6 +7,7 @@ import {
   calendarCallbackListener,
   calendarSignInState,
   loadCalendarTokenKey,
+  pickCalendarPort,
 } from "../calendar-loopback";
 import type { Sealer } from "../licence/state-file";
 
@@ -106,6 +107,33 @@ function freePort(): Promise<number> {
   });
 }
 
+describe("calendar sign-in port", () => {
+  it("is the usual one while that is free", async () => {
+    const port = await freePort();
+    expect(await pickCalendarPort(port)).toBe(port);
+  });
+
+  it("is another free one when a program holds the usual one, and a sign-in works there", async () => {
+    const busy = http.createServer();
+    await new Promise<void>((resolve) => busy.listen(0, "127.0.0.1", resolve));
+    const held = (busy.address() as { port: number }).port;
+    const port = await pickCalendarPort(held);
+    expect(port).not.toBe(held);
+
+    const onCallback = vi.fn();
+    const listener = calendarCallbackListener({ port, onCallback });
+    const link = `https://accounts.google.com/auth?${new URLSearchParams({
+      redirect_uri: `http://127.0.0.1:${port}/callback`,
+      state: "s1",
+    })}`;
+    expect(await listener.watch(link)).toBe(true);
+    expect((await send(port, "GET", "/callback?code=c1&state=s1")).status).toBe(200);
+    expect(onCallback).toHaveBeenCalledExactlyOnceWith("code=c1&state=s1");
+    listener.close();
+    await new Promise((resolve) => busy.close(resolve));
+  });
+});
+
 describe("calendar sign-in listener", () => {
   let port: number;
   let onCallback: ReturnType<typeof vi.fn<(query: string) => void>>;
@@ -191,7 +219,7 @@ describe("calendar sign-in listener", () => {
     await new Promise((resolve) => busy.once("listening", resolve));
     const onError = vi.fn();
     listener = calendarCallbackListener({ port, onCallback, onError });
-    await start();
+    await expect(start()).resolves.toBe(false);
     expect(onError).toHaveBeenCalledOnce();
     await new Promise((resolve) => busy.close(resolve));
   });

@@ -80,6 +80,30 @@ export function calendarSignInState(target: string, port = CALENDAR_LOOPBACK_POR
   }
 }
 
+function listenOnce(port: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = http.createServer();
+    probe.once("error", reject);
+    probe.listen(port, "127.0.0.1", () => {
+      const address = probe.address();
+      const bound = address && typeof address === "object" ? address.port : port;
+      probe.close(() => resolve(bound));
+    });
+  });
+}
+
+/**
+ * The port for this run's calendar sign-ins: the usual one, or another free one when a program on
+ * the PC holds it. Google and Microsoft take any port on a loopback address.
+ */
+export async function pickCalendarPort(preferred = CALENDAR_LOOPBACK_PORT): Promise<number> {
+  try {
+    return await listenOnce(preferred);
+  } catch {
+    return listenOnce(0).catch(() => preferred);
+  }
+}
+
 function sameState(expected: string | null, returned: string | null): boolean {
   if (!expected || !returned) return false;
   const a = Buffer.from(expected, "utf8");
@@ -88,8 +112,11 @@ function sameState(expected: string | null, returned: string | null): boolean {
 }
 
 export type CalendarCallbackListener = {
-  /** Opens the listener for one sign-in when the link starts one; resolves once it listens. */
-  watch(target: string): Promise<void>;
+  /**
+   * Opens the listener for one sign-in when the link starts one. Resolves once it listens, false
+   * when it cannot, so the reply would have nowhere to come back to.
+   */
+  watch(target: string): Promise<boolean>;
   close(): void;
 };
 
@@ -107,6 +134,7 @@ export function calendarCallbackListener(opts: {
   const port = opts.port ?? CALENDAR_LOOPBACK_PORT;
   const host = `127.0.0.1:${port}`;
   let server: http.Server | null = null;
+  let opening: Promise<boolean> | null = null;
   let timer: NodeJS.Timeout | null = null;
   let expectedState: string | null = null;
 
@@ -151,24 +179,27 @@ export function calendarCallbackListener(opts: {
   return {
     watch(target) {
       const state = calendarSignInState(target, port);
-      if (!state) return Promise.resolve();
+      if (!state) return Promise.resolve(true);
       expectedState = state;
       if (timer) clearTimeout(timer);
       timer = setTimeout(close, opts.waitMs ?? SIGN_IN_WAIT_MS);
       timer.unref();
-      if (server?.listening) return Promise.resolve();
-      if (server) return new Promise((resolve) => server?.once("listening", () => resolve()));
+      if (server?.listening) return Promise.resolve(true);
+      if (opening) return opening;
       const opened = http.createServer(handle);
       server = opened;
-      return new Promise((resolve) => {
-        opened.once("listening", () => resolve());
+      opening = new Promise<boolean>((resolve) => {
+        opened.once("listening", () => resolve(true));
         opened.once("error", (err) => {
           if (server === opened) close();
           opts.onError?.(err);
-          resolve();
+          resolve(false);
         });
         opened.listen(port, "127.0.0.1");
+      }).finally(() => {
+        opening = null;
       });
+      return opening;
     },
     close,
   };

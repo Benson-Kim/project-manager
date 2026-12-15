@@ -3,7 +3,9 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { action } from "@/lib/action";
+import { AppError } from "@/lib/errors";
 import { safeErrorMeta } from "@/lib/log";
+import { takeUserSlot } from "@/lib/rate-limit";
 import {
   deleteCalendarConnection,
   getConnectionForSync,
@@ -105,6 +107,9 @@ export const connectIcloudAction = action({
   handler: async (input, ctx) => {
     const runtime = readyRuntime("icloud");
     if (!runtime) return notSetUp;
+    if (!takeUserSlot("calendarSignIns", ctx.session.userId).allowed) {
+      throw new AppError("RATE_LIMITED", "Too many calendar sign-ins");
+    }
     const timeZone = await personTimeZone();
     const port = icloudCalendar(fetch, input, timeZone);
     let calendarId: string;
