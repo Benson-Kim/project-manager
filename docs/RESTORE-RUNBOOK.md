@@ -39,6 +39,20 @@ off-site.
    again), but the sa password is needed to restore at all, and the app
    login's password to let the app back in (§2).
 
+4. **Run a SQL Server edition you may use in production.** The Compose stack runs
+   **Express** unless `.env` sets `MSSQL_PID`: free, up to 10 GB per database
+   (attachments are stored outside it and do not count). Developer edition is
+   licensed for development and testing only. Check a running server with:
+
+   ```sh
+   docker compose exec mssql sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" \
+     /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -h -1 -Q "SELECT @@VERSION"'
+   ```
+
+   A server set up before this default changed runs Developer. To move it: take a
+   backup, copy it off the host, set `MSSQL_PID` only if you hold a paid licence,
+   then `docker compose up -d mssql` and run §4. Rehearse on a copy first.
+
 ## 1. Find the backup set
 
 ```sh
