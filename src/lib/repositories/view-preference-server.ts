@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/lib/auth/provider";
 import type { ViewMode } from "@/lib/list-params";
-import { VIEW_PREFERENCE_MODULES } from "@/lib/view-preference-modules";
+import { VIEW_PREFERENCE_MODULES, type ViewPreferenceModule } from "@/lib/view-preference-modules";
 import { getViewPreference } from "./view-preference";
 
 const moduleKeySchema = z.enum(VIEW_PREFERENCE_MODULES);
@@ -12,7 +12,7 @@ const moduleKeySchema = z.enum(VIEW_PREFERENCE_MODULES);
  * Kept outside any "use server" module so unauthenticated callers cannot invoke
  * it as a public Server Action endpoint.
  */
-export async function resolveViewPreference(moduleKey: string): Promise<ViewMode> {
+export async function resolveViewPreference(moduleKey: ViewPreferenceModule): Promise<ViewMode> {
   const parsedKey = moduleKeySchema.safeParse(moduleKey);
   if (!parsedKey.success) return "grid";
 

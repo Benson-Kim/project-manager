@@ -103,7 +103,7 @@ describe("data-view preference server boundary", () => {
   });
 
   it("resolveViewPreference rejects invalid keys, prefers DB for signed-in users, and falls back to cookie/grid", async () => {
-    expect(await resolveViewPreference("bad-module")).toBe("grid");
+    expect(await resolveViewPreference("bad-module" as never)).toBe("grid");
     expect(mockGetSession).not.toHaveBeenCalled();
 
     mockGetViewPreference.mockResolvedValueOnce("list");

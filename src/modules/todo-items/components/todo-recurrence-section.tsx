@@ -33,6 +33,7 @@ import {
   type RuleErrors,
 } from "../recurrence-draft";
 import { recurrenceRuleSchema, type TodoRecurrence } from "../schemas/todo-recurrence";
+import { compactLabel } from "./compact-label";
 
 const R = messages.todoItems.repeat;
 
@@ -254,7 +255,7 @@ export function TodoRecurrenceSection({
                   label={R.startTime}
                   name="repeatRuleStartTime"
                   errors={fieldErrors("startTime")}
-                  labelClassName="text-[11px] font-medium text-ink-muted"
+                  labelClassName={compactLabel}
                 >
                   <Input
                     type="time"
@@ -266,7 +267,7 @@ export function TodoRecurrenceSection({
               ) : null}
               {draft.unit === "Week" ? (
                 <fieldset className="flex flex-col gap-2">
-                  <legend className="mb-2 text-[11px] font-medium text-ink-muted">{R.days}</legend>
+                  <legend className={`mb-2 ${compactLabel}`}>{R.days}</legend>
                   <div className="grid grid-cols-7 gap-1">
                     {WEEKDAYS.map((day) => (
                       <button
@@ -399,7 +400,7 @@ export function TodoRecurrenceSection({
               <Field
                 label={R.weekend}
                 name="repeatRuleWeekendHandling"
-                labelClassName="text-[11px] font-medium text-ink-muted"
+                labelClassName={compactLabel}
               >
                 <Select
                   name="repeatRuleWeekendHandling"
@@ -418,11 +419,7 @@ export function TodoRecurrenceSection({
               </Field>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                label={R.ends}
-                name="repeatRuleEnds"
-                labelClassName="text-[11px] font-medium text-ink-muted"
-              >
+              <Field label={R.ends} name="repeatRuleEnds" labelClassName={compactLabel}>
                 <Select
                   name="repeatRuleEnds"
                   value={draft.ending}
@@ -439,7 +436,7 @@ export function TodoRecurrenceSection({
                   label={R.endsOnDate}
                   name="repeatRuleEndsOn"
                   errors={fieldErrors("endsOn")}
-                  labelClassName="text-[11px] font-medium text-ink-muted"
+                  labelClassName={compactLabel}
                 >
                   <DatePicker
                     name="repeatRuleEndsOn"
@@ -455,7 +452,7 @@ export function TodoRecurrenceSection({
                   label={R.endsAfterCount}
                   name="repeatRuleEndsAfter"
                   errors={fieldErrors("endsAfter")}
-                  labelClassName="text-[11px] font-medium text-ink-muted"
+                  labelClassName={compactLabel}
                 >
                   <Input
                     type="number"

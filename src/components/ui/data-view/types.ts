@@ -1,3 +1,4 @@
+import type { ViewPreferenceModule } from "@/lib/view-preference-modules";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ListSort, ViewMode } from "@/lib/list-params";
 import type { OptionColor } from "@/lib/lookup-lists";
@@ -30,7 +31,7 @@ export interface DataViewColumn<Row> {
 
 export interface DataViewProps<Row> {
   /** Module key — persists the view preference (usp_ViewPreference_Set). */
-  moduleKey: string;
+  moduleKey: ViewPreferenceModule;
   rows: Row[];
   totalCount: number;
   page: number;
