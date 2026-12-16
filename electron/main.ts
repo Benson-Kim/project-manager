@@ -1112,16 +1112,14 @@ let backupProblemAt: Date | null = null;
  * someone is using Modulus, otherwise as a Windows notification rather than a window of its own.
  */
 async function backupProblem(
-  namedFile: string | undefined,
-  type: MessageType,
   title: string,
   text: string,
-  detail: string,
+  showInWindow: () => Promise<void>,
 ): Promise<void> {
   const now = new Date();
   if (!dueAgain(backupProblemAt, now)) return;
   backupProblemAt = now;
-  if (attended()) await messageAbout(namedFile, type, title, text, detail);
+  if (attended()) await showInWindow();
   else showTrayNotice(title, text);
 }
 
@@ -1132,23 +1130,26 @@ async function backupIfDue(): Promise<void> {
     const last = await latestBackup(config.backupDir, config.sql.database);
     if (last && Date.now() - last.time.getTime() < BACKUP_INTERVAL_MS) return;
     const result = await runBackup("daily");
-    if (result.copyError) {
-      await backupProblem(
-        undefined,
-        "warning",
-        "Backup copy failed",
-        "Today's backup was saved on this PC, but copying it to your backup folder failed.",
-        `${settings.get().backupCopyDir}\n\n${result.copyError}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
+    const { copyError } = result;
+    if (copyError) {
+      const title = "Backup copy failed";
+      const text =
+        "Today's backup was saved on this PC, but copying it to your backup folder failed.";
+      await backupProblem(title, text, () =>
+        message(
+          "warning",
+          title,
+          text,
+          `${settings.get().backupCopyDir}\n\n${copyError}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
+        ),
       );
     }
   } catch (err) {
     log.error("[backup] scheduled backup failed", err);
-    await backupProblem(
-      log.file,
-      "error",
-      "Backup failed",
-      "The automatic backup failed.",
-      `${errorMessage(err)}\n\nLog: ${log.file}`,
+    const title = "Backup failed";
+    const text = "The automatic backup failed.";
+    await backupProblem(title, text, () =>
+      messageAbout(log.file, "error", title, text, `${errorMessage(err)}\n\nLog: ${log.file}`),
     );
   }
 }
