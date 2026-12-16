@@ -94,14 +94,25 @@ export function passageRange(root: Element | null, passage: Passage): Range | nu
   if (!root) return null;
   for (const area of wordAreas(root)) {
     const page = readPageText(area);
-    const found = findPassage(page.text, passage);
-    if (!found) continue;
-    const range = root.ownerDocument.createRange();
-    range.setStart(page.nodes[found.start]!, page.offsets[found.start]!);
-    range.setEnd(page.nodes[found.end - 1]!, page.offsets[found.end - 1]! + 1);
-    return range;
+    const range = rangeOn(page, passage);
+    if (range) return range;
   }
   return null;
+}
+
+/** Where each passage is within `area` alone, the page being read only once. */
+export function passageRanges(area: Element, passages: readonly Passage[]): (Range | null)[] {
+  const page = readPageText(area);
+  return passages.map((passage) => rangeOn(page, passage));
+}
+
+function rangeOn(page: PageText, passage: Passage): Range | null {
+  const found = findPassage(page.text, passage);
+  if (!found) return null;
+  const range = page.nodes[found.start]!.ownerDocument.createRange();
+  range.setStart(page.nodes[found.start]!, page.offsets[found.start]!);
+  range.setEnd(page.nodes[found.end - 1]!, page.offsets[found.end - 1]! + 1);
+  return range;
 }
 
 export const PASSAGE_HIGHLIGHT = "cl-passage";

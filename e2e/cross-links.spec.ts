@@ -572,3 +572,159 @@ test("links selected words and lands on them, opening the link's note at the oth
   await expect(page.getByTestId(`sticky-note-link-${linkId}`)).toHaveCount(0);
   await second.close();
 });
+
+test("a link made from words in a note stays at those words as the note scrolls, resizes and changes", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  const phrase = `archive folder ${Date.now()}`;
+  const M = messages.notes;
+  const save = async () => {
+    await page.getByTestId("note-save").click();
+    await expect(page.getByTestId("note-save-state")).toHaveText(M.saved, { timeout: 30_000 });
+  };
+
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/projects/2/notes");
+  await closeAlarmToast(page);
+  await page.getByTestId("new-note").click();
+  await page.waitForURL(/\/projects\/2\/notes\/\d+$/);
+  const noteUrl = page.url();
+  const editor = page.locator('[contenteditable="true"]').first();
+  await expect(editor).toBeVisible({ timeout: 15_000 });
+  await editor.click();
+  const type = async (lines: string[]) => {
+    for (const line of lines) {
+      await page.keyboard.insertText(line);
+      await page.keyboard.press("Enter");
+    }
+  };
+  await type(Array.from({ length: 14 }, (_, i) => `Line ${i + 1} above the words.`));
+  await type([`On disk, include the ${phrase}`]);
+  await type(Array.from({ length: 30 }, (_, i) => `Line ${i + 1} below the words.`));
+  await save();
+
+  /** Where the end of the words is in the window, or null while this page does not have them. */
+  const endOfWords = (select = false) =>
+    page.evaluate(
+      ([words, mark]) => {
+        const root = document.querySelector("[data-sticky-sheet]")!;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.parentElement?.closest("[data-testid='sticky-board']")) continue;
+          const at = node.textContent?.indexOf(words as string) ?? -1;
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + (words as string).length);
+          if (mark) {
+            node.parentElement!.scrollIntoView({ block: "center" });
+            const selection = window.getSelection()!;
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+          const box = range.getBoundingClientRect();
+          return { x: box.right, top: box.top, bottom: box.bottom };
+        }
+        return null;
+      },
+      [phrase, select] as const,
+    );
+
+  const chosen = (await endOfWords(true))!;
+  await page.mouse.click(chosen.x - 10, (chosen.top + chosen.bottom) / 2, { button: "right" });
+  await page.getByTestId("cl-menu-add-link").click();
+  await expect(page.getByTestId("pending-cross-link-dock")).toBeVisible();
+  await page.goto("/projects/2/decisions?view=list");
+  await closeAlarmToast(page);
+  await page.getByTestId("pending-cross-link-complete-here").click();
+  const dialog = page.getByRole("dialog", { name: C.dialogCreateLinkTitle });
+  await expect(dialog.getByLabel(C.dialogLinkTitleLabel)).toHaveValue(phrase);
+  await dialog.getByRole("button", { name: messages.actions.save }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto(noteUrl);
+  const sticky = page.locator('[data-testid^="sticky-note-link-"]').filter({ hasText: phrase });
+  await expect(sticky).toBeVisible({ timeout: 15_000 });
+  const linkId = (await sticky.getAttribute("data-testid"))!.replace("sticky-note-link-", "");
+  const note = page.getByTestId(`sticky-note-link-${linkId}`);
+
+  /** How far the note is from the end of its words, once it has settled there. */
+  const awayFromWords = async () => {
+    const words = (await endOfWords())!;
+    const box = (await note.boundingBox())!;
+    return { x: Math.round(box.x - words.x), y: Math.round(box.y - words.bottom) };
+  };
+  const expectAway = (away: { x: number; y: number }) =>
+    expect
+      .poll(async () => {
+        const now = await awayFromWords();
+        return Math.abs(now.x - away.x) <= 2 && Math.abs(now.y - away.y) <= 2
+          ? "at its words"
+          : JSON.stringify(now);
+      })
+      .toBe("at its words");
+  const scrollNote = (top: number) =>
+    page.locator(".nb-scroll").evaluate((el, to) => el.scrollTo({ top: to }), top);
+
+  // It waits for the words to be drawn: shown before them, it would jump to them.
+  expect(await endOfWords()).not.toBeNull();
+  await expectAway({ x: 0, y: 4 });
+  await scrollNote(260);
+  await expectAway({ x: 0, y: 4 });
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expectAway({ x: 0, y: 4 });
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await note.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expectAway({ x: 0, y: 4 });
+
+  // Dragged aside, it keeps that distance from the words when lines are written above them.
+  const grip = (await note.locator("[data-sticky-grip]").boundingBox())!;
+  const hold = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+  await page.mouse.move(hold.x, hold.y);
+  await page.mouse.down();
+  await page.mouse.move(hold.x + 40, hold.y + 50, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await awayFromWords()).x).toBeGreaterThan(30);
+  const dragged = await awayFromWords();
+  await scrollNote(0);
+  await editor.locator("p").first().click();
+  await page.keyboard.press("Home");
+  await type(["A new first line.", "And another.", "And a third."]);
+  await expectAway(dragged);
+  await save();
+  await page.reload();
+  await expect(note).toBeVisible({ timeout: 15_000 });
+  expect(await endOfWords()).not.toBeNull();
+  await expectAway(dragged);
+
+  // Folded, the mark is on the line of the words, at their end.
+  await note.getByRole("button", { name: S.hide }).click();
+  const mark = page.getByTestId(`sticky-note-link-${linkId}-mark`);
+  await expect(mark).toBeVisible();
+  const words = (await endOfWords())!;
+  const fold = (await mark.boundingBox())!;
+  expect(Math.abs(fold.x - words.x)).toBeLessThanOrEqual(2);
+  expect(fold.y + fold.height / 2).toBeGreaterThan(words.top);
+  expect(fold.y + fold.height / 2).toBeLessThan(words.bottom);
+  await mark.click();
+  await expect(note).toBeVisible();
+
+  // Another page of the same note does not have the words, so it does not show the note either.
+  await page.getByTestId("note-pages").click();
+  await page.getByTestId("note-add-page").click();
+  await expect(page.getByLabel(M.pageTitle)).toHaveValue(M.newPageTitle(2), { timeout: 30_000 });
+  await expect(note).toHaveCount(0);
+
+  // Following the link from its other end turns to the page with the words.
+  await page.goto("/projects/2/decisions?view=list");
+  await closeAlarmToast(page);
+  await page.getByTestId(`board-cross-link-jump-${linkId}`).click();
+  await page.waitForURL(/\/projects\/2\/notes\/\d+/);
+  await expect(note).toBeVisible({ timeout: 15_000 });
+
+  await note.getByRole("button", { name: S.remove }).click();
+  const confirm = page.getByRole("dialog", { name: C.confirmDeleteLinkTitle });
+  await confirm.getByRole("button", { name: C.deleteAction }).click();
+  await expect(note).toHaveCount(0);
+});

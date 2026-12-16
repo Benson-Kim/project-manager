@@ -67,6 +67,8 @@ export type EndpointWithLabel = z.infer<typeof endpointWithLabelSchema>;
  */
 export const stickyPlace = z.coerce.number().int().min(0).max(STICKY_POS_MAX).default(0);
 
+const wordsOffset = z.number().int().min(-STICKY_POS_MAX).max(STICKY_POS_MAX);
+
 /** An end of a link, with the place on its own screen where it was dropped. */
 export const placedEndpointSchema = endpointWithLabelSchema.extend({
   posX: stickyPlace,
@@ -108,6 +110,8 @@ export const updateCrossLinkInput = z
     side: crossLinkSideSchema.optional(),
     posX: stickyPlace.optional(),
     posY: stickyPlace.optional(),
+    /** How far from the end of its words this side's note was put (ADR-0074 §3.7); needs `side`. */
+    fromWords: z.object({ x: wordsOffset, y: wordsOffset }).optional(),
     /** This side's note folded to a mark in its place (ADR-0074 §3.6); needs `side`. */
     hidden: z.boolean().optional(),
     rowVer: z.coerce.number().int().positive(),
@@ -115,6 +119,10 @@ export const updateCrossLinkInput = z
   .refine((val) => val.hidden === undefined || val.side !== undefined, {
     path: ["side"],
     message: "Say which end to hide",
+  })
+  .refine((val) => val.fromWords === undefined || val.side !== undefined, {
+    path: ["side"],
+    message: "Say which end to move",
   });
 
 export type UpdateCrossLinkInput = z.input<typeof updateCrossLinkInput>;
@@ -169,10 +177,14 @@ export const crossLinkDbRowSchema = z.object({
   EndAQuotePrefix: z.string().nullable().optional(),
   EndAQuoteSuffix: z.string().nullable().optional(),
   EndAHidden: z.boolean().optional().default(false),
+  EndAWordsX: z.coerce.number().int().nullable().default(null),
+  EndAWordsY: z.coerce.number().int().nullable().default(null),
   EndBQuote: z.string().nullable().optional(),
   EndBQuotePrefix: z.string().nullable().optional(),
   EndBQuoteSuffix: z.string().nullable().optional(),
   EndBHidden: z.boolean().optional().default(false),
+  EndBWordsX: z.coerce.number().int().nullable().default(null),
+  EndBWordsY: z.coerce.number().int().nullable().default(null),
   LinkTitle: z.string(),
   NoteText: z.string().nullable(),
   Color: z.enum(STICKY_COLORS),
@@ -189,6 +201,8 @@ export interface CrossLinkEndpointDto extends LocationAnchor {
   posY: number;
   /** The words this end was made from, or null for the whole place. */
   passage: Passage | null;
+  /** How far the note was put from the end of those words, or null when nobody has moved it. */
+  fromWords: { x: number; y: number } | null;
   /** This end's note is folded to a mark in its place. */
   hidden: boolean;
 }
@@ -234,10 +248,14 @@ export type CrossLinkDbRow = {
   EndAQuotePrefix?: string | null;
   EndAQuoteSuffix?: string | null;
   EndAHidden?: boolean;
+  EndAWordsX?: number | null;
+  EndAWordsY?: number | null;
   EndBQuote?: string | null;
   EndBQuotePrefix?: string | null;
   EndBQuoteSuffix?: string | null;
   EndBHidden?: boolean;
+  EndBWordsX?: number | null;
+  EndBWordsY?: number | null;
   LinkTitle: string;
   NoteText: string | null;
   Color: StickyColor;

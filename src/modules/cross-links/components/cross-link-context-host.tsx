@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
+import { createPortal } from "react-dom";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ContextMenu } from "@/components/ui/context-menu";
@@ -40,8 +41,18 @@ import {
   writeElectronContextMenuHint,
 } from "./anchor-capture";
 import { ArrivalReturn } from "./arrival-return";
-import { crossLinkPlace, crossLinksOnBoard } from "./board-stickies";
-import { CrossLinkMenuContext, crossLinkMenuEntries } from "./context-menu-bridge";
+import {
+  crossLinkPlace,
+  crossLinksOnBoard,
+  freeSpot,
+  offsetFromWords,
+  placeByWords,
+} from "./board-stickies";
+import {
+  CrossLinkMenuContext,
+  crossLinkMenuEntries,
+  type PassagePages,
+} from "./context-menu-bridge";
 import { CrossLinkDialog } from "./cross-link-dialog";
 import { LinkNoteFooter } from "./link-note";
 import { consumeCrossLinkArrival, consumeCrossLinkReturnHop } from "./link-travel";
@@ -62,6 +73,7 @@ import {
 } from "./record-saves";
 import { StickyBoard, type BoardSticky } from "./sticky-board";
 import { passageRange, selectedPassage, showPassage } from "./passage-dom";
+import { useWordPlaces, type PlacedPassage } from "./use-word-places";
 
 type DesktopContextBridge = {
   onAddPageNote?: (listener: () => void) => () => void;
@@ -79,13 +91,19 @@ function hasDesktopBridge(): boolean {
 const DRAFT_KEY = "draft";
 
 /**
- * The page's own area: the frame every sticky's place is measured from. It is read from the page
- * when a sticky is put down rather than held in a ref, so the gesture that opens a menu and the
- * drawing of that menu never disagree about where the page is.
+ * The frame every sticky's place is measured from: the sheet a screen scrolls inside itself, as a
+ * note's page is, or else the page's own area. It is read from the page when a sticky is put down
+ * rather than held in a ref, so the gesture that opens a menu and the drawing of that menu never
+ * disagree about where the page is.
  */
+function stickySheet(root: ParentNode): HTMLElement | null {
+  return root.querySelector<HTMLElement>("[data-sticky-sheet]");
+}
+
 function stickyAreaRect(): DOMRect | null {
   if (typeof document === "undefined") return null;
-  return document.querySelector("[data-sticky-area]")?.getBoundingClientRect() ?? null;
+  const frame = stickySheet(document) ?? document.querySelector("[data-sticky-area]");
+  return frame?.getBoundingClientRect() ?? null;
 }
 
 /** The right-clicked place, narrowed to the selected words when some are selected there. */
@@ -135,6 +153,8 @@ type LinkChange = {
   noteText?: string | null;
   color?: StickyColor;
   place?: { x: number; y: number };
+  /** The same move told from the end of the link's words, when they are on the page. */
+  fromWords?: { x: number; y: number };
   hidden?: boolean;
 };
 
@@ -219,6 +239,14 @@ function CrossLinkContextHostInner({
     label: string | null;
     fallbackLabel: string;
   }>({ entityId: null, label: null, fallbackLabel: "Current page" });
+  /** Where the stickies are drawn, and the sheet alone when the screen has one. */
+  const [frame, setFrame] = useState<{ area: Element; sheet: HTMLElement | null } | null>(null);
+  const [passagePages, showPassagePages] = useState<PassagePages | null>(null);
+  const passagePagesNow = useRef<PassagePages | null>(null);
+  const setPassagePages = useCallback((pages: PassagePages | null) => {
+    passagePagesNow.current = pages;
+    showPassagePages(pages);
+  }, []);
   const [mountedAnchorKeys, setMountedAnchorKeys] = useState<Set<string>>(() => new Set());
   const [links, drawLinks] = useState<CrossLinkItem[]>(stickies?.links ?? []);
   const [notes, setNotes] = useState<PageNoteItem[]>(stickies?.notes ?? []);
@@ -299,6 +327,11 @@ function CrossLinkContextHostInner({
       prev.fallbackLabel === fallbackLabel
         ? prev
         : { entityId: domPage.entityId, label: domPage.label, fallbackLabel },
+    );
+    const sheet = stickySheet(root);
+    const area = sheet ?? root.querySelector("[data-sticky-area]");
+    setFrame((prev) =>
+      prev?.area === area && prev?.sheet === sheet ? prev : area && { area, sheet },
     );
     const nextSlots = new Set<string>();
     const slotEls = root.querySelectorAll<HTMLElement>("[data-cl-slot-key]");
@@ -530,9 +563,17 @@ function CrossLinkContextHostInner({
     const work = arrivalWork.current;
     const later = (run: () => void, ms: number) => work.timers.push(window.setTimeout(run, ms));
     let tries = 0;
+    let turned = false;
     const look = () => {
       const passage = link.here.passage;
       if (!passage) return;
+      const pages = passagePagesNow.current;
+      if (!turned && pages?.elsewhere(passage)) {
+        turned = true;
+        pages.open(passage);
+        later(look, PASSAGE_TRY_MS);
+        return;
+      }
       const range = passageRange(containerRef.current, passage);
       if (range) {
         work.unmark();
@@ -713,7 +754,7 @@ function CrossLinkContextHostInner({
 
   const sendLinkChange = useCallback(
     (link: CrossLinkItem, change: LinkChange) => {
-      const { place, hidden, ...words } = change;
+      const { place, fromWords, hidden, ...words } = change;
       return linkSaves.change(link, {
         send: (base) =>
           updateCrossLinkAction({
@@ -724,6 +765,7 @@ function CrossLinkContextHostInner({
             side: link.side,
             posX: place?.x,
             posY: place?.y,
+            fromWords,
             hidden,
             rowVer: base.rowVer,
           }),
@@ -822,6 +864,7 @@ function CrossLinkContextHostInner({
                   ...one.here,
                   hidden,
                   ...(change.place ? { posX: change.place.x, posY: change.place.y } : {}),
+                  fromWords: change.fromWords ?? one.here.fromWords,
                 },
               }
             : one,
@@ -865,8 +908,10 @@ function CrossLinkContextHostInner({
         change: { noteText?: string | null; color?: StickyColor },
       ) => void saveCrossLink(link, change),
       refresh: () => void loadLocationStickies(),
+      setPassagePages,
     }),
     [
+      setPassagePages,
       location,
       pageDomState.fallbackLabel,
       pendingSource,
@@ -889,6 +934,17 @@ function CrossLinkContextHostInner({
     [links, mountedAnchorKeys],
   );
 
+  const linkedWords = useMemo<PlacedPassage[]>(
+    () =>
+      boardLinks.flatMap((link) =>
+        link.here.passage && !passagePages?.elsewhere(link.here.passage)
+          ? [{ key: linkKey(link.crossLinkId), passage: link.here.passage }]
+          : [],
+      ),
+    [boardLinks, passagePages],
+  );
+  const wordPlaces = useWordPlaces(frame?.area ?? null, linkedWords);
+
   /** Notes and links share one board: each is a sticky, left where its own end was put. */
   const boardStickies = useMemo<BoardSticky[]>(() => {
     const placed: BoardSticky[] = notes.map((note) => ({
@@ -900,14 +956,20 @@ function CrossLinkContextHostInner({
       hidden: note.isHidden && !revealed.has(String(note.pageNoteId)),
       attention: attentionKey === String(note.pageNoteId),
     }));
+    const followed = new Set(linkedWords.map((one) => one.key));
     boardLinks.forEach((link, seat) => {
-      const place = crossLinkPlace(link, notes.length + seat);
+      const key = linkKey(link.crossLinkId);
+      if (link.here.passage && !followed.has(key)) return;
+      const words = link.here.passage ? wordPlaces.get(key) : null;
+      if (words === undefined || words === "away") return;
+      const place = words
+        ? freeSpot(placeByWords(link, words), placed)
+        : crossLinkPlace(link, notes.length + seat);
       placed.push({
         key: linkKey(link.crossLinkId),
         text: link.noteText ?? "",
         color: link.color,
-        x: place.x,
-        y: place.y,
+        ...place,
         maxLength: MAX_LINK_NOTE_LEN,
         placeholder: messages.crossLinks.linkNotePlaceholder,
         hidden: link.here.hidden && !revealed.has(linkKey(link.crossLinkId)),
@@ -933,7 +995,16 @@ function CrossLinkContextHostInner({
         unhideable: true,
       });
     return placed;
-  }, [notes, boardLinks, draft, revealed, attentionKey, openEditCrossLink]);
+  }, [
+    notes,
+    boardLinks,
+    linkedWords,
+    wordPlaces,
+    draft,
+    revealed,
+    attentionKey,
+    openEditCrossLink,
+  ]);
 
   const noteForKey = useCallback(
     (key: string) => notes.find((note) => String(note.pageNoteId) === key) ?? null,
@@ -950,6 +1021,90 @@ function CrossLinkContextHostInner({
     Boolean(pendingSource) &&
     Boolean(webMenu && pendingSource && !isSameEndpoint(pendingSource, webMenu.endpoint));
 
+  const board = (
+    <StickyBoard
+      notes={boardStickies}
+      focusKey={draft ? DRAFT_KEY : null}
+      onMove={(key, x, y) => {
+        if (key === DRAFT_KEY) {
+          setDraft((current) => (current ? { ...current, x, y } : current));
+          return;
+        }
+        const link = linkForKey(key);
+        if (link) {
+          const words = wordPlaces.get(key);
+          void saveCrossLink(link, {
+            place: { x, y },
+            ...(words && words !== "away" ? { fromWords: offsetFromWords({ x, y }, words) } : {}),
+          });
+          return;
+        }
+        const note = noteForKey(key);
+        if (note) void savePageNote(note, { posX: x, posY: y });
+      }}
+      onColor={(key, color) => {
+        if (key === DRAFT_KEY) {
+          setDraft((current) => (current ? { ...current, color } : current));
+          return;
+        }
+        const link = linkForKey(key);
+        if (link) {
+          void saveCrossLink(link, { color });
+          return;
+        }
+        const note = noteForKey(key);
+        if (note) void savePageNote(note, { color });
+      }}
+      onText={(key, text) => {
+        if (key === DRAFT_KEY) {
+          void keepDraft(text);
+          return;
+        }
+        const link = linkForKey(key);
+        if (link) {
+          const written = text === "" ? null : text;
+          if (written !== link.noteText) void saveCrossLink(link, { noteText: written });
+          return;
+        }
+        const note = noteForKey(key);
+        if (!note || text === note.body) return;
+        if (!text) {
+          void removePageNote(note);
+          return;
+        }
+        void savePageNote(note, { body: text });
+      }}
+      onRemove={(key) => {
+        if (key === DRAFT_KEY) {
+          setDraft(null);
+          return;
+        }
+        const link = linkForKey(key);
+        if (link) {
+          setDeleteConfirm({ kind: "link", link });
+          return;
+        }
+        const note = noteForKey(key);
+        if (note) void removePageNote(note);
+      }}
+      onHide={(key, hidden) => {
+        setRevealed((open) => {
+          if (!open.has(key)) return open;
+          const next = new Set(open);
+          next.delete(key);
+          return next;
+        });
+        const link = linkForKey(key);
+        if (link) {
+          void saveCrossLink(link, { hidden });
+          return;
+        }
+        const note = noteForKey(key);
+        if (note) void savePageNote(note, { isHidden: hidden });
+      }}
+    />
+  );
+
   return (
     <CrossLinkMenuContext.Provider value={contextValue}>
       <Suspense fallback={null}>
@@ -965,83 +1120,7 @@ function CrossLinkContextHostInner({
         <ArrivalReturn arrivalReturn={arrivalReturn} onDismiss={() => setArrivalReturn(null)} />
         <div data-sticky-area="" className="relative flex flex-1 flex-col">
           {children}
-          <StickyBoard
-            notes={boardStickies}
-            focusKey={draft ? DRAFT_KEY : null}
-            onMove={(key, x, y) => {
-              if (key === DRAFT_KEY) {
-                setDraft((current) => (current ? { ...current, x, y } : current));
-                return;
-              }
-              const link = linkForKey(key);
-              if (link) {
-                void saveCrossLink(link, { place: { x, y } });
-                return;
-              }
-              const note = noteForKey(key);
-              if (note) void savePageNote(note, { posX: x, posY: y });
-            }}
-            onColor={(key, color) => {
-              if (key === DRAFT_KEY) {
-                setDraft((current) => (current ? { ...current, color } : current));
-                return;
-              }
-              const link = linkForKey(key);
-              if (link) {
-                void saveCrossLink(link, { color });
-                return;
-              }
-              const note = noteForKey(key);
-              if (note) void savePageNote(note, { color });
-            }}
-            onText={(key, text) => {
-              if (key === DRAFT_KEY) {
-                void keepDraft(text);
-                return;
-              }
-              const link = linkForKey(key);
-              if (link) {
-                const written = text === "" ? null : text;
-                if (written !== link.noteText) void saveCrossLink(link, { noteText: written });
-                return;
-              }
-              const note = noteForKey(key);
-              if (!note || text === note.body) return;
-              if (!text) {
-                void removePageNote(note);
-                return;
-              }
-              void savePageNote(note, { body: text });
-            }}
-            onRemove={(key) => {
-              if (key === DRAFT_KEY) {
-                setDraft(null);
-                return;
-              }
-              const link = linkForKey(key);
-              if (link) {
-                setDeleteConfirm({ kind: "link", link });
-                return;
-              }
-              const note = noteForKey(key);
-              if (note) void removePageNote(note);
-            }}
-            onHide={(key, hidden) => {
-              setRevealed((open) => {
-                if (!open.has(key)) return open;
-                const next = new Set(open);
-                next.delete(key);
-                return next;
-              });
-              const link = linkForKey(key);
-              if (link) {
-                void saveCrossLink(link, { hidden });
-                return;
-              }
-              const note = noteForKey(key);
-              if (note) void savePageNote(note, { isHidden: hidden });
-            }}
-          />
+          {frame?.sheet ? createPortal(board, frame.sheet) : board}
         </div>
       </div>
 

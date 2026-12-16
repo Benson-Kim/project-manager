@@ -121,6 +121,25 @@ not delete.
   A note changed in another window is still refused when both changed the same words; otherwise the
   change is put on top of the newest version, once.
 
+### 3.7 A Sticky Stays With What It Was Put On
+
+Client feedback: a sticky put at the end of a sentence in a note "moves. It doesn't stay in the place
+where I initiated the link". Its place was pixels from the page area, while a note scrolls its own
+sheet inside that area and centres it, so scrolling, resizing or editing left the sticky behind.
+
+- **The frame.** A screen that scrolls a sheet inside itself marks it `data-sticky-sheet`. The board
+  is then drawn in that sheet and places are measured from it. Other screens keep the page area.
+- **Linked words.** An end made from words is placed by them: just under their end, or as far from
+  there as the sticky was dragged (`End{A,B}WordsX/Y`, migration 154; NULL until it is dragged). The
+  words are measured again when the page scrolls, resizes or changes. `End{A,B}PosX/Y` is the place
+  used when the words are no longer on the page, so a link is never lost from view.
+- **Out of sight.** Words scrolled out of a box of their own take the sticky with them.
+- **The mark.** A hidden link folds to a mark at the end of its words, wherever its note was dragged.
+  Any other sticky folds to the middle of its top edge, the point it was put down by.
+- **Notes of several pages.** The address of a note does not say which page is open, so the workspace
+  tells the board which page holds a passage (`PassagePages`). The sticky shows on that page only,
+  and following a link turns to it. A sticky with no words shows on every page of its note.
+
 ## 4. Consequences & Trade-offs
 
 - **Positive:** Strict 1-to-1 structural integrity in SQL; zero raw URLs or pixel coordinates; Electron's praised spelling/grammar/PDF right-click menu stays 100% intact; BOLA across project moves (`usp_Board_SetProject`, `usp_TodoItem_Update`, `usp_DailyActivity_Update`) is eliminated by live SQL resolution; ADR-0040 prevents cross-project existence enumeration.

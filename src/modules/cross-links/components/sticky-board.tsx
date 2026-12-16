@@ -11,6 +11,7 @@ import {
 import { StickyNote } from "@/components/ui/sticky-note";
 import { FoldedNote } from "./sticky-mark";
 import {
+  STICKY_MARK_WIDTH,
   STICKY_NOTE_WIDTH,
   STICKY_POS_MAX,
   clampPlace,
@@ -35,6 +36,8 @@ export interface BoardSticky {
   footer?: ReactNode;
   /** Folded to a small mark where it was put (ADR-0074 §3.6); opening it leaves the page as is. */
   hidden?: boolean;
+  /** Where the folded mark sits, when that is not the middle of the note's top edge. */
+  mark?: { x: number; y: number };
   /** Just arrived at by a followed link: drawn so the eye finds it. */
   attention?: boolean;
   /** What the folded mark is called, for those who hear the page. */
@@ -147,18 +150,24 @@ export function StickyBoard({
       className="pointer-events-none absolute inset-0 z-30 overflow-visible print:hidden"
     >
       {notes.map((note) => {
-        if (note.hidden)
+        if (note.hidden) {
+          const mark = note.mark ?? {
+            x: note.x + (STICKY_NOTE_WIDTH - STICKY_MARK_WIDTH) / 2,
+            y: note.y,
+          };
           return (
             <FoldedNote
               key={note.key}
               testId={`sticky-note-${note.key}-mark`}
               label={note.markLabel ?? note.text.slice(0, 40)}
               color={note.color}
-              x={note.x}
-              y={note.y}
+              x={mark.x}
+              y={mark.y}
+              left={stickyLeft(mark.x, STICKY_MARK_WIDTH)}
               onOpen={() => onHide?.(note.key, false)}
             />
           );
+        }
         const moving = held === note.key && at !== null;
         return (
           <StickyNote

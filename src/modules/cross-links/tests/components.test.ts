@@ -101,6 +101,7 @@ function makeCtx(overrides: Partial<CrossLinkMenuContextValue> = {}): CrossLinkM
     openDeleteCrossLink: vi.fn(),
     changeCrossLink: vi.fn(),
     refresh: vi.fn(),
+    setPassagePages: vi.fn(),
     ...overrides,
   };
 }
@@ -120,6 +121,7 @@ const SAMPLE_LINK: CrossLinkItem = {
     posX: 120,
     posY: 80,
     passage: null,
+    fromWords: null,
     hidden: false,
   },
   there: {
@@ -134,6 +136,7 @@ const SAMPLE_LINK: CrossLinkItem = {
     posX: 240,
     posY: 160,
     passage: null,
+    fromWords: null,
     hidden: false,
   },
   endA: {
@@ -148,6 +151,7 @@ const SAMPLE_LINK: CrossLinkItem = {
     posX: 120,
     posY: 80,
     passage: null,
+    fromWords: null,
     hidden: false,
   },
   endB: {
@@ -162,6 +166,7 @@ const SAMPLE_LINK: CrossLinkItem = {
     posX: 240,
     posY: 160,
     passage: null,
+    fromWords: null,
     hidden: false,
   },
   linkTitle: "Linked mitigation",

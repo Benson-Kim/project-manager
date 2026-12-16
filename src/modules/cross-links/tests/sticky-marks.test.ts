@@ -64,6 +64,7 @@ function context(notes: PageNoteItem[]): CrossLinkMenuContextValue {
     openDeleteCrossLink: vi.fn(),
     changeCrossLink: vi.fn(),
     refresh: vi.fn(),
+    setPassagePages: vi.fn(),
   };
 }
 
