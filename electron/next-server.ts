@@ -130,7 +130,8 @@ export function nextServerEnv(
     UPLOADS_DIR: opts.uploadsDir ?? "",
     // Desktop on Windows scans uploads via Microsoft Defender; non-Windows dev shells have no MpCmdRun.
     AV_MODE: process.platform === "win32" ? "defender" : "disabled",
-    AV_ALLOW_UNSCANNED: process.platform === "win32" ? "" : "true",
+    // Defender cannot scan on a PC protected by another antivirus, which then checks files itself.
+    AV_ALLOW_UNSCANNED: "true",
     // Empty in the web edition, where the backup status page is not offered.
     BACKUP_STATUS_FILE: opts.backupStatusFiles?.machine ?? opts.backupStatusFiles?.user ?? "",
     BACKUP_STATUS_USER_FILE: opts.backupStatusFiles?.user ?? "",

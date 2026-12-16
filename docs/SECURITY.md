@@ -159,7 +159,9 @@ foundation module.
   - AV scanning (`src/lib/files/scan.ts`): supports `AV_MODE=clamd|defender|disabled`
     (`clamd` TCP `INSTREAM` for server/Docker, Microsoft Defender `MpCmdRun.exe` for
     desktop), failing closed (`503`) in production when no scanner is available unless
-    explicitly overridden with `AV_ALLOW_UNSCANNED=true`. Refusals and tamper events emit
+    explicitly overridden with `AV_ALLOW_UNSCANNED=true`. The desktop app sets it: Defender
+    cannot scan on a PC protected by another antivirus, which checks files itself. Malware that
+    a scan does find is refused whatever the setting. Refusals and tamper events emit
     structured telemetry via `logRefusal("files", ...)`.
 - Only `/api/files` and `/api/internal` sit outside `src/proxy.ts` (verified by
   `src/tests/security-guardrails.test.ts`):

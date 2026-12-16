@@ -89,6 +89,7 @@ describe("nextServerEnv: strict OS allowlist and machine configuration", () => {
     expect(env.PM_LICENCE_ENFORCE).toBe("");
     expect(env.FILES_SWEEP_TOKEN).toBe("");
     expect(env.AV_MODE).toBe(process.platform === "win32" ? "defender" : "disabled");
+    expect(env.AV_ALLOW_UNSCANNED).toBe("true");
     expect(nextServerEnv({ ...opts, sweepToken: "abc" }, 3001, {}).FILES_SWEEP_TOKEN).toBe("abc");
   });
 });

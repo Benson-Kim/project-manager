@@ -192,3 +192,71 @@ describe("scanFile (AV modes, fail-closed prod, clamd & Defender)", () => {
     ).toEqual({ clean: false, reason: "scan-unavailable", unavailable: true });
   });
 });
+
+describe("a Defender scan that cannot run", () => {
+  const COULD_NOT_RUN = {
+    exitCode: 2,
+    stdout: "CmdTool: Failed with hr = 0x800106BA. Check MpCmdRun.log for more information\r\n",
+    stderr: "",
+  };
+  const THREAT = {
+    exitCode: 2,
+    stdout: "Scan starting...\r\nScan finished.\r\nScanning sample.pdf found 1 threats.\r\n",
+    stderr: "",
+  };
+  const scan = (outcome: typeof THREAT, allowUnscanned: boolean, target = file) =>
+    scanFile(target, {
+      env: { AV_MODE: "defender", AV_ALLOW_UNSCANNED: allowUnscanned },
+      nodeEnv: "production",
+      execDefender: async () => outcome,
+    });
+
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("is not taken for malware, though Defender answers 2 for both", async () => {
+    expect(await scan(COULD_NOT_RUN, false)).toEqual({
+      clean: false,
+      reason: "scan-unavailable (0x800106BA)",
+      unavailable: true,
+    });
+    expect(await scan(THREAT, false)).toEqual({ clean: false, reason: "malware-detected" });
+  });
+
+  it("keeps the file where unscanned files are allowed, and says so in the log", async () => {
+    expect(await scan(COULD_NOT_RUN, true)).toEqual({ clean: true, unscanned: true });
+    expect(await scan({ exitCode: -1, stdout: "", stderr: "timeout" }, true)).toEqual({
+      clean: true,
+      unscanned: true,
+    });
+    expect(vi.mocked(console.warn).mock.calls.flat().join("\n")).toContain("0x800106BA");
+  });
+
+  it("still refuses malware, and a 2 it does not recognise, where unscanned files are allowed", async () => {
+    expect(await scan(THREAT, true)).toEqual({ clean: false, reason: "malware-detected" });
+    expect(await scan({ exitCode: 2, stdout: "", stderr: "" }, true)).toEqual({
+      clean: false,
+      reason: "malware-detected",
+    });
+  });
+
+  it("still refuses what is not a regular file where unscanned files are allowed", async () => {
+    expect((await scan({ exitCode: 0, stdout: "", stderr: "" }, true, dir)).clean).toBe(false);
+    expect((await scan(COULD_NOT_RUN, true, path.join(dir, "missing"))).clean).toBe(false);
+  });
+
+  it("applies to a ClamAV server that does not answer too", async () => {
+    const unreachable = (allowUnscanned: boolean) =>
+      scanFile(file, {
+        env: { AV_MODE: "clamd", AV_ALLOW_UNSCANNED: allowUnscanned },
+        nodeEnv: "production",
+        connect: fakeSocket("", "error"),
+      });
+    expect((await unreachable(false)).clean).toBe(false);
+    expect(await unreachable(true)).toEqual({ clean: true, unscanned: true });
+  });
+});
