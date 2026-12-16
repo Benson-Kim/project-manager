@@ -13,7 +13,7 @@ BEGIN
         THROW 50004, N'VALIDATION:A link needs a token', 1;
 
     BEGIN TRANSACTION;
-        UPDATE app.CalendarFeedToken WITH (HOLDLOCK)
+        UPDATE app.CalendarFeedToken WITH (UPDLOCK, HOLDLOCK)
         SET RevokedAtUtc = SYSUTCDATETIME()
         WHERE UserId = @ActorUserId AND RevokedAtUtc IS NULL;
 

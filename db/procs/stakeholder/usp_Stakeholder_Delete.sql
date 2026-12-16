@@ -113,6 +113,12 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Stakeholder was modified by someone else', 1;
 
+    DELETE FROM app.ResponsibilityAssignment
+    WHERE StakeholderId = @StakeholderId;
+
+    DELETE FROM app.ResponsibilityMember
+    WHERE StakeholderId = @StakeholderId;
+
     INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson)
     VALUES (@ActorUserId, @RowProjectId, N'Delete', N'app.Stakeholder', CAST(@StakeholderId AS NVARCHAR(64)), @DisplayName, @Before);
 

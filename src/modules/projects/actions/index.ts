@@ -73,7 +73,7 @@ export const setProjectAssigneesAction = action({
   name: "projects.setAssignees",
   schema: setProjectAssigneesInput,
   permission: "projects:update",
-  revalidate: ["/projects"],
+  revalidate: ["/projects", "/projects/[id]"],
   handler: async (input, ctx) =>
     setProjectAssignees(input, ctx.session.userId, await getClientIp()),
 });
@@ -87,6 +87,7 @@ export const setProjectPermissionsAction = action({
   name: "projects.setPermissions",
   schema: setProjectPermissionsInput,
   permission: "projects:update",
+  revalidate: ["/projects", "/projects/[id]"],
   handler: async (input, ctx) =>
     setProjectPermissions(input, ctx.session.userId, await getClientIp()),
 });

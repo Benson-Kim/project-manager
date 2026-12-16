@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
+import { messages } from "@/lib/messages";
 import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
 import { setCanvasLanesAction } from "../../actions";
 import type { Placement, Placements } from "../../canvas/board-model";
@@ -58,31 +59,66 @@ export function useSwimLanes(
     rowVerRef.current = Math.max(rowVerRef.current, rowVer);
   }, [rowVer]);
 
-  const put = (next: SwimLanes | null) => {
+  const put = (
+    next: SwimLanes | null,
+    options?: {
+      forget?: () => void;
+      rollback?: () => void;
+      prepare?: Promise<unknown> | unknown;
+    },
+  ) => {
     const previous = lanesRef.current;
     lanesRef.current = next;
     setLanes(next);
-    chain.current = chain.current.then(async () => {
-      const result = await setCanvasLanesAction({
-        canvasId,
-        rowVer: rowVerRef.current,
-        lanes: next && {
-          lanes: [...next.lanes],
-          assignment: { ...next.assignment },
-          issued: next.issued,
-        },
-      });
-      if (result.ok) {
-        rowVerRef.current = Math.max(rowVerRef.current, result.data.rowVer);
-        notifySaved();
-        return;
+    const step = async () => {
+      if (options?.prepare !== undefined) {
+        try {
+          const prepared = await Promise.resolve(options.prepare);
+          if (prepared === false) {
+            options.forget?.();
+            if (lanesRef.current === next) {
+              lanesRef.current = previous;
+              setLanes(previous);
+            }
+            return;
+          }
+        } catch {
+          options.forget?.();
+          if (lanesRef.current === next) {
+            lanesRef.current = previous;
+            setLanes(previous);
+          }
+          toast({ variant: "error", title: messages.errors.INTERNAL });
+          return;
+        }
       }
-      toast({ variant: "error", title: firstError(result.error) });
+      try {
+        const result = await setCanvasLanesAction({
+          canvasId,
+          rowVer: rowVerRef.current,
+          lanes: next && {
+            lanes: [...next.lanes],
+            assignment: { ...next.assignment },
+            issued: next.issued,
+          },
+        });
+        if (result.ok) {
+          rowVerRef.current = Math.max(rowVerRef.current, result.data.rowVer);
+          notifySaved();
+          return;
+        }
+        toast({ variant: "error", title: firstError(result.error) });
+      } catch {
+        toast({ variant: "error", title: messages.errors.INTERNAL });
+      }
+      options?.forget?.();
       if (lanesRef.current === next) {
         lanesRef.current = previous;
         setLanes(previous);
+        options?.rollback?.();
       }
-    });
+    };
+    chain.current = chain.current.then(step, step).catch(() => undefined);
   };
 
   const enter = () => {
@@ -103,16 +139,29 @@ export function useSwimLanes(
         },
       ]),
     );
-    remember(lanesStep(nodesBack(shown, changes), null));
-    void nodes.placeAll(layout.points);
-    put(state);
+    const previousPoints = new Map<string, Point>();
+    for (const item of shown) {
+      const id = itemKey(item.Kind, item.ItemId);
+      if (changes.has(id) && item.X !== null && item.Y !== null) {
+        previousPoints.set(id, { x: item.X, y: item.Y });
+      }
+    }
+    const forget = remember(lanesStep(nodesBack(shown, changes), null));
+    const placed = nodes.placeAll(layout.points);
+    put(state, {
+      forget,
+      prepare: placed,
+      rollback: () => {
+        if (previousPoints.size > 0) void nodes.placeAll(previousPoints);
+      },
+    });
   };
 
   const leave = () => {
     const current = lanesRef.current;
     if (!current) return;
-    remember(lanesStep(null, current));
-    put(null);
+    const forget = remember(lanesStep(null, current));
+    put(null, { forget });
   };
 
   /** Lays the cards out again by their lanes, as one step. */
@@ -156,9 +205,22 @@ export function useSwimLanes(
       });
     }
     if (next === current) return false;
-    remember(lanesStep(nodesBack(shown, changes), current));
-    void nodes.move(moves, false);
-    put(next);
+    const previousMoves: Moved[] = [];
+    for (const moved of moves) {
+      const item = shown.find((each) => itemKey(each.Kind, each.ItemId) === moved.id);
+      if (item && item.X !== null && item.Y !== null) {
+        previousMoves.push({ id: moved.id, x: item.X, y: item.Y });
+      }
+    }
+    const forget = remember(lanesStep(nodesBack(shown, changes), current));
+    const moved = nodes.move(moves, false);
+    put(next, {
+      forget,
+      prepare: moved,
+      rollback: () => {
+        if (previousMoves.length > 0) void nodes.move(previousMoves, false);
+      },
+    });
     return true;
   };
 
@@ -167,8 +229,8 @@ export function useSwimLanes(
     if (!current) return;
     const next = renameLane(current, laneId, name);
     if (next === current) return;
-    remember(lanesStep(null, current));
-    put(next);
+    const forget = remember(lanesStep(null, current));
+    put(next, { forget });
   };
 
   useEffect(() => {

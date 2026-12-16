@@ -43,6 +43,7 @@ import type { NotebookNote, NotebookWithNotes } from "../../schemas/notebook";
 import type { PageComment } from "../../schemas/page-comment";
 import {
   PAGE_SHEET_WIDTH,
+  newBlockId,
   type PageImage,
   type PageNumberStyle,
   type StickyNote,
@@ -204,13 +205,55 @@ export function NotebookWorkspace({
   const [tabToDelete, setTabToDelete] = useState<number | null>(null);
   const [shelfToDelete, setShelfToDelete] = useState<NotebookWithNotes | null>(null);
   const [afterDiscard, setAfterDiscard] = useState<(() => void) | null>(null);
-  const [metadata, setMetadata] = useState<NoteMetadataFields>(() => ({
+  const serverMeta: NoteMetadataFields = {
     ownerName: note.OwnerName ?? "",
     status: note.StatusKey ?? "",
     targetDate: note.TargetDate ? note.TargetDate.toISOString().slice(0, 10) : "",
     tags: readTags(note.TagsJson),
     visibilityScope: note.VisibilityScope ?? "Shared",
-  }));
+  };
+  const [metadata, setMetadata] = useState<NoteMetadataFields>(serverMeta);
+  const [savedNoteBaseline, setSavedNoteBaseline] = useState<{
+    title: string;
+    meta: NoteMetadataFields;
+  }>(() => ({ title: note.Title ?? "", meta: serverMeta }));
+  const serverMetaKey = JSON.stringify([note.NoteId, note.RowVer, note.Title ?? "", serverMeta]);
+  const [fromServerMeta, setFromServerMeta] = useState(serverMetaKey);
+  if (fromServerMeta !== serverMetaKey && !noteTitleDirty) {
+    setFromServerMeta(serverMetaKey);
+    setNoteTitle(note.Title ?? "");
+    setMetadata(serverMeta);
+    setSavedNoteBaseline({ title: note.Title ?? "", meta: serverMeta });
+  }
+  const noteTitleRevRef = useRef(0);
+  const savingPageRef = useRef(false);
+  const gestureCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => gestureCleanupRef.current?.(), []);
+
+  const trackPointerGesture = useCallback(
+    (onMove: (move: PointerEvent) => void, onEnd: (end: PointerEvent | null) => void) => {
+      gestureCleanupRef.current?.();
+      let done = false;
+      const finish = (end: PointerEvent | null) => {
+        if (done) return;
+        done = true;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        if (gestureCleanupRef.current === cleanup) gestureCleanupRef.current = null;
+        onEnd(end);
+      };
+      const onUp = (event: PointerEvent) => finish(event);
+      const onCancel = () => finish(null);
+      const cleanup = () => finish(null);
+      gestureCleanupRef.current = cleanup;
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+    },
+    [],
+  );
 
   const pageTitleRef = useRef<HTMLInputElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
@@ -265,14 +308,18 @@ export function NotebookWorkspace({
   const run = useCallback(
     <T,>(call: () => Promise<ActionResult<T>>, onOk?: (data: T) => void, okMessage?: string) =>
       startTransition(async () => {
-        const result = await call();
-        if (result.ok) {
-          onOk?.(result.data);
-          if (okMessage) toast({ variant: "success", title: okMessage });
-          router.refresh();
-          notifySaved();
-        } else {
-          failed(result.error);
+        try {
+          const result = await call();
+          if (result.ok) {
+            onOk?.(result.data);
+            if (okMessage) toast({ variant: "success", title: okMessage });
+            router.refresh();
+            notifySaved();
+          } else {
+            failed(result.error);
+          }
+        } catch {
+          failed({ code: "INTERNAL", message: messages.errors.INTERNAL });
         }
       }),
     [failed, router, toast],
@@ -284,58 +331,74 @@ export function NotebookWorkspace({
    * would race, and the older answer would leave the screen holding a stale row version.
    */
   const savePage = () => {
-    if (!page || !canUpdate) return;
+    if (!page || !canUpdate || savingPageRef.current) return;
+    savingPageRef.current = true;
+    const savedRev = draft.rev;
+    const savedNoteRev = noteTitleRevRef.current;
+    const shouldSaveNote = noteTitleDirty;
+    const targetTitle = noteTitle.trim();
+    const targetMeta = metadata;
     startTransition(async () => {
-      const saved = await updateNoteTabAction({
-        noteTabId: page.NoteTabId,
-        title: draft.title.trim() || M.untitledPage,
-        layout: draft.layout,
-        status: draft.status,
-        // The version these words were written from, not whatever has reached the screen since:
-        // a page saved in another window has to be refused here, not written over.
-        rowVer: draft.rowVer,
-      });
-      if (!saved.ok) {
-        failed(saved.error);
-        return;
-      }
-      markSaved(saved.data.RowVer);
-      setWrittenPages((written) => ({ ...written, [page.NoteTabId]: saved.data.RowVer }));
-
-      // Now the page is written, files no page points at any more go: an older marked-up copy,
-      // and a redacted picture's original. The server checks every page before removing one.
-      const purge = purgeRef.current;
-      if (purge.length > 0) {
-        purgeRef.current = [];
-        const purged = await purgeNotePicturesAction({
-          noteId: note.NoteId,
-          fileAttachmentIds: purge,
+      try {
+        const saved = await updateNoteTabAction({
+          noteTabId: page.NoteTabId,
+          title: draft.title.trim() || M.untitledPage,
+          layout: draft.layout,
+          status: draft.status,
+          // The version these words were written from, not whatever has reached the screen since:
+          // a page saved in another window has to be refused here, not written over.
+          rowVer: draft.rowVer,
         });
-        if (!purged.ok) purgeRef.current = [...purge, ...purgeRef.current];
-      }
-
-      if (noteTitleDirty) {
-        const renamed = await updateNoteAction({
-          noteId: note.NoteId,
-          title: noteTitle.trim(),
-          ownerName: metadata.ownerName,
-          status: metadata.status || null,
-          targetDate: metadata.targetDate || null,
-          tags: metadata.tags,
-          visibilityScope: metadata.visibilityScope,
-          rowVer: noteRowVer,
-        });
-        if (!renamed.ok) {
-          failed(renamed.error);
+        if (!saved.ok) {
+          failed(saved.error);
           return;
         }
-        setNoteTitleDirty(false);
-        setWrittenNote(renamed.data.RowVer);
-      }
+        markSaved(saved.data.RowVer, savedRev);
+        setWrittenPages((written) => ({ ...written, [page.NoteTabId]: saved.data.RowVer }));
 
-      toast({ variant: "success", title: messages.feedback.saved });
-      router.refresh();
-      notifySaved();
+        // Now the page is written, files no page points at any more go: an older marked-up copy,
+        // and a redacted picture's original. The server checks every page before removing one.
+        const purge = purgeRef.current;
+        if (purge.length > 0) {
+          purgeRef.current = [];
+          const purged = await purgeNotePicturesAction({
+            noteId: note.NoteId,
+            fileAttachmentIds: purge,
+          });
+          if (!purged.ok) purgeRef.current = [...purge, ...purgeRef.current];
+        }
+
+        if (shouldSaveNote) {
+          const renamed = await updateNoteAction({
+            noteId: note.NoteId,
+            title: targetTitle,
+            ownerName: targetMeta.ownerName,
+            status: targetMeta.status || null,
+            targetDate: targetMeta.targetDate || null,
+            tags: targetMeta.tags,
+            visibilityScope: targetMeta.visibilityScope,
+            rowVer: noteRowVer,
+          });
+          if (!renamed.ok) {
+            failed(renamed.error);
+            return;
+          }
+          setSavedNoteBaseline({ title: targetTitle, meta: targetMeta });
+          if (noteTitleRevRef.current === savedNoteRev) {
+            setNoteTitle(targetTitle);
+            setNoteTitleDirty(false);
+          }
+          setWrittenNote(renamed.data.RowVer);
+        }
+
+        toast({ variant: "success", title: messages.feedback.saved });
+        router.refresh();
+        notifySaved();
+      } catch {
+        failed({ code: "INTERNAL", message: messages.errors.INTERNAL });
+      } finally {
+        savingPageRef.current = false;
+      }
     });
   };
 
@@ -348,9 +411,9 @@ export function NotebookWorkspace({
     };
   });
   useEffect(() => {
-    if (!canUpdate) return;
+    if (!canUpdate || markingUpImage) return;
     return registerSaveWork(() => saveWorkRef.current());
-  }, [canUpdate]);
+  }, [canUpdate, markingUpImage]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -360,8 +423,8 @@ export function NotebookWorkspace({
         setInspectorOpen(false);
       }
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, []);
 
   // The workspace fills what the app chrome above it leaves, whatever that is on
@@ -482,16 +545,12 @@ export function NotebookWorkspace({
           : `${snap ?? raw}%`,
       });
     };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+    trackPointerGesture(onMove, () => {
       frame?.classList.remove("is-resizing");
       setGuideBox(null);
       setActiveSnap(null);
       setHud(null);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    });
   };
 
   const startPairDrag = (event: ReactPointerEvent, imageId: string) => {
@@ -514,10 +573,8 @@ export function NotebookWorkspace({
       setGhost({ src: dragged.image.src, left: move.clientX + 14, top: move.clientY + 14 });
       setBeam(dropTarget(move.clientX, move.clientY));
     };
-    const onUp = (up: PointerEvent) => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      const target = dropTarget(up.clientX, up.clientY);
+    trackPointerGesture(onMove, (up) => {
+      const target = up ? dropTarget(up.clientX, up.clientY) : null;
       setGhost(null);
       setBeam(null);
       if (target) {
@@ -525,9 +582,7 @@ export function NotebookWorkspace({
         setSelectedImageId(null);
         toast({ variant: "success", title: M.paired });
       }
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    });
   };
 
   const startSplitDrag = (event: ReactPointerEvent, blockId: string) => {
@@ -539,12 +594,7 @@ export function NotebookWorkspace({
       const ratio = ((move.clientX - rect.left) / rect.width) * 100;
       changeLayout((layout) => splitBento(layout, blockId, ratio));
     };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    trackPointerGesture(onMove, () => undefined);
   };
 
   const startPan = (event: ReactPointerEvent, imageId: string) => {
@@ -561,12 +611,7 @@ export function NotebookWorkspace({
         panY: Math.max(0, Math.min(100, panY - (move.clientY - startY) / 4)),
       }));
     };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    trackPointerGesture(onMove, () => undefined);
   };
 
   const zoomImage = (imageId: string, delta: number) =>
@@ -610,12 +655,7 @@ export function NotebookWorkspace({
         y: Math.max(8, y + move.clientY - startY),
       }));
     };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    trackPointerGesture(onMove, () => undefined);
   };
 
   /* ------------------------------------------------------------------- the page */
@@ -809,10 +849,14 @@ export function NotebookWorkspace({
           targetDate: item.TargetDate,
           tags: readTags(item.TagsJson),
           visibilityScope: item.VisibilityScope,
-          rowVer: item.RowVer,
+          rowVer: item.NoteId === note.NoteId ? noteRowVer : item.RowVer,
         }),
-      () => {
-        if (item.NoteId === note.NoteId) setNoteTitle(title);
+      (updated) => {
+        if (item.NoteId === note.NoteId) {
+          setNoteTitle(title);
+          setSavedNoteBaseline((current) => ({ ...current, title }));
+          setWrittenNote(updated.RowVer);
+        }
       },
       messages.feedback.saved,
     );
@@ -833,7 +877,7 @@ export function NotebookWorkspace({
   const moveToNotebook = (notebookId: number | null) =>
     run(
       () => moveNoteToNotebookAction({ noteId: note.NoteId, notebookId, rowVer: noteRowVer }),
-      undefined,
+      (updated) => setWrittenNote(updated.RowVer),
       messages.feedback.saved,
     );
 
@@ -993,8 +1037,13 @@ export function NotebookWorkspace({
           onRenameNote={renameTreeNote}
           onDeleteNotebook={(shelf) => setShelfToDelete(shelf)}
           onNoteTitle={(value) => {
+            if (value === noteTitle) return;
             setNoteTitle(value);
-            setNoteTitleDirty(true);
+            noteTitleRevRef.current += 1;
+            setNoteTitleDirty(
+              value !== savedNoteBaseline.title ||
+                JSON.stringify(metadata) !== JSON.stringify(savedNoteBaseline.meta),
+            );
           }}
           onSave={savePage}
           onPrint={() => setPrintOpen(true)}
@@ -1193,9 +1242,14 @@ export function NotebookWorkspace({
               canDelete={canDelete}
               isExternal={isExternal}
               metadata={metadata}
-              onMetadata={(fields, save) => {
+              onMetadata={(fields) => {
+                if (JSON.stringify(fields) === JSON.stringify(metadata)) return;
                 setMetadata(fields);
-                if (save) setNoteTitleDirty(true);
+                noteTitleRevRef.current += 1;
+                setNoteTitleDirty(
+                  noteTitle !== savedNoteBaseline.title ||
+                    JSON.stringify(fields) !== JSON.stringify(savedNoteBaseline.meta),
+                );
               }}
               onQuote={setQuote}
               onTab={setDrawer}
@@ -1403,7 +1457,7 @@ export function NotebookWorkspace({
             onDuplicate={() => {
               const copy: PageImage = {
                 ...selected.image,
-                id: `${selected.image.id}-copy-${Date.now().toString(36)}`,
+                id: newBlockId("img"),
                 align: "center",
                 widthPct: 75,
               };

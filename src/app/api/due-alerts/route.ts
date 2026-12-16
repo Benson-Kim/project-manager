@@ -25,27 +25,35 @@ import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
  */
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const session = await auth.getSession();
-  if (!session) {
-    logRefusal("due-alerts", "unauthenticated");
-    return NextResponse.json([], { status: 401, headers: NO_STORE });
-  }
-
-  const slot = takeUserSlot("reads", session.userId);
-  if (!slot.allowed) {
-    logRefusal("due-alerts", "rate-limited");
-    return NextResponse.json([], {
-      status: 429,
-      headers: retryAfter(slot),
-    });
-  }
-
-  void evaluateEscalationsWhenDue();
-
-  const localNow = parseLocalWallClock(request.nextUrl.searchParams.get("now"));
-  let rows: Awaited<ReturnType<typeof getDueAlerts>> = [];
   try {
-    rows = await getDueAlerts(session.userId, localNow);
+    const session = await auth.getSession();
+    if (!session) {
+      logRefusal("due-alerts", "unauthenticated");
+      return NextResponse.json([], { status: 401, headers: NO_STORE });
+    }
+
+    const slot = takeUserSlot("reads", session.userId);
+    if (!slot.allowed) {
+      logRefusal("due-alerts", "rate-limited");
+      return NextResponse.json([], {
+        status: 429,
+        headers: retryAfter(slot),
+      });
+    }
+
+    void evaluateEscalationsWhenDue();
+
+    const localNow = parseLocalWallClock(request.nextUrl.searchParams.get("now"));
+    const rows = await getDueAlerts(session.userId, localNow);
+
+    const alerts = rows.map((r) => ({
+      todoAlertId: r.TodoAlertId,
+      todoItemId: r.TodoItemId,
+      title: r.TodoItem ?? messages.app.untitled,
+      rowVer: r.RowVer,
+    }));
+
+    return NextResponse.json(alerts, { headers: NO_STORE });
   } catch (error) {
     const meta = safeErrorMeta(error);
     console.error("[due-alerts] failed:", {
@@ -55,13 +63,4 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     });
     return NextResponse.json([], { headers: NO_STORE });
   }
-
-  const alerts = rows.map((r) => ({
-    todoAlertId: r.TodoAlertId,
-    todoItemId: r.TodoItemId,
-    title: r.TodoItem ?? messages.app.untitled,
-    rowVer: r.RowVer,
-  }));
-
-  return NextResponse.json(alerts, { headers: NO_STORE });
 }

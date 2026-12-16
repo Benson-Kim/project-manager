@@ -74,22 +74,30 @@ function config(): sql.config {
 
 export function getPool(): Promise<sql.ConnectionPool> {
   if (!pool) {
-    pool = new sql.ConnectionPool(config())
+    const creating = new sql.ConnectionPool(config())
       .connect()
       .then((p) => {
-        // Idle/broken connection errors must not crash the process.
-        p.on("error", (err) => {
-          if (dbLogThrottle.shouldLog("pool")) {
-            console.error("[db] pool error:", safeErrorMeta(err));
-          }
-        });
+        // Idle/broken connection errors must not crash the process, and a poisoned
+        // pool must be evicted so the next caller opens a fresh one.
+        if (typeof p.on === "function") {
+          p.on("error", (err) => {
+            if (dbLogThrottle.shouldLog("pool")) {
+              console.error("[db] pool error:", safeErrorMeta(err));
+            }
+            if (pool === creating) {
+              pool = undefined;
+              void Promise.resolve(p.close?.()).catch(() => undefined);
+            }
+          });
+        }
         return p;
       })
       .catch((err) => {
         // Do NOT cache a rejected promise — allow the next call to retry.
-        pool = undefined;
+        if (pool === creating) pool = undefined;
         throw err;
       });
+    pool = creating;
   }
   return pool;
 }
@@ -99,7 +107,11 @@ export async function closePool(): Promise<void> {
   if (pool) {
     const p = pool;
     pool = undefined;
-    await (await p).close();
+    try {
+      await (await p).close();
+    } catch {
+      // already closed or failed to connect
+    }
   }
 }
 
@@ -145,8 +157,14 @@ export function isRequestTimeout(err: unknown): boolean {
 
 /** A fresh login with the app's credentials, so a dead pooled connection can't pass for ready. */
 async function probeLogin(): Promise<void> {
-  const probe = await new sql.ConnectionPool(config()).connect();
-  await probe.close();
+  const raw = new sql.ConnectionPool(config());
+  if (typeof raw.on === "function") raw.on("error", () => undefined);
+  const probe = await raw.connect();
+  try {
+    // Login succeeded.
+  } finally {
+    await Promise.resolve(probe.close?.()).catch(() => undefined);
+  }
 }
 
 /**
@@ -155,15 +173,15 @@ async function probeLogin(): Promise<void> {
  * is still "not ready", which is the distinction {@link isLoginRejected} draws.
  */
 function probeRequest(): Promise<boolean> {
-  return servedOneRequest(
-    () =>
-      new sql.ConnectionPool({
-        ...config(),
-        connectionTimeout: PROBE_TIMEOUT_MS,
-        requestTimeout: PROBE_TIMEOUT_MS,
-      }).connect(),
-    isSilence,
-  );
+  return servedOneRequest(() => {
+    const raw = new sql.ConnectionPool({
+      ...config(),
+      connectionTimeout: PROBE_TIMEOUT_MS,
+      requestTimeout: PROBE_TIMEOUT_MS,
+    });
+    if (typeof raw.on === "function") raw.on("error", () => undefined);
+    return raw.connect();
+  }, isSilence);
 }
 
 let probing: Promise<boolean> | undefined;
@@ -196,13 +214,17 @@ async function connectedPool(): Promise<sql.ConnectionPool> {
     if (dbLogThrottle.shouldLog("connect")) {
       console.error("[db] connect failed:", safeErrorMeta(err));
     }
-    if (!isUnreachable(err)) throw err;
+    if (!isUnreachable(err)) throw new AppError("INTERNAL", "Database operation failed");
   }
   if (await recoverDatabase(probes)) {
+    await closePool();
     try {
       return await getPool();
     } catch (err) {
-      if (!isUnreachable(err)) throw err;
+      if (dbLogThrottle.shouldLog("connect")) {
+        console.error("[db] reconnect failed:", safeErrorMeta(err));
+      }
+      if (!isUnreachable(err)) throw new AppError("INTERNAL", "Database operation failed");
     }
   }
   throw new DatabaseUnavailableError();
@@ -218,6 +240,49 @@ export interface ProcResult<T> {
   rowsAffected: number[];
 }
 
+/** SQL Server lock-contention / deadlock numbers that should log and map to retryable busy. */
+const BUSY_SQL_NUMBERS = new Set([1205, 1222, 50999]);
+
+async function classifyDbFailure(err: unknown, operation: string): Promise<never> {
+  if (err instanceof AppError) throw err;
+  // ADR-0012: THROW 50001–50007 from procs → typed AppError; anything else
+  // is logged server-side and surfaced as a classified failure.
+  if (err instanceof sql.RequestError && typeof err.number === "number") {
+    if (err.number >= 50001 && err.number <= 50007) {
+      throw appErrorFromProc(err.number, err.message);
+    }
+    if (BUSY_SQL_NUMBERS.has(err.number)) {
+      console.error(`[db] ${singleLine(operation)} busy (SQL ${err.number}):`, safeErrorMeta(err));
+      throw new DatabaseTimeoutError();
+    }
+  }
+  if (isPoolExhausted(err)) {
+    console.error(
+      `[db] ${singleLine(operation)} gave up after ${ACQUIRE_TIMEOUT_MS}ms waiting for a free connection: ` +
+        `all ${POOL_MAX} are in use. It never reached the server.`,
+    );
+    throw new DatabaseTimeoutError();
+  }
+  console.error(`[db] ${singleLine(operation)} failed:`, safeErrorMeta(err));
+  if (isRequestTimeout(err)) {
+    // A statement that outlived its timeout is not evidence that the server is gone:
+    // ask the engine for one small request. Serving it means this statement was slow,
+    // and restarting a working service would only take the app away from its user.
+    if (await probeRequestOnce()) throw new DatabaseTimeoutError();
+    void closePool();
+    void recoverDatabase(probes);
+    throw new DatabaseUnavailableError();
+  }
+  if (isUnreachable(err)) {
+    // The request may have run, so it is never repeated; evict the dead pool so the next one
+    // connects cleanly once SQL Server is up.
+    void closePool();
+    void recoverDatabase(probes);
+    throw new DatabaseUnavailableError();
+  }
+  throw new AppError("INTERNAL", "Database operation failed");
+}
+
 async function bindAndExecute<T>(
   request: sql.Request,
   procName: string,
@@ -229,35 +294,7 @@ async function bindAndExecute<T>(
   try {
     return await request.execute<T>(procName);
   } catch (err) {
-    // ADR-0012: THROW 50001–50007 from procs → typed AppError; anything else
-    // is logged server-side and surfaced as an opaque INTERNAL error.
-    if (err instanceof sql.RequestError && typeof err.number === "number") {
-      if (err.number >= 50001 && err.number <= 50999) {
-        throw appErrorFromProc(err.number, err.message);
-      }
-    }
-    if (isPoolExhausted(err)) {
-      console.error(
-        `[db] ${singleLine(procName)} gave up after ${ACQUIRE_TIMEOUT_MS}ms waiting for a free connection: ` +
-          `all ${POOL_MAX} are in use. It never reached the server.`,
-      );
-      throw new DatabaseTimeoutError();
-    }
-    console.error(`[db] ${singleLine(procName)} failed:`, safeErrorMeta(err));
-    if (isRequestTimeout(err)) {
-      // A statement that outlived its timeout is not evidence that the server is gone:
-      // ask the engine for one small request. Serving it means this statement was slow,
-      // and restarting a working service would only take the app away from its user.
-      if (await probeRequestOnce()) throw new DatabaseTimeoutError();
-      void recoverDatabase(probes);
-      throw new DatabaseUnavailableError();
-    }
-    if (isUnreachable(err)) {
-      // The request may have run, so it is never repeated; the next one finds SQL Server up.
-      void recoverDatabase(probes);
-      throw new DatabaseUnavailableError();
-    }
-    throw new AppError("INTERNAL", "Database operation failed");
+    return await classifyDbFailure(err, procName);
   }
 }
 
@@ -318,11 +355,14 @@ export async function execProcTx<T = unknown>(
 export async function withTransaction<T>(fn: (tx: sql.Transaction) => Promise<T>): Promise<T> {
   const p = await connectedPool();
   const tx = new sql.Transaction(p);
-  await tx.begin();
   try {
-    const out = await fn(tx);
-    await tx.commit();
-    return out;
+    await tx.begin();
+  } catch (err) {
+    return await classifyDbFailure(err, "tx.begin");
+  }
+  let out: T;
+  try {
+    out = await fn(tx);
   } catch (err) {
     try {
       await tx.rollback();
@@ -331,6 +371,17 @@ export async function withTransaction<T>(fn: (tx: sql.Transaction) => Promise<T>
     }
     throw err;
   }
+  try {
+    await tx.commit();
+  } catch (err) {
+    try {
+      await tx.rollback();
+    } catch {
+      // connection already dead or transaction already rolled back
+    }
+    return await classifyDbFailure(err, "tx.commit");
+  }
+  return out;
 }
 
 export { sql };

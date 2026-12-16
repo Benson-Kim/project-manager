@@ -20,6 +20,7 @@ import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { ProjectLink } from "@/components/ui/project-link";
 import { EmptyState } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
 import { localWallClock } from "@/lib/local-time";
 import { rowAllows } from "@/lib/auth/actor-access";
 import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register";
@@ -107,6 +108,7 @@ function ReorderControls({
   canReorder: boolean;
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const [pending, startTransition] = useTransition();
   if (!canReorder || rows.length < 2) return null;
 
@@ -118,13 +120,21 @@ function ReorderControls({
     const target = rows[targetIdx];
     if (!target) return;
     startTransition(async () => {
-      await reorderTodoItemAction({
-        todoItemId: row.TodoItemId,
-        newSortKey: target.SortKey,
-        rowVer: row.RowVer,
-      });
-      router.refresh();
-      notifySaved();
+      try {
+        const result = await reorderTodoItemAction({
+          todoItemId: row.TodoItemId,
+          newSortKey: target.SortKey,
+          rowVer: row.RowVer,
+        });
+        if (result.ok) {
+          router.refresh();
+          notifySaved();
+        } else {
+          toast({ variant: "error", title: result.error.message });
+        }
+      } catch {
+        toast({ variant: "error", title: messages.errors.INTERNAL });
+      }
     });
   };
 

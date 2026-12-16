@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { messages } from "@/lib/messages";
 import { businessCase } from "../../calc/project-analysis";
+import { toNumber } from "../../calc/project-math";
 import { formatCurrency, formatDecimal, formatSignedPercent } from "../../calc/project-format";
 import {
   Actions,
@@ -35,6 +36,7 @@ export function BusinessCaseCard({ onUse, currency, initial: saved, onChange }: 
   useReportValues(onChange, { initial, rate, flows });
 
   const result = useMemo(() => businessCase({ initial, rate, flows }), [initial, rate, flows]);
+  const hurdleRate = toNumber(rate);
   const money = (value: number | null) => formatCurrency(value, { symbol: currency });
   const positive = result.npv !== null && result.npv >= 0;
 
@@ -79,7 +81,13 @@ export function BusinessCaseCard({ onUse, currency, initial: saved, onChange }: 
           label={M.irr}
           code="IRR"
           value={result.irr === null ? M.irrMissing : `${formatDecimal(result.irr, 1)}%`}
-          tone={result.irr === null ? "neutral" : result.irr >= Number(rate) ? "good" : "bad"}
+          tone={
+            result.irr === null || hurdleRate === null
+              ? "neutral"
+              : result.irr >= hurdleRate
+                ? "good"
+                : "bad"
+          }
         />
         <Kv
           label={M.payback}

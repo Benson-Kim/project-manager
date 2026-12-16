@@ -24,23 +24,25 @@ if (!fs.existsSync(envPath)) {
   console.log("ℹ️  Existing .env configuration found.");
 }
 
-// 2. Auto-generate secure AUTH_SECRET if missing or default
+// 2. Auto-generate secure AUTH_SECRET if missing, blank, or placeholder
 let envContent = fs.readFileSync(envPath, 'utf8');
 
-if (!envContent.includes('AUTH_SECRET=') || envContent.includes('generate-me-with-openssl-rand-base64-32')) {
+const blankOrDefaultAuthSecret = /^AUTH_SECRET=[ \t]*(?:generate-me-with-openssl-rand-base64-32)?[ \t]*$/m;
+if (!/^AUTH_SECRET=/m.test(envContent) || blankOrDefaultAuthSecret.test(envContent)) {
   console.log("🔑 Generating secure AUTH_SECRET...");
   const authSecret = crypto.randomBytes(32).toString('base64');
-  if (envContent.includes('AUTH_SECRET=generate-me-with-openssl-rand-base64-32')) {
-    envContent = envContent.replace('AUTH_SECRET=generate-me-with-openssl-rand-base64-32', `AUTH_SECRET=${authSecret}`);
+  if (blankOrDefaultAuthSecret.test(envContent)) {
+    envContent = envContent.replace(blankOrDefaultAuthSecret, `AUTH_SECRET=${authSecret}`);
   } else {
-    envContent += `\nAUTH_SECRET=${authSecret}\n`;
+    envContent = `${envContent.replace(/\r?\n$/, '')}\nAUTH_SECRET=${authSecret}\n`;
   }
 }
 
-// 3. Auto-generate random seed admin password if missing
-if (envContent.includes('SEED_ADMIN_PASSWORD=changeMe_Initial_Admin!')) {
+// 3. Auto-generate random seed admin password if blank or placeholder
+const blankOrDefaultAdminPass = /^SEED_ADMIN_PASSWORD=[ \t]*(?:changeMe_Initial_Admin!)?[ \t]*$/m;
+if (blankOrDefaultAdminPass.test(envContent)) {
   const adminPass = 'Admin_' + crypto.randomBytes(6).toString('hex') + '!';
-  envContent = envContent.replace('SEED_ADMIN_PASSWORD=changeMe_Initial_Admin!', `SEED_ADMIN_PASSWORD=${adminPass}`);
+  envContent = envContent.replace(blankOrDefaultAdminPass, `SEED_ADMIN_PASSWORD=${adminPass}`);
   console.log(`🔐 Initial Admin Password set to: ${adminPass}`);
 }
 

@@ -120,6 +120,33 @@ export class D1Store implements LicenceStore {
       .run();
   }
 
+  async saveLicenceWithAudit(r: LicenceRecord, e: AdminEvent): Promise<void> {
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO licence (${LICENCE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (licence_id) DO UPDATE SET kind = excluded.kind, machine_hash = excluded.machine_hash,
+             expires_at = excluded.expires_at, updates_until = excluded.updates_until`,
+        )
+        .bind(
+          r.licenceId,
+          r.kind,
+          r.emailHash,
+          r.machineHash,
+          r.issuedAt,
+          r.startsAt,
+          r.expiresAt,
+          r.updatesUntil,
+          r.redeemCodeHash,
+        ),
+      this.db
+        .prepare(
+          "INSERT INTO admin_event (at, action, scope, client, detail) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(e.at, e.action, e.scope, e.client, e.detail),
+    ]);
+  }
+
   async raiseUsage(licenceId: string, usedMs: number): Promise<number> {
     const row = await this.db
       .prepare(
@@ -162,6 +189,14 @@ export class D1Store implements LicenceStore {
       if (error instanceof Error && /UNIQUE|constraint/i.test(error.message)) return "conflict";
       throw error;
     }
+  }
+
+  async isCodeLocked(key: string, now: number, maxAttempts: number): Promise<boolean> {
+    const row = await this.db
+      .prepare("SELECT expires_at, attempts FROM pending_code WHERE code_key = ?")
+      .bind(key)
+      .first<{ expires_at: number; attempts: number }>();
+    return row !== null && row.expires_at > now && row.attempts >= maxAttempts;
   }
 
   async issueCode(

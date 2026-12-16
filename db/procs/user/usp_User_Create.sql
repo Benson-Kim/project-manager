@@ -25,6 +25,7 @@ BEGIN
 
     SET @Username = LTRIM(RTRIM(@Username));
     SET @DisplayName = LTRIM(RTRIM(@DisplayName));
+    SET @Email = NULLIF(LTRIM(RTRIM(@Email)), N'');
 
     IF @Username IS NULL OR @Username = N''
         THROW 50004, N'VALIDATION:Username is required', 1;
@@ -38,10 +39,7 @@ BEGIN
     BEGIN TRAN;
 
     IF EXISTS (SELECT 1 FROM auth.[User] WITH (UPDLOCK, HOLDLOCK) WHERE Username = @Username AND IsDeleted = 0)
-    BEGIN
-        ROLLBACK;
         THROW 50005, N'DUPLICATE:Username is already taken', 1;
-    END;
 
     INSERT INTO auth.[User] (Username, PasswordHash, DisplayName, Email, RoleId, MustChangePassword, CreatedBy)
     VALUES (@Username, @PasswordHash, @DisplayName, @Email, @RoleId, @MustChangePassword, @ActorUserId);

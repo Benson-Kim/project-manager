@@ -12,12 +12,17 @@
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Todo_GetUpcomingAlerts
-    @ActorUserId INT
+    @ActorUserId INT,
+    @LocalNow    DATETIME2 = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @Today DATE = CAST(SYSUTCDATETIME() AS DATE);
+    DECLARE @Utc DATETIME2 = SYSUTCDATETIME();
+    DECLARE @Now DATETIME2 =
+        CASE WHEN @LocalNow BETWEEN DATEADD(HOUR, -14, @Utc) AND DATEADD(HOUR, 14, @Utc)
+             THEN @LocalNow ELSE @Utc END;
+    DECLARE @Today DATE = CAST(@Now AS DATE);
     DECLARE @DueSoonDays INT = COALESCE(
         (SELECT DueSoonDays FROM app.UserPreference WHERE UserId = @ActorUserId), 2);
 

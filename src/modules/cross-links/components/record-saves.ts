@@ -65,6 +65,11 @@ export class RecordSaves<T extends Versioned> {
     return this.turns.has(this.idOf(record));
   }
 
+  /** Whether this window has already queued or completed removal of the record. */
+  removedRecord(record: T): boolean {
+    return this.removed.has(this.idOf(record));
+  }
+
   private newest(shown: T): T {
     const saved = this.saved.get(this.idOf(shown));
     return saved && saved.rowVer >= shown.rowVer ? this.toldAs(saved, shown) : shown;

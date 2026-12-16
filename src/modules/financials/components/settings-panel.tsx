@@ -115,12 +115,34 @@ export function SettingsPanel({
 function BreakdownForm({ sheet, canEdit }: { sheet: SheetDto; canEdit: boolean }) {
   const f = sheet.financial;
   const [state, setState] = useState(() => breakdownValues(f));
+  const [shownRowVer, setShownRowVer] = useState(f.rowVer);
   const [dirty, setDirty] = useState(false);
+  const [formSeq, setFormSeq] = useState(0);
   const action = useFinancialAction();
   useUnsavedChangesGuard(dirty);
+  const serverKey = JSON.stringify([f.id, f.rowVer, breakdownValues(f)]);
+  const [fromServerKey, setFromServerKey] = useState(serverKey);
+  if (fromServerKey !== serverKey) {
+    setFromServerKey(serverKey);
+    if (!dirty) {
+      setState(breakdownValues(f));
+      setShownRowVer(f.rowVer);
+      setFormSeq((seq) => seq + 1);
+      if (action.conflict || action.summary || Object.keys(action.fieldErrors).length > 0) {
+        action.reset();
+      }
+    }
+  }
   const change = (patch: Partial<typeof state>) => {
     setState((s) => ({ ...s, ...patch }));
     setDirty(true);
+  };
+  const reload = () => {
+    setDirty(false);
+    setState(breakdownValues(f));
+    setShownRowVer(f.rowVer);
+    setFormSeq((seq) => seq + 1);
+    action.reload();
   };
   const err = action.fieldErrors;
 
@@ -154,7 +176,7 @@ function BreakdownForm({ sheet, canEdit }: { sheet: SheetDto; canEdit: boolean }
       () =>
         updateFinancialAction({
           financialId: f.id,
-          rowVer: f.rowVer,
+          rowVer: shownRowVer,
           ...state,
         }),
       { onSuccess: () => setDirty(false) },
@@ -162,10 +184,16 @@ function BreakdownForm({ sheet, canEdit }: { sheet: SheetDto; canEdit: boolean }
   };
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4" data-testid="breakdown-form">
+    <form
+      key={formSeq}
+      noValidate
+      onSubmit={submit}
+      className="flex flex-col gap-4"
+      data-testid="breakdown-form"
+    >
       <ErrorSummary message={action.summary} />
       {action.conflict ? (
-        <Button variant="secondary" onClick={action.reload}>
+        <Button variant="secondary" onClick={reload}>
           {M.reload}
         </Button>
       ) : null}
@@ -266,6 +294,17 @@ function BreakdownForm({ sheet, canEdit }: { sheet: SheetDto; canEdit: boolean }
  * year and rate. Saved as a rate and the years it changes from (calc/tax-rates).
  * `framed` shows it as a Panel (the settings); the line dialog opens it bare.
  */
+function taxProfilesOf(sheet: SheetDto, years: readonly number[]) {
+  return sheet.profiles.map((p) => {
+    const rates = ratesByYear(
+      percentOf(p.rate),
+      p.steps.map((s) => ({ fromFiscalYear: s.fromFiscalYear, rate: percentOf(s.rate) })),
+      years,
+    );
+    return { id: p.id as number | null, name: p.name, same: sameEveryYear(rates), rates };
+  });
+}
+
 export function TaxProfilesForm({
   sheet,
   canEdit,
@@ -279,23 +318,36 @@ export function TaxProfilesForm({
 }) {
   const f = sheet.financial;
   const years = horizonYears(f.firstFiscalYear, f.horizonYears);
-  const [profiles, setProfiles] = useState(() =>
-    sheet.profiles.map((p) => {
-      const rates = ratesByYear(
-        percentOf(p.rate),
-        p.steps.map((s) => ({ fromFiscalYear: s.fromFiscalYear, rate: percentOf(s.rate) })),
-        years,
-      );
-      return { id: p.id as number | null, name: p.name, same: sameEveryYear(rates), rates };
-    }),
-  );
+  const [profiles, setProfiles] = useState(() => taxProfilesOf(sheet, years));
+  const [shownRowVer, setShownRowVer] = useState(f.rowVer);
+  const [dirty, setDirty] = useState(false);
   const action = useFinancialAction();
+  const serverKey = JSON.stringify([f.id, f.rowVer, years, sheet.profiles]);
+  const [fromServerKey, setFromServerKey] = useState(serverKey);
+  if (fromServerKey !== serverKey) {
+    setFromServerKey(serverKey);
+    if (!dirty) {
+      setProfiles(taxProfilesOf(sheet, years));
+      setShownRowVer(f.rowVer);
+      if (action.conflict || action.summary || Object.keys(action.fieldErrors).length > 0) {
+        action.reset();
+      }
+    }
+  }
   const used = new Set(sheet.lines.map((l) => l.taxProfileId));
   type Profile = (typeof profiles)[number];
-  const change = (i: number, patch: Partial<Profile>) =>
+  const change = (i: number, patch: Partial<Profile>) => {
     setProfiles((list) => list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+    setDirty(true);
+  };
   const changeRate = (i: number, k: number, rate: string) =>
     change(i, { rates: profiles[i]!.rates.map((r, m) => (m === k ? rate : r)) });
+  const reload = () => {
+    setDirty(false);
+    setProfiles(taxProfilesOf(sheet, years));
+    setShownRowVer(f.rowVer);
+    action.reload();
+  };
   const err = (path: string) => action.fieldErrors[path];
   /** Any error under a profile's steps, shown under its table. */
   const stepError = (i: number) =>
@@ -309,8 +361,13 @@ export function TaxProfilesForm({
         : { id: p.id, name: p.name, ...stepsFromRates(years, p.rates) },
     );
     action.run(
-      () => setTaxProfilesAction({ financialId: f.id, rowVer: f.rowVer, profiles: input }),
-      { onSuccess: () => onSaved?.() },
+      () => setTaxProfilesAction({ financialId: f.id, rowVer: shownRowVer, profiles: input }),
+      {
+        onSuccess: () => {
+          setDirty(false);
+          onSaved?.();
+        },
+      },
     );
   };
 
@@ -318,7 +375,7 @@ export function TaxProfilesForm({
     <>
       <ErrorSummary message={action.summary} />
       {action.conflict ? (
-        <Button variant="secondary" onClick={action.reload}>
+        <Button variant="secondary" onClick={reload}>
           {M.reload}
         </Button>
       ) : null}
@@ -361,7 +418,10 @@ export function TaxProfilesForm({
                   variant="ghost"
                   disabled={p.id !== null && used.has(p.id)}
                   aria-label={M.removeProfile(p.name)}
-                  onClick={() => setProfiles((list) => list.filter((_, j) => j !== i))}
+                  onClick={() => {
+                    setProfiles((list) => list.filter((_, j) => j !== i));
+                    setDirty(true);
+                  }}
                 >
                   {messages.actions.delete}
                 </Button>
@@ -441,12 +501,13 @@ export function TaxProfilesForm({
             <Button
               variant="secondary"
               disabled={profiles.length >= 20}
-              onClick={() =>
+              onClick={() => {
                 setProfiles((list) => [
                   ...list,
                   { id: null, name: "", same: true, rates: years.map(() => "0") },
-                ])
-              }
+                ]);
+                setDirty(true);
+              }}
             >
               {M.addProfile}
             </Button>

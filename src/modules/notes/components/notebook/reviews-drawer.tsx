@@ -467,7 +467,6 @@ function Metadata({
             value={metadata.ownerName}
             readOnly={!canUpdate}
             onChange={(e) => set({ ownerName: e.target.value }, false)}
-            onBlur={() => set({})}
             className="w-full rounded-lg border border-slate-200 bg-transparent px-3 py-1.5 dark:border-slate-700"
           />
         </div>

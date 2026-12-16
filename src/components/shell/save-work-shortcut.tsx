@@ -62,7 +62,7 @@ export function SaveWorkShortcut() {
       else toast({ variant: "info", title: messages.app.nothingToSave });
     };
     const onKey = (event: KeyboardEvent) => {
-      if (!isSaveShortcut(event)) return;
+      if (event.defaultPrevented || !isSaveShortcut(event)) return;
       event.preventDefault();
       save(event.target instanceof Element ? event.target : document.activeElement);
     };

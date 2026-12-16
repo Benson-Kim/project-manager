@@ -33,15 +33,9 @@ BEGIN
         (SELECT CAST(RowVer AS BIGINT) FROM app.Decision
          WHERE DecisionId = @DecisionId AND IsDeleted = 0);
     IF @CurrentVer IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:Decision not found', 1;
-    END
     IF @CurrentVer <> @RowVer
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONFLICT:Decision was modified by someone else', 1;
-    END
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT DecisionId, [ProjectId], DecisionNumber, [Title], [DateLogged],

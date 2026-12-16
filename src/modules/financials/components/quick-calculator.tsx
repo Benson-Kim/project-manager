@@ -265,7 +265,10 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
               <button
                 type="button"
                 aria-label={M.memory.add}
-                onClick={() => setMemory(memory + shownValue())}
+                onClick={() => {
+                  const next = memory + shownValue();
+                  if (Number.isFinite(next)) setMemory(next);
+                }}
                 className={buttonClass("secondary", "compact")}
               >
                 M+
@@ -273,7 +276,10 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
               <button
                 type="button"
                 aria-label={M.memory.subtract}
-                onClick={() => setMemory(memory - shownValue())}
+                onClick={() => {
+                  const next = memory - shownValue();
+                  if (Number.isFinite(next)) setMemory(next);
+                }}
                 className={buttonClass("secondary", "compact")}
               >
                 M−

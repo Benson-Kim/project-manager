@@ -51,15 +51,26 @@ export function TodoBulkActions({
   ) =>
     startTransition(async () => {
       let done = 0;
-      for (const row of targets) if ((await one(row)).ok) done++;
-      const failed = selected.length - done;
-      const title = failed ? M.partly(done, failed) : M.done(done);
-      toast({ variant: failed ? "error" : "success", title });
-      announce(title);
-      setConfirming(false);
-      clear();
-      router.refresh();
-      notifySaved();
+      try {
+        for (const row of targets) {
+          try {
+            if ((await one(row)).ok) done++;
+          } catch {
+            // Counted in failed below so remaining rows still run.
+          }
+        }
+      } finally {
+        const failed = targets.length - done;
+        const title = failed ? M.partly(done, failed) : M.done(done);
+        toast({ variant: failed ? "error" : "success", title });
+        announce(title);
+        setConfirming(false);
+        clear();
+        if (done > 0) {
+          router.refresh();
+          notifySaved();
+        }
+      }
     });
 
   const setField = (field: "status" | "priority", value: string) =>

@@ -28,10 +28,15 @@ export const GET = exportRoute<{ id: string }>(
       listRequirementsForExport(userId, projectId, type),
     ]);
     const title = project.ProjectName ?? messages.app.untitled;
+    const totalCount = rows[0]?.TotalCount ?? rows.length;
     return {
       body: requirementPdf(rows, title, await viewerToday()) as BodyInit,
       contentType: "application/pdf",
       fileName: `requirements-${projectId}.pdf`,
+      headers:
+        totalCount > rows.length
+          ? { "X-Export-Truncated": "true", "X-Export-Total-Count": String(totalCount) }
+          : undefined,
     };
   },
 );

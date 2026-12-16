@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { BinIcon } from "@/components/ui/action-icons";
@@ -16,7 +16,9 @@ import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-select";
 import { VisibilitySelect } from "@/components/ui/form/visibility-select";
+import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
+import { dayInZone, resolveTimeZone } from "@/lib/local-time";
 import { messages } from "@/lib/messages";
 import type { VisibilityScope } from "@/lib/visibility";
 import { deleteGovernanceReportAction, startGovernanceReportAction } from "../actions";
@@ -32,7 +34,7 @@ import type { PickerOption } from "./picker-option";
 
 const R = messages.governance.reports;
 
-const today = () => formatDate(new Date());
+const defaultToday = () => dayInZone(resolveTimeZone());
 
 const emptyToNull = (value: string) => (value.trim() === "" ? null : value);
 
@@ -56,10 +58,14 @@ interface StartFormState {
  * A new report starts as the type the link asked for when the project may issue it, else as a
  * highlight report where it may, else as the first type it may.
  */
-const emptyStartForm = (types: readonly ReportType[], asked?: string): StartFormState => ({
+const emptyStartForm = (
+  types: readonly ReportType[],
+  today: string,
+  asked?: string,
+): StartFormState => ({
   reportType: types.find((type) => type === asked) ?? (types.includes("HGR") ? "HGR" : types[0]!),
   title: "",
-  reportDate: today(),
+  reportDate: today,
   periodStart: "",
   periodEnd: "",
   stageId: "",
@@ -89,6 +95,7 @@ export function GovernanceReportsHub({
   canDelete,
   startOpen = false,
   startType,
+  today: viewerToday,
 }: {
   projectId: number;
   reports: GovernanceReport[];
@@ -106,15 +113,27 @@ export function GovernanceReportsHub({
   startOpen?: boolean;
   /** The type the start form opens on, as the health banner's link names it. */
   startType?: string;
+  /** Viewer's calendar day ("YYYY-MM-DD") from the server. */
+  today?: string;
 }) {
+  const currentDay = viewerToday ?? defaultToday();
   const [reports, setReports] = useState(initialReports);
+  const [fromServer, setFromServer] = useState(initialReports);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(startOpen && canCreate);
-  const [form, setForm] = useState<StartFormState>(() => emptyStartForm(reportTypes, startType));
+  const [form, setForm] = useState<StartFormState>(() =>
+    emptyStartForm(reportTypes, currentDay, startType),
+  );
   const [removing, setRemoving] = useState<GovernanceReport | null>(null);
   const [typeFilter, setTypeFilter] = useState<"" | ReportType>("");
   const [releaseFilter, setReleaseFilter] = useState<"" | ReleaseState>("");
   const [pending, start] = useTransition();
+  const router = useRouter();
+
+  if (fromServer !== initialReports) {
+    setFromServer(initialReports);
+    setReports(initialReports);
+  }
 
   const set = <K extends keyof StartFormState>(key: K, value: StartFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -171,8 +190,10 @@ export function GovernanceReportsHub({
       });
       if (!result.ok) return setError(result.error.message);
       setReports((rows) => [result.data, ...rows]);
-      setForm(emptyStartForm(reportTypes));
+      setForm(emptyStartForm(reportTypes, currentDay));
       setAdding(false);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -185,6 +206,8 @@ export function GovernanceReportsHub({
       if (!result.ok) return setError(result.error.message);
       setReports((rows) => rows.filter((row) => row.reportId !== report.reportId));
       setRemoving(null);
+      notifySaved();
+      router.refresh();
     });
   }
 

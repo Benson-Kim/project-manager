@@ -74,7 +74,7 @@ BEGIN
 
     -- Their to-dos show the new name.
     UPDATE app.TodoItem SET Assignee = @DisplayName
-    WHERE AssigneePersonId = @PersonId AND IsDeleted = 0 AND Assignee <> @DisplayName;
+    WHERE AssigneePersonId = @PersonId AND IsDeleted = 0 AND ISNULL(Assignee, N'') <> @DisplayName;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.Person', CAST(@PersonId AS NVARCHAR(64)), @DisplayName, @Before,

@@ -30,11 +30,22 @@ BEGIN
     IF @OverridesJson IS NULL OR ISJSON(@OverridesJson) <> 1 OR LEFT(LTRIM(@OverridesJson), 1) <> N'['
         THROW 50004, N'VALIDATION:Overrides must be a JSON array', 1;
 
-    DECLARE @In TABLE ([Module] NVARCHAR(50) NULL, Verb NVARCHAR(10) NULL, Allowed BIT NULL);
-    INSERT INTO @In ([Module], Verb, Allowed)
+    DECLARE @Raw TABLE ([Module] NVARCHAR(50) NULL, Verb NVARCHAR(10) NULL, AllowedRaw NVARCHAR(50) NULL);
+    INSERT INTO @Raw ([Module], Verb, AllowedRaw)
     SELECT j.[module], j.verb, j.allowed
     FROM OPENJSON(@OverridesJson)
-         WITH ([module] NVARCHAR(50) '$.module', verb NVARCHAR(10) '$.verb', allowed BIT '$.allowed') j;
+         WITH ([module] NVARCHAR(50) '$.module', verb NVARCHAR(10) '$.verb', allowed NVARCHAR(50) '$.allowed') j;
+
+    IF EXISTS (SELECT 1 FROM @Raw
+               WHERE AllowedRaw IS NULL
+                  OR LOWER(LTRIM(RTRIM(AllowedRaw))) NOT IN (N'true', N'false', N'1', N'0'))
+        THROW 50004, N'VALIDATION:Each override needs a section, an action and allow or deny', 1;
+
+    DECLARE @In TABLE ([Module] NVARCHAR(50) NULL, Verb NVARCHAR(10) NULL, Allowed BIT NULL);
+    INSERT INTO @In ([Module], Verb, Allowed)
+    SELECT [Module], Verb,
+           CASE WHEN LOWER(LTRIM(RTRIM(AllowedRaw))) IN (N'true', N'1') THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END
+    FROM @Raw;
 
     IF EXISTS (SELECT 1 FROM @In
                WHERE Allowed IS NULL
@@ -70,7 +81,7 @@ BEGIN
 
     DECLARE @TargetName NVARCHAR(255);
     SELECT TOP (1) @TargetName = PersonName
-    FROM app.ProjectAssignee
+    FROM app.ProjectAssignee WITH (UPDLOCK, HOLDLOCK)
     WHERE ProjectId = @ProjectId AND UserId = @UserId AND IsDeleted = 0;
     IF @TargetName IS NULL
         THROW 50004, N'VALIDATION:Only team members with an account can have permissions here', 1;
@@ -79,7 +90,6 @@ BEGIN
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
     IF @ActorRole <> N'Admin' AND @UserId = @ActorUserId
         THROW 50004, N'VALIDATION:You can''t change your own permissions', 1;
-
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT [Module], Verb, Allowed FROM app.ProjectPermissionOverride
          WHERE ProjectId = @ProjectId AND UserId = @UserId ORDER BY [Module], Verb FOR JSON PATH);

@@ -38,19 +38,23 @@ export function DiagramForm({
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     startTransition(async () => {
-      if (rename) {
-        const result = await rename.withRowVer((rowVer) =>
-          renameDiagramAction({ diagramId: rename.diagramId, name, rowVer }),
-        );
+      try {
+        if (rename) {
+          const result = await rename.withRowVer((rowVer) =>
+            renameDiagramAction({ diagramId: rename.diagramId, name, rowVer }),
+          );
+          if (!result.ok) return setError(firstError(result.error));
+          onDone?.();
+          return;
+        }
+        const result = await createDiagramAction({ projectId, name });
         if (!result.ok) return setError(firstError(result.error));
+        notifySaved();
         onDone?.();
-        return;
+        router.push(`?diagram=${result.data.BpmnDiagramId}`);
+      } catch {
+        setError(messages.errors.INTERNAL);
       }
-      const result = await createDiagramAction({ projectId, name });
-      if (!result.ok) return setError(firstError(result.error));
-      notifySaved();
-      onDone?.();
-      router.push(`?diagram=${result.data.BpmnDiagramId}`);
     });
   };
 

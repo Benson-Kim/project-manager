@@ -33,21 +33,46 @@
 //   • Use a short date stamp or incrementing integer, e.g. "v2", "v3", "2026-10".
 //   • After bumping, `skipWaiting()` in the install handler activates the new
 //     worker immediately; existing tabs call `clients.claim()` and switch over.
-const CACHE_VERSION = "v3";
+const CACHE_VERSION = "v4";
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 
 // App-shell assets to precache.  Next.js content-hashes JS/CSS filenames so
-// stale entries are never served for those; the navigation fallback ("/") is
-// the only entry whose content can silently become stale — it is re-fetched
-// network-first on every navigation when online. Like every other response it
-// is kept only when the server allows caching it.
-const PRECACHE_URLS = ["/", "/favicon.ico", "/manifest.webmanifest"];
+// stale entries are never served for those; navigation requests fall back to
+// a cached page when storable or to an offline HTML response so offline
+// navigation never resolves to undefined.
+const PRECACHE_URLS = ["/favicon.ico", "/manifest.webmanifest"];
+
+const OFFLINE_HTML =
+  "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+  "<title>Offline — Modulus</title>" +
+  "<style>body{font-family:system-ui,-apple-system,sans-serif;margin:0;min-height:100vh;" +
+  "display:grid;place-items:center;background:#f8fafc;color:#0f172a;padding:1.5rem}" +
+  "main{max-width:26rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}" +
+  "p{margin:0 0 1.25rem;color:#475569;line-height:1.5}" +
+  "button{padding:.5rem 1rem;border-radius:.375rem;border:1px solid #cbd5e1;" +
+  "background:#fff;color:#0f172a;cursor:pointer;font:inherit}</style></head>" +
+  "<body><main><h1>You are offline</h1>" +
+  "<p>Modulus could not reach the server. Check your connection and try again.</p>" +
+  "<form method=\"get\"><button type=\"submit\">Try again</button></form>" +
+  "</main></body></html>";
+
+function offlineResponse() {
+  return new Response(OFFLINE_HTML, {
+    status: 503,
+    statusText: "Service Unavailable",
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
 
 // ─── Install ─────────────────────────────────────────────────────────────────
 
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
-  await Promise.all(
+  await Promise.allSettled(
     PRECACHE_URLS.map(async (url) => {
       const response = await fetch(url);
       if (isStorable(response)) await cache.put(url, response);
@@ -102,7 +127,10 @@ function isStorable(response) {
 function keepInCache(request, response) {
   if (isStorable(response)) {
     const clone = response.clone();
-    caches.open(SHELL_CACHE).then((cache) => cache.put(request, clone));
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.put(request, clone))
+      .catch(() => undefined);
   }
   return response;
 }
@@ -115,21 +143,30 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  // Navigation requests (HTML): network-first, fall back to cached "/" shell.
+  // Navigation requests (HTML): network-first, fall back to cached page or synthesized offline HTML.
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => keepInCache(request, response))
-        .catch(() => caches.match(request).then((cached) => cached || caches.match("/"))),
+        .catch(() =>
+          caches
+            .match(request)
+            .then((cached) => cached || caches.match("/"))
+            .then((cached) => cached || offlineResponse()),
+        ),
     );
     return;
   }
 
   if (isStaticAsset(url)) {
     event.respondWith(
-      caches
-        .match(request)
-        .then((cached) => cached || fetch(request).then((response) => keepInCache(request, response))),
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request)
+            .then((response) => keepInCache(request, response))
+            .catch(() => new Response("", { status: 503, headers: { "Cache-Control": "no-store" } })),
+      ),
     );
   }
 });

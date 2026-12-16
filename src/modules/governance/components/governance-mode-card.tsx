@@ -1,10 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
+import { notifySaved } from "@/lib/cross-window";
 import { messages } from "@/lib/messages";
 import { setProjectGovernanceModeAction } from "../actions";
 import { GOVERNANCE_MODES, PROJECT_CODE_MAX, type GovernanceMode } from "../schemas/settings";
@@ -29,31 +31,61 @@ export function GovernanceModeCard({
   tailoringNotes: string | null;
   rowVer: number;
 }) {
-  const [form, setForm] = useState({
+  const serverForm = {
     governanceMode: mode,
     projectCode: projectCode ?? "",
     tailoringNotes: tailoringNotes ?? "",
-  });
+  };
+  const [form, setForm] = useState(serverForm);
+  const [fromServer, setFromServer] = useState({ ...serverForm, rowVer });
   const [version, setVersion] = useState(rowVer);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, start] = useTransition();
+  const router = useRouter();
+
+  const dirty =
+    form.governanceMode !== fromServer.governanceMode ||
+    form.projectCode !== fromServer.projectCode ||
+    form.tailoringNotes !== fromServer.tailoringNotes;
+
+  if (
+    fromServer.governanceMode !== serverForm.governanceMode ||
+    fromServer.projectCode !== serverForm.projectCode ||
+    fromServer.tailoringNotes !== serverForm.tailoringNotes ||
+    fromServer.rowVer !== rowVer
+  ) {
+    setFromServer({ ...serverForm, rowVer });
+    setVersion((current) => Math.max(current, rowVer));
+    if (!dirty) setForm(serverForm);
+  }
 
   function save() {
     setError(null);
     setSaved(false);
     start(async () => {
       try {
+        const trimmedCode = form.projectCode.trim();
+        const trimmedNotes = form.tailoringNotes.trim();
         const result = await setProjectGovernanceModeAction({
           projectId,
           governanceMode: form.governanceMode,
-          projectCode: form.projectCode.trim() === "" ? null : form.projectCode.trim(),
-          tailoringNotes: form.tailoringNotes.trim() === "" ? null : form.tailoringNotes,
+          projectCode: trimmedCode === "" ? null : trimmedCode,
+          tailoringNotes: trimmedNotes === "" ? null : form.tailoringNotes,
           rowVer: version,
         });
         if (result.ok) {
+          const nextForm = {
+            governanceMode: result.data.governanceMode,
+            projectCode: result.data.projectCode ?? "",
+            tailoringNotes: result.data.tailoringNotes ?? "",
+          };
+          setFromServer({ ...nextForm, rowVer: result.data.rowVer });
+          setForm(nextForm);
           setVersion(result.data.rowVer);
           setSaved(true);
+          notifySaved();
+          router.refresh();
         } else {
           setError(result.error.message);
         }

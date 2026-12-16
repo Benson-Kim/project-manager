@@ -36,10 +36,7 @@ BEGIN
     WHERE PersonId = @PersonId AND IsDeleted = 0 AND CAST(RowVer AS BIGINT) = @RowVer;
 
     IF @@ROWCOUNT = 0
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONCURRENCY:This person changed in another window. Open them again', 1;
-    END;
 
     UPDATE app.TodoItem SET AssigneePersonId = NULL WHERE AssigneePersonId = @PersonId;
 

@@ -117,6 +117,7 @@ function DoneTick({ row, onChange }: { row: Row; onChange: (done: boolean) => Pr
       checked={checked}
       disabled={!editable}
       title={title}
+      suppressHydrationWarning
       aria-label={M.markDone(row.Title)}
       data-testid="checklist-done"
       onChange={(event) => {

@@ -51,10 +51,15 @@ BEGIN
     BEGIN
         DECLARE @Name NVARCHAR(200) = NULLIF(LTRIM(RTRIM(@DisplayName)), N''),
                 @Mail NVARCHAR(320) = NULLIF(LTRIM(RTRIM(@Email)), N'');
-        SET @Id = (SELECT TOP (1) PersonId FROM app.Person WITH (UPDLOCK, HOLDLOCK)
-                   WHERE IsDeleted = 0 AND DisplayName = @Name
-                     AND (@Mail IS NULL OR Email = @Mail OR Email IS NULL)
-                   ORDER BY PersonId);
+        IF @Mail IS NOT NULL
+            SET @Id = (SELECT TOP (1) PersonId FROM app.Person WITH (UPDLOCK, HOLDLOCK)
+                       WHERE IsDeleted = 0 AND Email = @Mail AND DisplayName = @Name
+                       ORDER BY PersonId);
+        IF @Id IS NULL
+            SET @Id = (SELECT TOP (1) PersonId FROM app.Person WITH (UPDLOCK, HOLDLOCK)
+                       WHERE IsDeleted = 0 AND DisplayName = @Name
+                         AND (@Mail IS NULL OR Email IS NULL)
+                       ORDER BY PersonId);
     END;
 
     IF @Id IS NULL

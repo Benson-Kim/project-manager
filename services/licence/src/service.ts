@@ -10,9 +10,11 @@ import {
   type Signer,
 } from "./crypto";
 import type {
+  AdminEvent,
   Clock,
   ConsentKind,
   FeedbackRecord,
+  LicenceKind,
   LicenceRecord,
   LicenceStore,
   Mailer,
@@ -95,18 +97,21 @@ export class LicenceService {
     if (!allowed) return fail("rate_limited");
     const code = randomDigits(6);
     const address = normaliseEmail(email);
-    const issued = await store.issueCode(
-      codeKey(emailHash, machineHash),
-      { codeHash: await sha256Hex(code), email: address, expiresAt: this.now() + CODE_LIFETIME },
-      this.now(),
-      CODE_ATTEMPTS,
-    );
-    if (!issued) return ok(null);
+    const key = codeKey(emailHash, machineHash);
+    if (await store.isCodeLocked?.(key, this.now(), CODE_ATTEMPTS)) return ok(null);
+    // Send before overwriting any existing pending code so a mailer outage never destroys
+    // a verification code the user already received in their inbox.
     try {
       await this.sendWithinLimit(address, code);
     } catch {
       return fail("mail_unavailable");
     }
+    await store.issueCode(
+      key,
+      { codeHash: await sha256Hex(code), email: address, expiresAt: this.now() + CODE_LIFETIME },
+      this.now(),
+      CODE_ATTEMPTS,
+    );
     return ok(null);
   }
 
@@ -130,16 +135,30 @@ export class LicenceService {
     }
     if (!(await sameSecret(await sha256Hex(code), pending.codeHash))) return fail("invalid_code");
 
+    const kindRank: Record<LicenceKind, number> = { trial: 0, free: 1, full: 2 };
+    const highestOf = (list: LicenceRecord[]) =>
+      list.reduce<LicenceRecord | undefined>(
+        (best, item) => (!best || kindRank[item.kind] > kindRank[best.kind] ? item : best),
+        undefined,
+      );
     const sameIdentity = async () => {
       const known = await store.findByIdentity(emailHash, machineHash);
+      const exactMatches = known.filter(
+        (l) => l.emailHash === emailHash && l.machineHash === machineHash,
+      );
+      // A redeemed/admin-issued machine-bound full/free licence (emailHash === null) still
+      // covers this machine; a converted trial owned by another email must still block a new trial.
+      const unboundPaidOnMachine = known.filter(
+        (l) => l.machineHash === machineHash && l.emailHash === null && l.kind !== "trial",
+      );
       return {
-        same: known.find((l) => l.emailHash === emailHash && l.machineHash === machineHash),
-        any: known.length > 0,
+        same: highestOf([...exactMatches, ...unboundPaidOnMachine]),
+        claimed: known.length > 0,
       };
     };
     const existing = await sameIdentity();
     if (existing.same) return ok(await this.signLicence(existing.same));
-    if (existing.any) return fail("trial_used");
+    if (existing.claimed) return fail("trial_used");
 
     const now = this.now();
     const record: LicenceRecord = {
@@ -287,20 +306,31 @@ export class LicenceService {
     return this.deps.store.ping();
   }
 
-  async convert(licenceId: string, kind: "free" | "full"): Promise<Outcome<null>> {
+  async convert(
+    licenceId: string,
+    kind: "free" | "full",
+    audit?: Omit<AdminEvent, "at">,
+  ): Promise<Outcome<null>> {
     const record = await this.deps.store.getLicence(licenceId);
     if (!record) return fail("not_found");
-    await this.deps.store.saveLicence({ ...record, ...this.perpetual(kind) });
+    const updated = { ...record, ...this.perpetual(kind) };
+    if (audit && this.deps.store.saveLicenceWithAudit) {
+      await this.deps.store.saveLicenceWithAudit(updated, { ...audit, at: this.now() });
+    } else {
+      await this.deps.store.saveLicence(updated);
+      if (audit) await this.deps.store.addAdminEvent({ ...audit, at: this.now() });
+    }
     return ok(null);
   }
 
   async issueRedeemable(
     kind: "free" | "full",
+    audit?: Omit<AdminEvent, "at">,
   ): Promise<Outcome<{ licenceId: string; code: string }>> {
     const code = randomToken(16);
     const now = this.now();
     const licenceId = randomToken(16);
-    await this.deps.store.saveLicence({
+    const record: LicenceRecord = {
       licenceId,
       emailHash: null,
       machineHash: null,
@@ -308,7 +338,13 @@ export class LicenceService {
       startsAt: now,
       redeemCodeHash: await sha256Hex(code),
       ...this.perpetual(kind),
-    });
+    };
+    if (audit && this.deps.store.saveLicenceWithAudit) {
+      await this.deps.store.saveLicenceWithAudit(record, { ...audit, at: now });
+    } else {
+      await this.deps.store.saveLicence(record);
+      if (audit) await this.deps.store.addAdminEvent({ ...audit, at: now });
+    }
     return ok({ licenceId, code });
   }
 

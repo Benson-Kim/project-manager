@@ -152,8 +152,10 @@ export function setupAutoUpdater(
 
   let ready: UpdateInfo | null = null;
   let readyDownloadedFile: string | null = null;
+  let readyRequired = false;
   let expectedDownloadVersion = "";
   let expectedDownloadSha512: string | undefined;
+  let inFlightCheck: ReturnType<typeof autoUpdater.checkForUpdates> | null = null;
   let requiredTimer: NodeJS.Timeout | null = null;
   let installTimer: NodeJS.Timeout | null = null;
   let lastNotice = { version: "", at: 0 };
@@ -268,6 +270,9 @@ export function setupAutoUpdater(
   const install = async (): Promise<void> => {
     if (installing || !ready) return;
     installing = true;
+    readyRequired = false;
+    if (requiredTimer) clearTimeout(requiredTimer);
+    requiredTimer = null;
     const info = ready;
     const version = info.version;
     notice?.close();
@@ -353,7 +358,6 @@ export function setupAutoUpdater(
     log.warn(
       `[updater] ${info.version} is required (minimumVersion ${String((info as { minimumVersion?: unknown }).minimumVersion)}); installing in ${minutes} min`,
     );
-    autoUpdater.autoInstallOnAppQuit = true; // quitting early installs it too
     requiredTimer = setTimeout(() => void install(), REQUIRED_GRACE_MS);
     const response = await ask({
       type: "warning",
@@ -392,6 +396,7 @@ export function setupAutoUpdater(
   const dropReady = (): void => {
     ready = null;
     readyDownloadedFile = null;
+    readyRequired = false;
     hooks.onReadyChanged(null);
     notice?.close();
     notice = null;
@@ -425,19 +430,22 @@ export function setupAutoUpdater(
     expectedDownloadVersion = info.version;
     expectedDownloadSha512 = resolveInstallerSha512(info);
     log.info(`[updater] ${info.version} available (${kind}), downloading`);
-    if (ready && isNewer(info.version, ready.version) && !installing) {
-      log.info(`[updater] ${info.version} replaces ${ready.version}, which is no longer offered`);
-      dropReady();
-    }
+    // Keep any already-downloaded verified update intact until the newer release finishes downloading.
     // A failed download is reported through the "error" event.
     autoUpdater.downloadUpdate().catch(() => undefined);
   });
 
   autoUpdater.on("update-downloaded", (info: UpdateInfo & { downloadedFile?: string }) => {
+    if (ready && ready.version !== info.version) {
+      if (requiredTimer) clearTimeout(requiredTimer);
+      requiredTimer = null;
+    }
     ready = info;
     readyDownloadedFile = info.downloadedFile ?? null;
     hooks.onReadyChanged(info.version);
     const required = isRequired(info);
+    readyRequired = required;
+    autoUpdater.autoInstallOnAppQuit = false;
     log.info(`[updater] ${info.version} ready to install (${required ? "required" : "optional"})`);
     if (required) void enforce(info);
     else announce(info);
@@ -473,8 +481,13 @@ export function setupAutoUpdater(
   };
 
   const checkForUpdates = () => {
+    if (inFlightCheck) return inFlightCheck;
     alignBase();
-    return autoUpdater.checkForUpdates();
+    const pending = autoUpdater.checkForUpdates().finally(() => {
+      if (inFlightCheck === pending) inFlightCheck = null;
+    });
+    inFlightCheck = pending;
+    return pending;
   };
 
   const check = () =>
@@ -482,6 +495,13 @@ export function setupAutoUpdater(
       log.warn(`[updater] check failed: ${e instanceof Error ? e.message : String(e)}`);
       return null;
     });
+
+  // Required quit installs go through install() so signature + digest verification never gets bypassed.
+  app.on("before-quit", (e) => {
+    if (!ready || !readyRequired || installing) return;
+    e.preventDefault();
+    void install();
+  });
 
   // A notice left behind would outlive the app that can act on it.
   app.on("will-quit", () => notice?.close());

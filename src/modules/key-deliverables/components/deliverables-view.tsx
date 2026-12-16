@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Sheet } from "@/components/ui/dialog";
 import { ClientRecordAttachments } from "@/modules/file-storage/components/client-record-attachments";
@@ -199,6 +200,7 @@ export function DeliverablesView({
 }) {
   const { update } = useListUrlState();
   const close = () => update({ d: null });
+  const closeFormRef = useRef<(() => void) | null>(null);
 
   return (
     <>
@@ -269,7 +271,7 @@ export function DeliverablesView({
       <Sheet
         open={sheetOpen}
         onOpenChange={(open) => {
-          if (!open) close();
+          if (!open) (closeFormRef.current ?? close)();
         }}
         title={
           openDeliverable
@@ -278,6 +280,7 @@ export function DeliverablesView({
         }
       >
         <DeliverableForm
+          key={openDeliverable?.KeyDeliverableId ?? "new"}
           projectId={projectId}
           deliverable={openDeliverable}
           assigneeOptions={assigneeOptions}
@@ -286,6 +289,7 @@ export function DeliverablesView({
           canDelete={canDelete}
           isExternal={isExternal}
           onDone={close}
+          closeRequestRef={closeFormRef}
         />
         {openDeliverable ? (
           <div className="mt-6">

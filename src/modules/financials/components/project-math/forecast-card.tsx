@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { messages } from "@/lib/messages";
 import { deliveryForecast } from "../../calc/project-analysis";
-import { toIsoDate } from "../../calc/project-math";
+import { toIsoDate, toNumber } from "../../calc/project-math";
 import { formatDay, formatDecimal, formatNumber } from "../../calc/project-format";
 import {
   Actions,
@@ -24,28 +24,42 @@ import {
 
 const M = messages.financials.projectMath.forecast;
 
-function initialForm() {
-  const now = new Date();
+function initialForm(today?: string) {
+  const start =
+    today ??
+    (() => {
+      const now = new Date();
+      return toIsoDate(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    })();
   return {
     velocity: "25",
     backlog: "130",
     sprintWeeks: "2",
-    start: toIsoDate(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())),
+    start,
     target: "",
   };
 }
 
-export function ForecastCard({ onUse, initial: saved, onChange }: CardProps) {
-  const startWith = useStartValues(saved, initialForm());
+export function ForecastCard({
+  onUse,
+  initial: saved,
+  onChange,
+  nonWorkingDays = [],
+  today,
+}: CardProps) {
+  const startWith = useStartValues(saved, initialForm(today));
   const [form, setForm] = useState(startWith);
   useReportValues(onChange, form);
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((previous) => ({ ...previous, [key]: value }));
 
-  const forecast = useMemo(() => deliveryForecast(form), [form]);
+  const forecast = useMemo(
+    () => deliveryForecast({ ...form, holidayDates: nonWorkingDays }),
+    [form, nonWorkingDays],
+  );
   const ready = forecast.sprints !== null;
   const required = forecast.requiredVelocity;
-  const current = Number(form.velocity);
+  const current = toNumber(form.velocity);
 
   return (
     <Card icon="⇢" name={M.name}>
@@ -90,7 +104,7 @@ export function ForecastCard({ onUse, initial: saved, onChange }: CardProps) {
         <Kv label={M.finish} value={formatDay(forecast.finishMs)} />
       </Rows>
 
-      {required !== null && required > current ? (
+      {required !== null && current !== null && required > current ? (
         <Note tone="warning">
           {M.tooSlow(formatDecimal(required, 1), formatDecimal(current, 1))}
         </Note>

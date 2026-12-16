@@ -240,6 +240,7 @@ export function CanvasWorkspace({
             selectedKey={selectedKey}
             onSelect={setSelectedKey}
             lanes={swim.bands}
+            laneAssignment={swim.lanes?.assignment}
             onRenameLane={swim.rename}
             onMove={(moves) => {
               if (!swim.moveCards(moves)) void move(moves);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DownloadMenu } from "@/components/ui/download-menu";
@@ -124,6 +124,7 @@ const named = (row: { name: string }) => row.name.trim() !== "";
 type SaveKind = "draft" | "release" | "approvals" | "distribution";
 
 interface ApprovalRow {
+  clientKey: string;
   approverUserId: string;
   name: string;
   title: string;
@@ -133,6 +134,7 @@ interface ApprovalRow {
 }
 
 interface RecipientRow {
+  clientKey: string;
   stakeholderId: string;
   name: string;
   title: string;
@@ -142,6 +144,69 @@ interface RecipientRow {
 const emptyToNull = (value: string) => (value.trim() === "" ? null : value);
 const toId = (value: string) => (value === "" ? null : Number(value));
 const idValue = (value: number | null) => (value === null ? "" : String(value));
+
+const toApprovalRows = (rows: ReportApproval[], prefix: string): ApprovalRow[] =>
+  rows.map((row, index) => ({
+    clientKey: `${prefix}-a-${index}`,
+    approverUserId: idValue(row.approverUserId),
+    name: row.name,
+    title: row.title ?? "",
+    signatureText: row.signatureText ?? "",
+    approvalStatus: row.approvalStatus,
+    dateOfIssue: row.dateOfIssue ?? "",
+  }));
+
+const toRecipientRows = (rows: ReportDistribution[], prefix: string): RecipientRow[] =>
+  rows.map((row, index) => ({
+    clientKey: `${prefix}-r-${index}`,
+    stakeholderId: idValue(row.stakeholderId),
+    name: row.name,
+    title: row.title ?? "",
+    dateOfIssue: row.dateOfIssue ?? "",
+  }));
+
+const approvalComparable = (rows: ApprovalRow[]) =>
+  rows.filter(named).map((row) => ({
+    approverUserId: row.approverUserId,
+    name: row.name,
+    title: row.title,
+    signatureText: row.signatureText,
+    approvalStatus: row.approvalStatus,
+    dateOfIssue: row.dateOfIssue,
+  }));
+
+const recipientComparable = (rows: RecipientRow[]) =>
+  rows.filter(named).map((row) => ({
+    stakeholderId: row.stakeholderId,
+    name: row.name,
+    title: row.title,
+    dateOfIssue: row.dateOfIssue,
+  }));
+
+const draftSnapshotFor = (r: {
+  title: string;
+  reportDate: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  ownerName: string | null;
+  clientName: string | null;
+  documentLink: string | null;
+  overallRag: RagStatus;
+  visibilityScope: VisibilityScope;
+  body: ReportBody;
+}) =>
+  JSON.stringify({
+    title: r.title,
+    reportDate: r.reportDate ?? "",
+    periodStart: r.periodStart ?? "",
+    periodEnd: r.periodEnd ?? "",
+    ownerName: r.ownerName ?? "",
+    clientName: r.clientName ?? "",
+    documentLink: r.documentLink ?? "",
+    overallRag: r.overallRag,
+    visibilityScope: r.visibilityScope,
+    body: r.body,
+  });
 
 /**
  * The report editor. The prose is the author's and the tables are the registers': a table is
@@ -172,6 +237,7 @@ export function GovernanceReportEditor({
   canEdit: boolean;
 }) {
   const [report, setReport] = useState(initialReport);
+  const [fromServerReport, setFromServerReport] = useState(initialReport);
   const [body, setBody] = useState<ReportBody>(initialReport.body);
   const [title, setTitle] = useState(initialReport.title);
   const [reportDate, setReportDate] = useState(initialReport.reportDate ?? "");
@@ -184,24 +250,17 @@ export function GovernanceReportEditor({
   const [visibilityScope, setVisibilityScope] = useState<VisibilityScope>(
     initialReport.visibilityScope,
   );
-  const [approvals, setApprovals] = useState<ApprovalRow[]>(
-    initialApprovals.map((row) => ({
-      approverUserId: idValue(row.approverUserId),
-      name: row.name,
-      title: row.title ?? "",
-      signatureText: row.signatureText ?? "",
-      approvalStatus: row.approvalStatus,
-      dateOfIssue: row.dateOfIssue ?? "",
-    })),
+  const rowKeySeqRef = useRef(0);
+  const [approvalSyncId, setApprovalSyncId] = useState(0);
+  const [recipientSyncId, setRecipientSyncId] = useState(0);
+  const [approvals, setApprovals] = useState<ApprovalRow[]>(() =>
+    toApprovalRows(initialApprovals, "init"),
   );
-  const [recipients, setRecipients] = useState<RecipientRow[]>(
-    initialDistribution.map((row) => ({
-      stakeholderId: idValue(row.stakeholderId),
-      name: row.name,
-      title: row.title ?? "",
-      dateOfIssue: row.dateOfIssue ?? "",
-    })),
+  const [fromServerApprovals, setFromServerApprovals] = useState(initialApprovals);
+  const [recipients, setRecipients] = useState<RecipientRow[]>(() =>
+    toRecipientRows(initialDistribution, "init"),
   );
+  const [fromServerDistribution, setFromServerDistribution] = useState(initialDistribution);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -211,7 +270,7 @@ export function GovernanceReportEditor({
    * What was last saved, kept as the text it compares by, so each Save is the page's main action
    * only while what is on screen differs from it.
    */
-  const draftNow = JSON.stringify({
+  const draftNow = draftSnapshotFor({
     title,
     reportDate,
     periodStart,
@@ -219,6 +278,8 @@ export function GovernanceReportEditor({
     ownerName,
     clientName,
     documentLink,
+    overallRag,
+    visibilityScope,
     body,
   });
   const [savedDraft, setSavedDraft] = useState(draftNow);
@@ -228,14 +289,68 @@ export function GovernanceReportEditor({
    */
   const namedApprovals = approvals.filter(named);
   const namedRecipients = recipients.filter(named);
-  const [savedApprovals, setSavedApprovals] = useState(() => JSON.stringify(namedApprovals));
-  const [savedRecipients, setSavedRecipients] = useState(() => JSON.stringify(namedRecipients));
-  const [editingApproval, setEditingApproval] = useState<number | null>(null);
-  const [editingRecipient, setEditingRecipient] = useState<number | null>(null);
+  const [savedApprovals, setSavedApprovals] = useState(() =>
+    JSON.stringify(approvalComparable(approvals)),
+  );
+  const [savedRecipients, setSavedRecipients] = useState(() =>
+    JSON.stringify(recipientComparable(recipients)),
+  );
+  const [editingApprovalKey, setEditingApprovalKey] = useState<string | null>(null);
+  const [editingRecipientKey, setEditingRecipientKey] = useState<string | null>(null);
+  const approvalsRevRef = useRef(0);
+  const recipientsRevRef = useRef(0);
   const draftDirty = draftNow !== savedDraft;
-  const approvalsDirty = JSON.stringify(namedApprovals) !== savedApprovals;
-  const recipientsDirty = JSON.stringify(namedRecipients) !== savedRecipients;
-  useUnsavedChangesGuard(draftDirty || approvalsDirty || recipientsDirty);
+  const approvalsDirty = JSON.stringify(approvalComparable(approvals)) !== savedApprovals;
+  const recipientsDirty = JSON.stringify(recipientComparable(recipients)) !== savedRecipients;
+
+  function applyReportFromServer(next: GovernanceReportDetail) {
+    setReport(next);
+    setBody(next.body);
+    setTitle(next.title);
+    setReportDate(next.reportDate ?? "");
+    setPeriodStart(next.periodStart ?? "");
+    setPeriodEnd(next.periodEnd ?? "");
+    setOwnerName(next.ownerName ?? "");
+    setClientName(next.clientName ?? "");
+    setDocumentLink(next.documentLink ?? "");
+    setOverallRag(next.overallRag);
+    setVisibilityScope(next.visibilityScope);
+    setSavedDraft(draftSnapshotFor(next));
+  }
+
+  if (fromServerReport !== initialReport) {
+    setFromServerReport(initialReport);
+    if (!draftDirty || initialReport.releaseState === "Final") {
+      applyReportFromServer(initialReport);
+    }
+  }
+  if (fromServerApprovals !== initialApprovals) {
+    setFromServerApprovals(initialApprovals);
+    if (!approvalsDirty) {
+      const nextSyncId = approvalSyncId + 1;
+      setApprovalSyncId(nextSyncId);
+      const next = toApprovalRows(initialApprovals, `srv-a${nextSyncId}`);
+      setApprovals(next);
+      setSavedApprovals(JSON.stringify(approvalComparable(next)));
+      setEditingApprovalKey(null);
+    }
+  }
+  if (fromServerDistribution !== initialDistribution) {
+    setFromServerDistribution(initialDistribution);
+    if (!recipientsDirty) {
+      const nextSyncId = recipientSyncId + 1;
+      setRecipientSyncId(nextSyncId);
+      const next = toRecipientRows(initialDistribution, `srv-r${nextSyncId}`);
+      setRecipients(next);
+      setSavedRecipients(JSON.stringify(recipientComparable(next)));
+      setEditingRecipientKey(null);
+    }
+  }
+
+  const isFinal = report.releaseState === "Final";
+  const editable = canEdit && !isFinal;
+  const activeDraftDirty = editable && draftDirty;
+  useUnsavedChangesGuard(activeDraftDirty || (canEdit && (approvalsDirty || recipientsDirty)));
 
   /** A save went through: say so, and redraw the preview from what is now stored. */
   function confirmSaved() {
@@ -244,8 +359,6 @@ export function GovernanceReportEditor({
     router.refresh();
   }
 
-  const isFinal = report.releaseState === "Final";
-  const editable = canEdit && !isFinal;
   const outstanding = unmetCriteria(body.overview.qualityCriteria);
 
   /**
@@ -254,6 +367,7 @@ export function GovernanceReportEditor({
    */
   const [busy, setBusy] = useState<SaveKind | null>(null);
   const busyWith = (kind: SaveKind) => pending && busy === kind;
+  const draftInputsDisabled = !editable || busyWith("release");
 
   function run(kind: SaveKind, work: () => Promise<void>) {
     setError(null);
@@ -339,9 +453,13 @@ export function GovernanceReportEditor({
       setError(result.error.message);
       return null;
     }
-    const written = { ...report, ...result.data, body, snapshot: report.snapshot };
-    setReport(written);
-    setSavedDraft(draftNow);
+    const written: GovernanceReportDetail = {
+      ...report,
+      ...result.data,
+      body,
+      snapshot: report.snapshot,
+    };
+    applyReportFromServer(written);
     return written;
   }
 
@@ -368,16 +486,25 @@ export function GovernanceReportEditor({
         summaryOfChanges: null,
       });
       if (!result.ok) return setError(result.error.message);
-      setReport((latest) => ({ ...latest, ...result.data, body, snapshot: latest.snapshot }));
+      const finalized: GovernanceReportDetail = {
+        ...current,
+        ...result.data,
+        body: current.body,
+        snapshot: current.snapshot,
+      };
+      applyReportFromServer(finalized);
       confirmSaved();
     });
   }
 
   function saveApprovals() {
+    const snapshot = namedApprovals;
+    const savedJson = JSON.stringify(approvalComparable(snapshot));
+    const revAtStart = approvalsRevRef.current;
     run("approvals", async () => {
       const result = await setReportApprovalsAction({
         reportId: report.reportId,
-        approvals: namedApprovals.map((row) => ({
+        approvals: snapshot.map((row) => ({
           approverUserId: toId(row.approverUserId),
           name: row.name,
           title: emptyToNull(row.title),
@@ -388,18 +515,23 @@ export function GovernanceReportEditor({
         })),
       });
       if (!result.ok) return setError(result.error.message);
-      setSavedApprovals(JSON.stringify(namedApprovals));
-      setApprovals(namedApprovals);
-      setEditingApproval(null);
+      setSavedApprovals(savedJson);
+      if (approvalsRevRef.current === revAtStart) {
+        setApprovals(snapshot);
+        setEditingApprovalKey(null);
+      }
       confirmSaved();
     });
   }
 
   function saveDistribution() {
+    const snapshot = namedRecipients;
+    const savedJson = JSON.stringify(recipientComparable(snapshot));
+    const revAtStart = recipientsRevRef.current;
     run("distribution", async () => {
       const result = await setReportDistributionAction({
         reportId: report.reportId,
-        recipients: namedRecipients.map((row) => ({
+        recipients: snapshot.map((row) => ({
           stakeholderId: toId(row.stakeholderId),
           name: row.name,
           title: emptyToNull(row.title),
@@ -408,9 +540,11 @@ export function GovernanceReportEditor({
         })),
       });
       if (!result.ok) return setError(result.error.message);
-      setSavedRecipients(JSON.stringify(namedRecipients));
-      setRecipients(namedRecipients);
-      setEditingRecipient(null);
+      setSavedRecipients(savedJson);
+      if (recipientsRevRef.current === revAtStart) {
+        setRecipients(snapshot);
+        setEditingRecipientKey(null);
+      }
       confirmSaved();
     });
   }
@@ -423,28 +557,37 @@ export function GovernanceReportEditor({
   const base = `/api/projects/${projectId}/governance/reports/${report.reportId}`;
 
   /** One approver's or recipient's row, changed in place. */
-  const editApproval = (index: number, change: Partial<ApprovalRow>) =>
-    setApprovals((rows) => rows.map((r, i) => (i === index ? { ...r, ...change } : r)));
-  const editRecipient = (index: number, change: Partial<RecipientRow>) =>
-    setRecipients((rows) => rows.map((r, i) => (i === index ? { ...r, ...change } : r)));
+  const editApproval = (clientKey: string, change: Partial<ApprovalRow>) => {
+    approvalsRevRef.current += 1;
+    setApprovals((rows) => rows.map((r) => (r.clientKey === clientKey ? { ...r, ...change } : r)));
+  };
+  const editRecipient = (clientKey: string, change: Partial<RecipientRow>) => {
+    recipientsRevRef.current += 1;
+    setRecipients((rows) => rows.map((r) => (r.clientKey === clientKey ? { ...r, ...change } : r)));
+  };
 
   /** Closing a row's fields: a row left without a name was never really added, so it goes. */
   function closeApproval() {
     setApprovals((rows) => rows.filter(named));
-    setEditingApproval(null);
+    setEditingApprovalKey(null);
   }
   function closeRecipient() {
     setRecipients((rows) => rows.filter(named));
-    setEditingRecipient(null);
+    setEditingRecipientKey(null);
   }
-  function removeApproval(index: number) {
-    setApprovals((rows) => rows.filter((_, i) => i !== index));
-    setEditingApproval(null);
+  function removeApproval(clientKey: string) {
+    approvalsRevRef.current += 1;
+    setApprovals((rows) => rows.filter((r) => r.clientKey !== clientKey));
+    if (editingApprovalKey === clientKey) setEditingApprovalKey(null);
   }
-  function removeRecipient(index: number) {
-    setRecipients((rows) => rows.filter((_, i) => i !== index));
-    setEditingRecipient(null);
+  function removeRecipient(clientKey: string) {
+    recipientsRevRef.current += 1;
+    setRecipients((rows) => rows.filter((r) => r.clientKey !== clientKey));
+    if (editingRecipientKey === clientKey) setEditingRecipientKey(null);
   }
+
+  const editingApprovalRow = approvals.find((r) => r.clientKey === editingApprovalKey) ?? null;
+  const editingRecipientRow = recipients.find((r) => r.clientKey === editingRecipientKey) ?? null;
 
   return (
     <div data-testid="governance-report-editor" className="flex flex-col gap-3">
@@ -452,7 +595,7 @@ export function GovernanceReportEditor({
         title={report.title}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            <SaveDot pending={draftDirty} label={R.unsaved} testId="report-unsaved" />
+            <SaveDot pending={activeDraftDirty} label={R.unsaved} testId="report-unsaved" />
             <DownloadMenu
               size="compact"
               testId="report-download"
@@ -474,7 +617,7 @@ export function GovernanceReportEditor({
                 </Button>
                 <SaveButton
                   size="compact"
-                  dirty={draftDirty}
+                  dirty={activeDraftDirty}
                   pending={busyWith("draft")}
                   disabled={pending && busy !== "draft"}
                   onClick={saveDraft}
@@ -511,7 +654,7 @@ export function GovernanceReportEditor({
                   <Input
                     value={title}
                     maxLength={255}
-                    disabled={!editable}
+                    disabled={draftInputsDisabled}
                     onChange={(e) => setTitle(e.target.value)}
                   />
                 </Field>
@@ -520,7 +663,7 @@ export function GovernanceReportEditor({
                 <Input
                   type="date"
                   value={reportDate}
-                  disabled={!editable}
+                  disabled={draftInputsDisabled}
                   onChange={(e) => setReportDate(e.target.value)}
                 />
               </Field>
@@ -529,7 +672,7 @@ export function GovernanceReportEditor({
                   <Input
                     type="date"
                     value={periodStart}
-                    disabled={!editable}
+                    disabled={draftInputsDisabled}
                     onChange={(e) => setPeriodStart(e.target.value)}
                   />
                 </Field>
@@ -537,7 +680,7 @@ export function GovernanceReportEditor({
                   <Input
                     type="date"
                     value={periodEnd}
-                    disabled={!editable}
+                    disabled={draftInputsDisabled}
                     onChange={(e) => setPeriodEnd(e.target.value)}
                   />
                 </Field>
@@ -546,7 +689,7 @@ export function GovernanceReportEditor({
                 <Input
                   value={ownerName}
                   maxLength={255}
-                  disabled={!editable}
+                  disabled={draftInputsDisabled}
                   onChange={(e) => setOwnerName(e.target.value)}
                 />
               </Field>
@@ -554,7 +697,7 @@ export function GovernanceReportEditor({
                 <Input
                   value={clientName}
                   maxLength={255}
-                  disabled={!editable}
+                  disabled={draftInputsDisabled}
                   onChange={(e) => setClientName(e.target.value)}
                 />
               </Field>
@@ -563,7 +706,7 @@ export function GovernanceReportEditor({
                   <Input
                     value={documentLink}
                     maxLength={500}
-                    disabled={!editable}
+                    disabled={draftInputsDisabled}
                     onChange={(e) => setDocumentLink(e.target.value)}
                   />
                 </Field>
@@ -571,7 +714,7 @@ export function GovernanceReportEditor({
               <Field label={R.overallRag} name="overallRag">
                 <Select
                   value={overallRag}
-                  disabled={!editable}
+                  disabled={draftInputsDisabled}
                   onChange={(e) => setOverallRag(e.target.value as RagStatus)}
                 >
                   {RAG_STATUSES.map((rag) => (
@@ -584,7 +727,7 @@ export function GovernanceReportEditor({
               <Field label={messages.visibility.label} name="visibilityScope">
                 <VisibilitySelect
                   value={visibilityScope}
-                  disabled={!editable}
+                  disabled={draftInputsDisabled}
                   onChange={setVisibilityScope}
                   testId="report-visibility"
                 />
@@ -614,7 +757,7 @@ export function GovernanceReportEditor({
                     min={0}
                     max={100}
                     value={body.progressPct === null ? "" : String(body.progressPct)}
-                    disabled={!editable}
+                    disabled={draftInputsDisabled}
                     onChange={(e) => setStatusPack("progressPct", e.target.value)}
                   />
                 </Field>
@@ -622,7 +765,7 @@ export function GovernanceReportEditor({
                   <Field key={key} label={F[key]} name={key}>
                     <Select
                       value={body[key] ?? ""}
-                      disabled={!editable}
+                      disabled={draftInputsDisabled}
                       onChange={(e) => setStatusPack(key, e.target.value)}
                     >
                       <option value="">{messages.governance.rag.none}</option>
@@ -663,7 +806,7 @@ export function GovernanceReportEditor({
                   <Switch
                     label={criterion.text}
                     checked={criterion.met}
-                    disabled={!editable}
+                    disabled={draftInputsDisabled}
                     onChange={(e) => setCriterion(index, e.target.checked)}
                   />
                 </li>
@@ -679,7 +822,7 @@ export function GovernanceReportEditor({
                     <Textarea
                       value={String(bodyRecord[key] ?? "")}
                       rows={3}
-                      disabled={!editable}
+                      disabled={draftInputsDisabled}
                       onChange={(e) => setProse(key, e.target.value)}
                     />
                   </Field>
@@ -687,7 +830,7 @@ export function GovernanceReportEditor({
                     data-testid={`new-page-${key}`}
                     label={R.newPageBefore}
                     checked={(body.newPageBefore ?? []).includes(key)}
-                    disabled={!editable}
+                    disabled={draftInputsDisabled}
                     onChange={(e) => setNewPage(key, e.target.checked)}
                   />
                 </div>
@@ -703,7 +846,7 @@ export function GovernanceReportEditor({
                     <Textarea
                       value={String((businessCase as Record<string, string>)[key] ?? "")}
                       rows={3}
-                      disabled={!editable}
+                      disabled={draftInputsDisabled}
                       onChange={(e) => setBusinessCase(key, e.target.value)}
                     />
                   </Field>
@@ -724,11 +867,15 @@ export function GovernanceReportEditor({
                     type="button"
                     variant="secondary"
                     size="compact"
-                    disabled={editingApproval !== null && !named(approvals[editingApproval]!)}
+                    disabled={editingApprovalRow !== null && !named(editingApprovalRow)}
                     onClick={() => {
+                      approvalsRevRef.current += 1;
+                      rowKeySeqRef.current += 1;
+                      const clientKey = `approval-new-${rowKeySeqRef.current}`;
                       setApprovals((rows) => [
                         ...rows.filter(named),
                         {
+                          clientKey,
                           approverUserId: "",
                           name: "",
                           title: "",
@@ -737,7 +884,7 @@ export function GovernanceReportEditor({
                           dateOfIssue: "",
                         },
                       ]);
-                      setEditingApproval(namedApprovals.length);
+                      setEditingApprovalKey(clientKey);
                     }}
                   >
                     {R.addApprover}
@@ -760,30 +907,33 @@ export function GovernanceReportEditor({
               <p className="px-4 py-3 text-xs text-ink-muted">{R.noApprovals}</p>
             ) : (
               <ul className="divide-y divide-line">
-                {approvals.map((row, index) =>
-                  editingApproval === index ? (
-                    <li key={index} className="flex flex-col gap-3 bg-surface-sunken px-4 py-3">
+                {approvals.map((row) =>
+                  editingApprovalKey === row.clientKey ? (
+                    <li
+                      key={row.clientKey}
+                      className="flex flex-col gap-3 bg-surface-sunken px-4 py-3"
+                    >
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label={R.approverName} name={`approval-name-${index}`}>
+                        <Field label={R.approverName} name={`approval-name-${row.clientKey}`}>
                           <Input
                             autoFocus
                             value={row.name}
                             maxLength={255}
-                            onChange={(e) => editApproval(index, { name: e.target.value })}
+                            onChange={(e) => editApproval(row.clientKey, { name: e.target.value })}
                           />
                         </Field>
-                        <Field label={R.approverTitle} name={`approval-title-${index}`}>
+                        <Field label={R.approverTitle} name={`approval-title-${row.clientKey}`}>
                           <Input
                             value={row.title}
                             maxLength={255}
-                            onChange={(e) => editApproval(index, { title: e.target.value })}
+                            onChange={(e) => editApproval(row.clientKey, { title: e.target.value })}
                           />
                         </Field>
-                        <Field label={R.approvalStatus} name={`approval-status-${index}`}>
+                        <Field label={R.approvalStatus} name={`approval-status-${row.clientKey}`}>
                           <Select
                             value={row.approvalStatus}
                             onChange={(e) =>
-                              editApproval(index, {
+                              editApproval(row.clientKey, {
                                 approvalStatus: e.target.value as ApprovalStatus,
                               })
                             }
@@ -795,23 +945,25 @@ export function GovernanceReportEditor({
                             ))}
                           </Select>
                         </Field>
-                        <Field label={R.dateOfIssue} name={`approval-date-${index}`}>
+                        <Field label={R.dateOfIssue} name={`approval-date-${row.clientKey}`}>
                           <Input
                             type="date"
                             value={row.dateOfIssue}
-                            onChange={(e) => editApproval(index, { dateOfIssue: e.target.value })}
+                            onChange={(e) =>
+                              editApproval(row.clientKey, { dateOfIssue: e.target.value })
+                            }
                           />
                         </Field>
                       </div>
                       <RowEditEnd
                         name={row.name}
-                        onRemove={() => removeApproval(index)}
+                        onRemove={() => removeApproval(row.clientKey)}
                         onDone={closeApproval}
                       />
                     </li>
                   ) : (
                     <PersonRow
-                      key={index}
+                      key={row.clientKey}
                       name={row.name}
                       title={row.title}
                       date={row.dateOfIssue}
@@ -824,9 +976,9 @@ export function GovernanceReportEditor({
                       canEdit={canEdit}
                       onEdit={() => {
                         closeApproval();
-                        setEditingApproval(approvals.filter(named).indexOf(row));
+                        setEditingApprovalKey(row.clientKey);
                       }}
-                      onRemove={() => removeApproval(index)}
+                      onRemove={() => removeApproval(row.clientKey)}
                     />
                   ),
                 )}
@@ -846,13 +998,16 @@ export function GovernanceReportEditor({
                     type="button"
                     variant="secondary"
                     size="compact"
-                    disabled={editingRecipient !== null && !named(recipients[editingRecipient]!)}
+                    disabled={editingRecipientRow !== null && !named(editingRecipientRow)}
                     onClick={() => {
+                      recipientsRevRef.current += 1;
+                      rowKeySeqRef.current += 1;
+                      const clientKey = `recipient-new-${rowKeySeqRef.current}`;
                       setRecipients((rows) => [
                         ...rows.filter(named),
-                        { stakeholderId: "", name: "", title: "", dateOfIssue: "" },
+                        { clientKey, stakeholderId: "", name: "", title: "", dateOfIssue: "" },
                       ]);
-                      setEditingRecipient(namedRecipients.length);
+                      setEditingRecipientKey(clientKey);
                     }}
                   >
                     {R.addRecipient}
@@ -875,51 +1030,58 @@ export function GovernanceReportEditor({
               <p className="px-4 py-3 text-xs text-ink-muted">{R.noDistribution}</p>
             ) : (
               <ul className="divide-y divide-line">
-                {recipients.map((row, index) =>
-                  editingRecipient === index ? (
-                    <li key={index} className="flex flex-col gap-3 bg-surface-sunken px-4 py-3">
+                {recipients.map((row) =>
+                  editingRecipientKey === row.clientKey ? (
+                    <li
+                      key={row.clientKey}
+                      className="flex flex-col gap-3 bg-surface-sunken px-4 py-3"
+                    >
                       <div className="grid gap-3 sm:grid-cols-3">
-                        <Field label={R.approverName} name={`recipient-name-${index}`}>
+                        <Field label={R.approverName} name={`recipient-name-${row.clientKey}`}>
                           <Input
                             autoFocus
                             value={row.name}
                             maxLength={255}
-                            onChange={(e) => editRecipient(index, { name: e.target.value })}
+                            onChange={(e) => editRecipient(row.clientKey, { name: e.target.value })}
                           />
                         </Field>
-                        <Field label={R.approverTitle} name={`recipient-title-${index}`}>
+                        <Field label={R.approverTitle} name={`recipient-title-${row.clientKey}`}>
                           <Input
                             value={row.title}
                             maxLength={255}
-                            onChange={(e) => editRecipient(index, { title: e.target.value })}
+                            onChange={(e) =>
+                              editRecipient(row.clientKey, { title: e.target.value })
+                            }
                           />
                         </Field>
-                        <Field label={R.dateOfIssue} name={`recipient-date-${index}`}>
+                        <Field label={R.dateOfIssue} name={`recipient-date-${row.clientKey}`}>
                           <Input
                             type="date"
                             value={row.dateOfIssue}
-                            onChange={(e) => editRecipient(index, { dateOfIssue: e.target.value })}
+                            onChange={(e) =>
+                              editRecipient(row.clientKey, { dateOfIssue: e.target.value })
+                            }
                           />
                         </Field>
                       </div>
                       <RowEditEnd
                         name={row.name}
-                        onRemove={() => removeRecipient(index)}
+                        onRemove={() => removeRecipient(row.clientKey)}
                         onDone={closeRecipient}
                       />
                     </li>
                   ) : (
                     <PersonRow
-                      key={index}
+                      key={row.clientKey}
                       name={row.name}
                       title={row.title}
                       date={row.dateOfIssue}
                       canEdit={canEdit}
                       onEdit={() => {
                         closeRecipient();
-                        setEditingRecipient(recipients.filter(named).indexOf(row));
+                        setEditingRecipientKey(row.clientKey);
                       }}
-                      onRemove={() => removeRecipient(index)}
+                      onRemove={() => removeRecipient(row.clientKey)}
                     />
                   ),
                 )}

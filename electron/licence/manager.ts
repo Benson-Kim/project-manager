@@ -46,7 +46,7 @@ export interface TrialAllowance {
 
 export interface LicenceMirror {
   read(): Promise<MirroredState | null>;
-  write(state: MirroredState): Promise<void>;
+  write(state: MirroredState, opts?: { forceUserReplace?: boolean }): Promise<void>;
 }
 
 export interface LicenceService {
@@ -200,7 +200,15 @@ export class LicenceManager {
     const expected = { licenceId: licence.licenceId, machineHash: this.deps.machineHash, nonce };
     try {
       const used = this.usedMs();
-      const usedMs = Number.isNaN(used) ? usageLimit(licence) : Math.min(used, usageLimit(licence));
+      const rawUsage = readUsage(this.state.usage, licence.licenceId, this.key());
+      // A forged/tampered usage counter itself still reports the trial cap (anti-tamper);
+      // a stateMac-only mismatch (e.g. restore/shared-PC) reports known-good usage so D1 isn't burned.
+      const reportableUsed = Number.isFinite(used)
+        ? used
+        : !Number.isFinite(rawUsage)
+          ? usageLimit(licence)
+          : Math.max(rawUsage, this.lastServerUsedMs(licence), this.seenUsedMs);
+      const usedMs = Math.min(reportableUsed, usageLimit(licence));
       const proof = this.proofFor(
         `checkin:${licence.licenceId}:${this.deps.machineHash}:${nonce}:${usedMs}`,
       );
@@ -209,9 +217,11 @@ export class LicenceManager {
       if (opened) {
         this.anchor = { serverTime: opened.serverTime, monotonicAt: this.monotonic() };
         this.seenUsedMs = Math.max(this.seenUsedMs, opened.usedMs);
-        const raised = Number.isFinite(used) && opened.usedMs > used;
+        const needsUsageHeal = !Number.isFinite(used) || opened.usedMs > used;
         const nextMark = sealMark(opened.serverTime, this.key());
-        const nextUsage = raised ? this.sealUsed(opened.licence, opened.usedMs) : this.state.usage;
+        const nextUsage = needsUsageHeal
+          ? this.sealUsed(opened.licence, opened.usedMs)
+          : this.state.usage;
         this.state = this.withStateMac({
           ...this.state,
           licence: opened.licenceDocument,
@@ -219,7 +229,7 @@ export class LicenceManager {
           mark: nextMark,
           usage: nextUsage,
         });
-        await this.persist();
+        await this.persist({ forceUserReplace: true });
       }
     } catch (error) {
       if (!(error instanceof LicenceServiceError)) throw error;
@@ -239,7 +249,7 @@ export class LicenceManager {
   /** Re-mirrors active licence state after a backup restore overwrote the database. */
   async flushAfterRestore(): Promise<void> {
     this.mirrorStale = true;
-    await this.flushMirror();
+    await this.flushMirror({ forceUserReplace: true });
   }
 
   schedule(onStatus: (status: LicenceStatus) => void): () => void {
@@ -373,9 +383,11 @@ export class LicenceManager {
     if (!mirrored) return;
     const next = { ...this.state };
     const theirs = openLicence(mirrored.licence, this.deps.keys);
+    let adopted = false;
     if (theirs?.machineHash === this.deps.machineHash && supersedes(theirs, this.licence())) {
       next.licence = mirrored.licence;
       next.checkIn = mirrored.checkIn;
+      adopted = true;
     }
     const combinedMirroredOk =
       mirrored.stateMac === undefined ||
@@ -404,8 +416,26 @@ export class LicenceManager {
         next.usage = mirrored.usage;
       }
     }
+    const effectiveLicence = openLicence(next.licence, this.deps.keys);
+    if (effectiveLicence && readMark(next.mark, this.key()) === "none") {
+      const checkIn = openCheckIn(next.checkIn, this.deps.keys, {
+        licenceId: effectiveLicence.licenceId,
+        machineHash: this.deps.machineHash,
+      });
+      next.mark = sealMark(
+        Math.max(checkIn?.serverTime ?? 0, effectiveLicence.startsAt, this.wall()),
+        this.key(),
+      );
+      adopted = true;
+    }
     this.state = this.withStateMac(next);
-    this.deps.store.write(this.state);
+    this.save();
+    // Flush a clean per-user UserState row to SQL when adopting a shared-PC machine licence
+    // or when this account had no UserState row yet.
+    if (adopted || mirrored.mark === null) {
+      this.mirrorStale = true;
+      await this.flushMirror();
+    }
   }
 
   private save(): void {
@@ -416,17 +446,17 @@ export class LicenceManager {
     }
   }
 
-  private async persist(): Promise<void> {
+  private async persist(opts?: { forceUserReplace?: boolean }): Promise<void> {
     this.save();
     this.mirrorStale = true;
-    await this.flushMirror();
+    await this.flushMirror(opts);
   }
 
-  private async flushMirror(): Promise<void> {
+  private async flushMirror(opts?: { forceUserReplace?: boolean }): Promise<void> {
     if (!this.mirrorStale || !this.deps.mirror) return;
     const { licence, checkIn, mark, usage, stateMac } = this.state;
     try {
-      await this.deps.mirror.write({ licence, checkIn, mark, usage, stateMac });
+      await this.deps.mirror.write({ licence, checkIn, mark, usage, stateMac }, opts);
       this.mirrorStale = false;
     } catch (error) {
       this.deps.log?.warn(`licence: saving the database copy failed: ${describe(error)}`);

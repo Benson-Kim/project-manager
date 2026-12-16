@@ -167,14 +167,18 @@ function TriageRow({
 
   const run = (work: () => Promise<ActionResult<unknown>>, done: string) =>
     startTransition(async () => {
-      const result = await work();
-      if (result.ok) {
-        toast({ variant: "success", title: done });
-        announce(done);
-        router.refresh();
-        notifySaved();
-      } else {
-        toast({ variant: "error", title: result.error.message });
+      try {
+        const result = await work();
+        if (result.ok) {
+          toast({ variant: "success", title: done });
+          announce(done);
+          router.refresh();
+          notifySaved();
+        } else {
+          toast({ variant: "error", title: result.error.message });
+        }
+      } catch {
+        toast({ variant: "error", title: messages.errors.INTERNAL });
       }
     });
 

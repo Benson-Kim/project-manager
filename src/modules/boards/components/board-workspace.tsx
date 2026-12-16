@@ -106,14 +106,14 @@ export function BoardWorkspace({
     }, 20000);
     return () => clearInterval(timer);
   }, [busy, pending, dragging, router]);
-  function run(operation: () => Promise<ActionResult<unknown>>, notify = true) {
+  function run(operation: () => Promise<ActionResult<unknown>>, notify = true, didWrite = true) {
     setError("");
     start(async () => {
       try {
         const result = await operation();
         if (!result.ok) setError(result.error.message);
         else {
-          notifySaved();
+          if (didWrite) notifySaved();
           if (notify) toast({ variant: "success", title: messages.feedback.saved });
         }
       } catch {
@@ -152,11 +152,15 @@ export function BoardWorkspace({
     });
   }
   function open(card: BoardCardListRow) {
-    run(async () => {
-      const result = await readBoardCardAction({ boardCardId: card.BoardCardId });
-      if (result.ok) setEditing(result.data);
-      return result;
-    }, false);
+    run(
+      async () => {
+        const result = await readBoardCardAction({ boardCardId: card.BoardCardId });
+        if (result.ok) setEditing(result.data);
+        return result;
+      },
+      false,
+      false,
+    );
   }
   const columnTone = columnTones(board.columns.map((c) => c.Category));
   const lanes = planning

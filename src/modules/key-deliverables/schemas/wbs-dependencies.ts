@@ -130,6 +130,11 @@ export function violatedLinks(
   return links.filter((link) => !isSatisfied(link, wbs, calendar));
 }
 
+export interface CascadeResult {
+  items: WbsItem[];
+  converged: boolean;
+}
+
 /**
  * What dbo.usp_KeyDeliverable_CascadeDependencies does, applied to the rows on screen: push every
  * successor that starts or finishes too early to the earliest day its links allow, roll the parents
@@ -139,13 +144,13 @@ export function violatedLinks(
  * keeps its one day. When one violated item sits under another, only the upper one moves this
  * round: the branch shift carries the lower one and the next round re-reads where it landed.
  */
-export function cascadeSchedule(
+export function cascadeScheduleChecked(
   items: readonly WbsItem[],
   links: readonly WbsLink[],
   calendar: WorkCalendar = EVERY_DAY,
-): WbsItem[] {
+): CascadeResult {
   let current = [...items];
-  if (links.length === 0) return current;
+  if (links.length === 0) return { items: current, converged: true };
 
   for (let round = 0; round < MAX_CASCADE_ROUNDS; round += 1) {
     const wbs = buildWbs(current);
@@ -155,7 +160,7 @@ export function cascadeSchedule(
       if (shift > 0)
         shifts.set(link.successorId, Math.max(shifts.get(link.successorId) ?? 0, shift));
     }
-    if (shifts.size === 0) return current;
+    if (shifts.size === 0) return { items: current, converged: true };
 
     for (const id of [...shifts.keys()]) {
       if (hasAncestorIn(wbs, id, shifts)) shifts.delete(id);
@@ -177,7 +182,15 @@ export function cascadeSchedule(
       };
     });
   }
-  return current;
+  return { items: current, converged: false };
+}
+
+export function cascadeSchedule(
+  items: readonly WbsItem[],
+  links: readonly WbsLink[],
+  calendar: WorkCalendar = EVERY_DAY,
+): WbsItem[] {
+  return cascadeScheduleChecked(items, links, calendar).items;
 }
 
 function hasAncestorIn(wbs: Wbs, id: number, set: ReadonlyMap<number, number>): boolean {
@@ -238,7 +251,7 @@ export function linkRefusal(
     return "duplicate";
   }
   if (isRelated(wbs, predecessorId, successorId)) return "related";
-  if (reaches(links, successorId, predecessorId)) return "cycle";
+  if (reachesCoupled(wbs, links, successorId, predecessorId)) return "cycle";
   return null;
 }
 
@@ -247,18 +260,69 @@ function isRelated(wbs: Wbs, a: number, b: number): boolean {
   return descendantIds(wbs, a).includes(b) || descendantIds(wbs, b).includes(a);
 }
 
-/** Whether `to` can be reached by following links forward from `from`. */
-function reaches(links: readonly WbsLink[], from: number, to: number): boolean {
-  const seen = new Set<number>([from]);
-  const queue = [from];
-  while (queue.length > 0) {
-    const at = queue.shift() as number;
-    for (const link of links) {
-      if (link.predecessorId !== at || seen.has(link.successorId)) continue;
-      if (link.successorId === to) return true;
-      seen.add(link.successorId);
-      queue.push(link.successorId);
+/**
+ * Coupled WBS + dependency reachability, matching dbo.usp_KeyDeliverableDependency_Link:
+ * shifting a successor shifts its descendants (down) and rolls up into its ancestors (up).
+ * Siblings are not coupled unless targeted by a dependency, so each frontier node expands
+ * strictly UP and strictly DOWN (never up-then-down) before following outgoing dependency edges.
+ */
+export function reachesCoupled(
+  wbs: Wbs,
+  links: readonly Pick<WbsLink, "predecessorId" | "successorId">[],
+  from: number,
+  to: number,
+): boolean {
+  const outgoing = new Map<number, number[]>();
+  for (const link of links) {
+    const list = outgoing.get(link.predecessorId);
+    if (list) list.push(link.successorId);
+    else outgoing.set(link.predecessorId, [link.successorId]);
+  }
+
+  const reached = new Set<number>([from]);
+  let frontier: number[] = [from];
+  while (frontier.length > 0) {
+    const lineage = new Set<number>();
+    for (const id of frontier) {
+      lineage.add(id);
+      // Strictly UP to ancestors
+      for (
+        let up = wbs.nodes.get(id)?.parentId ?? null;
+        up !== null && !lineage.has(up);
+        up = wbs.nodes.get(up)?.parentId ?? null
+      ) {
+        lineage.add(up);
+      }
+      // Strictly DOWN to descendants
+      for (const child of descendantIds(wbs, id)) {
+        lineage.add(child);
+      }
     }
+    if (lineage.has(to)) return true;
+
+    const nextFrontier: number[] = [];
+    for (const id of lineage) {
+      for (const succ of outgoing.get(id) ?? []) {
+        if (!reached.has(succ)) {
+          reached.add(succ);
+          nextFrontier.push(succ);
+        }
+      }
+    }
+    frontier = nextFrontier;
+  }
+  return false;
+}
+
+/** Whether the coupled WBS + dependency graph contains any cycle (direct or cross-branch). */
+export function hasCoupledCycle(
+  wbs: Wbs,
+  links: readonly Pick<WbsLink, "predecessorId" | "successorId">[],
+): boolean {
+  for (const link of links) {
+    if (link.predecessorId === link.successorId) return true;
+    if (isRelated(wbs, link.predecessorId, link.successorId)) return true;
+    if (reachesCoupled(wbs, links, link.successorId, link.predecessorId)) return true;
   }
   return false;
 }

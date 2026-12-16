@@ -15,6 +15,7 @@ CREATE OR ALTER PROCEDURE internal.usp_Requirement_ReplaceTraces
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
 
     IF @@TRANCOUNT = 0
         THROW 50004, N'VALIDATION:Links are only replaced inside a requirement write', 1;

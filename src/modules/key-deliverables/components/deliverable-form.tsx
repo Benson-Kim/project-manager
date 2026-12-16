@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -51,6 +51,7 @@ export function DeliverableForm({
   isExternal = false,
   focusField = null,
   onDone,
+  closeRequestRef,
 }: {
   projectId: number;
   deliverable?: KeyDeliverableRow;
@@ -62,6 +63,7 @@ export function DeliverableForm({
   /** The field the caret starts in — the WBS editor's Assignees… command opens the form on it. */
   focusField?: "assignees" | null;
   onDone: () => void;
+  closeRequestRef?: { current: (() => void) | null };
 }) {
   const schema = deliverable ? updateKeyDeliverableFormSchema : keyDeliverableFormSchema;
   const form = useZodForm(schema);
@@ -81,14 +83,6 @@ export function DeliverableForm({
     () => deliverable?.Assignees ?? [],
   );
 
-  const handleAdd = useCallback((opt: StakeholderOption) => {
-    setSelectedAssignees((prev) => withPick(prev, opt));
-  }, []);
-
-  const handleRemove = useCallback((id: number) => {
-    setSelectedAssignees((prev) => withoutPick(prev, id));
-  }, []);
-
   const {
     pending,
     summary,
@@ -98,6 +92,11 @@ export function DeliverableForm({
     setConfirmDelete,
     onSubmit,
     onDelete,
+    markDirty,
+    showUnsaved,
+    setShowUnsaved,
+    requestClose,
+    discardAndNavigate,
   } = useSheetFormActions({
     isEdit: deliverable !== undefined,
     onSuccess: onDone,
@@ -131,9 +130,34 @@ export function DeliverableForm({
     }),
   });
 
+  useEffect(() => {
+    if (!closeRequestRef) return;
+    closeRequestRef.current = requestClose;
+    return () => {
+      closeRequestRef.current = null;
+    };
+  }, [closeRequestRef, requestClose]);
+
+  const handleAdd = useCallback(
+    (opt: StakeholderOption) => {
+      setSelectedAssignees((prev) => withPick(prev, opt));
+      markDirty();
+    },
+    [markDirty],
+  );
+
+  const handleRemove = useCallback(
+    (id: number) => {
+      setSelectedAssignees((prev) => withoutPick(prev, id));
+      markDirty();
+    },
+    [markDirty],
+  );
+
   return (
     <form
       noValidate
+      onChange={canEdit ? markDirty : undefined}
       onBlur={canEdit ? form.onBlur : undefined}
       onSubmit={onSubmit}
       data-testid="deliverable-form"
@@ -308,7 +332,7 @@ export function DeliverableForm({
               {messages.actions.save}
             </Button>
           ) : null}
-          <Button type="button" variant="secondary" onClick={onDone}>
+          <Button type="button" variant="secondary" onClick={requestClose}>
             {messages.actions.cancel}
           </Button>
         </div>
@@ -342,6 +366,15 @@ export function DeliverableForm({
           pending={pending}
         />
       ) : null}
+      <ConfirmDialog
+        open={showUnsaved}
+        onOpenChange={setShowUnsaved}
+        title={messages.feedback.unsavedChangesTitle}
+        body={messages.feedback.unsavedChangesBody}
+        confirmLabel={messages.feedback.discard}
+        onConfirm={discardAndNavigate}
+        pending={false}
+      />
     </form>
   );
 }

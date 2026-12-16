@@ -3,6 +3,7 @@
 import { action } from "@/lib/action";
 import { AppError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
+import { viewerTodayDate } from "@/lib/viewer-day";
 import { charterEstimateFrom } from "../calc/reconciliation";
 import {
   createFinancial,
@@ -96,7 +97,7 @@ export const createFinancialAction = action({
   schema: createFinancialInput,
   permission: "financials:create",
   handler: async (input, ctx) => {
-    const created = await createFinancial(input, ctx.session.userId);
+    const created = await createFinancial(input, ctx.session.userId, await viewerTodayDate());
     return { financialId: created.id, projectId: created.projectId };
   },
 });

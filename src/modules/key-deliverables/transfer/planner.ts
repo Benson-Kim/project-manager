@@ -66,6 +66,8 @@ export interface FullUpdate {
   budget: number | null;
   budgetSet: boolean;
   assigneeIds: string | null;
+  /** True when the item has or gains children; its rolled-up deadline/budget must be read live. */
+  summary?: boolean;
 }
 
 export interface UpdateOp {
@@ -257,7 +259,8 @@ export function planWbs(input: PlanInput): WbsPlan {
       if (file.startDate !== local.startDate || file.deadline !== local.deadline) {
         const ordered = file.startDate <= file.deadline;
         const afterRequest = local.requestedDate === null || file.deadline >= local.requestedDate;
-        const keepsDay = !local.isMilestone || file.isMilestone || file.startDate === file.deadline;
+        // endMilestone runs before Reschedule, so a milestone being un-milestoned may take a range.
+        const keepsDay = !file.isMilestone || file.startDate === file.deadline;
         if (ordered && afterRequest && keepsDay)
           dates = { startDate: file.startDate, deadline: file.deadline };
         else trimmed = true;
@@ -268,9 +271,9 @@ export function planWbs(input: PlanInput): WbsPlan {
 
     let endMilestone = false;
     let makeMilestone = false;
-    if (!summary && file.isMilestone !== local.isMilestone) {
+    if (file.isMilestone !== local.isMilestone) {
       if (!file.isMilestone) endMilestone = true;
-      else if (endStart !== null && endStart === endDeadline) makeMilestone = true;
+      else if (!summary && endStart !== null && endStart === endDeadline) makeMilestone = true;
       else trimmed = true;
     }
 
@@ -300,6 +303,7 @@ export function planWbs(input: PlanInput): WbsPlan {
           budget: budgetSet ? file.budget : local.budget,
           budgetSet,
           assigneeIds: local.assigneeIds,
+          summary,
         }
       : null;
     const op: UpdateOp = {
@@ -318,8 +322,17 @@ export function planWbs(input: PlanInput): WbsPlan {
   }
 
   const parentOf = new Map<string, string | null>();
-  for (const row of input.local) if (!row.isDeleted) parentOf.set(row.uid, row.parentUid);
-  for (const op of creates) parentOf.set(op.uid, op.parentUid);
+  const childrenByParent = new Map<string, string[]>();
+  const registerNode = (uid: string, parentUid: string | null) => {
+    parentOf.set(uid, parentUid);
+    if (parentUid !== null) {
+      const kids = childrenByParent.get(parentUid);
+      if (kids) kids.push(uid);
+      else childrenByParent.set(parentUid, [uid]);
+    }
+  };
+  for (const row of input.local) if (!row.isDeleted) registerNode(row.uid, row.parentUid);
+  for (const op of creates) registerNode(op.uid, op.parentUid);
   const isAncestor = (maybe: string, of: string) => {
     let current = parentOf.get(of) ?? null;
     for (let step = 0; current !== null && step < MAX_DEPTH; step += 1) {
@@ -336,14 +349,43 @@ export function planWbs(input: PlanInput): WbsPlan {
     after.set(predecessor, [...(after.get(predecessor) ?? []), successor]);
   };
   for (const edge of input.localDependencies) addEdge(edge.predecessorUid, edge.successorUid);
+
+  // Coupled WBS + dependency cycle check matching dbo.usp_KeyDeliverableDependency_Link:
+  // each frontier node expands strictly UP (ancestors) and strictly DOWN (descendants),
+  // never up-then-down (preserving sibling links), then follows outgoing dependency edges.
   const reaches = (from: string, target: string) => {
-    const todo = [from];
-    const visited = new Set<string>();
-    for (let node = todo.pop(); node !== undefined; node = todo.pop()) {
-      if (node === target) return true;
-      if (visited.has(node)) continue;
-      visited.add(node);
-      todo.push(...(after.get(node) ?? []));
+    const reached = new Set<string>([from]);
+    let frontier: string[] = [from];
+    for (let iter = 0; frontier.length > 0 && iter < MAX_DEPTH; iter += 1) {
+      const lineage = new Set<string>();
+      for (const id of frontier) {
+        lineage.add(id);
+        // Strictly UP
+        let up = parentOf.get(id) ?? null;
+        for (let step = 0; up !== null && !lineage.has(up) && step < MAX_DEPTH; step += 1) {
+          lineage.add(up);
+          up = parentOf.get(up) ?? null;
+        }
+        // Strictly DOWN
+        const downStack = [...(childrenByParent.get(id) ?? [])];
+        for (let child = downStack.pop(); child !== undefined; child = downStack.pop()) {
+          if (lineage.has(child)) continue;
+          lineage.add(child);
+          for (const grand of childrenByParent.get(child) ?? []) downStack.push(grand);
+        }
+      }
+      if (lineage.has(target)) return true;
+
+      const nextFrontier: string[] = [];
+      for (const id of lineage) {
+        for (const succ of after.get(id) ?? []) {
+          if (!reached.has(succ)) {
+            reached.add(succ);
+            nextFrontier.push(succ);
+          }
+        }
+      }
+      frontier = nextFrontier;
     }
     return false;
   };

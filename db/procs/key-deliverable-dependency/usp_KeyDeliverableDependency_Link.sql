@@ -70,6 +70,11 @@ BEGIN
         THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
 
     IF NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
+                   WHERE KeyDeliverableId = @PredecessorId AND IsDeleted = 0
+                     AND ProjectId = @RowProjectId)
+        THROW 50001, N'NOT_FOUND:KeyDeliverable not found', 1;
+
+    IF NOT EXISTS (SELECT 1 FROM app.KeyDeliverable
                    WHERE KeyDeliverableId = @SuccessorId AND IsDeleted = 0
                      AND ProjectId = @RowProjectId)
         THROW 50004, N'VALIDATION:Both items must be in the same project', 1;
@@ -85,25 +90,69 @@ BEGIN
                   WHERE KeyDeliverableId = @PredecessorId)
         THROW 50004, N'VALIDATION:An item cannot depend on its own sub-item or summary', 1;
 
-    -- Everything reachable by following links forward from the successor. If the predecessor is in
-    -- there, this link would close a loop.
-    DECLARE @Downstream TABLE (Id INT PRIMARY KEY);
-    WITH downstream AS (
-        SELECT d.SuccessorId AS Id, 0 AS Lvl
-        FROM app.KeyDeliverableDependency AS d
-        WHERE d.PredecessorId = @SuccessorId AND d.IsDeleted = 0 AND d.ProjectId = @RowProjectId
-        UNION ALL
-        SELECT d.SuccessorId, u.Lvl + 1
-        FROM downstream AS u
-        JOIN app.KeyDeliverableDependency AS d
-            ON d.PredecessorId = u.Id AND d.IsDeleted = 0 AND d.ProjectId = @RowProjectId
-        WHERE u.Lvl < 50
-    )
-    INSERT INTO @Downstream (Id)
-    SELECT DISTINCT Id FROM downstream;
+    -- Coupled WBS + dependency cycle check: shifting a successor shifts its descendants (Branch),
+    -- and RollUp propagates date changes up to ancestors (Ancestors). Siblings are not pushed
+    -- unless targeted by a dependency, so each reached node expands strictly UP and strictly DOWN
+    -- (never up-then-down) before following outgoing dependency edges.
+    DECLARE @Reached TABLE (KeyDeliverableId INT PRIMARY KEY);
+    DECLARE @Frontier TABLE (KeyDeliverableId INT PRIMARY KEY);
+    DECLARE @Lineage TABLE (KeyDeliverableId INT PRIMARY KEY);
+    INSERT INTO @Reached (KeyDeliverableId) VALUES (@SuccessorId);
+    INSERT INTO @Frontier (KeyDeliverableId) VALUES (@SuccessorId);
 
-    IF EXISTS (SELECT 1 FROM @Downstream WHERE Id = @PredecessorId)
-        THROW 50004, N'VALIDATION:That would make a loop of dependencies', 1;
+    DECLARE @Iter INT = 0;
+    WHILE EXISTS (SELECT 1 FROM @Frontier) AND @Iter < 1000
+    BEGIN
+        DELETE FROM @Lineage;
+
+        ;WITH up AS (
+            SELECT kd.KeyDeliverableId, kd.ParentKeyDeliverableId, 0 AS Lvl
+            FROM app.KeyDeliverable AS kd
+            JOIN @Frontier AS f ON f.KeyDeliverableId = kd.KeyDeliverableId
+            WHERE kd.ProjectId = @RowProjectId AND kd.IsDeleted = 0
+            UNION ALL
+            SELECT p.KeyDeliverableId, p.ParentKeyDeliverableId, up.Lvl + 1
+            FROM up
+            JOIN app.KeyDeliverable AS p ON p.KeyDeliverableId = up.ParentKeyDeliverableId
+            WHERE p.ProjectId = @RowProjectId AND p.IsDeleted = 0 AND up.Lvl < 50
+        ),
+        down AS (
+            SELECT kd.KeyDeliverableId, 0 AS Lvl
+            FROM app.KeyDeliverable AS kd
+            JOIN @Frontier AS f ON f.KeyDeliverableId = kd.KeyDeliverableId
+            WHERE kd.ProjectId = @RowProjectId AND kd.IsDeleted = 0
+            UNION ALL
+            SELECT c.KeyDeliverableId, down.Lvl + 1
+            FROM down
+            JOIN app.KeyDeliverable AS c ON c.ParentKeyDeliverableId = down.KeyDeliverableId
+            WHERE c.ProjectId = @RowProjectId AND c.IsDeleted = 0 AND down.Lvl < 50
+        )
+        INSERT INTO @Lineage (KeyDeliverableId)
+        SELECT KeyDeliverableId FROM up
+        UNION
+        SELECT KeyDeliverableId FROM down;
+
+        IF EXISTS (SELECT 1 FROM @Lineage WHERE KeyDeliverableId = @PredecessorId)
+            THROW 50004, N'VALIDATION:That would make a loop of dependencies', 1;
+
+        DELETE FROM @Frontier;
+
+        INSERT INTO @Frontier (KeyDeliverableId)
+        SELECT DISTINCT d.SuccessorId
+        FROM app.KeyDeliverableDependency AS d
+        JOIN @Lineage AS l ON l.KeyDeliverableId = d.PredecessorId
+        WHERE d.ProjectId = @RowProjectId
+          AND d.IsDeleted = 0
+          AND NOT EXISTS (SELECT 1 FROM @Reached AS r WHERE r.KeyDeliverableId = d.SuccessorId);
+
+        INSERT INTO @Reached (KeyDeliverableId)
+        SELECT KeyDeliverableId FROM @Frontier;
+
+        SET @Iter = @Iter + 1;
+    END;
+
+    IF @Iter >= 1000 AND EXISTS (SELECT 1 FROM @Frontier)
+        THROW 50004, N'VALIDATION:Dependency chain is too deep to verify', 1;
 
     INSERT INTO app.KeyDeliverableDependency
         (ProjectId, PredecessorId, SuccessorId, DependencyType, LagDays, CreatedBy)

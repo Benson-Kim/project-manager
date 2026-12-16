@@ -4,10 +4,11 @@
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE internal.usp_Licence_Save
-    @MachineHash CHAR(64),
-    @State       NVARCHAR(MAX),
-    @UserKey     NVARCHAR(128) = NULL,
-    @UserState   NVARCHAR(MAX) = NULL
+    @MachineHash      CHAR(64),
+    @State            NVARCHAR(MAX),
+    @UserKey          NVARCHAR(128) = NULL,
+    @UserState        NVARCHAR(MAX) = NULL,
+    @ForceUserReplace BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -41,12 +42,13 @@ BEGIN
     IF @UserKey IS NOT NULL AND @UserState IS NOT NULL
     BEGIN
         DECLARE @NewUserMark BIGINT = ISNULL(TRY_CONVERT(BIGINT, JSON_VALUE(@UserState, '$.mark.at')), -1);
-        IF NOT EXISTS (
-            SELECT 1 FROM app.LicenceUserState WITH (UPDLOCK, SERIALIZABLE)
-             WHERE MachineHash = @MachineHash
-               AND UserKey = @UserKey
-               AND ISNULL(TRY_CONVERT(BIGINT, JSON_VALUE(State, '$.mark.at')), -1) > @NewUserMark
-        )
+        IF @ForceUserReplace = 1
+           OR NOT EXISTS (
+               SELECT 1 FROM app.LicenceUserState WITH (UPDLOCK, SERIALIZABLE)
+                WHERE MachineHash = @MachineHash
+                  AND UserKey = @UserKey
+                  AND ISNULL(TRY_CONVERT(BIGINT, JSON_VALUE(State, '$.mark.at')), -1) > @NewUserMark
+           )
         BEGIN
             UPDATE app.LicenceUserState WITH (UPDLOCK, SERIALIZABLE)
                SET State = @UserState, UpdatedAtUtc = SYSUTCDATETIME()

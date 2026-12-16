@@ -1,5 +1,6 @@
 import { failedDownload, refuseBusyDownload, refuseDownload } from "@/lib/download-refusal";
 import { fileReply } from "@/lib/http-replies";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { messages } from "@/lib/messages";
 import { calendarMonth, monthGrid } from "@/modules/todo-items/calendar";
@@ -16,9 +17,6 @@ export function icsResponse(body: string, fileName: string, download: boolean): 
     disposition: `${download ? "attachment" : "inline"}; filename="${fileName}"`,
   });
 }
-
-const positiveId = (value: string | null) =>
-  value !== null && /^[1-9]\d{0,9}$/.test(value) ? Number(value) : null;
 
 /**
  * GET …/export/ics (ADR-0086 §2.1): `?id=` one to-do, every occurrence from two weeks back to 90 days
@@ -43,7 +41,7 @@ export async function todoIcsResponse({
   const slot = takeUserSlot("exports", userId);
   if (!slot.allowed) return refuseBusyDownload(request, slot);
   const url = new URL(request.url);
-  const todoItemId = positiveId(url.searchParams.get("id"));
+  const todoItemId = parsePositiveInt32(url.searchParams.get("id"));
   const month = calendarMonth(url.searchParams.get("month") ?? undefined, today);
   const window = todoItemId === null ? monthGrid(month).window : feedWindow(today);
   try {

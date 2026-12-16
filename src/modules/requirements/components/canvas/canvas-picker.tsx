@@ -132,23 +132,27 @@ export function CanvasPicker({
         ) : null}
       </Menu>
       <Dialog open={open === "new"} onOpenChange={toggle("new")} title={M.newCanvas}>
-        <CanvasForm
-          projectId={projectId}
-          deliverableOptions={deliverableOptions}
-          defaultWbsId={defaultWbsFor(filter)}
-          onSaved={() => setOpen(null)}
-        />
+        {open === "new" ? (
+          <CanvasForm
+            projectId={projectId}
+            deliverableOptions={deliverableOptions}
+            defaultWbsId={defaultWbsFor(filter)}
+            onSaved={() => setOpen(null)}
+          />
+        ) : null}
       </Dialog>
       {current ? (
         <>
           <Dialog open={open === "edit"} onOpenChange={toggle("edit")} title={M.editCanvas}>
-            <CanvasForm
-              key={`${current.RequirementCanvasId}-${current.RowVer}`}
-              projectId={projectId}
-              deliverableOptions={deliverableOptions}
-              canvas={current}
-              onSaved={() => setOpen(null)}
-            />
+            {open === "edit" ? (
+              <CanvasForm
+                key={`${current.RequirementCanvasId}:${current.RowVer}`}
+                projectId={projectId}
+                deliverableOptions={deliverableOptions}
+                canvas={current}
+                onSaved={() => setOpen(null)}
+              />
+            ) : null}
           </Dialog>
           <ConfirmDialog
             open={open === "delete"}

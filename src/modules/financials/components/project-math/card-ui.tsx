@@ -19,6 +19,8 @@ export interface CardProps {
   initial?: unknown;
   /** Days nobody works, "YYYY-MM-DD": the statutory holidays and the viewer's own days. */
   nonWorkingDays?: readonly string[];
+  /** Viewer's calendar today ("YYYY-MM-DD") from the server, avoiding hydration drift. */
+  today?: string;
   onChange?: (values: unknown) => void;
   /** The project's own figures today, for the cards that can read them; null when unavailable. */
   live?: LiveProjectData | null;

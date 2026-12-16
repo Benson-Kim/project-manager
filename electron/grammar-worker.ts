@@ -38,9 +38,14 @@ process.parentPort.on("message", ({ data }) => {
     return;
   }
   void (async () => {
+    const activeLinter = linter;
+    if (!activeLinter) {
+      process.parentPort.postMessage({ id, issues: [], failed: "checker not initialized" });
+      return;
+    }
     let lints: Awaited<ReturnType<Awaited<ReturnType<typeof load>>["lint"]>> = [];
     try {
-      lints = await (await linter!).lint(text, { language: "plaintext" });
+      lints = await (await activeLinter).lint(text, { language: "plaintext" });
       process.parentPort.postMessage({ id, issues: toIssues(text, lints) });
     } catch (err) {
       process.parentPort.postMessage({ id, issues: [], failed: String(err) });

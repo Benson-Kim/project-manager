@@ -14,14 +14,39 @@ export function formatDate(value: Date | string | null | undefined): string {
 }
 
 /**
- * Format a moment for display: "2026-03-15 09:05", the agreed date format plus a 24-hour time, in
- * the local time of the process that renders it (the desktop app's server runs on the user's PC).
- * Empty for null, undefined or invalid, like formatDate.
+ * Format a moment for display: "2026-03-15 09:05", the agreed date format plus a 24-hour time.
+ * Uses the supplied IANA time zone when provided (server pages pass the viewer's zone so SSR and
+ * client agree), falling back to the runtime's local time. Empty for null, undefined or invalid.
  */
-export function formatDateTime(value: Date | string | null | undefined): string {
+export function formatDateTime(
+  value: Date | string | null | undefined,
+  timeZone?: string | null,
+): string {
   if (value == null) return "";
   const d = value instanceof Date ? value : new Date(value);
   if (isNaN(d.getTime())) return "";
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(d);
+      const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+      const y = get("year");
+      const m = get("month");
+      const day = get("day");
+      const h = get("hour") === "24" ? "00" : get("hour");
+      const min = get("minute");
+      if (y && m && day && h && min) return `${y}-${m}-${day} ${h}:${min}`;
+    } catch {
+      // Unknown time zone — fall back to local time below.
+    }
+  }
   const pad = (n: number) => String(n).padStart(2, "0");
   return (
     `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +

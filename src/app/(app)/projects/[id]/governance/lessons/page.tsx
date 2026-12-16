@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
+import { viewerToday } from "@/lib/viewer-day";
 import { LessonsLogView } from "@/modules/governance/components/lessons-log-view";
 import { listLessons } from "@/modules/governance/repository/lessons";
 import { listProjectStages } from "@/modules/governance/repository/stages-tolerances";
@@ -37,7 +38,7 @@ export default async function GovernanceLessonsPage({
   const project = await orNotFound(getProjectCached(projectId, session.userId));
   if (project.GovernanceMode !== "PRINCE2") notFound();
 
-  const [lessons, stages, issues, allows] = await Promise.all([
+  const [lessons, stages, issues, allows, today] = await Promise.all([
     listLessons(projectId, session.userId),
     listProjectStages(projectId, session.userId),
     listRiskIssues(
@@ -48,6 +49,7 @@ export default async function GovernanceLessonsPage({
       OPTION_PAGE_SIZE,
     ),
     getProjectPermissions(projectId, session.userId),
+    viewerToday(),
   ]);
 
   return (
@@ -65,6 +67,7 @@ export default async function GovernanceLessonsPage({
           canCreate={allows("governance:create")}
           canEdit={allows("governance:update")}
           canDelete={allows("governance:delete")}
+          today={today}
         />
       </div>
     </>

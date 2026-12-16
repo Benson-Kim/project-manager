@@ -138,10 +138,14 @@ describe("runDatabaseDeploy (the deploy step — ADR-0082)", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
-  it("does nothing when the engine never answers", async () => {
+  it("fails when the machine is provisioned but the engine never answers", async () => {
     const apply = vi.fn(async () => nothingApplied);
-    const code = await runDatabaseDeploy(deps({ waitForEngine: async () => false, apply }));
-    expect(code).toBe(DEPLOY_NOT_PROVISIONED);
+    const startService = vi.fn(async () => false);
+    const code = await runDatabaseDeploy(
+      deps({ startService, waitForEngine: async () => false, apply }),
+    );
+    expect(startService).toHaveBeenCalledWith(config.sql.instanceName);
+    expect(code).toBe(DEPLOY_FAILED);
     expect(apply).not.toHaveBeenCalled();
   });
 

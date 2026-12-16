@@ -59,12 +59,22 @@ export class GrammarChecker {
       this.reset();
     });
     this.options.readWasm().then(
-      (wasm) => worker.postMessage({ wasm, dialect: this.options.dialect }),
+      (wasm) => {
+        if (this.worker !== worker) return;
+        try {
+          worker.postMessage({ wasm, dialect: this.options.dialect });
+        } catch (err) {
+          this.options.warn(
+            `[grammar] failed to send wasm to checker: ${sanitizeWarningText(String(err))}`,
+          );
+          if (this.worker === worker) this.stop();
+        }
+      },
       (err: unknown) => {
         this.options.warn(
           `[grammar] could not read the checker: ${sanitizeWarningText(String(err))}`,
         );
-        this.stop();
+        if (this.worker === worker) this.stop();
       },
     );
   }
@@ -90,7 +100,17 @@ export class GrammarChecker {
         clearTimeout(timer);
         resolve(issues);
       });
-      worker.postMessage({ id, text });
+      try {
+        worker.postMessage({ id, text });
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        this.options.warn(
+          `[grammar] failed to send check to worker: ${sanitizeWarningText(String(err))}`,
+        );
+        if (this.worker === worker) this.stop();
+        resolve(null);
+      }
     });
   }
 

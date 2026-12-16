@@ -53,8 +53,9 @@ BEGIN
     SELECT @Locked = DailyActivityColumnId FROM app.DailyActivityColumn WITH (UPDLOCK, HOLDLOCK)
     WHERE DailyActivityColumnId = @DailyActivityColumnId;
 
-    IF EXISTS (SELECT 1 FROM app.DailyActivityCell WITH (HOLDLOCK)
-               WHERE DailyActivityColumnId = @DailyActivityColumnId)
+    IF EXISTS (SELECT 1 FROM app.DailyActivityCell AS c WITH (HOLDLOCK)
+               JOIN app.DailyActivity AS e ON e.DailyActivityId = c.DailyActivityId
+               WHERE c.DailyActivityColumnId = @DailyActivityColumnId AND e.IsDeleted = 0)
         THROW 50004, N'VALIDATION:This column holds values, so what it holds cannot change. Add a new column instead', 1;
 
     UPDATE app.DailyActivityColumn SET Kind = @Kind, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId

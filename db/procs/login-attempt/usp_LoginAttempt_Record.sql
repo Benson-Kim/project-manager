@@ -36,7 +36,7 @@ BEGIN
 
     -- Bounded cleanup outside the hot increment lock (backed by IX_LoginAttempt_WindowStartUtc).
     DECLARE @Cutoff DATETIME2(0) = DATEADD(MINUTE, -5, @Now);
-    DELETE TOP (500) FROM auth.LoginAttempt
+    DELETE TOP (500) FROM auth.LoginAttempt WITH (READPAST)
     WHERE WindowStartUtc < @Cutoff;
 
     DECLARE @RetryAfter INT = DATEDIFF(SECOND, @Now, DATEADD(MINUTE, 1, @WindowStart));

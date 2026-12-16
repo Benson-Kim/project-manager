@@ -9,10 +9,10 @@ CREATE OR ALTER PROCEDURE dbo.usp_ViewPreference_Set
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @ViewMode NOT IN ('grid', 'list')
+    IF @ViewMode IS NULL OR @ViewMode NOT IN ('grid', 'list')
         THROW 50004, N'VALIDATION:View mode must be grid or list', 1;
 
-    MERGE app.ViewPreference AS target
+    MERGE app.ViewPreference WITH (HOLDLOCK) AS target
     USING (SELECT @UserId AS UserId, @ModuleKey AS ModuleKey) AS source
         ON target.UserId = source.UserId AND target.ModuleKey = source.ModuleKey
     WHEN MATCHED THEN

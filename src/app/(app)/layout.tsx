@@ -12,6 +12,7 @@ import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { getUpcomingAlerts, type UpcomingAlert } from "@/lib/repositories/upcoming-alerts";
 import { getUserPreference, type UserPreference } from "@/lib/repositories/user-preference";
+import { viewerWallClock } from "@/lib/viewer-day";
 import { ViewerTimeZone } from "@/components/shell/viewer-time-zone";
 import { IdleSignOut } from "@/modules/auth/components/idle-sign-out";
 import { CalendarAutoSync } from "@/modules/calendar-sync/components/calendar-auto-sync";
@@ -71,8 +72,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let stickies: StickyPreload | null = null;
   let preference: UserPreference | null = null;
   let raised: EscalationAlert[] = [];
+  const localNow = await viewerWallClock();
   [upcoming, projectOptions, preference, stickies, raised] = await Promise.all([
-    getUpcomingAlerts(session.userId).catch(() => []),
+    getUpcomingAlerts(session.userId, localNow).catch(() => []),
     listProjectOptions(session.userId).catch(() => []),
     getUserPreference(session.userId).catch(() => null),
     readPageStickies(pageUrl, session),

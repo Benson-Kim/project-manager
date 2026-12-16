@@ -87,7 +87,7 @@ export function ParkingLotItemSheet({
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const pendingNavRef = useRef<(() => void) | null>(null);
-  useUnsavedChangesGuard(isDirty);
+  const { markClean } = useUnsavedChangesGuard(isDirty);
 
   useEffect(() => {
     function handleBeforeNavigate(e: Event) {
@@ -103,6 +103,7 @@ export function ParkingLotItemSheet({
   }, [isDirty]);
 
   const close = () => {
+    markClean();
     setIsDirty(false);
     setShowUnsaved(false);
     setSummary(null);

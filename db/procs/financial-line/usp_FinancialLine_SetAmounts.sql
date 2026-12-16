@@ -13,6 +13,7 @@ CREATE OR ALTER PROCEDURE internal.usp_FinancialLine_SetAmounts
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
 
     SET @AmountsJson = ISNULL(@AmountsJson, N'[]');
     IF ISJSON(@AmountsJson) <> 1 OR LEFT(LTRIM(@AmountsJson), 1) <> N'['

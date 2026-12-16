@@ -142,6 +142,20 @@ BEGIN
     ELSE IF @PlannedHours < 0
         THROW 50004, N'VALIDATION:Planned hours cannot be negative', 1;
 
+    IF @AssigneeIds IS NOT NULL
+    BEGIN
+        IF ISJSON(@AssigneeIds) <> 1 OR LEFT(LTRIM(@AssigneeIds), 1) <> N'['
+            THROW 50004, N'VALIDATION:AssigneeIds must be a JSON array', 1;
+
+        IF EXISTS (
+            SELECT 1 FROM OPENJSON(@AssigneeIds) AS j
+            WHERE j.[type] <> 2
+               OR TRY_CAST(j.[value] AS INT) IS NULL
+               OR TRY_CAST(j.[value] AS INT) <= 0
+        )
+            THROW 50004, N'VALIDATION:AssigneeIds must contain valid integer ids', 1;
+    END;
+
     BEGIN TRAN;
 
     DECLARE @Locked INT;

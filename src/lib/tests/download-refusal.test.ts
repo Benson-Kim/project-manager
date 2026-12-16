@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { failedDownload, refuseBusyDownload, refuseDownload } from "../download-refusal";
-import { AppError } from "../errors";
+import { AppError, DatabaseTimeoutError, DatabaseUnavailableError } from "../errors";
 import { PdfLimitError } from "../pdf";
 
 const link = new Request("http://localhost/x?q=<script>", {
@@ -46,6 +46,8 @@ describe("a download that cannot be given", () => {
       expect(failed.status).toBe(500);
       expect(await failed.text()).not.toContain("secret table");
       expect(error).toHaveBeenCalledOnce();
+      expect(failedDownload(link, "x", new DatabaseUnavailableError()).status).toBe(503);
+      expect(failedDownload(link, "x", new DatabaseTimeoutError()).status).toBe(503);
     } finally {
       error.mockRestore();
     }

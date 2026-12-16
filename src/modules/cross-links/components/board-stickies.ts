@@ -1,6 +1,24 @@
 import { stickySeat } from "@/lib/sticky/palette";
 import type { CrossLinkItem } from "../schemas/cross-link";
 
+/** Composite slot identity so two rows sharing an anchorKey never mask each other's stickies. */
+export function mountedSlotKey(
+  entityId: number | null | undefined,
+  subEntityId: number | null | undefined,
+  anchorKey: string,
+): string {
+  return `${entityId ?? ""}:${subEntityId ?? ""}:${anchorKey}`;
+}
+
+function endMounted(
+  end: { entityId?: number | null; subEntityId?: number | null; anchorKey?: string | null },
+  mounted: ReadonlySet<string>,
+): boolean {
+  const key = end.anchorKey;
+  if (!key) return false;
+  return mounted.has(mountedSlotKey(end.entityId, end.subEntityId, key)) || mounted.has(key);
+}
+
 /**
  * The cross-links this screen draws as sticky notes. A link whose end sits in a slot on the page
  * is already marked beside that text, so it is left alone; the rest are notes on the board. A
@@ -13,8 +31,7 @@ export function crossLinksOnBoard(
   const placed: CrossLinkItem[] = [];
   const seen = new Set<number>();
   for (const link of links) {
-    const key = link.here.anchorKey;
-    if (key && mountedAnchorKeys.has(key)) continue;
+    if (endMounted(link.here, mountedAnchorKeys)) continue;
     if (seen.has(link.crossLinkId)) continue;
     if (isSameScreenBothEnds(link) && !hasMountedEnd(link, mountedAnchorKeys)) {
       seen.add(link.crossLinkId);
@@ -33,10 +50,7 @@ function isSameScreenBothEnds(link: CrossLinkItem): boolean {
 }
 
 function hasMountedEnd(link: CrossLinkItem, mounted: ReadonlySet<string>): boolean {
-  return Boolean(
-    (link.endA.anchorKey && mounted.has(link.endA.anchorKey)) ||
-    (link.endB.anchorKey && mounted.has(link.endB.anchorKey)),
-  );
+  return endMounted(link.endA, mounted) || endMounted(link.endB, mounted);
 }
 
 /**

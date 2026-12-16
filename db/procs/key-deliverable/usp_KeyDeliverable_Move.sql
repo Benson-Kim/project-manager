@@ -107,6 +107,98 @@ BEGIN
         UPDATE former SET SortOrder = Rn WHERE SortOrder <> Rn;
     END;
 
+    -- Refuse moves that would make a coupled WBS + dependency cycle (ancestor/descendant link
+    -- or cross-branch loop through RollUp + CascadeDependencies).
+    IF @ParentKeyDeliverableId IS NOT NULL
+       AND ISNULL(@OldParent, 0) <> @ParentKeyDeliverableId
+       AND EXISTS (SELECT 1 FROM app.KeyDeliverableDependency
+                   WHERE ProjectId = @RowProjectId AND IsDeleted = 0)
+    BEGIN
+        DECLARE @Vertical TABLE (
+            NodeId    INT NOT NULL,
+            LineageId INT NOT NULL,
+            PRIMARY KEY (NodeId, LineageId)
+        );
+
+        ;WITH up AS (
+            SELECT KeyDeliverableId AS NodeId, KeyDeliverableId AS LineageId,
+                   ParentKeyDeliverableId, 0 AS Lvl
+            FROM app.KeyDeliverable
+            WHERE ProjectId = @RowProjectId AND IsDeleted = 0
+            UNION ALL
+            SELECT u.NodeId, p.KeyDeliverableId, p.ParentKeyDeliverableId, u.Lvl + 1
+            FROM up AS u
+            JOIN app.KeyDeliverable AS p
+                ON p.KeyDeliverableId = u.ParentKeyDeliverableId
+            WHERE p.ProjectId = @RowProjectId AND p.IsDeleted = 0 AND u.Lvl < 50
+        ),
+        down AS (
+            SELECT KeyDeliverableId AS NodeId, KeyDeliverableId AS LineageId, 0 AS Lvl
+            FROM app.KeyDeliverable
+            WHERE ProjectId = @RowProjectId AND IsDeleted = 0
+            UNION ALL
+            SELECT d.NodeId, c.KeyDeliverableId, d.Lvl + 1
+            FROM down AS d
+            JOIN app.KeyDeliverable AS c
+                ON c.ParentKeyDeliverableId = d.LineageId
+            WHERE c.ProjectId = @RowProjectId AND c.IsDeleted = 0 AND d.Lvl < 50
+        )
+        INSERT INTO @Vertical (NodeId, LineageId)
+        SELECT NodeId, LineageId FROM up
+        UNION
+        SELECT NodeId, LineageId FROM down;
+
+        IF EXISTS (
+            SELECT 1
+            FROM app.KeyDeliverableDependency AS d
+            JOIN @Vertical AS v
+                ON v.NodeId = d.SuccessorId AND v.LineageId = d.PredecessorId
+            WHERE d.ProjectId = @RowProjectId AND d.IsDeleted = 0
+        )
+            THROW 50004, N'VALIDATION:An item cannot depend on its own sub-item or summary', 1;
+
+        DECLARE @Reach TABLE (
+            SeedId    INT NOT NULL,
+            ReachedId INT NOT NULL,
+            PRIMARY KEY (SeedId, ReachedId)
+        );
+        INSERT INTO @Reach (SeedId, ReachedId)
+        SELECT DISTINCT SuccessorId, SuccessorId
+        FROM app.KeyDeliverableDependency
+        WHERE ProjectId = @RowProjectId AND IsDeleted = 0;
+
+        DECLARE @Added INT = 1, @Iter INT = 0;
+        WHILE @Added > 0 AND @Iter < 1000
+        BEGIN
+            INSERT INTO @Reach (SeedId, ReachedId)
+            SELECT DISTINCT r.SeedId, d.SuccessorId
+            FROM @Reach AS r
+            JOIN @Vertical AS v ON v.NodeId = r.ReachedId
+            JOIN app.KeyDeliverableDependency AS d
+                ON d.PredecessorId = v.LineageId
+               AND d.ProjectId = @RowProjectId
+               AND d.IsDeleted = 0
+            WHERE NOT EXISTS (
+                SELECT 1 FROM @Reach AS ex
+                WHERE ex.SeedId = r.SeedId AND ex.ReachedId = d.SuccessorId
+            );
+            SET @Added = @@ROWCOUNT;
+            SET @Iter = @Iter + 1;
+        END;
+
+        IF @Iter >= 1000 AND @Added > 0
+            THROW 50004, N'VALIDATION:Dependency chain is too deep to verify', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM app.KeyDeliverableDependency AS d
+            JOIN @Reach AS r ON r.SeedId = d.SuccessorId
+            JOIN @Vertical AS v ON v.NodeId = r.ReachedId AND v.LineageId = d.PredecessorId
+            WHERE d.ProjectId = @RowProjectId AND d.IsDeleted = 0
+        )
+            THROW 50004, N'VALIDATION:That would make a loop of dependencies', 1;
+    END;
+
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Move', N'app.KeyDeliverable', CAST(@KeyDeliverableId AS NVARCHAR(64)), @RowProjectId, @DisplayName, @Before,
             (SELECT ParentKeyDeliverableId, SortOrder

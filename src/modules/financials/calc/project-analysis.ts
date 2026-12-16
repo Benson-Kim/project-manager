@@ -178,6 +178,8 @@ export interface ForecastInput {
   sprintWeeks: NumericInput;
   start: string;
   target?: string;
+  /** Non-working days ("YYYY-MM-DD") to exclude from working-day counts and finish dates. */
+  holidayDates?: readonly string[];
 }
 
 export interface ForecastResult {
@@ -199,6 +201,7 @@ export function deliveryForecast({
   sprintWeeks,
   start,
   target,
+  holidayDates = [],
 }: ForecastInput): ForecastResult {
   const v = toNumber(velocity);
   const b = toNumber(backlog);
@@ -217,17 +220,20 @@ export function deliveryForecast({
   const sprints = Math.ceil(b / v);
   const weeks = sprints * len;
   const workingDays = weeks * 5;
-  // The span is inclusive of the start only when work can begin on it: a weekday
-  // start is the first working day, a weekend start pushes day one to Monday.
+  // The span is inclusive of the start only when work can begin on it: a working weekday
+  // start is the first working day; a weekend or marked holiday pushes day one forward.
   const startMs = parseDate(start);
-  const inclusive = startMs !== null && !isWeekend(startMs) ? workingDays - 1 : workingDays;
-  const finish = workingDays > 0 ? addWorkingDays({ start, days: inclusive }) : { dateMs: null };
+  const holidays = new Set(holidayDates);
+  const startIsWorking = startMs !== null && !isWeekend(startMs) && !holidays.has(start);
+  const inclusive = startIsWorking ? workingDays - 1 : workingDays;
+  const finish =
+    workingDays > 0 ? addWorkingDays({ start, days: inclusive, holidayDates }) : { dateMs: null };
 
   let weeksAvailable: number | null = null;
   let requiredVelocity: number | null = null;
   if (target) {
-    const span = duration({ start, end: target });
-    if (span.workingDays !== null && span.workingDays > 0) {
+    const span = duration({ start, end: target, holidayDates });
+    if (!span.reversed && span.workingDays !== null && span.workingDays > 0) {
       weeksAvailable = span.workingDays / 5;
       requiredVelocity = b / (weeksAvailable / len);
     }
@@ -261,8 +267,62 @@ export interface BusinessCaseResult {
   totalReturn: number | null;
 }
 
-const npvOf = (initial: number, flows: number[], rate: number): number =>
-  flows.reduce((total, flow, index) => total + flow / (1 + rate) ** (index + 1), -initial);
+/**
+ * Horner-form NPV evaluation in `v = 1 / (1 + rate)` so long horizons avoid overflow when
+ * computing powers `(1 + rate)^n`. Returns `NaN` for `rate <= -1`.
+ */
+const npvOf = (initial: number, flows: number[], rate: number): number => {
+  const factor = 1 + rate;
+  if (!(factor > 0)) return Number.NaN;
+  const inv = 1 / factor;
+  let acc = 0;
+  for (let i = flows.length - 1; i >= 0; i -= 1) {
+    acc = (acc + flows[i]!) * inv;
+  }
+  return acc - initial;
+};
+
+/** Ordered grid covering deep negative to very high (>1000%) rates for IRR bracketing. */
+const IRR_GRID = [
+  -0.9999, -0.99, -0.95, -0.9, -0.75, -0.5, -0.25, 0, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 100,
+  1_000, 10_000,
+];
+
+function solveIrr(outlay: number, cash: number[]): number | null {
+  if (cash.length === 0) return null;
+  let prevRate: number | null = null;
+  let prevValue: number | null = null;
+  for (const r of IRR_GRID) {
+    const val = npvOf(outlay, cash, r);
+    if (!Number.isFinite(val)) continue;
+    if (val === 0) return r * 100;
+    if (prevRate !== null && prevValue !== null && prevValue * val < 0) {
+      let low = prevRate;
+      let high = r;
+      let lowValue = prevValue;
+      for (let i = 0; i < 200; i += 1) {
+        const mid = (low + high) / 2;
+        const midValue = npvOf(outlay, cash, mid);
+        if (!Number.isFinite(midValue)) break;
+        if (midValue === 0) {
+          low = mid;
+          high = mid;
+          break;
+        }
+        if (lowValue * midValue <= 0) {
+          high = mid;
+        } else {
+          low = mid;
+          lowValue = midValue;
+        }
+      }
+      return ((low + high) / 2) * 100;
+    }
+    prevRate = r;
+    prevValue = val;
+  }
+  return null;
+}
 
 export function businessCase({ initial, rate, flows }: BusinessCaseInput): BusinessCaseResult {
   const outlay = toNumber(initial);
@@ -274,39 +334,31 @@ export function businessCase({ initial, rate, flows }: BusinessCaseInput): Busin
   }
 
   const cash = numbers as number[];
-  const npv = npvOf(outlay, cash, annualRate / 100);
-  const discounted = cash.map((flow, index) => flow / (1 + annualRate / 100) ** (index + 1));
+  const r = annualRate / 100;
+  const npvRaw = npvOf(outlay, cash, r);
+  const npv = Number.isFinite(npvRaw) ? npvRaw : null;
+  const discounted =
+    r > -1
+      ? cash.map((flow, index) => {
+          const v = flow / (1 + r) ** (index + 1);
+          return Number.isFinite(v) ? v : 0;
+        })
+      : [];
 
-  // IRR by bisection over a wide, sane bracket.
-  let irr: number | null = null;
-  let low = -0.9999;
-  let high = 10;
-  let lowValue = npvOf(outlay, cash, low);
-  const highValue = npvOf(outlay, cash, high);
-  if (Number.isFinite(lowValue) && Number.isFinite(highValue) && lowValue * highValue <= 0) {
-    for (let i = 0; i < 200; i += 1) {
-      const mid = (low + high) / 2;
-      const midValue = npvOf(outlay, cash, mid);
-      if (lowValue * midValue <= 0) {
-        high = mid;
-      } else {
-        low = mid;
-        lowValue = midValue;
+  const irr = solveIrr(outlay, cash);
+
+  // Simple payback on undiscounted flows. Zero or negative outlay is repaid immediately.
+  let paybackYears: number | null = outlay <= 0 ? 0 : null;
+  if (outlay > 0) {
+    let cumulative = 0;
+    for (let year = 0; year < cash.length; year += 1) {
+      const before = cumulative;
+      cumulative += cash[year]!;
+      if (before < outlay && cumulative >= outlay && cash[year]! > 0) {
+        const shortfall = outlay - before;
+        paybackYears = year + shortfall / cash[year]!;
+        break;
       }
-    }
-    irr = ((low + high) / 2) * 100;
-  }
-
-  // Simple payback on undiscounted flows.
-  let cumulative = 0;
-  let paybackYears: number | null = null;
-  for (let year = 0; year < cash.length; year += 1) {
-    const before = cumulative;
-    cumulative += cash[year];
-    if (before < outlay && cumulative >= outlay) {
-      const shortfall = outlay - before;
-      paybackYears = year + shortfall / cash[year];
-      break;
     }
   }
 
@@ -488,13 +540,16 @@ export interface ResourceResult {
   capacityForSameSpan: number | null;
 }
 
-/** Parse a loose list such as "6, 9, 4, 11" or "6 9 4 11" into numbers. */
+const SERIES_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+/** Parse a loose list such as "6, 9, 4, 11" or "6 9 4 11" into finite numbers. */
 export function parseSeries(input: string): number[] {
   return input
-    .split(/[^0-9.+-]+/)
+    .split(/[\s,;]+/)
     .map((part) => part.trim())
-    .filter((part) => part !== "" && !Number.isNaN(Number(part)))
-    .map(Number);
+    .filter((part) => SERIES_NUMBER.test(part))
+    .map(Number)
+    .filter(Number.isFinite);
 }
 
 /**

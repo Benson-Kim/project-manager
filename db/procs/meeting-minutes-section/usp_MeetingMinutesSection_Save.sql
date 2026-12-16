@@ -53,6 +53,12 @@ BEGIN
 
     BEGIN TRAN;
 
+    DECLARE @Locked INT;
+    SELECT @Locked = MeetingId FROM app.Meeting WITH (UPDLOCK, HOLDLOCK)
+    WHERE MeetingId = @MeetingId AND IsDeleted = 0;
+    IF @Locked IS NULL
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
+
     IF @Id IS NULL
     BEGIN
         IF @SectionKey IS NOT NULL

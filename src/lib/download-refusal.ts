@@ -1,3 +1,4 @@
+import { isDatabaseTimeout, isDatabaseUnavailable } from "./errors";
 import { emptyReply, NO_STORE, retryAfter } from "./http-replies";
 import { safeErrorMeta } from "./log";
 import { messages } from "./messages";
@@ -8,13 +9,14 @@ const M = messages.downloadRefused;
 
 const REFUSAL_POLICY = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
-type RefusalStatus = 401 | 404 | 422 | 429 | 500;
+type RefusalStatus = 401 | 404 | 422 | 429 | 500 | 503;
 
 const REASON: Record<Exclude<RefusalStatus, 429>, string> = {
   401: messages.errors.UNAUTHENTICATED,
   404: M.unavailable,
   422: M.tooLarge,
   500: messages.errors.INTERNAL,
+  503: messages.errors.databaseUnavailable,
 };
 
 function refusalPage(reason: string): string {
@@ -74,6 +76,10 @@ export function refuseBusyDownload(
 export function failedDownload(request: Request, name: string, err: unknown): Response {
   if (err instanceof PdfLimitError) return refuseDownload(request, 422);
   if (isRowUnavailable(err)) return refuseDownload(request, 404);
+  if (isDatabaseUnavailable(err)) return refuseDownload(request, 503);
+  if (isDatabaseTimeout(err)) {
+    return refuse(request, 503, messages.errors.databaseTimeout, NO_STORE);
+  }
   console.error(`[exports.${name}] failed:`, safeErrorMeta(err));
   return refuseDownload(request, 500);
 }

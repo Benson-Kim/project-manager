@@ -39,23 +39,27 @@ export function useFinancialAction() {
     ) => {
       reset();
       startTransition(async () => {
-        const result = await call();
-        if (result.ok) {
-          const title = typeof success === "function" ? success(result.data) : success;
-          toast({ variant: "success", title });
-          announce(title);
-          onSuccess?.(result.data);
-          router.refresh();
-          notifySaved();
-          return;
+        try {
+          const result = await call();
+          if (result.ok) {
+            const title = typeof success === "function" ? success(result.data) : success;
+            toast({ variant: "success", title });
+            announce(title);
+            onSuccess?.(result.data);
+            router.refresh();
+            notifySaved();
+            return;
+          }
+          if (result.error.code === "UNAUTHENTICATED") {
+            router.push("/login?reason=expired");
+            return;
+          }
+          setFieldErrors(result.error.fieldErrors ?? {});
+          setSummary(result.error.message);
+          setConflict(result.error.code === "CONFLICT");
+        } catch {
+          setSummary(messages.errors.INTERNAL);
         }
-        if (result.error.code === "UNAUTHENTICATED") {
-          router.push("/login?reason=expired");
-          return;
-        }
-        setFieldErrors(result.error.fieldErrors ?? {});
-        setSummary(result.error.message);
-        setConflict(result.error.code === "CONFLICT");
       });
     },
     [announce, reset, router, toast],
@@ -64,7 +68,6 @@ export function useFinancialAction() {
   const reload = useCallback(() => {
     reset();
     router.refresh();
-    notifySaved();
   }, [reset, router]);
 
   return {

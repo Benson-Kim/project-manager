@@ -37,17 +37,25 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.ufn_LookupList_CanEdit(@ActorRole, @ActorUserId) WHERE CanEdit = 1)
         THROW 50003, N'FORBIDDEN_ROW:Only administrators and project managers can edit dropdown lists', 1;
 
-    DECLARE @CurrentVer BIGINT;
-    SELECT @CurrentVer = CAST(RowVer AS BIGINT) FROM app.LookupList WHERE ListKey = @ListKey;
-    IF @CurrentVer IS NULL
-        THROW 50001, N'NOT_FOUND:Dropdown list not found', 1;
-    IF @CurrentVer <> @RowVer
-        THROW 50002, N'CONFLICT:The list was changed by someone else', 1;
-
-    IF ISJSON(@OptionsJson) IS NULL OR ISJSON(@OptionsJson) = 0 OR LEFT(LTRIM(@OptionsJson), 1) <> N'['
+    IF @OptionsJson IS NULL OR ISJSON(@OptionsJson) <> 1 OR LEFT(LTRIM(@OptionsJson), 1) <> N'['
         THROW 50004, N'VALIDATION:Options must be a JSON array', 1;
     IF EXISTS (SELECT 1 FROM OPENJSON(@OptionsJson) WHERE [type] <> 5)
         THROW 50004, N'VALIDATION:Each option must be an object', 1;
+
+    DECLARE @Raw TABLE (
+        Ord   INT           NOT NULL PRIMARY KEY,
+        RawId NVARCHAR(100) NULL,
+        Label NVARCHAR(400) NULL,
+        Color NVARCHAR(40)  NULL
+    );
+    INSERT INTO @Raw (Ord, RawId, Label, Color)
+    SELECT CAST(j.[key] AS INT) + 1, o.id, TRIM(o.label), NULLIF(TRIM(o.color), N'')
+    FROM OPENJSON(@OptionsJson) j
+    CROSS APPLY OPENJSON(j.[value])
+        WITH (id NVARCHAR(100) '$.id', label NVARCHAR(400) '$.label', color NVARCHAR(40) '$.color') o;
+
+    IF EXISTS (SELECT 1 FROM @Raw WHERE RawId IS NOT NULL AND TRY_CAST(RawId AS INT) IS NULL)
+        THROW 50004, N'VALIDATION:Each option id must be an integer', 1;
 
     DECLARE @In TABLE (
         Ord            INT           NOT NULL PRIMARY KEY,
@@ -56,10 +64,8 @@ BEGIN
         Color          NVARCHAR(40)  NULL
     );
     INSERT INTO @In (Ord, LookupOptionId, Label, Color)
-    SELECT CAST(j.[key] AS INT) + 1, o.id, TRIM(o.label), NULLIF(TRIM(o.color), N'')
-    FROM OPENJSON(@OptionsJson) j
-    CROSS APPLY OPENJSON(j.[value])
-        WITH (id INT '$.id', label NVARCHAR(400) '$.label', color NVARCHAR(40) '$.color') o;
+    SELECT Ord, TRY_CAST(RawId AS INT), Label, Color
+    FROM @Raw;
 
     IF EXISTS (SELECT 1 FROM @In WHERE Label IS NULL OR LEN(Label) = 0 OR LEN(Label) > 50)
         THROW 50004, N'VALIDATION:Each option needs a name of up to 50 characters', 1;
@@ -71,6 +77,18 @@ BEGIN
     IF EXISTS (SELECT 1 FROM @In WHERE LookupOptionId IS NOT NULL
                GROUP BY LookupOptionId HAVING COUNT(*) > 1)
         THROW 50004, N'VALIDATION:An option appears twice', 1;
+
+    BEGIN TRAN;
+
+    DECLARE @CurrentVer BIGINT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    FROM app.LookupList WITH (UPDLOCK, HOLDLOCK)
+    WHERE ListKey = @ListKey;
+    IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:Dropdown list not found', 1;
+    IF @CurrentVer <> @RowVer
+        THROW 50002, N'CONFLICT:The list was changed by someone else', 1;
+
     IF EXISTS (SELECT 1 FROM @In i
                WHERE i.LookupOptionId IS NOT NULL
                  AND NOT EXISTS (SELECT 1 FROM app.LookupOption o
@@ -99,8 +117,6 @@ BEGIN
                             FOR JSON PATH)) AS options
          FROM app.LookupList l WHERE l.ListKey = @ListKey
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
-
-    BEGIN TRAN;
 
     -- 1. Retire the live options left out.
     UPDATE o SET IsDeleted = 1, DeletedAtUtc = SYSUTCDATETIME(), DeletedBy = @ActorUserId
@@ -261,7 +277,10 @@ BEGIN
     -- 5. Move the list's RowVer so a stale editor gets CONFLICT (and set row colouring).
     UPDATE app.LookupList SET TintRows = ISNULL(@TintRows, TintRows),
                               UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
-    WHERE ListKey = @ListKey;
+    WHERE ListKey = @ListKey
+      AND CAST(RowVer AS BIGINT) = @RowVer;
+    IF @@ROWCOUNT = 0
+        THROW 50002, N'CONFLICT:The list was changed by someone else', 1;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.LookupList', @ListKey, @Before,

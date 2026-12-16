@@ -26,7 +26,8 @@ import { GOVERNANCE_LOG_KINDS, governanceLogPermission } from "@/modules/meeting
 import { listDeliverableOptions } from "@/modules/key-deliverables/repository/key-deliverables";
 import { ParticipantsPanel } from "@/modules/meetings/components/participants-panel";
 import { getMeetingRoster, getMeetingWorkspace } from "@/modules/meetings/repository/meetings";
-import { mentionPeople, todayIso } from "@/modules/meetings/schemas/minutes";
+import { mentionPeople } from "@/modules/meetings/schemas/minutes";
+import { viewerToday } from "@/lib/viewer-day";
 import { listPrintTemplates } from "@/modules/meetings/repository/print-templates";
 import { templatesFor } from "@/modules/meetings/schemas/print-layout";
 import { EditSessionScope } from "@/modules/edit-sessions/components/edit-presence";
@@ -159,7 +160,7 @@ export default async function MeetingPage({
                           pointViews={pointViews}
                           sectionViews={sectionViews}
                           roster={roster.entries}
-                          today={todayIso()}
+                          today={await viewerToday()}
                           meetingsHref={listHref}
                           canCreate={allows("meetings:create")}
                           canEdit={allows("meetings:update")}

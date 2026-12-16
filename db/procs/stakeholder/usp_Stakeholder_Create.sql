@@ -65,6 +65,8 @@ BEGIN
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'stakeholder.communication-frequency', @Label = @CommunicationFrequency OUTPUT;
 
+    SET @EmailAddress = NULLIF(LTRIM(RTRIM(@EmailAddress)), N'');
+
     BEGIN TRAN;
 
     DECLARE @Email NVARCHAR(320) = NULLIF(LTRIM(RTRIM(@EmailAddress)), N'');

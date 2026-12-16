@@ -237,6 +237,7 @@ export function MinutesEditor({
   const answer = useCallback(
     (next: MeetingWorkspace | null, refresh = false) => {
       if (next) setShown((current) => (next.stamp >= current.stamp ? next : current));
+      notifySaved();
       if (!next || refresh) router.refresh();
     },
     [router],
@@ -503,7 +504,6 @@ export function MinutesEditor({
             onClick={() => {
               setFailure(null);
               router.refresh();
-              notifySaved();
             }}
           >
             {M.reload}

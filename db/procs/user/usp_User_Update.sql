@@ -20,7 +20,9 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    IF @DisplayName IS NULL OR LTRIM(RTRIM(@DisplayName)) = N''
+    SET @DisplayName = LTRIM(RTRIM(@DisplayName));
+    SET @Email = NULLIF(LTRIM(RTRIM(@Email)), N'');
+    IF @DisplayName IS NULL OR @DisplayName = N''
         THROW 50004, N'VALIDATION:DisplayName is required', 1;
     IF NOT EXISTS (SELECT 1 FROM auth.Role WHERE RoleId = @RoleId)
         THROW 50004, N'VALIDATION:Unknown role', 1;
@@ -34,14 +36,11 @@ BEGIN
     DECLARE @Before NVARCHAR(MAX);
     SELECT @Before = (SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword, SessionVersion
                       FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM auth.[User]
+    FROM auth.[User] WITH (UPDLOCK, HOLDLOCK)
     WHERE UserId = @UserId AND IsDeleted = 0;
 
     IF @Before IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:User not found', 1;
-    END;
 
     UPDATE auth.[User]
     SET DisplayName = @DisplayName,
@@ -60,15 +59,13 @@ BEGIN
       AND CAST(RowVer AS BIGINT) = @RowVer;
 
     IF @@ROWCOUNT = 0
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONFLICT:User was changed by someone else — reload and retry', 1;
-    END;
 
     -- ADR-0089: the account's person follows the account.
     UPDATE app.Person
     SET DisplayName = LEFT(@DisplayName, 200),
-        Email = CASE WHEN EXISTS (SELECT 1 FROM app.Person o
+        Email = CASE WHEN @Email IS NOT NULL
+                      AND EXISTS (SELECT 1 FROM app.Person o WITH (UPDLOCK, HOLDLOCK)
                                   WHERE o.Email = @Email AND o.IsDeleted = 0
                                     AND (o.UserId IS NULL OR o.UserId <> @UserId))
                      THEN NULL ELSE @Email END,
@@ -79,7 +76,7 @@ BEGIN
     UPDATE t SET Assignee = @DisplayName
     FROM app.TodoItem t
     JOIN app.Person p ON p.PersonId = t.AssigneePersonId
-    WHERE p.UserId = @UserId AND t.IsDeleted = 0 AND t.Assignee <> @DisplayName;
+    WHERE p.UserId = @UserId AND t.IsDeleted = 0 AND ISNULL(t.Assignee, N'') <> @DisplayName;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Update', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,

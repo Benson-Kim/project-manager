@@ -92,7 +92,7 @@ export function CalendarFeedSetting({ feed }: { feed: CalendarFeed | null }) {
           </div>
         </div>
       ) : feed ? (
-        <p className="text-ink-muted" data-testid="calendar-feed-status">
+        <p className="text-ink-muted" data-testid="calendar-feed-status" suppressHydrationWarning>
           {M.createdOn(formatDateTime(feed.createdAt))}{" "}
           {feed.lastUsedAt ? M.lastUsed(formatDateTime(feed.lastUsedAt)) : M.neverUsed}
         </p>

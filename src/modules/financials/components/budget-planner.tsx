@@ -398,7 +398,7 @@ export function BudgetPlanner({
 
       {opened ? (
         <LineSheet
-          key={`${opened.id}:${opened.rowVer}`}
+          key={opened.id}
           sheet={sheet}
           line={opened}
           open

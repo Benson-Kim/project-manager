@@ -116,6 +116,11 @@ export function DailyActivitySheet({
     setConfirmDelete,
     onSubmit,
     onDelete,
+    markDirty,
+    showUnsaved,
+    setShowUnsaved,
+    requestClose,
+    discardAndNavigate,
   } = useSheetFormActions({
     isEdit: activity !== null,
     onSuccess: close,
@@ -155,345 +160,366 @@ export function DailyActivitySheet({
     : messages.dailyActivities.newActivity;
 
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
-      title={title}
-    >
-      <form
-        noValidate
-        onBlur={canEdit ? form.onBlur : undefined}
-        onSubmit={onSubmit}
-        data-testid="daily-activity-form"
-        className="flex flex-col gap-5"
+    <>
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+        title={title}
       >
-        <ErrorSummary message={summary} />
-        <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
-        <input type="hidden" name="projectId" value={activity?.ProjectId ?? projectId ?? 0} />
-        {activity ? (
-          <>
-            <input type="hidden" name="dailyActivityId" value={activity.DailyActivityId} />
-            <input type="hidden" name="rowVer" value={activity.RowVer} />
-            <StoredDates
-              dates={{
-                requestDate: activity.RequestDate,
-                completeDate: activity.CompleteDate,
-              }}
-            />
-          </>
-        ) : null}
+        <form
+          noValidate
+          onChange={canEdit ? markDirty : undefined}
+          onBlur={canEdit ? form.onBlur : undefined}
+          onSubmit={onSubmit}
+          data-testid="daily-activity-form"
+          className="flex flex-col gap-5"
+        >
+          <ErrorSummary message={summary} />
+          <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
+          <input type="hidden" name="projectId" value={activity?.ProjectId ?? projectId ?? 0} />
+          {activity ? (
+            <>
+              <input type="hidden" name="dailyActivityId" value={activity.DailyActivityId} />
+              <input type="hidden" name="rowVer" value={activity.RowVer} />
+              <StoredDates
+                dates={{
+                  requestDate: activity.RequestDate,
+                  completeDate: activity.CompleteDate,
+                }}
+              />
+            </>
+          ) : null}
 
-        <fieldset disabled={!canEdit} className="flex flex-col gap-5">
-          {/* ── Activity section ── */}
-          <section aria-labelledby="activity-section-heading" className="flex flex-col gap-4">
-            <SectionHeading id="activity-section-heading">
-              {messages.dailyActivities.activitySection}
-            </SectionHeading>
-            <Field label={messages.dailyActivities.task} name="task" errors={form.errors.task}>
-              <Textarea name="task" rows={3} defaultValue={activity?.Task ?? ""} />
-            </Field>
-            <Field
-              label={messages.dailyActivities.myActivity}
-              name="myActivity"
-              errors={form.errors.myActivity}
-            >
-              <Textarea name="myActivity" rows={3} defaultValue={activity?.MyActivity ?? ""} />
-            </Field>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <fieldset disabled={!canEdit} className="flex flex-col gap-5">
+            {/* ── Activity section ── */}
+            <section aria-labelledby="activity-section-heading" className="flex flex-col gap-4">
+              <SectionHeading id="activity-section-heading">
+                {messages.dailyActivities.activitySection}
+              </SectionHeading>
+              <Field label={messages.dailyActivities.task} name="task" errors={form.errors.task}>
+                <Textarea name="task" rows={3} defaultValue={activity?.Task ?? ""} />
+              </Field>
               <Field
-                label={messages.dailyActivities.activityDate}
-                name="activityDate"
-                errors={form.errors.activityDate}
+                label={messages.dailyActivities.myActivity}
+                name="myActivity"
+                errors={form.errors.myActivity}
               >
-                <DatePicker
+                <Textarea name="myActivity" rows={3} defaultValue={activity?.MyActivity ?? ""} />
+              </Field>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Field
+                  label={messages.dailyActivities.activityDate}
                   name="activityDate"
-                  defaultValue={toDateInput(activity?.ActivityDate)}
-                />
-              </Field>
-              <Field
-                label={messages.dailyActivities.requestDate}
-                name="requestDate"
-                errors={form.errors.requestDate}
-              >
-                <DatePicker name="requestDate" defaultValue={toDateInput(activity?.RequestDate)} />
-              </Field>
-              <Field
-                label={messages.dailyActivities.completeDate}
-                name="completeDate"
-                errors={form.errors.completeDate}
-              >
-                <DatePicker
+                  errors={form.errors.activityDate}
+                >
+                  <DatePicker
+                    name="activityDate"
+                    defaultValue={toDateInput(activity?.ActivityDate)}
+                  />
+                </Field>
+                <Field
+                  label={messages.dailyActivities.requestDate}
+                  name="requestDate"
+                  errors={form.errors.requestDate}
+                >
+                  <DatePicker
+                    name="requestDate"
+                    defaultValue={toDateInput(activity?.RequestDate)}
+                  />
+                </Field>
+                <Field
+                  label={messages.dailyActivities.completeDate}
                   name="completeDate"
-                  defaultValue={toDateInput(activity?.CompleteDate)}
-                />
-              </Field>
-            </div>
-            <Field
-              label={messages.dailyActivities.activityStatus}
-              name="activityStatusId"
-              errors={form.errors.activityStatusId}
-            >
-              <ListSelect
-                list="daily-activity.status"
-                current={activity?.ActivityStatusId}
-                currentLabel={activity?.ActivityStatus}
+                  errors={form.errors.completeDate}
+                >
+                  <DatePicker
+                    name="completeDate"
+                    defaultValue={toDateInput(activity?.CompleteDate)}
+                  />
+                </Field>
+              </div>
+              <Field
+                label={messages.dailyActivities.activityStatus}
                 name="activityStatusId"
-                defaultValue={activity?.ActivityStatusId ? String(activity.ActivityStatusId) : ""}
-              >
-                <option value="">{messages.dailyActivities.noStatus}</option>
-              </ListSelect>
-            </Field>
-          </section>
-
-          {/* ── Details section ── */}
-          <section aria-labelledby="activity-details-heading" className="flex flex-col gap-4">
-            <SectionHeading id="activity-details-heading">
-              {messages.dailyActivities.detailsSection}
-            </SectionHeading>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                label={messages.dailyActivities.requester}
-                name="requester"
-                errors={form.errors.requester}
-              >
-                <PersonPicker
-                  personIdName="requesterPersonId"
-                  textName="requester"
-                  defaultPersonId={activity?.RequesterPersonId}
-                  defaultPersonName={activity?.RequesterPersonName}
-                  defaultText={activity?.Requester}
-                />
-              </Field>
-              <Field
-                label={messages.dailyActivities.assignedTo}
-                name="assignedTo"
-                errors={form.errors.assignedTo}
-              >
-                <PersonPicker
-                  personIdName="assignedToPersonId"
-                  textName="assignedTo"
-                  defaultPersonId={activity?.AssignedToPersonId}
-                  defaultPersonName={activity?.AssignedToPersonName}
-                  defaultText={activity?.AssignedTo}
-                />
-              </Field>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                label={messages.dailyActivities.contactMethod}
-                name="contactMethod"
-                errors={form.errors.contactMethod}
+                errors={form.errors.activityStatusId}
               >
                 <ListSelect
-                  list="daily-activity.contact-method"
-                  current={activity?.ContactMethod}
-                  name="contactMethod"
-                  defaultValue={activity?.ContactMethod ?? ""}
+                  list="daily-activity.status"
+                  current={activity?.ActivityStatusId}
+                  currentLabel={activity?.ActivityStatus}
+                  name="activityStatusId"
+                  defaultValue={activity?.ActivityStatusId ? String(activity.ActivityStatusId) : ""}
                 >
                   <option value="">{messages.dailyActivities.noStatus}</option>
                 </ListSelect>
               </Field>
-              <Field
-                label={messages.dailyActivities.taskType}
-                name="taskType"
-                errors={form.errors.taskType}
-              >
-                <ListSelect
-                  list="daily-activity.task-type"
-                  current={activity?.TaskType}
-                  name="taskType"
-                  defaultValue={activity?.TaskType ?? ""}
-                >
-                  <option value="">{messages.dailyActivities.allTaskTypes}</option>
-                </ListSelect>
-              </Field>
-            </div>
-          </section>
+            </section>
 
-          {/* ── Metrics section ── */}
-          <section aria-labelledby="activity-metrics-heading" className="flex flex-col gap-4">
-            <SectionHeading id="activity-metrics-heading">
-              {messages.dailyActivities.metricsSection}
-            </SectionHeading>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                label={messages.dailyActivities.timeSpent}
-                name="timeSpent"
-                errors={form.errors.timeSpent}
-              >
-                <Input
-                  type="number"
-                  name="timeSpent"
-                  min={0}
-                  max={9999.99}
-                  step={0.01}
-                  aria-label={`${messages.dailyActivities.timeSpent} (${messages.dailyActivities.timeSpentSuffix})`}
-                  defaultValue={
-                    activity?.TimeSpent !== null ? String(activity?.TimeSpent ?? "") : ""
-                  }
-                />
-              </Field>
-              <Field
-                label={messages.dailyActivities.progress}
-                name="progress"
-                errors={form.errors.progress}
-              >
-                <Input
-                  type="number"
-                  name="progress"
-                  min={0}
-                  max={100}
-                  aria-label={`${messages.dailyActivities.progress} (${messages.dailyActivities.progressSuffix})`}
-                  defaultValue={activity?.Progress !== null ? String(activity?.Progress ?? "") : ""}
-                />
-              </Field>
-            </div>
-            {hasProject ? (
-              <div
-                className="grid grid-cols-1 gap-4 sm:grid-cols-3"
-                role="group"
-                aria-label={T.section}
-              >
+            {/* ── Details section ── */}
+            <section aria-labelledby="activity-details-heading" className="flex flex-col gap-4">
+              <SectionHeading id="activity-details-heading">
+                {messages.dailyActivities.detailsSection}
+              </SectionHeading>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field
-                  label={T.keyDeliverable}
-                  name="keyDeliverableId"
-                  errors={form.errors.keyDeliverableId}
+                  label={messages.dailyActivities.requester}
+                  name="requester"
+                  errors={form.errors.requester}
                 >
-                  <LinkSelect
-                    name="keyDeliverableId"
-                    options={linkOptions.keyDeliverables}
-                    current={activity?.KeyDeliverableId ?? null}
-                  />
-                </Field>
-                <Field label={T.boardCard} name="boardCardId" errors={form.errors.boardCardId}>
-                  <LinkSelect
-                    name="boardCardId"
-                    options={linkOptions.boardCards}
-                    current={activity?.BoardCardId ?? null}
+                  <PersonPicker
+                    personIdName="requesterPersonId"
+                    textName="requester"
+                    defaultPersonId={activity?.RequesterPersonId}
+                    defaultPersonName={activity?.RequesterPersonName}
+                    defaultText={activity?.Requester}
+                    onSelect={canEdit ? markDirty : undefined}
                   />
                 </Field>
                 <Field
-                  label={T.financialLine}
-                  name="financialLineId"
-                  errors={form.errors.financialLineId}
+                  label={messages.dailyActivities.assignedTo}
+                  name="assignedTo"
+                  errors={form.errors.assignedTo}
                 >
-                  <LinkSelect
-                    name="financialLineId"
-                    options={linkOptions.financialLines}
-                    current={activity?.FinancialLineId ?? null}
+                  <PersonPicker
+                    personIdName="assignedToPersonId"
+                    textName="assignedTo"
+                    defaultPersonId={activity?.AssignedToPersonId}
+                    defaultPersonName={activity?.AssignedToPersonName}
+                    defaultText={activity?.AssignedTo}
+                    onSelect={canEdit ? markDirty : undefined}
                   />
                 </Field>
               </div>
-            ) : null}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Switch
-                name="isBillable"
-                label={T.billable}
-                defaultChecked={activity?.IsBillable ?? false}
-              />
-              <Field
-                label={T.hourlyRate}
-                name="hourlyRateSnapshot"
-                errors={form.errors.hourlyRateSnapshot}
-              >
-                <Input
-                  type="number"
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  label={messages.dailyActivities.contactMethod}
+                  name="contactMethod"
+                  errors={form.errors.contactMethod}
+                >
+                  <ListSelect
+                    list="daily-activity.contact-method"
+                    current={activity?.ContactMethod}
+                    name="contactMethod"
+                    defaultValue={activity?.ContactMethod ?? ""}
+                  >
+                    <option value="">{messages.dailyActivities.noStatus}</option>
+                  </ListSelect>
+                </Field>
+                <Field
+                  label={messages.dailyActivities.taskType}
+                  name="taskType"
+                  errors={form.errors.taskType}
+                >
+                  <ListSelect
+                    list="daily-activity.task-type"
+                    current={activity?.TaskType}
+                    name="taskType"
+                    defaultValue={activity?.TaskType ?? ""}
+                  >
+                    <option value="">{messages.dailyActivities.allTaskTypes}</option>
+                  </ListSelect>
+                </Field>
+              </div>
+            </section>
+
+            {/* ── Metrics section ── */}
+            <section aria-labelledby="activity-metrics-heading" className="flex flex-col gap-4">
+              <SectionHeading id="activity-metrics-heading">
+                {messages.dailyActivities.metricsSection}
+              </SectionHeading>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  label={messages.dailyActivities.timeSpent}
+                  name="timeSpent"
+                  errors={form.errors.timeSpent}
+                >
+                  <Input
+                    type="number"
+                    name="timeSpent"
+                    min={0}
+                    max={9999.99}
+                    step={0.01}
+                    aria-label={`${messages.dailyActivities.timeSpent} (${messages.dailyActivities.timeSpentSuffix})`}
+                    defaultValue={
+                      activity?.TimeSpent !== null ? String(activity?.TimeSpent ?? "") : ""
+                    }
+                  />
+                </Field>
+                <Field
+                  label={messages.dailyActivities.progress}
+                  name="progress"
+                  errors={form.errors.progress}
+                >
+                  <Input
+                    type="number"
+                    name="progress"
+                    min={0}
+                    max={100}
+                    aria-label={`${messages.dailyActivities.progress} (${messages.dailyActivities.progressSuffix})`}
+                    defaultValue={
+                      activity?.Progress !== null ? String(activity?.Progress ?? "") : ""
+                    }
+                  />
+                </Field>
+              </div>
+              {hasProject ? (
+                <div
+                  className="grid grid-cols-1 gap-4 sm:grid-cols-3"
+                  role="group"
+                  aria-label={T.section}
+                >
+                  <Field
+                    label={T.keyDeliverable}
+                    name="keyDeliverableId"
+                    errors={form.errors.keyDeliverableId}
+                  >
+                    <LinkSelect
+                      name="keyDeliverableId"
+                      options={linkOptions.keyDeliverables}
+                      current={activity?.KeyDeliverableId ?? null}
+                    />
+                  </Field>
+                  <Field label={T.boardCard} name="boardCardId" errors={form.errors.boardCardId}>
+                    <LinkSelect
+                      name="boardCardId"
+                      options={linkOptions.boardCards}
+                      current={activity?.BoardCardId ?? null}
+                    />
+                  </Field>
+                  <Field
+                    label={T.financialLine}
+                    name="financialLineId"
+                    errors={form.errors.financialLineId}
+                  >
+                    <LinkSelect
+                      name="financialLineId"
+                      options={linkOptions.financialLines}
+                      current={activity?.FinancialLineId ?? null}
+                    />
+                  </Field>
+                </div>
+              ) : null}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Switch
+                  name="isBillable"
+                  label={T.billable}
+                  defaultChecked={activity?.IsBillable ?? false}
+                />
+                <Field
+                  label={T.hourlyRate}
                   name="hourlyRateSnapshot"
-                  min={0}
-                  step={0.01}
-                  defaultValue={
-                    activity?.HourlyRateSnapshot != null ? String(activity.HourlyRateSnapshot) : ""
-                  }
+                  errors={form.errors.hourlyRateSnapshot}
+                >
+                  <Input
+                    type="number"
+                    name="hourlyRateSnapshot"
+                    min={0}
+                    step={0.01}
+                    defaultValue={
+                      activity?.HourlyRateSnapshot != null
+                        ? String(activity.HourlyRateSnapshot)
+                        : ""
+                    }
+                  />
+                </Field>
+              </div>
+              <Field
+                label={messages.dailyActivities.comments}
+                name="comments"
+                errors={form.errors.comments}
+              >
+                <RichTextEditor
+                  name="comments"
+                  defaultValue={activity?.Comments}
+                  imageUpload={{
+                    owner: "daily-activity",
+                    ownerId: activity?.DailyActivityId ?? null,
+                  }}
                 />
               </Field>
-            </div>
-            <Field
-              label={messages.dailyActivities.comments}
-              name="comments"
-              errors={form.errors.comments}
-            >
-              <RichTextEditor
-                name="comments"
-                defaultValue={activity?.Comments}
-                imageUpload={{
-                  owner: "daily-activity",
-                  ownerId: activity?.DailyActivityId ?? null,
-                }}
+            </section>
+
+            {/* ── Attachments (ADR-0026): saved activities only; uploads save at once ── */}
+            {activity && attachments ? (
+              <Attachments
+                owner="daily-activity"
+                ownerId={activity.DailyActivityId}
+                files={attachments}
+                canAdd={canEdit}
+                canRemove={canEdit}
+                uploadsEnabled={uploadsEnabled}
               />
-            </Field>
-          </section>
+            ) : null}
+          </fieldset>
 
-          {/* ── Attachments (ADR-0026): saved activities only; uploads save at once ── */}
-          {activity && attachments ? (
-            <Attachments
-              owner="daily-activity"
-              ownerId={activity.DailyActivityId}
-              files={attachments}
-              canAdd={canEdit}
-              canRemove={canEdit}
-              uploadsEnabled={uploadsEnabled}
-            />
-          ) : null}
-        </fieldset>
-
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-          {canEdit ? (
-            <Button type="submit" pending={pending} data-testid="daily-activity-save">
-              {messages.actions.save}
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+            {canEdit ? (
+              <Button type="submit" pending={pending} data-testid="daily-activity-save">
+                {messages.actions.save}
+              </Button>
+            ) : null}
+            <Button type="button" variant="secondary" onClick={requestClose}>
+              {messages.actions.cancel}
             </Button>
-          ) : null}
-          <Button type="button" variant="secondary" onClick={close}>
-            {messages.actions.cancel}
-          </Button>
-          {activity && canDelete ? (
+            {activity && canDelete ? (
+              <Button
+                type="button"
+                variant="danger"
+                data-testid="daily-activity-delete"
+                onClick={() => setConfirmDelete(true)}
+              >
+                {messages.actions.delete}
+              </Button>
+            ) : null}
+          </div>
+        </form>
+
+        {/* ── Build to-do section (req 13.1) — shown when viewing an existing activity and canCreateTodo ── */}
+        {activity && canCreateTodo ? (
+          <div className="flex flex-col gap-2 border-t border-line pt-4 px-4">
+            {buildSummary ? (
+              <p className="text-sm text-red-600" role="alert">
+                {buildSummary}
+              </p>
+            ) : null}
             <Button
               type="button"
-              variant="danger"
-              data-testid="daily-activity-delete"
-              onClick={() => setConfirmDelete(true)}
+              variant="secondary"
+              pending={buildPending}
+              data-testid="build-todo-from-activity"
+              onClick={onBuildTodo}
             >
-              {messages.actions.delete}
+              {messages.dailyActivities.buildTodo}
             </Button>
-          ) : null}
-        </div>
-      </form>
+          </div>
+        ) : null}
 
-      {/* ── Build to-do section (req 13.1) — shown when viewing an existing activity and canCreateTodo ── */}
-      {activity && canCreateTodo ? (
-        <div className="flex flex-col gap-2 border-t border-line pt-4 px-4">
-          {buildSummary ? (
-            <p className="text-sm text-red-600" role="alert">
-              {buildSummary}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            variant="secondary"
-            pending={buildPending}
-            data-testid="build-todo-from-activity"
-            onClick={onBuildTodo}
-          >
-            {messages.dailyActivities.buildTodo}
-          </Button>
-        </div>
-      ) : null}
-
-      {activity ? (
-        <ConfirmDialog
-          open={confirmDelete}
-          onOpenChange={setConfirmDelete}
-          title={messages.confirmDelete.title(
-            messages.dailyActivities.entity,
-            activity.Task ?? activity.MyActivity ?? messages.app.untitled,
-          )}
-          body={messages.confirmDelete.body}
-          confirmLabel={messages.actions.delete}
-          onConfirm={onDelete}
-          pending={pending}
-        />
-      ) : null}
-    </Sheet>
+        {activity ? (
+          <ConfirmDialog
+            open={confirmDelete}
+            onOpenChange={setConfirmDelete}
+            title={messages.confirmDelete.title(
+              messages.dailyActivities.entity,
+              activity.Task ?? activity.MyActivity ?? messages.app.untitled,
+            )}
+            body={messages.confirmDelete.body}
+            confirmLabel={messages.actions.delete}
+            onConfirm={onDelete}
+            pending={pending}
+          />
+        ) : null}
+      </Sheet>
+      <ConfirmDialog
+        open={showUnsaved}
+        onOpenChange={setShowUnsaved}
+        title={messages.feedback.unsavedChangesTitle}
+        body={messages.feedback.unsavedChangesBody}
+        confirmLabel={messages.feedback.discard}
+        onConfirm={discardAndNavigate}
+        pending={false}
+      />
+    </>
   );
 }

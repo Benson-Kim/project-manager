@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
+import { messages } from "@/lib/messages";
 import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
 import { addCanvasNodeAction, moveCanvasNodesAction, removeCanvasNodeAction } from "../../actions";
 import {
@@ -62,13 +63,17 @@ export function useCanvasNodes(canvasId: number, items: readonly CanvasItem[], r
     const before = overlay;
     const forget = undoable ? remember(nodesBack(shown, changes)) : undefined;
     setOverlay((current) => new Map([...current, ...changes]));
-    const result = await enqueue(save);
-    if (result.ok) {
-      notifySaved();
-      return true;
+    try {
+      const result = await enqueue(save);
+      if (result.ok) {
+        notifySaved();
+        return true;
+      }
+      toast({ variant: "error", title: firstError(result.error) });
+    } catch {
+      toast({ variant: "error", title: messages.errors.INTERNAL });
     }
     forget?.();
-    toast({ variant: "error", title: firstError(result.error) });
     setOverlay((current) => rollbackPlacements(current, changes, before));
     return false;
   };

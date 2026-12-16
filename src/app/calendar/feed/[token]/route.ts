@@ -1,4 +1,5 @@
 import { emptyReply, retryAfter } from "@/lib/http-replies";
+import { jsonRouteError } from "@/lib/http/route-error";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { messages } from "@/lib/messages";
 import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
@@ -21,32 +22,36 @@ const REFRESH_MINUTES = 60;
 const notFound = () => emptyReply(404);
 
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
-  const origin = publicOrigin();
-  if (origin === null) return notFound();
-  const raw = (await params).token;
-  if (!raw.endsWith(".ics")) return notFound();
-  const userId = await resolveCalendarFeed(raw.slice(0, -4));
-  if (userId === null) return notFound();
-  const slot = takeUserSlot("exports", userId);
-  if (!slot.allowed) return emptyReply(429, retryAfter(slot));
-  // No viewer here: the server's own day decides the window.
-  const today = new Date().toISOString().slice(0, 10);
-  const events = await loadTodoEvents({
-    actorUserId: userId,
-    projectId: null,
-    onlyMine: true,
-    window: feedWindow(today),
-    today,
-    origin,
-  });
-  return icsResponse(
-    icsCalendar({
-      name: messages.calendarSync.calendarName,
-      events,
-      now: new Date(),
-      refreshMinutes: REFRESH_MINUTES,
-    }),
-    "modulus-todos.ics",
-    false,
-  );
+  try {
+    const origin = publicOrigin();
+    if (origin === null) return notFound();
+    const raw = (await params).token;
+    if (!raw.endsWith(".ics")) return notFound();
+    const userId = await resolveCalendarFeed(raw.slice(0, -4));
+    if (userId === null) return notFound();
+    const slot = takeUserSlot("exports", userId);
+    if (!slot.allowed) return emptyReply(429, retryAfter(slot));
+    // No viewer here: the server's own day decides the window.
+    const today = new Date().toISOString().slice(0, 10);
+    const events = await loadTodoEvents({
+      actorUserId: userId,
+      projectId: null,
+      onlyMine: true,
+      window: feedWindow(today),
+      today,
+      origin,
+    });
+    return icsResponse(
+      icsCalendar({
+        name: messages.calendarSync.calendarName,
+        events,
+        now: new Date(),
+        refreshMinutes: REFRESH_MINUTES,
+      }),
+      "modulus-todos.ics",
+      false,
+    );
+  } catch (err) {
+    return jsonRouteError("calendar.feed", err);
+  }
 }

@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { TONES } from "@/components/ui/tones";
 import { OVERRIDABLE_MODULES, OVERRIDE_VERBS, type PermissionOverride } from "@/lib/auth/rbac";
 import type { AccessLevel } from "@/lib/auth/types";
+import { notifySaved } from "@/lib/cross-window";
 import { messages } from "@/lib/messages";
 import { setProjectPermissionsAction } from "../actions";
 import type { PermissionTemplate } from "../schemas/permission-template";
@@ -123,18 +124,23 @@ function PermissionsEditor({
 
   const save = () =>
     startTransition(async () => {
-      const result = await setProjectPermissionsAction({
-        projectId,
-        userId: target.userId,
-        overrides: overridesFrom(target.accessLevel, choices),
-      });
-      if (result.ok) {
-        onSaved(target.userId, result.data);
-        toast({ variant: "success", title: P.saved(target.personName) });
-        announce(P.saved(target.personName));
-        onDone();
-      } else {
-        setSummary(result.error.message);
+      try {
+        const result = await setProjectPermissionsAction({
+          projectId,
+          userId: target.userId,
+          overrides: overridesFrom(target.accessLevel, choices),
+        });
+        if (result.ok) {
+          onSaved(target.userId, result.data);
+          toast({ variant: "success", title: P.saved(target.personName) });
+          announce(P.saved(target.personName));
+          notifySaved();
+          onDone();
+        } else {
+          setSummary(result.error.message);
+        }
+      } catch {
+        setSummary(messages.errors.INTERNAL);
       }
     });
 

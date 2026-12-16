@@ -102,9 +102,13 @@ function DayPicker({
 
   useEffect(() => {
     let live = true;
-    void listPeopleAction({}).then((result) => {
-      if (live && result.ok) setPeople(result.data.filter((p) => p.canSetTimeOff && !p.isMe));
-    });
+    void listPeopleAction({})
+      .then((result) => {
+        if (live && result.ok) setPeople(result.data.filter((p) => p.canSetTimeOff && !p.isMe));
+      })
+      .catch(() => {
+        if (live) setPeople([]);
+      });
     return () => {
       live = false;
     };
@@ -176,38 +180,46 @@ function DayPicker({
       return;
     }
     startTransition(async () => {
-      const result = await createNonWorkingDaysAction({
-        kind,
-        icon,
-        note: note.trim() === "" ? null : note.trim(),
-        dates: picked,
-        personId: who === "me" ? null : who,
-      });
-      if (result.ok) {
-        toast({ variant: "success", title: N.saved });
-        announce(N.saved);
-        setPicked([]);
-        setNote("");
-        notifySaved();
-        onChanged?.();
-        router.refresh();
-        onDone();
-      } else setSummary(result.error.message);
+      try {
+        const result = await createNonWorkingDaysAction({
+          kind,
+          icon,
+          note: note.trim() === "" ? null : note.trim(),
+          dates: picked,
+          personId: who === "me" ? null : who,
+        });
+        if (result.ok) {
+          toast({ variant: "success", title: N.saved });
+          announce(N.saved);
+          setPicked([]);
+          setNote("");
+          notifySaved();
+          onChanged?.();
+          router.refresh();
+          onDone();
+        } else setSummary(result.error.message);
+      } catch {
+        setSummary(messages.errors.INTERNAL);
+      }
     });
   };
 
   const remove = (day: NonWorkingDay) => {
     setSummary(null);
     startTransition(async () => {
-      const result = await deleteNonWorkingDayAction({
-        nonWorkingDayId: day.nonWorkingDayId,
-        rowVer: day.rowVer,
-      });
-      if (result.ok) {
-        notifySaved();
-        onChanged?.();
-        router.refresh();
-      } else setSummary(result.error.message);
+      try {
+        const result = await deleteNonWorkingDayAction({
+          nonWorkingDayId: day.nonWorkingDayId,
+          rowVer: day.rowVer,
+        });
+        if (result.ok) {
+          notifySaved();
+          onChanged?.();
+          router.refresh();
+        } else setSummary(result.error.message);
+      } catch {
+        setSummary(messages.errors.INTERNAL);
+      }
     });
   };
 

@@ -141,14 +141,30 @@ export function MeetingFormScope({
   const [isDirty, setIsDirty] = useState(false);
   const { leave, markClean, forgetAll } = useUnsavedPart("meeting", isDirty);
 
-  const formKey = meetingFormKey(meeting);
-  const [shownKey, setShownKey] = useState(formKey);
-  if (shownKey !== formKey) {
-    setShownKey(formKey);
+  const [currentMeeting, setCurrentMeeting] = useState(meeting);
+  const latestKey = meetingFormKey(meeting);
+  const [shownMeetingId, setShownMeetingId] = useState(meeting.MeetingId);
+  const [shownKey, setShownKey] = useState(latestKey);
+  if (shownMeetingId !== meeting.MeetingId) {
+    setShownMeetingId(meeting.MeetingId);
+    setCurrentMeeting(meeting);
+    setShownKey(latestKey);
+    markClean();
     setIsDirty(false);
     setSummary(null);
     setConflict(false);
     form.reset();
+  } else if (meeting.RowVer >= currentMeeting.RowVer && shownKey !== latestKey) {
+    if (!isDirty) {
+      setCurrentMeeting(meeting);
+      setShownKey(latestKey);
+      setSummary(null);
+      setConflict(false);
+      form.reset();
+    } else if (!conflict) {
+      setConflict(true);
+      setSummary({ part: "details", message: messages.errors.CONFLICT });
+    }
   }
 
   const register = useCallback(
@@ -161,7 +177,7 @@ export function MeetingFormScope({
   /** The saved meeting with both parts' fields over it: a part not shown keeps its saved values. */
   const collect = () => {
     const data = new FormData();
-    for (const [name, value] of Object.entries(meetingFormValues(meeting))) {
+    for (const [name, value] of Object.entries(meetingFormValues(currentMeeting))) {
       data.set(name, String(value ?? ""));
     }
     for (const element of Object.values(forms.current)) {
@@ -200,56 +216,67 @@ export function MeetingFormScope({
     setSummary(null);
     setConflict(false);
     startTransition(async () => {
-      const result = await updateMeetingAction(data);
-      if (result.ok) {
-        const step = formEditStep({
-          label: messages.pageHistory.changesTo(stepName(result.data.Subject)),
-          key: recordKey("meetings", meeting.MeetingId),
-          before: meeting,
-          saved: result.data,
-          toFormValues: meetingFormValues,
-          update: updateMeetingAction,
-          book: pageHistory.book,
-        });
-        if (step) pageHistory.record(step);
-        markClean();
-        setIsDirty(false);
-        toast({ variant: "success", title: messages.feedback.saved });
-        announce(messages.feedback.saved);
-        router.refresh();
-        notifySaved();
-      } else if (!expired(result.error.code)) {
-        form.applyResult(result);
-        setSummary({ part, message: result.error.message });
-        if (result.error.code === "CONFLICT") setConflict(true);
+      try {
+        const result = await updateMeetingAction(data);
+        if (result.ok) {
+          const step = formEditStep({
+            label: messages.pageHistory.changesTo(stepName(result.data.Subject)),
+            key: recordKey("meetings", currentMeeting.MeetingId),
+            before: currentMeeting,
+            saved: result.data,
+            toFormValues: meetingFormValues,
+            update: updateMeetingAction,
+            book: pageHistory.book,
+          });
+          if (step) pageHistory.record(step);
+          setCurrentMeeting(result.data);
+          setShownKey(meetingFormKey(result.data));
+          markClean();
+          setIsDirty(false);
+          toast({ variant: "success", title: messages.feedback.saved });
+          announce(messages.feedback.saved);
+          router.refresh();
+          notifySaved();
+        } else if (!expired(result.error.code)) {
+          form.applyResult(result);
+          setSummary({ part, message: result.error.message });
+          if (result.error.code === "CONFLICT") setConflict(true);
+        }
+      } catch {
+        setSummary({ part, message: messages.errors.INTERNAL });
       }
     });
   };
 
   const remove = (listHref: string, settled: () => void) =>
     startTransition(async () => {
-      const result = await deleteMeetingAction({
-        meetingId: meeting.MeetingId,
-        rowVer: meeting.RowVer,
-      });
-      settled();
-      if (result.ok) {
-        forgetAll();
-        setIsDirty(false);
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
-        router.push(listHref);
-      } else if (!expired(result.error.code)) {
-        setSummary({ part: "details", message: result.error.message });
-        if (result.error.code === "CONFLICT") setConflict(true);
+      try {
+        const result = await deleteMeetingAction({
+          meetingId: currentMeeting.MeetingId,
+          rowVer: currentMeeting.RowVer,
+        });
+        settled();
+        if (result.ok) {
+          forgetAll();
+          setIsDirty(false);
+          toast({ variant: "success", title: messages.feedback.deleted });
+          announce(messages.feedback.deleted);
+          router.push(listHref);
+        } else if (!expired(result.error.code)) {
+          setSummary({ part: "details", message: result.error.message });
+          if (result.error.code === "CONFLICT") setConflict(true);
+        }
+      } catch {
+        settled();
+        setSummary({ part: "details", message: messages.errors.INTERNAL });
       }
     });
 
   const value: MeetingForm = {
-    meeting,
+    meeting: currentMeeting,
     canEdit,
     isExternal,
-    formKey,
+    formKey: shownKey,
     errors: form.errors,
     summary,
     conflict,
@@ -258,7 +285,16 @@ export function MeetingFormScope({
     save,
     validateField: (name) => form.validate(collect(), name),
     markDirty: () => setIsDirty(true),
-    reload: () => router.refresh(),
+    reload: () => {
+      markClean();
+      setIsDirty(false);
+      setCurrentMeeting(meeting);
+      setShownKey(latestKey);
+      setSummary(null);
+      setConflict(false);
+      form.reset();
+      router.refresh();
+    },
     leave,
     remove,
   };

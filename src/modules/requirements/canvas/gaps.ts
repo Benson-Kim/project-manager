@@ -17,34 +17,38 @@ export function canvasGaps(
   items: readonly CanvasItem[],
   links: readonly CanvasLink[],
 ): Map<string, CanvasGaps> {
-  const below = new Map<string, string[]>();
+  const hasDownstream = new Set<string>();
+  const above = new Map<string, string[]>();
   for (const link of links) {
     if (link.LinkStatus !== "Active") continue;
     const upstream = itemKey(link.UpstreamKind, link.UpstreamId);
-    below.set(upstream, [
-      ...(below.get(upstream) ?? []),
-      itemKey("Requirement", link.DownstreamId),
-    ]);
+    const downstream = itemKey("Requirement", link.DownstreamId);
+    hasDownstream.add(upstream);
+    const list = above.get(downstream);
+    if (list) list.push(upstream);
+    else above.set(downstream, [upstream]);
   }
 
   const tests = new Set(
     items.filter((item) => item.Type === "TC").map((item) => itemKey(item.Kind, item.ItemId)),
   );
-  const reachesTest = new Map<string, boolean>();
-  const covered = (key: string): boolean => {
-    const known = reachesTest.get(key);
-    if (known !== undefined) return known;
-    reachesTest.set(key, false);
-    const result = (below.get(key) ?? []).some((next) => tests.has(next) || covered(next));
-    reachesTest.set(key, result);
-    return result;
-  };
+  // Reverse BFS from every test case: O(V + E) and cycle-safe without premature false memoization.
+  const covered = new Set<string>(tests);
+  const queue = [...tests];
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const parent of above.get(queue[i]) ?? []) {
+      if (!covered.has(parent)) {
+        covered.add(parent);
+        queue.push(parent);
+      }
+    }
+  }
 
   return new Map(
     items.map((item) => {
       const key = itemKey(item.Kind, item.ItemId);
       if (tests.has(key)) return [key, NO_GAPS];
-      return [key, { missingTest: !covered(key), noDownstream: !below.has(key) }];
+      return [key, { missingTest: !covered.has(key), noDownstream: !hasDownstream.has(key) }];
     }),
   );
 }

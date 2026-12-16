@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { DEFAULT_IDLE_TIMEOUT_MINUTES } from "@/lib/auth/idle-timeout";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { DEFAULT_IDLE_TIMEOUT_MINUTES } from "@/lib/auth/idle-timeout";
 import { getUserPreference } from "@/lib/repositories/user-preference";
 import { IdleTimeoutSetting } from "@/modules/auth/components/idle-timeout-setting";
 import { backupStatusFiles } from "@/modules/backup/repository/backup-status";
@@ -14,8 +14,8 @@ import { listMyCalendarConnections } from "@/modules/calendar-sync/repository/ca
 import { calendarSyncRuntime, readyProviders } from "@/modules/calendar-sync/sync-runtime";
 import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
 import { getCalendarFeed } from "@/modules/calendar-sync/repository/calendar-feed";
-import { DueSoonSetting } from "@/modules/todo-items/components/due-soon-setting";
 import { DEFAULT_DUE_SOON_DAYS } from "@/modules/todo-items/schemas/todo-item";
+import { DueSoonSetting } from "@/modules/todo-items/components/due-soon-setting";
 import { SettingsIconTile } from "./settings-primitives";
 
 export const metadata: Metadata = { title: messages.nav.settings };

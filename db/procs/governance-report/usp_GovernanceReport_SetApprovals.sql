@@ -38,11 +38,49 @@ BEGIN
          @MinLevel = N'Manager', @Permission = N'governance:update', @AllowProjectless = 0;
 
     SET @ApprovalsJson = ISNULL(NULLIF(TRIM(@ApprovalsJson), N''), N'[]');
-    IF ISJSON(@ApprovalsJson) <> 1
+    IF ISJSON(@ApprovalsJson) <> 1 OR LEFT(LTRIM(@ApprovalsJson), 1) <> N'['
+        THROW 50004, N'VALIDATION:The approvals could not be read', 1;
+
+    IF EXISTS (SELECT 1 FROM OPENJSON(@ApprovalsJson) AS j WHERE j.[type] <> 5)
+        THROW 50004, N'VALIDATION:The approvals could not be read', 1;
+
+    DECLARE @Raw TABLE (
+        SortOrder      INT IDENTITY(0,1),
+        ApproverUserId NVARCHAR(100),
+        [Name]         NVARCHAR(255),
+        Title          NVARCHAR(255),
+        SignatureText  NVARCHAR(255),
+        ApprovalStatus NVARCHAR(20),
+        DateOfIssue    NVARCHAR(100),
+        VersionLabel   NVARCHAR(20)
+    );
+
+    INSERT INTO @Raw (ApproverUserId, [Name], Title, SignatureText, ApprovalStatus,
+                      DateOfIssue, VersionLabel)
+    SELECT NULLIF(TRIM(j.ApproverUserId), N''),
+           TRIM(j.[Name]),
+           j.Title,
+           j.SignatureText,
+           ISNULL(NULLIF(TRIM(j.ApprovalStatus), N''), N'Pending'),
+           NULLIF(TRIM(j.DateOfIssue), N''),
+           j.VersionLabel
+    FROM OPENJSON(@ApprovalsJson)
+         WITH (ApproverUserId NVARCHAR(100) '$.approverUserId',
+               [Name]         NVARCHAR(255) '$.name',
+               Title          NVARCHAR(255) '$.title',
+               SignatureText  NVARCHAR(255) '$.signatureText',
+               ApprovalStatus NVARCHAR(20)  '$.approvalStatus',
+               DateOfIssue    NVARCHAR(100) '$.dateOfIssue',
+               VersionLabel   NVARCHAR(20)  '$.versionLabel') AS j;
+
+    IF EXISTS (SELECT 1 FROM @Raw
+               WHERE (ApproverUserId IS NOT NULL
+                      AND (TRY_CAST(ApproverUserId AS INT) IS NULL OR TRY_CAST(ApproverUserId AS INT) <= 0))
+                  OR (DateOfIssue IS NOT NULL AND TRY_CAST(DateOfIssue AS DATE) IS NULL))
         THROW 50004, N'VALIDATION:The approvals could not be read', 1;
 
     DECLARE @Rows TABLE (
-        SortOrder      INT IDENTITY(0,1),
+        SortOrder      INT NOT NULL PRIMARY KEY,
         ApproverUserId INT,
         [Name]         NVARCHAR(255),
         Title          NVARCHAR(255),
@@ -52,23 +90,17 @@ BEGIN
         VersionLabel   NVARCHAR(20)
     );
 
-    INSERT INTO @Rows (ApproverUserId, [Name], Title, SignatureText, ApprovalStatus,
+    INSERT INTO @Rows (SortOrder, ApproverUserId, [Name], Title, SignatureText, ApprovalStatus,
                        DateOfIssue, VersionLabel)
-    SELECT j.ApproverUserId,
-           TRIM(j.[Name]),
-           j.Title,
-           j.SignatureText,
-           ISNULL(NULLIF(TRIM(j.ApprovalStatus), N''), N'Pending'),
-           j.DateOfIssue,
-           j.VersionLabel
-    FROM OPENJSON(@ApprovalsJson)
-         WITH (ApproverUserId INT           '$.approverUserId',
-               [Name]         NVARCHAR(255) '$.name',
-               Title          NVARCHAR(255) '$.title',
-               SignatureText  NVARCHAR(255) '$.signatureText',
-               ApprovalStatus NVARCHAR(20)  '$.approvalStatus',
-               DateOfIssue    DATE          '$.dateOfIssue',
-               VersionLabel   NVARCHAR(20)  '$.versionLabel') AS j;
+    SELECT r.SortOrder,
+           TRY_CAST(r.ApproverUserId AS INT),
+           r.[Name],
+           r.Title,
+           r.SignatureText,
+           r.ApprovalStatus,
+           TRY_CAST(r.DateOfIssue AS DATE),
+           r.VersionLabel
+    FROM @Raw AS r;
 
     IF EXISTS (SELECT 1 FROM @Rows WHERE NULLIF(TRIM([Name]), N'') IS NULL)
         THROW 50004, N'VALIDATION:Every approver needs a name', 1;

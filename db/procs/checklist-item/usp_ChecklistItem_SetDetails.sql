@@ -15,7 +15,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_ChecklistItem_SetDetails
     @Priority        NVARCHAR(255),
     @Notes           NVARCHAR(MAX),
     @RowVer          BIGINT,
-    @ActorUserId     INT
+    @ActorUserId     INT,
+    @LocalNow        DATETIME2(0) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -73,8 +74,8 @@ BEGIN
                     @Priority AS Priority, @Notes AS Notes
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
-    DECLARE @TodoId INT, @TodoCreator INT;
-    SELECT @TodoId = t.TodoItemId, @TodoCreator = t.CreatedBy
+    DECLARE @TodoId INT, @TodoCreator INT, @CurrentTodoStart DATETIME2(0);
+    SELECT @TodoId = t.TodoItemId, @TodoCreator = t.CreatedBy, @CurrentTodoStart = t.StartDate
     FROM app.ChecklistItem i
     JOIN app.TodoItem t WITH (UPDLOCK) ON t.TodoItemId = i.TodoItemId AND t.IsDeleted = 0
     WHERE i.ChecklistItemId = @ChecklistItemId;
@@ -85,6 +86,32 @@ BEGIN
         SET StartDate = @StartDate, DueDate = @DueDate,
             UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE TodoItemId = @TodoId;
+
+        DECLARE @RemovedOccurrences NVARCHAR(MAX) = NULL;
+        DECLARE @HasRule BIT = 0, @EndsOn DATE;
+        SELECT @HasRule = 1, @EndsOn = EndsOn FROM app.TodoRecurrence WHERE TodoItemId = @TodoId;
+        IF @HasRule = 1
+        BEGIN
+            IF @StartDate IS NULL
+                THROW 50004, N'VALIDATION:A repeating to-do needs a start date', 1;
+            IF @EndsOn < @StartDate
+                THROW 50004, N'VALIDATION:The repeat cannot end before the to-do starts', 1;
+            IF @CurrentTodoStart IS NULL OR @StartDate <> CAST(@CurrentTodoStart AS DATE)
+            BEGIN
+                DECLARE @Utc DATETIME2(0) = SYSUTCDATETIME();
+                DECLARE @Now DATETIME2(0) =
+                    CASE WHEN @LocalNow BETWEEN DATEADD(HOUR, -14, @Utc) AND DATEADD(HOUR, 14, @Utc)
+                         THEN @LocalNow ELSE @Utc END;
+                DECLARE @Gone TABLE (TodoOccurrenceId INT, OccursAt DATETIME2(0), [Status] NVARCHAR(255),
+                                     MovedTo DATETIME2(0), IsSkipped BIT);
+                DELETE FROM app.TodoOccurrence
+                OUTPUT deleted.TodoOccurrenceId, deleted.OccursAt, deleted.[Status], deleted.MovedTo, deleted.IsSkipped
+                    INTO @Gone
+                WHERE TodoItemId = @TodoId AND OccursAt >= @Now;
+                IF @@ROWCOUNT > 0
+                    SET @RemovedOccurrences = (SELECT * FROM @Gone ORDER BY OccursAt FOR JSON PATH);
+            END
+        END;
 
         DECLARE @Recipient INT = (
             SELECT TOP (1) u.UserId
@@ -104,9 +131,10 @@ BEGIN
             RecipientUserId = COALESCE(@Recipient, @TodoCreator)
         WHERE TodoItemId = @TodoId AND IsDeleted = 0;
 
-        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
+        INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
         VALUES (@ActorUserId, @ProjectId, N'SyncFromChecklist', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
                 @DisplayName,
+                @RemovedOccurrences,
                 (SELECT @ChecklistItemId AS ChecklistItemId, @StartDate AS StartDate, @DueDate AS DueDate,
                         COALESCE(@Recipient, @TodoCreator) AS RecipientUserId
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));

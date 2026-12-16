@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { z } from "zod";
 import { auth } from "@/lib/auth/provider";
 import { currencyOrNone, NO_CURRENCY } from "@/lib/currency/currencies";
 import { listParamsSchema } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { orNotFound } from "@/lib/row-access";
 import { viewerToday } from "@/lib/viewer-day";
 import { ProjectMath } from "@/modules/financials/components/project-math/project-math";
@@ -19,15 +19,13 @@ export const metadata: Metadata = {
   title: `${messages.financials.projectMath.title} · ${messages.financials.title} — ${messages.app.name}`,
 };
 
-const idSchema = z.coerce.number().int().positive();
-
 const DAY_MS = 86_400_000;
 
-/** A year behind and two ahead, which is what the duration sums reach across. */
-function workingDayWindow() {
-  const now = Date.now();
+/** Five years behind and ten ahead around the viewer's today, covering long-range plans. */
+function workingDayWindow(todayIso: string) {
+  const base = Date.parse(`${todayIso}T00:00:00Z`);
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  return { from: iso(now - 365 * DAY_MS), to: iso(now + 730 * DAY_MS) };
+  return { from: iso(base - 5 * 365 * DAY_MS), to: iso(base + 10 * 365 * DAY_MS) };
 }
 
 /** The project's currency: the open financial's (?f=<id>), else the first financial that has one. */
@@ -42,13 +40,14 @@ export default async function ProjectMathPage({
   const projectId = parseProjectId((await params).id);
   if (projectId === null) notFound();
   const raw = (await searchParams).f;
-  const picked = idSchema.safeParse(Array.isArray(raw) ? raw[0] : raw);
+  const pickedId = parsePositiveInt32(Array.isArray(raw) ? raw[0] : raw);
+  const today = await viewerToday();
 
   const [rows, saved, allows, notWorked] = await Promise.all([
     orNotFound(listFinancials(listParamsSchema.parse({}), session.userId, projectId, 100)),
     getProjectMathState(projectId, session.userId),
     getProjectPermissions(projectId, session.userId),
-    listNonWorkingDays(workingDayWindow(), session.userId),
+    listNonWorkingDays(workingDayWindow(today), session.userId),
   ]);
   if (!allows("financials:read")) notFound();
   // Live figures are a read over other sections; without them the cards still work typed.
@@ -59,7 +58,7 @@ export default async function ProjectMathPage({
     id: row.FinancialId,
     currency: currencyOrNone(row.CurrencyCode),
   }));
-  const open = picked.success ? currencies.find((row) => row.id === picked.data) : undefined;
+  const open = pickedId !== null ? currencies.find((row) => row.id === pickedId) : undefined;
   const currency =
     open?.currency ||
     currencies.find((row) => row.currency !== NO_CURRENCY)?.currency ||
@@ -70,6 +69,7 @@ export default async function ProjectMathPage({
       projectId={projectId}
       currency={currency}
       nonWorkingDays={viewerDaysOff(notWorked).map((day) => day.day)}
+      today={today}
       saved={saved}
       canSave={allows("financials:update")}
       live={{

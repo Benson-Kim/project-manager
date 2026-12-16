@@ -111,6 +111,7 @@ interface BoardProps {
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
   lanes: readonly LaneBand[];
+  laneAssignment?: Readonly<Record<string, string>>;
   onRenameLane: (laneId: string, name: string) => void;
   onMove: (moves: readonly ({ id: string } & Point)[]) => void;
   onHide: (item: CanvasItem) => void;
@@ -332,14 +333,19 @@ function Board(props: BoardProps) {
     () => withHidden(boardNodes(items, links, selectedKey), hiddenBy, visibleFocused),
     [items, links, selectedKey, hiddenBy, visibleFocused],
   );
-  const focusOn = useCallback(
-    (next: Focus | null) => {
-      setFocus(next);
-      if (!next) setPinnedKeys(new Set());
+  const [fitSeq, setFitSeq] = useState(0);
+  const focusOn = useCallback((next: Focus | null) => {
+    setFocus(next);
+    if (!next) setPinnedKeys(new Set());
+    setFitSeq((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    if (fitSeq === 0) return;
+    const frame = window.requestAnimationFrame(() => {
       void fitView({ ...fit, duration: 200 });
-    },
-    [fit, fitView],
-  );
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [fitSeq, fit, fitView]);
   const edges = useMemo(
     () => boardEdges(items, links, hiddenBy, focused?.links ?? null),
     [items, links, hiddenBy, focused],
@@ -358,9 +364,10 @@ function Board(props: BoardProps) {
     () =>
       bandsInView(
         props.lanes,
-        nodes.flatMap((node) => (node.hidden ? [] : [node.position])),
+        nodes.flatMap((node) => (node.hidden ? [] : [{ id: node.id, ...node.position }])),
+        props.laneAssignment,
       ),
-    [props.lanes, nodes],
+    [props.lanes, props.laneAssignment, nodes],
   );
   /** Keeps the places the board set itself, so the flow reporting them back is not a new move. */
   const place = (merged: ItemNode[], from: readonly ItemNode[]) => {

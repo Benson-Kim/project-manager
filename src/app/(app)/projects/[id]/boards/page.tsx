@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth/provider";
 import { orNotFound } from "@/lib/row-access";
 import { parseListParams } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { listBoards } from "@/modules/boards/repository/boards";
 import { listProjectOptions } from "@/modules/projects/repository/projects";
 import { BoardsList } from "@/modules/boards/components/boards-list";
@@ -16,8 +17,8 @@ export default async function Page({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await auth.requireSession();
-  const id = Number((await params).id);
-  if (!Number.isSafeInteger(id) || id < 1) notFound();
+  const id = parsePositiveInt32((await params).id);
+  if (id === null) notFound();
   const raw = await searchParams;
   const list = parseListParams(raw, BOARD_SORT);
   const [rows, projects] = await Promise.all([

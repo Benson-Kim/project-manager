@@ -38,6 +38,11 @@ const dependencySchema = z.object({
 });
 const madeSchema = z.object({ KeyDeliverableId: z.number().int(), RowVer: rowVerSchema });
 const versionSchema = z.object({ RowVer: rowVerSchema });
+const liveSummarySchema = z.object({
+  RowVer: rowVerSchema,
+  Deadline: z.union([z.date(), z.string()]).nullable().optional(),
+  Budget: z.coerce.number().nullable().optional(),
+});
 
 const PRIORITY_LIST = "key-deliverable.priority";
 const STATUS_LIST = "key-deliverable.status";
@@ -78,6 +83,23 @@ async function applyPlan(
   const call = (proc: string, params: ProcParams) =>
     execProcTx(tx, proc, { ...params, ActorUserId: actorUserId });
 
+  const currentRow = async (id: number) =>
+    liveSummarySchema.parse(
+      (await call("usp_KeyDeliverable_GetById", { KeyDeliverableId: id }))[0],
+    );
+
+  // Un-milestone updates must run before creates so SQL permits adding children under them.
+  for (const op of plan.updates) {
+    if (!op.endMilestone) continue;
+    const id = idOf(op.uid);
+    const live = await currentRow(id);
+    await call("usp_KeyDeliverable_SetMilestone", {
+      KeyDeliverableId: id,
+      IsMilestone: false,
+      RowVer: live.RowVer,
+    });
+  }
+
   for (const op of plan.creates) {
     const [row] = await call("usp_KeyDeliverable_Create", {
       ProjectId: projectId,
@@ -107,12 +129,8 @@ async function applyPlan(
     }
   }
 
-  const currentVersion = async (id: number) =>
-    versionSchema.parse((await call("usp_KeyDeliverable_GetById", { KeyDeliverableId: id }))[0])
-      .RowVer;
-
   for (const op of plan.updates) {
-    await applyUpdate(op, idOf(op.uid), call, currentVersion, projectId);
+    await applyUpdate(op, idOf(op.uid), call, currentRow, projectId);
   }
 
   for (const op of plan.links) {
@@ -131,18 +149,17 @@ async function applyUpdate(
   op: UpdateOp,
   id: number,
   call: Call,
-  currentVersion: (id: number) => Promise<number>,
+  currentRow: (id: number) => Promise<z.infer<typeof liveSummarySchema>>,
   projectId: number,
 ): Promise<void> {
   let known: number | null = null;
-  const version = async () => (known ??= await currentVersion(id));
+  const version = async () => (known ??= (await currentRow(id)).RowVer);
   const step = async (proc: string, params: ProcParams) => {
     const answer = await call(proc, { KeyDeliverableId: id, ...params, RowVer: await version() });
     const parsed = versionSchema.safeParse(answer[0]);
     known = parsed.success ? parsed.data.RowVer : null;
   };
 
-  if (op.endMilestone) await step("usp_KeyDeliverable_SetMilestone", { IsMilestone: false });
   if (op.dates) {
     await step("usp_KeyDeliverable_Reschedule", {
       StartDate: op.dates.startDate,
@@ -151,19 +168,29 @@ async function applyUpdate(
   }
   if (op.makeMilestone) await step("usp_KeyDeliverable_SetMilestone", { IsMilestone: true });
   if (op.full) {
+    let deadline: string | Date | null = op.full.deadline;
+    let budget: number | null = op.full.budget;
+    if (op.full.summary) {
+      // Child creates or reschedules earlier in this transaction may have rolled up new
+      // Deadline / Budget values; read them live so usp_KeyDeliverable_Update accepts them.
+      const live = await currentRow(id);
+      known = live.RowVer;
+      if (live.Deadline !== undefined) deadline = live.Deadline;
+      if (live.Budget !== undefined) budget = live.Budget;
+    }
     await step("usp_KeyDeliverable_Update", {
       ProjectId: projectId,
       KeyRequirement: op.full.title,
       RequestedDate: op.full.requestedDate,
       StartDate: null,
-      Deadline: op.full.deadline,
+      Deadline: deadline,
       ActualDate: op.full.actualDate,
       AssigneeIds: op.full.assigneeIds,
       Priority: op.full.priority,
       Status: op.full.status,
       Color: op.full.color,
       ColorSet: op.full.colorSet,
-      Budget: op.full.budget,
+      Budget: budget,
       BudgetSet: op.full.budgetSet,
     });
   } else {

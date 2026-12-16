@@ -7,6 +7,7 @@ import {
   nextMinimum,
   nextVersion,
   notesFromLog,
+  parseKeepReleases,
   releaseIntent,
   releasesToPrune,
   withPolicy,
@@ -239,5 +240,16 @@ describe("releasesToPrune", () => {
   it("keeps the newest versions and never touches other tags", () => {
     const tags = ["v1.0.9", "v1.0.10", "v1.0.8", "backup-2026", "v1.0.11"];
     expect(releasesToPrune(tags, 2)).toEqual(["v1.0.9", "v1.0.8"]);
+  });
+
+  it("validates KEEP_RELEASES strictly and rejects non-positive or NaN keep counts", () => {
+    expect(parseKeepReleases(undefined)).toBe(10);
+    expect(parseKeepReleases("")).toBe(10);
+    expect(parseKeepReleases("5")).toBe(5);
+    for (const bad of ["0", "-3", "abc", "1.5", "Infinity"]) {
+      expect(() => parseKeepReleases(bad)).toThrow(/KEEP_RELEASES/);
+    }
+    expect(() => releasesToPrune(["v1.0.0", "v1.0.1"], Number.NaN)).toThrow(/keep count/);
+    expect(() => releasesToPrune(["v1.0.0", "v1.0.1"], 0)).toThrow(/keep count/);
   });
 });

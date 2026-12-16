@@ -54,6 +54,11 @@ export class MemoryStore implements LicenceStore {
     this.licences.set(record.licenceId, { ...record });
   }
 
+  async saveLicenceWithAudit(record: LicenceRecord, event: AdminEvent): Promise<void> {
+    this.licences.set(record.licenceId, { ...record });
+    this.adminEvents.push({ ...event });
+  }
+
   async raiseUsage(licenceId: string, usedMs: number): Promise<number> {
     const highest = Math.max(this.usage.get(licenceId) ?? 0, usedMs);
     this.usage.set(licenceId, highest);
@@ -73,6 +78,11 @@ export class MemoryStore implements LicenceStore {
       this.testers.set(emailHash, { email, at: record.issuedAt });
     }
     return "created";
+  }
+
+  async isCodeLocked(key: string, now: number, maxAttempts: number): Promise<boolean> {
+    const current = this.codes.get(key);
+    return current !== undefined && current.expiresAt > now && current.attempts >= maxAttempts;
   }
 
   async issueCode(

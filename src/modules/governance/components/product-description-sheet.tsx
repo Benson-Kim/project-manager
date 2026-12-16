@@ -274,6 +274,7 @@ export function ProductDescriptionSheet({
                 defaultPersonId={item?.ownerPersonId}
                 defaultPersonName={item?.ownerPersonName}
                 defaultText={item?.ownerName}
+                onSelect={canEdit ? () => setIsDirty(true) : undefined}
               />
             </Field>
             <Field label={L.qualityMethod} name="qualityMethod" errors={form.errors.qualityMethod}>
@@ -292,6 +293,7 @@ export function ProductDescriptionSheet({
                 defaultPersonId={item?.approverPersonId}
                 defaultPersonName={item?.approverPersonName}
                 defaultText={item?.approverName}
+                onSelect={canEdit ? () => setIsDirty(true) : undefined}
               />
             </Field>
             <Field label={L.targetDate} name="targetDate" errors={form.errors.targetDate}>

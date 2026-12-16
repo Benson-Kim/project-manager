@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth/provider";
-import { refuseDownload } from "@/lib/download-refusal";
+import { failedDownload, refuseDownload } from "@/lib/download-refusal";
 import { todoCsvResponse } from "@/modules/todo-items/export-response";
 import { parseProjectId } from "../../project-id";
 
@@ -10,15 +10,19 @@ import { parseProjectId } from "../../project-id";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth.getSession();
-  if (!session) return refuseDownload(request, 401);
-  const projectId = parseProjectId((await params).id);
-  if (projectId === null) return refuseDownload(request, 404);
-  return todoCsvResponse({
-    userId: session.userId,
-    request,
-    projectId,
-    filters: {},
-    fileName: `todos-${projectId}.csv`,
-  });
+  try {
+    const session = await auth.getSession();
+    if (!session) return refuseDownload(request, 401);
+    const projectId = parseProjectId((await params).id);
+    if (projectId === null) return refuseDownload(request, 404);
+    return await todoCsvResponse({
+      userId: session.userId,
+      request,
+      projectId,
+      filters: {},
+      fileName: `todos-${projectId}.csv`,
+    });
+  } catch (err) {
+    return failedDownload(request, "project-todos-csv", err);
+  }
 }

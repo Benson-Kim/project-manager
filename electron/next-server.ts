@@ -180,6 +180,9 @@ export class NextServer {
   async start(): Promise<string> {
     this.stopping = false;
     await this.opts.verifyIntegrity?.();
+    if (this.stopping) {
+      throw new Error("The application server was stopped before startup completed.");
+    }
 
     const { opts } = this;
     const bootNonce = crypto.randomBytes(16).toString("hex");
@@ -224,17 +227,30 @@ export class NextServer {
       this.port = await waitForPortMessage(
         proc,
         START_TIMEOUT_MS,
-        () => this.proc === proc && !this.exited,
+        () => this.proc === proc && !this.exited && !this.stopping,
       );
       await waitForHttp(
         `${this.url}/login`,
         START_TIMEOUT_MS,
-        () => this.proc === proc && !this.exited,
+        () => this.proc === proc && !this.exited && !this.stopping,
         {
           desktopToken: this.desktopToken,
           bootNonce,
         },
       );
+    } catch (err) {
+      if (this.proc === proc) {
+        this.proc = null;
+        this.exited = true;
+      }
+      if (proc.pid !== undefined) {
+        try {
+          proc.kill();
+        } catch {
+          /* already exited */
+        }
+      }
+      throw err;
     } finally {
       clearTimeout(slow);
     }

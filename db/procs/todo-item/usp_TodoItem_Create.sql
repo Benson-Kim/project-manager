@@ -70,6 +70,11 @@ BEGIN
 
     BEGIN TRAN;
 
+    IF @DailyActivityId IS NOT NULL
+       AND EXISTS (SELECT 1 FROM app.TodoItem WITH (UPDLOCK, HOLDLOCK)
+                   WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0)
+        THROW 50005, N'DUPLICATE:A to-do item already exists for this activity', 1;
+
     INSERT INTO app.TodoItem
         ([ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],
          [StartDate], [DueDate], [Priority], [Status], [Assignee], [TodoType], [AssigneePersonId], [EffortHours],

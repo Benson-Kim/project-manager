@@ -168,9 +168,10 @@ export function DataView<Row>({
   // offers it, else the module's default — the same resolution its page makes
   // before it calls the proc (resolveSort).
   const urlSort = searchParams.get("sort");
+  const urlDir = searchParams.get("dir");
   const currentSort = {
     sort: (urlSort && sort?.columns.includes(urlSort) ? urlSort : sort?.default) ?? undefined,
-    dir: (searchParams.get("dir") === "desc" ? "desc" : "asc") as SortDir,
+    dir: (urlDir === "asc" || urlDir === "desc" ? urlDir : (sort?.defaultDir ?? "asc")) as SortDir,
   };
   const pages = totalPages(totalCount, pageSize);
   const hasQuery =

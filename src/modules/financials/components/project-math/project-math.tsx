@@ -1,9 +1,11 @@
 "use client";
 
 import { type ComponentType, type FormEvent, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { buttonClass } from "@/components/ui/button-styles";
 import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/components/ui/toast";
+import { notifySaved } from "@/lib/cross-window";
 import { currencyOrNone, currencySymbol, NO_CURRENCY } from "@/lib/currency/currencies";
 import { messages } from "@/lib/messages";
 import { saveProjectMathStateAction } from "../../actions";
@@ -50,6 +52,8 @@ interface ProjectMathProps {
   currency: string;
   /** Days nobody works, "YYYY-MM-DD", for the cards that count working days. */
   nonWorkingDays: readonly string[];
+  /** Viewer's calendar today ("YYYY-MM-DD") from the server, avoiding hydration drift. */
+  today?: string;
   saved: { state: ProjectMathState | null; rowVer: number | null };
   canSave: boolean;
   /** The project's live figures (earned value, logged hours, the risk register). */
@@ -66,6 +70,7 @@ export function ProjectMath({
   projectId,
   currency: projectCurrency,
   nonWorkingDays,
+  today,
   saved,
   canSave,
   live = null,
@@ -80,10 +85,44 @@ export function ProjectMath({
   const currencies = [...new Set([...base, ...added, currency])];
   const symbol = currencySymbol(currency);
   const otherCurrencies = useCurrencies().filter((item) => !currencies.includes(item.code));
+
+  const router = useRouter();
+  const [fromServerSaved, setFromServerSaved] = useState(saved);
+  const [startCards, setStartCards] = useState(saved.state?.cards ?? {});
+  const [round, setRound] = useState(0);
+  const values = useRef<Record<string, unknown>>({ ...startCards });
+  const seeded = useRef<Record<string, boolean>>({});
+  const valuesEpoch = useRef(0);
+  const [dirty, setDirty] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [rowVer, setRowVer] = useState(saved.rowVer);
+  const [conflict, setConflict] = useState(false);
+  const [saving, startSaving] = useTransition();
+
+  if (fromServerSaved !== saved) {
+    setFromServerSaved(saved);
+    if (reloading || !dirty) {
+      setRowVer(saved.rowVer);
+      setDirty(false);
+      setReloading(false);
+      setConflict(false);
+      setCurrency(saved.state?.currency || start);
+      setAdded(saved.state?.added ?? []);
+      setStartCards(saved.state?.cards ?? {});
+      setRound((previous) => previous + 1);
+    }
+  }
+
   const addCurrency = (value: string) => {
     const code = currencyOrNone(value);
     if (code === NO_CURRENCY || currencies.includes(code)) return;
+    setDirty(true);
     setAdded((prev) => [...prev, code]);
+    setCurrency(code);
+  };
+
+  const pickCurrency = (code: string) => {
+    if (code !== currency) setDirty(true);
     setCurrency(code);
   };
 
@@ -93,34 +132,47 @@ export function ProjectMath({
     toast({ variant: "info", title: M.sent(label, display ?? formatNumber(value)) });
   };
 
-  const [startCards, setStartCards] = useState(saved.state?.cards ?? {});
-  const [round, setRound] = useState(0);
-  const values = useRef<Record<string, unknown>>({ ...startCards });
-  const rowVer = useRef(saved.rowVer);
-  const [saving, startSaving] = useTransition();
-
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     startSaving(async () => {
-      const result = await saveProjectMathStateAction({
-        projectId,
-        state: { currency, added, cards: values.current },
-        rowVer: rowVer.current,
-      });
-      if (result.ok) {
-        rowVer.current = result.data.rowVer;
-        toast({ variant: "success", title: M.saved });
-      } else {
-        const conflict = result.error.code === "CONFLICT";
-        toast({ variant: "error", title: conflict ? M.conflict : result.error.message });
+      try {
+        const cards = valuesEpoch.current === round ? values.current : startCards;
+        const result = await saveProjectMathStateAction({
+          projectId,
+          state: { currency, added, cards },
+          rowVer,
+        });
+        if (result.ok) {
+          setRowVer(result.data.rowVer);
+          setDirty(false);
+          setConflict(false);
+          notifySaved();
+          toast({ variant: "success", title: M.saved });
+        } else {
+          const isConflict = result.error.code === "CONFLICT";
+          setConflict(isConflict);
+          toast({ variant: "error", title: isConflict ? M.conflict : result.error.message });
+        }
+      } catch {
+        toast({ variant: "error", title: messages.errors.INTERNAL });
       }
     });
   };
 
+  const reloadSaved = () => {
+    setConflict(false);
+    setReloading(true);
+    router.refresh();
+  };
+
   const resetCards = () => {
+    const nextRound = round + 1;
     values.current = {};
+    seeded.current = {};
+    valuesEpoch.current = nextRound;
+    setDirty(true);
     setStartCards({});
-    setRound((previous) => previous + 1);
+    setRound(nextRound);
     toast({ variant: "info", title: M.resetDone });
   };
 
@@ -151,7 +203,7 @@ export function ProjectMath({
               key={code}
               type="button"
               aria-pressed={currency === code}
-              onClick={() => setCurrency(code)}
+              onClick={() => pickCurrency(code)}
               className={buttonClass(currency === code ? "primary" : "secondary", "compact")}
             >
               {code}
@@ -173,6 +225,16 @@ export function ProjectMath({
         </div>
         {canSave && (
           <form onSubmit={save} className="flex gap-1">
+            {conflict ? (
+              <button
+                type="button"
+                disabled={reloading}
+                onClick={reloadSaved}
+                className={buttonClass("secondary", "compact")}
+              >
+                {messages.app.retry}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={resetCards}
@@ -195,9 +257,23 @@ export function ProjectMath({
               currency={symbol}
               nonWorkingDays={nonWorkingDays}
               live={live}
+              today={today}
               initial={startCards[key]}
               onChange={(cardValues) => {
+                if (valuesEpoch.current !== round) {
+                  values.current = { ...startCards };
+                  seeded.current = {};
+                  valuesEpoch.current = round;
+                }
+                const previous = values.current[key];
                 values.current[key] = cardValues;
+                if (seeded.current[key]) {
+                  if (JSON.stringify(previous) !== JSON.stringify(cardValues)) {
+                    setDirty(true);
+                  }
+                } else {
+                  seeded.current[key] = true;
+                }
               }}
             />
           </div>

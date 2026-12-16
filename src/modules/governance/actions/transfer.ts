@@ -39,7 +39,14 @@ export const importGovernanceAction = action({
   name: "governance.import",
   schema: transferImportInput,
   permission: "governance:create",
-  revalidate: ["/projects/[id]/governance/stages"],
+  revalidate: [
+    "/projects/[id]/governance/stages",
+    "/projects/[id]/governance/quality",
+    "/projects/[id]/governance/benefits",
+    "/projects/[id]/governance/lessons",
+    "/projects/[id]/governance/reports",
+    "/reports",
+  ],
   handler: async (input, ctx) => {
     const plan = await planTransferImport("governance", input, ctx.session.userId);
     await withTransaction((tx) => plan.apply(tx, input.projectId));

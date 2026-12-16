@@ -1,10 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { auth } from "@/lib/auth/provider";
 import { can } from "@/lib/auth/rbac";
-import { AppError, type AppErrorCode } from "@/lib/errors";
+import {
+  AppError,
+  isDatabaseTimeout,
+  isDatabaseUnavailable,
+  type AppErrorCode,
+} from "@/lib/errors";
 import { retryAfter } from "@/lib/http-replies";
 import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { logRefusal } from "@/lib/refusal-log";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { listCrossLinksForLocation } from "@/modules/cross-links/repository/cross-links";
@@ -43,17 +49,24 @@ const refuse = (status: number, code: RefusalCode, headers: Record<string, strin
     { status, headers: { ...NO_STORE, ...headers } },
   );
 
-const CANONICAL_ID = /^[1-9][0-9]{0,9}$/;
-
 function idOrNull(raw: string | null): number | null {
   if (raw === null || raw === "") return null;
-  return CANONICAL_ID.test(raw) ? Number(raw) : Number.NaN;
+  return parsePositiveInt32(raw) ?? Number.NaN;
 }
 
 const KEYS = ["moduleKey", "projectId", "entityId"] as const;
 
 function failure(error: unknown): Response {
   if (error instanceof AppError && error.code === "FORBIDDEN_ROW") return refuse(403, "FORBIDDEN");
+  if (isDatabaseUnavailable(error) || isDatabaseTimeout(error)) {
+    const message = isDatabaseUnavailable(error)
+      ? messages.errors.databaseUnavailable
+      : messages.errors.databaseTimeout;
+    return Response.json(
+      { ok: false, error: { code: "INTERNAL", message } },
+      { status: 503, headers: NO_STORE },
+    );
+  }
   const meta = safeErrorMeta(error);
   console.error("[stickies] failed:", {
     reference: randomBytes(4).toString("hex"),
@@ -64,31 +77,31 @@ function failure(error: unknown): Response {
 }
 
 export async function GET(request: Request) {
-  const session = await auth.getSession();
-  if (!session) {
-    logRefusal("stickies", "unauthenticated");
-    return refuse(401, "UNAUTHENTICATED");
-  }
-  if (!can(session.role, "cross-links:read")) {
-    logRefusal("stickies", "forbidden");
-    return refuse(403, "FORBIDDEN");
-  }
-  const slot = takeUserSlot("reads", session.userId);
-  if (!slot.allowed) {
-    logRefusal("stickies", "rate-limited");
-    return refuse(429, "RATE_LIMITED", retryAfter(slot));
-  }
-
-  const params = new URL(request.url).searchParams;
-  if (KEYS.some((key) => params.getAll(key).length > 1)) return refuse(400, "VALIDATION");
-  const parsed = listCrossLinksInput.safeParse({
-    moduleKey: params.get("moduleKey"),
-    projectId: idOrNull(params.get("projectId")),
-    entityId: idOrNull(params.get("entityId")),
-  });
-  if (!parsed.success) return refuse(400, "VALIDATION");
-
   try {
+    const session = await auth.getSession();
+    if (!session) {
+      logRefusal("stickies", "unauthenticated");
+      return refuse(401, "UNAUTHENTICATED");
+    }
+    if (!can(session.role, "cross-links:read")) {
+      logRefusal("stickies", "forbidden");
+      return refuse(403, "FORBIDDEN");
+    }
+    const slot = takeUserSlot("reads", session.userId);
+    if (!slot.allowed) {
+      logRefusal("stickies", "rate-limited");
+      return refuse(429, "RATE_LIMITED", retryAfter(slot));
+    }
+
+    const params = new URL(request.url).searchParams;
+    if (KEYS.some((key) => params.getAll(key).length > 1)) return refuse(400, "VALIDATION");
+    const parsed = listCrossLinksInput.safeParse({
+      moduleKey: params.get("moduleKey"),
+      projectId: idOrNull(params.get("projectId")),
+      entityId: idOrNull(params.get("entityId")),
+    });
+    if (!parsed.success) return refuse(400, "VALIDATION");
+
     const [links, notes] = await Promise.all([
       listCrossLinksForLocation(parsed.data, session.userId),
       listPageNotesForLocation(parsed.data, session.userId),

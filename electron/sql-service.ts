@@ -192,8 +192,15 @@ async function runProvisioning(
     "$win = [Environment]::GetFolderPath('Windows'); " +
     "$env:PSModulePath = Join-Path $sys 'WindowsPowerShell\\v1.0\\Modules'; " +
     '$env:PATH = "$sys;$win"; ' +
+    "try { " +
     "$p = Start-Process -FilePath (Join-Path $sys 'WindowsPowerShell\\v1.0\\powershell.exe') " +
-    `-ArgumentList '${inner}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode`;
+    `-ArgumentList '${inner}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode ` +
+    "} catch { " +
+    "$ex = $_.Exception; " +
+    "while ($ex) { " +
+    "if ($ex -is [System.ComponentModel.Win32Exception] -and $ex.NativeErrorCode -eq 1223) { exit 1223 }; " +
+    "$ex = $ex.InnerException " +
+    "}; throw }";
   log.info("[repair] requesting elevation for provisioning");
   const code = await elevated(outer);
   if (code === ENGINE_SETUP_FILES_MISSING) {
@@ -236,7 +243,10 @@ async function elevated(command: string): Promise<number> {
     return 0;
   } catch (err) {
     const e = err as { code?: number; stderr?: string };
-    if (e.stderr && /canceled by the user|operation was canceled/i.test(e.stderr)) {
+    if (
+      e.code === 1223 ||
+      (e.stderr && /canceled by the user|operation was canceled/i.test(e.stderr))
+    ) {
       throw new Error("Administrator permission was declined.");
     }
     if (typeof e.code === "number") return e.code;

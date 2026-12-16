@@ -33,25 +33,16 @@ BEGIN
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
     WHERE ProjectId = @RowProjectId AND IsDeleted = 0;
     IF @Locked IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:Project not found', 1;
-    END
 
     -- RowVer check INSIDE the transaction so the concurrency guard is atomic with the UPDATE.
     DECLARE @CurrentVer BIGINT =
-        (SELECT CAST(RowVer AS BIGINT) FROM app.ProjectStage
+        (SELECT CAST(RowVer AS BIGINT) FROM app.ProjectStage WITH (UPDLOCK, HOLDLOCK)
          WHERE StageId = @StageId AND IsDeleted = 0);
     IF @CurrentVer IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:Stage not found', 1;
-    END
     IF @CurrentVer <> @RowVer
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONFLICT:Stage was modified by someone else', 1;
-    END
 
     IF EXISTS (SELECT 1 FROM app.KeyDeliverable
                WHERE StageId = @StageId AND IsDeleted = 0)
@@ -60,6 +51,23 @@ BEGIN
     IF EXISTS (SELECT 1 FROM app.Tolerance
                WHERE StageId = @StageId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:Remove this stage''s tolerances first', 1;
+
+    IF EXISTS (SELECT 1 FROM app.FinancialLine AS fl
+               JOIN app.Financial AS f ON f.FinancialId = fl.FinancialId
+               WHERE fl.StageId = @StageId AND fl.IsDeleted = 0 AND f.IsDeleted = 0)
+        THROW 50004, N'VALIDATION:Clear the stage from budget lines first', 1;
+
+    IF EXISTS (SELECT 1 FROM app.QualityRecord
+               WHERE StageId = @StageId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:Clear the stage from quality records first', 1;
+
+    IF EXISTS (SELECT 1 FROM app.FollowOnAction
+               WHERE StageId = @StageId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:Clear the stage from follow-on actions first', 1;
+
+    IF EXISTS (SELECT 1 FROM app.Lesson
+               WHERE StageId = @StageId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:Clear the stage from lessons first', 1;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT StageId, [ProjectId], StageNumber, [Name], StageKind, [Status], PlannedStart,

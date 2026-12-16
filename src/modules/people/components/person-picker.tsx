@@ -99,18 +99,22 @@ export function PersonPicker({
   function addPerson(text: string) {
     const typed = text.trim();
     if (!typed) return;
-    void createPersonAction({ displayName: typed, reuseByName: true }).then((result) => {
-      if (!result.ok) {
-        toast({ variant: "error", title: result.error.message });
-        return;
-      }
-      const option = { value: String(result.data.personId), label: typed };
-      setAdded((all) => (all.some((o) => o.value === option.value) ? all : [...all, option]));
-      setPicked(result.data.personId);
-      setGeneration((g) => g + 1);
-      onSelect?.(option);
-      announce(P.added(typed));
-    });
+    void createPersonAction({ displayName: typed, reuseByName: true })
+      .then((result) => {
+        if (!result.ok) {
+          toast({ variant: "error", title: result.error.message });
+          return;
+        }
+        const option = { value: String(result.data.personId), label: typed };
+        setAdded((all) => (all.some((o) => o.value === option.value) ? all : [...all, option]));
+        setPicked(result.data.personId);
+        setGeneration((g) => g + 1);
+        onSelect?.(option);
+        announce(P.added(typed));
+      })
+      .catch(() => {
+        toast({ variant: "error", title: messages.errors.INTERNAL });
+      });
   }
 
   return (

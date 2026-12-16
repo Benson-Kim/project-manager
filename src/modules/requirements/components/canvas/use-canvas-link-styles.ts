@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
+import { messages } from "@/lib/messages";
 import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
 import { setCanvasLinkStyleAction } from "../../actions";
 import { itemKey } from "../../canvas/gaps";
@@ -62,22 +63,26 @@ export function useCanvasLinkStyles(
     });
 
   const save = async (link: CanvasLink, look: LinkLook, forget: () => void) => {
-    const result = await setCanvasLinkStyleAction({
-      canvasId,
-      upstreamKind: link.UpstreamKind,
-      upstreamId: link.UpstreamId,
-      downstreamId: link.DownstreamId,
-      style: look.style,
-      branchFromId: look.branchFromId,
-      branchAt: look.branchAt,
-    });
-    if (result.ok) {
-      notifySaved();
-      return;
+    try {
+      const result = await setCanvasLinkStyleAction({
+        canvasId,
+        upstreamKind: link.UpstreamKind,
+        upstreamId: link.UpstreamId,
+        downstreamId: link.DownstreamId,
+        style: look.style,
+        branchFromId: look.branchFromId,
+        branchAt: look.branchAt,
+      });
+      if (result.ok) {
+        notifySaved();
+        return;
+      }
+      toast({ variant: "error", title: firstError(result.error) });
+    } catch {
+      toast({ variant: "error", title: messages.errors.INTERNAL });
     }
     forget();
     show(keyOf(link), null);
-    toast({ variant: "error", title: firstError(result.error) });
   };
 
   const setLook = (link: CanvasLink, look: LinkLook, undoable = true) => {
@@ -93,7 +98,10 @@ export function useCanvasLinkStyles(
         : null,
     );
     show(key, look);
-    const next = (queue.current.get(key) ?? Promise.resolve()).then(() => save(link, look, forget));
+    const run = () => save(link, look, forget);
+    const next = (queue.current.get(key) ?? Promise.resolve())
+      .then(run, run)
+      .catch(() => undefined);
     queue.current.set(key, next);
     return next;
   };

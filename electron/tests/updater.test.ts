@@ -1,9 +1,47 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { EventEmitter } = require("events") as typeof import("events");
-  const autoUpdater = Object.assign(new EventEmitter(), {
+  type Listener = (...args: unknown[]) => void;
+  class SimpleEmitter {
+    private listeners = new Map<string, Listener[]>();
+    on(event: string, fn: Listener) {
+      const list = this.listeners.get(event) ?? [];
+      list.push(fn);
+      this.listeners.set(event, list);
+      return this;
+    }
+    once(event: string, fn: Listener) {
+      const wrapper: Listener = (...args) => {
+        this.removeListener(event, wrapper);
+        fn(...args);
+      };
+      return this.on(event, wrapper);
+    }
+    removeListener(event: string, fn: Listener) {
+      const list = this.listeners.get(event);
+      if (list) {
+        this.listeners.set(
+          event,
+          list.filter((item) => item !== fn),
+        );
+      }
+      return this;
+    }
+    off(event: string, fn: Listener) {
+      return this.removeListener(event, fn);
+    }
+    emit(event: string, ...args: unknown[]) {
+      for (const fn of [...(this.listeners.get(event) ?? [])]) fn(...args);
+      return true;
+    }
+    removeAllListeners(event?: string) {
+      if (event) this.listeners.delete(event);
+      else this.listeners.clear();
+      return this;
+    }
+  }
+  const appEmitter = new SimpleEmitter();
+  const autoUpdater = Object.assign(new SimpleEmitter(), {
     logger: null as unknown,
     autoDownload: true,
     autoInstallOnAppQuit: true,
@@ -24,6 +62,7 @@ const state = vi.hoisted(() => {
     downloadedUpdateHelper: { file: "C:\\tmp\\Modulus-Setup-1.0.2.exe" },
   });
   return {
+    appEmitter,
     autoUpdater,
     isPackaged: true,
     version: "1.0.1",
@@ -44,11 +83,10 @@ const state = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({
-  app: {
+  app: Object.assign(state.appEmitter, {
     isPackaged: true,
     getVersion: () => state.version,
-    on: vi.fn(),
-  },
+  }),
   BrowserWindow: class {},
   dialog: { showMessageBox: state.showMessageBox },
   Notification: class {
@@ -118,6 +156,7 @@ const hooks = {
 describe("setupAutoUpdater (fail-closed baked feed & pre-install TOCTOU check)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.appEmitter.removeAllListeners();
     state.autoUpdater.removeAllListeners();
     (app as { isPackaged: boolean }).isPackaged = true;
     state.version = "1.0.1";
@@ -190,7 +229,7 @@ describe("setupAutoUpdater (fail-closed baked feed & pre-install TOCTOU check)",
     expect(hooks.prepareToQuit).not.toHaveBeenCalled();
   });
 
-  it("still enforces a required update on a signed build", () => {
+  it("keeps autoInstallOnAppQuit false on a required update and routes quit installs through verified install()", async () => {
     setupAutoUpdater(log, settings, hooks, { autoUpdater: state.autoUpdater as never });
     state.autoUpdater.autoInstallOnAppQuit = false;
     state.autoUpdater.emit("update-downloaded", {
@@ -200,7 +239,39 @@ describe("setupAutoUpdater (fail-closed baked feed & pre-install TOCTOU check)",
       downloadedFile: "C:\\tmp\\Modulus-Setup-1.0.2.exe",
       files: [{ url: "Modulus-Setup-1.0.2.exe", sha512: "abc" }],
     });
-    expect(state.autoUpdater.autoInstallOnAppQuit).toBe(true);
+    expect(state.autoUpdater.autoInstallOnAppQuit).toBe(false);
+
+    const preventDefault = vi.fn();
+    state.appEmitter.emit("before-quit", { preventDefault });
+    await vi.waitFor(() => {
+      expect(state.autoUpdater.quitAndInstall).toHaveBeenCalledOnce();
+    });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(hooks.prepareToQuit).toHaveBeenCalledOnce();
+    expect(verifyInstallerIntegrity).toHaveBeenCalledOnce();
+  });
+
+  it("aborts a required before-quit install if integrity verification fails without flipping autoInstallOnAppQuit", async () => {
+    setupAutoUpdater(log, settings, hooks, { autoUpdater: state.autoUpdater as never });
+    state.autoUpdater.emit("update-downloaded", {
+      version: "1.0.2",
+      releaseDate: "2026-10-01T00:00:00Z",
+      minimumVersion: "1.0.2",
+      downloadedFile: "C:\\tmp\\Modulus-Setup-1.0.2.exe",
+      files: [{ url: "Modulus-Setup-1.0.2.exe", sha512: "expected-sha512" }],
+    });
+    expect(state.autoUpdater.autoInstallOnAppQuit).toBe(false);
+
+    state.verifyResult = "Installer signature check failed.";
+    const preventDefault = vi.fn();
+    state.appEmitter.emit("before-quit", { preventDefault });
+    await vi.waitFor(() => {
+      expect(hooks.cancelQuit).toHaveBeenCalledOnce();
+    });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(verifyInstallerIntegrity).toHaveBeenCalledOnce();
+    expect(state.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    expect(state.autoUpdater.autoInstallOnAppQuit).toBe(false);
   });
 
   it("checks an unsigned build's download by its digest instead of a signature", async () => {

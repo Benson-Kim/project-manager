@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth/provider";
 import { AppError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { messages } from "@/lib/messages";
+import { viewerTimeZone } from "@/lib/viewer-day";
 import { actorText, diffAudit, entityText, humanize } from "@/modules/audit/model";
 import { getAuditEntry } from "@/modules/audit/repository/audit-log";
 import { auditEntryIdParam } from "@/modules/audit/schemas/audit-log";
@@ -24,10 +25,13 @@ export default async function AuditEntryPage({ params }: { params: Promise<{ id:
   const id = auditEntryIdParam.safeParse((await params).id);
   if (!id.success) notFound();
 
-  const entry = await getAuditEntry(id.data, session.userId).catch((err: unknown) => {
-    if (err instanceof AppError && err.code === "NOT_FOUND") notFound();
-    throw err;
-  });
+  const [entry, tz] = await Promise.all([
+    getAuditEntry(id.data, session.userId).catch((err: unknown) => {
+      if (err instanceof AppError && err.code === "NOT_FOUND") notFound();
+      throw err;
+    }),
+    viewerTimeZone(),
+  ]);
   const diff = diffAudit(entry.BeforeJson, entry.AfterJson);
 
   return (
@@ -41,7 +45,7 @@ export default async function AuditEntryPage({ params }: { params: Promise<{ id:
       <dl className="mb-5 grid gap-4 rounded-2xl border border-line bg-surface p-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
         <div>
           <dt className="text-xs font-medium text-ink-muted">{A.when}</dt>
-          <dd className="mt-1 text-ink">{formatDateTime(entry.OccurredAtUtc)}</dd>
+          <dd className="mt-1 text-ink">{formatDateTime(entry.OccurredAtUtc, tz)}</dd>
         </div>
         <div>
           <dt className="text-xs font-medium text-ink-muted">{A.who}</dt>

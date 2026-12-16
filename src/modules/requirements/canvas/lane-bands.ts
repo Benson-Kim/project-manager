@@ -90,9 +90,18 @@ export function placeNewCards(
  */
 export function bandsInView(
   bands: readonly LaneBand[],
-  shown: readonly Point[],
+  shown: readonly (Point | ({ id: string } & Point))[],
+  assignment?: Readonly<Record<string, string>>,
 ): readonly LaneBand[] {
-  const live = new Set(shown.map((point) => laneAt(bands, point.y)));
+  const live = new Set(
+    shown.map((entry) => {
+      if (assignment && "id" in entry) {
+        const assigned = assignment[entry.id];
+        if (assigned !== undefined) return assigned;
+      }
+      return laneAt(bands, entry.y);
+    }),
+  );
   return bands.filter((band) => live.has(band.cluster));
 }
 

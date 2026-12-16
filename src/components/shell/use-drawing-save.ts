@@ -10,7 +10,7 @@ export type SaveStatus = "saved" | "unsaved" | "saving" | "failed" | "conflict" 
 const AUTOSAVE_MS = 800;
 
 /** Runs a write of the drawing's row under the version the editor holds, between its saves. */
-export type WithRowVer = <T extends { RowVer: number }>(
+export type WithRowVer = <T>(
   task: (rowVer: number) => Promise<ActionResult<T>>,
 ) => Promise<ActionResult<T>>;
 
@@ -37,9 +37,12 @@ export function useDrawingSave<TDrawing>({
   const [initialJson] = useState(() => JSON.stringify(drawing));
   const savedJson = useRef(initialJson);
   const inFlight = useRef(false);
-  const queued = useRef<TDrawing | null>(null);
+  const seqRef = useRef(0);
+  const latestChangeAt = useRef(0);
+  const queued = useRef<{ drawing: TDrawing; seq: number; changeAt: number } | null>(null);
   const stopped = useRef(false);
   const [status, setStatus] = useState<SaveStatus>("saved");
+  const latest = useRef(drawing);
   const waiting = useRef<(() => void)[]>([]);
   const wake = () => {
     for (const resume of waiting.current.splice(0)) resume();
@@ -47,20 +50,41 @@ export function useDrawingSave<TDrawing>({
 
   const save = useCallback(
     async (first: TDrawing): Promise<void> => {
+      const seq = ++seqRef.current;
+      const changeAt = latestChangeAt.current;
       if (inFlight.current) {
-        queued.current = first;
+        queued.current = { drawing: first, seq, changeAt };
         return;
       }
+      // Clear any stale queued snapshot from an earlier failed/aborted run so it can never
+      // overwrite this newer top-level save.
+      if (queued.current && queued.current.seq < seq) queued.current = null;
+
+      let lastChangeAt = changeAt;
       try {
-        let next: TDrawing | null = first;
+        let next: { drawing: TDrawing; seq: number; changeAt: number } | null = {
+          drawing: first,
+          seq,
+          changeAt,
+        };
         while (next && !stopped.current) {
-          const json = JSON.stringify(next);
-          if (json.length > maxLength) return setStatus("tooLarge");
+          lastChangeAt = next.changeAt;
+          const json = JSON.stringify(next.drawing);
+          if (json.length > maxLength) {
+            queued.current = null;
+            return setStatus("tooLarge");
+          }
           if (json !== savedJson.current) {
             inFlight.current = true;
             setStatus("saving");
-            const result = await write(next, rowVer.current).catch(() => null);
-            inFlight.current = false;
+            let result: ActionResult<{ RowVer: number }> | null = null;
+            try {
+              result = await write(next.drawing, rowVer.current);
+            } catch {
+              result = null;
+            } finally {
+              inFlight.current = false;
+            }
             if (result?.ok) {
               rowVer.current = result.data.RowVer;
               savedJson.current = json;
@@ -74,11 +98,20 @@ export function useDrawingSave<TDrawing>({
               return setStatus("failed");
             }
           }
-          next = queued.current;
+          const pendingNext = queued.current;
           queued.current = null;
+          next = pendingNext && pendingNext.seq > next.seq ? pendingNext : null;
         }
-        if (!stopped.current) setStatus("saved");
+        if (!stopped.current) {
+          setStatus(
+            latestChangeAt.current > lastChangeAt &&
+              JSON.stringify(latest.current) !== savedJson.current
+              ? "unsaved"
+              : "saved",
+          );
+        }
       } finally {
+        inFlight.current = false;
         wake();
       }
     },
@@ -95,8 +128,19 @@ export function useDrawingSave<TDrawing>({
     try {
       const result = await task(rowVer.current);
       if (result.ok) {
-        rowVer.current = result.data.RowVer;
+        if (
+          result.data &&
+          typeof result.data === "object" &&
+          "RowVer" in result.data &&
+          typeof (result.data as { RowVer?: unknown }).RowVer === "number"
+        ) {
+          rowVer.current = (result.data as { RowVer: number }).RowVer;
+        }
         notifySaved();
+      } else if (result.error.code === "CONFLICT" || result.error.code === "NOT_FOUND") {
+        stopped.current = true;
+        queued.current = null;
+        setStatus("conflict");
       }
       return result;
     } finally {
@@ -104,22 +148,23 @@ export function useDrawingSave<TDrawing>({
       wake();
       const next = queued.current;
       queued.current = null;
-      if (next) void save(next);
+      if (next && !stopped.current) void save(next.drawing);
     }
   };
 
   useEffect(() => {
+    latest.current = drawing;
+  });
+
+  useEffect(() => {
     if (!enabled || stopped.current) return;
     if (JSON.stringify(drawing) === savedJson.current) return;
+    latestChangeAt.current += 1;
     setStatus((current) => (current === "saving" ? current : "unsaved"));
     const timer = setTimeout(() => void save(drawing), AUTOSAVE_MS);
     return () => clearTimeout(timer);
   }, [drawing, enabled, save]);
 
-  const latest = useRef(drawing);
-  useEffect(() => {
-    latest.current = drawing;
-  });
   // Ctrl+S and the desktop app's Save write the drawing now, without waiting for the autosave.
   useEffect(() => {
     if (!enabled) return;

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/states";
 import { auth } from "@/lib/auth/provider";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { flattenSearchParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
@@ -69,8 +70,8 @@ export default async function RequirementCanvasPage({
   const filter = parseWbsFilter(raw.wbs);
   const listed = filterCanvases(canvases, filter);
   const canvas = pickCanvas(canvases, listed, raw.canvas);
-  const inspectId = Number(raw.inspect);
-  const inspecting = Number.isInteger(inspectId) && inspectId > 0;
+  const inspectId = parsePositiveInt32(raw.inspect);
+  const inspecting = inspectId !== null;
   const canCreate = allows("requirements:create");
   const isNew = raw.id === "new";
   const [items, links, linkRules, inspectedRaw, inspectedLinks, linkOptions] = canvas

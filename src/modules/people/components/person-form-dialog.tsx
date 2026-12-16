@@ -76,17 +76,21 @@ export function PersonFormDialog({
     setErrors({});
     setError(null);
     start(async () => {
-      const result = person ? await updatePersonAction(values) : await createPersonAction(values);
-      if (result.ok) {
-        const done = person ? P.saved : P.created;
-        toast({ variant: "success", title: done });
-        announce(done);
-        notifySaved();
-        router.refresh();
-        onClose();
-      } else {
-        setErrors(result.error.fieldErrors ?? {});
-        setError(result.error.message);
+      try {
+        const result = person ? await updatePersonAction(values) : await createPersonAction(values);
+        if (result.ok) {
+          const done = person ? P.saved : P.created;
+          toast({ variant: "success", title: done });
+          announce(done);
+          notifySaved();
+          router.refresh();
+          onClose();
+        } else {
+          setErrors(result.error.fieldErrors ?? {});
+          setError(result.error.message);
+        }
+      } catch {
+        setError(messages.errors.INTERNAL);
       }
     });
   };

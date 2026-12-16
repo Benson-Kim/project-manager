@@ -48,6 +48,8 @@ const SIGNING_SECRETS = ["AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SEC
 const withoutSigningSecrets = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !SIGNING_SECRETS.includes(k)));
 const run = (cmd, { signing = false } = {}) =>
   execSync(cmd, { cwd: root, stdio: "inherit", env: { ...(signing ? process.env : withoutSigningSecrets(process.env)), NEXT_TELEMETRY_DISABLED: "1" } });
+const runFile = (file, fileArgs, { signing = false } = {}) =>
+  execFileSync(file, fileArgs, { cwd: root, stdio: "inherit", env: { ...(signing ? process.env : withoutSigningSecrets(process.env)), NEXT_TELEMETRY_DISABLED: "1" } });
 const git = (a) => {
   try {
     return execFileSync("git", a, { cwd: root, encoding: "utf-8" }).trim();
@@ -68,7 +70,10 @@ async function setupHashes() {
     ).sha256,
   };
   const certificate = join(root, "build-resources", "publisher.cer");
-  if (signingConfig(process.env, existsSync(certificate)).shipCertificate) {
+  // Include publisher.cer whenever it exists on disk so --stage-only (which has no signing
+  // secrets in CI) still bakes its SHA-256 into __SETUP_HASHES__ for --package-only PFX builds.
+  const shipCertificate = signingConfig(process.env, existsSync(certificate)).shipCertificate;
+  if (existsSync(certificate) && (stageOnly || shipCertificate)) {
     hashes["publisher.cer"] = await sha256(certificate);
   }
   return hashes;
@@ -107,8 +112,22 @@ if (packageOnly) {
   if (!existsSync(join(appDir, "main.js")) || !existsSync(staged) || !existsSync(join(standalone, "server.js"))) {
     throw new Error("No staged app in build/desktop-app: run build.mjs --stage-only first");
   }
-  const stagedVersion = JSON.parse(readFileSync(staged, "utf-8")).version;
-  if (stagedVersion !== version) throw new Error(`The staged app is ${stagedVersion}, not ${version}: stage it again with the same PM_VERSION`);
+  const stagedPkg = JSON.parse(readFileSync(staged, "utf-8"));
+  const stagedVersion = stagedPkg.version;
+  if (stagedVersion !== version) {
+    throw new Error(`The staged app is ${stagedVersion}, not ${version}: stage it again with the same PM_VERSION`);
+  }
+  if (stagedPkg.productName !== channel.productName) {
+    throw new Error(
+      `The staged app is for "${stagedPkg.productName}", not "${channel.productName}": stage it again with matching channel settings`,
+    );
+  }
+  const stagedEnforced = stagedPkg.licensing === "enforce";
+  if (process.env.PM_LICENSING !== undefined && stagedEnforced !== licensing.enforce) {
+    throw new Error(
+      `The staged app has licensing=${stagedEnforced ? "enforce" : "off"}, not ${licensing.enforce ? "enforce" : "off"}: stage it again with matching PM_LICENSING`,
+    );
+  }
 }
 
 if (!packageOnly) {
@@ -217,9 +236,22 @@ if (stageOnly) process.exit(0);
 // 4. Installer --------------------------------------------------------------
 writeNsisSetupHashes(await setupHashes());
 step(dirOnly ? "Packaging (unpacked directory)" : "Packaging the installer");
-run(
-  `npx electron-builder --win --x64 --projectDir "${appDir}" --config "${join(root, "electron-builder.config.cjs")}" ` +
-    `--publish never${dirOnly ? " --dir" : ""}${channel.builderArgs.map((a) => ` ${a}`).join("")}`,
+const electronBuilderCli = require.resolve("electron-builder/cli");
+runFile(
+  process.execPath,
+  [
+    electronBuilderCli,
+    "--win",
+    "--x64",
+    "--projectDir",
+    appDir,
+    "--config",
+    join(root, "electron-builder.config.cjs"),
+    "--publish",
+    "never",
+    ...(dirOnly ? ["--dir"] : []),
+    ...channel.builderArgs,
+  ],
   { signing: true },
 );
 

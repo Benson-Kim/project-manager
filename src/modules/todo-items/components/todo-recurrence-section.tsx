@@ -72,6 +72,8 @@ export function TodoRecurrenceSection({
   const saved = recurrence?.rule ?? null;
   const [open, setOpen] = useState(saved !== null);
   const [draft, setDraft] = useState(() => draftOf(saved, startDate ?? "2000-01-03"));
+  const [shownRowVer, setShownRowVer] = useState(rowVer);
+  const [dirty, setDirty] = useState(false);
   const [errors, setErrors] = useState<RuleErrors>({});
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -82,10 +84,28 @@ export function TodoRecurrenceSection({
   // Custom stays picked once chosen, even while the rule still matches a preset.
   const [customPicked, setCustomPicked] = useState(false);
 
+  const serverKey = JSON.stringify([todoItemId, rowVer, startDate, saved]);
+  const [fromServerKey, setFromServerKey] = useState(serverKey);
+  if (fromServerKey !== serverKey) {
+    setFromServerKey(serverKey);
+    if (!dirty) {
+      const freshDraft = draftOf(saved, startDate ?? "2000-01-03");
+      setShownRowVer(rowVer);
+      setOpen(saved !== null);
+      setDraft(freshDraft);
+      setYearUnit(draftIsYearly(freshDraft));
+      setCustomPicked(false);
+      setErrors({});
+      setSummary(null);
+      setConflict(false);
+    }
+  }
+
   if (!canEdit && saved === null) return null;
 
   const change = (patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));
+    setDirty(true);
     onDirtyChange(true);
   };
   const rule = ruleOf(draft);
@@ -106,6 +126,7 @@ export function TodoRecurrenceSection({
 
   const finish = (result: ActionResult<unknown>) => {
     if (result.ok) {
+      setDirty(false);
       onDirtyChange(false);
       toast({ variant: "success", title: messages.feedback.saved });
       announce(messages.feedback.saved);
@@ -115,6 +136,21 @@ export function TodoRecurrenceSection({
       setSummary(result.error.message);
       if (result.error.code === "CONFLICT") setConflict(true);
     }
+  };
+
+  const reload = () => {
+    const freshDraft = draftOf(saved, startDate ?? "2000-01-03");
+    setDirty(false);
+    onDirtyChange(false);
+    setConflict(false);
+    setSummary(null);
+    setErrors({});
+    setShownRowVer(rowVer);
+    setOpen(saved !== null);
+    setDraft(freshDraft);
+    setYearUnit(draftIsYearly(freshDraft));
+    setCustomPicked(false);
+    router.refresh();
   };
 
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -129,23 +165,32 @@ export function TodoRecurrenceSection({
     setSummary(null);
     setConflict(false);
     startTransition(async () => {
-      finish(
-        await setTodoRecurrenceAction({
-          todoItemId,
-          rowVer,
-          rule: parsed.data,
-          localNow: localWallClock(),
-        }),
-      );
+      try {
+        finish(
+          await setTodoRecurrenceAction({
+            todoItemId,
+            rowVer: shownRowVer,
+            rule: parsed.data,
+            localNow: localWallClock(),
+          }),
+        );
+      } catch {
+        setSummary(messages.errors.INTERNAL);
+      }
     });
   };
 
   const onRemove = () => {
     startTransition(async () => {
-      const result = await clearTodoRecurrenceAction({ todoItemId, rowVer });
-      setConfirmRemove(false);
-      setOpen(!result.ok);
-      finish(result);
+      try {
+        const result = await clearTodoRecurrenceAction({ todoItemId, rowVer: shownRowVer });
+        setConfirmRemove(false);
+        setOpen(!result.ok);
+        finish(result);
+      } catch {
+        setConfirmRemove(false);
+        setSummary(messages.errors.INTERNAL);
+      }
     });
   };
 
@@ -153,13 +198,17 @@ export function TodoRecurrenceSection({
     setCustomPicked(next === "Custom");
     if (next === "None") {
       if (saved) setConfirmRemove(true);
-      else onDirtyChange(false);
+      else {
+        setDirty(false);
+        onDirtyChange(false);
+      }
       setOpen(false);
       return;
     }
     setOpen(true);
     if (next !== "Custom") setYearUnit(next === "Yearly");
     if (next !== "Custom") setDraft((d) => applyPreset(d, next));
+    setDirty(true);
     onDirtyChange(true);
   };
 
@@ -202,7 +251,7 @@ export function TodoRecurrenceSection({
             <ErrorSummary message={summary} />
             {conflict ? (
               <div>
-                <Button type="button" variant="secondary" onClick={() => router.refresh()}>
+                <Button type="button" variant="secondary" onClick={reload}>
                   {messages.todoItems.reload}
                 </Button>
               </div>

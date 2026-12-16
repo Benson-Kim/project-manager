@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button-styles";
 import { messages } from "@/lib/messages";
-import { addWorkingDays, duration, toIsoDate } from "../../calc/project-math";
+import { addWorkingDays, duration, parseDate, toIsoDate } from "../../calc/project-math";
 import { formatDay, formatDecimal, formatNumber } from "../../calc/project-format";
 import {
   Actions,
@@ -26,9 +26,13 @@ import {
 const M = messages.financials.projectMath.duration;
 const DAY = 86_400_000;
 
-function initialForm() {
-  const now = new Date();
-  const start = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+function initialForm(today?: string) {
+  const start =
+    parseDate(today) ??
+    (() => {
+      const now = new Date();
+      return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    })();
   return {
     start: toIsoDate(start),
     end: toIsoDate(start + 20 * DAY),
@@ -37,8 +41,14 @@ function initialForm() {
   };
 }
 
-export function DurationCard({ onUse, initial: saved, onChange, nonWorkingDays = [] }: CardProps) {
-  const startWith = useStartValues(saved, { form: initialForm(), days: "15" });
+export function DurationCard({
+  onUse,
+  initial: saved,
+  onChange,
+  nonWorkingDays = [],
+  today,
+}: CardProps) {
+  const startWith = useStartValues(saved, { form: initialForm(today), days: "15" });
   const [form, setForm] = useState(startWith.form);
   const [days, setDays] = useState(startWith.days);
   useReportValues(onChange, { form, days });

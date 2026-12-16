@@ -53,8 +53,9 @@ BEGIN
     SELECT @Locked = KeywordColumnId FROM app.KeywordColumn WITH (UPDLOCK, HOLDLOCK)
     WHERE KeywordColumnId = @KeywordColumnId;
 
-    IF EXISTS (SELECT 1 FROM app.KeywordCell WITH (HOLDLOCK)
-               WHERE KeywordColumnId = @KeywordColumnId)
+    IF EXISTS (SELECT 1 FROM app.KeywordCell AS c WITH (HOLDLOCK)
+               JOIN app.Keyword AS e ON e.KeywordId = c.KeywordId
+               WHERE c.KeywordColumnId = @KeywordColumnId AND e.IsDeleted = 0)
         THROW 50004, N'VALIDATION:This column holds values, so what it holds cannot change. Add a new column instead', 1;
 
     UPDATE app.KeywordColumn SET Kind = @Kind, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId

@@ -15,7 +15,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Financial_Create
     @Title               NVARCHAR(300),
     @FinancialTemplateId INT      = NULL,
     @FirstFiscalYear     SMALLINT = NULL,
-    @ActorUserId         INT
+    @ActorUserId         INT,
+    @Today               DATE     = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -43,9 +44,14 @@ BEGIN
     END;
 
     DECLARE @StartMonth TINYINT = ISNULL(TRY_CAST(JSON_VALUE(@Definition, N'$.fiscalYearStartMonth') AS TINYINT), 4);
+    DECLARE @UtcNow DATETIME2 = SYSUTCDATETIME();
+    DECLARE @RefDate DATE =
+        CASE WHEN @Today BETWEEN CAST(DATEADD(HOUR, -14, @UtcNow) AS DATE)
+                             AND CAST(DATEADD(HOUR, 14, @UtcNow) AS DATE)
+             THEN @Today ELSE CAST(@UtcNow AS DATE) END;
     IF @FirstFiscalYear IS NULL
-        SET @FirstFiscalYear = CASE WHEN MONTH(SYSUTCDATETIME()) >= @StartMonth
-                                    THEN YEAR(SYSUTCDATETIME()) ELSE YEAR(SYSUTCDATETIME()) - 1 END;
+        SET @FirstFiscalYear = CASE WHEN MONTH(@RefDate) >= @StartMonth
+                                    THEN YEAR(@RefDate) ELSE YEAR(@RefDate) - 1 END;
     IF @FirstFiscalYear NOT BETWEEN 2000 AND 2100
         THROW 50004, N'VALIDATION:The first fiscal year must be from 2000 to 2100', 1;
 

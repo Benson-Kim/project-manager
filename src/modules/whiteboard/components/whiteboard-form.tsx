@@ -34,19 +34,23 @@ export function WhiteboardForm({
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     startTransition(async () => {
-      if (rename) {
-        const result = await rename.withRowVer((rowVer) =>
-          renameWhiteboardAction({ whiteboardId: rename.whiteboardId, name, rowVer }),
-        );
+      try {
+        if (rename) {
+          const result = await rename.withRowVer((rowVer) =>
+            renameWhiteboardAction({ whiteboardId: rename.whiteboardId, name, rowVer }),
+          );
+          if (!result.ok) return setError(firstError(result.error));
+          onDone?.();
+          return;
+        }
+        const result = await createWhiteboardAction({ projectId, name });
         if (!result.ok) return setError(firstError(result.error));
+        notifySaved();
         onDone?.();
-        return;
+        router.push(`?board=${result.data.WhiteboardId}`);
+      } catch {
+        setError(messages.errors.INTERNAL);
       }
-      const result = await createWhiteboardAction({ projectId, name });
-      if (!result.ok) return setError(firstError(result.error));
-      notifySaved();
-      onDone?.();
-      router.push(`?board=${result.data.WhiteboardId}`);
     });
   };
 

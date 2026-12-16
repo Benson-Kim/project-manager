@@ -2,6 +2,7 @@ import type { Session } from "@/lib/auth/types";
 import { failedDownload, refuseDownload } from "@/lib/download-refusal";
 import { contentDisposition } from "@/lib/file-names";
 import { fileReply } from "@/lib/http-replies";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { getGovernanceSettings } from "../repository/governance-settings";
 import { getGovernanceReport } from "../repository/reports";
 import { renderReportDocx } from "./docx-report";
@@ -17,14 +18,8 @@ import { renderReportPdf } from "./pdf-report";
  * which projects exist.
  */
 
-/** A 32-bit positive id, which is what every route parameter here must be. */
-const ID_PATTERN = /^[1-9]\d{0,9}$/;
-const MAX_ID = 2_147_483_647;
-
 export function parseRouteId(raw: string): number | null {
-  if (!ID_PATTERN.test(raw)) return null;
-  const value = Number(raw);
-  return value <= MAX_ID ? value : null;
+  return parsePositiveInt32(raw);
 }
 
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

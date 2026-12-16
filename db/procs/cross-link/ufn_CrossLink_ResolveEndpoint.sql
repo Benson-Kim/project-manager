@@ -332,17 +332,28 @@ RETURN
 
     UNION ALL
 
-    -- 22. whiteboard
+    -- 22a. whiteboard (page-level; project or shared projectless /whiteboard)
     SELECT p.ProjectId, acc.AccessLevel, CAST(0 AS BIT)
-    FROM app.Project p
-    LEFT JOIN app.Whiteboard e ON e.WhiteboardId = @EntityId AND e.IsDeleted = 0
-    CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, p.ProjectId, 0) acc
-    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, p.ProjectId, N'whiteboard') cr
+    FROM dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, @StoredProjectId, 1) acc
+    LEFT JOIN app.Project p ON p.ProjectId = @StoredProjectId AND p.IsDeleted = 0
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, @StoredProjectId, N'whiteboard') cr
     WHERE @ModuleKey = N'whiteboard'
-      AND @StoredProjectId IS NOT NULL AND @SubEntityId IS NULL
-      AND (@EntityId IS NULL OR e.WhiteboardId IS NOT NULL)
-      AND p.ProjectId = CASE WHEN @EntityId IS NULL THEN @StoredProjectId ELSE e.ProjectId END
-      AND p.IsDeleted = 0
+      AND @EntityId IS NULL AND @SubEntityId IS NULL
+      AND (@StoredProjectId IS NULL OR p.ProjectId IS NOT NULL)
+      AND cr.CanRead = 1
+
+    UNION ALL
+
+    -- 22b. whiteboard (entity-level, live ProjectId — project or shared projectless)
+    SELECT e.ProjectId, acc.AccessLevel, CAST(0 AS BIT)
+    FROM app.Whiteboard e
+    LEFT JOIN app.Project p ON p.ProjectId = e.ProjectId AND p.IsDeleted = 0
+    CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, e.ProjectId, 1) acc
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, e.ProjectId, N'whiteboard') cr
+    WHERE @ModuleKey = N'whiteboard'
+      AND @EntityId IS NOT NULL AND @SubEntityId IS NULL
+      AND e.WhiteboardId = @EntityId AND e.IsDeleted = 0
+      AND (e.ProjectId IS NULL OR p.ProjectId IS NOT NULL)
       AND cr.CanRead = 1
 
     UNION ALL

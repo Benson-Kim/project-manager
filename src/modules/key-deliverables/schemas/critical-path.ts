@@ -62,9 +62,6 @@ interface Network {
 
 const DAY_MS = 86_400_000;
 
-/** Bounds the work on a loop, which may never settle, so the whole walk stays linear. */
-const MAX_LOOP_ROUNDS = 500;
-
 /**
  * The critical path method over the plan as it stands. The forward pass is the plan itself: each
  * dated item's early dates are its dates. Two backward passes give each item the latest working
@@ -162,7 +159,9 @@ function networkOf(wbs: Wbs, spans: ReadonlyMap<number, Span>, allLinks: readonl
 
 /**
  * The latest day each dated item may end, starting every item at its seed and lowering it under
- * its parent and under each link it leads, until nothing moves or the loop budget runs out.
+ * its parent and under each link it leads. Acyclic graphs settle in one topological pass; when a
+ * cycle exists, each strongly connected component settles in topological order so feasible loops
+ * converge cleanly and infeasible cycles stay bounded instead of spiraling to huge negative dates.
  */
 function latestEnds(network: Network, seed: (id: number) => number): ReadonlyMap<number, number> {
   const { wbs, spans, links, asPredecessor, order } = network;
@@ -181,26 +180,144 @@ function latestEnds(network: Network, seed: (id: number) => number): ReadonlyMap
     latest.set(id, allowed);
   }
 
-  const loopRounds = Math.min(spans.size + links.length, MAX_LOOP_ROUNDS);
-  for (let round = 0; round <= loopRounds; round += 1) {
-    let changed = false;
-    for (const link of links) {
-      const allowed = boundOf(network, latest, link);
-      if (allowed < latest.get(link.predecessorId)!) {
-        latest.set(link.predecessorId, allowed);
-        changed = true;
-      }
+  if (order.length === spans.size) return latest;
+
+  const settled = new Set(order);
+  const rem = [...spans.keys()].filter((id) => !settled.has(id));
+  const remSet = new Set(rem);
+
+  // Build adjacency for remaining nodes: edge first -> then means first's latest constrains then.
+  const fwd = new Map<number, number[]>();
+  const rev = new Map<number, number[]>();
+  const addEdge = (first: number, then: number) => {
+    if (!remSet.has(first) || !remSet.has(then)) return;
+    let f = fwd.get(first);
+    if (!f) {
+      f = [];
+      fwd.set(first, f);
     }
-    for (const [id, node] of wbs.nodes) {
-      const own = latest.get(id);
-      const parent = node.parentId === null ? undefined : latest.get(node.parentId);
-      if (own !== undefined && parent !== undefined && parent < own) {
-        latest.set(id, parent);
-        changed = true;
-      }
+    f.push(then);
+    let r = rev.get(then);
+    if (!r) {
+      r = [];
+      rev.set(then, r);
     }
-    if (!changed) break;
+    r.push(first);
+  };
+  for (const link of links) addEdge(link.successorId, link.predecessorId);
+  for (const id of rem) {
+    const parentId = wbs.nodes.get(id)!.parentId;
+    if (parentId !== null) addEdge(parentId, id);
   }
+
+  // Iterative Kosaraju SCC so cyclic components are processed in source-to-sink order.
+  const visited = new Set<number>();
+  const postorder: number[] = [];
+  for (const start of rem) {
+    if (visited.has(start)) continue;
+    visited.add(start);
+    const stack: Array<{ id: number; idx: number }> = [{ id: start, idx: 0 }];
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1]!;
+      const neighbors = fwd.get(top.id);
+      if (neighbors && top.idx < neighbors.length) {
+        const next = neighbors[top.idx++]!;
+        if (!visited.has(next)) {
+          visited.add(next);
+          stack.push({ id: next, idx: 0 });
+        }
+      } else {
+        stack.pop();
+        postorder.push(top.id);
+      }
+    }
+  }
+
+  const assigned = new Set<number>();
+  const sccs: number[][] = [];
+  for (let i = postorder.length - 1; i >= 0; i -= 1) {
+    const root = postorder[i]!;
+    if (assigned.has(root)) continue;
+    assigned.add(root);
+    const comp: number[] = [root];
+    const queue = [root];
+    for (let qi = 0; qi < queue.length; qi += 1) {
+      for (const prev of rev.get(queue[qi]!) ?? []) {
+        if (!assigned.has(prev)) {
+          assigned.add(prev);
+          comp.push(prev);
+          queue.push(prev);
+        }
+      }
+    }
+    sccs.push(comp);
+  }
+
+  for (const comp of sccs) {
+    const compSet = new Set(comp);
+    const compLinks = links.filter(
+      (l) =>
+        compSet.has(l.predecessorId) &&
+        (compSet.has(l.successorId) || !remSet.has(l.successorId) || assigned.has(l.successorId)),
+    );
+    const isCyclic =
+      comp.length > 1 ||
+      compLinks.some((l) => l.predecessorId === l.successorId && compSet.has(l.predecessorId));
+    const maxRounds = isCyclic ? Math.min(comp.length + 1, 4) : 1;
+
+    // Seed constraints coming from outside this component (parent or already-settled successors).
+    for (const id of comp) {
+      const parentId = wbs.nodes.get(id)!.parentId;
+      let allowed = latest.get(id)!;
+      if (parentId !== null && !compSet.has(parentId)) {
+        allowed = Math.min(allowed, latest.get(parentId) ?? Infinity);
+      }
+      for (const link of asPredecessor.get(id) ?? []) {
+        if (!compSet.has(link.successorId)) {
+          allowed = Math.min(allowed, boundOf(network, latest, link));
+        }
+      }
+      latest.set(id, allowed);
+    }
+
+    let stillChanging = false;
+    for (let round = 0; round < maxRounds; round += 1) {
+      let changed = false;
+      for (const id of comp) {
+        const parentId = wbs.nodes.get(id)!.parentId;
+        if (parentId !== null && compSet.has(parentId)) {
+          const parentVal = latest.get(parentId);
+          if (parentVal !== undefined && parentVal < latest.get(id)!) {
+            latest.set(id, parentVal);
+            changed = true;
+          }
+        }
+        for (const link of asPredecessor.get(id) ?? []) {
+          if (!compSet.has(link.successorId)) continue;
+          const allowed = boundOf(network, latest, link);
+          if (allowed < latest.get(id)!) {
+            latest.set(id, allowed);
+            changed = true;
+          }
+        }
+      }
+      if (!changed) {
+        stillChanging = false;
+        break;
+      }
+      stillChanging = round === maxRounds - 1;
+    }
+
+    if (isCyclic && stillChanging) {
+      // Negative/infeasible cycle: mark every node in the cycle as having no positive float
+      // without driving lateStart/lateFinish centuries into the past.
+      for (const id of comp) {
+        const spanEnd = spans.get(id)!.end;
+        latest.set(id, Math.max(latest.get(id)!, spanEnd - 1));
+      }
+    }
+  }
+
   return latest;
 }
 

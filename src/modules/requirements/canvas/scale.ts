@@ -91,8 +91,15 @@ export function focusTrace(focus: string, links: readonly CanvasLink[], depth = 
     for (let step = 0; step < depth && ring.length > 0; step++) {
       const out = ring.flatMap((key) => next.get(key) ?? []);
       for (const link of out) followed.add(link);
-      ring = out.map((link) => linkEnds(link)[far]).filter((key) => !reached.has(key));
-      for (const key of ring) reached.add(key);
+      const nextRing: string[] = [];
+      for (const link of out) {
+        const key = linkEnds(link)[far];
+        if (!reached.has(key)) {
+          reached.add(key);
+          nextRing.push(key);
+        }
+      }
+      ring = nextRing;
     }
     for (const key of reached) keys.add(key);
   }
@@ -136,14 +143,18 @@ export function canvasClusters(
       if (hits.length > 0) {
         return hits.reduce((a, b) => ((order.get(a) ?? 0) <= (order.get(b) ?? 0) ? a : b));
       }
-      ring = ring
-        .flatMap((key) => {
-          const item = byKey.get(key);
-          const parent = item ? parentKey(item) : null;
-          return [...(ups.get(key) ?? []), ...(parent ? [parent] : [])];
-        })
-        .filter((key) => !reached.has(key) && byKey.has(key));
-      for (const key of ring) reached.add(key);
+      const nextRing: string[] = [];
+      for (const key of ring) {
+        const item = byKey.get(key);
+        const parent = item ? parentKey(item) : null;
+        for (const candidate of [...(ups.get(key) ?? []), ...(parent ? [parent] : [])]) {
+          if (!reached.has(candidate) && byKey.has(candidate)) {
+            reached.add(candidate);
+            nextRing.push(candidate);
+          }
+        }
+      }
+      ring = nextRing;
     }
     return null;
   };

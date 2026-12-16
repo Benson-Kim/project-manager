@@ -1,7 +1,16 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { MenuButton } from "@/components/ui/menu";
@@ -40,7 +49,7 @@ import {
   writeElectronContextMenuHint,
 } from "./anchor-capture";
 import { ArrivalReturn } from "./arrival-return";
-import { crossLinkPlace, crossLinksOnBoard } from "./board-stickies";
+import { crossLinkPlace, crossLinksOnBoard, mountedSlotKey } from "./board-stickies";
 import { CrossLinkMenuContext, crossLinkMenuEntries } from "./context-menu-bridge";
 import { CrossLinkDialog } from "./cross-link-dialog";
 import { LinkNoteFooter } from "./link-note";
@@ -128,6 +137,7 @@ type DraftNote = {
   color: StickyColor;
   x: number;
   y: number;
+  body?: string;
 };
 
 type LinkChange = {
@@ -185,7 +195,7 @@ function SearchStringReporter({ onChange }: { onChange: (value: string) => void 
   const searchParams = useSearchParams();
   const search = searchParams.toString();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onChange(search);
   }, [onChange, search]);
 
@@ -235,6 +245,13 @@ function CrossLinkContextHostInner({
   const [loading, setLoading] = useState(false);
   /** The scope the page already came with, spent the first time that scope is asked for. */
   const preloadedScope = useRef(stickies?.scopeKey ?? null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [pendingSource, setPendingSource] = useState<PendingCrossLinkSource | null>(null);
   const [webMenu, setWebMenu] = useState<{
@@ -276,6 +293,12 @@ function CrossLinkContextHostInner({
     [scopeModule, scopeProject, queryEntityId],
   );
   const scopeKey = useMemo(() => (scope ? locationScopeKey(scope) : null), [scope]);
+  const scopeKeyRef = useRef(scopeKey);
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    scopeKeyRef.current = scopeKey;
+    pathnameRef.current = pathname;
+  }, [scopeKey, pathname]);
 
   const currentPageEndpoint = useMemo<EndpointWithLabel | null>(
     () =>
@@ -304,7 +327,18 @@ function CrossLinkContextHostInner({
     const slotEls = root.querySelectorAll<HTMLElement>("[data-cl-slot-key]");
     for (const el of slotEls) {
       const k = normalizeAnchorKey(el.dataset.clSlotKey);
-      if (k) nextSlots.add(k);
+      if (!k) continue;
+      const entityRaw = el.dataset.clEntityId;
+      const subRaw = el.dataset.clSubEntityId;
+      const entityId = entityRaw ? Number(entityRaw) : domPage.entityId;
+      const subEntityId = subRaw ? Number(subRaw) : null;
+      nextSlots.add(
+        mountedSlotKey(
+          Number.isInteger(entityId) ? entityId : null,
+          Number.isInteger(subEntityId) ? subEntityId : null,
+          k,
+        ),
+      );
     }
     setMountedAnchorKeys((prev) => {
       if (prev.size === nextSlots.size && [...prev].every((k) => nextSlots.has(k))) return prev;
@@ -323,7 +357,13 @@ function CrossLinkContextHostInner({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-cl-slot-key", "data-cl-page-entity", "data-cl-page-label"],
+      attributeFilter: [
+        "data-cl-slot-key",
+        "data-cl-entity-id",
+        "data-cl-sub-entity-id",
+        "data-cl-page-entity",
+        "data-cl-page-label",
+      ],
     });
     return () => {
       window.clearTimeout(id);
@@ -349,6 +389,7 @@ function CrossLinkContextHostInner({
   const loadSeqRef = useRef(0);
   const loadLocationStickies = useCallback(async () => {
     const seq = ++loadSeqRef.current;
+    const atScope = scopeKeyRef.current;
     if (!scope) {
       setLinks(() => []);
       setNotes([]);
@@ -357,25 +398,55 @@ function CrossLinkContextHostInner({
     setLoading(true);
     try {
       const res = await readLocationStickies(scope);
-      if (seq !== loadSeqRef.current) return;
+      if (!mountedRef.current || seq !== loadSeqRef.current || scopeKeyRef.current !== atScope) {
+        return;
+      }
       if (res) {
-        setLinks(() => linkSaves.current(res.links));
-        setNotes(noteSaves.current(res.notes));
+        setLinks((all) => {
+          const inFlight = new Map(all.map((l) => [l.crossLinkId, l]));
+          return linkSaves
+            .current(res.links)
+            .map((fresh) =>
+              linkSaves.saving(fresh) ? (inFlight.get(fresh.crossLinkId) ?? fresh) : fresh,
+            );
+        });
+        setNotes((all) => {
+          const inFlight = new Map(all.map((n) => [n.pageNoteId, n]));
+          return noteSaves
+            .current(res.notes)
+            .map((fresh) =>
+              noteSaves.saving(fresh) ? (inFlight.get(fresh.pageNoteId) ?? fresh) : fresh,
+            );
+        });
       }
     } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
+      if (mountedRef.current && seq === loadSeqRef.current) setLoading(false);
     }
   }, [scope, setLinks, linkSaves, noteSaves]);
 
+  const prevScopeRef = useRef<string | null>(stickies?.scopeKey ?? null);
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(async () => {
       if (!active) return;
       const alreadyHere = preloadedScope.current !== null && preloadedScope.current === scopeKey;
+      if (alreadyHere) {
+        preloadedScope.current = null;
+        prevScopeRef.current = scopeKey;
+        return;
+      }
+      // If a workspace page's DOM entityId mounts on the same preloaded scope prefix, preserve
+      // current stickies while refreshing rather than flashing empty.
+      const sameModulePrefix =
+        prevScopeRef.current !== null &&
+        scopeKey !== null &&
+        prevScopeRef.current.split(":")[0] === scopeKey.split(":")[0];
       preloadedScope.current = null;
-      if (alreadyHere) return;
-      setLinks(() => []);
-      setNotes([]);
+      prevScopeRef.current = scopeKey;
+      if (!sameModulePrefix) {
+        setLinks(() => []);
+        setNotes([]);
+      }
       await loadLocationStickies();
     });
     return () => {
@@ -399,45 +470,65 @@ function CrossLinkContextHostInner({
       note: PageNoteItem,
       change: Partial<Pick<PageNoteItem, "body" | "color" | "posX" | "posY" | "isHidden">>,
     ) => {
-      const next = { ...note, ...change };
-      setNotes((all) => all.map((n) => (n.pageNoteId === next.pageNoteId ? next : n)));
-      const res = await noteSaves.change(note, {
-        send: (base) =>
-          updatePageNoteAction({
-            pageNoteId: note.pageNoteId,
-            body: change.body ?? base.body,
-            color: change.color ?? base.color,
-            posX: change.posX ?? base.posX,
-            posY: change.posY ?? base.posY,
-            isHidden: change.isHidden,
-            rowVer: base.rowVer,
-          }),
-        reread: () => getPageNoteAction({ pageNoteId: note.pageNoteId }),
-        clashes: (base, fresh) => changedElsewhere(base, fresh, change),
-      });
-      if (!res.ok) {
-        await noteTrouble(res.error);
-        return;
+      if (noteSaves.removedRecord(note)) return;
+      const atScope = scopeKeyRef.current;
+      setNotes((all) =>
+        all.map((n) => (n.pageNoteId === note.pageNoteId ? { ...n, ...change } : n)),
+      );
+      try {
+        const res = await noteSaves.change(note, {
+          send: (base) =>
+            updatePageNoteAction({
+              pageNoteId: note.pageNoteId,
+              body: change.body ?? base.body,
+              color: change.color ?? base.color,
+              posX: change.posX ?? base.posX,
+              posY: change.posY ?? base.posY,
+              isHidden: change.isHidden,
+              rowVer: base.rowVer,
+            }),
+          reread: () => getPageNoteAction({ pageNoteId: note.pageNoteId }),
+          clashes: (base, fresh) => changedElsewhere(base, fresh, change),
+        });
+        if (!mountedRef.current || scopeKeyRef.current !== atScope) return;
+        if (!res.ok) {
+          await noteTrouble(res.error);
+          return;
+        }
+        if (!noteSaves.saving(note)) {
+          setNotes((all) => noteSaves.current(all));
+        }
+        notifySaved();
+      } catch {
+        if (!mountedRef.current || scopeKeyRef.current !== atScope) return;
+        await noteTrouble({ code: "INTERNAL", message: messages.errors.INTERNAL });
       }
-      if (!noteSaves.saving(note)) setNotes((all) => noteSaves.current(all));
-      notifySaved();
     },
     [noteTrouble, noteSaves],
   );
 
   const removePageNote = useCallback(
     async (note: PageNoteItem) => {
+      if (noteSaves.removedRecord(note)) return;
+      const atScope = scopeKeyRef.current;
       setNotes((all) => all.filter((n) => n.pageNoteId !== note.pageNoteId));
-      const res = await noteSaves.remove(note, {
-        send: (base) => deletePageNoteAction({ pageNoteId: note.pageNoteId, rowVer: base.rowVer }),
-        reread: () => getPageNoteAction({ pageNoteId: note.pageNoteId }),
-        clashes: (base, fresh) => base.body !== fresh.body,
-      });
-      if (!res.ok) {
-        await noteTrouble(res.error);
-        return;
+      try {
+        const res = await noteSaves.remove(note, {
+          send: (base) =>
+            deletePageNoteAction({ pageNoteId: note.pageNoteId, rowVer: base.rowVer }),
+          reread: () => getPageNoteAction({ pageNoteId: note.pageNoteId }),
+          clashes: (base, fresh) => base.body !== fresh.body,
+        });
+        if (!mountedRef.current || scopeKeyRef.current !== atScope) return;
+        if (!res.ok) {
+          await noteTrouble(res.error);
+          return;
+        }
+        notifySaved();
+      } catch {
+        if (!mountedRef.current || scopeKeyRef.current !== atScope) return;
+        await noteTrouble({ code: "INTERNAL", message: messages.errors.INTERNAL });
       }
-      notifySaved();
     },
     [noteTrouble, noteSaves],
   );
@@ -448,21 +539,43 @@ function CrossLinkContextHostInner({
       const pending = draft;
       setDraft(null);
       if (!pending || !text) return;
-      const res = await createPageNoteAction({
-        ...pending.endpoint,
-        anchorLabel: pending.endpoint.label,
-        body: text,
-        color: pending.color,
-        posX: pending.x,
-        posY: pending.y,
-      });
-      if (!res.ok) {
-        await noteTrouble(res.error);
-        return;
+      const atScope = scopeKeyRef.current;
+      const atPathname = pathnameRef.current;
+      try {
+        const res = await createPageNoteAction({
+          ...pending.endpoint,
+          anchorLabel: pending.endpoint.label,
+          body: text,
+          color: pending.color,
+          posX: pending.x,
+          posY: pending.y,
+        });
+        if (
+          !mountedRef.current ||
+          pathnameRef.current !== atPathname ||
+          scopeKeyRef.current !== atScope
+        ) {
+          return;
+        }
+        if (!res.ok) {
+          setDraft({ ...pending, body: text });
+          await noteTrouble(res.error);
+          return;
+        }
+        const saved = res.data;
+        setNotes((all) => [...all, saved]);
+        notifySaved();
+      } catch {
+        if (
+          !mountedRef.current ||
+          pathnameRef.current !== atPathname ||
+          scopeKeyRef.current !== atScope
+        ) {
+          return;
+        }
+        setDraft({ ...pending, body: text });
+        await noteTrouble({ code: "INTERNAL", message: messages.errors.INTERNAL });
       }
-      const saved = res.data;
-      setNotes((all) => [...all, saved]);
-      notifySaved();
     },
     [draft, noteTrouble],
   );
@@ -808,33 +921,40 @@ function CrossLinkContextHostInner({
   /** One save for every change to a link's note: its words, its colour and where it was put. */
   const saveCrossLink = useCallback(
     async (link: CrossLinkItem, change: LinkChange) => {
-      const noteText = change.noteText === undefined ? link.noteText : change.noteText;
-      const color = change.color ?? link.color;
-      const hidden = change.hidden ?? link.here.hidden;
+      if (linkSaves.removedRecord(link)) return;
+      const atScope = scopeKeyRef.current;
       setLinks((all) =>
         all.map((one) =>
           one.crossLinkId === link.crossLinkId
             ? {
                 ...one,
-                noteText,
-                color,
+                ...(change.linkTitle !== undefined ? { linkTitle: change.linkTitle } : {}),
+                ...(change.noteText !== undefined ? { noteText: change.noteText } : {}),
+                ...(change.color !== undefined ? { color: change.color } : {}),
                 here: {
                   ...one.here,
-                  hidden,
+                  ...(change.hidden !== undefined ? { hidden: change.hidden } : {}),
                   ...(change.place ? { posX: change.place.x, posY: change.place.y } : {}),
                 },
               }
             : one,
         ),
       );
-      const res = await sendLinkChange(link, change);
-      if (!res.ok) {
-        toast({ variant: "error", title: saveTrouble(res.error) });
+      try {
+        const res = await sendLinkChange(link, change);
+        if (!mountedRef.current || scopeKeyRef.current !== atScope) return;
+        if (!res.ok) {
+          toast({ variant: "error", title: saveTrouble(res.error) });
+          await loadLocationStickies();
+          return;
+        }
+        if (!linkSaves.saving(link)) setLinks((all) => linkSaves.current(all));
+        notifySaved();
+      } catch {
+        if (!mountedRef.current || scopeKeyRef.current !== atScope) return;
+        toast({ variant: "error", title: messages.errors.INTERNAL });
         await loadLocationStickies();
-        return;
       }
-      if (!linkSaves.saving(link)) setLinks((all) => linkSaves.current(all));
-      notifySaved();
     },
     [toast, loadLocationStickies, sendLinkChange, setLinks, linkSaves],
   );
@@ -926,7 +1046,7 @@ function CrossLinkContextHostInner({
     if (draft)
       placed.push({
         key: DRAFT_KEY,
-        text: "",
+        text: draft.body ?? "",
         color: draft.color,
         x: draft.x,
         y: draft.y,
@@ -1039,7 +1159,8 @@ function CrossLinkContextHostInner({
                 return;
               }
               const note = noteForKey(key);
-              if (note) void savePageNote(note, { isHidden: hidden });
+              if (note && !noteSaves.removedRecord(note))
+                void savePageNote(note, { isHidden: hidden });
             }}
           />
         </div>

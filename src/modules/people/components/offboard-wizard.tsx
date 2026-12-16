@@ -55,11 +55,15 @@ export function OffboardWizard({
 
   useEffect(() => {
     let live = true;
-    void previewOffboardAction({ personId: person.personId }).then((result) => {
-      if (!live) return;
-      if (result.ok) setProjects(offboardProjects(result.data));
-      else setError(result.error.message);
-    });
+    void previewOffboardAction({ personId: person.personId })
+      .then((result) => {
+        if (!live) return;
+        if (result.ok) setProjects(offboardProjects(result.data));
+        else setError(result.error.message);
+      })
+      .catch(() => {
+        if (live) setError(messages.errors.INTERNAL);
+      });
     return () => {
       live = false;
     };
@@ -72,21 +76,26 @@ export function OffboardWizard({
     if (!projects) return;
     setError(null);
     start(async () => {
-      const result = await offboardPersonAction({
-        personId: person.personId,
-        reassignments: reassignmentPlan(projects, picks),
-        deactivateUser: deactivate,
-        rowVer: person.rowVer,
-      });
-      if (result.ok) {
-        toast({ variant: "success", title: P.offboardDone });
-        announce(P.offboardDone);
-        notifySaved();
-        router.refresh();
-        onClose();
-      } else {
+      try {
+        const result = await offboardPersonAction({
+          personId: person.personId,
+          reassignments: reassignmentPlan(projects, picks),
+          deactivateUser: deactivate,
+          rowVer: person.rowVer,
+        });
+        if (result.ok) {
+          toast({ variant: "success", title: P.offboardDone });
+          announce(P.offboardDone);
+          notifySaved();
+          router.refresh();
+          onClose();
+        } else {
+          setConfirming(false);
+          setError(result.error.message);
+        }
+      } catch {
         setConfirming(false);
-        setError(result.error.message);
+        setError(messages.errors.INTERNAL);
       }
     });
   };

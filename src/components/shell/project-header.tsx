@@ -32,9 +32,14 @@ export function ProjectHeader({
 
   function selectProject(nextProjectId: number) {
     const currentPrefix = `/projects/${projectId}`;
-    const nextPath = pathname.startsWith(`${currentPrefix}/`)
-      ? `/projects/${nextProjectId}${pathname.slice(currentPrefix.length)}`
-      : `/projects/${nextProjectId}`;
+    const suffix = pathname.startsWith(`${currentPrefix}/`)
+      ? pathname.slice(currentPrefix.length)
+      : "";
+    const segments = suffix.split("/").filter(Boolean);
+    const firstId = segments.findIndex((segment) => /^\d+$/.test(segment));
+    const targetSuffix =
+      firstId === -1 ? suffix : firstId === 0 ? "" : `/${segments.slice(0, firstId).join("/")}`;
+    const nextPath = `/projects/${nextProjectId}${targetSuffix}`;
     setQuery(options.find((option) => option.id === nextProjectId)?.name ?? "");
     setOpen(false);
     setActiveIndex(0);

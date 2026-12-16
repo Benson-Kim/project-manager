@@ -126,6 +126,7 @@ export function MinutesForm<S extends z.ZodType>({
       if (result.ok) {
         markClean();
         announce(messages.feedback.saved);
+        notifySaved();
         onSaved(result.data);
       } else if (result.error.code === "UNAUTHENTICATED") {
         router.push("/login?reason=expired");
@@ -164,7 +165,6 @@ export function MinutesForm<S extends z.ZodType>({
             onClick={() => {
               close();
               router.refresh();
-              notifySaved();
             }}
           >
             {M.reload}
