@@ -27,14 +27,13 @@ export function DiagramMenu({
   diagrams,
   current,
   can,
-  rowVer,
   withRowVer,
 }: {
   projectId: number;
   diagrams: readonly DiagramSummary[];
   current: { BpmnDiagramId: number; Name: string };
   can: { create: boolean; update: boolean; delete: boolean };
-  rowVer: () => number;
+  rowVer?: () => number;
   withRowVer: WithRowVer;
 }) {
   const router = useRouter();
@@ -51,14 +50,20 @@ export function DiagramMenu({
 
   const remove = () =>
     startTransition(async () => {
-      const result = await deleteDiagramAction({
-        diagramId: current.BpmnDiagramId,
-        rowVer: rowVer(),
-      });
-      if (!result.ok) return setError(firstError(result.error));
-      notifySaved();
-      setOpen(null);
-      router.push(pathname);
+      try {
+        const result = await withRowVer((ver) =>
+          deleteDiagramAction({
+            diagramId: current.BpmnDiagramId,
+            rowVer: ver,
+          }),
+        );
+        if (!result.ok) return setError(firstError(result.error));
+        notifySaved();
+        setOpen(null);
+        router.push(pathname);
+      } catch {
+        setError(messages.errors.INTERNAL);
+      }
     });
 
   return (

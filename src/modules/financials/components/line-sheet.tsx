@@ -24,6 +24,24 @@ import { useFinancialAction } from "./use-financial-action";
 const M = messages.financials;
 const FC = messages.financialControl;
 
+function lineDraftOf(line: LineDto, years: readonly number[]) {
+  return {
+    section: line.section,
+    description: line.description,
+    costCategory: line.costCategory ?? "",
+    fundingSource: line.fundingSource ?? "",
+    supplier: line.supplier ?? "",
+    supplierId: line.supplierId === null ? "" : String(line.supplierId),
+    glAccount: line.glAccount ?? "",
+    taxProfileId: String(line.taxProfileId ?? ""),
+    isRecurrent: line.isRecurrent,
+    comments: line.comments ?? "",
+    amounts: Object.fromEntries(
+      years.map((y) => [y, formatMoneyField(line.amounts[y] ?? "")]),
+    ) as Record<number, string>,
+  };
+}
+
 /**
  * One budget line in full (ADR-0029), opened from its row in the budget
  * datasheet like every list's record sheet: the fields the grid has no column
@@ -54,29 +72,52 @@ export function LineSheet({
 }) {
   const f = sheet.financial;
   const years = horizonYears(f.firstFiscalYear, f.horizonYears);
-  const [state, setState] = useState(() => ({
-    section: line.section,
-    description: line.description,
-    costCategory: line.costCategory ?? "",
-    fundingSource: line.fundingSource ?? "",
-    supplier: line.supplier ?? "",
-    supplierId: line.supplierId === null ? "" : String(line.supplierId),
-    glAccount: line.glAccount ?? "",
-    taxProfileId: String(line.taxProfileId ?? ""),
-    isRecurrent: line.isRecurrent,
-    comments: line.comments ?? "",
-    amounts: Object.fromEntries(
-      years.map((y) => [y, formatMoneyField(line.amounts[y] ?? "")]),
-    ) as Record<number, string>,
-  }));
+  const savedStage = line.stageId === null ? "" : String(line.stageId);
+  const [state, setState] = useState(() => lineDraftOf(line, years));
+  const [shownRowVer, setShownRowVer] = useState(line.rowVer);
+  const [shownSavedStage, setShownSavedStage] = useState(savedStage);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // The stage a line sits in has a procedure of its own, so it is written in a second call. That
   // call waits for Save: writing it the moment it was picked raised the line's version and
   // rebuilt the form from the stored row, throwing away whatever had been typed and not saved.
-  const savedStage = line.stageId === null ? "" : String(line.stageId);
   const [stageId, setStageId] = useState(savedStage);
+  const [dirty, setDirty] = useState(false);
+  const [formSeq, setFormSeq] = useState(0);
   const action = useFinancialAction();
-  const change = (patch: Partial<typeof state>) => setState((s) => ({ ...s, ...patch }));
+  const serverKey = JSON.stringify([
+    line.id,
+    line.rowVer,
+    years,
+    lineDraftOf(line, years),
+    savedStage,
+  ]);
+  const [fromServerKey, setFromServerKey] = useState(serverKey);
+  if (fromServerKey !== serverKey) {
+    setFromServerKey(serverKey);
+    if (!dirty) {
+      setState(lineDraftOf(line, years));
+      setShownRowVer(line.rowVer);
+      setShownSavedStage(savedStage);
+      setStageId(savedStage);
+      setFormSeq((seq) => seq + 1);
+      if (action.conflict || action.summary || Object.keys(action.fieldErrors).length > 0) {
+        action.reset();
+      }
+    }
+  }
+  const change = (patch: Partial<typeof state>) => {
+    setState((s) => ({ ...s, ...patch }));
+    setDirty(true);
+  };
+  const reload = () => {
+    setDirty(false);
+    setState(lineDraftOf(line, years));
+    setShownRowVer(line.rowVer);
+    setShownSavedStage(savedStage);
+    setStageId(savedStage);
+    setFormSeq((seq) => seq + 1);
+    action.reload();
+  };
 
   const preview = useMemo(() => {
     const typed = new Map<number, bigint>();
@@ -126,7 +167,7 @@ export function LineSheet({
       async () => {
         const saved = await updateLineAction({
           lineId: line.id,
-          rowVer: line.rowVer,
+          rowVer: shownRowVer,
           section: state.section,
           description: state.description,
           costCategory: state.costCategory,
@@ -141,17 +182,23 @@ export function LineSheet({
             .filter((y) => state.amounts[y]!.trim() !== "")
             .map((y) => ({ fiscalYear: y, amount: state.amounts[y]! })),
         });
-        if (!saved.ok || stageId === savedStage) return saved;
+        if (!saved.ok || stageId === shownSavedStage) return saved;
         return setLineStageAction({ lineId: line.id, stageId, rowVer: saved.data.rowVer });
       },
-      { onSuccess: () => onOpenChange(false) },
+      {
+        onSuccess: () => {
+          setDirty(false);
+          onOpenChange(false);
+        },
+      },
     );
   };
 
   const remove = () =>
-    action.run(() => deleteLineAction({ lineId: line.id, rowVer: line.rowVer }), {
+    action.run(() => deleteLineAction({ lineId: line.id, rowVer: shownRowVer }), {
       success: messages.feedback.deleted,
       onSuccess: () => {
+        setDirty(false);
         setConfirmDelete(false);
         onOpenChange(false);
       },
@@ -165,10 +212,16 @@ export function LineSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={M.editLine(line.description)}>
-      <form noValidate onSubmit={submit} className="flex flex-col gap-4" data-testid="line-form">
+      <form
+        key={formSeq}
+        noValidate
+        onSubmit={submit}
+        className="flex flex-col gap-4"
+        data-testid="line-form"
+      >
         <ErrorSummary message={action.summary} />
         {action.conflict ? (
-          <Button variant="secondary" onClick={action.reload}>
+          <Button variant="secondary" onClick={reload}>
             {M.reload}
           </Button>
         ) : null}
@@ -288,7 +341,13 @@ export function LineSheet({
 
           {sheet.stages.length > 0 ? (
             <Field label={M.lineStage} name="stageId" errors={err.stageId}>
-              <Select value={stageId} onChange={(e) => setStageId(e.target.value)}>
+              <Select
+                value={stageId}
+                onChange={(e) => {
+                  setStageId(e.target.value);
+                  setDirty(true);
+                }}
+              >
                 <option value="">{M.lineStageNone}</option>
                 {sheet.stages.map((stage) => (
                   <option key={stage.id} value={stage.id}>

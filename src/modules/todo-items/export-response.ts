@@ -41,9 +41,14 @@ export async function todoCsvResponse({
         projectOrActivity: flat.projectOrActivity ?? null,
       }),
     );
+    const total = rows[0]?.TotalCount ?? rows.length;
     return fileReply(toCsv(todoCsvRows(rows)), {
       contentType: "text/csv; charset=utf-8",
       disposition: `attachment; filename="${fileName}"`,
+      headers:
+        total > rows.length
+          ? { "X-Export-Truncated": "true", "X-Export-Total-Count": String(total) }
+          : undefined,
     });
   } catch (err) {
     return failedDownload(request, "todos.csv", err);

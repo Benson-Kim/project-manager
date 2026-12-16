@@ -31,12 +31,18 @@ BEGIN
          @FinancialId = @FinancialId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'financials:update';
 
+    BEGIN TRAN;
+
+    DECLARE @Locked INT;
+    SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
+    WHERE ProjectId = @ProjectId AND IsDeleted = 0;
+    IF @Locked IS NULL
+        THROW 50001, N'NOT_FOUND:Project not found', 1;
+
     IF @StageId IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM app.ProjectStage
+       AND NOT EXISTS (SELECT 1 FROM app.ProjectStage WITH (UPDLOCK, HOLDLOCK)
                        WHERE StageId = @StageId AND ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:That stage does not belong to this project', 1;
-
-    BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT * FROM dbo.ufn_FinancialLine_Row(@FinancialLineId) FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
@@ -50,7 +56,6 @@ BEGIN
 
     IF @@ROWCOUNT = 0
     BEGIN
-        ROLLBACK;
         IF NOT EXISTS (SELECT 1 FROM app.FinancialLine
                        WHERE FinancialLineId = @FinancialLineId AND IsDeleted = 0)
             THROW 50001, N'NOT_FOUND:Budget line not found', 1;

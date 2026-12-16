@@ -118,6 +118,20 @@ export function pert({ optimistic, mostLikely, pessimistic }: PertInput): PertRe
   }
 
   const expected = (o + 4 * m + p) / 6;
+  const inverted = p < o;
+  if (inverted) {
+    return {
+      expected,
+      sd: null,
+      variance: null,
+      low68: null,
+      high68: null,
+      low95: null,
+      high95: null,
+      inverted: true,
+      wide: false,
+    };
+  }
   const sd = (p - o) / 6;
 
   return {
@@ -128,7 +142,7 @@ export function pert({ optimistic, mostLikely, pessimistic }: PertInput): PertRe
     high68: expected + sd,
     low95: expected - 2 * sd,
     high95: expected + 2 * sd,
-    inverted: p < o,
+    inverted: false,
     wide: expected > 0 && sd > expected * 0.5,
   };
 }
@@ -311,15 +325,26 @@ export function addWorkingDays({
   let holidaysLeft = holidayCount;
   let cursor = s;
 
-  while (remaining > 0) {
-    cursor += DAY * direction;
-    if (isWeekend(cursor)) continue;
-    if (marked.has(toIsoDate(cursor))) continue;
-    if (holidaysLeft > 0) {
-      holidaysLeft -= 1;
-      continue;
+  if (remaining === 0) {
+    while (isWeekend(cursor) || marked.has(toIsoDate(cursor))) {
+      cursor += DAY * direction;
     }
-    remaining -= 1;
+    while (holidaysLeft > 0) {
+      cursor += DAY * direction;
+      if (isWeekend(cursor) || marked.has(toIsoDate(cursor))) continue;
+      holidaysLeft -= 1;
+    }
+  } else {
+    while (remaining > 0) {
+      cursor += DAY * direction;
+      if (isWeekend(cursor)) continue;
+      if (marked.has(toIsoDate(cursor))) continue;
+      if (holidaysLeft > 0) {
+        holidaysLeft -= 1;
+        continue;
+      }
+      remaining -= 1;
+    }
   }
 
   return { dateMs: cursor, date: toIsoDate(cursor), weekday: weekdayName(cursor) };

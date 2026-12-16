@@ -53,7 +53,7 @@ sqlrun() { sqlcmd -S "tcp:${DB_SERVER},${DB_PORT}" -U "$DB_ADMIN_USER" -C -b -Q 
 
 cleanup() {
   if [ "$SINGLE_USER_SET" = 1 ]; then
-    sqlrun "IF DB_ID(N'$TARGET_DB') IS NOT NULL ALTER DATABASE [$TARGET_DB] SET MULTI_USER;" 2>/dev/null || true
+    sqlrun "IF EXISTS (SELECT 1 FROM sys.databases WHERE name = N'$TARGET_DB' AND state_desc = N'ONLINE') ALTER DATABASE [$TARGET_DB] SET MULTI_USER;" 2>/dev/null || true
   fi
   rm -rf "$WORK"
   rm -f "$BK_DIR/$SOURCE_DB-full-$VERSION.bak" "$BK_DIR/$SOURCE_DB-diff-$VERSION.bak" "$BK_DIR/$SOURCE_DB-log-$VERSION.trn"
@@ -78,7 +78,7 @@ if [ -f "$WORK/$SOURCE_DB-log-$VERSION.trn" ]; then
   sqlrun "RESTORE VERIFYONLY FROM DISK = N'$BK_DIR/$SOURCE_DB-log-$VERSION.trn' WITH CHECKSUM;"
 fi
 
-sqlrun "IF DB_ID(N'$TARGET_DB') IS NOT NULL ALTER DATABASE [$TARGET_DB] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;"
+sqlrun "IF EXISTS (SELECT 1 FROM sys.databases WHERE name = N'$TARGET_DB' AND state_desc = N'ONLINE') ALTER DATABASE [$TARGET_DB] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;"
 SINGLE_USER_SET=1
 if [ -f "$WORK/$SOURCE_DB-diff-$VERSION.bak" ]; then
   sqlrun "RESTORE DATABASE [$TARGET_DB] FROM DISK = N'$BK_DIR/$SOURCE_DB-full-$VERSION.bak' WITH NORECOVERY, REPLACE;"

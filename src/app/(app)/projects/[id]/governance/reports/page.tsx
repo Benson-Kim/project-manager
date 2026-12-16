@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
+import { viewerToday } from "@/lib/viewer-day";
 import { projectToken } from "@/modules/governance/domain/doc-number";
 import { GovernanceReportsHub } from "@/modules/governance/components/governance-reports-hub";
 import { getGovernanceSettings } from "@/modules/governance/repository/governance-settings";
@@ -43,7 +44,7 @@ export default async function GovernanceReportsPage({
   const prince2 = project.GovernanceMode === "PRINCE2";
   const reportTypes = reportTypesFor(project.GovernanceMode);
 
-  const [reports, stages, workPackages, issues, settings, allows] = await Promise.all([
+  const [reports, stages, workPackages, issues, settings, allows, today] = await Promise.all([
     listGovernanceReports(projectId, session.userId),
     prince2 ? listProjectStages(projectId, session.userId) : Promise.resolve([]),
     listDeliverableOptions(projectId, session.userId, { workPackagesOnly: true }),
@@ -56,6 +57,7 @@ export default async function GovernanceReportsPage({
     ),
     getGovernanceSettings(session.userId),
     getProjectPermissions(projectId, session.userId),
+    viewerToday(),
   ]);
 
   return (
@@ -76,6 +78,7 @@ export default async function GovernanceReportsPage({
       startOpen={query.new === "1"}
       startType={typeof query.type === "string" ? query.type : undefined}
       canDelete={allows("governance:delete")}
+      today={today}
     />
   );
 }

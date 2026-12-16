@@ -48,9 +48,59 @@ export function parseMoney(text: string): bigint | null {
   return minus ? -cents : cents;
 }
 
-/** A DECIMAL(19,2) the driver returned as a number. */
+const SCI_DECIMAL = /^([+-])?(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/;
+const MAX_EXPONENT_MAGNITUDE = 1000;
+
+/**
+ * Exact string-based conversion of a SQL DECIMAL into a scaled bigint (half away from zero),
+ * avoiding IEEE-754 float drift on large amounts, scientific notation, or repeating fractions.
+ */
+function scaledIntFromDb(value: number | string, scale: number): bigint {
+  let raw: string;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new RangeError(`Invalid numeric DB value: ${String(value)}`);
+    raw = Math.abs(value) < 1e21 ? value.toFixed(scale) : String(value);
+  } else {
+    raw = value.trim();
+    if (raw.length === 0) throw new RangeError("Invalid numeric DB value: empty string");
+  }
+
+  const match = SCI_DECIMAL.exec(raw);
+  if (!match) {
+    throw new RangeError(`Invalid numeric DB value: ${String(value)}`);
+  }
+
+  const negative = match[1] === "-";
+  const intPart = match[2] ?? "";
+  const fracPart = match[3] ?? match[4] ?? "";
+  const exp = match[5] ? Number(match[5]) : 0;
+  if (!Number.isSafeInteger(exp) || Math.abs(exp) > MAX_EXPONENT_MAGNITUDE) {
+    throw new RangeError(`Numeric DB value exponent out of range: ${String(value)}`);
+  }
+
+  const digits = `${intPart}${fracPart}`.replace(/^0+/, "");
+  if (digits.length === 0) return 0n;
+
+  const shift = scale + exp - fracPart.length;
+  const magnitude = BigInt(digits);
+  if (shift >= 0) {
+    const scaled = magnitude * 10n ** BigInt(shift);
+    return negative && scaled !== 0n ? -scaled : scaled;
+  }
+
+  const drop = -shift;
+  // Strictly less than half the least significant scaled unit (< 0.5 * 10^-scale)
+  if (drop > digits.length) return 0n;
+  const divisor = 10n ** BigInt(drop);
+  const quotient = magnitude / divisor;
+  const remainder = magnitude % divisor;
+  const rounded = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  return negative && rounded !== 0n ? -rounded : rounded;
+}
+
+/** A DECIMAL(19,2) the driver returned as a string or number. */
 export function centsFromDb(value: number | string): bigint {
-  return BigInt(Math.round(Number(value) * 100));
+  return scaledIntFromDb(value, 2);
 }
 
 /** Cents as a plain decimal ("-1234.50"): proc parameters and CSV. */
@@ -108,9 +158,9 @@ export function parseFraction(text: string): bigint | null {
   return micros > RATE_MAX_MICROS ? null : micros;
 }
 
-/** A DECIMAL(9,6) fraction the driver returned as a number (0.056879 -> 56879n). */
+/** A DECIMAL(9,6) fraction the driver returned as a string or number (0.056879 -> 56879n). */
 export function microsFromDb(value: number | string): bigint {
-  return BigInt(Math.round(Number(value) * 1_000_000));
+  return scaledIntFromDb(value, 6);
 }
 
 /** Micros as the DECIMAL(9,6) fraction a proc takes ("0.056879"). */

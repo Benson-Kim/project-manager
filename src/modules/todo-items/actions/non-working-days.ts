@@ -14,8 +14,10 @@ import {
 } from "../schemas/non-working-day";
 
 function revalidateCalendars() {
+  revalidatePath("/");
   revalidatePath("/todo");
   revalidatePath("/projects/[id]/todos", "page");
+  revalidatePath("/projects/[id]/financials/project-math", "page");
 }
 
 export const listNonWorkingDaysAction = action({

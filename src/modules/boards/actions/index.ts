@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { action } from "@/lib/action";
+import { viewerTodayDate } from "@/lib/viewer-day";
 import {
   createBoard,
   createBoardFromChecklist,
@@ -114,7 +115,11 @@ export const createBoardFromChecklistAction = action({
   schema: createBoardFromChecklistInput,
   permission: "boards:create",
   handler: async (input, ctx) => {
-    const board = await createBoardFromChecklist(input, ctx.session.userId);
+    const board = await createBoardFromChecklist(
+      input,
+      ctx.session.userId,
+      await viewerTodayDate(),
+    );
     revalidateBoards(board.ProjectId);
     return board;
   },
@@ -140,6 +145,7 @@ export const deleteBoardAction = action({
   handler: async (input, ctx) => {
     await deleteBoard(input.boardId, input.rowVer, ctx.session.userId);
     revalidatePath("/boards", "layout");
+    revalidatePath("/projects/[id]/boards", "page");
     return { boardId: input.boardId };
   },
 });

@@ -99,7 +99,7 @@ import {
 } from "./wbs-diagram-layout";
 import {
   cascadeEffect,
-  cascadeSchedule,
+  cascadeScheduleChecked,
   linkRefusal,
   violatedLinks,
   type DependencyType,
@@ -427,6 +427,7 @@ export function WbsGantt({
 
   const editorRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const closeDetailsFormRef = useRef<(() => void) | null>(null);
 
   const [focusRequest, setFocusRequest] = useState<{ id: number; select: boolean } | null>(null);
   useEffect(() => {
@@ -475,7 +476,14 @@ export function WbsGantt({
         kind: op.kind ?? "change",
         // Every proc that can move a date later runs the scheduler before it commits, so the rows
         // shown while the save is in flight are pushed the same way (ADR-0046 decision 10).
-        apply: (rows) => cascadeSchedule(apply(rows), linksRef.current, calendarRef.current),
+        apply: (rows) => {
+          const cascaded = cascadeScheduleChecked(
+            apply(rows),
+            linksRef.current,
+            calendarRef.current,
+          );
+          return cascaded.converged ? cascaded.items : rows;
+        },
       },
     ]);
     queue.current = queue.current
@@ -494,12 +502,12 @@ export function WbsGantt({
               confirmedRef.current = next;
               setConfirmed(next);
             }
+            notifySaved();
             op.done?.(result.data, rows);
           } else {
             if (result) {
               toast({ variant: "error", title: firstError(result.error) });
               router.refresh();
-              notifySaved();
             }
             op.failed?.();
           }
@@ -1545,7 +1553,7 @@ export function WbsGantt({
         <Sheet
           open={sheetOpen}
           onOpenChange={(open) => {
-            if (!open) closeDetails();
+            if (!open) (closeDetailsFormRef.current ?? closeDetails)();
           }}
           title={messages.keyDeliverables.editTitle}
         >
@@ -1561,6 +1569,7 @@ export function WbsGantt({
               isExternal={isExternal}
               focusField={detailsFocus}
               onDone={closeDetails}
+              closeRequestRef={closeDetailsFormRef}
             />
           ) : null}
         </Sheet>

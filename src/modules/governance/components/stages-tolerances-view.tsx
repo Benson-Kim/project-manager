@@ -1,10 +1,13 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
+import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
+import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import {
@@ -43,7 +46,7 @@ const ragClass: Record<RagStatus, string> = {
 
 const dateValue = (value: Date | null) => (value ? formatDate(value) : "");
 
-const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${value}T00:00:00`));
+const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${value}T00:00:00Z`));
 
 const toNumber = (value: string) => (value.trim() === "" ? null : Number(value));
 
@@ -451,6 +454,9 @@ export function StagesTolerancesView({
   const [editingStageId, setEditingStageId] = useState<number | null>(null);
   const [editingToleranceFor, setEditingToleranceFor] = useState<number | "project" | null>(null);
   const [pending, start] = useTransition();
+  const router = useRouter();
+
+  useUnsavedChangesGuard(addingStage || editingStageId !== null || editingToleranceFor !== null);
 
   /**
    * This view keeps its own copy of the stages so an edit shows at once. An import rewrites the
@@ -517,6 +523,8 @@ export function StagesTolerancesView({
       if (!result.ok) return setError(result.error.message);
       setStages((rows) => [...rows, result.data].sort((a, b) => a.stageNumber - b.stageNumber));
       setAddingStage(false);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -531,6 +539,8 @@ export function StagesTolerancesView({
       const saved = result.data;
       setStages((rows) => rows.map((row) => (row.stageId === saved.stageId ? saved : row)));
       setEditingStageId(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -545,6 +555,8 @@ export function StagesTolerancesView({
       if (!result.ok) return setError(result.error.message);
       const saved = result.data;
       setStages((rows) => rows.map((row) => (row.stageId === saved.stageId ? saved : row)));
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -556,6 +568,8 @@ export function StagesTolerancesView({
       });
       if (!result.ok) return setError(result.error.message);
       setStages((rows) => rows.filter((row) => row.stageId !== stage.stageId));
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -577,6 +591,8 @@ export function StagesTolerancesView({
         saved,
       ]);
       setEditingToleranceFor(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -589,6 +605,8 @@ export function StagesTolerancesView({
       if (!result.ok) return setError(result.error.message);
       setTolerances((rows) => rows.filter((row) => row.toleranceId !== tolerance.toleranceId));
       setEditingToleranceFor(null);
+      notifySaved();
+      router.refresh();
     });
   }
 

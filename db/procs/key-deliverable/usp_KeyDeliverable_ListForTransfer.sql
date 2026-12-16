@@ -47,7 +47,7 @@ BEGIN
                                   WHERE c.ParentKeyDeliverableId = k.KeyDeliverableId
                                     AND c.ProjectId = k.ProjectId AND c.IsDeleted = 0)
                      THEN 1 ELSE 0 END AS BIT) AS HasChildren,
-           (SELECT '[' + STRING_AGG(CAST(a.StakeholderId AS VARCHAR(12)), ',') + ']'
+           (SELECT N'[' + STRING_AGG(CAST(a.StakeholderId AS NVARCHAR(MAX)), N',') + N']'
             FROM app.KeyDeliverableAssignee AS a
             WHERE a.KeyDeliverableId = k.KeyDeliverableId) AS AssigneeIds
     FROM app.KeyDeliverable AS k

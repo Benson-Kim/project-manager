@@ -147,7 +147,7 @@ export function SignOffCell({
     const text = M.signedOff(signedBy ?? "", formatDateTime(signedAt));
     return (
       <span className="flex min-w-0 items-center gap-1 text-xs" data-testid="custom-cell-signed">
-        <span className="min-w-0 wrap-anywhere" title={text}>
+        <span className="min-w-0 wrap-anywhere" title={text} suppressHydrationWarning>
           ✓ {signedBy} · {formatDateTime(signedAt)}
         </span>
         {canEdit ? (

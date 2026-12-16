@@ -1,9 +1,6 @@
-import { z } from "zod";
-
-const projectIdSchema = z.coerce.number().int().positive();
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 
 /** Validates the [id] route param (ADR-0018 layout); null means notFound(). */
 export function parseProjectId(raw: string): number | null {
-  const parsed = projectIdSchema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
+  return parsePositiveInt32(raw);
 }

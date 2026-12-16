@@ -126,7 +126,7 @@ BEGIN
     END;
 
     DELETE FROM app.DailyActivityCell
-    WHERE DailyActivityId = @DailyActivityId AND (@ProjectId IS NULL OR ProjectId <> @ProjectId);
+    WHERE DailyActivityId = @DailyActivityId AND ISNULL(ProjectId, 0) <> ISNULL(@ProjectId, 0);
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT DailyActivityId, [ProjectId], [Task], KeyDeliverableId, BoardCardId, FinancialLineId

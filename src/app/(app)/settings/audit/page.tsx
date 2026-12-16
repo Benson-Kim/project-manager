@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth/provider";
 import { formatDateTime } from "@/lib/format";
 import { DEFAULT_PAGE_SIZE, parseListParams, totalPages } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { viewerTimeZone } from "@/lib/viewer-day";
 import { actorText, entityText, humanize } from "@/modules/audit/model";
 import { listAuditLog } from "@/modules/audit/repository/audit-log";
 import { AUDIT_SORT, parseAuditFilters } from "@/modules/audit/schemas/audit-log";
@@ -30,12 +31,10 @@ export default async function AuditLogPage({
   const rawSearchParams = await searchParams;
   const params = parseListParams(rawSearchParams, AUDIT_SORT);
   const filters = parseAuditFilters(rawSearchParams);
-  const { rows, totalCount } = await listAuditLog(
-    params,
-    session.userId,
-    DEFAULT_PAGE_SIZE,
-    filters,
-  );
+  const [{ rows, totalCount }, tz] = await Promise.all([
+    listAuditLog(params, session.userId, DEFAULT_PAGE_SIZE, filters),
+    viewerTimeZone(),
+  ]);
 
   return (
     <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
@@ -138,7 +137,7 @@ export default async function AuditLogPage({
           </div>
           <div role="rowgroup" className="grid gap-3.5">
             {rows.map((row) => {
-              const when = formatDateTime(row.OccurredAtUtc);
+              const when = formatDateTime(row.OccurredAtUtc, tz);
               const action = humanize(row.Action);
               const what = entityText(row);
               return (

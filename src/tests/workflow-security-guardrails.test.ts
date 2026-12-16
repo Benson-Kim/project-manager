@@ -83,7 +83,7 @@ describe("desktop release workflow", () => {
     expect(build).toMatch(/signing \? process\.env : withoutSigningSecrets\(process\.env\)/);
     const signingCalls = build.match(/signing: true/g) ?? [];
     expect(signingCalls).toHaveLength(1);
-    expect(build.slice(build.indexOf("npx electron-builder"))).toMatch(/\{ signing: true \}/);
+    expect(build.slice(build.indexOf("electronBuilderCli"))).toMatch(/\{ signing: true \}/);
   });
 });
 

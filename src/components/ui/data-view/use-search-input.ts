@@ -16,8 +16,22 @@ import { useListUrlState } from "./use-list-url-state";
  */
 export function useSearchInput(delay = 250) {
   const { searchParams, update } = useListUrlState();
-  const [value, setValue] = useState(searchParams.get("q") ?? "");
+  const urlQ = searchParams.get("q") ?? "";
+  const [prevUrlQ, setPrevUrlQ] = useState(urlQ);
+  const [value, setValue] = useState(urlQ);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  if (prevUrlQ !== urlQ) {
+    setPrevUrlQ(urlQ);
+    setValue(urlQ);
+  }
+
+  useEffect(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, [urlQ]);
 
   useEffect(
     () => () => {

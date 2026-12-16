@@ -94,11 +94,28 @@ export function StickyNote({
   onHide?: () => void;
 }) {
   const body = useRef<HTMLDivElement>(null);
+  const deletingRef = useRef(false);
+  const deleteResetTimer = useRef<number | null>(null);
   const placed = x !== undefined && y !== undefined;
 
   useEffect(() => {
     if (autoFocus) body.current?.focus();
   }, [autoFocus]);
+
+  useEffect(() => {
+    return () => {
+      if (deleteResetTimer.current !== null) window.clearTimeout(deleteResetTimer.current);
+    };
+  }, []);
+
+  function armDeletingGuard() {
+    deletingRef.current = true;
+    if (deleteResetTimer.current !== null) window.clearTimeout(deleteResetTimer.current);
+    deleteResetTimer.current = window.setTimeout(() => {
+      deleteResetTimer.current = null;
+      deletingRef.current = false;
+    }, 150);
+  }
 
   const tone = STICKY_COLOR_STYLES[color];
   const style: CSSProperties = placed ? { left: left ?? `${x}px`, top: `${y}px` } : {};
@@ -167,6 +184,11 @@ export function StickyNote({
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
+              if (!readOnly && body.current) {
+                const written = readWrittenText(body.current).trim();
+                const clipped = maxLength ? written.slice(0, maxLength) : written;
+                if (clipped !== text) onText?.(clipped);
+              }
               onHide();
             }}
             aria-label={M.hide}
@@ -181,8 +203,17 @@ export function StickyNote({
             type="button"
             // Taking the note away must not take the writing focus first: the note is kept when
             // the writing stops, so it would be filed away a moment before it was taken away.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onRemove}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              armDeletingGuard();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") armDeletingGuard();
+            }}
+            onClick={() => {
+              armDeletingGuard();
+              onRemove();
+            }}
             aria-label={M.remove}
             className="nb-plain-focus inline-flex size-6 shrink-0 items-center justify-center rounded-md text-xs leading-none opacity-50 hover:opacity-100"
           >
@@ -201,7 +232,14 @@ export function StickyNote({
         role={readOnly ? undefined : "textbox"}
         aria-multiline="true"
         aria-label={M.body}
+        onFocus={() => {
+          deletingRef.current = false;
+        }}
+        onInput={() => {
+          deletingRef.current = false;
+        }}
         onBlur={(event) => {
+          if (deletingRef.current) return;
           // The lines the writer made are kept: a note of several lines is filed away as it
           // was written, and a path or an address on a line of its own is still a link.
           const written = readWrittenText(event.currentTarget).trim();

@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/action";
 import { messages } from "@/lib/messages";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { useToast } from "@/components/ui/toast";
+import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import type { UndoStep } from "@/lib/undo/history";
 import type { VersionBook } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
@@ -57,6 +58,10 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const [showUnsaved, setShowUnsaved] = useState(false);
+  const pendingNavRef = useRef<(() => void) | null>(null);
+  const { markClean } = useUnsavedChangesGuard(isDirty);
   const { toast } = useToast();
   const { announce } = useAnnouncer();
   const { track, recovery } = useFormRecovery({
@@ -64,11 +69,49 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
     identity: copy?.identity ?? [],
     create: copy && copy.canCreate !== false ? createAction : undefined,
     onCreated: () => {
+      markClean();
+      setIsDirty(false);
       setConflict(false);
       setSummary(null);
       onSuccess();
     },
   });
+
+  useEffect(() => {
+    function handleBeforeNavigate(e: Event) {
+      if (!isDirty) return;
+      e.preventDefault();
+      const detail =
+        e instanceof CustomEvent ? (e.detail as { resume?: unknown } | undefined) : undefined;
+      pendingNavRef.current =
+        typeof detail?.resume === "function" ? (detail.resume as () => void) : null;
+      setShowUnsaved(true);
+    }
+    window.addEventListener("before-navigate", handleBeforeNavigate);
+    return () => window.removeEventListener("before-navigate", handleBeforeNavigate);
+  }, [isDirty]);
+
+  const markDirty = useCallback(() => setIsDirty(true), []);
+
+  const closeClean = useCallback(() => {
+    markClean();
+    setIsDirty(false);
+    setShowUnsaved(false);
+    onSuccess();
+  }, [markClean, onSuccess]);
+
+  const requestClose = useCallback(() => {
+    pendingNavRef.current = null;
+    if (isDirty) setShowUnsaved(true);
+    else closeClean();
+  }, [isDirty, closeClean]);
+
+  const discardAndNavigate = useCallback(() => {
+    const resume = pendingNavRef.current;
+    pendingNavRef.current = null;
+    closeClean();
+    resume?.();
+  }, [closeClean]);
   const confirm = useCallback(
     (title: string) => {
       toast({ variant: "success", title });
@@ -92,9 +135,17 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
       startTransition(async () => {
         setSummary(null);
         setConflict(false);
-        const result = isEdit ? await updateAction(data) : await createAction(data);
+        let result: ActionResult<TCreate | TUpdate>;
+        try {
+          result = isEdit ? await updateAction(data) : await createAction(data);
+        } catch {
+          setSummary(messages.errors.INTERNAL);
+          return;
+        }
 
         if (result.ok) {
+          markClean();
+          setIsDirty(false);
           const step = undo?.(result.data, data, pageHistory.book);
           if (step) pageHistory.record(step);
           confirm(isEdit ? messages.feedback.saved : messages.feedback.created);
@@ -126,6 +177,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
       undo,
       pageHistory,
       track,
+      markClean,
     ],
   );
 
@@ -133,8 +185,17 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
     (args: TDelete) => {
       startTransition(async () => {
         setSummary(null);
-        const result = await deleteAction(args);
+        let result: ActionResult<unknown>;
+        try {
+          result = await deleteAction(args);
+        } catch {
+          setConfirmDelete(false);
+          setSummary(messages.errors.INTERNAL);
+          return;
+        }
         if (result.ok) {
+          markClean();
+          setIsDirty(false);
           setConfirmDelete(false);
           confirm(messages.feedback.deleted);
           onSuccess();
@@ -146,7 +207,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
         }
       });
     },
-    [deleteAction, onSuccess, router, confirm],
+    [deleteAction, onSuccess, router, confirm, markClean],
   );
 
   return {
@@ -154,9 +215,17 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
     summary,
     conflict,
     recovery,
+    track,
     confirmDelete,
     setConfirmDelete,
     onSubmit,
     onDelete,
+    isDirty,
+    markDirty,
+    markClean,
+    showUnsaved,
+    setShowUnsaved,
+    requestClose,
+    discardAndNavigate,
   };
 }

@@ -10,6 +10,7 @@ let inFlight: Promise<Person[] | null> | null = null;
 function readDirectory(): Promise<Person[] | null> {
   inFlight ??= listPeopleAction({ includeInactive: true })
     .then((result) => (result.ok ? result.data : null))
+    .catch(() => null)
     .finally(() => {
       inFlight = null;
     });

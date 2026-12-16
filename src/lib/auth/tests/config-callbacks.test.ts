@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DatabaseTimeoutError, DatabaseUnavailableError } from "@/lib/errors";
 import type { AppToken } from "../config";
 
 // Capture the config object handed to NextAuth() so the jwt/session callbacks
@@ -127,6 +128,16 @@ describe("NextAuth config ", () => {
 
     getSessionStamp.mockRejectedValueOnce(new Error("db down"));
     expect(await cfg.callbacks.jwt({ token: { appToken } })).toBeNull();
+  });
+
+  it("jwt callback preserves an active session token across transient DB outages (AUD-REL-M3)", async () => {
+    getSessionStamp.mockRejectedValueOnce(new DatabaseUnavailableError());
+    const unavail = await cfg.callbacks.jwt({ token: { appToken } });
+    expect(unavail?.appToken).toEqual(appToken);
+
+    getSessionStamp.mockRejectedValueOnce(new DatabaseTimeoutError());
+    const timedOut = await cfg.callbacks.jwt({ token: { appToken } });
+    expect(timedOut?.appToken).toEqual(appToken);
   });
 
   it("jwt callback enforces the immutable 30-day loginAt lifetime cap", async () => {

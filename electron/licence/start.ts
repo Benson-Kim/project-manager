@@ -9,7 +9,7 @@ import { readMachineHash } from "./machine-id";
 import { LicenceManager } from "./manager";
 import { licensingEnforced, type LicenceStatus } from "./policy";
 import { LicenceServiceClient, resolveServiceUrl, serviceBase } from "./service-client";
-import { SqlLicenceMirror, defaultUserKey } from "./sql-mirror";
+import { SqlLicenceMirror, resolveDefaultUserKey } from "./sql-mirror";
 import { startUsageMeter } from "./usage-meter";
 import { SealedStateFile } from "./state-file";
 
@@ -73,7 +73,7 @@ export async function startLicence(opts: {
       opts.log.warn("licence: this computer's id could not be read");
       return closed;
     }
-    const userKey = defaultUserKey();
+    const userKey = await resolveDefaultUserKey();
     const base = serviceBase(resolveServiceUrl(LICENCE_SERVICE_URL, enforce));
     const manager = new LicenceManager({
       enforce,

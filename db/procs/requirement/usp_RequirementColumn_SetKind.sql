@@ -53,8 +53,9 @@ BEGIN
     SELECT @Locked = RequirementColumnId FROM app.RequirementColumn WITH (UPDLOCK, HOLDLOCK)
     WHERE RequirementColumnId = @RequirementColumnId;
 
-    IF EXISTS (SELECT 1 FROM app.RequirementCell WITH (HOLDLOCK)
-               WHERE RequirementColumnId = @RequirementColumnId)
+    IF EXISTS (SELECT 1 FROM app.RequirementCell AS c WITH (HOLDLOCK)
+               JOIN app.Requirement AS e ON e.RequirementId = c.RequirementId
+               WHERE c.RequirementColumnId = @RequirementColumnId AND e.IsDeleted = 0)
         THROW 50004, N'VALIDATION:This column holds values, so what it holds cannot change. Add a new column instead', 1;
 
     UPDATE app.RequirementColumn SET Kind = @Kind, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId

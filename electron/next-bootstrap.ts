@@ -130,22 +130,31 @@ export async function bootNextServer(opts: BootNextServerOptions = {}): Promise<
       socket.destroy();
       return;
     }
+    if (upgradeHandlers.length === 0) {
+      socket.write("HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     stripForwardingHeaders(req.headers);
     for (const handler of upgradeHandlers) handler(req, socket, head);
   });
 
-  const captureUpgrade =
+  const captureListeners =
     (base: (event: string | symbol, listener: (...args: unknown[]) => void) => http.Server) =>
     (event: string | symbol, listener: (...args: unknown[]) => void) => {
       if (event === "upgrade") {
         upgradeHandlers.push(listener as UpgradeListener);
         return boundServer;
       }
+      if (event === "request") {
+        nextRequestHandler = listener as http.RequestListener;
+        return boundServer;
+      }
       return base(event, listener);
     };
 
-  boundServer.on = captureUpgrade(origOn as never) as typeof boundServer.on;
-  boundServer.addListener = captureUpgrade(
+  boundServer.on = captureListeners(origOn as never) as typeof boundServer.on;
+  boundServer.addListener = captureListeners(
     origAddListener as never,
   ) as typeof boundServer.addListener;
   boundServer.listen = ((...args: unknown[]) => {

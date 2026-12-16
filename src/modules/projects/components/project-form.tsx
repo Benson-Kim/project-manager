@@ -71,11 +71,36 @@ export function ProjectForm({
   // section-nav links, the back button, tab close.
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
+  const [shownRowVer, setShownRowVer] = useState(project?.RowVer ?? 0);
+  const [formSeq, setFormSeq] = useState(0);
   const pendingNavRef = useRef<(() => void) | null>(null);
   const { markClean } = useUnsavedChangesGuard(isDirty);
   const clean = () => {
     markClean();
     setIsDirty(false);
+  };
+  const serverKey = `${project?.ProjectId ?? "new"}:${project?.RowVer ?? 0}`;
+  const [fromServerKey, setFromServerKey] = useState(serverKey);
+  if (fromServerKey !== serverKey) {
+    const switched = project?.ProjectId !== Number(fromServerKey.split(":")[0]);
+    setFromServerKey(serverKey);
+    if (switched || !isDirty) {
+      setShownRowVer(project?.RowVer ?? 0);
+      setConflict(false);
+      setSummary(null);
+      form.reset();
+      setFormSeq((seq) => seq + 1);
+      if (switched) clean();
+    }
+  }
+  const reload = () => {
+    clean();
+    setConflict(false);
+    setSummary(null);
+    form.reset();
+    setShownRowVer(project?.RowVer ?? 0);
+    setFormSeq((seq) => seq + 1);
+    router.refresh();
   };
 
   useEffect(() => {
@@ -163,6 +188,7 @@ export function ProjectForm({
 
   return (
     <form
+      key={`${project?.ProjectId ?? "new"}:${formSeq}`}
       ref={formRef}
       noValidate
       onBlur={canEdit ? form.onBlur : undefined}
@@ -174,7 +200,7 @@ export function ProjectForm({
       <ErrorSummary message={summary} />
       {conflict ? (
         <div>
-          <Button type="button" variant="secondary" onClick={() => router.refresh()}>
+          <Button type="button" variant="secondary" onClick={reload}>
             {messages.projects.reload}
           </Button>
         </div>
@@ -182,7 +208,7 @@ export function ProjectForm({
       {project ? (
         <>
           <input type="hidden" name="projectId" value={project.ProjectId} />
-          <input type="hidden" name="rowVer" value={project.RowVer} />
+          <input type="hidden" name="rowVer" value={shownRowVer} />
           <StoredDates
             dates={{
               startDate: project.StartDate,
@@ -216,6 +242,7 @@ export function ProjectForm({
                   defaultPersonId={project?.ProjectManagerPersonId}
                   defaultPersonName={project?.ProjectManagerPersonName}
                   defaultText={project?.ProjectManager}
+                  onSelect={canEdit ? () => setIsDirty(true) : undefined}
                 />
               </Field>
               <Field
@@ -229,6 +256,7 @@ export function ProjectForm({
                   defaultPersonId={project?.BusinessAnalystPersonId}
                   defaultPersonName={project?.BusinessAnalystPersonName}
                   defaultText={project?.BusinessAnalyst}
+                  onSelect={canEdit ? () => setIsDirty(true) : undefined}
                 />
               </Field>
               <Field
@@ -242,6 +270,7 @@ export function ProjectForm({
                   defaultPersonId={project?.ProjectSponsorPersonId}
                   defaultPersonName={project?.ProjectSponsorPersonName}
                   defaultText={project?.ProjectSponsor}
+                  onSelect={canEdit ? () => setIsDirty(true) : undefined}
                 />
               </Field>
               <Field

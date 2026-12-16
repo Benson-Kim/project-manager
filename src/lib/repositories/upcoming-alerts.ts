@@ -23,8 +23,14 @@ export interface UpcomingAlert {
  * and their own to-dos that are overdue or due soon. The proc returns one row
  * per alert, so keep the first (earliest) row of each to-do item.
  */
-export async function getUpcomingAlerts(actorUserId: number): Promise<UpcomingAlert[]> {
-  const rows = await execProc("usp_Todo_GetUpcomingAlerts", { ActorUserId: actorUserId });
+export async function getUpcomingAlerts(
+  actorUserId: number,
+  localNow?: Date | null,
+): Promise<UpcomingAlert[]> {
+  const rows = await execProc("usp_Todo_GetUpcomingAlerts", {
+    ActorUserId: actorUserId,
+    ...(localNow ? { LocalNow: localNow } : {}),
+  });
   const seen = new Set<number>();
   const alerts: UpcomingAlert[] = [];
   for (const raw of rows) {

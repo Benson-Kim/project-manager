@@ -56,8 +56,10 @@ export interface LicenceStore {
   getLicence(licenceId: string): Promise<LicenceRecord | null>;
   bindRedeemCode(codeHash: string, machineHash: string): Promise<LicenceRecord | null>;
   saveLicence(record: LicenceRecord): Promise<void>;
+  saveLicenceWithAudit?(record: LicenceRecord, event: AdminEvent): Promise<void>;
   raiseUsage(licenceId: string, usedMs: number): Promise<number>;
   createTrial(record: LicenceRecord, email: string): Promise<"created" | "conflict">;
+  isCodeLocked?(key: string, now: number, maxAttempts: number): Promise<boolean>;
   issueCode(
     key: string,
     code: Omit<PendingCode, "attempts">,

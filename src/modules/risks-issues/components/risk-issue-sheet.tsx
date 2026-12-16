@@ -106,13 +106,15 @@ export function RiskIssueSheet({
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
+  const [boardDecisionDirty, setBoardDecisionDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const pendingNavRef = useRef<(() => void) | null>(null);
-  const { markClean } = useUnsavedChangesGuard(isDirty);
+  const anyDirty = isDirty || boardDecisionDirty;
+  const { markClean } = useUnsavedChangesGuard(anyDirty);
 
   useEffect(() => {
     function handleBeforeNavigate(e: Event) {
-      if (!isDirty) return;
+      if (!anyDirty) return;
       e.preventDefault();
       const resume = (e as CustomEvent<{ resume: () => void }>).detail.resume;
       pendingNavRef.current = resume;
@@ -120,13 +122,14 @@ export function RiskIssueSheet({
     }
     window.addEventListener("before-navigate", handleBeforeNavigate);
     return () => window.removeEventListener("before-navigate", handleBeforeNavigate);
-  }, [isDirty]);
+  }, [anyDirty]);
 
   const close = () => {
     // Clear the guard ref SYNCHRONOUSLY before update() so the history.replaceState
     // intercept in useUnsavedChangesGuard does not re-open the discard dialog.
     markClean();
     setIsDirty(false);
+    setBoardDecisionDirty(false);
     setShowUnsaved(false);
     update({ id: null, page: searchParams.get("page") ?? null });
   };
@@ -139,7 +142,8 @@ export function RiskIssueSheet({
   };
 
   const requestClose = () => {
-    if (isDirty) setShowUnsaved(true);
+    pendingNavRef.current = null;
+    if (anyDirty) setShowUnsaved(true);
     else close();
   };
 
@@ -154,25 +158,29 @@ export function RiskIssueSheet({
     setConflict(false);
     const data = new FormData(formEl);
     startTransition(async () => {
-      const result = item ? await updateRiskIssueAction(data) : await createRiskIssueAction(data);
-      if (result.ok) {
-        const step = undoStep(result.data, data, pageHistory.book);
-        if (step) pageHistory.record(step);
-        toast({
-          variant: "success",
-          title: item ? messages.feedback.saved : messages.feedback.created,
-        });
-        announce(item ? messages.feedback.saved : messages.feedback.created);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        form.applyResult(result);
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") {
-          setConflict(true);
-          announce(result.error.message);
+      try {
+        const result = item ? await updateRiskIssueAction(data) : await createRiskIssueAction(data);
+        if (result.ok) {
+          const step = undoStep(result.data, data, pageHistory.book);
+          if (step) pageHistory.record(step);
+          toast({
+            variant: "success",
+            title: item ? messages.feedback.saved : messages.feedback.created,
+          });
+          announce(item ? messages.feedback.saved : messages.feedback.created);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          form.applyResult(result);
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") {
+            setConflict(true);
+            announce(result.error.message);
+          }
         }
+      } catch {
+        setSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -180,20 +188,25 @@ export function RiskIssueSheet({
   const onDelete = () => {
     if (!item) return;
     startTransition(async () => {
-      const result = await deleteRiskIssueAction({
-        riskIssueId: item.RiskIssueId,
-        rowVer: item.RowVer,
-      });
-      setConfirmDelete(false);
-      if (result.ok) {
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setConflict(true);
+      try {
+        const result = await deleteRiskIssueAction({
+          riskIssueId: item.RiskIssueId,
+          rowVer: item.RowVer,
+        });
+        setConfirmDelete(false);
+        if (result.ok) {
+          toast({ variant: "success", title: messages.feedback.deleted });
+          announce(messages.feedback.deleted);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setConflict(true);
+        }
+      } catch {
+        setConfirmDelete(false);
+        setSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -341,6 +354,7 @@ export function RiskIssueSheet({
                     defaultPersonId={item?.OwnerPersonId}
                     defaultPersonName={item?.OwnerPersonName}
                     defaultText={item?.Owner}
+                    onSelect={canEdit ? () => setIsDirty(true) : undefined}
                   />
                 </Field>
               </div>
@@ -522,7 +536,12 @@ export function RiskIssueSheet({
         </form>
 
         {item && issueControl ? (
-          <BoardDecisionPanel item={item} decisions={decisions} canEdit={canEdit} />
+          <BoardDecisionPanel
+            item={item}
+            decisions={decisions}
+            canEdit={canEdit}
+            onDirtyChange={setBoardDecisionDirty}
+          />
         ) : null}
 
         {item ? (

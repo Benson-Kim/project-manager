@@ -101,25 +101,32 @@ export function TodoBoard({
   const move = (row: Row, status: string) => {
     if (statusOf(row) === status || !canEditRow(row)) return;
     const before = moved[row.TodoItemId];
+    const revert = () =>
+      setMoved((m) => {
+        const next = { ...m };
+        if (before === undefined) delete next[row.TodoItemId];
+        else next[row.TodoItemId] = before;
+        return next;
+      });
     setMoved((m) => ({ ...m, [row.TodoItemId]: status }));
     startTransition(async () => {
-      const result = await updateTodoItemAction({
-        ...todoItemFormValues(row),
-        status: status === NO_STATUS ? "" : status,
-        localNow: localWallClock(),
-      });
-      if (result.ok) {
-        announce(B.moved(row.TodoItem ?? messages.app.untitled, labelOf(status)));
-        router.refresh();
-        notifySaved();
-      } else {
-        setMoved((m) => {
-          const next = { ...m };
-          if (before === undefined) delete next[row.TodoItemId];
-          else next[row.TodoItemId] = before;
-          return next;
+      try {
+        const result = await updateTodoItemAction({
+          ...todoItemFormValues(row),
+          status: status === NO_STATUS ? "" : status,
+          localNow: localWallClock(),
         });
-        toast({ variant: "error", title: result.error.message });
+        if (result.ok) {
+          announce(B.moved(row.TodoItem ?? messages.app.untitled, labelOf(status)));
+          router.refresh();
+          notifySaved();
+        } else {
+          revert();
+          toast({ variant: "error", title: result.error.message });
+        }
+      } catch {
+        revert();
+        toast({ variant: "error", title: messages.errors.INTERNAL });
       }
     });
   };
@@ -286,19 +293,23 @@ function QuickAdd({
     const todoItem = title.trim();
     if (!todoItem) return;
     startTransition(async () => {
-      const result = await createTodoItemAction({
-        projectId: projectId === null ? "" : String(projectId),
-        todoItem,
-        status: status === NO_STATUS ? "" : status,
-        localNow: localWallClock(),
-      });
-      if (result.ok) {
-        setTitle("");
-        toast({ variant: "success", title: messages.feedback.created });
-        router.refresh();
-        notifySaved();
-      } else {
-        toast({ variant: "error", title: result.error.message });
+      try {
+        const result = await createTodoItemAction({
+          projectId: projectId === null ? "" : String(projectId),
+          todoItem,
+          status: status === NO_STATUS ? "" : status,
+          localNow: localWallClock(),
+        });
+        if (result.ok) {
+          setTitle("");
+          toast({ variant: "success", title: messages.feedback.created });
+          router.refresh();
+          notifySaved();
+        } else {
+          toast({ variant: "error", title: result.error.message });
+        }
+      } catch {
+        toast({ variant: "error", title: messages.errors.INTERNAL });
       }
     });
   };

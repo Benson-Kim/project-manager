@@ -28,7 +28,11 @@ describe("one date format", () => {
   });
 
   it("formats dates only through formatDate", () => {
-    const offenders = files.filter((file) => LOCALE_DATE.test(readFileSync(file, "utf8")));
+    const offenders = files.filter(
+      (file) =>
+        file.replace(/\\/g, "/") !== "src/lib/format.ts" &&
+        LOCALE_DATE.test(readFileSync(file, "utf8")),
+    );
     expect(offenders, "show dates with formatDate (src/lib/format.ts), not a locale").toEqual([]);
   });
 });

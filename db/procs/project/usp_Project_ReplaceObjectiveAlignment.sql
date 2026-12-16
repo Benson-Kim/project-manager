@@ -16,6 +16,7 @@ CREATE OR ALTER PROCEDURE internal.usp_Project_ReplaceObjectiveAlignment
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
 
     IF @@TRANCOUNT = 0
         THROW 50004, N'VALIDATION:Objectives are only replaced inside a project write', 1;

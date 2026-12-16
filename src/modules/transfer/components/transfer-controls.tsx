@@ -45,6 +45,7 @@ export function TransferControls({
   apply,
 }: TransferControlsProps) {
   const input = useRef<HTMLInputElement>(null);
+  const fileSeq = useRef(0);
   const [contents, setContents] = useState<string | null>(null);
   const [report, setReport] = useState<TransferReport | null>(null);
   const [pending, startTransition] = useTransition();
@@ -52,6 +53,7 @@ export function TransferControls({
   const router = useRouter();
 
   const close = () => {
+    fileSeq.current += 1;
     setContents(null);
     setReport(null);
   };
@@ -64,35 +66,46 @@ export function TransferControls({
   const onFile = async (file: File | undefined) => {
     if (input.current) input.current.value = "";
     if (!file) return;
+    const seq = ++fileSeq.current;
     let text: string;
     try {
       text = await file.text();
     } catch {
-      fail(T.unreadableFile);
+      if (seq === fileSeq.current) fail(T.unreadableFile);
       return;
     }
+    if (seq !== fileSeq.current) return;
     setContents(text);
     setReport(null);
-    const result = await preview({ projectId, contents: text });
-    if (!result.ok) {
-      fail(result.error.message);
-      return;
+    try {
+      const result = await preview({ projectId, contents: text });
+      if (seq !== fileSeq.current) return;
+      if (!result.ok) {
+        fail(result.error.message);
+        return;
+      }
+      setReport(result.data);
+    } catch {
+      if (seq === fileSeq.current) fail(messages.errors.INTERNAL);
     }
-    setReport(result.data);
   };
 
   const confirm = () => {
     if (contents === null) return;
     startTransition(async () => {
-      const result = await apply({ projectId, contents });
-      if (!result.ok) {
-        fail(result.error.message);
-        return;
+      try {
+        const result = await apply({ projectId, contents });
+        if (!result.ok) {
+          fail(result.error.message);
+          return;
+        }
+        close();
+        toast({ variant: "success", title: T.imported });
+        router.refresh();
+        notifySaved();
+      } catch {
+        fail(messages.errors.INTERNAL);
       }
-      close();
-      toast({ variant: "success", title: T.imported });
-      router.refresh();
-      notifySaved();
     });
   };
 

@@ -12,10 +12,10 @@ CREATE OR ALTER PROCEDURE dbo.usp_ViewPreference_SetLayout
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @Layout IS NOT NULL AND (ISJSON(@Layout) = 0 OR LEFT(@Layout, 1) <> N'{')
+    IF @Layout IS NOT NULL AND (ISJSON(@Layout) = 0 OR LEFT(LTRIM(@Layout), 1) <> N'{')
         THROW 50004, N'VALIDATION:Layout must be a JSON object', 1;
 
-    MERGE app.ViewPreference AS target
+    MERGE app.ViewPreference WITH (HOLDLOCK) AS target
     USING (SELECT @UserId AS UserId, @ModuleKey AS ModuleKey) AS source
         ON target.UserId = source.UserId AND target.ModuleKey = source.ModuleKey
     WHEN MATCHED THEN

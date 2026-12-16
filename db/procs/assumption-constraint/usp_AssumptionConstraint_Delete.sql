@@ -32,15 +32,9 @@ BEGIN
         (SELECT CAST(RowVer AS BIGINT) FROM app.AssumptionConstraint
          WHERE AssumptionConstraintId = @AssumptionConstraintId AND IsDeleted = 0);
     IF @CurrentVer IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:AssumptionConstraint not found', 1;
-    END
     IF @CurrentVer <> @RowVer
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONFLICT:AssumptionConstraint was modified by someone else', 1;
-    END
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT AssumptionConstraintId, [ProjectId], [Type], [Description], [Validated], [IsValidated], [Impact], [MitigationPlan]

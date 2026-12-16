@@ -27,14 +27,13 @@ export function WhiteboardMenu({
   boards,
   current,
   can,
-  rowVer,
   withRowVer,
 }: {
   projectId: number | null;
   boards: readonly WhiteboardSummary[];
   current: { WhiteboardId: number; Name: string };
   can: { create: boolean; update: boolean; delete: boolean };
-  rowVer: () => number;
+  rowVer?: () => number;
   withRowVer: WithRowVer;
 }) {
   const router = useRouter();
@@ -51,14 +50,20 @@ export function WhiteboardMenu({
 
   const remove = () =>
     startTransition(async () => {
-      const result = await deleteWhiteboardAction({
-        whiteboardId: current.WhiteboardId,
-        rowVer: rowVer(),
-      });
-      if (!result.ok) return setError(firstError(result.error));
-      notifySaved();
-      setOpen(null);
-      router.push(pathname);
+      try {
+        const result = await withRowVer((ver) =>
+          deleteWhiteboardAction({
+            whiteboardId: current.WhiteboardId,
+            rowVer: ver,
+          }),
+        );
+        if (!result.ok) return setError(firstError(result.error));
+        notifySaved();
+        setOpen(null);
+        router.push(pathname);
+      } catch {
+        setError(messages.errors.INTERNAL);
+      }
     });
 
   return (

@@ -34,10 +34,14 @@ vi.mock("@/lib/refusal-log", () => ({
 }));
 
 // ── Mock repository ───────────────────────────────────────────────────────────
+const claimPushDispatch = vi.fn();
+const completePushDispatch = vi.fn();
 const listDuePushDeliveries = vi.fn();
 const deactivateAlertSubscription = vi.fn();
 const recordAlertSubscriptionDelivery = vi.fn();
 vi.mock("@/modules/todo-items/repository/alert-subscriptions", () => ({
+  claimPushDispatch: (...args: unknown[]) => claimPushDispatch(...args),
+  completePushDispatch: (...args: unknown[]) => completePushDispatch(...args),
   listDuePushDeliveries: (...args: unknown[]) => listDuePushDeliveries(...args),
   deactivateAlertSubscription: (...args: unknown[]) => deactivateAlertSubscription(...args),
   recordAlertSubscriptionDelivery: (...args: unknown[]) => recordAlertSubscriptionDelivery(...args),
@@ -87,10 +91,25 @@ function makeRequest(token: string): Request {
 }
 
 describe("POST /api/internal/todo-alerts/dispatch", () => {
+  let sharedCursor: { todoAlertId: number; alertSubscriptionId: number } | null = null;
   beforeEach(() => {
     pushConfigured = true;
+    sharedCursor = null;
     vi.clearAllMocks();
     resetRateLimits();
+    claimPushDispatch.mockImplementation(async () => ({
+      acquired: true,
+      resumeAfter: sharedCursor,
+    }));
+    completePushDispatch.mockImplementation(
+      async (
+        _token: string,
+        updateCursor: boolean,
+        next: { todoAlertId: number; alertSubscriptionId: number } | null,
+      ) => {
+        if (updateCursor) sharedCursor = next;
+      },
+    );
     recordAlertSubscriptionDelivery.mockResolvedValue(undefined);
     deactivateAlertSubscription.mockResolvedValue(undefined);
     evaluateEscalationsWhenDue.mockResolvedValue(undefined);
@@ -288,6 +307,29 @@ describe("POST /api/internal/todo-alerts/dispatch", () => {
 
     release();
     expect((await first).status).toBe(200);
+  });
+
+  it("returns 409 without dispatching when another worker holds the SQL dispatch lease (AUD-REL-H3)", async () => {
+    claimPushDispatch.mockResolvedValueOnce({ acquired: false, resumeAfter: null });
+
+    const res = await POST(makeRequest(VALID_TOKEN));
+    expect(res.status).toBe(409);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(evaluateEscalationsWhenDue).not.toHaveBeenCalled();
+    expect(listDuePushDeliveries).not.toHaveBeenCalled();
+    expect(completePushDispatch).not.toHaveBeenCalled();
+  });
+
+  it("releases the SQL dispatch lease without advancing cursor when listDuePushDeliveries fails (AUD-REL-H3)", async () => {
+    listDuePushDeliveries.mockRejectedValueOnce(new Error("transient failure"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await POST(makeRequest(VALID_TOKEN));
+      expect(res.status).toBe(500);
+      expect(completePushDispatch).toHaveBeenCalledWith(expect.any(String), false, null);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it.each([400, 401, 403])(

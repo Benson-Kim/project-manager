@@ -1,11 +1,14 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
+import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
+import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import {
@@ -35,7 +38,7 @@ const F = L.followOn;
 
 const dateValue = (value: Date | null) => (value ? formatDate(value) : "");
 
-const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${value}T00:00:00`));
+const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${value}T00:00:00Z`));
 
 const toId = (value: string) => (value === "" ? null : Number(value));
 
@@ -403,6 +406,10 @@ export function BenefitsView({
 }) {
   const [benefits, setBenefits] = useState(initialBenefits);
   const [actions, setActions] = useState(initialActions);
+  const [fromServer, setFromServer] = useState({
+    benefits: initialBenefits,
+    actions: initialActions,
+  });
   const [error, setError] = useState<string | null>(null);
   const [addingBenefit, setAddingBenefit] = useState(false);
   const [editingBenefitId, setEditingBenefitId] = useState<number | null>(null);
@@ -414,6 +421,17 @@ export function BenefitsView({
   const [statusFilter, setStatusFilter] = useState<"" | BenefitStatus>("");
   const [actionStatusFilter, setActionStatusFilter] = useState<"" | FollowOnActionStatus>("");
   const [pending, start] = useTransition();
+  const router = useRouter();
+
+  if (fromServer.benefits !== initialBenefits || fromServer.actions !== initialActions) {
+    setFromServer({ benefits: initialBenefits, actions: initialActions });
+    setBenefits(initialBenefits);
+    setActions(initialActions);
+  }
+
+  useUnsavedChangesGuard(
+    addingBenefit || editingBenefitId !== null || addingAction || editingActionId !== null,
+  );
 
   const shownBenefits = useMemo(
     () =>
@@ -476,6 +494,8 @@ export function BenefitsView({
       if (!result.ok) return setError(result.error.message);
       setBenefits((rows) => [...rows, result.data]);
       setAddingBenefit(false);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -490,6 +510,8 @@ export function BenefitsView({
       const saved = result.data;
       setBenefits((rows) => rows.map((row) => (row.benefitId === saved.benefitId ? saved : row)));
       setEditingBenefitId(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -502,6 +524,8 @@ export function BenefitsView({
       if (!result.ok) return setError(result.error.message);
       setBenefits((rows) => rows.filter((row) => row.benefitId !== benefit.benefitId));
       setRemovingBenefit(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -511,6 +535,8 @@ export function BenefitsView({
       if (!result.ok) return setError(result.error.message);
       setActions((rows) => [...rows, result.data]);
       setAddingAction(false);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -527,6 +553,8 @@ export function BenefitsView({
         rows.map((row) => (row.followOnActionId === saved.followOnActionId ? saved : row)),
       );
       setEditingActionId(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -539,6 +567,8 @@ export function BenefitsView({
       if (!result.ok) return setError(result.error.message);
       setActions((rows) => rows.filter((row) => row.followOnActionId !== action.followOnActionId));
       setRemovingAction(null);
+      notifySaved();
+      router.refresh();
     });
   }
 

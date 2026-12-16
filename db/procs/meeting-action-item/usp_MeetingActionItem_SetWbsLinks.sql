@@ -47,9 +47,28 @@ BEGIN
     FROM STRING_SPLIT(ISNULL(@KeyDeliverableIds, N''), N',')
     WHERE TRIM(value) <> N'';
 
+    IF EXISTS (SELECT 1 FROM @Want AS w WHERE w.KeyDeliverableId IS NULL)
+        THROW 50004, N'VALIDATION:A task is not in this project', 1;
+
+    BEGIN TRAN;
+
+    DECLARE @LockedMeeting INT;
+    SELECT @LockedMeeting = MeetingId FROM app.Meeting WITH (UPDLOCK, HOLDLOCK)
+    WHERE MeetingId = @MeetingId AND IsDeleted = 0;
+    IF @LockedMeeting IS NULL
+        THROW 50001, N'NOT_FOUND:Meeting not found', 1;
+
+    DECLARE @CurrentVer BIGINT;
+    SELECT @CurrentVer = CAST(RowVer AS BIGINT)
+    FROM app.MeetingActionItem WITH (UPDLOCK, HOLDLOCK)
+    WHERE MeetingActionItemId = @ItemId AND IsDeleted = 0;
+    IF @CurrentVer IS NULL
+        THROW 50001, N'NOT_FOUND:MeetingActionItem not found', 1;
+    IF @CurrentVer <> @RowVer
+        THROW 50002, N'CONFLICT:MeetingActionItem was modified by someone else', 1;
+
     IF EXISTS (SELECT 1 FROM @Want AS w
-               WHERE w.KeyDeliverableId IS NULL
-                  OR NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS kd
+               WHERE NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS kd WITH (UPDLOCK, HOLDLOCK)
                                  CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, kd.VisibilityScope) kvis
                                  WHERE kd.KeyDeliverableId = w.KeyDeliverableId
                                    AND kd.ProjectId = @ProjectId AND kd.IsDeleted = 0
@@ -59,8 +78,6 @@ BEGIN
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT l.KeyDeliverableId FROM app.MeetingActionWbsLink AS l
          WHERE l.MeetingActionItemId = @ItemId ORDER BY l.KeyDeliverableId FOR JSON PATH);
-
-    BEGIN TRAN;
 
     UPDATE app.MeetingActionItem
     SET UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId

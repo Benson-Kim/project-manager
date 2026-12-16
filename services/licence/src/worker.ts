@@ -41,7 +41,11 @@ export function httpMailer(env: Env): Mailer {
           text: `Your code is ${code}. It expires in ${CODE_LIFETIME / 60_000} minutes. If you did not ask for it, you can ignore this email.`,
         }),
       });
-      if (!response.ok) throw new Error(`mail ${response.status}`);
+      try {
+        if (!response.ok) throw new Error(`mail ${response.status}`);
+      } finally {
+        await response.body?.cancel().catch(() => undefined);
+      }
     },
   };
 }

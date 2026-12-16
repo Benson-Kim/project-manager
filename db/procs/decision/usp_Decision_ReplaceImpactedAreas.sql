@@ -13,6 +13,7 @@ CREATE OR ALTER PROCEDURE internal.usp_Decision_ReplaceImpactedAreas
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
 
     IF @@TRANCOUNT = 0
         THROW 50004, N'VALIDATION:Impacted areas are only replaced inside a decision write', 1;

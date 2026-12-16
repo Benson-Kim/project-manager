@@ -113,8 +113,9 @@ export function ImageEditor({
     setMarkup(next);
   };
 
+  const savingRef = useRef(false);
   const save = async (confirmed = false) => {
-    if (!source || !natural) return;
+    if (savingRef.current || !source || !natural) return;
     if (hasRedaction(markup) && !confirmed) {
       setConfirmRedact(true);
       return;
@@ -134,57 +135,62 @@ export function ImageEditor({
       onClose();
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     setError(null);
-    const size = exportSize(turnedSize(natural, markup.rotation));
-    const canvas = document.createElement("canvas");
-    canvas.width = size.width;
-    canvas.height = size.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      setSaving(false);
+    try {
+      const size = exportSize(turnedSize(natural, markup.rotation));
+      const canvas = document.createElement("canvas");
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        setError(messages.errors.INTERNAL);
+        return;
+      }
+      drawPicture(ctx, source, natural, markup, size);
+      // Lines stay sharp in a PNG; a large photo goes as a JPEG so the page stays light.
+      const photo = size.width * size.height > 2_000_000;
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, photo ? "image/jpeg" : "image/png", 0.92),
+      );
+      if (!blob) {
+        setError(messages.errors.INTERNAL);
+        return;
+      }
+      const fileBase =
+        (image.title || "picture")
+          .replace(/[^\w\- ]+/g, "")
+          .trim()
+          .slice(0, 60) || "picture";
+      const uploaded = await uploadNoteImage(
+        noteId,
+        `${fileBase}-marked.${photo ? "jpg" : "png"}`,
+        blob,
+      );
+      if (!uploaded.ok) {
+        setError(uploaded.message);
+        return;
+      }
+      const newId = noteFileIdOf(uploaded.src);
+      const redacted = hasRedaction(markup);
+      const purge = [
+        ...(oldId && image.src !== baseSrc ? [oldId] : []),
+        ...(redacted && baseId ? [baseId] : []),
+        ...(newId ? [newId] : []),
+      ];
+      onSaved(
+        redacted
+          ? { src: uploaded.src, originalSrc: null, markup: null, purge }
+          : { src: uploaded.src, originalSrc: baseSrc, markup, purge },
+      );
+      onClose();
+    } catch {
       setError(messages.errors.INTERNAL);
-      return;
-    }
-    drawPicture(ctx, source, natural, markup, size);
-    // Lines stay sharp in a PNG; a large photo goes as a JPEG so the page stays light.
-    const photo = size.width * size.height > 2_000_000;
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, photo ? "image/jpeg" : "image/png", 0.92),
-    );
-    if (!blob) {
+    } finally {
+      savingRef.current = false;
       setSaving(false);
-      setError(messages.errors.INTERNAL);
-      return;
     }
-    const fileBase =
-      (image.title || "picture")
-        .replace(/[^\w\- ]+/g, "")
-        .trim()
-        .slice(0, 60) || "picture";
-    const uploaded = await uploadNoteImage(
-      noteId,
-      `${fileBase}-marked.${photo ? "jpg" : "png"}`,
-      blob,
-    );
-    setSaving(false);
-    if (!uploaded.ok) {
-      setError(uploaded.message);
-      return;
-    }
-    const newId = noteFileIdOf(uploaded.src);
-    const redacted = hasRedaction(markup);
-    const purge = [
-      ...(oldId && image.src !== baseSrc ? [oldId] : []),
-      ...(redacted && baseId ? [baseId] : []),
-      ...(newId ? [newId] : []),
-    ];
-    onSaved(
-      redacted
-        ? { src: uploaded.src, originalSrc: null, markup: null, purge }
-        : { src: uploaded.src, originalSrc: baseSrc, markup, purge },
-    );
-    onClose();
   };
 
   const board = useMarkupBoard({
@@ -246,8 +252,8 @@ export function ImageEditor({
   });
   useEffect(() => {
     const listener = (event: KeyboardEvent) => keyHandler.current(event);
-    document.addEventListener("keydown", listener);
-    return () => document.removeEventListener("keydown", listener);
+    document.addEventListener("keydown", listener, true);
+    return () => document.removeEventListener("keydown", listener, true);
   }, []);
 
   return (

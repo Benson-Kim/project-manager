@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { formatDateTime } from "@/lib/format";
 import { messages } from "@/lib/messages";
+import { viewerTimeZone } from "@/lib/viewer-day";
 import { BACKUP_COPY_OVERDUE_DAYS, backupSizeMb, knownCopyOverdue } from "@/modules/backup/model";
 import {
   backupStatusFiles,
@@ -26,7 +27,7 @@ export default async function BackupStatusPage() {
   if (session.role !== "Admin") notFound();
   const files = backupStatusFiles();
   if (files.length === 0) notFound();
-  const status = await readLatestBackupStatus(files);
+  const [status, tz] = await Promise.all([readLatestBackupStatus(files), viewerTimeZone()]);
   const success = status?.lastSuccess;
   const attempt = status?.lastAttempt;
   const copy = status?.lastCopy;
@@ -42,7 +43,7 @@ export default async function BackupStatusPage() {
             <dd className="text-ink-muted">
               {success
                 ? B.backupLine(
-                    formatDateTime(success.at),
+                    formatDateTime(success.at, tz),
                     B.kinds[success.kind],
                     backupSizeMb(success.bytes),
                   )
@@ -50,18 +51,19 @@ export default async function BackupStatusPage() {
             </dd>
             {attempt && !attempt.ok ? (
               <dd className="mt-1 text-ink">
-                {B.lastFailed(formatDateTime(attempt.at))} {attempt.error}
+                {B.lastFailed(formatDateTime(attempt.at, tz))} {attempt.error}
               </dd>
             ) : null}
           </div>
           <div>
             <dt className="font-medium text-ink">{B.lastCopy}</dt>
             <dd className="text-ink-muted">
-              {copy ? B.copyLine(formatDateTime(copy.at), copy.copyDir) : B.noCopy}
+              {copy ? B.copyLine(formatDateTime(copy.at, tz), copy.copyDir) : B.noCopy}
             </dd>
             {copyError ? (
               <dd className="mt-1 text-ink">
-                {B.copyFailed(formatDateTime(copyError.at), copyError.copyDir)} {copyError.message}
+                {B.copyFailed(formatDateTime(copyError.at, tz), copyError.copyDir)}{" "}
+                {copyError.message}
               </dd>
             ) : null}
           </div>

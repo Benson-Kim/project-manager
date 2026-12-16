@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { action } from "@/lib/action";
+import { viewerTodayDate } from "@/lib/viewer-day";
 import { listTaskMeetingActions } from "../repository/task-meeting-actions";
 import {
   captureBaseline,
@@ -82,7 +83,8 @@ export const createKeyDeliverableAction = action({
   schema: keyDeliverableFormSchema,
   permission: "key-deliverables:create",
   revalidate: REVALIDATE_TARGETS,
-  handler: (input, ctx) => createKeyDeliverable(input, ctx.session.userId),
+  handler: async (input, ctx) =>
+    createKeyDeliverable(input, ctx.session.userId, await viewerTodayDate()),
 });
 
 /** Update a deliverable (RBAC key-deliverables:update — project level checked in-proc, ADR-0021; CONFLICT on stale RowVer). */
@@ -129,6 +131,7 @@ export const addWbsItemAction = action({
         isMilestone: input.isMilestone,
       },
       ctx.session.userId,
+      await viewerTodayDate(),
     );
     const wbs = await getWbs(input.projectId, ctx.session.userId);
     return { id: row.KeyDeliverableId, ...wbs };

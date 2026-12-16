@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { Sheet } from "@/components/ui/dialog";
 import type { MultiSelectOption } from "@/components/ui/form/multi-select";
@@ -53,13 +54,14 @@ export function RequirementSheet({
 }) {
   const { update } = useListUrlState();
   const close = () => update({ id: null, validates: null, parent: null });
+  const closeFormRef = useRef<(() => void) | null>(null);
   const open = isNew || requirement !== null;
 
   return (
     <Sheet
       open={open}
       onOpenChange={(next) => {
-        if (!next) close();
+        if (!next) (closeFormRef.current ?? close)();
       }}
       title={
         requirement
@@ -85,6 +87,7 @@ export function RequirementSheet({
             canEdit={canEdit}
             canDelete={canDelete}
             onDone={close}
+            closeRequestRef={closeFormRef}
             matchAgainst={matchAgainst}
           />
           {requirement ? (

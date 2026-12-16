@@ -49,6 +49,11 @@ export function ObjectiveSheet({
     setConfirmDelete,
     onSubmit,
     onDelete,
+    markDirty,
+    showUnsaved,
+    setShowUnsaved,
+    requestClose,
+    discardAndNavigate,
   } = useSheetFormActions({
     isEdit: objective !== null,
     onSuccess: close,
@@ -66,99 +71,119 @@ export function ObjectiveSheet({
   const open = isNew || objective !== null;
 
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
-      title={
-        objective
-          ? (objective.ObjectiveText ?? messages.app.untitled)
-          : messages.objectives.newObjective
-      }
-    >
-      <form
-        noValidate
-        onBlur={canEdit ? form.onBlur : undefined}
-        onSubmit={onSubmit}
-        data-testid="objective-form"
-        className="flex flex-col gap-5"
+    <>
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+        title={
+          objective
+            ? (objective.ObjectiveText ?? messages.app.untitled)
+            : messages.objectives.newObjective
+        }
       >
-        <ErrorSummary message={summary} />
-        <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
-        <input type="hidden" name="projectId" value={objective?.ProjectId ?? projectId} />
-        {objective ? (
-          <>
-            <input type="hidden" name="objectiveId" value={objective.ObjectiveId} />
-            <input type="hidden" name="rowVer" value={objective.RowVer} />
-          </>
-        ) : null}
-
-        <fieldset disabled={!canEdit} className="flex flex-col gap-5">
-          <Field
-            label={messages.objectives.objectiveText}
-            name="objectiveText"
-            errors={form.errors.objectiveText}
-          >
-            <Textarea name="objectiveText" rows={4} defaultValue={objective?.ObjectiveText ?? ""} />
-          </Field>
-          <Field
-            label={messages.objectives.qMeasurable}
-            name="qMeasurable"
-            errors={form.errors.qMeasurable}
-          >
-            <Input name="qMeasurable" defaultValue={objective?.QMeasurable ?? ""} />
-          </Field>
-          <Field label={messages.objectives.qSuccess} name="qSuccess" errors={form.errors.qSuccess}>
-            <RichTextEditor name="qSuccess" defaultValue={objective?.QSuccess} />
-          </Field>
-          <Field
-            label={messages.objectives.qAlignmentStrategy}
-            name="qAlignmentStrategy"
-            errors={form.errors.qAlignmentStrategy}
-          >
-            <Input name="qAlignmentStrategy" defaultValue={objective?.QAlignmentStrategy ?? ""} />
-          </Field>
-        </fieldset>
-
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-          {canEdit ? (
-            <Button type="submit" pending={pending} data-testid="objective-save">
-              {messages.actions.save}
-            </Button>
+        <form
+          noValidate
+          onChange={canEdit ? markDirty : undefined}
+          onBlur={canEdit ? form.onBlur : undefined}
+          onSubmit={onSubmit}
+          data-testid="objective-form"
+          className="flex flex-col gap-5"
+        >
+          <ErrorSummary message={summary} />
+          <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
+          <input type="hidden" name="projectId" value={objective?.ProjectId ?? projectId} />
+          {objective ? (
+            <>
+              <input type="hidden" name="objectiveId" value={objective.ObjectiveId} />
+              <input type="hidden" name="rowVer" value={objective.RowVer} />
+            </>
           ) : null}
-          <Button type="button" variant="secondary" onClick={close}>
-            {messages.actions.cancel}
-          </Button>
-          {objective && canDelete ? (
-            <Button
-              type="button"
-              variant="danger"
-              data-testid="objective-delete"
-              onClick={() => setConfirmDelete(true)}
+
+          <fieldset disabled={!canEdit} className="flex flex-col gap-5">
+            <Field
+              label={messages.objectives.objectiveText}
+              name="objectiveText"
+              errors={form.errors.objectiveText}
             >
-              {messages.actions.delete}
-            </Button>
-          ) : null}
-        </div>
-      </form>
+              <Textarea
+                name="objectiveText"
+                rows={4}
+                defaultValue={objective?.ObjectiveText ?? ""}
+              />
+            </Field>
+            <Field
+              label={messages.objectives.qMeasurable}
+              name="qMeasurable"
+              errors={form.errors.qMeasurable}
+            >
+              <Input name="qMeasurable" defaultValue={objective?.QMeasurable ?? ""} />
+            </Field>
+            <Field
+              label={messages.objectives.qSuccess}
+              name="qSuccess"
+              errors={form.errors.qSuccess}
+            >
+              <RichTextEditor name="qSuccess" defaultValue={objective?.QSuccess} />
+            </Field>
+            <Field
+              label={messages.objectives.qAlignmentStrategy}
+              name="qAlignmentStrategy"
+              errors={form.errors.qAlignmentStrategy}
+            >
+              <Input name="qAlignmentStrategy" defaultValue={objective?.QAlignmentStrategy ?? ""} />
+            </Field>
+          </fieldset>
 
-      {objective ? (
-        <ConfirmDialog
-          open={confirmDelete}
-          onOpenChange={setConfirmDelete}
-          title={messages.confirmDelete.title(
-            messages.objectives.entity,
-            objective.ObjectiveText ?? messages.app.untitled,
-          )}
-          body={messages.confirmDelete.body}
-          confirmLabel={messages.actions.delete}
-          onConfirm={() =>
-            onDelete({ objectiveId: objective.ObjectiveId, rowVer: objective.RowVer })
-          }
-          pending={pending}
-        />
-      ) : null}
-    </Sheet>
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+            {canEdit ? (
+              <Button type="submit" pending={pending} data-testid="objective-save">
+                {messages.actions.save}
+              </Button>
+            ) : null}
+            <Button type="button" variant="secondary" onClick={requestClose}>
+              {messages.actions.cancel}
+            </Button>
+            {objective && canDelete ? (
+              <Button
+                type="button"
+                variant="danger"
+                data-testid="objective-delete"
+                onClick={() => setConfirmDelete(true)}
+              >
+                {messages.actions.delete}
+              </Button>
+            ) : null}
+          </div>
+        </form>
+
+        {objective ? (
+          <ConfirmDialog
+            open={confirmDelete}
+            onOpenChange={setConfirmDelete}
+            title={messages.confirmDelete.title(
+              messages.objectives.entity,
+              objective.ObjectiveText ?? messages.app.untitled,
+            )}
+            body={messages.confirmDelete.body}
+            confirmLabel={messages.actions.delete}
+            onConfirm={() =>
+              onDelete({ objectiveId: objective.ObjectiveId, rowVer: objective.RowVer })
+            }
+            pending={pending}
+          />
+        ) : null}
+      </Sheet>
+      <ConfirmDialog
+        open={showUnsaved}
+        onOpenChange={setShowUnsaved}
+        title={messages.feedback.unsavedChangesTitle}
+        body={messages.feedback.unsavedChangesBody}
+        confirmLabel={messages.feedback.discard}
+        onConfirm={discardAndNavigate}
+        pending={false}
+      />
+    </>
   );
 }

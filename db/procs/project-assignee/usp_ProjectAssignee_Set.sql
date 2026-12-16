@@ -25,8 +25,38 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    IF @AssigneesJson IS NULL OR ISJSON(@AssigneesJson) <> 1
+    IF @AssigneesJson IS NULL OR ISJSON(@AssigneesJson) <> 1 OR LEFT(LTRIM(@AssigneesJson), 1) <> N'['
         THROW 50004, N'VALIDATION:AssigneesJson must be a JSON array', 1;
+
+    DECLARE @Raw TABLE (
+        [Role]          NVARCHAR(50)  NULL,
+        [PersonName]    NVARCHAR(255) NULL,
+        [UserIdRaw]     NVARCHAR(100) NULL,
+        [AccessLevel]   NVARCHAR(20)  NULL,
+        [IsExternalRaw] NVARCHAR(50)  NULL,
+        [PersonIdRaw]   NVARCHAR(100) NULL
+    );
+    INSERT INTO @Raw ([Role], [PersonName], [UserIdRaw], [AccessLevel], [IsExternalRaw], [PersonIdRaw])
+    SELECT j.[Role],
+           j.[PersonName],
+           j.[UserIdRaw],
+           j.[AccessLevel],
+           j.[IsExternalRaw],
+           j.[PersonIdRaw]
+    FROM OPENJSON(@AssigneesJson)
+         WITH ([Role]          NVARCHAR(50)  '$.role',
+               [PersonName]    NVARCHAR(255) '$.personName',
+               [UserIdRaw]     NVARCHAR(100) '$.userId',
+               [AccessLevel]   NVARCHAR(20)  '$.accessLevel',
+               [IsExternalRaw] NVARCHAR(50)  '$.isExternal',
+               [PersonIdRaw]   NVARCHAR(100) '$.personId') AS j;
+
+    IF EXISTS (SELECT 1 FROM @Raw
+               WHERE ([UserIdRaw] IS NOT NULL AND TRY_CAST([UserIdRaw] AS INT) IS NULL)
+                  OR ([PersonIdRaw] IS NOT NULL AND TRY_CAST([PersonIdRaw] AS INT) IS NULL)
+                  OR ([IsExternalRaw] IS NOT NULL
+                      AND LOWER(LTRIM(RTRIM([IsExternalRaw]))) NOT IN (N'true', N'false', N'1', N'0')))
+        THROW 50004, N'VALIDATION:Invalid team member id or external flag', 1;
 
     DECLARE @Incoming TABLE (
         [Role]        NVARCHAR(50)  NULL,
@@ -37,20 +67,15 @@ BEGIN
         [PersonId]    INT           NULL
     );
     INSERT INTO @Incoming ([Role], [PersonName], [UserId], [AccessLevel], [IsExternal], [PersonId])
-    SELECT j.[Role],
-           COALESCE(u.DisplayName, LTRIM(RTRIM(j.[PersonName]))),
-           j.[UserId],
-           CASE WHEN j.[UserId] IS NULL THEN N'Viewer' ELSE j.[AccessLevel] END,
-           ISNULL(j.[IsExternal], 0),
-           j.[PersonId]
-    FROM OPENJSON(@AssigneesJson)
-         WITH ([Role]        NVARCHAR(50)  '$.role',
-               [PersonName]  NVARCHAR(255) '$.personName',
-               [UserId]      INT           '$.userId',
-               [AccessLevel] NVARCHAR(20)  '$.accessLevel',
-               [IsExternal]  BIT           '$.isExternal',
-               [PersonId]    INT           '$.personId') AS j
-    LEFT JOIN auth.[User] u ON u.UserId = j.[UserId] AND u.IsActive = 1 AND u.IsDeleted = 0;
+    SELECT r.[Role],
+           COALESCE(u.DisplayName, LTRIM(RTRIM(r.[PersonName]))),
+           TRY_CAST(r.[UserIdRaw] AS INT),
+           CASE WHEN TRY_CAST(r.[UserIdRaw] AS INT) IS NULL THEN N'Viewer' ELSE r.[AccessLevel] END,
+           CASE WHEN LOWER(LTRIM(RTRIM(ISNULL(r.[IsExternalRaw], N'')))) IN (N'true', N'1')
+                THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END,
+           TRY_CAST(r.[PersonIdRaw] AS INT)
+    FROM @Raw r
+    LEFT JOIN auth.[User] u ON u.UserId = TRY_CAST(r.[UserIdRaw] AS INT) AND u.IsActive = 1 AND u.IsDeleted = 0;
 
     IF EXISTS (SELECT 1 FROM @Incoming
                WHERE [Role] IS NULL OR [PersonName] IS NULL OR [PersonName] = N'')

@@ -283,28 +283,59 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     ),
   };
 
-  const adminRoutes: Record<string, { scope: Scope; run: Route }> = {
+  const adminRoutes: Record<
+    string,
+    {
+      scope: Scope;
+      run: (
+        body: Body,
+        client: string,
+        scope: Scope,
+      ) => Promise<{ response: Response; audited?: boolean }>;
+    }
+  > = {
     "/v1/admin/testers": {
       scope: "read",
-      run: strict([], async () => json(200, { testers: await service.listTesters() })),
+      run: async (b) => {
+        exact(b, []);
+        return { response: json(200, { testers: await service.listTesters() }) };
+      },
     },
     "/v1/admin/feedback": {
       scope: "read",
-      run: strict(["licenceId"], async (b) =>
-        json(200, { feedback: await service.listFeedback(match(b, "licenceId", PATTERNS.id)) }),
-      ),
+      run: async (b) => {
+        exact(b, ["licenceId"]);
+        return {
+          response: json(200, {
+            feedback: await service.listFeedback(match(b, "licenceId", PATTERNS.id)),
+          }),
+        };
+      },
     },
     "/v1/admin/convert": {
       scope: "mint",
-      run: strict(["licenceId", "kind"], async (b) =>
-        reply(await service.convert(match(b, "licenceId", PATTERNS.id), oneOf(b, "kind", kinds))),
-      ),
+      run: async (b, client, scope) => {
+        exact(b, ["licenceId", "kind"]);
+        const outcome = await service.convert(
+          match(b, "licenceId", PATTERNS.id),
+          oneOf(b, "kind", kinds),
+          { action: "/v1/admin/convert", scope, client, detail: auditDetail(b) },
+        );
+        return { response: reply(outcome), audited: outcome.ok };
+      },
     },
     "/v1/admin/issue": {
       scope: "mint",
-      run: strict(["kind"], async (b) =>
-        reply(await service.issueRedeemable(oneOf(b, "kind", kinds))),
-      ),
+      run: async (b, client, scope) => {
+        exact(b, ["kind"]);
+        const outcome = await service.issueRedeemable(oneOf(b, "kind", kinds), {
+          action: "/v1/admin/issue",
+          scope,
+          client,
+          detail: auditDetail(b),
+        });
+        return { response: reply(outcome), audited: outcome.ok };
+      },
     },
   };
 
@@ -332,7 +363,14 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
   async function handleAdmin(
     request: Request,
     pathname: string,
-    route: { scope: Scope; run: Route },
+    route: {
+      scope: Scope;
+      run: (
+        body: Body,
+        client: string,
+        scope: Scope,
+      ) => Promise<{ response: Response; audited?: boolean }>;
+    },
     client: string,
   ): Promise<Response> {
     if (await service.adminBlocked(client)) {
@@ -364,13 +402,15 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     }
     if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
     const body = await readBody(request);
-    const response = await route.run(body, client);
-    await service.recordAdminEvent({
-      action: pathname,
-      scope,
-      client,
-      detail: auditDetail(body),
-    });
+    const { response, audited } = await route.run(body, client, scope);
+    if (!audited) {
+      await service.recordAdminEvent({
+        action: pathname,
+        scope,
+        client,
+        detail: auditDetail(body),
+      });
+    }
     log({ event: "admin_action", path: pathname, scope, client, status: response.status });
     return response;
   }

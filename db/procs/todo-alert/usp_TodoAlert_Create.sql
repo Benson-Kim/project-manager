@@ -30,6 +30,16 @@ BEGIN
 
     BEGIN TRAN;
 
+    DECLARE @LockedTodo INT;
+    SELECT @LockedTodo = TodoItemId FROM app.TodoItem WITH (UPDLOCK, HOLDLOCK)
+    WHERE TodoItemId = @TodoItemId AND IsDeleted = 0;
+    IF @LockedTodo IS NULL
+        THROW 50001, N'NOT_FOUND:To-do item not found', 1;
+
+    IF EXISTS (SELECT 1 FROM app.TodoAlert WITH (UPDLOCK, HOLDLOCK)
+               WHERE TodoItemId = @TodoItemId AND IsDeleted = 0)
+        THROW 50005, N'DUPLICATE:An alert already exists for this to-do', 1;
+
     INSERT INTO app.TodoAlert ([TodoItemId], [AlertDay], [AlertTime], [RepeatUnit], [RepeatInterval], [CurrentRepeatInterval], [SnoozeCount], [LastSnoozeTime], [MaxSnoozeCount], [SnoozeOptions], [IsDismissed], CreatedBy)
     VALUES (@TodoItemId, @AlertDay, @AlertTime, @RepeatUnit, @RepeatInterval, @CurrentRepeatInterval, @SnoozeCount, @LastSnoozeTime, @MaxSnoozeCount, @SnoozeOptions, @IsDismissed, @ActorUserId);
 

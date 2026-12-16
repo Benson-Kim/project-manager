@@ -41,9 +41,11 @@ export function NonWorkingDaysButton({
     if (!open || days !== undefined) return;
     let live = true;
     const { from, to } = monthGrid(month).window;
-    void listNonWorkingDaysAction({ from, to }).then((result) => {
-      if (live && result.ok) setRead(result.data);
-    });
+    void listNonWorkingDaysAction({ from, to })
+      .then((result) => {
+        if (live && result.ok) setRead(result.data);
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
     };

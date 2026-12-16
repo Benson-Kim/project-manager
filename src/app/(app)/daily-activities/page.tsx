@@ -2,6 +2,7 @@ import { AddDeliverableRight } from "@/components/ui/form/add-rights";
 import { withRichViews } from "@/components/ui/rich-text/rich-views";
 import type { Metadata } from "next";
 import { auth } from "@/lib/auth/provider";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { uploadsEnabled } from "@/lib/env";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
@@ -59,13 +60,13 @@ export default async function GlobalDailyActivitiesPage({
   const effectiveParams = listParams;
 
   const isNew = flat.id === "new";
-  const selectedId = flat.id && !isNew ? Number(flat.id) : null;
+  const selectedId = flat.id && !isNew ? parsePositiveInt32(flat.id) : null;
 
   // Shared with the layout's project switcher (cached per request).
   const projectOptions = await listProjectOptions(session.userId);
   const projectFilter = parseProjectFilter(flat.project, projectOptions);
   const filters: DailyActivityListFilters = {
-    activityStatusId: flat.statusId ? Number(flat.statusId) : null,
+    activityStatusId: flat.statusId ? parsePositiveInt32(flat.statusId) : null,
     taskType: flat.taskType ?? null,
     withoutProject: projectFilter.kind === "none",
   };
@@ -78,9 +79,7 @@ export default async function GlobalDailyActivitiesPage({
     loadLookupLists(DAILY_ACTIVITY_LISTS, session),
     // The new-entry row adds project-less activities (the shared space, ADR-0021).
     getProjectPermissions(null, session.userId),
-    selectedId && Number.isInteger(selectedId) && selectedId > 0
-      ? orNull(getDailyActivityById(selectedId, session.userId))
-      : null,
+    selectedId !== null ? orNull(getDailyActivityById(selectedId, session.userId)) : null,
     loadProjectColumns(
       filteredSpace(projectFilter),
       {

@@ -17,6 +17,15 @@ BEGIN
     IF @@TRANCOUNT = 0
         THROW 50004, N'VALIDATION:A person is made inside the save that needs it', 1;
 
+    DECLARE @LockRes INT;
+    EXEC @LockRes = sp_getapplock
+         @Resource = N'app.Person.EnsureForUser',
+         @LockMode = 'Exclusive',
+         @LockOwner = 'Transaction',
+         @LockTimeout = 10000;
+    IF @LockRes < 0
+        THROW 50002, N'CONFLICT:Another account update is in progress — retry', 1;
+
     SET @PersonId = (SELECT PersonId FROM app.Person WITH (UPDLOCK, HOLDLOCK)
                      WHERE UserId = @UserId AND IsDeleted = 0);
     IF @PersonId IS NOT NULL

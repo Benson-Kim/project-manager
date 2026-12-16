@@ -28,6 +28,22 @@ import { useFinancialAction } from "./use-financial-action";
 const M = messages.financials;
 const FC = messages.financialControl;
 
+function transactionDraftOf(transaction: TransactionDto) {
+  return {
+    lineId: String(transaction.lineId),
+    date: transaction.date,
+    fiscalYear: String(transaction.fiscalYear),
+    reference: transaction.reference ?? "",
+    description: transaction.description ?? "",
+    amount: formatMoneyField(transaction.amount),
+    kind: transaction.kind,
+    commitmentId: transaction.commitmentId === null ? "" : String(transaction.commitmentId),
+    purchaseOrderRef: transaction.purchaseOrderRef ?? "",
+    supplierId: transaction.supplierId === null ? "" : String(transaction.supplierId),
+    isForecast: transaction.isForecast ? "true" : "",
+  };
+}
+
 /**
  * One invoice in full (ADR-0029), opened from its row in the transactions
  * datasheet like every list's record sheet. The user types the pre-tax amount;
@@ -55,22 +71,40 @@ export function TransactionSheet({
 }) {
   const f = sheet.financial;
   const years = horizonYears(f.firstFiscalYear, f.horizonYears);
-  const [state, setState] = useState({
-    lineId: String(transaction.lineId),
-    date: transaction.date,
-    fiscalYear: String(transaction.fiscalYear),
-    reference: transaction.reference ?? "",
-    description: transaction.description ?? "",
-    amount: formatMoneyField(transaction.amount),
-    kind: transaction.kind,
-    commitmentId: transaction.commitmentId === null ? "" : String(transaction.commitmentId),
-    purchaseOrderRef: transaction.purchaseOrderRef ?? "",
-    supplierId: transaction.supplierId === null ? "" : String(transaction.supplierId),
-    isForecast: transaction.isForecast ? "true" : "",
-  });
+  const [state, setState] = useState(() => transactionDraftOf(transaction));
+  const [shownRowVer, setShownRowVer] = useState(transaction.rowVer);
+  const [dirty, setDirty] = useState(false);
+  const [formSeq, setFormSeq] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const action = useFinancialAction();
-  const change = (patch: Partial<typeof state>) => setState((s) => ({ ...s, ...patch }));
+  const serverKey = JSON.stringify([
+    transaction.id,
+    transaction.rowVer,
+    transactionDraftOf(transaction),
+  ]);
+  const [fromServerKey, setFromServerKey] = useState(serverKey);
+  if (fromServerKey !== serverKey) {
+    setFromServerKey(serverKey);
+    if (!dirty) {
+      setState(transactionDraftOf(transaction));
+      setShownRowVer(transaction.rowVer);
+      setFormSeq((seq) => seq + 1);
+      if (action.conflict || action.summary || Object.keys(action.fieldErrors).length > 0) {
+        action.reset();
+      }
+    }
+  }
+  const change = (patch: Partial<typeof state>) => {
+    setState((s) => ({ ...s, ...patch }));
+    setDirty(true);
+  };
+  const reload = () => {
+    setDirty(false);
+    setState(transactionDraftOf(transaction));
+    setShownRowVer(transaction.rowVer);
+    setFormSeq((seq) => seq + 1);
+    action.reload();
+  };
 
   const derivedYear = fiscalYearOf(state.date, f.startMonth);
   const year = state.fiscalYear ? Number(state.fiscalYear) : derivedYear;
@@ -92,19 +126,25 @@ export function TransactionSheet({
       () =>
         updateTransactionAction({
           transactionId: transaction.id,
-          rowVer: transaction.rowVer,
+          rowVer: shownRowVer,
           ...state,
         }),
-      { onSuccess: () => onOpenChange(false) },
+      {
+        onSuccess: () => {
+          setDirty(false);
+          onOpenChange(false);
+        },
+      },
     );
   };
 
   const remove = () =>
     action.run(
-      () => deleteTransactionAction({ transactionId: transaction.id, rowVer: transaction.rowVer }),
+      () => deleteTransactionAction({ transactionId: transaction.id, rowVer: shownRowVer }),
       {
         success: messages.feedback.deleted,
         onSuccess: () => {
+          setDirty(false);
           setConfirmDelete(false);
           onOpenChange(false);
         },
@@ -115,6 +155,7 @@ export function TransactionSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={M.editTransaction(name)}>
       <form
+        key={formSeq}
         noValidate
         onSubmit={submit}
         className="flex flex-col gap-4"
@@ -122,7 +163,7 @@ export function TransactionSheet({
       >
         <ErrorSummary message={action.summary} />
         {action.conflict ? (
-          <Button variant="secondary" onClick={action.reload}>
+          <Button variant="secondary" onClick={reload}>
             {M.reload}
           </Button>
         ) : null}

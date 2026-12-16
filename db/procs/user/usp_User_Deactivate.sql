@@ -29,10 +29,7 @@ BEGIN
     WHERE UserId = @UserId AND IsDeleted = 0;
 
     IF @Before IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:User not found', 1;
-    END;
 
     UPDATE auth.[User]
     SET IsActive = 0,
@@ -43,10 +40,7 @@ BEGIN
       AND CAST(RowVer AS BIGINT) = @RowVer;
 
     IF @@ROWCOUNT = 0
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONFLICT:User was changed by someone else — reload and retry', 1;
-    END;
 
     -- The person behind the account is inactive too; the work they hold is handed on by
     -- usp_Person_Offboard, never here.

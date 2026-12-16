@@ -52,25 +52,16 @@ BEGIN
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
     WHERE ProjectId = @RowProjectId AND IsDeleted = 0;
     IF @Locked IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:Project not found', 1;
-    END
 
     -- RowVer check INSIDE the transaction so the concurrency guard is atomic with the UPDATE.
     DECLARE @CurrentVer BIGINT =
         (SELECT CAST(RowVer AS BIGINT) FROM app.ProjectBenefit
          WHERE BenefitId = @BenefitId AND IsDeleted = 0);
     IF @CurrentVer IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:Benefit not found', 1;
-    END
     IF @CurrentVer <> @RowVer
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONFLICT:Benefit was modified by someone else', 1;
-    END
 
     IF @ObjectiveId IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM app.Objective

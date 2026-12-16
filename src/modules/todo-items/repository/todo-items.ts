@@ -194,9 +194,13 @@ export async function reorderTodoItem(
   return todoItemRowSchema.parse(rows[0]);
 }
 
-export async function getUpcomingAlertRows(actorUserId: number): Promise<UpcomingAlertRow[]> {
+export async function getUpcomingAlertRows(
+  actorUserId: number,
+  localNow?: Date | null,
+): Promise<UpcomingAlertRow[]> {
   const rows = await execProc<UpcomingAlertRow>("usp_Todo_GetUpcomingAlerts", {
     ActorUserId: actorUserId,
+    ...(localNow ? { LocalNow: localNow } : {}),
   });
   return rows.map((r) => upcomingAlertRowSchema.parse(r));
 }

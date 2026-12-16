@@ -62,7 +62,32 @@ export function QuestionAnswerSheet({
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const pendingNavRef = useRef<(() => void) | null>(null);
-  useUnsavedChangesGuard(isDirty);
+  const { markClean } = useUnsavedChangesGuard(isDirty);
+
+  const serverKey = questionAnswer
+    ? `${questionAnswer.QuestionAnswerId}:${questionAnswer.RowVer}`
+    : "new";
+  const [shownId, setShownId] = useState(questionAnswer?.QuestionAnswerId ?? null);
+  const [shownKey, setShownKey] = useState(serverKey);
+  const [shownRowVer, setShownRowVer] = useState(questionAnswer?.RowVer ?? 0);
+  const [formSeq, setFormSeq] = useState(0);
+  if (shownId !== (questionAnswer?.QuestionAnswerId ?? null)) {
+    setShownId(questionAnswer?.QuestionAnswerId ?? null);
+    setShownKey(serverKey);
+    setShownRowVer(questionAnswer?.RowVer ?? 0);
+    setIsDirty(false);
+    setSummary(null);
+    setConflict(false);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+  } else if (shownKey !== serverKey && !isDirty) {
+    setShownKey(serverKey);
+    setShownRowVer(questionAnswer?.RowVer ?? 0);
+    setSummary(null);
+    setConflict(false);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+  }
 
   // Intercept same-document navigations (e.g. browser Back) when form is dirty (C11-7).
   useEffect(() => {
@@ -87,6 +112,7 @@ export function QuestionAnswerSheet({
   }, [isDirty]);
 
   const close = () => {
+    markClean();
     setIsDirty(false);
     setShowUnsaved(false);
     update({ id: null });
@@ -100,11 +126,24 @@ export function QuestionAnswerSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (isDirty) {
       setShowUnsaved(true);
     } else {
       close();
     }
+  };
+
+  const reload = () => {
+    markClean();
+    setIsDirty(false);
+    setConflict(false);
+    setSummary(null);
+    form.reset();
+    setShownRowVer(questionAnswer?.RowVer ?? 0);
+    setShownKey(serverKey);
+    setFormSeq((seq) => seq + 1);
+    router.refresh();
   };
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -118,22 +157,26 @@ export function QuestionAnswerSheet({
     setConflict(false);
     const data = new FormData(formEl);
     startTransition(async () => {
-      const result = questionAnswer
-        ? await updateQuestionAnswerAction(data)
-        : await createQuestionAnswerAction(data);
-      if (result.ok) {
-        toast({
-          variant: "success",
-          title: questionAnswer ? messages.feedback.saved : messages.feedback.created,
-        });
-        announce(questionAnswer ? messages.feedback.saved : messages.feedback.created);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        form.applyResult(result);
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setConflict(true);
+      try {
+        const result = questionAnswer
+          ? await updateQuestionAnswerAction(data)
+          : await createQuestionAnswerAction(data);
+        if (result.ok) {
+          toast({
+            variant: "success",
+            title: questionAnswer ? messages.feedback.saved : messages.feedback.created,
+          });
+          announce(questionAnswer ? messages.feedback.saved : messages.feedback.created);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          form.applyResult(result);
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setConflict(true);
+        }
+      } catch {
+        setSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -141,20 +184,25 @@ export function QuestionAnswerSheet({
   const onDelete = () => {
     if (!questionAnswer) return;
     startTransition(async () => {
-      const result = await deleteQuestionAnswerAction({
-        questionAnswerId: questionAnswer.QuestionAnswerId,
-        rowVer: questionAnswer.RowVer,
-      });
-      setConfirmDelete(false);
-      if (result.ok) {
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setConflict(true);
+      try {
+        const result = await deleteQuestionAnswerAction({
+          questionAnswerId: questionAnswer.QuestionAnswerId,
+          rowVer: shownRowVer,
+        });
+        setConfirmDelete(false);
+        if (result.ok) {
+          toast({ variant: "success", title: messages.feedback.deleted });
+          announce(messages.feedback.deleted);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setConflict(true);
+        }
+      } catch {
+        setConfirmDelete(false);
+        setSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -179,6 +227,7 @@ export function QuestionAnswerSheet({
         title={sheetTitle}
       >
         <form
+          key={`${questionAnswer?.QuestionAnswerId ?? "new"}:${formSeq}`}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
           onSubmit={onSubmit}
@@ -188,7 +237,7 @@ export function QuestionAnswerSheet({
           <ErrorSummary message={summary} />
           {conflict ? (
             <div>
-              <Button type="button" variant="secondary" onClick={() => router.refresh()}>
+              <Button type="button" variant="secondary" onClick={reload}>
                 {messages.questionsAnswers.reload}
               </Button>
             </div>
@@ -203,7 +252,7 @@ export function QuestionAnswerSheet({
                 name="questionAnswerId"
                 value={questionAnswer.QuestionAnswerId}
               />
-              <input type="hidden" name="rowVer" value={questionAnswer.RowVer} />
+              <input type="hidden" name="rowVer" value={shownRowVer} />
             </>
           ) : null}
 
@@ -270,6 +319,7 @@ export function QuestionAnswerSheet({
                 defaultPersonId={questionAnswer?.AssignedToPersonId}
                 defaultPersonName={questionAnswer?.AssignedToPersonName}
                 defaultText={questionAnswer?.AssignedTo}
+                onSelect={canEdit ? () => setIsDirty(true) : undefined}
               />
             </Field>
           </fieldset>

@@ -224,10 +224,23 @@ export async function backupDatabase(kind: BackupKind, opts: BackupOptions): Pro
             `BACKUP DATABASE ${quoteName(target.database)} TO DISK = @file ` +
               `WITH INIT, FORMAT, CHECKSUM, NAME = @name`,
           );
-        await pool
-          .request()
-          .input("file", sql.NVarChar, file)
-          .batch("RESTORE VERIFYONLY FROM DISK = @file WITH CHECKSUM");
+        try {
+          await pool
+            .request()
+            .input("file", sql.NVarChar, file)
+            .batch("RESTORE VERIFYONLY FROM DISK = @file WITH CHECKSUM");
+        } catch (verifyErr) {
+          // Pre-#71 standard users may lack CREATE ANY DATABASE needed for RESTORE VERIFYONLY.
+          // Do not block pre-upgrade backups when BACKUP DATABASE ... WITH CHECKSUM already succeeded.
+          const errNum = (verifyErr as { number?: number } | null | undefined)?.number;
+          if (kind === "pre-upgrade" && errNum === 262) {
+            log.warn(
+              `[backup] skipping RESTORE VERIFYONLY on ${kind} backup (missing CREATE ANY DATABASE permission; BACKUP CHECKSUM succeeded)`,
+            );
+          } else {
+            throw verifyErr;
+          }
+        }
       } catch (err) {
         // The file is the only evidence of which half failed, and it is about to go: a backup
         // that wrote nothing and a backup that could not be read back look the same in the log.
@@ -390,24 +403,27 @@ export async function restoreDatabase(
         .query<{ type_desc: string; physical_name: string }>(
           "SELECT type_desc, physical_name FROM sys.master_files WHERE database_id = DB_ID(@db) ORDER BY file_id",
         );
-      const defaults = await pool
-        .request()
-        .query<{ dataPath: string; logPath: string }>(
-          "SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(4000)) AS dataPath, " +
-            "CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS NVARCHAR(4000)) AS logPath",
-        );
-      const defaultDataDir = defaults.recordset[0]?.dataPath;
-      const defaultLogDir = defaults.recordset[0]?.logPath;
-      if (!defaultDataDir || !defaultLogDir) {
-        throw new Error("Could not determine SQL Server default data/log directories.");
-      }
-
       const currentData = current.recordset
         .filter((f) => f.type_desc === "ROWS")
         .map((f) => f.physical_name);
       const currentLog = current.recordset
         .filter((f) => f.type_desc === "LOG")
         .map((f) => f.physical_name);
+
+      const defaults = await pool
+        .request()
+        .query<{ dataPath: string | null; logPath: string | null }>(
+          "SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(4000)) AS dataPath, " +
+            "CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS NVARCHAR(4000)) AS logPath",
+        );
+      const defaultDataDir =
+        defaults.recordset[0]?.dataPath || (currentData[0] ? path.dirname(currentData[0]) : "");
+      const defaultLogDir =
+        defaults.recordset[0]?.logPath ||
+        (currentLog[0] ? path.dirname(currentLog[0]) : defaultDataDir);
+      if (!defaultDataDir || !defaultLogDir) {
+        throw new Error("Could not determine SQL Server default data/log directories.");
+      }
 
       const request = pool.request().input("src", sql.NVarChar, source);
       const moves: string[] = [];
@@ -436,17 +452,35 @@ export async function restoreDatabase(
 
       log.info(`[restore] restoring ${target.database} from ${bakFile}`);
       const exists = currentData.length > 0;
-      if (exists)
-        await pool.request().batch(`ALTER DATABASE ${db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE`);
+      if (exists) {
+        // Only switch to SINGLE_USER when the database is ONLINE; a database left in RESTORING
+        // by a previous interrupted restore must be overwritten directly (avoids SQL Error 927).
+        await pool
+          .request()
+          .input("db", sql.NVarChar, target.database)
+          .batch(
+            `IF DB_ID(@db) IS NOT NULL AND EXISTS (SELECT 1 FROM sys.databases WHERE database_id = DB_ID(@db) AND state_desc = N'ONLINE') ` +
+              `ALTER DATABASE ${db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE`,
+          );
+      }
       try {
         await request.batch(
           `RESTORE DATABASE ${db} FROM DISK = @src WITH REPLACE, RECOVERY, ${moves.join(", ")}`,
         );
       } finally {
-        await pool
-          .request()
-          .input("db", sql.NVarChar, target.database)
-          .batch(`IF DB_ID(@db) IS NOT NULL ALTER DATABASE ${db} SET MULTI_USER`);
+        try {
+          await pool
+            .request()
+            .input("db", sql.NVarChar, target.database)
+            .batch(
+              `IF DB_ID(@db) IS NOT NULL AND EXISTS (SELECT 1 FROM sys.databases WHERE database_id = DB_ID(@db) AND state_desc = N'ONLINE') ` +
+                `ALTER DATABASE ${db} SET MULTI_USER`,
+            );
+        } catch (multiErr) {
+          log.warn(
+            `[restore] could not return ${target.database} to MULTI_USER: ${String(multiErr)}`,
+          );
+        }
       }
       log.info("[restore] done");
     });

@@ -122,11 +122,20 @@ export function SearchWorkspace({
     setActionFailed(false);
     setPending(true);
 
-    const res = await searchGlobalAction({
-      q: trimmed,
-      kinds,
-      topPerKind: SEARCH_DEFAULT_TOP_PER_KIND,
-    });
+    let res: Awaited<ReturnType<typeof searchGlobalAction>>;
+    try {
+      res = await searchGlobalAction({
+        q: trimmed,
+        kinds,
+        topPerKind: SEARCH_DEFAULT_TOP_PER_KIND,
+      });
+    } catch {
+      if (reqId !== requestSeqRef.current) return;
+      setPending(false);
+      setResult(null);
+      setActionFailed(true);
+      return;
+    }
     if (reqId !== requestSeqRef.current) return;
 
     setPending(false);

@@ -34,7 +34,7 @@ BEGIN
            CAST(d.RowVer AS BIGINT) AS RowVer
     FROM app.NonWorkingDay d
     LEFT JOIN app.Person own ON own.UserId = d.UserId AND own.IsDeleted = 0
-    LEFT JOIN app.Person p ON p.PersonId = COALESCE(d.PersonId, own.PersonId)
+    LEFT JOIN app.Person p ON p.PersonId = COALESCE(d.PersonId, own.PersonId) AND p.IsDeleted = 0
     OUTER APPLY dbo.ufn_Person_CanSetTimeOff(@ActorRole, @ActorUserId, d.PersonId) cs
     CROSS APPLY (SELECT SeesWhy = CASE
                      WHEN d.UserId IS NULL AND d.PersonId IS NULL THEN 1

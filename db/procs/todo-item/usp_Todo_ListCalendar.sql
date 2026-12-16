@@ -35,9 +35,13 @@ BEGIN
         EXEC dbo.usp_Project_AssertAccess
              @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'todo-items:read';
 
-    -- DATETIME2 columns: the window ends before the day after @To.
-    DECLARE @Start DATETIME2 = CAST(@From AS DATETIME2);
-    DECLARE @End   DATETIME2 = DATEADD(DAY, 1, CAST(@To AS DATETIME2));
+    -- DATETIME2 columns: the window ends before the day after @To. Pad +/-2 days when scanning
+    -- recurring rules/occurrences so prevFri/nextMon weekend shifts at window edges stay included.
+    DECLARE @Start     DATETIME2 = CAST(@From AS DATETIME2);
+    DECLARE @End       DATETIME2 = DATEADD(DAY, 1, CAST(@To AS DATETIME2));
+    DECLARE @ScanFrom  DATE      = DATEADD(DAY, -2, @From);
+    DECLARE @ScanStart DATETIME2 = DATEADD(DAY, -2, @Start);
+    DECLARE @ScanEnd   DATETIME2 = DATEADD(DAY, 2, @End);
 
     DECLARE @Shown TABLE (TodoItemId INT PRIMARY KEY, AccessLevel NVARCHAR(20));
     INSERT INTO @Shown (TodoItemId, AccessLevel)
@@ -60,7 +64,7 @@ BEGIN
                  -- A calendar file places an unscheduled to-do on its due date (ADR-0086 §2.3).
                  OR (t.DueDate >= @Start AND t.DueDate < @End)))
            OR (r.TodoItemId IS NOT NULL
-               AND ((t.StartDate < @End AND (r.EndsOn IS NULL OR r.EndsOn >= @From))
+               AND ((t.StartDate < @ScanEnd AND (r.EndsOn IS NULL OR r.EndsOn >= @ScanFrom))
                     OR EXISTS (SELECT 1 FROM app.TodoOccurrence o
                                WHERE o.TodoItemId = t.TodoItemId
                                  AND o.MovedTo >= @Start AND o.MovedTo < @End))));
@@ -103,7 +107,7 @@ BEGIN
            CAST(o.RowVer AS BIGINT) AS RowVer
     FROM @Shown s
     JOIN app.TodoOccurrence o ON o.TodoItemId = s.TodoItemId
-    WHERE (o.OccursAt >= @Start AND o.OccursAt < @End)
+    WHERE (o.OccursAt >= @ScanStart AND o.OccursAt < @ScanEnd)
        OR (o.MovedTo >= @Start AND o.MovedTo < @End)
     ORDER BY o.TodoItemId, o.OccursAt;
 END;

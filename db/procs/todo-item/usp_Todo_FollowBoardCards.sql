@@ -47,6 +47,13 @@ BEGIN
     FROM app.TodoItem t
     JOIN @Changed x ON x.TodoItemId = t.TodoItemId AND x.Retire = 1;
 
+    -- Remove custom column cells scoped to the old project/shared space before ProjectKey updates.
+    DELETE c
+    FROM app.TodoItemCell c
+    JOIN @Changed x ON x.TodoItemId = c.TodoItemId AND x.Retire = 0
+    JOIN app.Board b ON b.BoardId = @BoardId
+    WHERE ISNULL(c.ProjectId, 0) <> ISNULL(b.ProjectId, 0);
+
     UPDATE t SET
         ProjectId    = @ProjectId,
         UpdatedAtUtc = SYSUTCDATETIME(),

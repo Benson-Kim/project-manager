@@ -142,7 +142,7 @@ export function AppShell({
                   <MenuIcon />
                 </button>
                 {projectId !== null ? (
-                  <ProjectHeader projectId={projectId} options={projectOptions} />
+                  <ProjectHeader key={projectId} projectId={projectId} options={projectOptions} />
                 ) : (
                   <p
                     className="flex-1 truncate text-base font-semibold text-ink"

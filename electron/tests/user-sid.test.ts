@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isApprovableUserSid, parseWhoamiUserSid } from "../user-sid";
+import {
+  isAccountUserSid,
+  isApprovableUserSid,
+  parseWhoamiAccountSid,
+  parseWhoamiUserSid,
+} from "../user-sid";
 
 const DOMAIN = "S-1-5-21-1004336348-1177238915-682003330";
 
@@ -60,5 +65,23 @@ describe("parseWhoamiUserSid", () => {
     ["an error message", "ERROR: Access is denied."],
   ])("returns nothing for %s", (_label, output) => {
     expect(parseWhoamiUserSid(output)).toBeUndefined();
+  });
+});
+
+describe("isAccountUserSid and parseWhoamiAccountSid (AUD-REL-L3)", () => {
+  it("accepts ordinary domain/local SIDs and Entra ID S-1-12-1 accounts", () => {
+    expect(isAccountUserSid(`${DOMAIN}-1002`)).toBe(true);
+    expect(isAccountUserSid("S-1-12-1-100-200-300-400")).toBe(true);
+    expect(parseWhoamiAccountSid('"azuread\\someone","S-1-12-1-1-2-3-4"\r\n')).toBe(
+      "S-1-12-1-1-2-3-4",
+    );
+  });
+
+  it("still refuses built-in groups, low RIDs, and malformed Entra SIDs", () => {
+    expect(isAccountUserSid("S-1-5-32-545")).toBe(false);
+    expect(isAccountUserSid(`${DOMAIN}-500`)).toBe(false);
+    expect(isAccountUserSid("S-1-12-1-1-2-3")).toBe(false);
+    expect(isAccountUserSid("S-1-12-2-1-2-3-4")).toBe(false);
+    expect(parseWhoamiAccountSid('"BUILTIN\\Users","S-1-5-32-545"')).toBeUndefined();
   });
 });

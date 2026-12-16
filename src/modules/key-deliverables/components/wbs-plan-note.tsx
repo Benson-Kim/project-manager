@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NotePopover } from "@/components/ui/note-popover";
 import { useToast } from "@/components/ui/toast";
@@ -31,12 +31,18 @@ export function PlanNote({
   const router = useRouter();
   const { toast } = useToast();
   const version = useRef(rowVer);
+  const [shownNote, setShownNote] = useState(note);
+  const [fromServerNote, setFromServerNote] = useState(note);
+  if (fromServerNote !== note) {
+    setFromServerNote(note);
+    setShownNote(note);
+  }
   // A refresh can answer with an older version than a save already took back.
   useEffect(() => {
     version.current = Math.max(version.current, rowVer);
   }, [rowVer]);
 
-  if (!canEdit && !note) return null;
+  if (!canEdit && !shownNote) return null;
 
   async function save(text: string): Promise<boolean> {
     let result: Awaited<ReturnType<typeof setPlanNoteAction>>;
@@ -48,25 +54,27 @@ export function PlanNote({
     }
     if (result.ok) {
       version.current = result.data.rowVer;
+      setShownNote(text.trim() === "" ? null : text);
+      notifySaved();
+      router.refresh();
       return true;
     }
     toast({ variant: "error", title: firstError(result.error) });
     router.refresh();
-    notifySaved();
     return false;
   }
 
   return (
     <NotePopover
       label={messages.keyDeliverables.wbs.note.plan}
-      value={note}
+      value={shownNote}
       maxLength={MAX_NOTE_LENGTH}
       onSave={save}
       readOnly={!canEdit}
       testId="wbs-plan-note"
       triggerClassName="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-focus"
     >
-      {note ? <PaperclipIcon /> : null}
+      {shownNote ? <PaperclipIcon /> : null}
       {messages.keyDeliverables.note}
     </NotePopover>
   );

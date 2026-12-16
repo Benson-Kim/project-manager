@@ -53,8 +53,9 @@ BEGIN
     SELECT @Locked = TodoItemColumnId FROM app.TodoItemColumn WITH (UPDLOCK, HOLDLOCK)
     WHERE TodoItemColumnId = @TodoItemColumnId;
 
-    IF EXISTS (SELECT 1 FROM app.TodoItemCell WITH (HOLDLOCK)
-               WHERE TodoItemColumnId = @TodoItemColumnId)
+    IF EXISTS (SELECT 1 FROM app.TodoItemCell AS c WITH (HOLDLOCK)
+               JOIN app.TodoItem AS e ON e.TodoItemId = c.TodoItemId
+               WHERE c.TodoItemColumnId = @TodoItemColumnId AND e.IsDeleted = 0)
         THROW 50004, N'VALIDATION:This column holds values, so what it holds cannot change. Add a new column instead', 1;
 
     UPDATE app.TodoItemColumn SET Kind = @Kind, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId

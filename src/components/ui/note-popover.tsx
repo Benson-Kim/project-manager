@@ -48,17 +48,28 @@ export function NotePopover({
   const [state, setState] = useState<NoteSaveState>("idle");
   const latest = useRef(value ?? "");
   const saved = useRef(value ?? "");
+  const syncedProp = useRef(value);
   const busy = useRef(false);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (position || latest.current !== saved.current) return;
+    if (value === syncedProp.current) return;
+    syncedProp.current = value;
     latest.current = value ?? "";
     saved.current = value ?? "";
     setDraft(value ?? "");
   }, [value, position]);
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const flushRef = useRef<() => Promise<void>>(async () => undefined);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      if (latest.current !== saved.current) void flushRef.current();
+    },
+    [],
+  );
 
   async function flush() {
     window.clearTimeout(timer.current);
@@ -68,7 +79,13 @@ export function NotePopover({
       while (latest.current !== saved.current) {
         const text = latest.current;
         setState("saving");
-        if (!(await onSave(text))) {
+        let ok = false;
+        try {
+          ok = await onSave(text);
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
           setState("failed");
           return;
         }
@@ -79,6 +96,9 @@ export function NotePopover({
       busy.current = false;
     }
   }
+  useEffect(() => {
+    flushRef.current = flush;
+  });
 
   function edit(text: string) {
     if (readOnly) return;

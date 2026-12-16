@@ -479,7 +479,7 @@ export function MonitoringPanel({
 
       {opened ? (
         <TransactionSheet
-          key={`${opened.id}:${opened.rowVer}`}
+          key={opened.id}
           sheet={sheet}
           transaction={opened}
           open

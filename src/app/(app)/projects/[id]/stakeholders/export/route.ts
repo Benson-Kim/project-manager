@@ -18,9 +18,14 @@ export const GET = exportRoute<{ id: string }>("stakeholders-csv", async ({ para
   if (!allows("stakeholders:read")) return null;
 
   const rows = await listStakeholdersForExport(userId, projectId);
+  const totalCount = rows[0]?.TotalCount ?? rows.length;
   return {
     body: toCsv(stakeholderCsvRows(rows)),
     contentType: "text/csv; charset=utf-8",
     fileName: `stakeholders-${projectId}.csv`,
+    headers:
+      totalCount > rows.length
+        ? { "X-Export-Truncated": "true", "X-Export-Total-Count": String(totalCount) }
+        : undefined,
   };
 });

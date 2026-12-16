@@ -52,9 +52,14 @@ export function CardDeliverablePanel({
   onChanged: () => void;
 }) {
   const [rows, setRows] = useState(card.DeliverableRequirements);
+  const [fromServerRows, setFromServerRows] = useState(card.DeliverableRequirements);
   const [removing, setRemoving] = useState<CardDeliverableRequirement | null>(null);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  if (fromServerRows !== card.DeliverableRequirements) {
+    setFromServerRows(card.DeliverableRequirements);
+    if (!pending) setRows(card.DeliverableRequirements);
+  }
   if (card.DeliverableState !== "live" || card.KeyDeliverableId === null) return null;
   const deliverableId = card.KeyDeliverableId;
   const { must, met } = tallies(rows);
@@ -172,7 +177,7 @@ export function CardDeliverablePanel({
                   </span>
                 </p>
                 <CriteriaEditor
-                  key={`${row.RequirementId}-${row.RowVer}`}
+                  key={row.RequirementId}
                   value={row.AcceptanceCriteria}
                   label={D.criteria(row.Ref)}
                   canEdit={canEdit}

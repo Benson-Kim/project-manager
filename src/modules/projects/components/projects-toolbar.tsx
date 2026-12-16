@@ -20,12 +20,30 @@ export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
   const router = useRouter();
   const { searchParams, update } = useListUrlState();
   const listboxId = useId();
-  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const urlQ = searchParams.get("q") ?? "";
+  const [prevUrlQ, setPrevUrlQ] = useState(urlQ);
+  const [query, setQuery] = useState(urlQ);
   const [suggestions, setSuggestions] = useState<ProjectSearchRow[]>([]);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSeq = useRef(0);
+
+  if (prevUrlQ !== urlQ) {
+    setPrevUrlQ(urlQ);
+    setQuery(urlQ);
+    if (!urlQ.trim()) {
+      setSuggestions([]);
+      setOpen(false);
+    }
+  }
+
+  useEffect(() => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+  }, [urlQ]);
 
   const fetchSuggestions = useCallback(async (prefix: string) => {
     const seq = ++requestSeq.current;

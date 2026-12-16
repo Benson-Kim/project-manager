@@ -102,10 +102,12 @@ export function PersonPicker({
     );
 
   function openAdd(text: string) {
-    void personAddRightsAction({}).then((result) => {
-      if (result.ok) setAdding({ name: text.trim(), ...result.data });
-      else toast({ variant: "error", title: result.error.message });
-    });
+    void personAddRightsAction({})
+      .then((result) => {
+        if (result.ok) setAdding({ name: text.trim(), ...result.data });
+        else toast({ variant: "error", title: result.error.message });
+      })
+      .catch(() => toast({ variant: "error", title: messages.errors.INTERNAL }));
   }
 
   function pickAdded({ personId, displayName }: { personId: number; displayName: string }) {

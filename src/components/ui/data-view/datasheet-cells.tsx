@@ -324,9 +324,15 @@ export function DatasheetCell<Row>({
   const commit = async (next: string) => {
     if (pending || !isCellChanged(editor.kind, original, next)) return;
     setPending(true);
-    const saved = await onSave(next);
-    settle(saved);
-    if (!saved) setValue(original);
+    let saved = false;
+    try {
+      saved = await onSave(next);
+    } catch {
+      saved = false;
+    } finally {
+      settle(saved);
+      if (!saved) setValue(original);
+    }
   };
 
   // Rich text: the editor stays open with the text when the save fails.
@@ -335,9 +341,15 @@ export function DatasheetCell<Row>({
     if (!isCellChanged(editor.kind, original, next)) return true;
     setPending(true);
     setValue(next);
-    const saved = await onSave(next);
-    settle(saved);
-    if (!saved) setValue(original);
+    let saved = false;
+    try {
+      saved = await onSave(next);
+    } catch {
+      saved = false;
+    } finally {
+      settle(saved);
+      if (!saved) setValue(original);
+    }
     return saved;
   };
 
@@ -419,8 +431,14 @@ export function DatasheetAddRow<Row>({
   const commit = async () => {
     if (pending || !filled) return;
     setPending(true);
-    const result = await onAdd(draft);
-    setPending(false);
+    let result: ActionResult<unknown>;
+    try {
+      result = await onAdd(draft);
+    } catch {
+      result = { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
+    } finally {
+      setPending(false);
+    }
     if (result.ok) {
       reset();
       rowRef.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();

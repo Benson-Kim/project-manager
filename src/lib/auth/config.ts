@@ -10,7 +10,7 @@ import {
 } from "@/modules/auth/repository/users";
 import { loginInput } from "@/modules/auth/schemas/user";
 import { getAuthUrl, getEnv } from "@/lib/env";
-import { isAppError } from "@/lib/errors";
+import { isAppError, isDatabaseTimeout, isDatabaseUnavailable } from "@/lib/errors";
 import { resolveTrustedIp } from "@/lib/net/client-ip";
 import { limitFor, takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
@@ -205,7 +205,13 @@ export async function authorizeCredentials(
   const ok = await verifyPasswordOrOverloaded(user.PasswordHash, password);
   if (ok === "overloaded") return null;
   if (!ok || !user.IsActive) {
-    await recordLoginAttempt(user.UserId, false, ip);
+    try {
+      await recordLoginAttempt(user.UserId, false, ip);
+    } catch (err) {
+      if (!(isAppError(err) && err.code === "NOT_FOUND")) {
+        throw err;
+      }
+    }
     return null;
   }
   try {
@@ -295,7 +301,17 @@ export const {
         return null;
       }
 
-      const stamp = await getSessionStamp(appToken.userId).catch(() => null);
+      let stamp: Awaited<ReturnType<typeof getSessionStamp>> = null;
+      try {
+        stamp = await getSessionStamp(appToken.userId);
+      } catch (err) {
+        if (isDatabaseUnavailable(err) || isDatabaseTimeout(err)) {
+          // Keep an otherwise valid token intact during transient DB outages rather than
+          // signing the user out; auth.getSession() re-validates via getSessionStamp and fails closed.
+          return token;
+        }
+        return null;
+      }
       if (!stamp || !stamp.isActive || stamp.sessionVersion !== appToken.sessionVersion) {
         return null;
       }

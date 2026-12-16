@@ -40,10 +40,7 @@ BEGIN
     WHERE UserId = @UserId AND IsDeleted = 0 AND (@UserId <> @ActorUserId OR IsActive = 1);
 
     IF @Before IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:User not found', 1;
-    END;
 
     UPDATE auth.[User]
     SET PasswordHash = @PasswordHash,

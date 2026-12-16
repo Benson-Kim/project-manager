@@ -25,26 +25,28 @@ BEGIN
     DECLARE @Task         NVARCHAR(MAX);
     DECLARE @RequestDate  DATETIME2;
 
+    BEGIN TRAN;
+
     SELECT @ProjectId   = ProjectId,
            @Task        = [Task],
            @RequestDate = RequestDate
-    FROM app.DailyActivity
+    FROM app.DailyActivity WITH (UPDLOCK, HOLDLOCK)
     WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0;
+    IF @@ROWCOUNT = 0
+        THROW 50001, N'NOT_FOUND:DailyActivity not found', 1;
 
     -- Prevent duplicate TodoItems linked to the same DailyActivity.
     IF EXISTS (
-        SELECT 1 FROM app.TodoItem
+        SELECT 1 FROM app.TodoItem WITH (UPDLOCK, HOLDLOCK)
         WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0
     )
         THROW 50005, N'DUPLICATE:A to-do item already exists for this activity', 1;
-
-    BEGIN TRAN;
 
     INSERT INTO app.TodoItem
         ([ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem], [StartDate], [Status], CreatedBy)
     VALUES
         (@ProjectId, @DailyActivityId, N'Daily Activity',
-         ISNULL(NULLIF(LTRIM(RTRIM(@Task)), N''), N'(no task)'),
+         ISNULL(NULLIF(LEFT(LTRIM(RTRIM(@Task)), 255), N''), N'(no task)'),
          @RequestDate, N'Not Started', @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();

@@ -38,10 +38,7 @@ BEGIN
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
     WHERE ProjectId = @ProjectId AND IsDeleted = 0;
     IF @Locked IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:Project not found', 1;
-    END
 
     EXEC internal.usp_ProductDescription_AssertFields
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @ProductDescriptionId = NULL,

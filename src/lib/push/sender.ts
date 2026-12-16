@@ -39,26 +39,26 @@ export async function sendTodoAlertPush(delivery: PushDeliveryRow): Promise<void
     }, PUSH_REQUEST_TIMEOUT_MS);
   });
   try {
-    await Promise.race([
-      getWebPushClient().sendNotification(
-        {
-          endpoint: delivery.Endpoint,
-          expirationTime: delivery.ExpirationTimeUtc?.getTime() ?? null,
-          keys: { p256dh: delivery.P256dh, auth: delivery.Auth },
-        },
-        JSON.stringify({
-          todoAlertId: delivery.TodoAlertId,
-          todoItemId: delivery.TodoItemId,
-          title,
-          body: "Your to-do alert is due. Click to open.",
-        }),
-        Object.assign(
-          { TTL: 3600, urgency: "normal" as const },
-          { timeout: PUSH_REQUEST_TIMEOUT_MS },
-        ),
+    const sendPromise = getWebPushClient().sendNotification(
+      {
+        endpoint: delivery.Endpoint,
+        expirationTime: delivery.ExpirationTimeUtc?.getTime() ?? null,
+        keys: { p256dh: delivery.P256dh, auth: delivery.Auth },
+      },
+      JSON.stringify({
+        todoAlertId: delivery.TodoAlertId,
+        todoItemId: delivery.TodoItemId,
+        title,
+        body: "Your to-do alert is due. Click to open.",
+      }),
+      Object.assign(
+        { TTL: 3600, urgency: "normal" as const },
+        { timeout: PUSH_REQUEST_TIMEOUT_MS },
       ),
-      timeout,
-    ]);
+    );
+    // Prevent unhandled rejection if the timeout wins the race before sendNotification settles.
+    sendPromise.catch(() => undefined);
+    await Promise.race([sendPromise, timeout]);
   } finally {
     if (timer) clearTimeout(timer);
   }

@@ -98,8 +98,13 @@ export function RichTextLinkHandler() {
       activateRichTextLink(event, {
         open: desktopOpener(),
         openUrl: (href) => window.open(href, "_blank", "noopener,noreferrer"),
-        // Assigning the address hands it to the mail app without leaving an empty tab.
-        openMail: (href) => window.location.assign(href),
+        // A detached anchor hands mailto: to the mail app without firing beforeunload on dirty forms.
+        openMail: (href) => {
+          const anchor = document.createElement("a");
+          anchor.href = href;
+          anchor.rel = "noopener noreferrer";
+          anchor.click();
+        },
         fail: (title) => toast({ variant: "error", title }),
       });
     document.addEventListener("click", onActivate);

@@ -171,8 +171,25 @@ export function lastShippedTag(tags) {
   return newestFirst(tags)[0] ?? "";
 }
 
+/** Parse KEEP_RELEASES as a strict positive integer (defaults to 10 when unset/empty). */
+export function parseKeepReleases(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return 10;
+  const text = String(raw).trim();
+  if (!/^[1-9]\d*$/.test(text)) {
+    throw new Error(`Invalid KEEP_RELEASES "${text}" (expected a positive integer)`);
+  }
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`Invalid KEEP_RELEASES "${text}" (expected a positive integer)`);
+  }
+  return value;
+}
+
 /** Release tags beyond the newest `keep`, oldest last. Non-version tags are never touched. */
 export function releasesToPrune(tags, keep) {
+  if (!Number.isInteger(keep) || keep < 1) {
+    throw new Error(`Invalid keep count "${keep}" (expected a positive integer)`);
+  }
   return newestFirst(tags).slice(keep);
 }
 
@@ -294,7 +311,7 @@ function finalize() {
 }
 
 function prune() {
-  const keep = Number(process.env.KEEP_RELEASES || 10);
+  const keep = parseKeepReleases(process.env.KEEP_RELEASES);
   const tags = (gh(["release", "list", "--limit", "200", "--json", "tagName", "-q", ".[].tagName"]) || "")
     .split("\n")
     .filter(Boolean);

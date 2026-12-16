@@ -1,12 +1,16 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
+import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
+import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
+import { dayInZone, resolveTimeZone } from "@/lib/local-time";
 import { messages } from "@/lib/messages";
 import { createLessonAction, deleteLessonAction, updateLessonAction } from "../actions";
 import {
@@ -26,13 +30,13 @@ const L = messages.governance.lessons;
 
 const dateValue = (value: Date | null) => (value ? formatDate(value) : "");
 
-const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${value}T00:00:00`));
+const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${value}T00:00:00Z`));
 
 const toId = (value: string) => (value === "" ? null : Number(value));
 
 const idValue = (value: number | null) => (value == null ? "" : String(value));
 
-const today = () => formatDate(new Date());
+const defaultToday = () => dayInZone(resolveTimeZone());
 
 function OptionSelect({
   value,
@@ -78,8 +82,8 @@ interface LessonFormState {
   actionStatus: LessonActionStatus;
 }
 
-const emptyLessonForm = (): LessonFormState => ({
-  dateLogged: today(),
+const emptyLessonForm = (today: string): LessonFormState => ({
+  dateLogged: today,
   loggedBy: "",
   stageId: "",
   audience: "Project",
@@ -292,6 +296,7 @@ export function LessonsLogView({
   canCreate,
   canEdit,
   canDelete,
+  today: viewerToday,
 }: {
   projectId: number;
   lessons: Lesson[];
@@ -300,8 +305,12 @@ export function LessonsLogView({
   canCreate: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  /** Viewer's calendar day ("YYYY-MM-DD") from the server. */
+  today?: string;
 }) {
+  const currentDay = viewerToday ?? defaultToday();
   const [lessons, setLessons] = useState(initialLessons);
+  const [fromServer, setFromServer] = useState(initialLessons);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -310,6 +319,14 @@ export function LessonsLogView({
   const [polarityFilter, setPolarityFilter] = useState<"" | LessonPolarity>("");
   const [statusFilter, setStatusFilter] = useState<"" | LessonActionStatus>("");
   const [pending, start] = useTransition();
+  const router = useRouter();
+
+  if (fromServer !== initialLessons) {
+    setFromServer(initialLessons);
+    setLessons(initialLessons);
+  }
+
+  useUnsavedChangesGuard(adding || editingId !== null);
 
   const shown = useMemo(
     () =>
@@ -334,7 +351,7 @@ export function LessonsLogView({
   }
 
   const lessonInput = (form: LessonFormState) => ({
-    dateLogged: toDate(form.dateLogged) ?? new Date(),
+    dateLogged: toDate(form.dateLogged) ?? new Date(`${currentDay}T00:00:00Z`),
     loggedBy: form.loggedBy,
     stageId: toId(form.stageId),
     audience: form.audience,
@@ -356,6 +373,8 @@ export function LessonsLogView({
       if (!result.ok) return setError(result.error.message);
       setLessons((rows) => [result.data, ...rows]);
       setAdding(false);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -371,6 +390,8 @@ export function LessonsLogView({
         rows.map((row) => (row.lessonId === lesson.lessonId ? result.data : row)),
       );
       setEditingId(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -383,6 +404,8 @@ export function LessonsLogView({
       if (!result.ok) return setError(result.error.message);
       setLessons((rows) => rows.filter((row) => row.lessonId !== lesson.lessonId));
       setRemoving(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -451,7 +474,7 @@ export function LessonsLogView({
         <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
           <h3 className="text-sm font-semibold tracking-tight text-ink">{L.newLesson}</h3>
           <LessonForm
-            initial={emptyLessonForm()}
+            initial={emptyLessonForm(currentDay)}
             stages={stages}
             issues={issues}
             pending={pending}

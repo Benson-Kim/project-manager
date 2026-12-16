@@ -111,6 +111,7 @@ export async function createBoard(input: CreateBoardInput, actorUserId: number) 
 export async function createBoardFromChecklist(
   input: CreateBoardFromChecklistInput,
   actorUserId: number,
+  today?: Date | null,
 ) {
   const parsed = createBoardFromChecklistInput.parse(input);
   const columns = defaultBoardColumns().map(({ name, category }) => ({ name, category }));
@@ -121,6 +122,7 @@ export async function createBoardFromChecklist(
     Method: parsed.method,
     ColumnsJson: JSON.stringify(columns),
     SprintName: parsed.method === "scrum" ? messages.boards.firstSprintName : null,
+    ...(today ? { Today: today } : {}),
     ActorUserId: actorUserId,
   });
   return boardCreatedRowSchema.parse(rows[0]);

@@ -373,7 +373,11 @@ export function retargetDatabase(content: string, dbName: string): string {
   const quoted = quoteName(dbName);
   const literal = dbName.replace(/'/g, "''");
   return content
-    .replace(/^([ \t]*)USE[ \t]+\[?ProjectManager\]?[ \t]*;?[ \t]*$/gim, `$1USE ${quoted};`)
+    .replace(
+      /^([ \t]*)USE[ \t]+\[?ProjectManager\]?[ \t]*;?[ \t]*(--[^\r\n]*)?$/gim,
+      (_, indent: string, comment?: string) =>
+        `${indent}USE ${quoted};${comment ? ` ${comment}` : ""}`,
+    )
     .replace(/DB_ID\(N'ProjectManager'\)/g, `DB_ID(N'${literal}')`)
     .replace(/CREATE DATABASE[ \t]+\[?ProjectManager\]?/g, `CREATE DATABASE ${quoted}`);
 }

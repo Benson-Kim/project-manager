@@ -75,7 +75,7 @@ export function RequirementLinks({
         .filter((link) => link.direction === direction)
         .map((link) => (
           <LinkRow
-            key={`${link.direction}-${link.linkedId}-${link.rowVer}`}
+            key={`${link.direction}-${link.linkedId}`}
             rowId={rowId}
             link={link}
             label={labelOf(link)}
@@ -158,7 +158,12 @@ function LinkRow({
   run: (write: Write) => void;
 }) {
   const saved = link.rationale ?? "";
+  const [prevSaved, setPrevSaved] = useState(saved);
   const [rationale, setRationale] = useState(saved);
+  if (prevSaved !== saved) {
+    setPrevSaved(saved);
+    if (rationale === prevSaved) setRationale(saved);
+  }
   const ends = linkEnds(rowId, link);
   const save = (status: LinkStatus) =>
     run(() =>

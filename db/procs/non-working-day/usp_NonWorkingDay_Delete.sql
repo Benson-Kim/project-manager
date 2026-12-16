@@ -54,7 +54,6 @@ BEGIN
 
     IF @@ROWCOUNT = 0
     BEGIN
-        ROLLBACK;
         IF EXISTS (SELECT 1 FROM app.NonWorkingDay
                    WHERE NonWorkingDayId = @NonWorkingDayId AND IsDeleted = 0)
             THROW 50002, N'CONCURRENCY:That day changed in another window. Open it again', 1;

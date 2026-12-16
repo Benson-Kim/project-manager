@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { badTokenBucket, hasDispatchToken } from "@/lib/dispatch-auth";
 import { NO_STORE, retryAfter } from "@/lib/http-replies";
+import { jsonRouteError } from "@/lib/http/route-error";
 import { wallClockInZone } from "@/lib/local-time";
 import { safeErrorMeta } from "@/lib/log";
 import { getPushConfig } from "@/lib/push/config";
@@ -8,6 +10,8 @@ import { isPermanentPushFailure, sendTodoAlertPush } from "@/lib/push/sender";
 import { takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
 import {
+  claimPushDispatch,
+  completePushDispatch,
   deactivateAlertSubscription,
   listDuePushDeliveries,
   recordAlertSubscriptionDelivery,
@@ -22,9 +26,6 @@ const DISPATCH_CONCURRENCY = 8;
 const DISPATCH_BAD_TOKEN_LIMIT = 10;
 
 let dispatchInFlight = false;
-// Each run takes one bounded page and the next run starts after it, so deliveries that keep
-// failing at the front of the due list cannot starve the ones behind them.
-let resumeAfter: PushDeliveryCursor | null = null;
 
 async function dispatchOne(
   delivery: PushDeliveryRow,
@@ -113,11 +114,25 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
   dispatchInFlight = true;
+  const holderToken = randomUUID();
+  let acquired = false;
+  let cursorUpdated = false;
+  let nextCursor: PushDeliveryCursor | null = null;
 
   try {
+    const claim = await claimPushDispatch(holderToken);
+    if (!claim.acquired) {
+      return NextResponse.json(
+        { error: "Push dispatch already running" },
+        { status: 409, headers: NO_STORE },
+      );
+    }
+    acquired = true;
+
     await evaluateEscalationsWhenDue();
-    const { deliveries, skipped, next } = await listDuePushDeliveries(localNow, resumeAfter);
-    resumeAfter = next ?? null;
+    const { deliveries, skipped, next } = await listDuePushDeliveries(localNow, claim.resumeAfter);
+    nextCursor = next ?? null;
+    cursorUpdated = true;
     let sent = 0;
     let failed = 0;
     let retired = 0;
@@ -141,7 +156,14 @@ export async function POST(request: Request): Promise<NextResponse> {
       { attempted: deliveries.length, sent, failed, retired, skipped },
       { headers: NO_STORE },
     );
+  } catch (err) {
+    return jsonRouteError("dispatch", err);
   } finally {
+    if (acquired) {
+      await completePushDispatch(holderToken, cursorUpdated, nextCursor).catch((err) => {
+        console.warn("[alerts] completePushDispatch failed:", safeErrorMeta(err));
+      });
+    }
     dispatchInFlight = false;
   }
 }

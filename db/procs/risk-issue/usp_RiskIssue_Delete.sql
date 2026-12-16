@@ -41,15 +41,9 @@ BEGIN
         (SELECT CAST(RowVer AS BIGINT) FROM app.RiskIssue
          WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0);
     IF @CurrentVer IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:RiskIssue not found', 1;
-    END
     IF @CurrentVer <> @RowVer
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONFLICT:RiskIssue was modified by someone else', 1;
-    END
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT RiskIssueId, [ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [DueDate]

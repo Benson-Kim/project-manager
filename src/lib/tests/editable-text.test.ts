@@ -130,7 +130,9 @@ describe("the sticky note itself", () => {
     // The note is kept when the writing stops, so a press that moved the focus would file the
     // note away a moment before it was coloured or taken away.
     for (const button of buttonsOnRow()) {
-      expect(button).toContain("onMouseDown={(event) => event.preventDefault()}");
+      expect(button).toMatch(
+        /onMouseDown=\{\(event\)\s*=>\s*(?:event\.preventDefault\(\)|\{\s*event\.preventDefault\(\);)/,
+      );
     }
   });
 });

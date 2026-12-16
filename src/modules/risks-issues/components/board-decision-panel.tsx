@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
@@ -25,31 +25,65 @@ export function BoardDecisionPanel({
   item,
   decisions,
   canEdit,
+  onDirtyChange,
 }: {
   item: RiskIssueRow;
   decisions: { id: number; label: string }[];
   canEdit: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const router = useRouter();
   const { toast } = useToast();
   const { announce } = useAnnouncer();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [decisionId, setDecisionId] = useState(item.DecisionId ? String(item.DecisionId) : "");
+  const [decisionSummary, setDecisionSummary] = useState(item.DecisionSummary ?? "");
+  const [decisionDate, setDecisionDate] = useState(toDateInput(item.DecisionDate));
+  const [approvedBy, setApprovedBy] = useState(item.ApprovedBy ?? "");
+  const [isDirty, setIsDirty] = useState(false);
+  const serverKey = JSON.stringify([
+    item.RiskIssueId,
+    item.RowVer,
+    item.DecisionId ?? null,
+    item.DecisionSummary ?? "",
+    toDateInput(item.DecisionDate),
+    item.ApprovedBy ?? "",
+  ]);
+  const [fromServerKey, setFromServerKey] = useState(serverKey);
+  if (fromServerKey !== serverKey && !isDirty) {
+    setFromServerKey(serverKey);
+    setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
+    setDecisionSummary(item.DecisionSummary ?? "");
+    setDecisionDate(toDateInput(item.DecisionDate));
+    setApprovedBy(item.ApprovedBy ?? "");
+  }
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     setError(null);
     startTransition(async () => {
-      const result = await linkRiskIssueDecisionAction(data);
-      if (result.ok) {
-        toast({ variant: "success", title: messages.risksIssues.decisionSaved });
-        announce(messages.risksIssues.decisionSaved);
-        router.refresh();
-        notifySaved();
-      } else {
-        setError(result.error.message);
-        announce(result.error.message);
+      try {
+        const result = await linkRiskIssueDecisionAction(data);
+        if (result.ok) {
+          setIsDirty(false);
+          toast({ variant: "success", title: messages.risksIssues.decisionSaved });
+          announce(messages.risksIssues.decisionSaved);
+          router.refresh();
+          notifySaved();
+        } else {
+          setError(result.error.message);
+          announce(result.error.message);
+        }
+      } catch {
+        setError(messages.errors.INTERNAL);
+        announce(messages.errors.INTERNAL);
       }
     });
   };
@@ -70,7 +104,14 @@ export function BoardDecisionPanel({
 
       <fieldset disabled={!canEdit} className="flex flex-col gap-5">
         <Field label={messages.risksIssues.decision} name="decisionId">
-          <Select name="decisionId" defaultValue={item.DecisionId ? String(item.DecisionId) : ""}>
+          <Select
+            name="decisionId"
+            value={decisionId}
+            onChange={(e) => {
+              setDecisionId(e.target.value);
+              setIsDirty(true);
+            }}
+          >
             <option value="">{messages.risksIssues.decisionNone}</option>
             {decisions.map((d) => (
               <option key={d.id} value={d.id}>
@@ -81,15 +122,39 @@ export function BoardDecisionPanel({
         </Field>
 
         <Field label={messages.risksIssues.decisionSummary} name="decisionSummary">
-          <Textarea name="decisionSummary" rows={3} defaultValue={item.DecisionSummary ?? ""} />
+          <Textarea
+            name="decisionSummary"
+            rows={3}
+            value={decisionSummary}
+            onChange={(e) => {
+              setDecisionSummary(e.target.value);
+              setIsDirty(true);
+            }}
+          />
         </Field>
 
         <Field label={messages.risksIssues.decisionDate} name="decisionDate">
-          <Input type="date" name="decisionDate" defaultValue={toDateInput(item.DecisionDate)} />
+          <Input
+            type="date"
+            name="decisionDate"
+            value={decisionDate}
+            onChange={(e) => {
+              setDecisionDate(e.target.value);
+              setIsDirty(true);
+            }}
+          />
         </Field>
 
         <Field label={messages.risksIssues.approvedBy} name="approvedBy">
-          <Input name="approvedBy" maxLength={255} defaultValue={item.ApprovedBy ?? ""} />
+          <Input
+            name="approvedBy"
+            maxLength={255}
+            value={approvedBy}
+            onChange={(e) => {
+              setApprovedBy(e.target.value);
+              setIsDirty(true);
+            }}
+          />
         </Field>
       </fieldset>
 

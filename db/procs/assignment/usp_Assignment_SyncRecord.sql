@@ -47,7 +47,7 @@ BEGIN
         WHERE EntityName = @EntityName AND EntityId = @EntityId AND IsDeleted = 0;
 
     DECLARE @PersonIds NVARCHAR(MAX) =
-        N'[' + ISNULL((SELECT STRING_AGG(CAST(PersonId AS NVARCHAR(12)), N',') FROM @Rows), N'') + N']';
+        N'[' + ISNULL((SELECT STRING_AGG(CAST(PersonId AS NVARCHAR(MAX)), N',') FROM @Rows), N'') + N']';
     DECLARE @Shares NVARCHAR(MAX) =
         (SELECT PersonId AS personId, EffortHours AS effortHours, AllocationPct AS allocationPct
          FROM @Rows FOR JSON PATH);

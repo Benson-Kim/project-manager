@@ -117,15 +117,9 @@ BEGIN
             (SELECT CAST(RowVer AS BIGINT) FROM app.Tolerance
              WHERE ToleranceId = @ToleranceId AND ProjectId = @ProjectId AND IsDeleted = 0);
         IF @CurrentVer IS NULL
-        BEGIN
-            ROLLBACK;
             THROW 50001, N'NOT_FOUND:Tolerance not found', 1;
-        END
         IF @RowVer IS NULL OR @CurrentVer <> @RowVer
-        BEGIN
-            ROLLBACK;
             THROW 50002, N'CONFLICT:Tolerance was modified by someone else', 1;
-        END
 
         DECLARE @Before NVARCHAR(MAX) =
             (SELECT ToleranceId, [ProjectId], StageId, KeyDeliverableId, TimePlusDays,

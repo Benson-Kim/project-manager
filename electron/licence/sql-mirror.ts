@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import os from "os";
 import { connect, sql, type DbTarget } from "../db";
+import { currentAccountUserSid } from "../user-sid";
 import type { LicenceMirror, MirroredState } from "./manager";
 
 function parseJson(raw: string | undefined | null): Record<string, unknown> | null {
@@ -23,6 +24,20 @@ export function defaultUserKey(): string {
     username = process.env.USERNAME || "unknown";
   }
   return createHash("sha256").update(`modulus-user:${username.trim().toLowerCase()}`).digest("hex");
+}
+
+/**
+ * Per-account key for SQL licence mirroring. On Windows, hashes the immutable account SID
+ * so local/domain accounts with the same username do not collide and renames keep their row.
+ */
+export async function resolveDefaultUserKey(
+  sidReader: () => Promise<string | undefined> = currentAccountUserSid,
+): Promise<string> {
+  if (process.platform === "win32") {
+    const sid = await sidReader().catch(() => undefined);
+    if (sid) return createHash("sha256").update(`modulus-sid:${sid.toUpperCase()}`).digest("hex");
+  }
+  return defaultUserKey();
 }
 
 export class SqlLicenceMirror implements LicenceMirror {
@@ -50,23 +65,16 @@ export class SqlLicenceMirror implements LicenceMirror {
       return {
         licence: (machine.licence as MirroredState["licence"]) ?? null,
         checkIn: (machine.checkIn as MirroredState["checkIn"]) ?? null,
-        mark:
-          (user?.mark as MirroredState["mark"]) ?? (machine.mark as MirroredState["mark"]) ?? null,
-        usage:
-          (user?.usage as MirroredState["usage"]) ??
-          (machine.usage as MirroredState["usage"]) ??
-          null,
-        stateMac:
-          (user?.stateMac as MirroredState["stateMac"]) ??
-          (machine.stateMac as MirroredState["stateMac"]) ??
-          null,
+        mark: (user?.mark as MirroredState["mark"]) ?? null,
+        usage: (user?.usage as MirroredState["usage"]) ?? null,
+        stateMac: (user?.stateMac as MirroredState["stateMac"]) ?? null,
       };
     } finally {
       await pool.close();
     }
   }
 
-  async write(state: MirroredState): Promise<void> {
+  async write(state: MirroredState, opts?: { forceUserReplace?: boolean }): Promise<void> {
     const machineState = JSON.stringify({
       licence: state.licence,
       checkIn: state.checkIn,
@@ -78,13 +86,16 @@ export class SqlLicenceMirror implements LicenceMirror {
     });
     const pool = await connect(this.target, this.target.database, 1);
     try {
-      await pool
+      const req = pool
         .request()
         .input("MachineHash", sql.Char(64), this.machineHash)
         .input("State", sql.NVarChar(sql.MAX), machineState)
         .input("UserKey", sql.NVarChar(128), this.userKey)
-        .input("UserState", sql.NVarChar(sql.MAX), userState)
-        .execute("internal.usp_Licence_Save");
+        .input("UserState", sql.NVarChar(sql.MAX), userState);
+      if (opts?.forceUserReplace) {
+        req.input("ForceUserReplace", sql.Bit, 1);
+      }
+      await req.execute("internal.usp_Licence_Save");
     } finally {
       await pool.close();
     }

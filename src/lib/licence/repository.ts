@@ -29,11 +29,14 @@ export async function readStoredLicence(
   const machine = parseJson(row?.State);
   if (!machine) return null;
   const user = parseJson(row?.UserState);
+  // When a per-user key is supplied, never fall back to machine-level mark/usage/stateMac:
+  // those are sealed with another user's markKey and would falsely lock out this Windows account.
+  const fallback = userKey ? null : machine;
   return {
     licence: machine.licence ?? null,
     checkIn: machine.checkIn ?? null,
-    mark: user?.mark ?? machine.mark ?? null,
-    usage: user?.usage ?? machine.usage ?? null,
-    stateMac: user?.stateMac ?? machine.stateMac ?? null,
+    mark: user?.mark ?? fallback?.mark ?? null,
+    usage: user?.usage ?? fallback?.usage ?? null,
+    stateMac: user?.stateMac ?? fallback?.stateMac ?? null,
   };
 }

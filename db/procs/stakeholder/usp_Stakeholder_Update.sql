@@ -96,7 +96,7 @@ BEGIN
         [PhoneNumber] = @PhoneNumber,
         [PhoneExt] = @PhoneExt,
         [Mobile] = @Mobile,
-        [EmailAddress] = @EmailAddress,
+        [EmailAddress] = NULLIF(LTRIM(RTRIM(@EmailAddress)), N''),
         [PhysicalLocation] = @PhysicalLocation,
         [OrgTitle] = @OrgTitle,
         [CommunicationPreference] = @CommunicationPreference,

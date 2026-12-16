@@ -1,15 +1,24 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
+import { notifySaved } from "@/lib/cross-window";
 import { messages } from "@/lib/messages";
 import { setProjectGovernanceModeAction } from "../actions";
 import { GOVERNANCE_MODES, PROJECT_CODE_MAX, type GovernanceMode } from "../schemas/settings";
 
 const L = messages.governance;
+
+type Settings = { governanceMode: GovernanceMode; projectCode: string; tailoringNotes: string };
+
+const sameSettings = (a: Settings, b: Settings) =>
+  a.governanceMode === b.governanceMode &&
+  a.projectCode === b.projectCode &&
+  a.tailoringNotes === b.tailoringNotes;
 
 /**
  * The project's own governance choice: the mode it runs under, its short code for document
@@ -29,31 +38,51 @@ export function GovernanceModeCard({
   tailoringNotes: string | null;
   rowVer: number;
 }) {
-  const [form, setForm] = useState({
+  const serverForm = {
     governanceMode: mode,
     projectCode: projectCode ?? "",
     tailoringNotes: tailoringNotes ?? "",
-  });
-  const [version, setVersion] = useState(rowVer);
+  };
+  const [form, setForm] = useState(serverForm);
+  /** The saved settings this form started from; their version goes with the next save. */
+  const [base, setBase] = useState({ ...serverForm, rowVer });
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, start] = useTransition();
+  const router = useRouter();
+
+  // Settings saved elsewhere while this form has edits keep the old version, so saving over them is refused.
+  const dirty = !sameSettings(form, base);
+  if (rowVer > base.rowVer && (!dirty || sameSettings(serverForm, base))) {
+    setBase({ ...serverForm, rowVer });
+    if (!dirty) setForm(serverForm);
+  }
 
   function save() {
     setError(null);
     setSaved(false);
     start(async () => {
       try {
+        const trimmedCode = form.projectCode.trim();
+        const trimmedNotes = form.tailoringNotes.trim();
         const result = await setProjectGovernanceModeAction({
           projectId,
           governanceMode: form.governanceMode,
-          projectCode: form.projectCode.trim() === "" ? null : form.projectCode.trim(),
-          tailoringNotes: form.tailoringNotes.trim() === "" ? null : form.tailoringNotes,
-          rowVer: version,
+          projectCode: trimmedCode === "" ? null : trimmedCode,
+          tailoringNotes: trimmedNotes === "" ? null : form.tailoringNotes,
+          rowVer: base.rowVer,
         });
         if (result.ok) {
-          setVersion(result.data.rowVer);
+          const nextForm = {
+            governanceMode: result.data.governanceMode,
+            projectCode: result.data.projectCode ?? "",
+            tailoringNotes: result.data.tailoringNotes ?? "",
+          };
+          setBase({ ...nextForm, rowVer: result.data.rowVer });
+          setForm((current) => (current === form ? nextForm : current));
           setSaved(true);
+          notifySaved();
+          router.refresh();
         } else {
           setError(result.error.message);
         }

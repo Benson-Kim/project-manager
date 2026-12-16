@@ -10,6 +10,7 @@ export interface ExportFile {
   contentType: "text/csv; charset=utf-8" | "application/pdf";
   /** Built from ids only: nothing a user typed may reach a header. */
   fileName: string;
+  headers?: Record<string, string>;
 }
 
 export interface ExportRequest<TParams> {
@@ -28,7 +29,12 @@ export function exportRoute<TParams>(
   build: (input: ExportRequest<TParams>) => Promise<ExportFile | null>,
 ): (request: Request, context: { params: Promise<TParams> }) => Promise<Response> {
   return async (request, { params }) => {
-    const session = await auth.getSession();
+    let session: Awaited<ReturnType<typeof auth.getSession>>;
+    try {
+      session = await auth.getSession();
+    } catch (err) {
+      return failedDownload(request, name, err);
+    }
     if (!session) {
       logRefusal("exports", "unauthenticated");
       return refuseDownload(request, 401);
@@ -50,6 +56,7 @@ export function exportRoute<TParams>(
       return fileReply(file.body, {
         contentType: file.contentType,
         disposition: `attachment; filename="${file.fileName}"`,
+        headers: file.headers,
       });
     } catch (err) {
       return failedDownload(request, name, err);

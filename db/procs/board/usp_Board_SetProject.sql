@@ -79,11 +79,13 @@ BEGIN
         SELECT c.BoardCardId,
                LEFT(COALESCE(c.Title, r.Requirement), 255),
                (SELECT c.BoardCardId, c.BoardId, c.BoardColumnId, c.BoardSprintId, c.Title,
-                       c.RequirementId, c.AssigneeUserId, c.StoryPoints, c.SortKey
+                       c.RequirementId, c.KeyDeliverableId, c.AssigneeUserId, c.StoryPoints, c.SortKey
                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
         FROM app.BoardCard c
-        JOIN app.Requirement r ON r.RequirementId = c.RequirementId
-        WHERE c.BoardId = @BoardId AND c.IsDeleted = 0 AND r.ProjectId <> @ProjectId;
+        LEFT JOIN app.Requirement r ON r.RequirementId = c.RequirementId
+        LEFT JOIN app.KeyDeliverable kd ON kd.KeyDeliverableId = c.KeyDeliverableId
+        WHERE c.BoardId = @BoardId AND c.IsDeleted = 0
+          AND (r.ProjectId <> @ProjectId OR kd.ProjectId <> @ProjectId);
 
     DECLARE @RemovedCards INT = (SELECT COUNT(*) FROM @Foreign);
 

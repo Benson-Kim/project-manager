@@ -3,6 +3,7 @@ import type { Session } from "@/lib/auth/types";
 import { contentDisposition } from "@/lib/file-names";
 import { failedDownload, refuseBusyDownload, refuseDownload } from "@/lib/download-refusal";
 import { fileReply } from "@/lib/http-replies";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { buildTransferExport } from "./export-file";
 import { isTransferModuleKey } from "./module-keys";
@@ -19,13 +20,8 @@ import { transferModuleInfo } from "./modules";
  * with the other file routes.
  */
 
-const ID_PATTERN = /^[1-9]\d{0,9}$/;
-const MAX_ID = 2_147_483_647;
-
 export function parseTransferProjectId(raw: string): number | null {
-  if (!ID_PATTERN.test(raw)) return null;
-  const value = Number(raw);
-  return value <= MAX_ID ? value : null;
+  return parsePositiveInt32(raw);
 }
 
 /** The 401 the route answers when nobody is signed in. */

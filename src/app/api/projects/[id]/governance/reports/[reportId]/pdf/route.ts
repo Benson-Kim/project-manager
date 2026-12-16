@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth/provider";
+import { failedDownload } from "@/lib/download-refusal";
 import {
   governanceReportPdfRoute,
   refuseUnauthenticated,
@@ -11,7 +12,11 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string; reportId: string }> },
 ): Promise<Response> {
-  const session = await auth.getSession();
-  if (session === null) return refuseUnauthenticated(request);
-  return governanceReportPdfRoute(request, session, context);
+  try {
+    const session = await auth.getSession();
+    if (session === null) return refuseUnauthenticated(request);
+    return await governanceReportPdfRoute(request, session, context);
+  } catch (err) {
+    return failedDownload(request, "report.pdf", err);
+  }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { DeliverableMultiSelect } from "@/modules/key-deliverables/components/deliverable-combobox";
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -84,6 +84,7 @@ export function RequirementForm({
   canEdit,
   canDelete,
   onDone,
+  closeRequestRef,
   matchAgainst,
 }: {
   requirement: RequirementRow | null;
@@ -101,6 +102,7 @@ export function RequirementForm({
   canEdit: boolean;
   canDelete: boolean;
   onDone: () => void;
+  closeRequestRef?: { current: (() => void) | null };
   /** A new requirement whose text matches one of these warns once before it saves. */
   matchAgainst?: readonly Pick<CanvasItem, "Ref" | "Title">[];
 }) {
@@ -140,6 +142,11 @@ export function RequirementForm({
     setConfirmDelete,
     onSubmit,
     onDelete,
+    markDirty,
+    showUnsaved,
+    setShowUnsaved,
+    requestClose,
+    discardAndNavigate,
   } = useSheetFormActions({
     isEdit: requirement !== null,
     onSuccess: onDone,
@@ -174,6 +181,14 @@ export function RequirementForm({
     }),
   });
 
+  useEffect(() => {
+    if (!closeRequestRef) return;
+    closeRequestRef.current = requestClose;
+    return () => {
+      closeRequestRef.current = null;
+    };
+  }, [closeRequestRef, requestClose]);
+
   const [warned, setWarned] = useState<{ text: string; refs: string } | null>(null);
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     const text = String(new FormData(e.currentTarget).get("requirement") ?? "");
@@ -203,6 +218,7 @@ export function RequirementForm({
   return (
     <form
       noValidate
+      onChange={canEdit ? markDirty : undefined}
       onBlur={canEdit ? form.onBlur : undefined}
       onSubmit={submit}
       data-testid="requirement-form"
@@ -278,8 +294,14 @@ export function RequirementForm({
               inputName="validatesIds[]"
               removeLabel={M.removeChip}
               emptyPlaceholder={test ? M.noSolutions : M.noNeeds}
-              onAdd={addTo(setValidates)}
-              onRemove={removeFrom(setValidates)}
+              onAdd={(option) => {
+                addTo(setValidates)(option);
+                markDirty();
+              }}
+              onRemove={(id) => {
+                removeFrom(setValidates)(id);
+                markDirty();
+              }}
             />
           </Field>
         ) : null}
@@ -295,8 +317,14 @@ export function RequirementForm({
                 inputName="deliverableIds[]"
                 removeLabel={M.removeChip}
                 emptyPlaceholder={M.noDeliverables}
-                onAdd={addTo(setDeliverables)}
-                onRemove={removeFrom(setDeliverables)}
+                onAdd={(option) => {
+                  addTo(setDeliverables)(option);
+                  markDirty();
+                }}
+                onRemove={(id) => {
+                  removeFrom(setDeliverables)(id);
+                  markDirty();
+                }}
               />
             </Field>
           </>
@@ -331,7 +359,7 @@ export function RequirementForm({
             {messages.actions.save}
           </Button>
         ) : null}
-        <Button type="button" variant="secondary" onClick={onDone}>
+        <Button type="button" variant="secondary" onClick={requestClose}>
           {messages.actions.cancel}
         </Button>
         {requirement && canDelete && deleteBlocked === null ? (
@@ -380,6 +408,15 @@ export function RequirementForm({
           pending={pending}
         />
       ) : null}
+      <ConfirmDialog
+        open={showUnsaved}
+        onOpenChange={setShowUnsaved}
+        title={messages.feedback.unsavedChangesTitle}
+        body={messages.feedback.unsavedChangesBody}
+        confirmLabel={messages.feedback.discard}
+        onConfirm={discardAndNavigate}
+        pending={false}
+      />
     </form>
   );
 }

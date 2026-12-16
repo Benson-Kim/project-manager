@@ -66,12 +66,14 @@ export async function getFinancialSheet(
 export async function createFinancial(
   parsed: z.output<typeof createFinancialInput>,
   actorUserId: number,
+  today?: Date | null,
 ): Promise<FinancialDto> {
   const rows = await execProc("usp_Financial_Create", {
     ProjectId: parsed.projectId,
     Title: parsed.title,
     FinancialTemplateId: parsed.templateId,
     FirstFiscalYear: parsed.firstFiscalYear,
+    ...(today ? { Today: today } : {}),
     ActorUserId: actorUserId,
   });
   return toFinancialDto(financialRowSchema.parse(rows[0]));

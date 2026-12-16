@@ -123,6 +123,7 @@ export function AssumptionConstraintSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (isDirty) {
       setShowUnsaved(true);
     } else {

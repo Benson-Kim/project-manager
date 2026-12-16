@@ -22,10 +22,15 @@ export const GET = exportRoute<{ id: string }>(
 
     const type = registerType(new URL(request.url).searchParams.get("type") ?? undefined);
     const rows = await listRequirementsForExport(userId, projectId, type);
+    const totalCount = rows[0]?.TotalCount ?? rows.length;
     return {
       body: toCsv(requirementCsvRows(rows)),
       contentType: "text/csv; charset=utf-8",
       fileName: `requirements-${projectId}.csv`,
+      headers:
+        totalCount > rows.length
+          ? { "X-Export-Truncated": "true", "X-Export-Total-Count": String(totalCount) }
+          : undefined,
     };
   },
 );

@@ -53,8 +53,9 @@ BEGIN
     SELECT @Locked = SupplierColumnId FROM app.SupplierColumn WITH (UPDLOCK, HOLDLOCK)
     WHERE SupplierColumnId = @SupplierColumnId;
 
-    IF EXISTS (SELECT 1 FROM app.SupplierCell WITH (HOLDLOCK)
-               WHERE SupplierColumnId = @SupplierColumnId)
+    IF EXISTS (SELECT 1 FROM app.SupplierCell AS c WITH (HOLDLOCK)
+               JOIN app.Supplier AS e ON e.SupplierId = c.SupplierId
+               WHERE c.SupplierColumnId = @SupplierColumnId AND e.IsDeleted = 0)
         THROW 50004, N'VALIDATION:This column holds values, so what it holds cannot change. Add a new column instead', 1;
 
     UPDATE app.SupplierColumn SET Kind = @Kind, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId

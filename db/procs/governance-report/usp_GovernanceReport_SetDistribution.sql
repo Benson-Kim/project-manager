@@ -36,11 +36,42 @@ BEGIN
          @MinLevel = N'Manager', @Permission = N'governance:update', @AllowProjectless = 0;
 
     SET @DistributionJson = ISNULL(NULLIF(TRIM(@DistributionJson), N''), N'[]');
-    IF ISJSON(@DistributionJson) <> 1
+    IF ISJSON(@DistributionJson) <> 1 OR LEFT(LTRIM(@DistributionJson), 1) <> N'['
+        THROW 50004, N'VALIDATION:The distribution list could not be read', 1;
+
+    IF EXISTS (SELECT 1 FROM OPENJSON(@DistributionJson) AS j WHERE j.[type] <> 5)
+        THROW 50004, N'VALIDATION:The distribution list could not be read', 1;
+
+    DECLARE @Raw TABLE (
+        SortOrder     INT IDENTITY(0,1),
+        StakeholderId NVARCHAR(100),
+        [Name]        NVARCHAR(255),
+        Title         NVARCHAR(255),
+        DateOfIssue   NVARCHAR(100),
+        VersionLabel  NVARCHAR(20)
+    );
+
+    INSERT INTO @Raw (StakeholderId, [Name], Title, DateOfIssue, VersionLabel)
+    SELECT NULLIF(TRIM(j.StakeholderId), N''),
+           TRIM(j.[Name]),
+           j.Title,
+           NULLIF(TRIM(j.DateOfIssue), N''),
+           j.VersionLabel
+    FROM OPENJSON(@DistributionJson)
+         WITH (StakeholderId NVARCHAR(100) '$.stakeholderId',
+               [Name]        NVARCHAR(255) '$.name',
+               Title         NVARCHAR(255) '$.title',
+               DateOfIssue   NVARCHAR(100) '$.dateOfIssue',
+               VersionLabel  NVARCHAR(20)  '$.versionLabel') AS j;
+
+    IF EXISTS (SELECT 1 FROM @Raw
+               WHERE (StakeholderId IS NOT NULL
+                      AND (TRY_CAST(StakeholderId AS INT) IS NULL OR TRY_CAST(StakeholderId AS INT) <= 0))
+                  OR (DateOfIssue IS NOT NULL AND TRY_CAST(DateOfIssue AS DATE) IS NULL))
         THROW 50004, N'VALIDATION:The distribution list could not be read', 1;
 
     DECLARE @Rows TABLE (
-        SortOrder     INT IDENTITY(0,1),
+        SortOrder     INT NOT NULL PRIMARY KEY,
         StakeholderId INT,
         [Name]        NVARCHAR(255),
         Title         NVARCHAR(255),
@@ -48,18 +79,14 @@ BEGIN
         VersionLabel  NVARCHAR(20)
     );
 
-    INSERT INTO @Rows (StakeholderId, [Name], Title, DateOfIssue, VersionLabel)
-    SELECT j.StakeholderId,
-           TRIM(j.[Name]),
-           j.Title,
-           j.DateOfIssue,
-           j.VersionLabel
-    FROM OPENJSON(@DistributionJson)
-         WITH (StakeholderId INT           '$.stakeholderId',
-               [Name]        NVARCHAR(255) '$.name',
-               Title         NVARCHAR(255) '$.title',
-               DateOfIssue   DATE          '$.dateOfIssue',
-               VersionLabel  NVARCHAR(20)  '$.versionLabel') AS j;
+    INSERT INTO @Rows (SortOrder, StakeholderId, [Name], Title, DateOfIssue, VersionLabel)
+    SELECT r.SortOrder,
+           TRY_CAST(r.StakeholderId AS INT),
+           r.[Name],
+           r.Title,
+           TRY_CAST(r.DateOfIssue AS DATE),
+           r.VersionLabel
+    FROM @Raw AS r;
 
     IF EXISTS (SELECT 1 FROM @Rows WHERE NULLIF(TRIM([Name]), N'') IS NULL)
         THROW 50004, N'VALIDATION:Everyone on the distribution list needs a name', 1;

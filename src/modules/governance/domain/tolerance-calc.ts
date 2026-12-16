@@ -59,7 +59,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 const EMPTY: DimensionReading = { variance: null, allowance: null, consumed: null, status: null };
 
-/** Whole days from the first date to the second, counted from the dates alone. */
+/** Whole days from the first date to the second, counted from the calendar dates alone. */
 export function daysBetween(from: Date, to: Date): number {
   const a = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
   const b = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());

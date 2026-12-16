@@ -36,11 +36,42 @@ BEGIN
          @MinLevel = N'Manager', @Permission = N'governance:update', @AllowProjectless = 0;
 
     SET @RevisionsJson = ISNULL(NULLIF(TRIM(@RevisionsJson), N''), N'[]');
-    IF ISJSON(@RevisionsJson) <> 1
+    IF ISJSON(@RevisionsJson) <> 1 OR LEFT(LTRIM(@RevisionsJson), 1) <> N'['
+        THROW 50004, N'VALIDATION:The revision history could not be read', 1;
+
+    IF EXISTS (SELECT 1 FROM OPENJSON(@RevisionsJson) AS j WHERE j.[type] <> 5)
+        THROW 50004, N'VALIDATION:The revision history could not be read', 1;
+
+    DECLARE @Raw TABLE (
+        SortOrder            INT IDENTITY(0,1),
+        RevisionDate         NVARCHAR(100),
+        PreviousRevisionDate NVARCHAR(100),
+        SummaryOfChanges     NVARCHAR(MAX),
+        ChangesMarked        NVARCHAR(255),
+        VersionLabel         NVARCHAR(20)
+    );
+
+    INSERT INTO @Raw (RevisionDate, PreviousRevisionDate, SummaryOfChanges,
+                      ChangesMarked, VersionLabel)
+    SELECT NULLIF(TRIM(j.RevisionDate), N''),
+           NULLIF(TRIM(j.PreviousRevisionDate), N''),
+           j.SummaryOfChanges,
+           j.ChangesMarked,
+           ISNULL(NULLIF(TRIM(j.VersionLabel), N''), N'0.1')
+    FROM OPENJSON(@RevisionsJson)
+         WITH (RevisionDate         NVARCHAR(100) '$.revisionDate',
+               PreviousRevisionDate NVARCHAR(100) '$.previousRevisionDate',
+               SummaryOfChanges     NVARCHAR(MAX) '$.summaryOfChanges',
+               ChangesMarked        NVARCHAR(255) '$.changesMarked',
+               VersionLabel         NVARCHAR(20)  '$.versionLabel') AS j;
+
+    IF EXISTS (SELECT 1 FROM @Raw
+               WHERE (RevisionDate IS NOT NULL AND TRY_CAST(RevisionDate AS DATE) IS NULL)
+                  OR (PreviousRevisionDate IS NOT NULL AND TRY_CAST(PreviousRevisionDate AS DATE) IS NULL))
         THROW 50004, N'VALIDATION:The revision history could not be read', 1;
 
     DECLARE @Rows TABLE (
-        SortOrder            INT IDENTITY(0,1),
+        SortOrder            INT NOT NULL PRIMARY KEY,
         RevisionDate         DATE,
         PreviousRevisionDate DATE,
         SummaryOfChanges     NVARCHAR(MAX),
@@ -48,19 +79,15 @@ BEGIN
         VersionLabel         NVARCHAR(20)
     );
 
-    INSERT INTO @Rows (RevisionDate, PreviousRevisionDate, SummaryOfChanges,
+    INSERT INTO @Rows (SortOrder, RevisionDate, PreviousRevisionDate, SummaryOfChanges,
                        ChangesMarked, VersionLabel)
-    SELECT j.RevisionDate,
-           j.PreviousRevisionDate,
-           j.SummaryOfChanges,
-           j.ChangesMarked,
-           ISNULL(NULLIF(TRIM(j.VersionLabel), N''), N'0.1')
-    FROM OPENJSON(@RevisionsJson)
-         WITH (RevisionDate         DATE          '$.revisionDate',
-               PreviousRevisionDate DATE          '$.previousRevisionDate',
-               SummaryOfChanges     NVARCHAR(MAX) '$.summaryOfChanges',
-               ChangesMarked        NVARCHAR(255) '$.changesMarked',
-               VersionLabel         NVARCHAR(20)  '$.versionLabel') AS j;
+    SELECT r.SortOrder,
+           TRY_CAST(r.RevisionDate AS DATE),
+           TRY_CAST(r.PreviousRevisionDate AS DATE),
+           r.SummaryOfChanges,
+           r.ChangesMarked,
+           r.VersionLabel
+    FROM @Raw AS r;
 
     IF EXISTS (SELECT 1 FROM @Rows WHERE RevisionDate IS NULL)
         THROW 50004, N'VALIDATION:Every revision needs the date it was made', 1;

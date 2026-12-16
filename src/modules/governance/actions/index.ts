@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { action } from "@/lib/action";
+import { AppError } from "@/lib/errors";
 import {
   applyPrince2Presets,
   setProjectGovernanceMode,
@@ -60,7 +61,6 @@ import {
   setToleranceInput,
   updateStageInput,
 } from "../schemas/stage-tolerance";
-import { AppError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { getProjectById } from "@/modules/projects/repository/projects";
 import { qualityGatePassed, unmetCriteria } from "../domain/quality-criteria";
@@ -369,11 +369,12 @@ export const finalizeGovernanceReportAction = action({
   revalidate: [REPORTS_PAGE, REPORT_PAGE],
   handler: async (input, ctx) => {
     const bundle = await getGovernanceReport(input.reportId, ctx.session.userId);
-    if (bundle === null) throw new Error("NOT_FOUND:Report not found");
+    if (bundle === null) throw new AppError("NOT_FOUND", "Report not found");
     const criteria = bundle.report.body.overview.qualityCriteria;
     if (!qualityGatePassed(criteria)) {
-      throw new Error(
-        `VALIDATION:${messages.governance.reports.gateBlocked} ${unmetCriteria(criteria).join("; ")}`,
+      throw new AppError(
+        "VALIDATION",
+        `${messages.governance.reports.gateBlocked} ${unmetCriteria(criteria).join("; ")}`,
       );
     }
     return finalizeGovernanceReport(

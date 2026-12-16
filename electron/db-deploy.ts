@@ -33,6 +33,8 @@ export interface DeployDeps {
   log: Logger;
   /** Machine-wide config written by provision.ps1; absent on an unprovisioned PC. */
   readConfig: () => Promise<MachineConfig>;
+  /** Optionally starts the SQL Server service if stopped before waiting for connections. */
+  startService?: (instanceName: string) => Promise<boolean>;
   /** The engine is a service that may still be starting after a reboot. */
   waitForEngine: (target: DbTarget) => Promise<boolean>;
   /** Taken once, before the first pending migration on an existing database. */
@@ -55,9 +57,13 @@ export async function runDatabaseDeploy(deps: DeployDeps): Promise<number> {
     return DEPLOY_NOT_PROVISIONED;
   }
 
+  if (deps.startService) {
+    await deps.startService(cfg.sql.instanceName).catch(() => false);
+  }
+
   if (!(await deps.waitForEngine(cfg.sql))) {
     log.warn("[deploy] the database engine did not answer; nothing was applied");
-    return DEPLOY_NOT_PROVISIONED;
+    return DEPLOY_FAILED;
   }
 
   const started = Date.now();

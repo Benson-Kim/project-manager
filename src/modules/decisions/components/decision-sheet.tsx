@@ -94,6 +94,11 @@ export function DecisionSheet({
     setConfirmDelete,
     onSubmit,
     onDelete,
+    markDirty,
+    showUnsaved,
+    setShowUnsaved,
+    requestClose,
+    discardAndNavigate,
   } = useSheetFormActions({
     isEdit: item !== null,
     onSuccess: close,
@@ -123,175 +128,199 @@ export function DecisionSheet({
   const open = isNew || item !== null;
 
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
-      title={item ? M.refWithTitle(item.DecisionNumber, item.Title) : M.newItem}
-    >
-      <form
-        noValidate
-        onBlur={canEdit ? form.onBlur : undefined}
-        onSubmit={onSubmit}
-        data-testid="decision-form"
-        className="flex flex-col gap-5"
+    <>
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+        title={item ? M.refWithTitle(item.DecisionNumber, item.Title) : M.newItem}
       >
-        <ErrorSummary message={summary} />
-        <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
+        <form
+          noValidate
+          onChange={canEdit ? markDirty : undefined}
+          onBlur={canEdit ? form.onBlur : undefined}
+          onSubmit={onSubmit}
+          data-testid="decision-form"
+          className="flex flex-col gap-5"
+        >
+          <ErrorSummary message={summary} />
+          <ConflictRecoveryButton conflict={conflict} recovery={recovery} />
 
-        <input type="hidden" name="projectId" value={item?.ProjectId ?? projectId} />
-        <input type="hidden" name="impactedAreasSet" value="1" />
-        <input type="hidden" name="stakeholdersSet" value="1" />
-        {item ? (
-          <>
-            <input type="hidden" name="decisionId" value={item.DecisionId} />
-            <input type="hidden" name="rowVer" value={item.RowVer} />
-          </>
-        ) : null}
+          <input type="hidden" name="projectId" value={item?.ProjectId ?? projectId} />
+          <input type="hidden" name="impactedAreasSet" value="1" />
+          <input type="hidden" name="stakeholdersSet" value="1" />
+          {item ? (
+            <>
+              <input type="hidden" name="decisionId" value={item.DecisionId} />
+              <input type="hidden" name="rowVer" value={item.RowVer} />
+            </>
+          ) : null}
 
-        <fieldset disabled={!canEdit} className="flex flex-col gap-5">
-          <Field label={M.decisionTitle} name="title" errors={form.errors.title}>
-            <Input name="title" maxLength={255} defaultValue={item?.Title ?? ""} />
-          </Field>
-
-          <div className={FIELD_PAIR}>
-            <Field label={M.status} name="status" errors={form.errors.status}>
-              <ListSelect
-                list="decision.status"
-                current={item?.Status}
-                name="status"
-                defaultValue={item?.Status ?? ""}
-              >
-                <option value="">{M.statusNone}</option>
-              </ListSelect>
+          <fieldset disabled={!canEdit} className="flex flex-col gap-5">
+            <Field label={M.decisionTitle} name="title" errors={form.errors.title}>
+              <Input name="title" maxLength={255} defaultValue={item?.Title ?? ""} />
             </Field>
 
-            <Field label={M.dateLogged} name="dateLogged" errors={form.errors.dateLogged}>
-              <Input type="date" name="dateLogged" defaultValue={toDateInput(item?.DateLogged)} />
-            </Field>
-          </div>
+            <div className={FIELD_PAIR}>
+              <Field label={M.status} name="status" errors={form.errors.status}>
+                <ListSelect
+                  list="decision.status"
+                  current={item?.Status}
+                  name="status"
+                  defaultValue={item?.Status ?? ""}
+                >
+                  <option value="">{M.statusNone}</option>
+                </ListSelect>
+              </Field>
 
-          <Field label={M.owner} name="ownerStakeholderId" errors={form.errors.ownerStakeholderId}>
-            <StakeholderSelect
+              <Field label={M.dateLogged} name="dateLogged" errors={form.errors.dateLogged}>
+                <Input type="date" name="dateLogged" defaultValue={toDateInput(item?.DateLogged)} />
+              </Field>
+            </div>
+
+            <Field
+              label={M.owner}
               name="ownerStakeholderId"
-              options={people}
-              defaultValue={item?.OwnerStakeholderId ?? null}
-              projectId={projectId}
-              canAdd={canAdd}
-            />
-          </Field>
-
-          <Field label={M.impactedAreas} name="impactedAreas[]">
-            <LabelMultiSelect
-              list="decision.impacted-area"
-              name="impactedAreas[]"
-              defaultValue={item?.ImpactedAreas}
-              disabled={!canEdit}
-              removeLabel={M.removeChip}
-              emptyPlaceholder={M.noAreas}
-            />
-          </Field>
-
-          <Field label={M.consulted} name="consultedStakeholderIds[]">
-            <StakeholderMultiSelect
-              projectId={projectId}
-              canAdd={canAdd}
-              options={people}
-              selected={consulted}
-              disabled={!canEdit}
-              inputName="consultedStakeholderIds[]"
-              removeLabel={M.removeChip}
-              emptyPlaceholder={M.noStakeholders}
-              onAdd={(option) => setConsulted((prev) => withPick(prev, option))}
-              onRemove={(id) => setConsulted((prev) => withoutPick(prev, id))}
-            />
-          </Field>
-
-          <SharedToolbarScope>
-            <SharedEditorToolbar />
-            <Field
-              label={M.problemContext}
-              name="problemContext"
-              errors={form.errors.problemContext}
+              errors={form.errors.ownerStakeholderId}
             >
-              <RichTextEditor name="problemContext" defaultValue={item?.ProblemContext} />
+              <StakeholderSelect
+                name="ownerStakeholderId"
+                options={people}
+                defaultValue={item?.OwnerStakeholderId ?? null}
+                projectId={projectId}
+                canAdd={canAdd}
+                onSelect={canEdit ? markDirty : undefined}
+              />
             </Field>
+
+            <Field label={M.impactedAreas} name="impactedAreas[]">
+              <LabelMultiSelect
+                list="decision.impacted-area"
+                name="impactedAreas[]"
+                defaultValue={item?.ImpactedAreas}
+                disabled={!canEdit}
+                removeLabel={M.removeChip}
+                emptyPlaceholder={M.noAreas}
+                onChange={canEdit ? markDirty : undefined}
+              />
+            </Field>
+
+            <Field label={M.consulted} name="consultedStakeholderIds[]">
+              <StakeholderMultiSelect
+                projectId={projectId}
+                canAdd={canAdd}
+                options={people}
+                selected={consulted}
+                disabled={!canEdit}
+                inputName="consultedStakeholderIds[]"
+                removeLabel={M.removeChip}
+                emptyPlaceholder={M.noStakeholders}
+                onAdd={(option) => {
+                  setConsulted((prev) => withPick(prev, option));
+                  markDirty();
+                }}
+                onRemove={(id) => {
+                  setConsulted((prev) => withoutPick(prev, id));
+                  markDirty();
+                }}
+              />
+            </Field>
+
+            <SharedToolbarScope>
+              <SharedEditorToolbar />
+              <Field
+                label={M.problemContext}
+                name="problemContext"
+                errors={form.errors.problemContext}
+              >
+                <RichTextEditor name="problemContext" defaultValue={item?.ProblemContext} />
+              </Field>
+
+              <Field
+                label={M.optionsConsidered}
+                name="optionsConsidered"
+                errors={form.errors.optionsConsidered}
+              >
+                <RichTextEditor name="optionsConsidered" defaultValue={item?.OptionsConsidered} />
+              </Field>
+
+              <Field label={M.rationale} name="rationale" errors={form.errors.rationale}>
+                <RichTextEditor name="rationale" defaultValue={item?.Rationale} />
+              </Field>
+
+              <Field label={M.nextSteps} name="nextSteps" errors={form.errors.nextSteps}>
+                <RichTextEditor name="nextSteps" defaultValue={item?.NextSteps} />
+              </Field>
+            </SharedToolbarScope>
 
             <Field
-              label={M.optionsConsidered}
-              name="optionsConsidered"
-              errors={form.errors.optionsConsidered}
-            >
-              <RichTextEditor name="optionsConsidered" defaultValue={item?.OptionsConsidered} />
-            </Field>
-
-            <Field label={M.rationale} name="rationale" errors={form.errors.rationale}>
-              <RichTextEditor name="rationale" defaultValue={item?.Rationale} />
-            </Field>
-
-            <Field label={M.nextSteps} name="nextSteps" errors={form.errors.nextSteps}>
-              <RichTextEditor name="nextSteps" defaultValue={item?.NextSteps} />
-            </Field>
-          </SharedToolbarScope>
-
-          <Field
-            label={M.supersededBy}
-            name="supersededByDecisionId"
-            errors={form.errors.supersededByDecisionId}
-          >
-            <Select
+              label={M.supersededBy}
               name="supersededByDecisionId"
-              defaultValue={
-                item?.SupersededByDecisionId === null
-                  ? ""
-                  : String(item?.SupersededByDecisionId ?? "")
-              }
+              errors={form.errors.supersededByDecisionId}
             >
-              <option value="">{M.supersededByNone}</option>
-              {decisionOptions.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {item ? attachments : null}
-        </fieldset>
+              <Select
+                name="supersededByDecisionId"
+                defaultValue={
+                  item?.SupersededByDecisionId === null
+                    ? ""
+                    : String(item?.SupersededByDecisionId ?? "")
+                }
+              >
+                <option value="">{M.supersededByNone}</option>
+                {decisionOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {item ? attachments : null}
+          </fieldset>
 
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-          {canEdit ? (
-            <Button type="submit" pending={pending} data-testid="decision-save">
-              {messages.actions.save}
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+            {canEdit ? (
+              <Button type="submit" pending={pending} data-testid="decision-save">
+                {messages.actions.save}
+              </Button>
+            ) : null}
+            <Button type="button" variant="secondary" onClick={requestClose}>
+              {messages.actions.cancel}
             </Button>
-          ) : null}
-          <Button type="button" variant="secondary" onClick={close}>
-            {messages.actions.cancel}
-          </Button>
-          {item && canDelete ? (
-            <Button
-              type="button"
-              variant="danger"
-              data-testid="decision-delete"
-              onClick={() => setConfirmDelete(true)}
-            >
-              {messages.actions.delete}
-            </Button>
-          ) : null}
-        </div>
-      </form>
+            {item && canDelete ? (
+              <Button
+                type="button"
+                variant="danger"
+                data-testid="decision-delete"
+                onClick={() => setConfirmDelete(true)}
+              >
+                {messages.actions.delete}
+              </Button>
+            ) : null}
+          </div>
+        </form>
 
-      {item ? (
-        <ConfirmDialog
-          open={confirmDelete}
-          onOpenChange={setConfirmDelete}
-          title={messages.confirmDelete.title(M.entity, M.ref(item.DecisionNumber))}
-          body={messages.confirmDelete.body}
-          confirmLabel={messages.actions.delete}
-          onConfirm={onDelete}
-          pending={pending}
-        />
-      ) : null}
-    </Sheet>
+        {item ? (
+          <ConfirmDialog
+            open={confirmDelete}
+            onOpenChange={setConfirmDelete}
+            title={messages.confirmDelete.title(M.entity, M.ref(item.DecisionNumber))}
+            body={messages.confirmDelete.body}
+            confirmLabel={messages.actions.delete}
+            onConfirm={onDelete}
+            pending={pending}
+          />
+        ) : null}
+      </Sheet>
+      <ConfirmDialog
+        open={showUnsaved}
+        onOpenChange={setShowUnsaved}
+        title={messages.feedback.unsavedChangesTitle}
+        body={messages.feedback.unsavedChangesBody}
+        confirmLabel={messages.feedback.discard}
+        onConfirm={discardAndNavigate}
+        pending={false}
+      />
+    </>
   );
 }

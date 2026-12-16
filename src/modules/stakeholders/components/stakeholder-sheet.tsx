@@ -90,6 +90,15 @@ export function StakeholderSheet({
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const pendingNavRef = useRef<(() => void) | null>(null);
+  const { markClean } = useUnsavedChangesGuard(isDirty);
+
+  const close = () => {
+    markClean();
+    setIsDirty(false);
+    setShowUnsaved(false);
+    update({ id: null });
+  };
+
   const { track, recovery } = useFormRecovery({
     name: stakeholder ? fullName(stakeholder) : messages.stakeholders.newStakeholder,
     identity: ["stakeholderId", "rowVer"],
@@ -100,7 +109,6 @@ export function StakeholderSheet({
       close();
     },
   });
-  useUnsavedChangesGuard(isDirty);
 
   // Intercept same-document navigations (e.g. browser Back) when form is dirty (C11-7).
   useEffect(() => {
@@ -115,12 +123,6 @@ export function StakeholderSheet({
     return () => window.removeEventListener("before-navigate", handleBeforeNavigate);
   }, [isDirty]);
 
-  const close = () => {
-    setIsDirty(false);
-    setShowUnsaved(false);
-    update({ id: null });
-  };
-
   const discardAndNavigate = () => {
     const resume = pendingNavRef.current;
     pendingNavRef.current = null;
@@ -129,6 +131,7 @@ export function StakeholderSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (isDirty) {
       setShowUnsaved(true);
     } else {
@@ -147,24 +150,28 @@ export function StakeholderSheet({
     setConflict(false);
     const data = new FormData(formEl);
     startTransition(async () => {
-      const result = stakeholder
-        ? await updateStakeholderAction(data)
-        : await createStakeholderAction(data);
-      if (result.ok) {
-        const step = undoStep(result.data, data, pageHistory.book);
-        if (step) pageHistory.record(step);
-        toast({
-          variant: "success",
-          title: stakeholder ? messages.feedback.saved : messages.feedback.created,
-        });
-        announce(stakeholder ? messages.feedback.saved : messages.feedback.created);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        form.applyResult(result);
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setConflict(true);
+      try {
+        const result = stakeholder
+          ? await updateStakeholderAction(data)
+          : await createStakeholderAction(data);
+        if (result.ok) {
+          const step = undoStep(result.data, data, pageHistory.book);
+          if (step) pageHistory.record(step);
+          toast({
+            variant: "success",
+            title: stakeholder ? messages.feedback.saved : messages.feedback.created,
+          });
+          announce(stakeholder ? messages.feedback.saved : messages.feedback.created);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          form.applyResult(result);
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setConflict(true);
+        }
+      } catch {
+        setSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -176,21 +183,26 @@ export function StakeholderSheet({
       return;
     }
     startTransition(async () => {
-      const result = await deleteStakeholderAction({
-        stakeholderId: stakeholder.StakeholderId,
-        rowVer: stakeholder.RowVer,
-        reassignToStakeholderId: usage.reassignTo,
-      });
-      setConfirmDelete(false);
-      if (result.ok) {
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setConflict(true);
+      try {
+        const result = await deleteStakeholderAction({
+          stakeholderId: stakeholder.StakeholderId,
+          rowVer: stakeholder.RowVer,
+          reassignToStakeholderId: usage.reassignTo,
+        });
+        setConfirmDelete(false);
+        if (result.ok) {
+          toast({ variant: "success", title: messages.feedback.deleted });
+          announce(messages.feedback.deleted);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setConflict(true);
+        }
+      } catch {
+        setConfirmDelete(false);
+        setSummary(messages.errors.INTERNAL);
       }
     });
   };

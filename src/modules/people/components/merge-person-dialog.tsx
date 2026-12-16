@@ -48,18 +48,22 @@ export function MergePersonDialog({
     }
     setError(null);
     start(async () => {
-      const result = await mergePeopleAction({
-        sourcePersonId: source.personId,
-        targetPersonId: target.personId,
-        rowVer: source.rowVer,
-      });
-      if (result.ok) {
-        toast({ variant: "success", title: P.mergeDone });
-        announce(P.mergeDone);
-        notifySaved();
-        router.refresh();
-        onClose();
-      } else setError(result.error.message);
+      try {
+        const result = await mergePeopleAction({
+          sourcePersonId: source.personId,
+          targetPersonId: target.personId,
+          rowVer: source.rowVer,
+        });
+        if (result.ok) {
+          toast({ variant: "success", title: P.mergeDone });
+          announce(P.mergeDone);
+          notifySaved();
+          router.refresh();
+          onClose();
+        } else setError(result.error.message);
+      } catch {
+        setError(messages.errors.INTERNAL);
+      }
     });
   };
 

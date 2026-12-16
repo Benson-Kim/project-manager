@@ -3,7 +3,16 @@ import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list
 import { messages } from "@/lib/messages";
 import { isAllowedImageSrc } from "@/lib/rich-text/images";
 import { htmlToPlainText, sanitizeRichText } from "@/lib/rich-text/sanitize";
-import { layoutToHtml, pageLayoutSchema } from "../schemas/page-layout";
+import {
+  layoutToHtml,
+  PAGE_BLOCKS_MAX,
+  PAGE_STICKY_MAX,
+  pageBlockSchema,
+  pageLayoutSchema,
+  stickyNoteSchema,
+  type PageBlock,
+  type StickyNote,
+} from "../schemas/page-layout";
 import {
   noteListRowSchema,
   noteRowSchema,
@@ -59,42 +68,75 @@ function toTab(raw: unknown): NoteTabRow {
 function cleanLayoutJson(json: string | null): string | null {
   if (!json) return null;
   try {
-    const raw = JSON.parse(json) as { blocks?: unknown[] } | null;
-    if (raw && typeof raw === "object" && Array.isArray(raw.blocks)) {
-      raw.blocks = raw.blocks.flatMap((block) => {
-        if (!block || typeof block !== "object") return [];
+    const raw = JSON.parse(json) as {
+      fontFamily?: unknown;
+      fontSize?: unknown;
+      blocks?: unknown[];
+      stickyNotes?: unknown[];
+    } | null;
+    if (!raw || typeof raw !== "object") return null;
+
+    const salvageImage = (img: unknown): Record<string, unknown> | null => {
+      if (!img || typeof img !== "object") return null;
+      const obj = img as Record<string, unknown>;
+      if (typeof obj.src !== "string" || !isAllowedImageSrc(obj.src, "note")) return null;
+      const originalSrc =
+        typeof obj.originalSrc === "string" && isAllowedImageSrc(obj.originalSrc, "note")
+          ? obj.originalSrc
+          : null;
+      return { ...obj, originalSrc };
+    };
+
+    const blocks: PageBlock[] = [];
+    if (Array.isArray(raw.blocks)) {
+      for (const block of raw.blocks) {
+        if (blocks.length >= PAGE_BLOCKS_MAX) break;
+        if (!block || typeof block !== "object") continue;
         const b = block as Record<string, unknown>;
+        let candidate: Record<string, unknown> = b;
         if (b.type === "flow") {
-          const img = b.image as { src?: unknown } | null | undefined;
-          const safeImg =
-            img &&
-            typeof img === "object" &&
-            typeof img.src === "string" &&
-            isAllowedImageSrc(img.src, "note")
-              ? img
-              : null;
-          return [{ ...b, image: safeImg }];
+          candidate = { ...b, image: salvageImage(b.image) };
+        } else if (b.type === "bento" && Array.isArray(b.images)) {
+          const safeImages = b.images.map(salvageImage).filter(Boolean);
+          if (safeImages.length === 0) continue;
+          candidate = { ...b, images: safeImages };
         }
-        if (b.type === "bento" && Array.isArray(b.images)) {
-          const safeImages = b.images.filter(
-            (img): img is { src: string } =>
-              Boolean(img) &&
-              typeof img === "object" &&
-              typeof (img as { src?: unknown }).src === "string" &&
-              isAllowedImageSrc((img as { src: string }).src, "note"),
+        const parsed = pageBlockSchema.safeParse(candidate);
+        if (parsed.success) {
+          blocks.push(
+            parsed.data.type === "flow"
+              ? { ...parsed.data, html: parsed.data.html ? sanitizeRichText(parsed.data.html) : "" }
+              : parsed.data,
           );
-          return safeImages.length > 0 ? [{ ...b, images: safeImages }] : [];
+        } else if (b.type === "flow") {
+          // If only the attached image failed schema validation, salvage the text block.
+          const textOnly = pageBlockSchema.safeParse({ ...candidate, image: null });
+          if (textOnly.success && textOnly.data.type === "flow") {
+            blocks.push({
+              ...textOnly.data,
+              html: textOnly.data.html ? sanitizeRichText(textOnly.data.html) : "",
+            });
+          }
         }
-        return [b];
-      });
+      }
     }
-    const layout = pageLayoutSchema.parse(raw);
-    return JSON.stringify({
-      ...layout,
-      blocks: layout.blocks.map((b) =>
-        b.type === "flow" ? { ...b, html: b.html ? sanitizeRichText(b.html) : "" } : b,
-      ),
+
+    const stickyNotes: StickyNote[] = [];
+    if (Array.isArray(raw.stickyNotes)) {
+      for (const note of raw.stickyNotes) {
+        if (stickyNotes.length >= PAGE_STICKY_MAX) break;
+        const parsed = stickyNoteSchema.safeParse(note);
+        if (parsed.success) stickyNotes.push(parsed.data);
+      }
+    }
+
+    const layout = pageLayoutSchema.parse({
+      fontFamily: raw.fontFamily,
+      fontSize: raw.fontSize,
+      blocks,
+      stickyNotes,
     });
+    return JSON.stringify(layout);
   } catch {
     return null;
   }

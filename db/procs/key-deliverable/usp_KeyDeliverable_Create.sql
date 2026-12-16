@@ -47,7 +47,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Create
     @ReportingFrequency        NVARCHAR(50)  = NULL,
     @WorkPackageConstraints    NVARCHAR(MAX) = NULL,
     @WorkPackageAuthorizedAtUtc DATETIME2    = NULL,
-    @ActorUserId             INT
+    @ActorUserId             INT,
+    @Today                   DATE          = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -85,7 +86,12 @@ BEGIN
 
     IF @StartDate IS NULL
     BEGIN
-        SET @StartDate = ISNULL(@RequestedDate, CAST(CAST(SYSUTCDATETIME() AS DATE) AS DATETIME2));
+        DECLARE @UtcNow DATETIME2 = SYSUTCDATETIME();
+        DECLARE @SafeToday DATE =
+            CASE WHEN @Today BETWEEN CAST(DATEADD(HOUR, -14, @UtcNow) AS DATE)
+                                 AND CAST(DATEADD(HOUR, 14, @UtcNow) AS DATE)
+                 THEN @Today ELSE CAST(@UtcNow AS DATE) END;
+        SET @StartDate = ISNULL(@RequestedDate, CAST(@SafeToday AS DATETIME2));
         IF @StartDate > @Deadline SET @StartDate = @Deadline;
     END;
 
@@ -108,6 +114,20 @@ BEGIN
         THROW 50004, N'VALIDATION:Percent complete is 0 to 100', 1;
     IF @PlannedHours < 0
         THROW 50004, N'VALIDATION:Planned hours cannot be negative', 1;
+
+    IF @AssigneeIds IS NOT NULL
+    BEGIN
+        IF ISJSON(@AssigneeIds) <> 1 OR LEFT(LTRIM(@AssigneeIds), 1) <> N'['
+            THROW 50004, N'VALIDATION:AssigneeIds must be a JSON array', 1;
+
+        IF EXISTS (
+            SELECT 1 FROM OPENJSON(@AssigneeIds) AS j
+            WHERE j.[type] <> 2
+               OR TRY_CAST(j.[value] AS INT) IS NULL
+               OR TRY_CAST(j.[value] AS INT) <= 0
+        )
+            THROW 50004, N'VALIDATION:AssigneeIds must contain valid integer ids', 1;
+    END;
 
     BEGIN TRAN;
 

@@ -143,15 +143,25 @@ export function TodoItemSheet({
   const [effortHours, setEffortHours] = useState(effortOf(todoItem));
   const [selectedProjectId, setSelectedProjectId] = useState(projectOf(todoItem));
   const [linkedActivityId, setLinkedActivityId] = useState(activityOf(todoItem));
+  const [shownItemRowVer, setShownItemRowVer] = useState(todoItem?.RowVer ?? 0);
+  const [itemFormSeq, setItemFormSeq] = useState(0);
   const itemKey = `${todoItem?.TodoItemId}|${todoItem?.RowVer}|${projectId}`;
   const [shownItemKey, setShownItemKey] = useState(itemKey);
   if (itemKey !== shownItemKey) {
-    if (todoItem?.TodoItemId !== Number(shownItemKey.split("|")[0]))
-      setDrawerTab(alertDay ? "reminder" : "details");
+    const switchedItem = todoItem?.TodoItemId !== Number(shownItemKey.split("|")[0]);
+    if (switchedItem) setDrawerTab(alertDay ? "reminder" : "details");
     setShownItemKey(itemKey);
-    setEffortHours(effortOf(todoItem));
-    setSelectedProjectId(projectOf(todoItem));
-    setLinkedActivityId(activityOf(todoItem));
+    if (switchedItem || !itemDirty) {
+      setShownItemRowVer(todoItem?.RowVer ?? 0);
+      setEffortHours(effortOf(todoItem));
+      setSelectedProjectId(projectOf(todoItem));
+      setLinkedActivityId(activityOf(todoItem));
+      setItemConflict(false);
+      setItemSummary(null);
+      form.reset();
+      setItemFormSeq((seq) => seq + 1);
+      if (switchedItem) setItemDirty(false);
+    }
   }
 
   // Reminder state follows the saved alert the same way.
@@ -173,15 +183,26 @@ export function TodoItemSheet({
   );
   const [newSnoozeInput, setNewSnoozeInput] = useState("");
   const [snoozeInputError, setSnoozeInputError] = useState<string | null>(null);
+  const [shownAlertRowVer, setShownAlertRowVer] = useState(todoAlert?.RowVer ?? 0);
+  const [alertFormSeq, setAlertFormSeq] = useState(0);
   const alertKey = `${todoItem?.TodoItemId}|${todoAlert?.TodoAlertId}|${todoAlert?.RowVer}`;
   const [shownAlertKey, setShownAlertKey] = useState(alertKey);
   if (alertKey !== shownAlertKey) {
+    const switchedItem = todoItem?.TodoItemId !== Number(shownAlertKey.split("|")[0]);
     setShownAlertKey(alertKey);
-    setReminderEnabled(todoAlert ? !todoAlert.IsDismissed : alertDay !== null);
-    setReminderMode(todoAlert?.AlertDay || alertDay ? "specific" : "offset");
-    setReminderDate(todoAlert?.AlertDay ? toDateInput(todoAlert.AlertDay) : (alertDay ?? ""));
-    setReminderTime(todoAlert?.AlertTime?.slice(0, 5) ?? "09:00");
-    setSnoozePresets(snoozeLabels(todoAlert?.SnoozeOptions ?? "5,10,15"));
+    if (switchedItem || !alertDirty) {
+      setShownAlertRowVer(todoAlert?.RowVer ?? 0);
+      setReminderEnabled(todoAlert ? !todoAlert.IsDismissed : alertDay !== null);
+      setReminderMode(todoAlert?.AlertDay || alertDay ? "specific" : "offset");
+      setReminderDate(todoAlert?.AlertDay ? toDateInput(todoAlert.AlertDay) : (alertDay ?? ""));
+      setReminderTime(todoAlert?.AlertTime?.slice(0, 5) ?? "09:00");
+      setSnoozePresets(snoozeLabels(todoAlert?.SnoozeOptions ?? "5,10,15"));
+      setAlertConflict(false);
+      setAlertSummary(null);
+      alertForm.reset();
+      setAlertFormSeq((seq) => seq + 1);
+      if (switchedItem) setAlertDirty(false);
+    }
   }
   const [alertAsked, setAlertAsked] = useState(alertDay);
   if (alertDay !== alertAsked) {
@@ -322,6 +343,44 @@ export function TodoItemSheet({
     if (step) pageHistory.record(step);
   };
 
+  const clearItemDirty = () => {
+    itemDirtyRef.current = false;
+    setItemDirty(false);
+    if (!alertDirtyRef.current && !repeatDirtyRef.current) markClean();
+  };
+
+  const reloadFromServer = () => {
+    router.refresh();
+  };
+
+  const reloadItem = () => {
+    clearItemDirty();
+    setItemConflict(false);
+    setItemSummary(null);
+    form.reset();
+    setShownItemRowVer(todoItem?.RowVer ?? 0);
+    setEffortHours(effortOf(todoItem));
+    setSelectedProjectId(projectOf(todoItem));
+    setLinkedActivityId(activityOf(todoItem));
+    setItemFormSeq((seq) => seq + 1);
+    reloadFromServer();
+  };
+
+  const reloadAlert = () => {
+    clearAlertDirty();
+    setAlertConflict(false);
+    setAlertSummary(null);
+    alertForm.reset();
+    setShownAlertRowVer(todoAlert?.RowVer ?? 0);
+    setReminderEnabled(todoAlert ? !todoAlert.IsDismissed : alertDay !== null);
+    setReminderMode(todoAlert?.AlertDay || alertDay ? "specific" : "offset");
+    setReminderDate(todoAlert?.AlertDay ? toDateInput(todoAlert.AlertDay) : (alertDay ?? ""));
+    setReminderTime(todoAlert?.AlertTime?.slice(0, 5) ?? "09:00");
+    setSnoozePresets(snoozeLabels(todoAlert?.SnoozeOptions ?? "5,10,15"));
+    setAlertFormSeq((seq) => seq + 1);
+    reloadFromServer();
+  };
+
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -334,23 +393,27 @@ export function TodoItemSheet({
     const formData = new FormData(formElement);
     formData.set("localNow", localWallClock());
     startItemTransition(async () => {
-      const result = todoItem
-        ? await updateTodoItemAction(formData)
-        : await createTodoItemAction(formData);
-      if (result.ok) {
-        recordSave(result.data, formData);
-        toast({
-          variant: "success",
-          title: todoItem ? messages.feedback.saved : messages.feedback.created,
-        });
-        announce(todoItem ? messages.feedback.saved : messages.feedback.created);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        form.applyResult(result);
-        setItemSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setItemConflict(true);
+      try {
+        const result = todoItem
+          ? await updateTodoItemAction(formData)
+          : await createTodoItemAction(formData);
+        if (result.ok) {
+          recordSave(result.data, formData);
+          toast({
+            variant: "success",
+            title: todoItem ? messages.feedback.saved : messages.feedback.created,
+          });
+          announce(todoItem ? messages.feedback.saved : messages.feedback.created);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          form.applyResult(result);
+          setItemSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setItemConflict(true);
+        }
+      } catch {
+        setItemSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -367,19 +430,23 @@ export function TodoItemSheet({
     setAlertConflict(false);
     const formData = new FormData(formElement);
     startAlertTransition(async () => {
-      const result = todoAlert
-        ? await updateTodoAlertAction(formData)
-        : await createTodoAlertAction(formData);
-      if (result.ok) {
-        clearAlertDirty();
-        toast({ variant: "success", title: messages.feedback.saved });
-        announce(messages.feedback.saved);
-        router.refresh();
-        notifySaved();
-      } else {
-        alertForm.applyResult(result);
-        setAlertSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setAlertConflict(true);
+      try {
+        const result = todoAlert
+          ? await updateTodoAlertAction(formData)
+          : await createTodoAlertAction(formData);
+        if (result.ok) {
+          clearAlertDirty();
+          toast({ variant: "success", title: messages.feedback.saved });
+          announce(messages.feedback.saved);
+          router.refresh();
+          notifySaved();
+        } else {
+          alertForm.applyResult(result);
+          setAlertSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setAlertConflict(true);
+        }
+      } catch {
+        setAlertSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -387,19 +454,25 @@ export function TodoItemSheet({
   const onRemoveAlert = () => {
     if (!todoAlert) return;
     startAlertTransition(async () => {
-      const result = await deleteTodoAlertAction({
-        todoAlertId: todoAlert.TodoAlertId,
-        rowVer: todoAlert.RowVer,
-      });
-      setConfirmRemoveAlert(false);
-      if (result.ok) {
-        clearAlertDirty();
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
-        router.refresh();
-        notifySaved();
-      } else {
-        setAlertSummary(result.error.message);
+      try {
+        const result = await deleteTodoAlertAction({
+          todoAlertId: todoAlert.TodoAlertId,
+          rowVer: shownAlertRowVer,
+        });
+        setConfirmRemoveAlert(false);
+        if (result.ok) {
+          clearAlertDirty();
+          toast({ variant: "success", title: messages.feedback.deleted });
+          announce(messages.feedback.deleted);
+          router.refresh();
+          notifySaved();
+        } else {
+          setAlertSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setAlertConflict(true);
+        }
+      } catch {
+        setConfirmRemoveAlert(false);
+        setAlertSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -407,19 +480,23 @@ export function TodoItemSheet({
   const onSnooze = (minutes: number) => {
     if (!todoAlert) return;
     startSnoozeTransition(async () => {
-      const result = await snoozeTodoAlertAction({
-        todoAlertId: todoAlert.TodoAlertId,
-        snoozeMinutes: minutes,
-        rowVer: todoAlert.RowVer,
-        localNow: localWallClock(),
-      });
-      if (result.ok) {
-        toast({ variant: "success", title: messages.todoItems.snoozed });
-        announce(messages.todoItems.snoozed);
-        router.refresh();
-        notifySaved();
-      } else {
-        setAlertSummary(result.error.message);
+      try {
+        const result = await snoozeTodoAlertAction({
+          todoAlertId: todoAlert.TodoAlertId,
+          snoozeMinutes: minutes,
+          rowVer: shownAlertRowVer,
+          localNow: localWallClock(),
+        });
+        if (result.ok) {
+          toast({ variant: "success", title: messages.todoItems.snoozed });
+          announce(messages.todoItems.snoozed);
+          router.refresh();
+          notifySaved();
+        } else {
+          setAlertSummary(result.error.message);
+        }
+      } catch {
+        setAlertSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -427,17 +504,21 @@ export function TodoItemSheet({
   const onDismiss = () => {
     if (!todoAlert) return;
     startSnoozeTransition(async () => {
-      const result = await dismissTodoAlertAction({
-        todoAlertId: todoAlert.TodoAlertId,
-        rowVer: todoAlert.RowVer,
-      });
-      if (result.ok) {
-        toast({ variant: "success", title: messages.todoItems.dismissed });
-        announce(messages.todoItems.dismissed);
-        router.refresh();
-        notifySaved();
-      } else {
-        setAlertSummary(result.error.message);
+      try {
+        const result = await dismissTodoAlertAction({
+          todoAlertId: todoAlert.TodoAlertId,
+          rowVer: shownAlertRowVer,
+        });
+        if (result.ok) {
+          toast({ variant: "success", title: messages.todoItems.dismissed });
+          announce(messages.todoItems.dismissed);
+          router.refresh();
+          notifySaved();
+        } else {
+          setAlertSummary(result.error.message);
+        }
+      } catch {
+        setAlertSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -445,19 +526,25 @@ export function TodoItemSheet({
   const onDelete = () => {
     if (!todoItem) return;
     startItemTransition(async () => {
-      const result = await deleteTodoItemAction({
-        todoItemId: todoItem.TodoItemId,
-        rowVer: todoItem.RowVer,
-      });
-      setConfirmDelete(false);
-      if (result.ok) {
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
-        close();
-        router.refresh();
-      } else {
-        setItemSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setItemConflict(true);
+      try {
+        const result = await deleteTodoItemAction({
+          todoItemId: todoItem.TodoItemId,
+          rowVer: shownItemRowVer,
+        });
+        setConfirmDelete(false);
+        if (result.ok) {
+          toast({ variant: "success", title: messages.feedback.deleted });
+          announce(messages.feedback.deleted);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          setItemSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setItemConflict(true);
+        }
+      } catch {
+        setConfirmDelete(false);
+        setItemSummary(messages.errors.INTERNAL);
       }
     });
   };
@@ -576,6 +663,7 @@ export function TodoItemSheet({
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
             {/* To-do item form */}
             <form
+              key={`${todoItem?.TodoItemId ?? "new"}:${itemFormSeq}`}
               id="todo-item-form"
               noValidate
               onBlur={canEdit ? form.onBlur : undefined}
@@ -588,7 +676,7 @@ export function TodoItemSheet({
               <ErrorSummary message={itemSummary} />
               {itemConflict ? (
                 <div>
-                  <Button type="button" variant="secondary" onClick={() => router.refresh()}>
+                  <Button type="button" variant="secondary" onClick={reloadItem}>
                     {messages.todoItems.reload}
                   </Button>
                 </div>
@@ -611,7 +699,7 @@ export function TodoItemSheet({
               {todoItem ? (
                 <>
                   <input type="hidden" name="todoItemId" value={todoItem.TodoItemId} />
-                  <input type="hidden" name="rowVer" value={todoItem.RowVer} />
+                  <input type="hidden" name="rowVer" value={shownItemRowVer} />
                   <StoredDates
                     dates={{
                       startDate: todoItem.StartDate,
@@ -755,6 +843,7 @@ export function TodoItemSheet({
                         defaultPersonId={todoItem?.AssigneePersonId}
                         defaultPersonName={todoItem?.AssigneePersonName}
                         defaultText={todoItem?.Assignee}
+                        onSelect={canEdit ? markItemFormDirty : undefined}
                       />
                     </Field>
                     <Field
@@ -884,7 +973,7 @@ export function TodoItemSheet({
                 {reminderSavable && canSaveAlert ? (
                   <form
                     id="todo-alert-form"
-                    key={`${todoItem.TodoItemId}:${alertDay ?? ""}`}
+                    key={`${todoItem.TodoItemId}:${alertDay ?? ""}:${alertFormSeq}`}
                     noValidate
                     onBlur={alertForm.onBlur}
                     onChange={markAlertFormDirty}
@@ -895,7 +984,7 @@ export function TodoItemSheet({
                     <ErrorSummary message={alertSummary} />
                     {alertConflict ? (
                       <div>
-                        <Button type="button" variant="secondary" onClick={() => router.refresh()}>
+                        <Button type="button" variant="secondary" onClick={reloadAlert}>
                           {messages.todoItems.reload}
                         </Button>
                       </div>
@@ -904,7 +993,7 @@ export function TodoItemSheet({
                     {todoAlert ? (
                       <>
                         <input type="hidden" name="todoAlertId" value={todoAlert.TodoAlertId} />
-                        <input type="hidden" name="rowVer" value={todoAlert.RowVer} />
+                        <input type="hidden" name="rowVer" value={shownAlertRowVer} />
                       </>
                     ) : null}
                     <input

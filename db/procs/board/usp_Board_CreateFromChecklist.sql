@@ -20,7 +20,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Board_CreateFromChecklist
     @Method      VARCHAR(10),
     @ColumnsJson NVARCHAR(MAX),
     @SprintName  NVARCHAR(100) = NULL,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @Today       DATE          = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -88,7 +89,7 @@ BEGIN
     SELECT ROW_NUMBER() OVER (ORDER BY i.SortOrder, i.ChecklistItemId),
            LEFT(LTRIM(RTRIM(i.Title)), 300), i.Notes, i.IsDone, i.StartDate, i.DueDate, who.UserId
     FROM app.ChecklistItem i
-    LEFT JOIN app.Stakeholder s ON s.StakeholderId = i.AssigneeStakeholderId
+    LEFT JOIN app.Stakeholder s ON s.StakeholderId = i.AssigneeStakeholderId AND s.IsDeleted = 0
     OUTER APPLY (
         SELECT TOP (1) u.UserId
         FROM auth.[User] u
@@ -102,7 +103,12 @@ BEGIN
     WHERE i.ChecklistId = @ChecklistId AND i.ProjectId = @ProjectId AND i.IsDeleted = 0
       AND LEN(LTRIM(RTRIM(i.Title))) > 0;
 
-    DECLARE @Today DATE = CAST(SYSUTCDATETIME() AS DATE);
+    DECLARE @UtcNow DATETIME2 = SYSUTCDATETIME();
+    DECLARE @SafeToday DATE =
+        CASE WHEN @Today BETWEEN CAST(DATEADD(HOUR, -14, @UtcNow) AS DATE)
+                             AND CAST(DATEADD(HOUR, 14, @UtcNow) AS DATE)
+             THEN @Today ELSE CAST(@UtcNow AS DATE) END;
+    SET @Today = @SafeToday;
     DECLARE @SprintStart DATE = ISNULL(
         (SELECT MIN(v.d) FROM @Items CROSS APPLY (VALUES (StartDate), (DueDate)) v(d)), @Today);
     DECLARE @SprintEnd DATE =

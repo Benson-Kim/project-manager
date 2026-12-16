@@ -92,7 +92,7 @@ BEGIN
         SET @Assignee = (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId);
 
     DELETE FROM app.TodoItemCell
-    WHERE TodoItemId = @TodoItemId AND (@ProjectId IS NULL OR ProjectId <> @ProjectId);
+    WHERE TodoItemId = @TodoItemId AND ISNULL(ProjectId, 0) <> ISNULL(@ProjectId, 0);
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT TodoItemId, [ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem],

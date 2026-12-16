@@ -109,7 +109,7 @@ export const CROSS_LINK_MODULE_RULES: Record<CrossLinkModuleKey, ModuleShapeRule
   "assumptions-constraints": { project: "required", entity: "optional", subEntity: "null" },
   "risks-issues": { project: "required", entity: "optional", subEntity: "null" },
   decisions: { project: "required", entity: "optional", subEntity: "null" },
-  whiteboard: { project: "required", entity: "optional", subEntity: "null", workspaceScoped: true },
+  whiteboard: { project: "nullable", entity: "optional", subEntity: "null", workspaceScoped: true },
   bpmn: { project: "required", entity: "optional", subEntity: "null", workspaceScoped: true },
   meetings: {
     project: "required",
@@ -293,7 +293,7 @@ export function buildLocationHref(location: LocationAnchor, liveProjectId?: numb
       path = `/projects/${p}/decisions${e ? `?id=${e}` : ""}`;
       break;
     case "whiteboard":
-      path = `/projects/${p}/whiteboard${e ? `?board=${e}` : ""}`;
+      path = `${p ? `/projects/${p}/whiteboard` : "/whiteboard"}${e ? `?board=${e}` : ""}`;
       break;
     case "bpmn":
       path = `/projects/${p}/bpmn${e ? `?diagram=${e}` : ""}`;
@@ -403,6 +403,9 @@ export function parseLocationFromHref(
   if (pathname === "/todo") return page("todo", null, queryId);
   if (pathname === "/boards") return page("board", null);
   if (pathname === "/notes") return page("note", null);
+  if (pathname === "/whiteboard") {
+    return page("whiteboard", null, parsePositiveParam(params.get("board")) ?? fallbackEntity);
+  }
 
   const boardOnly = pathname.match(/^\/boards\/([1-9]\d*)$/);
   if (boardOnly) return page("board", null, Number(boardOnly[1]));

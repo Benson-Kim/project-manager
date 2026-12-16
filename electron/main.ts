@@ -217,6 +217,7 @@ const savePage = createSavePage({
   writeFile: (file, pdf) => fs.promises.writeFile(file, pdf),
 });
 let mainWindow: BrowserWindow | null = null;
+const appWindows = new Set<BrowserWindow>();
 let licenceWindow: BrowserWindow | null = null;
 let licenceSetup: LicenceSetup | null = null;
 let licencePrompt: "starting" | "due" | "live" = "starting";
@@ -241,9 +242,77 @@ async function loadArgon2(): Promise<Argon2Like> {
 
 function setSplashStatus(message: string): void {
   log.info(`[startup] ${message}`);
-  splash?.webContents
+  if (!splash || splash.isDestroyed() || splash.webContents.isDestroyed()) return;
+  splash.webContents
     .executeJavaScript(`document.getElementById('status').textContent = ${JSON.stringify(message)}`)
     .catch(() => undefined);
+}
+
+function hideSplash(): void {
+  if (splash && !splash.isDestroyed()) splash.hide();
+}
+
+function showSplash(): void {
+  if (splash && !splash.isDestroyed()) splash.show();
+}
+
+function closeSplash(): void {
+  const win = splash;
+  splash = null;
+  if (win && !win.isDestroyed()) win.close();
+}
+
+function reloadAllAppWindows(serverUrl: string): void {
+  let nextOrigin: string;
+  try {
+    nextOrigin = new URL(serverUrl).origin;
+  } catch {
+    nextOrigin = serverUrl;
+  }
+  for (const win of appWindows) {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) continue;
+    let target = serverUrl;
+    try {
+      const current = new URL(win.webContents.getURL());
+      if (current.protocol === "http:" || current.protocol === "https:") {
+        target = `${nextOrigin}${current.pathname}${current.search}${current.hash}`;
+      }
+    } catch {
+      /* keep serverUrl */
+    }
+    win.loadURL(target).catch(() => undefined);
+  }
+}
+
+function relaunchAndExit(): void {
+  quitting = true;
+  grammar.stop();
+  server?.stop();
+  licenceSetup?.stop();
+  destroyTray();
+  app.releaseSingleInstanceLock();
+  app.relaunch();
+  app.exit(0);
+}
+
+async function boundedRealPath(target: string, timeoutMs = 5_000): Promise<string> {
+  const realpathFn =
+    (
+      fs.promises.realpath as typeof fs.promises.realpath & {
+        native?: (p: string) => Promise<string>;
+      }
+    ).native ?? fs.promises.realpath;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      realpathFn(target),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Path resolution timed out.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function createSplash(): BrowserWindow {
@@ -260,6 +329,9 @@ function createSplash(): BrowserWindow {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("will-redirect", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.on("closed", () => {
+    if (splash === win) splash = null;
+  });
   win.loadFile(paths.splash).catch(() => undefined);
   return win;
 }
@@ -335,6 +407,7 @@ function guardContents(contents: WebContents, origin: string): void {
     };
   });
   contents.on("did-create-window", (child) => {
+    appWindows.add(child);
     if (placement?.maximized) child.maximize();
     placement = null;
     keepTitlesShort(child);
@@ -343,6 +416,9 @@ function guardContents(contents: WebContents, origin: string): void {
       settings.set({
         detachedWindow: { bounds: child.getNormalBounds(), maximized: child.isMaximized() },
       });
+    });
+    child.on("closed", () => {
+      appWindows.delete(child);
     });
   });
   contents.on("will-navigate", (e, target) => {
@@ -404,12 +480,14 @@ async function showContextMenu(contents: WebContents, params: ContextMenuParams)
       fixes = grammarFixes(issues, paragraph.caret).map((fix) => ({
         label: fix.label,
         apply: () => {
+          if (contents.isDestroyed()) return;
           void inPage(contents, { text: paragraph.text, start: fix.start, end: fix.end }).then(
             (selected) => {
-              if (selected !== true) return;
+              if (selected !== true || contents.isDestroyed()) return;
               if (fix.text) void contents.insertText(fix.text);
               else contents.delete();
             },
+            () => undefined,
           );
         },
       }));
@@ -430,21 +508,32 @@ async function showContextMenu(contents: WebContents, params: ContextMenuParams)
       pageExtras,
     },
     {
-      replaceMisspelling: (word) => contents.replaceMisspelling(word),
-      addToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+      replaceMisspelling: (word) => {
+        if (!contents.isDestroyed()) contents.replaceMisspelling(word);
+      },
+      addToDictionary: (word) => {
+        if (!contents.isDestroyed()) contents.session.addWordToSpellCheckerDictionary(word);
+      },
       copyLink: () => clipboard.writeText(params.linkURL),
       setChecking: (on) => {
         settings.set({ checkSpelling: on });
-        contents.session.setSpellCheckerEnabled(on);
+        if (!contents.isDestroyed()) contents.session.setSpellCheckerEnabled(on);
         if (on) grammar.warm();
         else grammar.stop();
       },
-      printPage: () => void showPrintPreview(contents).catch((err) => pageFailed("print", err)),
-      saveWork: () => contents.send(SAVE_WORK_CHANNEL),
-      savePageAsPdf: () =>
+      printPage: () => {
+        if (contents.isDestroyed()) return;
+        void showPrintPreview(contents).catch((err) => pageFailed("print", err));
+      },
+      saveWork: () => {
+        if (!contents.isDestroyed()) contents.send(SAVE_WORK_CHANNEL);
+      },
+      savePageAsPdf: () => {
+        if (contents.isDestroyed()) return;
         void savePage(contents, BrowserWindow.fromWebContents(contents) ?? undefined).catch((err) =>
           pageFailed("save", err),
-        ),
+        );
+      },
       addPageNote: () => {
         if (!contents.isDestroyed()) contents.send(PAGE_NOTE_OPEN_CHANNEL);
       },
@@ -494,6 +583,7 @@ function createMainWindow(url: string): BrowserWindow {
     height: 800,
     show: false,
   });
+  appWindows.add(win);
   keepTitlesShort(win);
   guardContents(win.webContents, new URL(url).origin);
 
@@ -501,8 +591,7 @@ function createMainWindow(url: string): BrowserWindow {
     if (settings.get().checkSpelling) grammar.warm();
   });
   win.once("ready-to-show", () => {
-    splash?.close();
-    splash = null;
+    closeSplash();
     win.show();
   });
   win.on("close", (e) => {
@@ -515,6 +604,7 @@ function createMainWindow(url: string): BrowserWindow {
     }
   });
   win.on("closed", () => {
+    appWindows.delete(win);
     mainWindow = null;
   });
   win.loadURL(url).catch((err) => log.error("[window] load failed", err));
@@ -709,6 +799,7 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
       const parent = BrowserWindow.getFocusedWindow() ?? (mainWindowOpen() ? mainWindow : null);
       if (!local || !parent) return false;
       repairOffered = true;
+      hideSplash();
       const { response } = await dialog.showMessageBox(parent, {
         type: "warning",
         title: copy.title,
@@ -719,6 +810,7 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
         cancelId: 1,
         noLink: true,
       });
+      if (response === 0 && !quitting) showSplash();
       if (response !== 0 || quitting) return false;
       try {
         const code = await runElevatedServiceRepair(
@@ -738,6 +830,7 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
         return true;
       } catch (err) {
         log.error("[database] service repair failed", err);
+        hideSplash();
         const { response: action } = await dialog.showMessageBox({
           type: "warning",
           title: copy.title,
@@ -748,6 +841,7 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
           cancelId: 1,
           noLink: true,
         });
+        showSplash();
         if (action === 0) {
           clipboard.writeText(
             [
@@ -775,16 +869,18 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
 /** An explicit sign-in or the once-per-outage offer; shared with any pending request. */
 function ensureRuntimeDatabase(): Promise<boolean> {
   if (databaseRequest) return databaseRequest;
-  databaseRequest = backups
-    .run(async () => {
+  // Keep user-facing repair dialogs outside the backups lock so an open modal never blocks quit or backups.
+  databaseRequest = (async () => {
+    const ready = await backups.run(async () => {
       const recovery = databaseRecovery;
       if (quitting || !recovery) return false;
-      if (await recovery.ensureReady()) return true;
-      return recovery.repair();
-    })
-    .finally(() => {
-      databaseRequest = undefined;
+      return recovery.ensureReady();
     });
+    if (ready || quitting || !databaseRecovery) return ready;
+    return databaseRecovery.repair();
+  })().finally(() => {
+    databaseRequest = undefined;
+  });
   return databaseRequest;
 }
 
@@ -801,6 +897,7 @@ async function ensureDatabaseEngine(): Promise<MachineConfig> {
   } catch (err) {
     log.error("[startup] database engine not ready", err);
     if (err instanceof ConfigAccessDeniedError) return approveThisWindowsUser();
+    hideSplash();
     const { response } = await dialog.showMessageBox({
       type: "warning",
       title: messages.desktopDatabase.title,
@@ -811,6 +908,7 @@ async function ensureDatabaseEngine(): Promise<MachineConfig> {
       cancelId: 1,
     });
     if (response !== 0) throw new Error("Database setup was not completed.");
+    showSplash();
     setSplashStatus("Repairing the database engine (this can take several minutes)…");
     const code = await repairWithApproval();
     if (code !== 0) {
@@ -866,6 +964,7 @@ async function repairWithApproval(): Promise<number> {
 /** machine.json is there but this user may not read it: one approval, then at most one re-read. */
 async function approveThisWindowsUser(): Promise<MachineConfig> {
   const copy = messages.desktopDatabase;
+  hideSplash();
   const { response } = await dialog.showMessageBox({
     type: "warning",
     title: copy.title,
@@ -876,6 +975,7 @@ async function approveThisWindowsUser(): Promise<MachineConfig> {
     cancelId: 1,
   });
   if (response !== 0) throw new Error("This Windows user was not approved.");
+  showSplash();
   setSplashStatus(copy.accessApproving);
   const code = await repairWithApproval();
   if (code !== 0) throw new Error(`Approval failed (code ${code}). Details: ${provisionLog()}`);
@@ -889,6 +989,7 @@ async function approveThisWindowsUser(): Promise<MachineConfig> {
     return cfg;
   } catch (err) {
     if (err instanceof ConfigAccessDeniedError) {
+      hideSplash();
       await message("warning", copy.title, copy.accessSignOut);
     }
     throw err;
@@ -905,6 +1006,7 @@ async function offerConfigSecuring(cfg: MachineConfig): Promise<MachineConfig> {
   if (settings.get().configSecureOfferedOn === today) return cfg;
   settings.set({ configSecureOfferedOn: today });
   const copy = messages.desktopDatabase;
+  hideSplash();
   const { response } = await dialog.showMessageBox({
     type: "info",
     title: copy.title,
@@ -915,12 +1017,13 @@ async function offerConfigSecuring(cfg: MachineConfig): Promise<MachineConfig> {
     cancelId: 1,
     noLink: true,
   });
+  showSplash();
   if (response !== 0) return cfg;
   setSplashStatus(copy.securing);
   try {
     if ((await repairWithApproval()) === 0) {
-      app.relaunch();
-      app.exit(0);
+      relaunchAndExit();
+      return cfg;
     }
     log.warn("[config] restricting machine.json did not complete");
   } catch (err) {
@@ -946,7 +1049,7 @@ async function offerBackupPermission(cfg: MachineConfig): Promise<void> {
   if (settings.get().backupPermissionOfferedOn === today) return;
   settings.set({ backupPermissionOfferedOn: today });
   const copy = messages.desktopDatabase;
-  splash?.hide();
+  hideSplash();
   const { response } = await dialog.showMessageBox({
     type: "warning",
     title: copy.title,
@@ -957,15 +1060,14 @@ async function offerBackupPermission(cfg: MachineConfig): Promise<void> {
     cancelId: 1,
     noLink: true,
   });
-  splash?.show();
+  showSplash();
   if (response !== 0 || quitting) return;
   setSplashStatus(copy.backupPermissionFixing);
   try {
     // Provisioning rewrites machine.json, so the app reads it again from the start
     // rather than carry a copy that may no longer open the database.
     if ((await repairWithApproval()) === 0) {
-      app.relaunch();
-      app.exit(0);
+      relaunchAndExit();
       return;
     }
     log.warn("[backup] the repair did not restore the backup check");
@@ -1000,6 +1102,7 @@ async function offerAttachmentsSetup(cfg: MachineConfig): Promise<MachineConfig>
   log.info("[attachments] no uploads folder on this PC: uploads are off");
   if (settings.get().attachmentsSetupOffered) return cfg;
   settings.set({ attachmentsSetupOffered: true });
+  hideSplash();
   const { response } = await dialog.showMessageBox({
     type: "info",
     title: "Attachments need a one-time setup",
@@ -1012,18 +1115,21 @@ async function offerAttachmentsSetup(cfg: MachineConfig): Promise<MachineConfig>
     cancelId: 1,
     noLink: true,
   });
+  showSplash();
   if (response !== 0) return cfg;
   setSplashStatus("Setting up attachments…");
   try {
     return await setUpAttachmentsFolder();
   } catch (err) {
     log.error("[attachments] setup failed", err);
+    hideSplash();
     await message(
       "warning",
       "Attachments are still off",
       "Attachments could not be set up. Everything else works.",
       `${errorMessage(err)}\n\nTray menu → "Set up attachments (administrator)…" tries again.`,
     );
+    showSplash();
     return cfg;
   }
 }
@@ -1036,6 +1142,7 @@ async function offerSqlWebSetup(cfg: MachineConfig): Promise<MachineConfig> {
   );
   if (settings.get().sqlWebSetupOffered) return cfg;
   settings.set({ sqlWebSetupOffered: true });
+  hideSplash();
   const { response } = await dialog.showMessageBox({
     type: "info",
     title: "Database hardening update available",
@@ -1048,6 +1155,7 @@ async function offerSqlWebSetup(cfg: MachineConfig): Promise<MachineConfig> {
     cancelId: 1,
     noLink: true,
   });
+  showSplash();
   if (response !== 0) return cfg;
   setSplashStatus("Updating database logins…");
   try {
@@ -1078,8 +1186,7 @@ async function setUpAttachmentsAction(): Promise<void> {
     cancelId: 1,
   });
   if (response === 0) {
-    app.relaunch();
-    app.quit();
+    relaunchAndExit();
   }
 }
 
@@ -1270,11 +1377,13 @@ async function openBackupsFolderAction(): Promise<void> {
 
 function promptAdminCredentials(): Promise<{ identity: string; password: string } | null> {
   return new Promise((resolve) => {
+    const visibleParent =
+      mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined;
     const win = new BrowserWindow({
       width: 400,
       height: 290,
-      parent: mainWindow ?? undefined,
-      modal: Boolean(mainWindow),
+      parent: visibleParent,
+      modal: Boolean(visibleParent),
       title: "Administrator verification",
       icon: paths.icon,
       resizable: false,
@@ -1405,10 +1514,16 @@ async function restoreAction(): Promise<void> {
           pwd,
           "The restored data had no active administrator, so one was created.",
         );
-      await licenceSetup?.manager?.flushAfterRestore();
     } finally {
-      const url = await srv.start();
-      mainWindow?.loadURL(url).catch(() => undefined);
+      await licenceSetup?.manager
+        ?.flushAfterRestore()
+        .catch((err) => log.warn(`[restore] licence mirror flush failed: ${describeError(err)}`));
+      try {
+        const url = await srv.start();
+        reloadAllAppWindows(url);
+      } catch (startErr) {
+        log.error("[restore] server restart after restore failed", startErr);
+      }
     }
   });
   try {
@@ -1488,7 +1603,7 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
   if (state.kind === "unreachable") throw state.error;
 
   const firstTime = state.kind === "absent";
-  splash?.hide();
+  hideSplash();
   const { response } = await dialog.showMessageBox({
     type: "info",
     title: firstTime ? "Modulus needs to finish setting up" : "Modulus needs to update your data",
@@ -1511,14 +1626,14 @@ async function ensureSchemaDeployed(cfg: MachineConfig): Promise<boolean> {
     return false;
   }
 
-  splash?.show();
+  showSplash();
   setSplashStatus(firstTime ? "Setting up your data…" : "Updating your data…");
   const code = await deployThroughSleep();
   if (code === DEPLOY_OK && (await readSchemaState(cfg.sql, app.getVersion())).kind === "current") {
     return true;
   }
   log.error(`[startup] the database update ended with code ${code}`);
-  splash?.hide();
+  hideSplash();
   await messageAbout(
     log.file,
     "error",
@@ -1587,6 +1702,7 @@ async function applyDatabaseAndExit(): Promise<void> {
       log,
       readConfig: async () =>
         readMachineConfig(machineConfigPath(app.isPackaged), { packaged: app.isPackaged }),
+      startService: (instanceName) => startService(instanceName, log),
       waitForEngine: async (target) => {
         try {
           await waitForSql(target, 120_000);
@@ -1713,7 +1829,7 @@ async function bootstrap(): Promise<void> {
         await verifyResourceIntegrity();
       },
       log,
-      onRestarted: (url) => mainWindow?.loadURL(url).catch(() => undefined),
+      onRestarted: (url) => reloadAllAppWindows(url),
       onSlowStart: () =>
         setSplashStatus(
           "Still starting… Right after the computer starts, this can take a few minutes.",
@@ -1724,14 +1840,17 @@ async function bootstrap(): Promise<void> {
           "error",
           "Modulus stopped",
           msg,
-          `Please restart the app.\nLog: ${log.file}`,
-        );
+          `Please restart the app.\nLog: ${redactUserPaths(log.file)}`,
+        ).finally(() => {
+          quitting = true;
+          app.quit();
+        });
       },
     });
     const url = await server.start();
 
     if (adminPassword) {
-      splash?.hide();
+      hideSplash();
       await showAdminCredentials(
         adminPassword,
         "Welcome! Sign in with this administrator account.",
@@ -1835,8 +1954,7 @@ async function bootstrap(): Promise<void> {
     mainWindow.on("focus", checkDatabaseOnFocus);
   } catch (err) {
     log.error("[startup] failed", err);
-    splash?.close();
-    splash = null;
+    closeSplash();
     const { response } = await dialog.showMessageBox({
       type: "error",
       title: "Modulus could not start",
@@ -1902,7 +2020,7 @@ if (wantsDatabaseDeploy(process.argv)) {
         () => null,
       ),
     lstatKind: lstatKindFs,
-    realPath: async (target) => fs.realpathSync.native(target),
+    realPath: boundedRealPath,
     openPath: (target) => shell.openPath(target),
   });
   registerPickLocalPathIpc({
@@ -1911,7 +2029,7 @@ if (wantsDatabaseDeploy(process.argv)) {
     log,
     isRemoteDrive: isRemoteDriveWin32,
     hasRemoteReparseTarget: hasRemoteReparseTargetFs,
-    realPath: async (target) => fs.realpathSync.native(target),
+    realPath: boundedRealPath,
     choose: async (kind) => {
       const options: Electron.OpenDialogOptions =
         kind === "folder"

@@ -194,9 +194,8 @@ describe("a folder that resolves to somewhere else", () => {
 
   it("is wired to the real file system in the app", () => {
     const main = readFileSync("electron/main.ts", "utf8");
-    expect(main).toMatch(
-      /realPath:\s*async\s*\(target\)\s*=>\s*fs\.realpathSync\.native\(target\)/,
-    );
+    expect(main).toMatch(/realPath:\s*boundedRealPath/);
+    expect(main).toMatch(/fs\.promises\.realpath[\s\S]*?\.native\s*\?\?\s*fs\.promises\.realpath/);
   });
 
   it("checks drive type, UNC reparse chains, and realPath BEFORE calling kindOf/stat, and re-verifies via lstatKind", async () => {

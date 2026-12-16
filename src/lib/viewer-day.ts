@@ -1,5 +1,10 @@
 import { cookies } from "next/headers";
-import { VIEWER_TIME_ZONE_COOKIE, dayInZone, isValidTimeZone } from "@/lib/local-time";
+import {
+  VIEWER_TIME_ZONE_COOKIE,
+  dayInZone,
+  isValidTimeZone,
+  wallClockInZone,
+} from "@/lib/local-time";
 
 /** Anything longer or stranger than this is not a zone name; the cookie is viewer-controlled. */
 const ZONE_SHAPE = /^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/;
@@ -17,10 +22,14 @@ export function parseViewerTimeZone(raw: string | undefined): string | null {
   return ZONE_SHAPE.test(value) && isValidTimeZone(value) ? value : null;
 }
 
-/** The zone the viewer's browser reported, or null before the shell has written the cookie. */
+/** The viewer's validated IANA time zone from the cookie, or null outside a request or before it is set. */
 export async function viewerTimeZone(): Promise<string | null> {
-  const store = await cookies();
-  return parseViewerTimeZone(store.get(VIEWER_TIME_ZONE_COOKIE)?.value);
+  try {
+    const store = await cookies();
+    return parseViewerTimeZone(store.get(VIEWER_TIME_ZONE_COOKIE)?.value);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -30,4 +39,18 @@ export async function viewerTimeZone(): Promise<string | null> {
  */
 export async function viewerToday(now: Date = new Date()): Promise<string> {
   return dayInZone(await viewerTimeZone(), now);
+}
+
+/** The viewer's wall clock as a UTC-encoded Date for SQL @LocalNow parameters, or null when unknown. */
+export async function viewerWallClock(now: Date = new Date()): Promise<Date | null> {
+  const zone = await viewerTimeZone();
+  return zone ? wallClockInZone(zone, now) : null;
+}
+
+/** The viewer's calendar day as a UTC-midnight Date for SQL @Today DATE parameters, or null when unknown. */
+export async function viewerTodayDate(now: Date = new Date()): Promise<Date | null> {
+  const zone = await viewerTimeZone();
+  if (!zone) return null;
+  const day = dayInZone(zone, now);
+  return new Date(`${day}T00:00:00Z`);
 }

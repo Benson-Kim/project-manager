@@ -1,6 +1,7 @@
 "use client";
 
 import { DeliverableCombobox } from "@/modules/key-deliverables/components/deliverable-combobox";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -8,6 +9,8 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
 import Link from "next/link";
+import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
+import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import {
@@ -31,7 +34,7 @@ const P = messages.governance.products;
 
 const dateValue = (value: Date | null) => (value ? formatDate(value) : "");
 
-const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${value}T00:00:00`));
+const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${value}T00:00:00Z`));
 
 const toId = (value: string) => (value === "" ? null : Number(value));
 
@@ -330,6 +333,7 @@ export function QualityRegisterView({
   canDelete: boolean;
 }) {
   const [records, setRecords] = useState(initialRecords);
+  const [fromServer, setFromServer] = useState(initialRecords);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -337,6 +341,14 @@ export function QualityRegisterView({
   const [removing, setRemoving] = useState<QualityRecord | null>(null);
   const [resultFilter, setResultFilter] = useState<"" | QualityResult>("");
   const [pending, start] = useTransition();
+  const router = useRouter();
+
+  if (fromServer !== initialRecords) {
+    setFromServer(initialRecords);
+    setRecords(initialRecords);
+  }
+
+  useUnsavedChangesGuard(adding || editingId !== null || approvingId !== null);
 
   const shown = useMemo(
     () => (resultFilter === "" ? records : records.filter((row) => row.result === resultFilter)),
@@ -378,6 +390,8 @@ export function QualityRegisterView({
       if (!result.ok) return setError(result.error.message);
       setRecords((rows) => [...rows, result.data]);
       setAdding(false);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -391,6 +405,8 @@ export function QualityRegisterView({
       if (!result.ok) return setError(result.error.message);
       replace(result.data);
       setEditingId(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -407,6 +423,8 @@ export function QualityRegisterView({
       if (!result.ok) return setError(result.error.message);
       replace(result.data);
       setApprovingId(null);
+      notifySaved();
+      router.refresh();
     });
   }
 
@@ -419,6 +437,8 @@ export function QualityRegisterView({
       if (!result.ok) return setError(result.error.message);
       setRecords((rows) => rows.filter((row) => row.qualityRecordId !== record.qualityRecordId));
       setRemoving(null);
+      notifySaved();
+      router.refresh();
     });
   }
 

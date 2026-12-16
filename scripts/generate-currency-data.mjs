@@ -14,10 +14,11 @@
  *     https://cdn.jsdelivr.net/npm/cldr-core@46.0.0/supplemental/currencyData.json
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const CLDR = process.argv[2] ?? new URL("./cldr-currencyData.json", import.meta.url).pathname;
+const CLDR = process.argv[2] ?? fileURLToPath(new URL("./cldr-currencyData.json", import.meta.url));
 const ZONE_TABS = ["/usr/share/zoneinfo/zone.tab", "/usr/share/zoneinfo/zone1970.tab"];
-const OUT = new URL("../src/lib/currency/currency-data.generated.ts", import.meta.url).pathname;
+const OUT = fileURLToPath(new URL("../src/lib/currency/currency-data.generated.ts", import.meta.url));
 
 const regionCurrency = () => {
   const { region } = JSON.parse(readFileSync(CLDR, "utf8")).supplemental.currencyData;

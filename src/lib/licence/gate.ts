@@ -52,9 +52,22 @@ function assess(
   wall: number,
   seenMark = 0,
   seenUsedMs = 0,
-): { status: LicenceStatus; changesAt: number; mark: number; usedMs: number } {
+  seenCheckInTime = 0,
+): {
+  status: LicenceStatus;
+  changesAt: number;
+  mark: number;
+  usedMs: number;
+  checkInTime: number;
+} {
   if (!env.enforce)
-    return { status: "off", changesAt: Infinity, mark: seenMark, usedMs: seenUsedMs };
+    return {
+      status: "off",
+      changesAt: Infinity,
+      mark: seenMark,
+      usedMs: seenUsedMs,
+      checkInTime: seenCheckInTime,
+    };
   const licence = openLicence(stored?.licence, env.keys);
   const checkIn = licence
     ? openCheckIn(stored?.checkIn, env.keys, {
@@ -75,7 +88,17 @@ function assess(
     );
   const mark = combinedOk ? readMark(stored?.mark, env.markKey) : "tampered";
   const lastServerTime = checkIn?.serverTime ?? null;
-  const highest = Math.max(seenMark, typeof mark === "number" ? mark : 0);
+  // A newer cryptographically signed server check-in may heal forward RTC clock skew when
+  // the stored mark matches that authoritative server time; an older restored state cannot.
+  const healedByNewerServerCheckIn =
+    lastServerTime !== null &&
+    lastServerTime > seenCheckInTime &&
+    typeof mark === "number" &&
+    mark === lastServerTime;
+  const highest = healedByNewerServerCheckIn
+    ? lastServerTime
+    : Math.max(seenMark, typeof mark === "number" ? mark : 0);
+  const nextCheckInTime = Math.max(seenCheckInTime, lastServerTime ?? 0);
   const floors = [highest, lastServerTime ?? 0];
   const localUsed = licence
     ? combinedOk
@@ -97,7 +120,13 @@ function assess(
     licence?.kind === "trial"
       ? Math.min(licence.expiresAt ?? Infinity, (lastServerTime ?? Infinity) + OFFLINE_GRACE)
       : Infinity;
-  return { status, changesAt, mark: highest, usedMs: nextSeenUsedMs };
+  return {
+    status,
+    changesAt,
+    mark: highest,
+    usedMs: nextSeenUsedMs,
+    checkInTime: nextCheckInTime,
+  };
 }
 
 export function licenceStatus(
@@ -121,13 +150,22 @@ export function createLicenceGate(deps: {
 }): LicenceGate {
   let seenMark = 0;
   let seenUsedMs = 0;
+  let seenCheckInTime = 0;
   let cached: { status: LicenceStatus; from: number; until: number } | null = null;
   let pending: Promise<LicenceStatus> | null = null;
   const load = async (env: GateEnv, wall: number) => {
     const stored = env.machineHash ? await deps.read(env.machineHash, env.userKey) : null;
-    const { status, changesAt, mark, usedMs } = assess(env, stored, wall, seenMark, seenUsedMs);
+    const { status, changesAt, mark, usedMs, checkInTime } = assess(
+      env,
+      stored,
+      wall,
+      seenMark,
+      seenUsedMs,
+      seenCheckInTime,
+    );
     seenMark = mark;
     seenUsedMs = usedMs;
+    seenCheckInTime = checkInTime;
     cached =
       status === "active"
         ? { status, from: wall, until: Math.min(wall + GATE_CACHE_FOR, changesAt) }

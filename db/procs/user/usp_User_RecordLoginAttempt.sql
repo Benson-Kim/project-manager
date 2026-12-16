@@ -37,10 +37,7 @@ BEGIN
     WHERE UserId = @UserId;
 
     IF @IsDeleted IS NULL OR @IsDeleted = 1
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:User not found', 1;
-    END;
 
     IF @Success = 1
     BEGIN

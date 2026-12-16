@@ -268,6 +268,7 @@ export function TodoPlanner({
   const [newEntry, setNewEntry] = useState<Edit | null>(null);
   const [sweep, setSweep] = useState<{ day: string; from: number; to: number } | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selectedIdRef = useRef<number | null>(null);
   const [selectedDraft, setSelectedDraft] = useState<Edit | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -291,6 +292,10 @@ export function TodoPlanner({
 
   /** A block is being drawn, so its small form is brought into view the moment it opens. */
   const drawing = newEntry !== null;
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
 
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = minutesToPx(OPEN_AT_MINUTES);
@@ -363,7 +368,14 @@ export function TodoPlanner({
 
   function run<T>(work: () => Promise<Outcome<T>>, undo?: () => void, done?: (data: T) => void) {
     startTransition(async () => {
-      const result = await work();
+      let result: Outcome<T>;
+      try {
+        result = await work();
+      } catch {
+        undo?.();
+        setError(messages.errors.INTERNAL);
+        return;
+      }
       if (result.ok) {
         setError(null);
         done?.(result.data);
@@ -419,15 +431,37 @@ export function TodoPlanner({
     const problem = slotProblem(slot.start, slot.end, { now: userNow(null), startWas });
     if (problem) {
       setError(slotProblemMessage(problem, slot.start));
+      refused?.();
       return false;
     }
     const mark: Slot = { start: slot.start, end: slot.end };
     const seq = show(todoItemId, mark);
+    const priorHeld = held[todoItemId];
     setHeld((all) =>
       all[todoItemId]
-        ? { ...all, [todoItemId]: { entry: { ...all[todoItemId].entry, ...mark } } }
+        ? {
+            ...all,
+            [todoItemId]: { ...all[todoItemId], entry: { ...all[todoItemId].entry, ...mark } },
+          }
         : all,
     );
+    const priorSlot =
+      selectedId === todoItemId && selectedDraft
+        ? { day: selectedDraft.day, start: selectedDraft.start, end: selectedDraft.end }
+        : null;
+    if (selectedId === todoItemId) {
+      const slotDay = slot.start.slice(0, 10);
+      setSelectedDraft((current) =>
+        current
+          ? {
+              ...current,
+              day: slotDay,
+              start: hhmm(slotDay, toMinutes(slot.start, slotDay)),
+              end: hhmm(slotDay, toMinutes(slot.end, slotDay)),
+            }
+          : current,
+      );
+    }
     const save = (saving.current.get(todoItemId) ?? Promise.resolve()).then(async () => {
       const result = await scheduleTodoItemAction({
         todoItemId,
@@ -456,6 +490,16 @@ export function TodoPlanner({
       () => save,
       () => {
         forget(todoItemId, seq);
+        if (priorHeld) {
+          setHeld((all) => (all[todoItemId] ? { ...all, [todoItemId]: priorHeld } : all));
+        }
+        if (priorSlot) {
+          setSelectedDraft((current) =>
+            selectedIdRef.current === todoItemId && current
+              ? { ...current, ...priorSlot }
+              : current,
+          );
+        }
         refused?.();
       },
       done,
@@ -490,6 +534,9 @@ export function TodoPlanner({
   }
 
   function select(entry: PlannerEntry) {
+    if (selected && selected.todoItemId !== entry.todoItemId && waiting(selected)) {
+      release(selected.todoItemId);
+    }
     setNewEntry(null);
     setSelectedId(entry.todoItemId);
     setSelectedDraft(draftOf(entry));
@@ -546,12 +593,16 @@ export function TodoPlanner({
     beginGesture(e, entry, mode, day);
   }
 
+  const gestureStopRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => gestureStopRef.current?.(), []);
+
   function beginGesture(
     e: PointerEvent<HTMLElement>,
     entry: PlannerEntry,
     mode: Gesture["mode"],
     day: string,
   ) {
+    gestureStopRef.current?.();
     e.currentTarget.setPointerCapture(e.pointerId);
     gesture.current = { entry, mode, day, x: e.clientX, y: e.clientY, moved: false };
     const move = (ev: Pointer) => live.current?.move(ev);
@@ -567,7 +618,9 @@ export function TodoPlanner({
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
+      if (gestureStopRef.current === stop) gestureStopRef.current = null;
     };
+    gestureStopRef.current = stop;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
@@ -629,6 +682,7 @@ export function TodoPlanner({
   function onSweepEnd(day: string) {
     if (sweep?.day !== day) return;
     setSweep(null);
+    if (selected && waiting(selected)) release(selected.todoItemId);
     setSelectedId(null);
     const { from, to } = sweep;
     const draft =
@@ -714,13 +768,15 @@ export function TodoPlanner({
       setError(read.problem);
       return;
     }
+    const priorHeld = held[todo.todoItemId];
     hold({ ...todo, start: read.slot.start, end: read.slot.end });
-    schedule(
-      todo,
-      read.slot,
-      () => setPlaceId(""),
-      () => release(todo.todoItemId),
-    );
+    const restoreHeld = () => {
+      if (priorHeld) setHeld((all) => ({ ...all, [todo.todoItemId]: priorHeld }));
+      else release(todo.todoItemId);
+    };
+    if (!schedule(todo, read.slot, () => setPlaceId(""), restoreHeld)) {
+      restoreHeld();
+    }
   }
 
   function closeSelected() {

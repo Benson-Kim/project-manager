@@ -37,29 +37,47 @@ export function CanvasForm({
   const canAdd = useCanAddDeliverable(projectId);
   const [name, setName] = useState(canvas?.Name ?? "");
   const [wbsId, setWbsId] = useState(canvas ? canvas.KeyDeliverableId : defaultWbsId);
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  const serverKey = `${canvas?.RequirementCanvasId ?? "new"}:${canvas?.RowVer ?? 0}:${canvas?.Name ?? ""}:${canvas?.KeyDeliverableId ?? defaultWbsId ?? ""}`;
+  const [fromServerKey, setFromServerKey] = useState(serverKey);
+  if (fromServerKey !== serverKey) {
+    setFromServerKey(serverKey);
+    if (!dirty) {
+      setName(canvas?.Name ?? "");
+      setWbsId(canvas ? canvas.KeyDeliverableId : defaultWbsId);
+      setError(null);
+    }
+  }
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     startTransition(async () => {
-      if (canvas) {
-        const result = await updateCanvasAction({
-          canvasId: canvas.RequirementCanvasId,
-          name,
-          keyDeliverableId: wbsId,
-          rowVer: canvas.RowVer,
-        });
+      try {
+        if (canvas) {
+          const result = await updateCanvasAction({
+            canvasId: canvas.RequirementCanvasId,
+            name,
+            keyDeliverableId: wbsId,
+            rowVer: canvas.RowVer,
+          });
+          if (!result.ok) return setError(firstError(result.error));
+          setDirty(false);
+          onSaved?.();
+          router.refresh();
+          notifySaved();
+          return;
+        }
+        const result = await createCanvasAction({ projectId, name, keyDeliverableId: wbsId });
         if (!result.ok) return setError(firstError(result.error));
+        setDirty(false);
         onSaved?.();
-        router.refresh();
-        notifySaved();
-        return;
+        router.push(`?canvas=${result.data.RequirementCanvasId}`);
+      } catch {
+        setError(messages.errors.INTERNAL);
       }
-      const result = await createCanvasAction({ projectId, name, keyDeliverableId: wbsId });
-      if (!result.ok) return setError(firstError(result.error));
-      onSaved?.();
-      router.push(`?canvas=${result.data.RequirementCanvasId}`);
     });
   };
 
@@ -74,6 +92,7 @@ export function CanvasForm({
           required
           onChange={(event) => {
             setName(event.target.value);
+            setDirty(true);
             setError(null);
           }}
         />
@@ -86,7 +105,10 @@ export function CanvasForm({
             defaultValue={String(wbsId ?? "")}
             emptyLabel={M.unfiled}
             options={deliverableOptions.map((o) => ({ value: String(o.id), label: o.label }))}
-            onSelect={(option) => setWbsId(option?.value ? Number(option.value) : null)}
+            onSelect={(option) => {
+              setWbsId(option?.value ? Number(option.value) : null);
+              setDirty(true);
+            }}
           />
         </Field>
       ) : null}

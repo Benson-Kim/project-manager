@@ -145,12 +145,15 @@ export function planRequirements(input: PlanInput): RequirementPlan {
   }
 
   const parentsHere = new Set(
-    input.local.flatMap((row) => (row.parentUid === null ? [] : [row.parentUid])),
+    liveLocal.flatMap((row) => (row.parentUid === null ? [] : [row.parentUid])),
   );
-  for (const row of fresh) if (row.parentUid !== null) parentsHere.add(row.parentUid);
+  for (const row of created) if (row.parentUid !== null) parentsHere.add(row.parentUid);
   const finalType = new Map<string, string>();
   for (const { file, local } of matched) {
-    const keepType = local.parentUid !== null || parentsHere.has(local.uid);
+    const keepType =
+      local.updatedAtMs > input.exportedAtMs ||
+      local.parentUid !== null ||
+      parentsHere.has(local.uid);
     const type = keepType ? local.type : file.type;
     finalType.set(local.uid, type);
     typeOf.set(local.uid, type);
@@ -158,13 +161,37 @@ export function planRequirements(input: PlanInput): RequirementPlan {
 
   const rules = new Set(input.rules.map((rule) => `${rule.downstreamType}|${rule.upstreamType}`));
   const liveLinks = new Map<string, Set<string>>();
+  const addGraphLink = (from: string, to: string) => {
+    const set = liveLinks.get(from) ?? new Set<string>();
+    set.add(to);
+    liveLinks.set(from, set);
+  };
   for (const link of input.localLinks) {
-    const set = liveLinks.get(link.uid) ?? new Set<string>();
-    set.add(link.validatesUid);
-    liveLinks.set(link.uid, set);
+    addGraphLink(link.uid, link.validatesUid);
   }
 
-  function newLinks(uid: string, wanted: string[], existing: ReadonlySet<string>) {
+  // Matches dbo.usp_Requirement_AssertNoLinkLoop: reject links that would introduce a cycle.
+  const reaches = (from: string, target: string): boolean => {
+    const seen = new Set<string>([from]);
+    const stack = [from];
+    for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
+      if (current === target) return true;
+      for (const next of liveLinks.get(current) ?? []) {
+        if (!seen.has(next)) {
+          seen.add(next);
+          stack.push(next);
+        }
+      }
+    }
+    return false;
+  };
+
+  function newLinks(
+    uid: string,
+    wanted: string[],
+    existing: ReadonlySet<string>,
+    commitToGraph: boolean,
+  ) {
     const accepted: string[] = [];
     const refused: string[] = [];
     for (const target of wanted) {
@@ -173,8 +200,14 @@ export function planRequirements(input: PlanInput): RequirementPlan {
       const allowed =
         target !== uid &&
         existing.size + accepted.length < MAX_LINKS_PER_ROW &&
-        rules.has(`${typeOf.get(uid)}|${targetType}`);
-      (allowed ? accepted : refused).push(target);
+        rules.has(`${typeOf.get(uid)}|${targetType}`) &&
+        !reaches(target, uid);
+      if (allowed) {
+        accepted.push(target);
+        if (commitToGraph) addGraphLink(uid, target);
+      } else {
+        refused.push(target);
+      }
     }
     return { accepted, refused };
   }
@@ -188,8 +221,9 @@ export function planRequirements(input: PlanInput): RequirementPlan {
   const updates: UpdateOp[] = [];
   for (const { file, local } of matched) {
     const type = finalType.get(local.uid) ?? local.type;
-    const existing = liveLinks.get(local.uid) ?? new Set<string>();
-    const { accepted, refused } = newLinks(local.uid, file.validatesUids, existing);
+    const existing = new Set(liveLinks.get(local.uid) ?? []);
+    const willKeepLocal = local.updatedAtMs > input.exportedAtMs;
+    const { accepted, refused } = newLinks(local.uid, file.validatesUids, existing, !willKeepLocal);
     const rowChanged =
       file.requirement !== local.requirement || file.isMet !== local.isMet || type !== local.type;
     const moscowChanged = file.moscow !== local.moscow;
@@ -200,7 +234,7 @@ export function planRequirements(input: PlanInput): RequirementPlan {
       report.unchanged();
       continue;
     }
-    if (local.updatedAtMs > input.exportedAtMs) {
+    if (willKeepLocal) {
       report.keptLocal({ uid: local.uid, label: local.requirement });
       continue;
     }
@@ -225,7 +259,7 @@ export function planRequirements(input: PlanInput): RequirementPlan {
 
   const createdLinks: LinkOp[] = [];
   for (const row of created) {
-    const { accepted, refused } = newLinks(row.uid, row.validatesUids, new Set());
+    const { accepted, refused } = newLinks(row.uid, row.validatesUids, new Set(), true);
     reportRefused(row.uid, refused);
     if (accepted.length > 0) createdLinks.push({ uid: row.uid, links: accepted });
   }

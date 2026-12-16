@@ -93,6 +93,40 @@ export async function deactivateAlertSubscription(
  * Record a successful Web Push of one alert to one subscription for a local day, so later
  * same-day scheduler invocations skip it while other alerts due that day are still sent.
  */
+export async function claimPushDispatch(
+  holderToken: string,
+  leaseSeconds = 300,
+): Promise<{ acquired: boolean; resumeAfter: PushDeliveryCursor | null }> {
+  const rows = await execProc<{
+    Acquired: boolean;
+    AfterTodoAlertId: number | null;
+    AfterAlertSubscriptionId: number | null;
+  }>("usp_TodoAlert_ClaimPushDispatch", {
+    HolderToken: holderToken,
+    LeaseSeconds: leaseSeconds,
+  });
+  const row = rows[0];
+  if (!row?.Acquired) return { acquired: false, resumeAfter: null };
+  const resumeAfter =
+    typeof row.AfterTodoAlertId === "number" && typeof row.AfterAlertSubscriptionId === "number"
+      ? { todoAlertId: row.AfterTodoAlertId, alertSubscriptionId: row.AfterAlertSubscriptionId }
+      : null;
+  return { acquired: true, resumeAfter };
+}
+
+export async function completePushDispatch(
+  holderToken: string,
+  updateCursor: boolean,
+  next: PushDeliveryCursor | null,
+): Promise<void> {
+  await execProc("usp_TodoAlert_CompletePushDispatch", {
+    HolderToken: holderToken,
+    UpdateCursor: updateCursor,
+    AfterTodoAlertId: next?.todoAlertId ?? null,
+    AfterAlertSubscriptionId: next?.alertSubscriptionId ?? null,
+  });
+}
+
 export async function recordAlertSubscriptionDelivery(
   alertSubscriptionId: number,
   todoAlertId: number,

@@ -119,7 +119,10 @@ describe("board actions", () => {
     const result = await deleteBoardAction({ boardId: 3, rowVer: 41 });
     expect(result).toEqual({ ok: true, data: { boardId: 3 } });
     expect(execProc.mock.calls[0][0]).toBe("usp_Board_Delete");
-    expect(revalidatePath.mock.calls.map((c) => c[0])).toEqual(["/boards"]);
+    expect(revalidatePath.mock.calls.map((c) => c[0])).toEqual([
+      "/boards",
+      "/projects/[id]/boards",
+    ]);
   });
 
   it("refuses every intention when nobody is signed in", async () => {

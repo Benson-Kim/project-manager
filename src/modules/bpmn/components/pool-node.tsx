@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import {
   NodeResizeControl,
   ResizeControlVariant,
@@ -40,20 +41,31 @@ export function PoolNode({ data, selected }: NodeProps<PoolFlowNode>) {
     board.endGesture();
   };
 
+  const laneCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => laneCleanupRef.current?.(), []);
+
   const startLaneDrag = (lane: BpmnLane) => (event: React.PointerEvent) => {
     event.preventDefault();
     event.stopPropagation();
+    laneCleanupRef.current?.();
     const startY = event.clientY;
     board.beginGesture();
+    let ended = false;
     const move = (moved: PointerEvent) =>
       board.resizeLane(pool.id, lane.id, lane.height + (moved.clientY - startY) / zoom);
-    const up = () => {
+    const finish = () => {
+      if (ended) return;
+      ended = true;
       window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      if (laneCleanupRef.current === finish) laneCleanupRef.current = null;
       board.endGesture();
     };
+    laneCleanupRef.current = finish;
     window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
   };
 
   const laneTops = laneRects(pool).map((rect) => rect.y - pool.y);

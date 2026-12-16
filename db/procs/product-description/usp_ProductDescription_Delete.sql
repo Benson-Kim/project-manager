@@ -34,10 +34,7 @@ BEGIN
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
     WHERE ProjectId = @RowProjectId AND IsDeleted = 0;
     IF @Locked IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:Project not found', 1;
-    END
 
     DECLARE @CurrentVer BIGINT =
         (SELECT CAST(d.RowVer AS BIGINT)
@@ -46,15 +43,9 @@ BEGIN
          CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, k.ProjectId, k.VisibilityScope) AS vis
          WHERE d.ProductDescriptionId = @ProductDescriptionId AND d.IsDeleted = 0 AND vis.CanSee = 1);
     IF @CurrentVer IS NULL
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:Product description not found', 1;
-    END
     IF @CurrentVer <> @RowVer
-    BEGIN
-        ROLLBACK;
         THROW 50002, N'CONFLICT:This product description was changed by someone else', 1;
-    END
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT ProductDescriptionId, ProjectId, KeyDeliverableId, ProductType, StageId,

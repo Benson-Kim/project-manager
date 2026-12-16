@@ -2,8 +2,9 @@ import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
+import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { getUserPreference } from "@/lib/repositories/user-preference";
-import { viewerToday } from "@/lib/viewer-day";
+import { viewerToday, viewerWallClock } from "@/lib/viewer-day";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNull } from "@/lib/row-access";
 import { calendarDay } from "@/modules/todo-items/calendar";
@@ -69,12 +70,12 @@ export async function TodoScreen({
   const isPlanner = flat.view === "planner";
   const isCalendar = calendarOnly || flat.view === "calendar" || isPlanner;
   const isNew = flat.id === "new";
-  const selectedId = flat.id && !isNew ? Number(flat.id) : null;
+  const selectedId = flat.id && !isNew ? parsePositiveInt32(flat.id) : null;
 
   // Shared with the layout's project switcher (cached per request).
   const projectOptions = await listProjectOptions(session.userId);
   // One "today" for every panel on this page: the viewer's day, not the server's (ADR-0077).
-  const today = await viewerToday();
+  const [today, localNow] = await Promise.all([viewerToday(), viewerWallClock()]);
   const projectFilter = parseProjectFilter(flat.project, projectOptions);
   const filters: TodoListFilters = {
     status: flat.status ?? null,
@@ -105,10 +106,8 @@ export async function TodoScreen({
           }),
         ),
     getListPreference(session.userId, "todo-items").catch(() => null),
-    getUpcomingAlertRows(session.userId).catch(() => []),
-    selectedId && Number.isInteger(selectedId) && selectedId > 0
-      ? orNull(getTodoItemById(selectedId, session.userId))
-      : null,
+    getUpcomingAlertRows(session.userId, localNow).catch(() => []),
+    selectedId !== null ? orNull(getTodoItemById(selectedId, session.userId)) : null,
     loadLookupLists(TODO_ITEM_LISTS, session),
     // The new-entry row adds personal, project-less to-dos.
     getTodoPermissions(null, session.userId),

@@ -8,6 +8,7 @@ const draft = (over: Partial<PageDraft> = {}): PageDraft => ({
   status: "draft",
   dirty: false,
   rowVer: 4,
+  rev: 0,
   ...over,
 });
 

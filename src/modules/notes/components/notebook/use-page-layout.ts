@@ -15,6 +15,8 @@ export interface PageDraft {
   title: string;
   status: PageStatus;
   dirty: boolean;
+  /** Monotonic edit counter incremented on each local change so in-flight saves never clear newer typing. */
+  rev: number;
   /**
    * The version of the stored row this draft was read from, which is what a save has to be
    * written against. A draft with unsaved words keeps it while newer rows arrive, so saving
@@ -44,6 +46,7 @@ export function usePageDraft(page: NoteTabRow | undefined) {
       title: row?.Title ?? "",
       status: (row?.StatusKey as PageStatus | null) ?? "draft",
       dirty: false,
+      rev: 0,
       rowVer: row?.RowVer ?? 0,
     }),
     [],
@@ -67,20 +70,27 @@ export function usePageDraft(page: NoteTabRow | undefined) {
   }, [page, pageId, read]);
 
   const changeLayout = useCallback((next: (layout: PageLayout) => PageLayout) => {
-    setDraft((d) => ({ ...d, layout: next(d.layout), dirty: true }));
+    setDraft((d) => ({ ...d, layout: next(d.layout), dirty: true, rev: d.rev + 1 }));
   }, []);
 
   const setTitle = useCallback((title: string) => {
-    setDraft((d) => ({ ...d, title, dirty: true }));
+    setDraft((d) => ({ ...d, title, dirty: true, rev: d.rev + 1 }));
   }, []);
 
   const setStatus = useCallback((status: PageStatus) => {
-    setDraft((d) => ({ ...d, status, dirty: true }));
+    setDraft((d) => ({ ...d, status, dirty: true, rev: d.rev + 1 }));
   }, []);
 
-  /** The page is written: the words on screen are now the stored ones, at the version it left. */
-  const markSaved = useCallback((rowVer: number) => {
-    setDraft((d) => ({ ...d, dirty: false, rowVer }));
+  /**
+   * The page is written: advance the version it left, and clear dirty only when no newer edits
+   * happened while the save was in flight.
+   */
+  const markSaved = useCallback((rowVer: number, savedRev?: number) => {
+    setDraft((d) => ({
+      ...d,
+      rowVer,
+      dirty: savedRev !== undefined && d.rev !== savedRev,
+    }));
   }, []);
 
   const reset = useCallback(() => setDraft(read(page)), [page, read]);

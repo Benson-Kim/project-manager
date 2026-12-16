@@ -9,10 +9,15 @@ export const DOWNLOAD_POLICY = "default-src 'none'; frame-ancestors 'none'; sand
  */
 export function fileReply(
   body: BodyInit,
-  { contentType, disposition }: { contentType: string; disposition: string },
+  {
+    contentType,
+    disposition,
+    headers,
+  }: { contentType: string; disposition: string; headers?: Record<string, string> },
 ): Response {
   return new Response(body, {
     headers: {
+      ...headers,
       ...NO_STORE,
       "Content-Type": contentType,
       "Content-Disposition": disposition,

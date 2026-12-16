@@ -103,7 +103,7 @@ export function todoEvents({
       events.push(eventOf(todo, { kind: "day", day }, origin, null));
   }
 
-  const series = todos.filter((todo) => todo.rule !== null);
+  const series = todos.filter((todo) => todo.rule !== null && !isClosedStatus(todo.status));
   const { entries } = calendarEntries(series, occurrences, window, today, notWorked);
   for (const entry of entries) {
     if (entry.occurrence === null || entry.occurrence.isSkipped || isClosedStatus(entry.status))

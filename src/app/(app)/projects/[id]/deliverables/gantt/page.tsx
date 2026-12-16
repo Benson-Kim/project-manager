@@ -23,8 +23,9 @@ import { CanvasLink } from "@/modules/requirements/components/canvas/canvas-link
 import { listNeedOptions } from "@/modules/requirements/repository/requirements";
 import { listStakeholderOptions } from "@/modules/stakeholders/repository/stakeholder-options";
 import { KEY_DELIVERABLE_LISTS } from "@/modules/key-deliverables/schemas/key-deliverable";
-import { todayUtc } from "@/modules/key-deliverables/schemas/wbs";
+import { parseDay, todayUtc } from "@/modules/key-deliverables/schemas/wbs";
 import { listBaselines } from "@/modules/key-deliverables/repository/baselines";
+import { viewerToday } from "@/lib/viewer-day";
 import { getProjectCached } from "../../get-project";
 import { parseProjectId } from "../../project-id";
 
@@ -100,7 +101,7 @@ export default async function DeliverablesGanttPage({
             projectName={project.ProjectName}
             planNote={{ text: project.PlanNote ?? null, rowVer: project.RowVer }}
             data={data}
-            today={todayUtc()}
+            today={parseDay(await viewerToday()) ?? todayUtc()}
             initialView={isWbsView(raw.view) ? raw.view : "wbs"}
             initialScale={isGanttScale(raw.scale) ? raw.scale : null}
             canCreate={allows("key-deliverables:create")}

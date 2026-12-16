@@ -63,6 +63,7 @@ function fieldParams(input: CreateKeyDeliverableParsed | UpdateKeyDeliverablePar
 export async function createKeyDeliverable(
   input: CreateKeyDeliverableInput,
   actorUserId: number,
+  today?: Date | null,
 ): Promise<KeyDeliverableRow> {
   const parsed = createKeyDeliverableInput.parse(input);
   const rows = await execProc<KeyDeliverableRow>("usp_KeyDeliverable_Create", {
@@ -75,6 +76,7 @@ export async function createKeyDeliverable(
     ParentKeyDeliverableId: parsed.parentId ?? null,
     AfterKeyDeliverableId: parsed.afterId ?? null,
     IsMilestone: parsed.isMilestone ?? false,
+    ...(today ? { Today: today } : {}),
     ActorUserId: actorUserId,
   });
   return keyDeliverableRowSchema.parse(rows[0]);

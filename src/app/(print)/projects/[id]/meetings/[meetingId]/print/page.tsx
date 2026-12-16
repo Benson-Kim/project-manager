@@ -8,11 +8,11 @@ import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
+import { viewerToday } from "@/lib/viewer-day";
 import { MinutesPrintView } from "@/modules/meetings/components/minutes-print-view";
 import { minutesRichViews } from "@/modules/meetings/components/minutes-rich-views";
 import { getMeetingWorkspace } from "@/modules/meetings/repository/meetings";
 import { listPrintTemplates } from "@/modules/meetings/repository/print-templates";
-import { todayIso } from "@/modules/meetings/schemas/minutes";
 import { templatesFor } from "@/modules/meetings/schemas/print-layout";
 import { getProjectAccessInfo } from "@/modules/projects/repository/project-access";
 import { getProjectById } from "@/modules/projects/repository/projects";
@@ -67,7 +67,7 @@ export default async function MeetingMinutesPrintPage({
       projectId={projectId}
       projectName={project.ProjectName}
       userId={session.userId}
-      today={todayIso()}
+      today={await viewerToday()}
       templates={templatesFor(templates, projectId, session.userId)}
       canEdit={allows("meetings:update")}
       canShare={access.level === "Manager"}

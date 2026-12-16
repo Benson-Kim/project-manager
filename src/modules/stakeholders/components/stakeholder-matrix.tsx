@@ -123,16 +123,17 @@ export function StakeholderMatrix({
     }
     if (result.ok) {
       saved.current.set(id, { power, interest, rowVer: result.data.RowVer });
+      notifySaved();
       return;
     }
     refuse(id, firstError(result.error));
     router.refresh();
-    notifySaved();
   }
 
   function move(id: number, power: number, interest: number) {
     setRows((current) => place(current, id, power, interest));
-    queue.current = queue.current.then(() => save(id, power, interest));
+    const step = () => save(id, power, interest);
+    queue.current = queue.current.then(step, step).catch(() => undefined);
   }
 
   async function copyCsv() {

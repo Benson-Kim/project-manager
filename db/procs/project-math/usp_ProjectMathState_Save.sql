@@ -18,9 +18,9 @@ BEGIN
          @MinLevel = N'Manager', @Permission = N'financials:update', @AllowProjectless = 0;
 
     IF @StateJson IS NULL OR ISJSON(@StateJson) = 0 OR LEFT(@StateJson, 1) <> N'{'
-        THROW 50000, N'VALIDATION:The saved inputs could not be read', 1;
+        THROW 50004, N'VALIDATION:The saved inputs could not be read', 1;
     IF LEN(@StateJson) > 65536
-        THROW 50000, N'VALIDATION:Too much to save on this page', 1;
+        THROW 50004, N'VALIDATION:Too much to save on this page', 1;
 
     BEGIN TRAN;
 

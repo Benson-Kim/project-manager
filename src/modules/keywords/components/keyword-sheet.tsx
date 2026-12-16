@@ -64,7 +64,7 @@ export function KeywordSheet({
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const pendingNavRef = useRef<(() => void) | null>(null);
-  useUnsavedChangesGuard(isDirty);
+  const { markClean } = useUnsavedChangesGuard(isDirty);
 
   // Intercept same-document navigations (e.g. browser Back) when form is dirty (C11-7).
   useEffect(() => {
@@ -80,6 +80,7 @@ export function KeywordSheet({
   }, [isDirty]);
 
   const close = () => {
+    markClean();
     setIsDirty(false);
     setShowUnsaved(false);
     update({ id: null });
@@ -93,6 +94,7 @@ export function KeywordSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (isDirty) {
       setShowUnsaved(true);
     } else {

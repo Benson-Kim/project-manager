@@ -32,10 +32,7 @@ BEGIN
     WHERE UserId = @UserId AND IsActive = 1 AND IsDeleted = 0;
 
     IF @@ROWCOUNT = 0
-    BEGIN
-        ROLLBACK;
         THROW 50001, N'NOT_FOUND:User not found', 1;
-    END;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'BumpSessionVersion', N'auth.User', CAST(@UserId AS NVARCHAR(64)),

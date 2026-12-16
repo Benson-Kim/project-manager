@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { messages } from "@/lib/messages";
 import { estimateConfidence } from "../../calc/project-analysis";
-import { pert } from "../../calc/project-math";
+import { pert, toNumber } from "../../calc/project-math";
 import { formatDecimal } from "../../calc/project-format";
 import {
   Actions,
@@ -62,18 +62,24 @@ export function EstimateCard({ onUse, initial: saved, onChange }: CardProps) {
   const expected = threePoint.expected ?? 0;
 
   const position = (value: number) => {
-    if (!ready) return 50;
+    if (!ready || !Number.isFinite(value)) return 50;
     const low = Math.min(expected, threePoint.low95 ?? 0);
     const high = Math.max(expected, threePoint.high95 ?? 1);
     if (high === low) return 50;
     return Math.max(3, Math.min(97, ((value - low) / (high - low)) * 100));
   };
 
+  const optimisticNum = toNumber(form.optimistic);
+  const pessimisticNum = toNumber(form.pessimistic);
   const markers = ready
     ? [
-        { key: "o", label: "O", value: Number(form.optimistic), emphasize: false },
+        ...(optimisticNum !== null
+          ? [{ key: "o", label: "O", value: optimisticNum, emphasize: false }]
+          : []),
         { key: "e", label: "E", value: expected, emphasize: true },
-        { key: "p", label: "P", value: Number(form.pessimistic), emphasize: false },
+        ...(pessimisticNum !== null
+          ? [{ key: "p", label: "P", value: pessimisticNum, emphasize: false }]
+          : []),
       ]
     : [];
 

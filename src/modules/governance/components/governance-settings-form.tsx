@@ -1,10 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Switch } from "@/components/ui/form/inputs";
+import { notifySaved } from "@/lib/cross-window";
 import { messages } from "@/lib/messages";
 import { applyPrince2PresetsAction, updateGovernanceSettingsAction } from "../actions";
 import {
@@ -31,6 +33,7 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
   const [note, setNote] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [presetPending, startPreset] = useTransition();
+  const router = useRouter();
 
   const set = <K extends keyof GovernanceSettings>(key: K, value: GovernanceSettings[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -49,6 +52,8 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
         if (result.ok) {
           setForm(result.data);
           setNote(L.saved);
+          notifySaved();
+          router.refresh();
         } else {
           setError(result.error.message);
         }
@@ -66,6 +71,8 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
         const result = await applyPrince2PresetsAction({});
         if (result.ok) {
           setNote(L.presetAdded(result.data.reduce((total, list) => total + list.added, 0)));
+          notifySaved();
+          router.refresh();
         } else {
           setError(result.error.message);
         }

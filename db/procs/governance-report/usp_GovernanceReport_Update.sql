@@ -73,21 +73,29 @@ BEGIN
     IF NULLIF(TRIM(@BodyJson), N'') IS NULL
         THROW 50004, N'VALIDATION:A report needs its content', 1;
 
-    IF ISJSON(@BodyJson) <> 1
+    IF ISJSON(@BodyJson) <> 1 OR LEFT(LTRIM(@BodyJson), 1) <> N'{'
         THROW 50004, N'VALIDATION:The report content could not be read', 1;
 
     IF @PeriodStart IS NOT NULL AND @PeriodEnd IS NOT NULL AND @PeriodEnd < @PeriodStart
         THROW 50004, N'VALIDATION:A reporting period cannot end before it starts', 1;
 
-    IF @WorkPackageIdsJson IS NOT NULL AND ISJSON(@WorkPackageIdsJson) <> 1
-        THROW 50004, N'VALIDATION:The work packages could not be read', 1;
+    IF @WorkPackageIdsJson IS NOT NULL
+    BEGIN
+        IF ISJSON(@WorkPackageIdsJson) <> 1 OR LEFT(LTRIM(@WorkPackageIdsJson), 1) <> N'['
+            THROW 50004, N'VALIDATION:The work packages could not be read', 1;
+
+        IF EXISTS (SELECT 1 FROM OPENJSON(@WorkPackageIdsJson) AS j
+                   WHERE j.[type] <> 2
+                      OR TRY_CAST(j.[value] AS INT) IS NULL
+                      OR TRY_CAST(j.[value] AS INT) <= 0)
+            THROW 50004, N'VALIDATION:The work packages could not be read', 1;
+    END;
 
     DECLARE @WorkPackages TABLE (KeyDeliverableId INT PRIMARY KEY, SortOrder INT NOT NULL);
     INSERT INTO @WorkPackages (KeyDeliverableId, SortOrder)
-    SELECT CAST(j.[value] AS INT), MIN(CAST(j.[key] AS INT))
+    SELECT TRY_CAST(j.[value] AS INT), MIN(TRY_CAST(j.[key] AS INT))
     FROM OPENJSON(ISNULL(@WorkPackageIdsJson, N'[]')) AS j
-    WHERE j.[type] = 2
-    GROUP BY CAST(j.[value] AS INT);
+    GROUP BY TRY_CAST(j.[value] AS INT);
 
     DECLARE @Now DATETIME2 = SYSUTCDATETIME();
 
