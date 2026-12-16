@@ -55,6 +55,14 @@ export function useDiagramEditor(initial: BpmnDiagram) {
     [set],
   );
 
+  const load = useCallback(
+    (diagram: BpmnDiagram) => {
+      gestureBase.current = null;
+      set({ diagram, history: EMPTY_HISTORY });
+    },
+    [set],
+  );
+
   const undoStep = useCallback(() => step(undo), [step]);
   const redoStep = useCallback(() => step(redo), [step]);
 
@@ -64,12 +72,13 @@ export function useDiagramEditor(initial: BpmnDiagram) {
       canUndo: state.history.past.length > 0,
       canRedo: state.history.future.length > 0,
       change,
+      load,
       beginGesture,
       endGesture,
       undo: undoStep,
       redo: redoStep,
     }),
-    [state, change, beginGesture, endGesture, undoStep, redoStep],
+    [state, change, load, beginGesture, endGesture, undoStep, redoStep],
   );
 }
 

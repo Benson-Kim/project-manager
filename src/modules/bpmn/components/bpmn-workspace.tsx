@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFullPage } from "@/components/shell/use-full-page";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
@@ -51,7 +51,7 @@ import { StepInspector } from "./step-inspector";
 import { MatrixView, SwimlaneView } from "./step-views";
 import { useDiagramEditor } from "./use-diagram-editor";
 import type { SaveStatus } from "@/components/shell/use-drawing-save";
-import { useDiagramSave } from "./use-diagram-save";
+import { takesNewerRow, useDiagramSave } from "./use-diagram-save";
 
 const M = bpmnMessages;
 
@@ -76,32 +76,15 @@ interface WorkspaceProps {
 
 /** One diagram open for drawing: the palette, the canvas, saving, print and export. */
 export function BpmnWorkspace(props: WorkspaceProps) {
-  const router = useRouter();
-  const [, startTransition] = useTransition();
-  const [discardNonce, setDiscardNonce] = useState(0);
-  const discard = () => {
-    startTransition(() => {
-      router.refresh();
-      setDiscardNonce((count) => count + 1);
-    });
-  };
-  return (
-    <Workspace
-      key={`${props.row.BpmnDiagramId}-${props.row.RowVer}-${discardNonce}`}
-      {...props}
-      onDiscard={discard}
-    />
-  );
+  return <Workspace key={props.row.BpmnDiagramId} {...props} />;
 }
 
-function Workspace({
-  projectId,
-  row,
-  diagrams,
-  can,
-  onDiscard,
-}: WorkspaceProps & { onDiscard: () => void }) {
-  const [{ diagram: initial, readable }] = useState(() => readDiagram(row.DiagramJson));
+function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
+  const { diagram: stored, readable } = useMemo(
+    () => readDiagram(row.DiagramJson),
+    [row.DiagramJson],
+  );
+  const [opened] = useState({ diagram: stored, rowVer: row.RowVer });
   const presence = useEditSession({
     entity: EDIT_SESSION_ENTITIES.bpmnDiagram.name,
     entityId: row.BpmnDiagramId,
@@ -110,8 +93,17 @@ function Workspace({
   const canEdit = can.update && readable && !presence.viewOnly;
   const router = useRouter();
   const unfilledCopy = useRef<DiagramSummary | null>(null);
-  const editor = useDiagramEditor(initial);
-  const saver = useDiagramSave(row.BpmnDiagramId, row.RowVer, editor.diagram, canEdit);
+  const editor = useDiagramEditor(opened.diagram);
+  const saver = useDiagramSave(row.BpmnDiagramId, opened.rowVer, editor.diagram, canEdit);
+  const { load } = editor;
+  const { status: saveStatus, rowVer: heldRowVer, reset: resetSaver } = saver;
+  const showStored = useCallback(() => {
+    load(stored);
+    resetSaver(stored, row.RowVer);
+  }, [load, resetSaver, stored, row.RowVer]);
+  useEffect(() => {
+    if (takesNewerRow(saveStatus, heldRowVer(), row.RowVer)) showStored();
+  }, [saveStatus, heldRowVer, row.RowVer, showStored]);
   useLendHistory(canEdit ? { label: M.diagramChange, ...editor } : null);
   const [connector, setConnector] = useState<FlowKind>("sequence");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
@@ -247,7 +239,10 @@ function Workspace({
           return { ok: true };
         }
       : undefined,
-    discard: onDiscard,
+    discard: () => {
+      showStored();
+      router.refresh();
+    },
   };
   const problem =
     saver.status === "failed" || saver.status === "conflict" || saver.status === "tooLarge";

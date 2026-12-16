@@ -255,10 +255,12 @@ export function useSerializedSave<T>({
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending]);
 
+  const heldRowVer = useCallback(() => rowVer.current, []);
+
   return {
     status,
     saveNow: (snapshot: T = value) => save(snapshot),
-    rowVer: () => rowVer.current,
+    rowVer: heldRowVer,
     withRowVer,
     reset,
   };
