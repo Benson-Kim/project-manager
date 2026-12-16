@@ -171,6 +171,7 @@ export function useAlertPoller(): DueAlarm[] {
 
   useVisibleInterval(poll, POLL_INTERVAL_MS, {
     enabled: !authExpired,
+    pauseWhenHidden: false,
     pauseOnOffline: true,
     runOnResume: true,
   });

@@ -5,6 +5,8 @@ import { useEffect, useRef } from "react";
 export interface UseVisibleIntervalOptions {
   /** Disable the timer altogether without unmounting the hook. Defaults to true. */
   enabled?: boolean;
+  /** Stop ticking while the tab is hidden or minimised. Defaults to true. */
+  pauseWhenHidden?: boolean;
   /** Skip ticks while navigator.onLine is false. Defaults to true. */
   pauseOnOffline?: boolean;
   /** Invoke once immediately when returning to visible/online after being paused. Defaults to false. */
@@ -28,7 +30,12 @@ export function createVisibleIntervalController(
   options: UseVisibleIntervalOptions,
   env: VisibleIntervalEnv,
 ) {
-  const { enabled = true, pauseOnOffline = true, runOnResume = false } = options;
+  const {
+    enabled = true,
+    pauseWhenHidden = true,
+    pauseOnOffline = true,
+    runOnResume = false,
+  } = options;
   const setTimer = env.setIntervalFn ?? setInterval;
   const clearTimer = env.clearIntervalFn ?? clearInterval;
 
@@ -38,7 +45,7 @@ export function createVisibleIntervalController(
 
   const isActive = () => {
     if (!enabled || disposed || intervalMs <= 0) return false;
-    if (!env.isVisible()) return false;
+    if (pauseWhenHidden && !env.isVisible()) return false;
     if (pauseOnOffline && !env.isOnline()) return false;
     return true;
   };
@@ -86,15 +93,20 @@ export function createVisibleIntervalController(
 }
 
 /**
- * Shared client polling hook: runs `callback` every `intervalMs` only while the tab is
- * visible and (by default) online, pausing cleanly in background tabs and resuming on visibility.
+ * Shared client polling hook: runs `callback` every `intervalMs`, by default only while the tab is
+ * visible and online, pausing cleanly in background tabs and resuming on visibility.
  */
 export function useVisibleInterval(
   callback: () => void | Promise<void>,
   intervalMs: number,
   options: UseVisibleIntervalOptions = {},
 ): void {
-  const { enabled = true, pauseOnOffline = true, runOnResume = false } = options;
+  const {
+    enabled = true,
+    pauseWhenHidden = true,
+    pauseOnOffline = true,
+    runOnResume = false,
+  } = options;
   const savedCallback = useRef(callback);
 
   useEffect(() => {
@@ -107,7 +119,7 @@ export function useVisibleInterval(
     const controller = createVisibleIntervalController(
       () => savedCallback.current(),
       intervalMs,
-      { enabled, pauseOnOffline, runOnResume },
+      { enabled, pauseWhenHidden, pauseOnOffline, runOnResume },
       {
         isVisible: () => typeof document === "undefined" || document.visibilityState !== "hidden",
         isOnline: () => typeof navigator === "undefined" || navigator.onLine !== false,
@@ -125,5 +137,5 @@ export function useVisibleInterval(
       window.removeEventListener("online", controller.sync);
       window.removeEventListener("offline", controller.sync);
     };
-  }, [enabled, intervalMs, pauseOnOffline, runOnResume]);
+  }, [enabled, intervalMs, pauseWhenHidden, pauseOnOffline, runOnResume]);
 }
