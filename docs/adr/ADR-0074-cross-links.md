@@ -134,6 +134,12 @@ sheet inside that area and centres it, so scrolling, resizing or editing left th
   words are measured again when the page scrolls, resizes or changes. `End{A,B}PosX/Y` is the place
   used when the words are no longer on the page, so a link is never lost from view.
 - **Out of sight.** Words scrolled out of a box of their own take the sticky with them.
+- **Both ends (2026-12-16).** A link's note is drawn only where its end is: in its record's row or
+  card, in the record's open sheet, at its words (looked for in that row or card alone), or at its
+  shape on a canvas, chart or diagram (`data-cl-place`). An end whose record is not on the screen is
+  not drawn there at all; only an end made on a page itself keeps its saved place. A link with both
+  ends on one screen has a note at each. A note on a shape follows it and cannot be dragged away: a
+  distance is stored only for words (`CK_CrossLink_WordsOffset`).
 - **The mark.** A hidden link folds to a mark at the end of its words, wherever its note was dragged.
   Any other sticky folds to the middle of its top edge, the point it was put down by.
 - **Notes of several pages.** The address of a note does not say which page is open, so the workspace

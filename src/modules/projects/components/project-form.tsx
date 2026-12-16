@@ -22,6 +22,7 @@ import type { ProjectRow } from "../schemas/project";
 import { projectFormSchema, updateProjectFormSchema } from "../schemas/project-form";
 import { PROGRESS_ROLLUP_MODES } from "@/modules/key-deliverables/schemas/wbs";
 import { WORKING_DAYS_MODES } from "@/modules/key-deliverables/schemas/work-calendar";
+import { SharedEditorToolbar, SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { notifySaved } from "@/lib/cross-window";
 import { PersonPicker } from "@/modules/people/components/person-picker";
@@ -192,390 +193,400 @@ export function ProjectForm({
         </>
       ) : null}
 
-      <fieldset disabled={!canEdit} className="flex flex-col gap-6">
-        <Panel id="charter-heading" title="Project Identity">
-          <Field label={messages.projects.name} name="projectName" errors={form.errors.projectName}>
-            <Input name="projectName" defaultValue={project?.ProjectName ?? ""} />
-          </Field>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <SharedToolbarScope>
+        <fieldset disabled={!canEdit} className="flex flex-col gap-6">
+          <SharedEditorToolbar />
+          <Panel id="charter-heading" title="Project Identity">
             <Field
-              label={messages.projects.manager}
-              name="projectManager"
-              errors={form.errors.projectManager}
+              label={messages.projects.name}
+              name="projectName"
+              errors={form.errors.projectName}
             >
-              <PersonPicker
-                personIdName="projectManagerPersonId"
-                textName="projectManager"
-                defaultPersonId={project?.ProjectManagerPersonId}
-                defaultPersonName={project?.ProjectManagerPersonName}
-                defaultText={project?.ProjectManager}
-              />
+              <Input name="projectName" defaultValue={project?.ProjectName ?? ""} />
+            </Field>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label={messages.projects.manager}
+                name="projectManager"
+                errors={form.errors.projectManager}
+              >
+                <PersonPicker
+                  personIdName="projectManagerPersonId"
+                  textName="projectManager"
+                  defaultPersonId={project?.ProjectManagerPersonId}
+                  defaultPersonName={project?.ProjectManagerPersonName}
+                  defaultText={project?.ProjectManager}
+                />
+              </Field>
+              <Field
+                label={messages.projects.businessAnalyst}
+                name="businessAnalyst"
+                errors={form.errors.businessAnalyst}
+              >
+                <PersonPicker
+                  personIdName="businessAnalystPersonId"
+                  textName="businessAnalyst"
+                  defaultPersonId={project?.BusinessAnalystPersonId}
+                  defaultPersonName={project?.BusinessAnalystPersonName}
+                  defaultText={project?.BusinessAnalyst}
+                />
+              </Field>
+              <Field
+                label={messages.projects.sponsor}
+                name="projectSponsor"
+                errors={form.errors.projectSponsor}
+              >
+                <PersonPicker
+                  personIdName="projectSponsorPersonId"
+                  textName="projectSponsor"
+                  defaultPersonId={project?.ProjectSponsorPersonId}
+                  defaultPersonName={project?.ProjectSponsorPersonName}
+                  defaultText={project?.ProjectSponsor}
+                />
+              </Field>
+              <Field
+                label={messages.projects.dateOfProject}
+                name="dateOfProject"
+                errors={form.errors.dateOfProject}
+              >
+                <DatePicker
+                  name="dateOfProject"
+                  defaultValue={toDateInput(project?.DateOfProject)}
+                />
+              </Field>
+            </div>
+            <Field label={messages.projects.mandate} name="mandate" errors={form.errors.mandate}>
+              <RichTextEditor name="mandate" defaultValue={project?.Mandate} />
             </Field>
             <Field
-              label={messages.projects.businessAnalyst}
-              name="businessAnalyst"
-              errors={form.errors.businessAnalyst}
+              label={messages.projects.problemStatement}
+              name="problemStatement"
+              errors={form.errors.problemStatement}
             >
-              <PersonPicker
-                personIdName="businessAnalystPersonId"
-                textName="businessAnalyst"
-                defaultPersonId={project?.BusinessAnalystPersonId}
-                defaultPersonName={project?.BusinessAnalystPersonName}
-                defaultText={project?.BusinessAnalyst}
-              />
+              <RichTextEditor name="problemStatement" defaultValue={project?.ProblemStatement} />
             </Field>
-            <Field
-              label={messages.projects.sponsor}
-              name="projectSponsor"
-              errors={form.errors.projectSponsor}
-            >
-              <PersonPicker
-                personIdName="projectSponsorPersonId"
-                textName="projectSponsor"
-                defaultPersonId={project?.ProjectSponsorPersonId}
-                defaultPersonName={project?.ProjectSponsorPersonName}
-                defaultText={project?.ProjectSponsor}
-              />
+            <Field label={messages.projects.currentState} name="currentState">
+              <RichTextEditor name="currentState" defaultValue={project?.CurrentState} />
             </Field>
-            <Field
-              label={messages.projects.dateOfProject}
-              name="dateOfProject"
-              errors={form.errors.dateOfProject}
-            >
-              <DatePicker name="dateOfProject" defaultValue={toDateInput(project?.DateOfProject)} />
+            <Field label={messages.projects.futureState} name="futureState">
+              <RichTextEditor name="futureState" defaultValue={project?.FutureState} />
             </Field>
-          </div>
-          <Field label={messages.projects.mandate} name="mandate" errors={form.errors.mandate}>
-            <RichTextEditor name="mandate" defaultValue={project?.Mandate} />
-          </Field>
-          <Field
-            label={messages.projects.problemStatement}
-            name="problemStatement"
-            errors={form.errors.problemStatement}
-          >
-            <RichTextEditor name="problemStatement" defaultValue={project?.ProblemStatement} />
-          </Field>
-          <Field label={messages.projects.currentState} name="currentState">
-            <RichTextEditor name="currentState" defaultValue={project?.CurrentState} />
-          </Field>
-          <Field label={messages.projects.futureState} name="futureState">
-            <RichTextEditor name="futureState" defaultValue={project?.FutureState} />
-          </Field>
-          <Field label={messages.projects.userImpact} name="userImpact">
-            <RichTextEditor name="userImpact" defaultValue={project?.UserImpact} />
-          </Field>
-        </Panel>
+            <Field label={messages.projects.userImpact} name="userImpact">
+              <RichTextEditor name="userImpact" defaultValue={project?.UserImpact} />
+            </Field>
+          </Panel>
 
-        <Panel
-          id="business-case-heading"
-          title={messages.projects.businessCaseSection}
-          testId="project-business-case"
-          collapsible
-          defaultOpen={hasBusinessCase}
-        >
-          {/* Tells the proc the field was on screen: without it a datasheet cell edit, which saves
+          <Panel
+            id="business-case-heading"
+            title={messages.projects.businessCaseSection}
+            testId="project-business-case"
+            collapsible
+            defaultOpen={hasBusinessCase}
+          >
+            {/* Tells the proc the field was on screen: without it a datasheet cell edit, which saves
               the whole row, would reach the same proc and read as "no objectives". */}
-          <input type="hidden" name="objectiveAlignmentSet" value="on" />
-          <Field
-            label={messages.projects.objectiveAlignment}
-            name="objectiveAlignment[]"
-            errors={form.errors["objectiveAlignment[]"]}
-          >
-            <LabelMultiSelect
-              list="project.objective-alignment"
+            <input type="hidden" name="objectiveAlignmentSet" value="on" />
+            <Field
+              label={messages.projects.objectiveAlignment}
               name="objectiveAlignment[]"
-              defaultValue={project?.ObjectiveAlignment ?? []}
-              disabled={!canEdit}
-              removeLabel={messages.projects.removeObjective}
-              emptyPlaceholder={messages.projects.objectiveAlignmentEmpty}
-              onChange={() => setIsDirty(true)}
-            />
-          </Field>
-          <Field
-            label={messages.projects.doNothing}
-            name="doNothing"
-            errors={form.errors.doNothing}
-          >
-            <RichTextEditor name="doNothing" defaultValue={project?.DoNothing} />
-          </Field>
-          <Field
-            label={messages.projects.alternativeSolutions}
-            name="alternativeSolutions"
-            errors={form.errors.alternativeSolutions}
-          >
-            <RichTextEditor
+              errors={form.errors["objectiveAlignment[]"]}
+            >
+              <LabelMultiSelect
+                list="project.objective-alignment"
+                name="objectiveAlignment[]"
+                defaultValue={project?.ObjectiveAlignment ?? []}
+                disabled={!canEdit}
+                removeLabel={messages.projects.removeObjective}
+                emptyPlaceholder={messages.projects.objectiveAlignmentEmpty}
+                onChange={() => setIsDirty(true)}
+              />
+            </Field>
+            <Field
+              label={messages.projects.doNothing}
+              name="doNothing"
+              errors={form.errors.doNothing}
+            >
+              <RichTextEditor name="doNothing" defaultValue={project?.DoNothing} />
+            </Field>
+            <Field
+              label={messages.projects.alternativeSolutions}
               name="alternativeSolutions"
-              defaultValue={project?.AlternativeSolutions}
-            />
-          </Field>
-          <Field
-            label={messages.projects.expectedBenefits}
-            name="expectedBenefits"
-            errors={form.errors.expectedBenefits}
-          >
-            <RichTextEditor name="expectedBenefits" defaultValue={project?.ExpectedBenefits} />
-          </Field>
-          <Field
-            label={messages.projects.successMetrics}
-            name="successMetrics"
-            errors={form.errors.successMetrics}
-          >
-            <RichTextEditor name="successMetrics" defaultValue={project?.SuccessMetrics} />
-          </Field>
-          <Field
-            label={messages.projects.estimatedRoi}
-            name="estimatedRoi"
-            errors={form.errors.estimatedRoi}
-          >
-            <Input
+              errors={form.errors.alternativeSolutions}
+            >
+              <RichTextEditor
+                name="alternativeSolutions"
+                defaultValue={project?.AlternativeSolutions}
+              />
+            </Field>
+            <Field
+              label={messages.projects.expectedBenefits}
+              name="expectedBenefits"
+              errors={form.errors.expectedBenefits}
+            >
+              <RichTextEditor name="expectedBenefits" defaultValue={project?.ExpectedBenefits} />
+            </Field>
+            <Field
+              label={messages.projects.successMetrics}
+              name="successMetrics"
+              errors={form.errors.successMetrics}
+            >
+              <RichTextEditor name="successMetrics" defaultValue={project?.SuccessMetrics} />
+            </Field>
+            <Field
+              label={messages.projects.estimatedRoi}
               name="estimatedRoi"
-              defaultValue={project?.EstimatedRoi ?? ""}
-              placeholder={messages.projects.estimatedRoiPlaceholder}
-            />
-          </Field>
-        </Panel>
-
-        <Panel
-          id="project-scope-heading"
-          title={messages.projects.scopeSection}
-          testId="project-scope"
-          collapsible
-          defaultOpen={hasScope}
-        >
-          <Field
-            label={messages.projects.projectScope}
-            name="projectScope"
-            errors={form.errors.projectScope}
-          >
-            <RichTextEditor name="projectScope" defaultValue={project?.ProjectScope} />
-          </Field>
-          <Field
-            label={messages.projects.keyDependencies}
-            name="keyDependencies"
-            errors={form.errors.keyDependencies}
-          >
-            <RichTextEditor name="keyDependencies" defaultValue={project?.KeyDependencies} />
-          </Field>
-        </Panel>
-
-        {milestones}
-
-        <Panel id="schedule-heading" title={messages.projects.scheduleSection}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
-              label={messages.projects.phase}
-              name="projectPhase"
-              errors={form.errors.projectPhase}
+              errors={form.errors.estimatedRoi}
             >
-              <ListSelect
-                list="project.phase"
-                current={project?.ProjectPhase}
+              <Input
+                name="estimatedRoi"
+                defaultValue={project?.EstimatedRoi ?? ""}
+                placeholder={messages.projects.estimatedRoiPlaceholder}
+              />
+            </Field>
+          </Panel>
+
+          <Panel
+            id="project-scope-heading"
+            title={messages.projects.scopeSection}
+            testId="project-scope"
+            collapsible
+            defaultOpen={hasScope}
+          >
+            <Field
+              label={messages.projects.projectScope}
+              name="projectScope"
+              errors={form.errors.projectScope}
+            >
+              <RichTextEditor name="projectScope" defaultValue={project?.ProjectScope} />
+            </Field>
+            <Field
+              label={messages.projects.keyDependencies}
+              name="keyDependencies"
+              errors={form.errors.keyDependencies}
+            >
+              <RichTextEditor name="keyDependencies" defaultValue={project?.KeyDependencies} />
+            </Field>
+          </Panel>
+
+          {milestones}
+
+          <Panel id="schedule-heading" title={messages.projects.scheduleSection}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label={messages.projects.phase}
                 name="projectPhase"
-                defaultValue={project?.ProjectPhase ?? ""}
+                errors={form.errors.projectPhase}
               >
-                <option value="">{messages.projects.none}</option>
-              </ListSelect>
-            </Field>
-            <Field
-              label={messages.projects.status}
-              name="projectStatus"
-              errors={form.errors.projectStatus}
-            >
-              <ListSelect
-                list="project.status"
-                current={project?.ProjectStatus}
+                <ListSelect
+                  list="project.phase"
+                  current={project?.ProjectPhase}
+                  name="projectPhase"
+                  defaultValue={project?.ProjectPhase ?? ""}
+                >
+                  <option value="">{messages.projects.none}</option>
+                </ListSelect>
+              </Field>
+              <Field
+                label={messages.projects.status}
                 name="projectStatus"
-                defaultValue={project?.ProjectStatus ?? ""}
+                errors={form.errors.projectStatus}
               >
-                <option value="">{messages.projects.none}</option>
-              </ListSelect>
-            </Field>
-            <Field
-              label={messages.projects.startDate}
-              name="startDate"
-              errors={form.errors.startDate}
-            >
-              <DatePicker name="startDate" defaultValue={toDateInput(project?.StartDate)} />
-            </Field>
-            <Field label={messages.projects.endDate} name="endDate" errors={form.errors.endDate}>
-              <DatePicker name="endDate" defaultValue={toDateInput(project?.EndDate)} />
-            </Field>
-            <Field
-              label={messages.projects.estimatedCompletion}
-              name="estimatedCompletionDate"
-              errors={form.errors.estimatedCompletionDate}
-            >
-              <DatePicker
+                <ListSelect
+                  list="project.status"
+                  current={project?.ProjectStatus}
+                  name="projectStatus"
+                  defaultValue={project?.ProjectStatus ?? ""}
+                >
+                  <option value="">{messages.projects.none}</option>
+                </ListSelect>
+              </Field>
+              <Field
+                label={messages.projects.startDate}
+                name="startDate"
+                errors={form.errors.startDate}
+              >
+                <DatePicker name="startDate" defaultValue={toDateInput(project?.StartDate)} />
+              </Field>
+              <Field label={messages.projects.endDate} name="endDate" errors={form.errors.endDate}>
+                <DatePicker name="endDate" defaultValue={toDateInput(project?.EndDate)} />
+              </Field>
+              <Field
+                label={messages.projects.estimatedCompletion}
                 name="estimatedCompletionDate"
-                defaultValue={toDateInput(project?.EstimatedCompletionDate)}
-              />
-            </Field>
-            <Field
-              label={messages.keyDeliverables.schedule.workingDays}
-              name="workingDaysMode"
-              errors={form.errors.workingDaysMode}
-            >
-              <Select
+                errors={form.errors.estimatedCompletionDate}
+              >
+                <DatePicker
+                  name="estimatedCompletionDate"
+                  defaultValue={toDateInput(project?.EstimatedCompletionDate)}
+                />
+              </Field>
+              <Field
+                label={messages.keyDeliverables.schedule.workingDays}
                 name="workingDaysMode"
-                data-testid="project-working-days"
-                defaultValue={project?.WorkingDaysMode ?? "Calendar"}
+                errors={form.errors.workingDaysMode}
               >
-                {WORKING_DAYS_MODES.map((mode) => (
-                  <option key={mode} value={mode}>
-                    {messages.keyDeliverables.schedule.workingDaysModes[mode]}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field
-              label={messages.keyDeliverables.schedule.rollupMode}
-              name="progressRollupMode"
-              errors={form.errors.progressRollupMode}
-            >
-              <Select
+                <Select
+                  name="workingDaysMode"
+                  data-testid="project-working-days"
+                  defaultValue={project?.WorkingDaysMode ?? "Calendar"}
+                >
+                  {WORKING_DAYS_MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {messages.keyDeliverables.schedule.workingDaysModes[mode]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label={messages.keyDeliverables.schedule.rollupMode}
                 name="progressRollupMode"
-                data-testid="project-rollup-mode"
-                defaultValue={project?.ProgressRollupMode ?? "Duration"}
+                errors={form.errors.progressRollupMode}
               >
-                {PROGRESS_ROLLUP_MODES.map((mode) => (
-                  <option key={mode} value={mode}>
-                    {messages.keyDeliverables.schedule.rollupModes[mode]}
-                  </option>
-                ))}
-              </Select>
+                <Select
+                  name="progressRollupMode"
+                  data-testid="project-rollup-mode"
+                  defaultValue={project?.ProgressRollupMode ?? "Duration"}
+                >
+                  {PROGRESS_ROLLUP_MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {messages.keyDeliverables.schedule.rollupModes[mode]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field label={messages.projects.statusComments} name="projectStatusCom">
+              <Textarea name="projectStatusCom" defaultValue={project?.ProjectStatusCom ?? ""} />
             </Field>
-          </div>
-          <Field label={messages.projects.statusComments} name="projectStatusCom">
-            <Textarea name="projectStatusCom" defaultValue={project?.ProjectStatusCom ?? ""} />
-          </Field>
-        </Panel>
+          </Panel>
 
-        <Panel id="details-heading" title={messages.projects.detailsSection}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
-              label={messages.projects.priority}
-              name="projectPriority"
-              errors={form.errors.projectPriority}
-            >
-              <ListSelect
-                list="project.priority"
-                current={project?.ProjectPriority}
+          <Panel id="details-heading" title={messages.projects.detailsSection}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label={messages.projects.priority}
                 name="projectPriority"
-                defaultValue={project?.ProjectPriority ?? ""}
+                errors={form.errors.projectPriority}
               >
-                <option value="">{messages.projects.none}</option>
-              </ListSelect>
-            </Field>
-            <Field
-              label={messages.projects.riskLevel}
-              name="riskLevel"
-              errors={form.errors.riskLevel}
-            >
-              <ListSelect
-                list="project.risk-level"
-                current={project?.RiskLevel}
+                <ListSelect
+                  list="project.priority"
+                  current={project?.ProjectPriority}
+                  name="projectPriority"
+                  defaultValue={project?.ProjectPriority ?? ""}
+                >
+                  <option value="">{messages.projects.none}</option>
+                </ListSelect>
+              </Field>
+              <Field
+                label={messages.projects.riskLevel}
                 name="riskLevel"
-                defaultValue={project?.RiskLevel ?? ""}
+                errors={form.errors.riskLevel}
               >
-                <option value="">{messages.projects.none}</option>
-              </ListSelect>
+                <ListSelect
+                  list="project.risk-level"
+                  current={project?.RiskLevel}
+                  name="riskLevel"
+                  defaultValue={project?.RiskLevel ?? ""}
+                >
+                  <option value="">{messages.projects.none}</option>
+                </ListSelect>
+              </Field>
+              <Field
+                label={messages.projects.existingBusinessModel}
+                name="existBusMod"
+                errors={form.errors.existBusMod}
+              >
+                <Input name="existBusMod" defaultValue={project?.ExistBusMod ?? ""} />
+              </Field>
+            </div>
+            <Field label={messages.projects.docs} name="projectDocs">
+              <Textarea name="projectDocs" defaultValue={project?.ProjectDocs ?? ""} />
             </Field>
-            <Field
-              label={messages.projects.existingBusinessModel}
-              name="existBusMod"
-              errors={form.errors.existBusMod}
-            >
-              <Input name="existBusMod" defaultValue={project?.ExistBusMod ?? ""} />
-            </Field>
-          </div>
-          <Field label={messages.projects.docs} name="projectDocs">
-            <Textarea name="projectDocs" defaultValue={project?.ProjectDocs ?? ""} />
-          </Field>
-          <Switch
-            name="similarProject"
-            label={messages.projects.similarProject}
-            defaultChecked={project?.SimilarProject ?? false}
-          />
-        </Panel>
+            <Switch
+              name="similarProject"
+              label={messages.projects.similarProject}
+              defaultChecked={project?.SimilarProject ?? false}
+            />
+          </Panel>
 
-        <Panel id="financing-heading" title={messages.projects.financingSection}>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Switch name="do" label={messages.projects.flagDo} defaultChecked={project?.DO} />
-            <Switch name="da" label={messages.projects.flagDa} defaultChecked={project?.DA} />
-            <Switch name="das" label={messages.projects.flagDas} defaultChecked={project?.DAS} />
-            <Switch name="a1" label={messages.projects.flagA1} defaultChecked={project?.A1} />
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
-              label={messages.projects.poRequisitionStatus}
-              name="poRequisitionStatus"
-              errors={form.errors.poRequisitionStatus}
-            >
-              <ListSelect
-                list="project.po-requisition-status"
-                current={project?.PoRequisitionStatus}
+          <Panel id="financing-heading" title={messages.projects.financingSection}>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Switch name="do" label={messages.projects.flagDo} defaultChecked={project?.DO} />
+              <Switch name="da" label={messages.projects.flagDa} defaultChecked={project?.DA} />
+              <Switch name="das" label={messages.projects.flagDas} defaultChecked={project?.DAS} />
+              <Switch name="a1" label={messages.projects.flagA1} defaultChecked={project?.A1} />
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label={messages.projects.poRequisitionStatus}
                 name="poRequisitionStatus"
-                defaultValue={project?.PoRequisitionStatus ?? ""}
+                errors={form.errors.poRequisitionStatus}
               >
-                <option value="">{messages.projects.none}</option>
-              </ListSelect>
-            </Field>
-            <Field
-              label={messages.projects.requisitionStatus}
-              name="requisitionStatus"
-              errors={form.errors.requisitionStatus}
-            >
-              <ListSelect
-                list="project.requisition-status"
-                current={project?.RequisitionStatus}
+                <ListSelect
+                  list="project.po-requisition-status"
+                  current={project?.PoRequisitionStatus}
+                  name="poRequisitionStatus"
+                  defaultValue={project?.PoRequisitionStatus ?? ""}
+                >
+                  <option value="">{messages.projects.none}</option>
+                </ListSelect>
+              </Field>
+              <Field
+                label={messages.projects.requisitionStatus}
                 name="requisitionStatus"
-                defaultValue={project?.RequisitionStatus ?? ""}
+                errors={form.errors.requisitionStatus}
               >
-                <option value="">{messages.projects.none}</option>
-              </ListSelect>
-            </Field>
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
-              label={messages.projects.financingSource}
-              name="financingSource"
-              errors={form.errors.financingSource}
-            >
-              <Input name="financingSource" defaultValue={project?.FinancingSource ?? ""} />
-            </Field>
-            <Field
-              label={messages.projects.financingCost}
-              name="financingCost"
-              errors={form.errors.financingCost}
-            >
-              <Input
+                <ListSelect
+                  list="project.requisition-status"
+                  current={project?.RequisitionStatus}
+                  name="requisitionStatus"
+                  defaultValue={project?.RequisitionStatus ?? ""}
+                >
+                  <option value="">{messages.projects.none}</option>
+                </ListSelect>
+              </Field>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label={messages.projects.financingSource}
+                name="financingSource"
+                errors={form.errors.financingSource}
+              >
+                <Input name="financingSource" defaultValue={project?.FinancingSource ?? ""} />
+              </Field>
+              <Field
+                label={messages.projects.financingCost}
                 name="financingCost"
-                inputMode="decimal"
-                defaultValue={project?.FinancingCost ?? ""}
-              />
-            </Field>
-            <Field
-              label={messages.projects.recurrentCost}
-              name="recurrentCost"
-              errors={form.errors.recurrentCost}
-            >
-              <Input
+                errors={form.errors.financingCost}
+              >
+                <Input
+                  name="financingCost"
+                  inputMode="decimal"
+                  defaultValue={project?.FinancingCost ?? ""}
+                />
+              </Field>
+              <Field
+                label={messages.projects.recurrentCost}
                 name="recurrentCost"
-                inputMode="decimal"
-                defaultValue={project?.RecurrentCost ?? ""}
-              />
+                errors={form.errors.recurrentCost}
+              >
+                <Input
+                  name="recurrentCost"
+                  inputMode="decimal"
+                  defaultValue={project?.RecurrentCost ?? ""}
+                />
+              </Field>
+            </div>
+            <Switch
+              name="purchaseEquipment"
+              label={messages.projects.purchaseEquipment}
+              defaultChecked={project?.PurchaseEquipment}
+            />
+            <Field label={messages.projects.equipmentNotes} name="equipmentNotes">
+              <Textarea name="equipmentNotes" defaultValue={project?.EquipmentNotes ?? ""} />
             </Field>
-          </div>
-          <Switch
-            name="purchaseEquipment"
-            label={messages.projects.purchaseEquipment}
-            defaultChecked={project?.PurchaseEquipment}
-          />
-          <Field label={messages.projects.equipmentNotes} name="equipmentNotes">
-            <Textarea name="equipmentNotes" defaultValue={project?.EquipmentNotes ?? ""} />
-          </Field>
-        </Panel>
-      </fieldset>
+          </Panel>
+        </fieldset>
+      </SharedToolbarScope>
 
       <div className="flex flex-wrap items-center gap-2">
         {canEdit ? (

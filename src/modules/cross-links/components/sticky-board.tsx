@@ -30,6 +30,8 @@ export interface BoardSticky {
   x: number;
   y: number;
   readOnly?: boolean;
+  /** Stays beside what it was made on, so it cannot be dragged away. */
+  fixed?: boolean;
   maxLength?: number;
   placeholder?: string;
   heading?: ReactNode;
@@ -187,7 +189,7 @@ export function StickyBoard({
             className={`${moving ? "cursor-grabbing shadow-lg" : ""} ${
               note.attention ? "ring-2 ring-focus ring-offset-2" : ""
             }`}
-            onDragStart={(event) => startDrag(event, note)}
+            onDragStart={note.fixed ? undefined : (event) => startDrag(event, note)}
             onColor={(color) => onColor(note.key, color)}
             onText={(text) => onText(note.key, text)}
             onRemove={() => onRemove(note.key)}

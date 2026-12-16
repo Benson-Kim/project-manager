@@ -34,15 +34,14 @@ async function expectCreated(page: Page, form: string) {
 }
 
 async function addTextColumn(page: Page, title: string) {
-  await (await tool(page, "register-columns")).click();
+  await (await tool(page, "table-layout")).click();
   const dialog = page.getByRole("dialog", { name: title });
   await expect(dialog.getByTestId("register-column")).toHaveCount(0);
+  await dialog.getByTestId("register-column-add").click();
   await dialog.getByTestId("register-column-add-name").fill(COLUMN);
   await dialog.getByTestId("register-column-add-kind").selectOption("text");
-  await dialog.getByTestId("register-column-add-save").click();
-  await expect(dialog.getByTestId("register-column")).toHaveCount(1, { timeout: 30_000 });
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await dialog.getByTestId("register-columns-save").click();
+  await expect(dialog).toBeHidden({ timeout: 30_000 });
   await expect(header(page, COLUMN)).toBeVisible({ timeout: 30_000 });
 }
 
@@ -70,18 +69,18 @@ async function expectOnMainMenu(
   await expect(page.getByRole("textbox", { name: cell(COLUMN, row) })).toHaveValue(value, {
     timeout: 30_000,
   });
-  await expect(await tool(page, "register-columns")).toBeVisible();
+  await expect(await tool(page, "table-layout")).toBeVisible();
 
   await page.goto(`${path}?view=list`);
   await expect(page.getByTestId("data-view-table")).toBeVisible({ timeout: 30_000 });
   await expect(header(page, COLUMN)).toHaveCount(0);
-  await (await tool(page, "register-columns")).click();
+  await (await tool(page, "table-layout")).click();
   await expect(page.getByTestId("register-columns-dialog")).toBeVisible();
   await expect(page.getByTestId("register-column-add")).toHaveCount(0);
   await page.keyboard.press("Escape");
 }
 
-/** Renames a built-in column in the open list, closes the dialog and answers the question. */
+/** Renames a built-in column in the open list, saves it and answers the question. */
 async function renameColumn(
   page: Page,
   {
@@ -91,12 +90,10 @@ async function renameColumn(
     everywhere,
   }: { title: string; key: string; name: string; everywhere: boolean },
 ) {
-  await (await tool(page, "register-columns")).click();
+  await (await tool(page, "table-layout")).click();
   const dialog = page.getByRole("dialog", { name: title });
   await dialog.getByTestId(`register-label-${key}-name`).fill(name);
-  await dialog.getByTestId(`register-label-${key}-save`).click();
-  await expect(dialog.getByTestId(`register-label-${key}-reset`)).toBeVisible({ timeout: 30_000 });
-  await page.keyboard.press("Escape");
+  await dialog.getByTestId("register-columns-save").click();
   const E = messages.customColumns.everywhere;
   const question = page.getByRole("dialog", { name: E.title });
   await question.getByRole("button", { name: everywhere ? E.yes : E.no, exact: true }).click();
@@ -227,11 +224,11 @@ test.describe("column names reused everywhere", () => {
 
       // Back to the default names, for the next run.
       await page.goto(`${list.main}?view=list`);
-      await (await tool(page, "register-columns")).click();
+      await (await tool(page, "table-layout")).click();
       const reset = page.getByTestId(`register-label-${list.key}-reset`);
       await reset.click();
-      await expect(reset).toHaveCount(0, { timeout: 30_000 });
-      await page.keyboard.press("Escape");
+      await expect(reset).toHaveCount(0);
+      await page.getByTestId("register-columns-save").click();
       const question = page.getByRole("dialog", { name: messages.customColumns.everywhere.title });
       await question.getByTestId("register-names-question-yes").click();
       await expect(question).toBeHidden({ timeout: 30_000 });

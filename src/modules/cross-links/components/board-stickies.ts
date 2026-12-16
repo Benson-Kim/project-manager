@@ -1,43 +1,50 @@
 import { STICKY_MARK_WIDTH, clampPlace, stickySeat } from "@/lib/sticky/palette";
-import type { CrossLinkItem } from "../schemas/cross-link";
+import type { CrossLinkEndpointDto, CrossLinkItem } from "../schemas/cross-link";
+import { isWorkspaceScopedModule } from "../schemas/location";
 import type { WordPlace } from "./use-word-places";
 
+type PlaceInFrame = Omit<WordPlace, "frame">;
+
 /**
- * The cross-links this screen draws as sticky notes. A link whose end sits in a slot on the page
- * is already marked beside that text, so it is left alone; the rest are notes on the board. A
- * link with both ends on this screen is one note, not two.
+ * Where on this screen a link's end is: beside its record's row or card, in the sheet its record
+ * is open in, or on the page itself. Null when the record is not on the screen now, and then the
+ * link is not drawn: a note anywhere else would point at the wrong thing. A shape is what a canvas,
+ * a chart or a process diagram draws for it, with no row to hold the link.
  */
-export function crossLinksOnBoard(
-  links: readonly CrossLinkItem[],
-  mountedAnchorKeys: ReadonlySet<string>,
-): CrossLinkItem[] {
-  const placed: CrossLinkItem[] = [];
-  const seen = new Set<number>();
-  for (const link of links) {
-    const key = link.here.anchorKey;
-    if (key && mountedAnchorKeys.has(key)) continue;
-    if (seen.has(link.crossLinkId)) continue;
-    if (isSameScreenBothEnds(link) && !hasMountedEnd(link, mountedAnchorKeys)) {
-      seen.add(link.crossLinkId);
-    }
-    placed.push(link);
-  }
-  return placed;
+export type EndHome =
+  { at: "row" | "shape"; anchorKey: string } | { at: "record" } | { at: "page" } | null;
+
+export interface ScreenNow {
+  mountedAnchorKeys: ReadonlySet<string>;
+  /** What the shapes drawn on the screen now stand for (`data-cl-place`). */
+  shapeAnchorKeys: ReadonlySet<string>;
+  /** The record the address names as open, on a screen that lists records. */
+  openRecordId: number | null;
 }
 
-function isSameScreenBothEnds(link: CrossLinkItem): boolean {
-  return (
-    link.endA.moduleKey === link.endB.moduleKey &&
-    (link.endA.projectId ?? null) === (link.endB.projectId ?? null) &&
-    (link.endA.entityId ?? null) === (link.endB.entityId ?? null)
-  );
+export function endHome(
+  end: Pick<CrossLinkEndpointDto, "moduleKey" | "entityId" | "anchorKey">,
+  now: ScreenNow,
+): EndHome {
+  const recordId = isWorkspaceScopedModule(end.moduleKey) ? null : end.entityId;
+  const anchorKey = end.anchorKey ?? (recordId === null ? null : `row:${recordId}`);
+  if (anchorKey === null) return { at: "page" };
+  const open = recordId !== null && recordId === now.openRecordId;
+  if (open && !end.anchorKey) return { at: "record" };
+  if (now.mountedAnchorKeys.has(anchorKey)) return { at: "row", anchorKey };
+  if (now.shapeAnchorKeys.has(anchorKey)) return { at: "shape", anchorKey };
+  return open ? { at: "record" } : null;
 }
 
-function hasMountedEnd(link: CrossLinkItem, mounted: ReadonlySet<string>): boolean {
-  return Boolean(
-    (link.endA.anchorKey && mounted.has(link.endA.anchorKey)) ||
-    (link.endB.anchorKey && mounted.has(link.endB.anchorKey)),
-  );
+/** Names one end's note on the board; a link with both its ends on one screen has two. */
+export function crossLinkKey(link: CrossLinkItem): string {
+  const { endA, endB } = link;
+  const oneScreen =
+    endA.moduleKey === endB.moduleKey &&
+    (isWorkspaceScopedModule(endA.moduleKey)
+      ? endA.entityId === endB.entityId
+      : endA.projectId === endB.projectId);
+  return oneScreen && link.side === "B" ? `link-${link.crossLinkId}-b` : `link-${link.crossLinkId}`;
 }
 
 /**
@@ -59,7 +66,7 @@ const UNDER_THE_WORDS = 4;
  */
 export function placeByWords(
   link: CrossLinkItem,
-  words: WordPlace,
+  words: PlaceInFrame,
 ): { x: number; y: number; mark: { x: number; y: number } } {
   const away = link.here.fromWords ?? { x: 0, y: UNDER_THE_WORDS };
   return {
@@ -75,7 +82,7 @@ export function placeByWords(
 /** How far from the end of its words a note was put down. */
 export function offsetFromWords(
   place: { x: number; y: number },
-  words: WordPlace,
+  words: PlaceInFrame,
 ): { x: number; y: number } {
   return { x: place.x - words.x, y: place.y - words.bottom };
 }

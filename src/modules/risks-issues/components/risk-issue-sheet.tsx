@@ -11,10 +11,12 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Input, Switch } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
+import { SharedEditorToolbar, SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
@@ -237,238 +239,265 @@ export function RiskIssueSheet({
             </>
           ) : null}
 
-          <fieldset
-            disabled={!canEdit}
-            className="flex flex-col gap-5"
-            onChange={() => setIsDirty(true)}
-          >
-            <Field
-              label={messages.risksIssues.description}
-              name="description"
-              errors={form.errors.description}
+          <SharedToolbarScope>
+            <fieldset
+              disabled={!canEdit}
+              className="flex flex-col gap-5"
+              onChange={() => setIsDirty(true)}
             >
-              <RichTextEditor name="description" defaultValue={item?.Description} />
-            </Field>
-
-            <Field
-              label={messages.risksIssues.category}
-              name="category"
-              errors={form.errors.category}
-            >
-              <ListSelect
-                list="risk-issue.category"
-                current={item?.Category}
-                name="category"
-                defaultValue={item ? (item.Category ?? "") : RISK_ISSUE_CATEGORY.risk}
+              <SharedEditorToolbar />
+              <Field
+                label={messages.risksIssues.description}
+                name="description"
+                errors={form.errors.description}
               >
-                <option value="">{messages.risksIssues.categoryNone}</option>
-              </ListSelect>
-            </Field>
+                <RichTextEditor name="description" defaultValue={item?.Description} />
+              </Field>
 
-            <Field label={messages.risksIssues.status} name="status" errors={form.errors.status}>
-              <ListSelect
-                list="risk-issue.status"
-                current={item?.Status}
-                name="status"
-                defaultValue={item ? (item.Status ?? "") : RISK_ISSUE_STATUS.open}
-              >
-                <option value="">{messages.risksIssues.statusNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field
-              label={messages.risksIssues.priority}
-              name="priority"
-              errors={form.errors.priority}
-            >
-              <ListSelect
-                list="risk-issue.priority"
-                current={item?.Priority}
-                name="priority"
-                defaultValue={item?.Priority ?? ""}
-              >
-                <option value="">{messages.risksIssues.priorityNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field label={messages.risksIssues.impact} name="impact" errors={form.errors.impact}>
-              <ListSelect
-                list="risk-issue.impact"
-                current={item?.Impact}
-                name="impact"
-                defaultValue={item?.Impact ?? ""}
-              >
-                <option value="">{messages.risksIssues.impactNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field
-              label={messages.risksIssues.probability}
-              name="probability"
-              errors={form.errors.probability}
-            >
-              <ListSelect
-                list="risk-issue.probability"
-                current={item?.Probability}
-                name="probability"
-                defaultValue={item?.Probability ?? ""}
-              >
-                <option value="">{messages.risksIssues.probabilityNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field label={messages.risksIssues.owner} name="owner" errors={form.errors.owner}>
-              <PersonPicker
-                personIdName="ownerPersonId"
-                textName="owner"
-                defaultPersonId={item?.OwnerPersonId}
-                defaultPersonName={item?.OwnerPersonName}
-                defaultText={item?.Owner}
-              />
-            </Field>
-
-            <Field
-              label={messages.risksIssues.dateIdentified}
-              name="dateIdentified"
-              errors={form.errors.dateIdentified}
-            >
-              <Input
-                type="date"
-                name="dateIdentified"
-                defaultValue={toDateInput(item?.DateIdentified)}
-              />
-            </Field>
-
-            <Field label={messages.risksIssues.dueDate} name="dueDate" errors={form.errors.dueDate}>
-              <Input type="date" name="dueDate" defaultValue={toDateInput(item?.DueDate)} />
-            </Field>
-
-            <Field
-              label={messages.visibility.label}
-              name="visibilityScope"
-              errors={form.errors.visibilityScope}
-            >
-              <VisibilitySelect
-                name="visibilityScope"
-                defaultValue={item?.VisibilityScope ?? "Shared"}
-                isExternal={isExternal}
-                testId="risk-issue-visibility"
-              />
-            </Field>
-
-            <Field
-              label={messages.risksIssues.mitigationPlan}
-              name="mitigationPlan"
-              errors={form.errors.mitigationPlan}
-            >
-              <RichTextEditor name="mitigationPlan" defaultValue={item?.MitigationPlan} />
-            </Field>
-            {issueControl ? (
-              <>
+              <div className={FIELD_PAIR}>
                 <Field
-                  label={messages.risksIssues.issueType}
-                  name="issueType"
-                  errors={form.errors.issueType}
+                  label={messages.risksIssues.category}
+                  name="category"
+                  errors={form.errors.category}
                 >
                   <ListSelect
-                    list="risk-issue.issue-type"
-                    current={item?.IssueType}
-                    name="issueType"
-                    defaultValue={item?.IssueType ?? ""}
+                    list="risk-issue.category"
+                    current={item?.Category}
+                    name="category"
+                    defaultValue={item ? (item.Category ?? "") : RISK_ISSUE_CATEGORY.risk}
                   >
-                    <option value="">{messages.risksIssues.issueTypeNone}</option>
+                    <option value="">{messages.risksIssues.categoryNone}</option>
                   </ListSelect>
                 </Field>
 
                 <Field
-                  label={messages.risksIssues.severity}
-                  name="severity"
-                  errors={form.errors.severity}
+                  label={messages.risksIssues.status}
+                  name="status"
+                  errors={form.errors.status}
                 >
                   <ListSelect
-                    list="risk-issue.severity"
-                    current={item?.Severity}
-                    name="severity"
-                    defaultValue={item?.Severity ?? ""}
+                    list="risk-issue.status"
+                    current={item?.Status}
+                    name="status"
+                    defaultValue={item ? (item.Status ?? "") : RISK_ISSUE_STATUS.open}
                   >
-                    <option value="">{messages.risksIssues.severityNone}</option>
+                    <option value="">{messages.risksIssues.statusNone}</option>
+                  </ListSelect>
+                </Field>
+              </div>
+
+              <div className={FIELD_PAIR}>
+                <Field
+                  label={messages.risksIssues.priority}
+                  name="priority"
+                  errors={form.errors.priority}
+                >
+                  <ListSelect
+                    list="risk-issue.priority"
+                    current={item?.Priority}
+                    name="priority"
+                    defaultValue={item?.Priority ?? ""}
+                  >
+                    <option value="">{messages.risksIssues.priorityNone}</option>
                   </ListSelect>
                 </Field>
 
                 <Field
-                  label={messages.risksIssues.raisedBy}
-                  name="raisedBy"
-                  errors={form.errors.raisedBy}
+                  label={messages.risksIssues.impact}
+                  name="impact"
+                  errors={form.errors.impact}
                 >
-                  <Input name="raisedBy" maxLength={255} defaultValue={item?.RaisedBy ?? ""} />
+                  <ListSelect
+                    list="risk-issue.impact"
+                    current={item?.Impact}
+                    name="impact"
+                    defaultValue={item?.Impact ?? ""}
+                  >
+                    <option value="">{messages.risksIssues.impactNone}</option>
+                  </ListSelect>
+                </Field>
+              </div>
+
+              <div className={FIELD_PAIR}>
+                <Field
+                  label={messages.risksIssues.probability}
+                  name="probability"
+                  errors={form.errors.probability}
+                >
+                  <ListSelect
+                    list="risk-issue.probability"
+                    current={item?.Probability}
+                    name="probability"
+                    defaultValue={item?.Probability ?? ""}
+                  >
+                    <option value="">{messages.risksIssues.probabilityNone}</option>
+                  </ListSelect>
                 </Field>
 
-                <Field
-                  label={messages.risksIssues.reportAuthor}
-                  name="reportAuthor"
-                  errors={form.errors.reportAuthor}
-                >
-                  <Input
-                    name="reportAuthor"
-                    maxLength={255}
-                    defaultValue={item?.ReportAuthor ?? ""}
+                <Field label={messages.risksIssues.owner} name="owner" errors={form.errors.owner}>
+                  <PersonPicker
+                    personIdName="ownerPersonId"
+                    textName="owner"
+                    defaultPersonId={item?.OwnerPersonId}
+                    defaultPersonName={item?.OwnerPersonName}
+                    defaultText={item?.Owner}
                   />
                 </Field>
+              </div>
 
+              <div className={FIELD_PAIR}>
                 <Field
-                  label={messages.risksIssues.affectedDeliverable}
-                  name="affectedDeliverableId"
-                  errors={form.errors.affectedDeliverableId}
-                >
-                  <DeliverableCombobox
-                    projectId={projectId}
-                    name="affectedDeliverableId"
-                    defaultValue={
-                      item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""
-                    }
-                    emptyLabel={messages.risksIssues.affectedDeliverableNone}
-                    options={deliverables.map((d) => ({ value: String(d.id), label: d.label }))}
-                  />
-                </Field>
-
-                <Field
-                  label={messages.risksIssues.impactAnalysis}
-                  name="impactAnalysis"
-                  errors={form.errors.impactAnalysis}
-                >
-                  <RichTextEditor name="impactAnalysis" defaultValue={item?.ImpactAnalysis} />
-                </Field>
-
-                <Field
-                  label={messages.risksIssues.recommendation}
-                  name="recommendation"
-                  errors={form.errors.recommendation}
-                >
-                  <RichTextEditor name="recommendation" defaultValue={item?.Recommendation} />
-                </Field>
-
-                <Field
-                  label={messages.risksIssues.closureDate}
-                  name="closureDate"
-                  errors={form.errors.closureDate}
+                  label={messages.risksIssues.dateIdentified}
+                  name="dateIdentified"
+                  errors={form.errors.dateIdentified}
                 >
                   <Input
                     type="date"
-                    name="closureDate"
-                    defaultValue={toDateInput(item?.ClosureDate)}
+                    name="dateIdentified"
+                    defaultValue={toDateInput(item?.DateIdentified)}
                   />
                 </Field>
 
-                <Switch
-                  name="formalReportRequired"
-                  label={messages.risksIssues.formalReportRequired}
-                  defaultChecked={item?.FormalReportRequired ?? false}
-                />
-              </>
-            ) : null}
+                <Field
+                  label={messages.risksIssues.dueDate}
+                  name="dueDate"
+                  errors={form.errors.dueDate}
+                >
+                  <Input type="date" name="dueDate" defaultValue={toDateInput(item?.DueDate)} />
+                </Field>
+              </div>
 
-            {item ? attachments : null}
-          </fieldset>
+              <Field
+                label={messages.visibility.label}
+                name="visibilityScope"
+                errors={form.errors.visibilityScope}
+              >
+                <VisibilitySelect
+                  name="visibilityScope"
+                  defaultValue={item?.VisibilityScope ?? "Shared"}
+                  isExternal={isExternal}
+                  testId="risk-issue-visibility"
+                />
+              </Field>
+
+              <Field
+                label={messages.risksIssues.mitigationPlan}
+                name="mitigationPlan"
+                errors={form.errors.mitigationPlan}
+              >
+                <RichTextEditor name="mitigationPlan" defaultValue={item?.MitigationPlan} />
+              </Field>
+              {issueControl ? (
+                <>
+                  <div className={FIELD_PAIR}>
+                    <Field
+                      label={messages.risksIssues.issueType}
+                      name="issueType"
+                      errors={form.errors.issueType}
+                    >
+                      <ListSelect
+                        list="risk-issue.issue-type"
+                        current={item?.IssueType}
+                        name="issueType"
+                        defaultValue={item?.IssueType ?? ""}
+                      >
+                        <option value="">{messages.risksIssues.issueTypeNone}</option>
+                      </ListSelect>
+                    </Field>
+
+                    <Field
+                      label={messages.risksIssues.severity}
+                      name="severity"
+                      errors={form.errors.severity}
+                    >
+                      <ListSelect
+                        list="risk-issue.severity"
+                        current={item?.Severity}
+                        name="severity"
+                        defaultValue={item?.Severity ?? ""}
+                      >
+                        <option value="">{messages.risksIssues.severityNone}</option>
+                      </ListSelect>
+                    </Field>
+                  </div>
+
+                  <div className={FIELD_PAIR}>
+                    <Field
+                      label={messages.risksIssues.raisedBy}
+                      name="raisedBy"
+                      errors={form.errors.raisedBy}
+                    >
+                      <Input name="raisedBy" maxLength={255} defaultValue={item?.RaisedBy ?? ""} />
+                    </Field>
+
+                    <Field
+                      label={messages.risksIssues.reportAuthor}
+                      name="reportAuthor"
+                      errors={form.errors.reportAuthor}
+                    >
+                      <Input
+                        name="reportAuthor"
+                        maxLength={255}
+                        defaultValue={item?.ReportAuthor ?? ""}
+                      />
+                    </Field>
+                  </div>
+
+                  <Field
+                    label={messages.risksIssues.affectedDeliverable}
+                    name="affectedDeliverableId"
+                    errors={form.errors.affectedDeliverableId}
+                  >
+                    <DeliverableCombobox
+                      projectId={projectId}
+                      name="affectedDeliverableId"
+                      defaultValue={
+                        item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""
+                      }
+                      emptyLabel={messages.risksIssues.affectedDeliverableNone}
+                      options={deliverables.map((d) => ({ value: String(d.id), label: d.label }))}
+                    />
+                  </Field>
+
+                  <Field
+                    label={messages.risksIssues.impactAnalysis}
+                    name="impactAnalysis"
+                    errors={form.errors.impactAnalysis}
+                  >
+                    <RichTextEditor name="impactAnalysis" defaultValue={item?.ImpactAnalysis} />
+                  </Field>
+
+                  <Field
+                    label={messages.risksIssues.recommendation}
+                    name="recommendation"
+                    errors={form.errors.recommendation}
+                  >
+                    <RichTextEditor name="recommendation" defaultValue={item?.Recommendation} />
+                  </Field>
+
+                  <Field
+                    label={messages.risksIssues.closureDate}
+                    name="closureDate"
+                    errors={form.errors.closureDate}
+                  >
+                    <Input
+                      type="date"
+                      name="closureDate"
+                      defaultValue={toDateInput(item?.ClosureDate)}
+                    />
+                  </Field>
+
+                  <Switch
+                    name="formalReportRequired"
+                    label={messages.risksIssues.formalReportRequired}
+                    defaultChecked={item?.FormalReportRequired ?? false}
+                  />
+                </>
+              ) : null}
+
+              {item ? attachments : null}
+            </fieldset>
+          </SharedToolbarScope>
 
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (

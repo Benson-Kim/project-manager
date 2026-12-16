@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -49,7 +49,6 @@ import {
 import { DAILY_ACTIVITY_BUILT_IN_COLUMNS } from "../schemas/columns";
 import type { DailyActivityListRow, DailyActivityRow } from "../schemas/daily-activity";
 import { DAILY_ACTIVITY_REQUESTER, dailyActivityFormValues } from "../schemas/daily-activity-form";
-import { dailyActivitySortNote } from "./sort-note";
 import { DailyActivitiesToolbar } from "./daily-activities-toolbar";
 import { DAILY_ACTIVITY_SORT } from "../schemas/daily-activity";
 
@@ -240,7 +239,7 @@ export function DailyActivitiesView({
   addedColumns?: readonly RegisterColumn[];
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
 }) {
-  const { searchParams, update } = useListUrlState();
+  const { update } = useListUrlState();
   const pickable = useAddingProjects(projects);
   const columns = useMemo(() => buildColumns(pickable), [pickable]);
   // A project's own column names replace only the headings; keys, data, sorting and saved
@@ -253,10 +252,6 @@ export function DailyActivitiesView({
     rowId: activityId,
     setCell: setActivityCellAction,
     fallback: saveDailyActivityCell,
-  });
-  const sortNote = dailyActivitySortNote(shownColumns, {
-    sort: searchParams.get("sort"),
-    dir: searchParams.get("dir"),
   });
 
   return (
@@ -299,20 +294,22 @@ export function DailyActivitiesView({
         saveCell,
         addRow: canCreate ? { add: (values) => createDailyActivityAction(values) } : undefined,
       }}
+      columnSettings={
+        columnSpace
+          ? customColumnSettings({
+              projectId: columnSpace.projectId,
+              everyProject: columnSpace.everyProject,
+              labels: labels,
+              columns: addedColumns,
+              can: canManageColumns,
+              builtIns: DAILY_ACTIVITY_BUILT_IN_COLUMNS,
+              actions: columnActions,
+              title: messages.customColumns.activityTitle,
+            })
+          : undefined
+      }
       renderToolbar={(viewToggle) => (
-        <DailyActivitiesToolbar projectFilterOptions={projectFilterOptions} sortNote={sortNote}>
-          {columnSpace ? (
-            <CustomColumnsButton
-              projectId={columnSpace.projectId}
-              everyProject={columnSpace.everyProject}
-              labels={labels}
-              columns={addedColumns}
-              can={canManageColumns}
-              builtIns={DAILY_ACTIVITY_BUILT_IN_COLUMNS}
-              actions={columnActions}
-              title={messages.customColumns.activityTitle}
-            />
-          ) : null}
+        <DailyActivitiesToolbar projectFilterOptions={projectFilterOptions}>
           {viewToggle}
         </DailyActivitiesToolbar>
       )}

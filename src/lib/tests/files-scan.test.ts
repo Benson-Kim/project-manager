@@ -4,7 +4,7 @@ import type net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { scanFile } from "../files/scan";
+import { defenderProcessEnv, scanFile } from "../files/scan";
 
 let dir: string;
 let file: string;
@@ -225,6 +225,44 @@ describe("a Defender scan that cannot run", () => {
       unavailable: true,
     });
     expect(await scan(THREAT, false)).toEqual({ clean: false, reason: "malware-detected" });
+  });
+
+  it("is told apart when Defender itself could not start, as newer versions say it", async () => {
+    const couldNotStart = {
+      exitCode: 2,
+      stdout: "autoInitMpCmdRun.Initialize failed with 0x800700a1\r\n",
+      stderr: "",
+    };
+    expect(await scan(couldNotStart, false)).toEqual({
+      clean: false,
+      reason: "scan-unavailable (0x800700a1)",
+      unavailable: true,
+    });
+    expect(await scan(couldNotStart, true)).toEqual({ clean: true, unscanned: true });
+  });
+
+  it("never reads a finished scan as a failed one, whatever the flagged file is called", async () => {
+    const named = "x failed with 0x80070002";
+    for (const stdout of [
+      `Scan starting...\r\nScan finished.\r\nScanning a.zip found 1 threats.\r\n${named}\r\n`,
+      `LIST OF DETECTED THREATS\r\nfile : a.zip->\r\nx.y failed with 0x80070002\r\n`,
+    ])
+      expect(await scan({ exitCode: 2, stdout, stderr: "" }, true)).toEqual({
+        clean: false,
+        reason: "malware-detected",
+      });
+  });
+
+  it("starts Defender with the system drive the desktop app leaves out", () => {
+    expect(
+      defenderProcessEnv({ SystemRoot: "D:\\Windows" } as unknown as NodeJS.ProcessEnv),
+    ).toEqual({
+      SystemRoot: "D:\\Windows",
+      SystemDrive: "D:",
+    });
+    expect(defenderProcessEnv({} as NodeJS.ProcessEnv).SystemDrive).toBe("C:");
+    const full = { SYSTEMDRIVE: "E:", SystemRoot: "D:\\Windows" } as unknown as NodeJS.ProcessEnv;
+    expect(defenderProcessEnv(full)).toBe(full);
   });
 
   it("keeps the file where unscanned files are allowed, and says so in the log", async () => {

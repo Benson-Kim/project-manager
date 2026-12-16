@@ -23,7 +23,7 @@ import {
   type CrossLinkMenuContextValue,
 } from "../components/context-menu-bridge";
 import { ArrivalReturn } from "../components/arrival-return";
-import { crossLinkPlace, crossLinksOnBoard } from "../components/board-stickies";
+import { crossLinkKey, crossLinkPlace, endHome } from "../components/board-stickies";
 import { CrossLinkDialog } from "../components/cross-link-dialog";
 import {
   clearPendingCrossLink,
@@ -90,6 +90,7 @@ function makeCtx(overrides: Partial<CrossLinkMenuContextValue> = {}): CrossLinkM
     pageLabel: "Decisions",
     pendingSource: null,
     links: [],
+    rowOfLink: new Map(),
     notes: [],
     loading: false,
     currentUserId: 4,
@@ -217,7 +218,10 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
       returnHref: "/projects/2/decisions?id=12#cl-row:12",
       returnLabel: "Approve vendor",
     });
-    expect(consumeCrossLinkArrival("/projects/5/risks-issues")).toBe(101);
+    expect(consumeCrossLinkArrival("/projects/5/risks-issues")).toEqual({
+      crossLinkId: 101,
+      side: "B",
+    });
     expect(consumeCrossLinkArrival("/projects/5/risks-issues")).toBeNull();
   });
 
@@ -368,7 +372,13 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     const slotHtml = renderToStaticMarkup(
       React.createElement(
         CrossLinkMenuContext.Provider,
-        { value: makeCtx({ links: [SAMPLE_LINK], notes: [SAMPLE_NOTE] }) },
+        {
+          value: makeCtx({
+            links: [SAMPLE_LINK],
+            notes: [SAMPLE_NOTE],
+            rowOfLink: new Map([["link-101", "row:12"]]),
+          }),
+        },
         React.createElement(AnchorSlot, {
           anchorKind: "record",
           anchorKey: "row:12",
@@ -386,8 +396,6 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     expect(slotHtml).not.toContain("Check sign-off before Friday");
 
     // A link marked beside its own row is not drawn twice; the rest are stickies on the board.
-    expect(crossLinksOnBoard([SAMPLE_LINK], new Set(["row:12"]))).toEqual([]);
-    expect(crossLinksOnBoard([SAMPLE_LINK], new Set<string>())).toEqual([SAMPLE_LINK]);
     expect(crossLinkPlace(SAMPLE_LINK, 3)).toEqual({ x: 120, y: 80 });
   });
 
@@ -410,13 +418,43 @@ describe("cross-links client storage, DOM capture, and sticky/portal UI", () => 
     expect(crossLinkPlace(unplaced, 5)).toEqual({ x: 232, y: 172 });
   });
 
-  it("draws a link with both ends on this screen once", () => {
-    const sameScreen: CrossLinkItem = {
-      ...SAMPLE_LINK,
-      endB: { ...SAMPLE_LINK.endA, anchorKey: "row:13", label: "Approve terms" },
-      there: { ...SAMPLE_LINK.endA, anchorKey: "row:13", label: "Approve terms" },
+  it("draws each end of a link where its record is, and nowhere while it is not shown", () => {
+    const { here } = SAMPLE_LINK;
+    const now = (rows: string[], openRecordId: number | null = null) => ({
+      mountedAnchorKeys: new Set(rows),
+      shapeAnchorKeys: new Set(["shape:task_1"]),
+      openRecordId,
+    });
+    const row = { at: "row", anchorKey: "row:12" };
+    expect(endHome(here, now(["row:12"]))).toEqual(row);
+    expect(endHome(here, now(["row:13"]))).toBeNull();
+    expect(endHome(here, now([], 12))).toEqual({ at: "record" });
+
+    const fromSheet = { ...here, anchorKind: "page" as const, anchorKey: null };
+    expect(endHome(fromSheet, now(["row:12"], 12))).toEqual({ at: "record" });
+    expect(endHome(fromSheet, now(["row:12"]))).toEqual(row);
+    expect(endHome(fromSheet, now([], 13))).toBeNull();
+
+    const wholePage = { ...fromSheet, entityId: null };
+    expect(endHome(wholePage, now(["row:12"], 12))).toEqual({ at: "page" });
+    const onDiagram = {
+      ...here,
+      moduleKey: "deliverables-canvas" as const,
+      anchorKey: "shape:task_1",
     };
-    expect(crossLinksOnBoard([sameScreen, sameScreen], new Set<string>())).toHaveLength(1);
+    expect(endHome(onDiagram, now([]))).toEqual({ at: "shape", anchorKey: "shape:task_1" });
+    expect(endHome({ ...onDiagram, anchorKey: "shape:gone" }, now([]))).toBeNull();
+    const note = { ...fromSheet, moduleKey: "note" as const };
+    expect(endHome(note, now([]))).toEqual({ at: "page" });
+  });
+
+  it("names both ends apart when a link has both on one screen", () => {
+    const other = { ...SAMPLE_LINK.endA, entityId: 13, anchorKey: "row:13" };
+    const sideA: CrossLinkItem = { ...SAMPLE_LINK, endB: other, there: other };
+    const sideB: CrossLinkItem = { ...sideA, side: "B", here: other, there: sideA.endA };
+    expect(crossLinkKey(sideA)).toBe("link-101");
+    expect(crossLinkKey(sideB)).toBe("link-101-b");
+    expect(crossLinkKey({ ...SAMPLE_LINK, side: "B" })).toBe("link-101");
   });
 
   it("offers the way back on arrival and renders PendingPortalDock cleanly", () => {

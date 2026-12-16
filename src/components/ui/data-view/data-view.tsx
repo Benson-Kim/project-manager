@@ -11,7 +11,13 @@ import {
 } from "@/lib/list-layout";
 import { optionColor, type LookupListKey, type OptionColor } from "@/lib/lookup-lists";
 import { selectAllState, toggleAll } from "./selection";
-import { DEFAULT_PAGE_SIZE, totalPages, type SortDir, type ViewMode } from "@/lib/list-params";
+import {
+  DEFAULT_PAGE_SIZE,
+  resolveSort,
+  totalPages,
+  type SortDir,
+  type ViewMode,
+} from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { createStep, editStep, recordKey } from "@/lib/undo/steps";
 import { usePageHistory } from "../../undo/page-history";
@@ -21,7 +27,7 @@ import { EmptyState } from "../states";
 import { useToast } from "../toast";
 import { AnchorSlot } from "@/modules/cross-links/components/anchor-slot";
 import { TONES } from "../tones";
-import { TableLayoutDialog } from "./table-layout-dialog";
+import { TableLayoutDialog, type TableLayoutProps } from "./table-layout-dialog";
 import {
   CELL_WIDTH,
   cellWidthKind,
@@ -123,6 +129,7 @@ export function DataView<Row>({
   empty,
   filtersActive = false,
   fullscreen = false,
+  columnSettings,
 }: DataViewProps<Row>) {
   const router = useRouter();
   const { searchParams, update } = useListUrlState();
@@ -167,11 +174,10 @@ export function DataView<Row>({
   // The order the server actually used: the URL's column when this module
   // offers it, else the module's default — the same resolution its page makes
   // before it calls the proc (resolveSort).
-  const urlSort = searchParams.get("sort");
-  const currentSort = {
-    sort: (urlSort && sort?.columns.includes(urlSort) ? urlSort : sort?.default) ?? undefined,
-    dir: (searchParams.get("dir") === "desc" ? "desc" : "asc") as SortDir,
-  };
+  const currentSort = resolveSort(sort, {
+    sort: searchParams.get("sort"),
+    dir: searchParams.get("dir"),
+  });
   const pages = totalPages(totalCount, pageSize);
   const hasQuery =
     Boolean(searchParams.get("q")) || Boolean(searchParams.get("filter")) || filtersActive;
@@ -411,30 +417,58 @@ export function DataView<Row>({
 
   const rowLabel = (row: Row) => (getRowLabel ? getRowLabel(row) : String(getRowId(row)));
 
-  const arrangeButton =
-    view === "list" ? (
-      <button
-        type="button"
-        aria-label={messages.datasheet.tableLayout}
-        title={messages.datasheet.tableLayout}
-        data-testid="table-layout"
-        onClick={() => setArranging(true)}
-        className="flex size-11 items-center justify-center rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
+  const layoutDialog: TableLayoutProps = {
+    columns: shownColumns,
+    rowHeight,
+    open: arranging,
+    onOpenChange: setArranging,
+    onApply: ({ order, rowHeight: height }) => {
+      saveLayout({
+        ...layoutRef.current,
+        order,
+        rowHeight: height === DEFAULT_ROW_HEIGHT ? undefined : height,
+      });
+      announce(messages.datasheet.layoutSaved);
+    },
+    onReset: () => {
+      saveLayout(null);
+      announce(messages.datasheet.layoutSaved);
+    },
+  };
+
+  const arrangeButton = columnSettings ? (
+    <Button
+      type="button"
+      variant="secondary"
+      className="min-h-11"
+      data-testid="table-layout"
+      onClick={() => setArranging(true)}
+    >
+      {columnSettings.label}
+    </Button>
+  ) : view === "list" ? (
+    <button
+      type="button"
+      aria-label={messages.datasheet.tableLayout}
+      title={messages.datasheet.tableLayout}
+      data-testid="table-layout"
+      onClick={() => setArranging(true)}
+      className="flex size-11 items-center justify-center rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
+    >
+      <svg
+        viewBox="0 0 16 16"
+        className="size-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
       >
-        <svg
-          viewBox="0 0 16 16"
-          className="size-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
-        >
-          <rect x="1.5" y="2" width="3.5" height="12" rx="0.75" />
-          <rect x="6.25" y="2" width="3.5" height="12" rx="0.75" />
-          <path d="M12 5l2 2-2 2M14 7h-2.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-    ) : null;
+        <rect x="1.5" y="2" width="3.5" height="12" rx="0.75" />
+        <rect x="6.25" y="2" width="3.5" height="12" rx="0.75" />
+        <path d="M12 5l2 2-2 2M14 7h-2.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  ) : null;
 
   const viewModes = (
     <div
@@ -484,9 +518,9 @@ export function DataView<Row>({
         {messages.list.viewGrid}
       </MenuButton>
       <MenuSeparator />
-      {view === "list" ? (
+      {view === "list" || columnSettings ? (
         <MenuButton testId="table-layout" onClick={() => setArranging(true)}>
-          {messages.datasheet.tableLayout}
+          {columnSettings?.label ?? messages.datasheet.tableLayout}
         </MenuButton>
       ) : null}
       {fullscreen ? (
@@ -871,24 +905,11 @@ export function DataView<Row>({
 
       {printingAll ? null : <ListPager page={page} pages={pages} />}
 
-      <TableLayoutDialog
-        columns={shownColumns}
-        rowHeight={rowHeight}
-        open={arranging}
-        onOpenChange={setArranging}
-        onApply={({ order, rowHeight: height }) => {
-          saveLayout({
-            ...layoutRef.current,
-            order,
-            rowHeight: height === DEFAULT_ROW_HEIGHT ? undefined : height,
-          });
-          announce(messages.datasheet.layoutSaved);
-        }}
-        onReset={() => {
-          saveLayout(null);
-          announce(messages.datasheet.layoutSaved);
-        }}
-      />
+      {columnSettings ? (
+        columnSettings.render(layoutDialog)
+      ) : (
+        <TableLayoutDialog {...layoutDialog} />
+      )}
 
       {editingList ? (
         <ListEditorDialog

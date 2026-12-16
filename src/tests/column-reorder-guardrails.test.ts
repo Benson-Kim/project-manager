@@ -184,10 +184,11 @@ describe("a dragged header can actually be dropped", () => {
 describe("the dialog arranges the same columns the table shows", () => {
   it("opens on the current order, not the module default", () => {
     const text = source(VIEW);
-    const dialog = text.slice(text.indexOf("<TableLayoutDialog"));
-    const props = dialog.slice(0, dialog.indexOf("/>"));
-    expect(props).toContain("columns={shownColumns}");
-    expect(props).not.toContain("columns={columns}");
+    const dialog = text.slice(text.indexOf("const layoutDialog: TableLayoutProps = {"));
+    const props = dialog.slice(0, dialog.indexOf("\n  };"));
+    expect(props).toContain("columns: shownColumns,");
+    expect(text).toContain("<TableLayoutDialog {...layoutDialog} />");
+    expect(text).toContain("columnSettings.render(layoutDialog)");
   });
 
   it("mounts the editor only while open, so it never reopens on a stale order", () => {

@@ -80,13 +80,18 @@ test("status filter narrows the list", async ({ page }) => {
   await expect(page.getByTestId("filter-task-type")).toHaveValue("Technical");
 });
 
-test("the toolbar says how the list is sorted and follows the sort", async ({ page }) => {
+test("the sorted column says so to screen readers, with no note in the toolbar", async ({
+  page,
+}) => {
   const M = messages.dailyActivities;
-  const note = page.getByTestId("daily-activities-sort-note");
-  await page.goto("/projects/2/daily-activities");
-  await expect(note).toHaveText(M.sortNote(M.requestDate, "desc", true));
-  await page.goto("/projects/2/daily-activities?sort=ActivityDate&dir=asc");
-  await expect(note).toHaveText(M.sortNote(M.columns.activityDate, "asc", true));
+  const sorted = page.locator("th[aria-sort='ascending'], th[aria-sort='descending']");
+  await page.goto("/projects/2/daily-activities?view=list");
+  await expect(sorted).toHaveAttribute("aria-sort", "descending");
+  await expect(sorted).toContainText(M.requestDate);
+  await page.goto("/projects/2/daily-activities?view=list&sort=ActivityDate&dir=asc");
+  await expect(sorted).toHaveAttribute("aria-sort", "ascending");
+  await expect(sorted).toContainText(M.columns.activityDate);
+  await expect(page.getByText(/^Sorted by .* first$/)).toHaveCount(0);
 });
 
 test("build to-do from daily activity — creates a to-do linked to the activity", async ({

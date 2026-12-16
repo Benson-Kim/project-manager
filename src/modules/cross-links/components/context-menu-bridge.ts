@@ -22,6 +22,8 @@ export interface CrossLinkMenuContextValue {
   pageLabel: string;
   pendingSource: PendingCrossLinkSource | null;
   links: CrossLinkItem[];
+  /** The row or card that carries each link's mark now, by `crossLinkKey`. */
+  rowOfLink: ReadonlyMap<string, string>;
   notes: PageNoteItem[];
   loading: boolean;
   currentUserId: number | null;

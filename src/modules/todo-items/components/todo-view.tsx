@@ -3,7 +3,7 @@
 import { useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -445,6 +445,20 @@ export function TodoView({
       getRowId={(row) => row.TodoItemId}
       getRowLabel={(row) => row.TodoItem ?? messages.app.untitled}
       onOpen={(row) => update({ id: String(row.TodoItemId) })}
+      columnSettings={
+        columnSpace
+          ? customColumnSettings({
+              projectId: columnSpace.projectId,
+              everyProject: columnSpace.everyProject,
+              labels: labels,
+              columns: addedColumns,
+              can: canManageColumns,
+              builtIns: TODO_ITEM_BUILT_IN_COLUMNS,
+              actions: columnActions,
+              title: messages.customColumns.todoTitle,
+            })
+          : undefined
+      }
       renderToolbar={(_viewToggle, tableItems) => (
         <TodoViewBar
           view="list"
@@ -452,19 +466,6 @@ export function TodoView({
           more={
             <>
               {tableItems}
-              {columnSpace ? (
-                <CustomColumnsButton
-                  asMenuItem
-                  projectId={columnSpace.projectId}
-                  everyProject={columnSpace.everyProject}
-                  labels={labels}
-                  columns={addedColumns}
-                  can={canManageColumns}
-                  builtIns={TODO_ITEM_BUILT_IN_COLUMNS}
-                  actions={columnActions}
-                  title={messages.customColumns.todoTitle}
-                />
-              ) : null}
               <MenuSeparator />
               <TodoTypeMenuItems />
               <MenuSeparator />

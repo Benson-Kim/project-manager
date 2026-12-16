@@ -41,10 +41,30 @@ const DEFAULT_DEFENDER_PATH = path.win32.join(
 );
 
 /**
- * MpCmdRun answers 2 for malware and also for "error in scanning", which is what
- * it gives on a PC protected by another antivirus. Only the error prints this.
+ * MpCmdRun answers 2 for malware and also when it could not scan: on a PC protected by another
+ * antivirus, or when Defender itself cannot start. Only a failure prints one of these lines, whose
+ * wording depends on the Defender version. A scan that finished is never read as a failure, as
+ * the names inside a scanned archive are printed too.
  */
-const DEFENDER_SCAN_ERROR = /\bFailed with hr = (0x[0-9a-f]{8})/i;
+const DEFENDER_SCAN_ERROR =
+  /^(?:CmdTool: Failed with hr = |[\w.:]+ failed with )(0x[0-9a-f]{8})\b/im;
+const DEFENDER_SCAN_RESULT = /^Scan finished|\bthreats?\b/im;
+
+function defenderScanError(output: string): string | undefined {
+  return DEFENDER_SCAN_RESULT.test(output) ? undefined : DEFENDER_SCAN_ERROR.exec(output)?.[1];
+}
+
+/**
+ * Defender cannot start without SystemDrive, which the desktop app's short list of passed-on
+ * variables leaves out.
+ */
+export function defenderProcessEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const given = (name: string) =>
+    Object.entries(base).find(([key, value]) => key.toUpperCase() === name && value)?.[1];
+  if (given("SYSTEMDRIVE")) return base;
+  const windows = given("SYSTEMROOT") ?? given("WINDIR") ?? "C:\\Windows";
+  return { ...base, SystemDrive: path.win32.parse(windows).root.replace(/\\$/, "") || "C:" };
+}
 
 const CHUNK_SIZE = 64 * 1024;
 
@@ -57,7 +77,12 @@ function defaultExecDefender(
     execFile(
       exePath,
       [...args],
-      { windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 },
+      {
+        windowsHide: true,
+        timeout: timeoutMs,
+        maxBuffer: 64 * 1024,
+        env: defenderProcessEnv(),
+      },
       (err, stdout, stderr) => {
         if (!err) {
           resolve({ exitCode: 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
@@ -249,7 +274,7 @@ async function scanWithDefender(
   const args = ["-Scan", "-ScanType", "3", "-File", filePath, "-DisableRemediation"];
   const outcome = await execFn(exePath, args, env.AV_TIMEOUT_MS);
   if (outcome.exitCode === 0) return { clean: true };
-  const error = DEFENDER_SCAN_ERROR.exec(`${outcome.stdout}\n${outcome.stderr}`)?.[1];
+  const error = defenderScanError(`${outcome.stdout}\n${outcome.stderr}`);
   if (outcome.exitCode === 2 && !error) return { clean: false, reason: "malware-detected" };
   return {
     clean: false,

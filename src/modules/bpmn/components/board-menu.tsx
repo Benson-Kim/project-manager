@@ -8,9 +8,10 @@ import {
   crossLinkMenuEntries,
   useCrossLinkMenu,
 } from "@/modules/cross-links/components/context-menu-bridge";
-import { isSameEndpoint, normalizeAnchorKey } from "@/modules/cross-links/schemas/location";
+import { isSameEndpoint } from "@/modules/cross-links/schemas/location";
 import { FLOW_KINDS, type BpmnDiagram, type FlowKind } from "../model/diagram";
 import type { Point } from "../model/edit";
+import { boardAnchorKey } from "./board-model";
 import type { PaletteItem } from "./palette";
 
 const M = messages.bpmn;
@@ -131,10 +132,7 @@ export function BoardMenu({
         : {
             ...cl.location,
             anchorKind: "subrecord" as const,
-            anchorKey:
-              normalizeAnchorKey(
-                `${target.of}:${target.id.toLowerCase().replace(/[^a-z0-9:_-]/g, "_")}`,
-              ) ?? target.of,
+            anchorKey: boardAnchorKey(target.of, target.id),
             label: name.slice(0, 120),
           }
       : null;

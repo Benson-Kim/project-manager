@@ -134,7 +134,7 @@ test.describe("checklists (ADR-0066)", () => {
       has: page.getByRole("button", { name: `${C.moveLeft}: Note`, exact: true }),
     });
     await noteRow.getByTestId("columns-dialog-name").fill("Comment");
-    await noteRow.getByTestId("columns-dialog-save").click();
+    await columns.getByTestId("columns-dialog-save").click();
     await expect(
       columns.getByRole("button", { name: `${C.moveLeft}: Comment`, exact: true }),
     ).toBeVisible({ timeout: 30_000 });

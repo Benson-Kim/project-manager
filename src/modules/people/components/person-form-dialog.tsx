@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Input } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
@@ -144,54 +145,58 @@ export function PersonFormDialog({
           </Field>
           {nameAndEmail ? null : (
             <>
-              <Field label={P.roleTitle} name="roleTitle" errors={errors.roleTitle}>
-                <Input
-                  name="roleTitle"
-                  maxLength={PERSON_LABEL_MAX}
-                  readOnly={locked}
-                  defaultValue={person?.roleTitle ?? ""}
-                />
-              </Field>
-              <Field label={P.department} name="department" errors={errors.department}>
-                <Input
-                  name="department"
-                  maxLength={PERSON_LABEL_MAX}
-                  readOnly={locked}
-                  defaultValue={person?.department ?? ""}
-                />
-              </Field>
-              <Field
-                label={P.weeklyHours}
-                name="defaultWeeklyHours"
-                errors={errors.defaultWeeklyHours}
-              >
-                <Input
-                  name="defaultWeeklyHours"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  max={168}
-                  step="0.25"
-                  readOnly={locked}
-                  defaultValue={person?.defaultWeeklyHours ?? 40}
-                />
-              </Field>
-              {canSetRate ? (
+              <div className={FIELD_PAIR}>
+                <Field label={P.roleTitle} name="roleTitle" errors={errors.roleTitle}>
+                  <Input
+                    name="roleTitle"
+                    maxLength={PERSON_LABEL_MAX}
+                    readOnly={locked}
+                    defaultValue={person?.roleTitle ?? ""}
+                  />
+                </Field>
+                <Field label={P.department} name="department" errors={errors.department}>
+                  <Input
+                    name="department"
+                    maxLength={PERSON_LABEL_MAX}
+                    readOnly={locked}
+                    defaultValue={person?.department ?? ""}
+                  />
+                </Field>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
                 <Field
-                  label={P.hourlyRate}
-                  name="defaultHourlyRate"
-                  errors={errors.defaultHourlyRate}
+                  label={P.weeklyHours}
+                  name="defaultWeeklyHours"
+                  errors={errors.defaultWeeklyHours}
                 >
                   <Input
-                    name="defaultHourlyRate"
+                    name="defaultWeeklyHours"
                     type="number"
                     inputMode="decimal"
                     min={0}
-                    step="0.01"
-                    defaultValue={person?.defaultHourlyRate ?? ""}
+                    max={168}
+                    step="0.25"
+                    readOnly={locked}
+                    defaultValue={person?.defaultWeeklyHours ?? 40}
                   />
                 </Field>
-              ) : null}
+                {canSetRate ? (
+                  <Field
+                    label={P.hourlyRate}
+                    name="defaultHourlyRate"
+                    errors={errors.defaultHourlyRate}
+                  >
+                    <Input
+                      name="defaultHourlyRate"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="0.01"
+                      defaultValue={person?.defaultHourlyRate ?? ""}
+                    />
+                  </Field>
+                ) : null}
+              </div>
               <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
                 <input
                   type="checkbox"
