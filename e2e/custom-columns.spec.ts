@@ -186,7 +186,9 @@ test.describe("column names reused everywhere", () => {
     test.setTimeout(180_000);
     await page.goto("/login");
     await page.getByLabel(messages.auth.username).fill("e2e-contributor");
-    await page.getByLabel(messages.auth.password, { exact: true }).fill(process.env.E2E_USER_PASSWORD!);
+    await page
+      .getByLabel(messages.auth.password, { exact: true })
+      .fill(process.env.E2E_USER_PASSWORD!);
     await page.getByRole("button", { name: messages.auth.signIn }).click();
     await page.waitForURL((url) => !url.pathname.startsWith("/login"));
     const projects = [await createProject(page), await createProject(page)];
