@@ -25,7 +25,7 @@ export const LANE_TOP: Record<LaneTone, string> = {
 };
 
 export const kanbanTitleClass =
-  "line-clamp-3 min-h-6 w-full cursor-pointer text-left text-[13px] leading-snug font-semibold text-accent-strong";
+  "line-clamp-3 min-h-6 w-full cursor-pointer py-1 text-left text-[13px] leading-snug font-semibold text-accent-strong";
 export const kanbanDescriptionClass = "line-clamp-2 text-[11px] leading-snug text-ink-muted";
 
 /** Shown on hover or focus where a pointer can hover; always on a touch screen. */

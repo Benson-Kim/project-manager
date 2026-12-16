@@ -177,7 +177,7 @@ export function ProjectMath({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-8 sm:px-6">
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-4 overflow-x-clip px-4 pb-8 sm:px-6">
       <PageHeader title={M.title} action={<QuickCalculator ref={calculator} />} />
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label={M.filters} className="flex flex-wrap gap-1">
@@ -213,7 +213,7 @@ export function ProjectMath({
             aria-label={M.addCurrency}
             value=""
             onChange={(event) => addCurrency(event.target.value)}
-            className={buttonClass("secondary", "compact")}
+            className={`${buttonClass("secondary", "compact")} max-w-full`}
           >
             <option value="">{M.addCurrency}</option>
             {otherCurrencies.map((item) => (
@@ -250,7 +250,7 @@ export function ProjectMath({
       </div>
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         {CARDS.map(({ key, category, Card }) => (
-          <div key={key} hidden={filter !== "all" && filter !== category}>
+          <div key={key} className="min-w-0" hidden={filter !== "all" && filter !== category}>
             <Card
               key={round}
               onUse={use}
