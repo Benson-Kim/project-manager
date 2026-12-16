@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
+import { PrintPageBusy } from "@/components/ui/print-page-bar";
 import { auth } from "@/lib/auth/provider";
 import { permissionCheck } from "@/lib/auth/rbac";
 import { messages } from "@/lib/messages";
@@ -42,10 +43,9 @@ export default async function MeetingMinutesPrintPage({
   const projectId = parseProjectId(id);
   const meetingId = parseProjectId(rawMeetingId);
   if (projectId === null || meetingId === null) notFound();
+  const backHref = `/projects/${projectId}/meetings/${meetingId}`;
   if (!takeUserSlot("exports", session.userId).allowed) {
-    return (
-      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
-    );
+    return <PrintPageBusy backHref={backHref} backLabel={M.backToMeeting} />;
   }
 
   const [workspace, access] = await Promise.all([
@@ -72,7 +72,7 @@ export default async function MeetingMinutesPrintPage({
       canEdit={allows("meetings:update")}
       canShare={access.level === "Manager"}
       views={minutesRichViews(workspace)}
-      backHref={`/projects/${projectId}/meetings/${meeting.MeetingId}`}
+      backHref={backHref}
     />
   );
 }
