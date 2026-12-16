@@ -11,7 +11,8 @@ const B = messages.boards;
 
 test("viewer sees the project's boards but no New board", async ({ page }) => {
   await page.goto("/projects/2/boards");
-  await expect(page.getByTestId("search-input")).toBeVisible();
+  // The list is empty when no board was made in this database before.
+  await expect(page.getByTestId("search-input").or(page.getByText(B.ui.empty))).toBeVisible();
   await expect(page.getByRole("button", { name: B.newBoard })).toHaveCount(0);
 });
 
