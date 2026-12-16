@@ -12,6 +12,11 @@ export function knownCopyOverdue(status: BackupStatus | null, now: Date): boolea
   return status !== null && copyOverdue(status, now);
 }
 
+/** A day or more since the last time, or never: the most often a backup problem is brought up. */
+export function dueAgain(lastAt: Date | null, now: Date): boolean {
+  return !lastAt || now.getTime() - lastAt.getTime() >= COPY_REMINDER_INTERVAL_MS;
+}
+
 /** Remind when copies are overdue and the last reminder, if any, was a day or more ago. */
 export function reminderDue(
   status: BackupStatus | null,
@@ -19,7 +24,7 @@ export function reminderDue(
   now: Date,
 ): boolean {
   if (!knownCopyOverdue(status, now)) return false;
-  return !lastRemindedAt || now.getTime() - lastRemindedAt.getTime() >= COPY_REMINDER_INTERVAL_MS;
+  return dueAgain(lastRemindedAt, now);
 }
 
 /** A status with no copy at all is overdue at once, so only a past copy is counted in days. */

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   COPY_REMINDER_INTERVAL_MS,
   copyReminder,
+  dueAgain,
   knownCopyOverdue,
   reminderDue,
 } from "../backup-reminder";
@@ -32,6 +33,14 @@ describe("knownCopyOverdue", () => {
     expect(knownCopyOverdue(status(6 * DAY), now)).toBe(false);
     expect(knownCopyOverdue(status(8 * DAY), now)).toBe(true);
     expect(knownCopyOverdue(status(), now)).toBe(true);
+  });
+});
+
+describe("dueAgain", () => {
+  it("brings a failed backup up once a day, though it is retried every hour", () => {
+    expect(dueAgain(null, now)).toBe(true);
+    expect(dueAgain(ago(HOUR), now)).toBe(false);
+    expect(dueAgain(ago(DAY), now)).toBe(true);
   });
 });
 
