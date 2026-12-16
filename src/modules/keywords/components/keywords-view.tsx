@@ -2,7 +2,7 @@
 
 import { textColumn } from "@/components/ui/data-view/columns";
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -160,20 +160,16 @@ export function KeywordsView({
           ? { add: (values) => createKeywordAction({ ...values, projectId: String(projectId) }) }
           : undefined,
       }}
-      renderToolbar={(viewToggle) => (
-        <KeywordsToolbar>
-          <CustomColumnsButton
-            projectId={projectId}
-            labels={labels}
-            columns={addedColumns}
-            can={canManageColumns}
-            builtIns={KEYWORD_BUILT_IN_COLUMNS}
-            actions={columnActions}
-            title={messages.customColumns.keywordTitle}
-          />
-          {viewToggle}
-        </KeywordsToolbar>
-      )}
+      columnSettings={customColumnSettings({
+        projectId: projectId,
+        labels: labels,
+        columns: addedColumns,
+        can: canManageColumns,
+        builtIns: KEYWORD_BUILT_IN_COLUMNS,
+        actions: columnActions,
+        title: messages.customColumns.keywordTitle,
+      })}
+      renderToolbar={(viewToggle) => <KeywordsToolbar>{viewToggle}</KeywordsToolbar>}
       empty={listEmptyState(filtersActive, messages.keywords.emptyBody, newKeywordAction)}
     />
   );

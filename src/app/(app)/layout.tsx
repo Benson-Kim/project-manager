@@ -4,6 +4,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import type { ShellAlert } from "@/components/shell/header-actions";
 import { SignOutForm } from "@/components/shell/sign-out-form";
 import { Button } from "@/components/ui/button";
+import { AddProjectRight } from "@/components/ui/form/add-rights";
 import { RichTextLinkHandler } from "@/components/ui/rich-text/local-path-view";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES } from "@/lib/auth/idle-timeout";
 import { auth } from "@/lib/auth/provider";
@@ -110,7 +111,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <ViewerTimeZone />
       <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} />
       {desktopCalendarSync() ? <CalendarAutoSync /> : null}
-      {children}
+      <AddProjectRight allowed={canCreateProject}>{children}</AddProjectRight>
       <RichTextLinkHandler />
     </AppShell>
   );

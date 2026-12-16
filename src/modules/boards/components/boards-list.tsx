@@ -17,7 +17,7 @@ import type { ProjectOption } from "@/modules/projects/project-options";
 import { createBoardAction } from "../actions";
 import { BoardForm, BoardField } from "./board-form";
 import { Input, Textarea } from "@/components/ui/form/inputs";
-import { Combobox } from "@/components/ui/form/combobox";
+import { ProjectCombobox } from "@/modules/projects/components/project-combobox";
 import { boardFormSchema } from "../schemas/board-form";
 import { createBoardInput } from "../schemas/board";
 import { BOARD_NAME_MAX, BOARD_DESCRIPTION_MAX } from "../schemas/board-rules";
@@ -117,13 +117,11 @@ export function BoardsList({
             <Textarea name="description" maxLength={BOARD_DESCRIPTION_MAX} />
           </BoardField>
           <BoardField name="projectId" label={M.project}>
-            <Combobox
+            <ProjectCombobox
               name="projectId"
+              projects={projects}
               defaultValue={String(projectId ?? "")}
-              options={[
-                { value: "", label: M.noProject },
-                ...projects.map((p) => ({ value: String(p.id), label: p.name })),
-              ]}
+              emptyLabel={M.noProject}
             />
           </BoardField>
         </BoardForm>

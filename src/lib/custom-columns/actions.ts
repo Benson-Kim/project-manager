@@ -6,6 +6,7 @@ import {
   deleteRegisterColumnInput,
   labelInputsFor,
   moveRegisterColumnInput,
+  ownNamesInputFor,
   renameChoiceInput,
   renameRegisterColumnInput,
   setRegisterCellInput,
@@ -33,6 +34,7 @@ export function customColumnActions<const T extends readonly BuiltInColumn[]>(co
   const create = `${resource}:create` as const;
   const update = `${resource}:update` as const;
   const remove = `${resource}:delete` as const;
+  const read = `${resource}:read` as const;
 
   return {
     setLabel: action({
@@ -48,6 +50,15 @@ export function customColumnActions<const T extends readonly BuiltInColumn[]>(co
       permission: update,
       revalidate: page,
       handler: (input, ctx) => repo.clearLabel(input, ctx.session.userId),
+    }),
+    // A person's own names change nothing anyone else sees, so reading the list is enough.
+    saveOwnNames: action({
+      name: `${resource}.names.own`,
+      schema: ownNamesInputFor(config.builtIns),
+      permission: read,
+      licence: "read",
+      revalidate: page,
+      handler: (input, ctx) => repo.saveOwnNames(input, ctx.session.userId),
     }),
     createColumn: action({
       name: `${resource}.column.create`,

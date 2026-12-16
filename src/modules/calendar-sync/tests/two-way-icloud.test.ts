@@ -115,6 +115,48 @@ describe("iCloud changes", () => {
     ).rejects.toMatchObject({ kind: "cursor-expired" });
   });
 
+  it("makes an event under the app's own file name, and replaces the one already there", async () => {
+    const key = "ab".repeat(32);
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 412 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: { etag: '"e2"' } }));
+    const saved = await icloudCalendar(fetchImpl, credentials(), "UTC").createEvent(
+      calendar,
+      { title: "x", description: "y", when: { kind: "day", day: "2026-12-14" } },
+      { key, mayExist: false },
+    );
+    expect(saved).toEqual({ id: `${calendar}${key}.ics`, etag: '"e2"' });
+    const sent = fetchImpl.mock.calls.map((call) => new Headers(call[1].headers));
+    expect(sent[0]!.get("if-none-match")).toBe("*");
+    expect(sent[1]!.has("if-none-match")).toBe(false);
+    expect(String(fetchImpl.mock.calls[1]![1].body)).toContain(`UID:${key}`);
+  });
+
+  it("reads one event: deleted, moved, or there with a time it cannot read", async () => {
+    const read = (answer: Response) =>
+      icloudCalendar(vi.fn().mockResolvedValueOnce(answer), credentials(), "UTC").readEvent(
+        calendar,
+        `${calendar}one.ics`,
+      );
+    const event = (start: string) =>
+      new Response(`BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n${start}\r\nEND:VEVENT\r\nEND:VCALENDAR`, {
+        status: 200,
+        headers: { etag: '"e3"' },
+      });
+    expect(await read(new Response(null, { status: 404 }))).toEqual({
+      id: `${calendar}one.ics`,
+      removed: true,
+    });
+    expect(await read(event("DTSTART;VALUE=DATE:20261216"))).toEqual({
+      id: `${calendar}one.ics`,
+      removed: false,
+      etag: '"e3"',
+      when: { kind: "day", day: "2026-12-16" },
+    });
+    expect(await read(event("DTSTART;TZID=Nowhere/Land:20261216T090000"))).toBeNull();
+  });
+
   it("refuses to write or delete outside the to-do calendar", async () => {
     const fetchImpl = vi.fn();
     const port = icloudCalendar(fetchImpl, credentials(), "UTC");
@@ -122,10 +164,9 @@ describe("iCloud changes", () => {
       title: "x",
       description: "y",
       when: { kind: "day" as const, day: "2026-12-14" },
-      out: false,
     };
     await expect(
-      port.saveEvent(
+      port.updateEvent(
         calendar,
         { id: "https://p07-caldav.icloud.com/77/calendars/other/x.ics", etag: null },
         event,

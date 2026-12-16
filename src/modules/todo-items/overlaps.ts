@@ -1,5 +1,5 @@
 import { messages } from "@/lib/messages";
-import type { PlacedEntry, Slot } from "./planner";
+import { slotEndText, slotTimes, type PlacedEntry, type Slot } from "./planner";
 
 const P = messages.todoItems.planner;
 
@@ -55,7 +55,12 @@ export function overlapBlockView<T extends Slot>(
     columns: Math.min(placed.columns, OVERLAP_SHOWN_COLUMNS),
     tone: grouped ? overlapTone(placed.column) : null,
     badge: grouped ? P.overlapPosition(placed.column + 1, placed.columns) : null,
-    label: P.blockLabel(title, hhmm(placed.entry.start), hhmm(placed.entry.end), placed.overlaps),
+    label: P.blockLabel(
+      title,
+      hhmm(placed.entry.start),
+      slotEndText(placed.entry),
+      placed.overlaps,
+    ),
   };
 }
 
@@ -89,9 +94,7 @@ export function crowdedGroups<T extends Slot>(
  */
 export function overlapNote(overlaps: readonly (Slot & { title: string })[]): string | null {
   if (overlaps.length === 0) return null;
-  const named = overlaps
-    .slice(0, OVERLAP_NAMED)
-    .map((item) => `${item.title} ${hhmm(item.start)}-${hhmm(item.end)}`);
+  const named = overlaps.slice(0, OVERLAP_NAMED).map((item) => `${item.title} ${slotTimes(item)}`);
   const rest = overlaps.length - named.length;
   const names = rest > 0 ? `${named.join(", ")} ${P.andMore(rest)}` : named.join(", ");
   return P.alsoAtThisTime(names);

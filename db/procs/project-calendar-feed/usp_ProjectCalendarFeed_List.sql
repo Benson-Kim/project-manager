@@ -1,10 +1,10 @@
--- usp_CalendarFeedToken_List — the actor's own live calendar subscription links (ADR-0091), newest
+-- usp_ProjectCalendarFeed_List — the actor's own live calendar subscription links (ADR-0091), newest
 -- first; with @ProjectId, only that project's. Never the stored hash: the link's secret was shown
 -- once, when it was made. A link to a deleted project is not listed.
 -- Access: own links only; an inactive user gets 403. Read only.
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_CalendarFeedToken_List
+CREATE OR ALTER PROCEDURE dbo.usp_ProjectCalendarFeed_List
     @ActorUserId INT,
     @ProjectId   INT = NULL
 AS

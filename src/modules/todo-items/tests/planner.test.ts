@@ -100,6 +100,41 @@ describe("moveSlot and resizeSlot", () => {
   });
 });
 
+describe("an overnight slot on the grid", () => {
+  const night = { start: "2026-11-18T23:45", end: "2026-11-19T01:00" };
+
+  it("has a part on each of its days, its end on the second", () => {
+    expect(layoutDay([night], "2026-11-17")).toEqual([]);
+    expect(layoutDay([night], "2026-11-18")[0]).toMatchObject({
+      top: 1425,
+      bottom: 1440,
+      ends: false,
+    });
+    expect(layoutDay([night], "2026-11-19")[0]).toMatchObject({ top: 0, bottom: 60, ends: true });
+    expect(layoutDay([night], "2026-11-20")).toEqual([]);
+  });
+
+  it("keeps its length when moved, across midnight or clear of it", () => {
+    expect(moveSlot(night, "2026-11-20", 1410)).toEqual({
+      start: "2026-11-20T23:30",
+      end: "2026-11-21T00:45",
+    });
+    expect(moveSlot(night, "2026-11-20", 600).end).toBe("2026-11-20T11:15");
+  });
+
+  it("stretches on the second day, back over midnight, and under a day long", () => {
+    expect(resizeSlot(night, 1530).end).toBe("2026-11-19T01:30");
+    expect(resizeSlot(night, 1440).end).toBe("2026-11-19T00:00");
+    expect(resizeSlot(night, 9000).end).toBe("2026-11-19T23:30");
+  });
+
+  it("is grabbed by its edge on the day it ends", () => {
+    const block = { id: 1, ...night };
+    expect(edgeGrabbed([block], "2026-11-19", 62)?.id).toBe(1);
+    expect(edgeGrabbed([block], "2026-11-18", 1440)).toBeUndefined();
+  });
+});
+
 describe("typedSlot", () => {
   it("allows exact minutes and reads an end of 00:00 as midnight", () => {
     expect(typedSlot("2026-11-18", "08:30", "08:42")).toEqual({
@@ -107,7 +142,19 @@ describe("typedSlot", () => {
       problem: null,
     });
     expect(typedSlot("2026-11-18", "23:00", "00:00").end).toBe("2026-11-19T00:00");
-    expect(typedSlot("2026-11-18", "15:00", "14:00").problem).toBe("order");
+    expect(typedSlot("2026-11-18", "15:00", "15:00").problem).toBe("order");
+  });
+
+  it("reads an end the start has passed as the next day's", () => {
+    expect(typedSlot("2026-11-18", "23:45", "01:00")).toEqual({
+      ...{ start: "2026-11-18T23:45", end: "2026-11-19T01:00" },
+      problem: null,
+    });
+  });
+
+  it("says an overnight end is the next day's", () => {
+    const night = { start: "2026-11-18T23:45", end: "2026-11-19T01:00" };
+    expect(slotText(night)).toBe("2026-11-18 23:45-01:00 next day");
   });
 
   it("formats the marker text", () => {
@@ -260,11 +307,11 @@ describe("planner inputs", () => {
     );
   });
 
-  it("reports order and midnight problems on end", () => {
+  it("reports order and length problems on end", () => {
     const order = scheduleTodoItemInput.safeParse({ ...slot, end: "2026-11-18T13:00" });
-    const late = scheduleTodoItemInput.safeParse({ ...slot, end: "2026-11-19T00:15" });
+    const late = scheduleTodoItemInput.safeParse({ ...slot, end: "2026-11-20T00:15" });
     expect(order.error?.issues[0]).toMatchObject({ path: ["end"], message: t.order });
-    expect(late.error?.issues[0]).toMatchObject({ path: ["end"], message: t.midnight });
+    expect(late.error?.issues[0]).toMatchObject({ path: ["end"], message: t.length });
   });
 
   it("creates a typed entry with a trimmed title", () => {
@@ -357,7 +404,7 @@ describe("plannerRepeats", () => {
     expect(repeats({ ...series, rule: null })).toEqual([]);
   });
 
-  it("starts an hourly repeat at the hour it falls on, ending by midnight", () => {
+  it("starts an hourly repeat at the hour it falls on, past midnight when it is booked that long", () => {
     const hourly = {
       ...series,
       rule: { ...daily, unit: "Hour" as const, every: 8, startTime: "07:00" },
@@ -369,7 +416,7 @@ describe("plannerRepeats", () => {
     ).toEqual([
       ["2026-11-05T07:00", "2026-11-05T08:30"],
       ["2026-11-05T15:00", "2026-11-05T16:30"],
-      ["2026-11-05T23:00", "2026-11-06T00:00"],
+      ["2026-11-05T23:00", "2026-11-06T00:30"],
     ]);
   });
 
@@ -512,8 +559,8 @@ describe("slotProblemMessage", () => {
 
   it("keeps the other problems' wording", () => {
     expect(slotProblemMessage("order", "2026-12-09T11:00")).toBe(messages.todoItems.planner.order);
-    expect(slotProblemMessage("midnight", "2026-12-09T23:00")).toBe(
-      messages.todoItems.planner.midnight,
+    expect(slotProblemMessage("length", "2026-12-09T23:00")).toBe(
+      messages.todoItems.planner.length,
     );
   });
 });

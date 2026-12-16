@@ -379,3 +379,10 @@ stakeholder.
 - Action items still name a stakeholder as the person responsible (§4); a guest cannot be
   assigned one. Lift that only if the client asks.
 - The meetings list counts guests among attendees and apologies, as it counts everyone.
+
+## Amendment 2026-12-15: a meeting may end after midnight
+
+An end time earlier than the start is the next day's (23:45 to 01:00), as a to-do's is (migration
+152). Only an end equal to the start is refused. The meeting still keeps one date, the day it starts;
+the form, the list and the minutes say "next day", and the project calendar and its feed show it on
+both days. A meeting that ends at 00:00 belongs to the day it closes.

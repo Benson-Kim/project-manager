@@ -6,6 +6,11 @@ describe("meetingTimes", () => {
     expect(meetingTimes("09:00", "10:30")).toBe("09:00–10:30");
   });
 
+  it("says when the end is the next day's, but not for an end at midnight", () => {
+    expect(meetingTimes("23:45", "01:00")).toBe("23:45–01:00 next day");
+    expect(meetingTimes("22:00", "00:00")).toBe("22:00–00:00");
+  });
+
   it("shows one time alone", () => {
     expect(meetingTimes("09:00", null)).toBe("09:00");
     expect(meetingTimes(null, "10:30")).toBe("–10:30");

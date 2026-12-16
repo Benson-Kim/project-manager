@@ -95,7 +95,8 @@ BEGIN
             SELECT t.TodoItemId,
                    LEFT(t.TodoItem, 300) AS Title,
                    CAST(COALESCE(t.ScheduledStart, t.StartDate, t.DueDate) AS DATE) AS StartDay,
-                   CAST(COALESCE(t.ScheduledEnd, t.DueDate, t.ScheduledStart, t.StartDate) AS DATE) AS EndDay,
+                   -- A slot that ends at midnight belongs to the day it closes.
+                   CAST(COALESCE(DATEADD(SECOND, -1, t.ScheduledEnd), t.DueDate, t.ScheduledStart, t.StartDate) AS DATE) AS EndDay,
                    CAST(t.ScheduledStart AS DATETIME2) AS ScheduledStart,
                    CAST(t.ScheduledEnd AS DATETIME2) AS ScheduledEnd,
                    LEFT(t.[Status], 50) AS [Status],
@@ -136,21 +137,26 @@ BEGIN
     IF @ReadMeetings = 1 AND EXISTS (SELECT 1 FROM @Want WHERE Kind = N'meeting')
         INSERT INTO @Items (ItemKind, ItemId, Title, StartDate, EndDate, StartsAt, EndsAt, AllDay, [Status], VisibilityScope)
         SELECT N'meeting', m.MeetingId, LEFT(m.[Subject], 300),
-               CAST(m.StartDate AS DATE), CAST(m.StartDate AS DATE),
+               CAST(m.StartDate AS DATE), DATEADD(DAY, n.NightsOver, CAST(m.StartDate AS DATE)),
                CASE WHEN m.StartTime IS NULL THEN NULL
                     ELSE DATEADD(SECOND, DATEDIFF(SECOND, CAST('00:00' AS TIME(0)), m.StartTime),
                                  CAST(CAST(m.StartDate AS DATE) AS DATETIME2)) END,
                CASE WHEN m.StartTime IS NULL OR m.EndTime IS NULL THEN NULL
                     ELSE DATEADD(SECOND, DATEDIFF(SECOND, CAST('00:00' AS TIME(0)), m.EndTime),
-                                 CAST(CAST(m.StartDate AS DATE) AS DATETIME2)) END,
+                                 DATEADD(DAY, CASE WHEN m.EndTime < m.StartTime THEN 1 ELSE 0 END,
+                                         CAST(CAST(m.StartDate AS DATE) AS DATETIME2))) END,
                CASE WHEN m.StartTime IS NULL THEN 1 ELSE 0 END,
                NULL,
                CAST(m.VisibilityScope AS NVARCHAR(20))
         FROM app.Meeting AS m
+        -- An end earlier than the start is the next day's; one at midnight belongs to the day it closes.
+        CROSS APPLY (SELECT CASE WHEN m.EndTime < m.StartTime AND m.EndTime > CAST('00:00' AS TIME(0))
+                                 THEN 1 ELSE 0 END AS NightsOver) AS n
         WHERE m.ProjectId = @ProjectId AND m.IsDeleted = 0
           AND (m.VisibilityScope <> 'Internal' OR @SeeInternal = 1)
           AND m.StartDate IS NOT NULL
-          AND CAST(m.StartDate AS DATE) BETWEEN @From AND @To;
+          AND CAST(m.StartDate AS DATE) <= @To
+          AND DATEADD(DAY, n.NightsOver, CAST(m.StartDate AS DATE)) >= @From;
 
     IF @ReadMeetings = 1 AND EXISTS (SELECT 1 FROM @Want WHERE Kind = N'action-item')
         INSERT INTO @Items (ItemKind, ItemId, Title, StartDate, EndDate, StartsAt, EndsAt, AllDay, [Status], VisibilityScope)

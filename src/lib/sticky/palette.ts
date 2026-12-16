@@ -57,6 +57,9 @@ export const DEFAULT_STICKY_COLOR: StickyColor = "yellow";
 /** The width of a sticky note, in CSS pixels, wherever one is placed. */
 export const STICKY_NOTE_WIDTH = 192;
 
+/** The width of the mark a note folds to. */
+export const STICKY_MARK_WIDTH = 24;
+
 /** How far down or across a note may be put, matching what the row can hold. */
 export const STICKY_POS_MAX = 20_000;
 
@@ -109,8 +112,8 @@ export function stickyPlaceAt(
  * A note's left edge as it is drawn: where it was put, or against the page's right edge on a window
  * narrower than the one it was put on. The place it was given is kept for the wider window.
  */
-export function stickyLeft(x: number): string {
-  return `min(${x}px, max(0px, 100% - ${STICKY_NOTE_WIDTH}px))`;
+export function stickyLeft(x: number, width: number = STICKY_NOTE_WIDTH): string {
+  return `min(${x}px, max(0px, 100% - ${width}px))`;
 }
 
 /** Keeps a place on the page: never off the left or the top, never past what a row can hold. */

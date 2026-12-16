@@ -63,7 +63,7 @@ import {
   typeIsFree,
 } from "./register-model";
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -333,6 +333,14 @@ export function RequirementsView({
               }
             : undefined
         }
+        columnSettings={customColumnSettings({
+          projectId: projectId,
+          labels: labels,
+          columns: registerColumns,
+          can: canManageColumns,
+          builtIns: REGISTER_BUILT_IN_COLUMNS,
+          actions: columnActions,
+        })}
         renderToolbar={(viewToggle) => (
           <RequirementsToolbar projectId={projectId} canPackage={canPackage}>
             {choiceColumns.map((column) => (
@@ -361,14 +369,6 @@ export function RequirementsView({
                 ))}
               </select>
             ))}
-            <CustomColumnsButton
-              projectId={projectId}
-              labels={labels}
-              columns={registerColumns}
-              can={canManageColumns}
-              builtIns={REGISTER_BUILT_IN_COLUMNS}
-              actions={columnActions}
-            />
             {viewToggle}
             <Button
               type="button"

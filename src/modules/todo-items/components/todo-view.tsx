@@ -3,7 +3,7 @@
 import { useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -22,6 +22,7 @@ import { ProjectLink } from "@/components/ui/project-link";
 import { EmptyState } from "@/components/ui/states";
 import { localWallClock } from "@/lib/local-time";
 import { rowAllows } from "@/lib/auth/actor-access";
+import type { ListSpace } from "@/lib/custom-columns/project-columns";
 import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register";
 import type { ListLayout } from "@/lib/list-layout";
 import type { OptionColor } from "@/lib/lookup-lists";
@@ -29,6 +30,8 @@ import type { ViewMode } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { formatDate } from "@/lib/format";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import type { AddNew } from "@/components/ui/form/adding-combobox";
+import { useAddingProjects } from "@/modules/projects/components/project-combobox";
 import type { ProjectPicker } from "@/modules/projects/project-options";
 import {
   TODO_ITEM_SORT,
@@ -56,6 +59,7 @@ import {
   renameTodoChoiceAction,
   renameTodoColumnAction,
   setTodoCellAction,
+  saveTodoOwnNamesAction,
   setTodoColumnKindAction,
   setTodoColumnLabelAction,
 } from "../actions/columns";
@@ -78,6 +82,7 @@ const columnActions: CustomColumnActionSet = {
   clearLabel: clearTodoColumnLabelAction,
   createColumn: createTodoColumnAction,
   renameColumn: renameTodoColumnAction,
+  saveOwnNames: saveTodoOwnNamesAction,
   moveColumn: moveTodoColumnAction,
   setColumnKind: setTodoColumnKindAction,
   deleteColumn: deleteTodoColumnAction,
@@ -218,7 +223,7 @@ function CalendarMarker({
 export function buildColumns(
   rows: Row[],
   canReorder: boolean,
-  projects: ProjectPicker | undefined,
+  projects: (ProjectPicker & { addNew?: AddNew }) | undefined,
   dueSoonDays: number,
 ): DataViewColumn<Row>[] {
   return [
@@ -392,8 +397,8 @@ export function TodoView({
   filtersActive: boolean;
   /** The project's page this list is on; null on /todo. */
   projectId: number | null;
-  /** Whose columns the toolbar manages, when the list is narrowed to one space. */
-  columnSpace?: { projectId: number | null };
+  /** Whose column names and added columns the list shows and the Columns tool changes. */
+  columnSpace?: ListSpace;
   /** /todo: the Project column (where a to-do may go, and the new-entry row's project). */
   projects?: ProjectPicker;
   /** /todo: the toolbar's project filter. */
@@ -404,15 +409,16 @@ export function TodoView({
   dueSoonDays?: number;
   newTodoAction?: React.ReactNode;
   emptyBody?: string;
-  /** The project page's renamed headings and added columns; /todo has none. */
+  /** The renamed headings and added columns of `columnSpace`. */
   labels?: readonly ColumnLabel[];
   addedColumns?: readonly RegisterColumn[];
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
 }) {
   const { update } = useListUrlState();
+  const pickable = useAddingProjects(projects);
   const columns = useMemo(
-    () => buildColumns(rows, canReorder, projects, dueSoonDays),
-    [rows, canReorder, projects, dueSoonDays],
+    () => buildColumns(rows, canReorder, pickable, dueSoonDays),
+    [rows, canReorder, pickable, dueSoonDays],
   );
   // A project's own column names replace only the headings; keys, data, sorting and saved
   // layouts stay on the stable keys (ADR-0067). Added columns go before the reorder buttons.
@@ -439,6 +445,20 @@ export function TodoView({
       getRowId={(row) => row.TodoItemId}
       getRowLabel={(row) => row.TodoItem ?? messages.app.untitled}
       onOpen={(row) => update({ id: String(row.TodoItemId) })}
+      columnSettings={
+        columnSpace
+          ? customColumnSettings({
+              projectId: columnSpace.projectId,
+              everyProject: columnSpace.everyProject,
+              labels: labels,
+              columns: addedColumns,
+              can: canManageColumns,
+              builtIns: TODO_ITEM_BUILT_IN_COLUMNS,
+              actions: columnActions,
+              title: messages.customColumns.todoTitle,
+            })
+          : undefined
+      }
       renderToolbar={(_viewToggle, tableItems) => (
         <TodoViewBar
           view="list"
@@ -446,18 +466,6 @@ export function TodoView({
           more={
             <>
               {tableItems}
-              {columnSpace ? (
-                <CustomColumnsButton
-                  asMenuItem
-                  projectId={columnSpace.projectId}
-                  labels={labels}
-                  columns={addedColumns}
-                  can={canManageColumns}
-                  builtIns={TODO_ITEM_BUILT_IN_COLUMNS}
-                  actions={columnActions}
-                  title={messages.customColumns.todoTitle}
-                />
-              ) : null}
               <MenuSeparator />
               <TodoTypeMenuItems />
               <MenuSeparator />

@@ -1,6 +1,7 @@
 import { formatDate, toDateInput } from "@/lib/format";
 import type { ListChoice, LookupListKey } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
+import type { AddNew } from "../form/adding-combobox";
 import { ListBadge } from "../lookup-lists";
 import { ProjectLink } from "../project-link";
 import { formText, richContent, type RichCellView } from "./datasheet";
@@ -62,7 +63,7 @@ export function textColumn<Row>(
 
 /**
  * A rich-text column (ADR-0023 amendment, ADR-0025). The cell shows the
- * formatted text clamped to the row height; Enter, F2 or a click opens the
+ * formatted text in full, the row growing to fit; Enter, F2 or a click opens the
  * shared editor in a panel under the cell, Shift+F2 the larger editor (like
  * Access's Zoom box). `view` is the server-rendered RichTextView of the
  * stored HTML, since the sanitiser never ships to the browser; while it is
@@ -254,6 +255,8 @@ export function projectColumn<
   clearable: boolean;
   /** The new-entry row's project (the filtered one), "" for none. */
   initial?: string;
+  /** "Add a project", for a viewer who may create one. */
+  addNew?: AddNew;
 }): DataViewColumn<Row> {
   return {
     key: "Project",
@@ -270,6 +273,7 @@ export function projectColumn<
       value: (row) => formText(row.ProjectId),
       currentLabel: (row) => row.ProjectName,
       choices: spec.choices,
+      addNew: spec.addNew,
       clearable: spec.clearable,
       emptyLabel: messages.projectPicker.none,
       initial: spec.initial,

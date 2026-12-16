@@ -10,6 +10,7 @@ import { Field } from "@/components/ui/form/field";
 import { Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
 import { NO_CURRENCY } from "@/lib/currency/currencies";
 import { messages } from "@/lib/messages";
+import { SupplierPicker } from "@/modules/suppliers/components/supplier-picker";
 import { deleteLineAction, setLineStageAction, updateLineAction } from "../actions";
 import { lineAmounts, rateOf, type Section } from "../calc/engine";
 import { fiscalYearLabel, horizonYears } from "../calc/fiscal";
@@ -36,6 +37,7 @@ export function LineSheet({
   open,
   onOpenChange,
   canEdit,
+  canAddSupplier,
   canDelete,
   inUse,
 }: {
@@ -44,6 +46,8 @@ export function LineSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   canEdit: boolean;
+  /** The viewer may add a supplier while picking one (suppliers:create). */
+  canAddSupplier: boolean;
   canDelete: boolean;
   /** The line has transactions, so it can't be deleted. */
   inUse: boolean;
@@ -206,17 +210,14 @@ export function LineSheet({
               />
             </Field>
             <Field label={FC.po.supplierRecord} name="supplierId" errors={err.supplierId}>
-              <Select
+              <SupplierPicker
+                projectId={f.projectId}
+                options={supplierChoices(sheet, line.supplierId)}
                 value={state.supplierId}
-                onChange={(e) => change({ supplierId: e.target.value })}
-              >
-                <option value="">{FC.po.noSupplier}</option>
-                {supplierChoices(sheet, line.supplierId).map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </Select>
+                emptyLabel={FC.po.noSupplier}
+                canAdd={canEdit && canAddSupplier}
+                onChange={(supplierId) => change({ supplierId })}
+              />
             </Field>
             <Field label={M.supplier} name="supplier" errors={err.supplier}>
               <Input

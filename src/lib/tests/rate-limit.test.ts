@@ -88,6 +88,7 @@ describe("rate limits (ADR-0031 sliding window + O(1) LRU)", () => {
     delete process.env.RATE_LIMIT_DOWNLOADS_PER_MINUTE;
     delete process.env.RATE_LIMIT_AUTH_PER_MINUTE;
     expect(limitFor("passwordChanges")).toBe(5);
+    expect(limitFor("calendarSignIns")).toBe(5);
     expect(limitFor("uploads")).toBe(30);
     expect(limitFor("downloads")).toBe(120);
     expect(limitFor("auth")).toBe(5);

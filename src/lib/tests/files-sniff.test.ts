@@ -197,6 +197,45 @@ function makeCfb(entries: Array<{ name: string; type: number }>, rootClsid?: num
   return Buffer.concat([header, fat, dir]);
 }
 
+function pdfWithStream(data: string, after: string): Uint8Array {
+  return new TextEncoder().encode(
+    [
+      "%PDF-1.7",
+      "1 0 obj",
+      "<</Length 1>>",
+      "stream",
+      data,
+      "endstream",
+      "endobj",
+      after,
+      "%%EOF\n",
+    ].join("\n"),
+  );
+}
+
+/** A message past 7 MB: its folder is listed beyond the sectors the header alone can place. */
+function makeLargeMsg(entry: string): Buffer {
+  const DIR_SECTOR = 109 * 128;
+  const at = (sector: number) => (sector + 1) * 512;
+  const small = makeCfb([
+    { name: "Root Entry", type: 5 },
+    { name: entry, type: 2 },
+    { name: "__properties_version1.0", type: 2 },
+  ]);
+  const b = Buffer.alloc(at(DIR_SECTOR + 1));
+  small.copy(b, 0, 0, 512);
+  b.writeUInt32LE(DIR_SECTOR, 48);
+  b.writeUInt32LE(110, 68);
+  b.writeUInt32LE(1, 72);
+  for (let i = 0; i < 109; i++) b.writeUInt32LE(i, 76 + i * 4);
+  b.fill(0xff, at(0), at(111));
+  b.writeUInt32LE(109, at(110));
+  b.writeUInt32LE(0xfffffffe, at(110) + 508);
+  b.writeUInt32LE(0xfffffffe, at(109));
+  small.copy(b, at(DIR_SECTOR), 1024, 1536);
+  return b;
+}
+
 const DOCX = ["[Content_Types].xml", "_rels/.rels", "word/document.xml", "docProps/core.xml"];
 const XLSX = ["[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"];
 const PPTX = ["[Content_Types].xml", "ppt/presentation.xml"];
@@ -284,9 +323,15 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
     ["a PDF missing %%EOF", "a.pdf", text("%PDF-1.7\nno trailer")],
     ["a PDF with /JavaScript", "a.pdf", text("%PDF-1.7\n1 0 obj<</JavaScript (alert(1))>>\n%%EOF")],
     ["a PDF with /Launch", "a.pdf", text("%PDF-1.7\n/Launch /F (cmd.exe)\n%%EOF")],
+    [
+      "a PDF that starts a program after its streams",
+      "a.pdf",
+      pdfWithStream("data", "/Launch /F (cmd.exe)"),
+    ],
     ["a PNG pixel bomb (9000x9000)", "bomb.png", makePng(9000, 9000)],
+    ["a PNG of few pixels but an absurd side", "bomb.png", makePng(40_000, 1)],
     ["a PNG 0-width", "zero.png", makePng(0, 10)],
-    ["a JPEG pixel bomb", "bomb.jpg", makeJpeg(8000, 5000)],
+    ["a JPEG pixel bomb", "bomb.jpg", makeJpeg(10_000, 9000)],
     ["a GIF pixel bomb", "bomb.gif", Buffer.from("GIF89a\x00\x20\x00\x20")],
     ["a WebP pixel bomb", "bomb.webp", makeWebpVp8L(8193, 8193)],
     ["a PNG named .jpg", "a.jpg", makePng(10, 10)],
@@ -296,6 +341,16 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
     ["a ZIP without [Content_Types].xml", "a.docx", makeZip(["word/document.xml"])],
     ["an Office file with macros", "a.docx", makeZip([...DOCX, "word/vbaProject.bin"])],
     ["a Windows-backslash macro entry", "a.docx", makeZip([...DOCX, "word\\vbaProject.bin"])],
+    [
+      "a macro workbook inside a document",
+      "a.docx",
+      makeZip([...DOCX, "word/embeddings/Book1.xlsm"]),
+    ],
+    [
+      "an OLE package inside a document",
+      "a.docx",
+      makeZip([...DOCX, "word/embeddings/oleObject1.bin"]),
+    ],
     ["an ActiveX OOXML entry", "a.xlsx", makeZip([...XLSX, "xl/activeX/activeX1.xml"])],
     ["an Excel 4.0 macrosheet", "a.xlsx", makeZip([...XLSX, "xl/macrosheets/sheet1.xml"])],
     [
@@ -530,15 +585,6 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
       reason: "type",
     });
 
-    const lfhDataDesc = makeZip([
-      { name: "[Content_Types].xml", lhFlags: 0x0008 },
-      "word/document.xml",
-    ]);
-    expect(await sniff(source(lfhDataDesc), "dd-lfh.docx")).toEqual({
-      ok: false,
-      reason: "type",
-    });
-
     const lfhMethodMismatch = makeZip([
       { name: "[Content_Types].xml", lhMethodOverride: 8 },
       "word/document.xml",
@@ -556,6 +602,118 @@ describe("sniff (ADR-0026 §4): magic bytes decide, the extension must agree", (
       ok: false,
       reason: "type",
     });
+  });
+
+  it("accepts Office files written as a stream, as Google Docs exports them", async () => {
+    const streamed = makeZip([
+      { name: "[Content_Types].xml", deflate: true, lhFlags: 0x0808 },
+      { name: "word/_rels/document.xml.rels", deflate: true, lhFlags: 0x0808 },
+      "word/document.xml",
+    ]);
+    expect((await sniff(source(streamed), "from-google.docx")).ok).toBe(true);
+  });
+
+  it("accepts the chart data and workbooks an Office file carries", async () => {
+    const withChart = makeZip([
+      ...PPTX,
+      "ppt/embeddings/",
+      "ppt/embeddings/Microsoft_Excel_Worksheet.xlsx",
+    ]);
+    expect((await sniff(source(withChart), "status.pptx")).ok).toBe(true);
+  });
+
+  it("accepts a long scrolling screenshot and a phone's full-size photo", async () => {
+    expect((await sniff(source(makePng(1836, 24_000)), "page.png")).ok).toBe(true);
+    expect((await sniff(source(makeJpeg(9248, 6936)), "photo.jpg")).ok).toBe(true);
+  });
+
+  it("does not read a PDF's compressed data as its instructions", async () => {
+    for (const pad of [0, 64 * 1024 - 60, 64 * 1024 - 8, 130 * 1024]) {
+      const pdf = pdfWithStream("x".repeat(pad) + "/JS /Launch ", "");
+      expect((await sniff(source(pdf), "report.pdf")).ok).toBe(true);
+    }
+  });
+
+  it("finds a PDF's script wherever it falls between two reads", async () => {
+    for (let pad = 64 * 1024 - 90; pad < 64 * 1024 - 40; pad++) {
+      const pdf = pdfWithStream("x".repeat(pad), "/JavaScript (alert(1))");
+      expect((await sniff(source(pdf), "script.pdf")).ok).toBe(false);
+    }
+  });
+
+  describe("links out of an Office file", () => {
+    const OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+    const withLink = (type: string, target: string) =>
+      makeZip([
+        ...DOCX,
+        {
+          name: "word/_rels/document.xml.rels",
+          content:
+            '<Relationships><Relationship Id="r1" Type="' +
+            type +
+            '" Target="' +
+            target +
+            '" TargetMode="External"/></Relationships>',
+        },
+      ]);
+
+    it.each([
+      ["a phone number", OFFICE + "hyperlink", "tel:+254700000000"],
+      ["a file on a shared drive", OFFICE + "hyperlink", "file:///\\\\server\\plans\\plan.docx"],
+      ["a place beside the file", OFFICE + "hyperlink", "Annex%20A.docx"],
+      [
+        "a strict Open XML link",
+        "http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink",
+        "https://example.com",
+      ],
+      ["another workbook", OFFICE + "externalLinkPath", "file:///C:\\Budgets\\2026.xlsx"],
+      ["a workbook on a team site", OFFICE + "externalLinkPath", "https://example.com/B.xlsx"],
+      [
+        "a workbook that has moved",
+        "http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/xlPathMissing",
+        "Budget.xlsx",
+      ],
+      ["a template on this PC", OFFICE + "attachedTemplate", "file:///C:\\Users\\Ann\\Report.dotx"],
+      ["a linked picture", OFFICE + "image", "https://example.com/logo.png"],
+      ["an online video", OFFICE + "video", "https://example.com/embed/1"],
+    ])("accepts %s", async (_label, type, target) => {
+      expect((await sniff(source(withLink(type, target)), "links.docx")).ok).toBe(true);
+    });
+
+    it.each([
+      ["a script", OFFICE + "hyperlink", "javascript:alert(1)"],
+      ["a Windows tool", OFFICE + "hyperlink", "ms-msdt:/id PCWDiagnostic"],
+      ["a search on another PC", OFFICE + "hyperlink", "search-ms:query=x"],
+      ["a template on the web", OFFICE + "attachedTemplate", "https://evil.example/x.dotm"],
+      ["a template on another PC", OFFICE + "attachedTemplate", "file://attacker/s/evil.dotm"],
+      [
+        "a template on another PC, long form",
+        OFFICE + "attachedTemplate",
+        "file:///\\\\attacker\\s\\evil.dotm",
+      ],
+      [
+        "a template on another PC, mixed slashes",
+        OFFICE + "attachedTemplate",
+        "/\\attacker/s/evil.dotm",
+      ],
+      ["an object on the web", OFFICE + "oleObject", "https://evil.example/x.rtf"],
+      ["a page loaded in a frame", OFFICE + "frame", "https://evil.example/x"],
+      ["a picture on another PC", OFFICE + "image", "file://attacker/s/x.png"],
+    ])("refuses %s", async (_label, type, target) => {
+      expect(await sniff(source(withLink(type, target)), "links.docx")).toEqual({
+        ok: false,
+        reason: "type",
+      });
+    });
+  });
+
+  it("walks an Outlook message of more than 7 MB to the end", async () => {
+    expect((await sniff(source(makeLargeMsg("__substg1.0_0037001F")), "big.msg")).ok).toBe(true);
+    expect((await sniff(source(makeLargeMsg("WordDocument")), "big.msg")).ok).toBe(false);
+
+    const looped = makeLargeMsg("__substg1.0_0037001F");
+    looped.writeUInt32LE(110, 111 * 512 + 508);
+    expect((await sniff(source(looped), "loop.msg")).ok).toBe(false);
   });
 
   it("refuses an empty file", async () => {

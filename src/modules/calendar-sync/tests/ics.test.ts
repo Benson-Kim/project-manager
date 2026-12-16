@@ -50,6 +50,8 @@ describe("icsCalendar", () => {
   it("writes a calendar with an all-day and a timed event, CRLF line ends", () => {
     const text = icsCalendar({
       name: "Modulus to-dos",
+      product: "To-dos",
+      timeZone: "Africa/Nairobi",
       now: NOW,
       events: [
         {
@@ -79,22 +81,49 @@ describe("icsCalendar", () => {
       "X-WR-CALNAME:Modulus to-dos",
       "NAME:Modulus to-dos",
     ]);
+    expect(lines).toContain("X-WR-TIMEZONE:Africa/Nairobi");
     expect(lines).toContain("DTSTAMP:20261211T093015Z");
     expect(lines).toContain("DTSTART;VALUE=DATE:20261214");
     expect(lines).toContain("DTEND;VALUE=DATE:20261215");
     expect(lines).toContain("TRANSP:TRANSPARENT");
     expect(lines).toContain("SUMMARY:Inspect\\, then sign");
     expect(lines).toContain("URL:https://pm.example.com/todo?id=4");
-    expect(lines).toContain("DTSTART:20261215T090000");
-    expect(lines).toContain("DTEND:20261215T103000");
+    expect(lines).toContain("DTSTART:20261215T060000Z");
+    expect(lines).toContain("DTEND:20261215T073000Z");
     expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(2);
     expect(lines.at(-2)).toBe("END:VCALENDAR");
     expect(text).not.toContain("REFRESH-INTERVAL");
   });
 
   it("asks a subscribed calendar to come back on the refresh interval", () => {
-    const text = icsCalendar({ name: "x", now: NOW, events: [], refreshMinutes: 60 });
+    const text = icsCalendar({
+      name: "x",
+      product: "To-dos",
+      timeZone: "UTC",
+      now: NOW,
+      events: [],
+      refreshMinutes: 60,
+    });
     expect(text).toContain("REFRESH-INTERVAL;VALUE=DURATION:PT60M\r\n");
     expect(text).toContain("X-PUBLISHED-TTL:PT60M\r\n");
+  });
+
+  it("keeps 09:00 at 09:00 for its reader on both sides of a clock change", () => {
+    const at = (day: string) => ({
+      uid: `todo-5-${day}@modulus`,
+      title: "Stand-up",
+      when: { kind: "time" as const, start: `${day}T09:00`, end: `${day}T09:30` },
+      description: null,
+      url: null,
+    });
+    const text = icsCalendar({
+      name: "x",
+      product: "To-dos",
+      timeZone: "Europe/London",
+      now: NOW,
+      events: [at("2027-03-26"), at("2027-03-29")],
+    });
+    expect(text).toContain("DTSTART:20270326T090000Z\r\n");
+    expect(text).toContain("DTSTART:20270329T080000Z\r\n");
   });
 });

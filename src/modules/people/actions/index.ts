@@ -1,6 +1,8 @@
 "use server";
 
 import { action } from "@/lib/action";
+import { z } from "zod";
+import { listProjectOptions } from "@/modules/projects/repository/projects";
 import {
   createPerson,
   listPeople,
@@ -27,6 +29,26 @@ export const listPeopleAction = action({
   permission: "people:read",
   licence: "read",
   handler: (input, ctx) => listPeople(input, ctx.session.userId),
+});
+
+/**
+ * What the actor may fill in when adding someone, as usp_Person_Create decides it: administrators
+ * and project managers every detail, anyone else a name and email only (ADR-0089).
+ */
+export const personAddRightsAction = action({
+  name: "people.addRights",
+  schema: z.object({}),
+  permission: "people:create",
+  licence: "read",
+  handler: async (_input, ctx) => {
+    const isAdmin = ctx.session.role === "Admin";
+    const details =
+      isAdmin ||
+      (await listProjectOptions(ctx.session.userId)).some(
+        (project) => project.access === "Manager",
+      );
+    return { details, rate: isAdmin };
+  },
 });
 
 /** An administrator or a project manager adds someone; the proc refuses anyone else. */

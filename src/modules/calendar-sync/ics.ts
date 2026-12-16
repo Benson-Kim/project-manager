@@ -1,7 +1,10 @@
+import { wallToInstant } from "./two-way/wall-clock";
+
 /**
- * iCalendar (RFC 5545) text for the to-dos a calendar app shows (ADR-0086 §2.1): a download, or the
- * private subscription link. Events only; no RRULE (repeats arrive one event per occurrence, §2.3).
- * Timed events are written in "floating" local time, the wall-clock times the planner stores.
+ * The one iCalendar (RFC 5545) writer (ADR-0086 §2.1): to-dos or a project's dated items, as a
+ * download or a subscription link. Events only; no RRULE (repeats arrive one event per occurrence, §2.3).
+ * The app stores wall-clock times. They are written as UTC instants in the reader's own zone: a time
+ * with no zone is guessed by each calendar service, and 09:00 could show at another hour.
  */
 
 /** A whole day, "YYYY-MM-DD"; or a wall-clock span, "YYYY-MM-DDTHH:MM". */
@@ -12,17 +15,28 @@ export interface IcsEvent {
   uid: string;
   title: string;
   when: IcsWhen;
+  /** The last day of an all-day event longer than one day. */
+  lastDay?: string;
+  category?: string;
+  /** A timed event marks its reader busy unless this is false; an all-day one never does. */
+  marksBusy?: boolean;
   description: string | null;
   url: string | null;
 }
 
 export interface IcsCalendar {
   name: string;
+  /** What made the file, for the PRODID line. */
+  product: "To-dos" | "Project calendar";
   events: readonly IcsEvent[];
+  /** The zone the events' wall-clock times mean. */
+  timeZone: string;
   now: Date;
   /** How often a subscribed calendar should come back for changes; omitted for a download. */
   refreshMinutes?: number;
 }
+
+export const ICS_CONTENT_TYPE = "text/calendar; charset=utf-8";
 
 const CRLF = "\r\n";
 const MAX_OCTETS = 75;
@@ -59,10 +73,8 @@ export function foldLine(line: string): string {
   return parts.join(`${CRLF} `);
 }
 
-const compactDay = (day: string) => day.replace(/-/g, "");
-const compactTime = (at: string) =>
-  `${at.slice(0, 10).replace(/-/g, "")}T${at.slice(11, 13)}${at.slice(14, 16)}00`;
-const utcStamp = (at: Date) =>
+export const compactDay = (day: string) => day.replace(/-/g, "");
+export const utcStamp = (at: Date) =>
   at
     .toISOString()
     .replace(/[-:]/g, "")
@@ -73,18 +85,21 @@ export function nextDay(day: string): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 }
 
-function eventLines(event: IcsEvent, stamp: string): string[] {
+function eventLines(event: IcsEvent, stamp: string, timeZone: string): string[] {
   const lines = ["BEGIN:VEVENT", `UID:${event.uid}`, `DTSTAMP:${stamp}`];
   if (event.when.kind === "day") {
     lines.push(
       `DTSTART;VALUE=DATE:${compactDay(event.when.day)}`,
-      `DTEND;VALUE=DATE:${compactDay(nextDay(event.when.day))}`,
+      `DTEND;VALUE=DATE:${compactDay(nextDay(event.lastDay ?? event.when.day))}`,
       "TRANSP:TRANSPARENT",
     );
   } else {
-    lines.push(`DTSTART:${compactTime(event.when.start)}`, `DTEND:${compactTime(event.when.end)}`);
+    const at = (wall: string) => utcStamp(new Date(wallToInstant(wall, timeZone)));
+    lines.push(`DTSTART:${at(event.when.start)}`, `DTEND:${at(event.when.end)}`);
+    if (event.marksBusy === false) lines.push("TRANSP:TRANSPARENT");
   }
   lines.push(`SUMMARY:${escapeText(event.title)}`);
+  if (event.category) lines.push(`CATEGORIES:${escapeText(event.category)}`);
   if (event.description) lines.push(`DESCRIPTION:${escapeText(event.description)}`);
   if (event.url) lines.push(`URL:${event.url}`);
   lines.push("END:VEVENT");
@@ -92,23 +107,31 @@ function eventLines(event: IcsEvent, stamp: string): string[] {
 }
 
 /** The whole calendar file, CRLF line ends, folded. */
-export function icsCalendar({ name, events, now, refreshMinutes }: IcsCalendar): string {
+export function icsCalendar({
+  name,
+  product,
+  events,
+  timeZone,
+  now,
+  refreshMinutes,
+}: IcsCalendar): string {
   const stamp = utcStamp(now);
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Modulus//To-dos//EN",
+    `PRODID:-//Modulus//${product}//EN`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeText(name)}`,
     `NAME:${escapeText(name)}`,
+    `X-WR-TIMEZONE:${timeZone}`,
   ];
   if (refreshMinutes !== undefined)
     lines.push(
       `REFRESH-INTERVAL;VALUE=DURATION:PT${refreshMinutes}M`,
       `X-PUBLISHED-TTL:PT${refreshMinutes}M`,
     );
-  for (const event of events) lines.push(...eventLines(event, stamp));
+  for (const event of events) lines.push(...eventLines(event, stamp, timeZone));
   lines.push("END:VCALENDAR");
   return lines.map(foldLine).join(CRLF) + CRLF;
 }

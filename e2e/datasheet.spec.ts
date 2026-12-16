@@ -28,7 +28,7 @@ async function headerOrder(page: Page): Promise<string[]> {
 }
 
 const layoutDialog = (page: Page) =>
-  page.getByRole("dialog", { name: messages.datasheet.tableLayout });
+  page.getByRole("dialog").filter({ has: page.getByTestId("column-order-list") });
 
 /**
  * The answer to the layout save (a server action, the only POST these pages send then). The
@@ -62,7 +62,7 @@ async function moveThirdColumnUp(page: Page): Promise<{ before: string[]; after:
   await expect(dialog.getByTestId("column-order-list")).toBeVisible();
   await dialog.getByRole("button", { name: messages.datasheet.moveColumnUp(before[2]!) }).click();
   const saved = layoutSaved(page);
-  await dialog.getByRole("button", { name: messages.actions.save }).click();
+  await dialog.getByRole("button", { name: messages.actions.save, exact: true }).click();
   await expect(dialog).toBeHidden();
   await saved;
   return { before, after };
@@ -334,7 +334,7 @@ test("table layout: a column edge resizes by keyboard and persists; Reset restor
   }).toPass({ timeout: 45_000 });
 
   await (await tool(page, "table-layout")).click();
-  const dialog = page.getByRole("dialog", { name: messages.datasheet.tableLayout });
+  const dialog = layoutDialog(page);
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: messages.datasheet.resetLayout }).click();
   await expect(dialog).toBeHidden();

@@ -1,5 +1,6 @@
 "use client";
 
+import { DeliverableMultiSelect } from "@/modules/key-deliverables/components/deliverable-combobox";
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
@@ -286,7 +287,8 @@ export function RequirementForm({
           <>
             <input type="hidden" name="deliverablesSet" value="1" />
             <Field label={M.deliverables} name="deliverableIds[]">
-              <MultiSelect
+              <DeliverableMultiSelect
+                projectId={requirement?.ProjectId ?? projectId}
                 options={deliverableOptions}
                 selected={deliverables}
                 disabled={!canEdit}

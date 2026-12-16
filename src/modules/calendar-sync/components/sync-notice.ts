@@ -1,5 +1,7 @@
+import { formatDateTime } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import type { ConnectOutcome } from "../connect-outcome";
+import type { CalendarConnectionSummary } from "../repository/calendar-connection";
 import type { SyncResult } from "../sync-connection";
 
 const M = messages.calendarSync.twoWay;
@@ -21,6 +23,19 @@ export function syncNotice(result: SyncResult, reconnectText: string): SyncNotic
     case "elsewhere":
       return { tone: "error", text: M.elsewhere };
   }
+}
+
+/** One connection's line in Settings: when it last synced, or why it no longer does. */
+export function connectionLine(
+  connection: Pick<CalendarConnectionSummary, "status" | "lastError" | "lastSync">,
+  ready: boolean,
+): { tone: "muted" | "error"; text: string } {
+  const lastSync = connection.lastSync ? formatDateTime(connection.lastSync) : null;
+  if (!ready) return { tone: "error", text: M.notSetUp };
+  if (connection.status === "reconnect")
+    return { tone: "error", text: connection.lastError ?? M.reconnect };
+  if (connection.status === "error") return { tone: "error", text: M.failing(lastSync) };
+  return { tone: "muted", text: lastSync ? M.lastSync(lastSync) : M.neverSynced };
 }
 
 export type ConnectNotice = { tone: "success" | "error"; text: string };

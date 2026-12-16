@@ -14,6 +14,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_CrossLink_Update
     @PosX        INT           = NULL,
     @PosY        INT           = NULL,
     @Hidden      BIT           = NULL,
+    @WordsX      INT           = NULL,
+    @WordsY      INT           = NULL,
     @RowVer      BIGINT,
     @ActorUserId INT
 AS
@@ -35,6 +37,12 @@ BEGIN
     IF (@PosX IS NOT NULL AND @PosX NOT BETWEEN 0 AND 20000)
        OR (@PosY IS NOT NULL AND @PosY NOT BETWEEN 0 AND 20000)
         THROW 50004, N'VALIDATION:That place is off the page', 1;
+    -- How far the note was put from its words (ADR-0074 §3.7); both or neither, and it names its side.
+    IF (@WordsX IS NULL AND @WordsY IS NOT NULL) OR (@WordsX IS NOT NULL AND @WordsY IS NULL)
+       OR @WordsX NOT BETWEEN -20000 AND 20000 OR @WordsY NOT BETWEEN -20000 AND 20000
+        THROW 50004, N'VALIDATION:That place is off the page', 1;
+    IF @WordsX IS NOT NULL AND @Side IS NULL
+        THROW 50004, N'VALIDATION:Unknown cross-link side', 1;
     -- Hiding folds one end's note to a mark in its place (ADR-0074 §3.6); it names its side.
     IF @Hidden IS NOT NULL AND @Side IS NULL
         THROW 50004, N'VALIDATION:Unknown cross-link side', 1;
@@ -118,6 +126,10 @@ BEGIN
         EndBPosY      = CASE WHEN @Side = N'B' AND @PosY IS NOT NULL THEN @PosY ELSE EndBPosY END,
         EndAHidden    = CASE WHEN @Side = N'A' AND @Hidden IS NOT NULL THEN @Hidden ELSE EndAHidden END,
         EndBHidden    = CASE WHEN @Side = N'B' AND @Hidden IS NOT NULL THEN @Hidden ELSE EndBHidden END,
+        EndAWordsX    = CASE WHEN @Side = N'A' AND EndAQuote IS NOT NULL AND @WordsX IS NOT NULL THEN @WordsX ELSE EndAWordsX END,
+        EndAWordsY    = CASE WHEN @Side = N'A' AND EndAQuote IS NOT NULL AND @WordsY IS NOT NULL THEN @WordsY ELSE EndAWordsY END,
+        EndBWordsX    = CASE WHEN @Side = N'B' AND EndBQuote IS NOT NULL AND @WordsX IS NOT NULL THEN @WordsX ELSE EndBWordsX END,
+        EndBWordsY    = CASE WHEN @Side = N'B' AND EndBQuote IS NOT NULL AND @WordsY IS NOT NULL THEN @WordsY ELSE EndBWordsY END,
         UpdatedAtUtc  = SYSUTCDATETIME(),
         UpdatedBy     = @ActorUserId
     WHERE CrossLinkId = @CrossLinkId
@@ -159,10 +171,14 @@ BEGIN
            EndAQuotePrefix,
            EndAQuoteSuffix,
            EndAHidden,
+           EndAWordsX,
+           EndAWordsY,
            EndBQuote,
            EndBQuotePrefix,
            EndBQuoteSuffix,
            EndBHidden,
+           EndBWordsX,
+           EndBWordsY,
            LinkTitle,
            NoteText,
            Color,

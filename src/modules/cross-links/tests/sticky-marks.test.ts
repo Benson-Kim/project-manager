@@ -53,6 +53,7 @@ function context(notes: PageNoteItem[]): CrossLinkMenuContextValue {
     pageLabel: "Decisions",
     pendingSource: null,
     links: [],
+    rowOfLink: new Map(),
     notes,
     loading: false,
     currentUserId: 4,
@@ -64,6 +65,7 @@ function context(notes: PageNoteItem[]): CrossLinkMenuContextValue {
     openDeleteCrossLink: vi.fn(),
     changeCrossLink: vi.fn(),
     refresh: vi.fn(),
+    setPassagePages: vi.fn(),
   };
 }
 

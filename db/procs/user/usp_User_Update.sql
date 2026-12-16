@@ -1,6 +1,7 @@
 -- usp_User_Update — profile/role/state update (NOT password — usp_User_SetPassword).
 -- CONFLICT on @RowVer mismatch (ADR-0012); bumps SessionVersion when RoleId,
 -- IsActive, or MustChangePassword changes so live JWT sessions are revoked.
+-- Making an account inactive also turns its calendar links off, as usp_User_Deactivate does.
 -- Admin only, and never the actor's own role or active state, nor the last active Admin
 -- (usp_User_AssertAdminChange, inside the transaction). Audits before/after in-transaction.
 -- Module: auth-and-rbac (#4).
@@ -80,6 +81,9 @@ BEGIN
     FROM app.TodoItem t
     JOIN app.Person p ON p.PersonId = t.AssigneePersonId
     WHERE p.UserId = @UserId AND t.IsDeleted = 0 AND t.Assignee <> @DisplayName;
+
+    IF @IsActive = 0
+        EXEC dbo.usp_CalendarFeed_RevokeAllForUser @UserId = @UserId, @ActorUserId = @ActorUserId;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Update', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,

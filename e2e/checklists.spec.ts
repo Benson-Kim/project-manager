@@ -134,13 +134,9 @@ test.describe("checklists (ADR-0066)", () => {
       has: page.getByRole("button", { name: `${C.moveLeft}: Note`, exact: true }),
     });
     await noteRow.getByTestId("columns-dialog-name").fill("Comment");
-    await noteRow.getByTestId("columns-dialog-save").click();
-    await expect(
-      columns.getByRole("button", { name: `${C.moveLeft}: Comment`, exact: true }),
-    ).toBeVisible({ timeout: 30_000 });
-    // The open dialog hides the sheet behind it, so its headers show once it closes.
-    await page.keyboard.press("Escape");
-    await expect(columns).toBeHidden();
+    await columns.getByTestId("columns-dialog-save").click();
+    // The box closes once every change is saved; until then it hides the sheet's headers.
+    await expect(columns).toBeHidden({ timeout: 30_000 });
     await expect(header(page, "Comment")).toBeVisible({
       timeout: 30_000,
     });

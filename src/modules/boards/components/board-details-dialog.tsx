@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { Input, Textarea, Switch } from "@/components/ui/form/inputs";
-import { Combobox } from "@/components/ui/form/combobox";
+import { ProjectCombobox } from "@/modules/projects/components/project-combobox";
 import { messages } from "@/lib/messages";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import type { BoardView } from "../schemas/board-view";
@@ -59,13 +59,11 @@ export function BoardDetailsDialog({
         close={close}
       >
         <BoardField name="projectId" label={M.project}>
-          <Combobox
+          <ProjectCombobox
             name="projectId"
+            projects={projects}
             defaultValue={String(board.header.ProjectId ?? "")}
-            options={[
-              { value: "", label: M.noProject },
-              ...projects.map((p) => ({ value: String(p.id), label: p.name })),
-            ]}
+            emptyLabel={M.noProject}
           />
         </BoardField>
         <Switch name="removeForeignCards" label={M.ui.removeForeign} />

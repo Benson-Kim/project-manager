@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { sha256, verifySqlMedia } from "./fetch-sql-express.mjs";
 import { licensingConfig } from "./licensing.cjs";
+import { calendarClients } from "./calendar-clients.cjs";
 import { channelConfig } from "./channel.cjs";
 import { assertStandaloneEntries } from "./standalone-check.mjs";
 import { completeExternalPackages, missingExternalDeps } from "./external-deps.mjs";
@@ -41,6 +42,9 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
 const version = process.env.PM_VERSION || pkg.version;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid version "${version}" (expected x.y.z)`);
 const licensing = licensingConfig(process.env);
+const calendar = calendarClients(process.env);
+// Only the bundle below needs it, so no child process of this build gets it.
+delete process.env.PM_CALENDAR_GOOGLE_CLIENT_SECRET;
 const channel = channelConfig(process.env, { enforce: licensing.enforce, version, full });
 
 const step = (m) => console.log(`\n▶ ${m}`);
@@ -173,6 +177,7 @@ if (!packageOnly) {
     define: {
       __LICENCE_PUBLIC_KEYS__: JSON.stringify(licensing.publicKeys),
       __LICENCE_SERVICE_URL__: JSON.stringify(licensing.serviceUrl),
+      __CALENDAR_CLIENTS__: JSON.stringify(calendar),
       __SETUP_HASHES__: JSON.stringify(await setupHashes()),
     },
     sourcemap: false,
@@ -209,6 +214,10 @@ if (!packageOnly) {
   );
   console.log(`  version ${version}, commit ${commit || "?"}${dirty ? " (uncommitted changes!)" : ""}`);
   console.log(`  licensing ${licensing.enforce ? "enforced" : "off"}, ${Object.keys(licensing.publicKeys).length} public key(s)`);
+  console.log(`  calendars: Google ${calendar.googleClientId ? "on" : "off"}, Outlook ${calendar.microsoftClientId ? "on" : "off"}`);
+  if (calendar.googleClientId && !calendar.googleClientSecret) {
+    console.warn("  PM_CALENDAR_GOOGLE_CLIENT_SECRET is empty: Google may refuse every sign-in (docs/calendar-sync.md)");
+  }
   writeNsisSetupHashes(await setupHashes());
 }
 

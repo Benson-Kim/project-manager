@@ -1,6 +1,7 @@
 -- usp_User_SetPassword — replace the argon2id hash; clears MustChangePassword
 -- (unless the actor is forcing a reset with @MustChangePassword = 1), resets
 -- lockout counters and bumps SessionVersion so every other session is revoked.
+-- The user's calendar links are turned off too: they open without a sign-in.
 -- The audit row NEVER contains the hash. A user sets their own; only an Admin sets another's
 -- (FORBIDDEN_ROW). Module: auth-and-rbac (#4).
 USE ProjectManager;
@@ -54,6 +55,8 @@ BEGIN
         UpdatedAtUtc = SYSUTCDATETIME(),
         UpdatedBy = @ActorUserId
     WHERE UserId = @UserId AND IsDeleted = 0 AND (@UserId <> @ActorUserId OR IsActive = 1);
+
+    EXEC dbo.usp_CalendarFeed_RevokeAllForUser @UserId = @UserId, @ActorUserId = @ActorUserId;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'SetPassword', N'auth.User', CAST(@UserId AS NVARCHAR(64)), @Before,

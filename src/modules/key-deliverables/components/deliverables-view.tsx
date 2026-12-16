@@ -74,7 +74,7 @@ const columns: DataViewColumn<Row>[] = [
     value: (r) => r.KeyRequirement,
     placeholder: P.deliverable,
     maxLength: 4000,
-    render: (r) => <span className="line-clamp-2">{rowLabel(r)}</span>,
+    render: (r) => rowLabel(r),
   }),
   // A parent's dates come from its sub-items (ADR-0027): shown, never edited here.
   dateColumn({

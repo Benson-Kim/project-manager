@@ -4,6 +4,7 @@ import type { ListSort, ViewMode } from "@/lib/list-params";
 import type { OptionColor } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
 import type { CellEditor, DatasheetConfig } from "./datasheet";
+import type { ColumnSettings } from "./table-layout-dialog";
 
 /**
  * DataView contract (ADR-0006, datasheet mode ADR-0023). A module supplies rows
@@ -94,6 +95,8 @@ export interface DataViewProps<Row> {
   filtersActive?: boolean;
   /** Offers a full-screen toggle beside the view buttons that pins the whole list over the app. */
   fullscreen?: boolean;
+  /** Opens in place of "Table layout" when a list's columns can be renamed or added as well. */
+  columnSettings?: ColumnSettings;
 }
 
 /** Narrow screens drop the lower-priority columns; the printed page keeps them all. */

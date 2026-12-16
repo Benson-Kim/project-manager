@@ -23,17 +23,21 @@ const FEED_LIMIT = 10;
 /**
  * The viewer's own calendar links for this project. A new link's address is shown once, in a
  * dialog, and never again: only its hash is kept. After that the list shows names and dates,
- * and each link can be turned off.
+ * and each link can be turned off. Where no link can be made, the panel says so and still lists
+ * the ones already made.
  */
 export function FeedTokenPanel({
   projectId,
   tokens,
   totalLive,
+  available,
 }: {
   projectId: number;
   tokens: readonly FeedToken[];
   /** Every live link the viewer has, on any project, against the limit. */
   totalLive: number;
+  /** Whether another calendar app could reach a link made here. */
+  available: boolean;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -50,7 +54,7 @@ export function FeedTokenPanel({
     startTransition(async () => {
       const result = await createCalendarFeedTokenAction({ projectId, label });
       if (!result.ok) return setError(result.error.message);
-      setCreated(new URL(result.data.path, window.location.origin).toString());
+      setCreated(result.data.url);
       setLabel("");
       router.refresh();
       notifySaved();
@@ -80,35 +84,39 @@ export function FeedTokenPanel({
       defaultOpen={false}
       testId="calendar-links"
     >
-      <p className="text-sm text-ink-muted">{F.intro}</p>
-      <form onSubmit={create} className="mt-3 flex flex-wrap items-end gap-2">
-        <div className="min-w-48 flex-1">
-          <Field label={F.label} name="calendarLinkLabel">
-            <Input
-              value={label}
-              maxLength={FEED_LABEL_MAX}
-              onChange={(event) => setLabel(event.target.value)}
-              disabled={atLimit}
-            />
-          </Field>
-        </div>
-        <Button
-          type="submit"
-          pending={pending}
-          disabled={atLimit}
-          data-testid="calendar-link-create"
-        >
-          {F.create}
-        </Button>
-      </form>
-      {atLimit ? <p className="mt-2 text-xs text-ink-muted">{F.limit}</p> : null}
+      <p className="text-sm text-ink-muted">{available ? F.intro : F.unavailable}</p>
+      {available ? (
+        <form onSubmit={create} className="mt-3 flex flex-wrap items-end gap-2">
+          <div className="min-w-48 flex-1">
+            <Field label={F.label} name="calendarLinkLabel">
+              <Input
+                value={label}
+                maxLength={FEED_LABEL_MAX}
+                onChange={(event) => setLabel(event.target.value)}
+                disabled={atLimit}
+              />
+            </Field>
+          </div>
+          <Button
+            type="submit"
+            pending={pending}
+            disabled={atLimit}
+            data-testid="calendar-link-create"
+          >
+            {F.create}
+          </Button>
+        </form>
+      ) : null}
+      {available && atLimit ? <p className="mt-2 text-xs text-ink-muted">{F.limit}</p> : null}
       {error ? (
         <p className="mt-2 text-sm text-danger" role="alert">
           {error}
         </p>
       ) : null}
       {tokens.length === 0 ? (
-        <p className="mt-3 text-sm text-ink-muted">{F.none}</p>
+        available ? (
+          <p className="mt-3 text-sm text-ink-muted">{F.none}</p>
+        ) : null
       ) : (
         <ul className="mt-3 divide-y divide-line" data-testid="calendar-link-list">
           {tokens.map((token) => (

@@ -42,7 +42,7 @@ export async function listFeedTokens(
   actorUserId: number,
   projectId: number | null = null,
 ): Promise<FeedToken[]> {
-  const rows = await execProc("usp_CalendarFeedToken_List", {
+  const rows = await execProc("usp_ProjectCalendarFeed_List", {
     ActorUserId: actorUserId,
     ProjectId: projectId,
   });
@@ -52,15 +52,16 @@ export async function listFeedTokens(
 /** Keeps a new link by the SHA-256 hash of its secret; the secret itself never reaches SQL. */
 export async function createFeedToken(
   input: CreateFeedTokenInput,
-  tokenHash: Buffer,
+  link: { tokenHash: Buffer; timeZone: string },
   actorUserId: number,
 ): Promise<FeedToken> {
   const { projectId, label } = createFeedTokenInput.parse(input);
-  const rows = await execProc("usp_CalendarFeedToken_Create", {
+  const rows = await execProc("usp_ProjectCalendarFeed_Create", {
     ActorUserId: actorUserId,
     ProjectId: projectId,
-    TokenHash: tokenHash,
+    TokenHash: link.tokenHash,
     Label: label ?? null,
+    TimeZone: link.timeZone,
   });
   return feedTokenRowSchema.parse(rows[0]);
 }
@@ -70,7 +71,7 @@ export async function revokeFeedToken(
   actorUserId: number,
 ): Promise<{ calendarFeedTokenId: number }> {
   const { calendarFeedTokenId } = revokeFeedTokenInput.parse(input);
-  await execProc("usp_CalendarFeedToken_Revoke", {
+  await execProc("usp_ProjectCalendarFeed_Revoke", {
     ActorUserId: actorUserId,
     CalendarFeedTokenId: calendarFeedTokenId,
   });
@@ -79,6 +80,6 @@ export async function revokeFeedToken(
 
 /** Whose link this hash is, while it is live and its user can still read the project. */
 export async function resolveFeedTokenHash(tokenHash: Buffer): Promise<FeedTokenOwner | null> {
-  const rows = await execProc("usp_CalendarFeedToken_Resolve", { TokenHash: tokenHash });
+  const rows = await execProc("usp_ProjectCalendarFeed_Resolve", { TokenHash: tokenHash });
   return rows.length > 0 ? feedTokenOwnerSchema.parse(rows[0]) : null;
 }

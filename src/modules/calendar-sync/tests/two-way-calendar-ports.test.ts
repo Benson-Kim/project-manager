@@ -93,11 +93,14 @@ describe("google calendar", () => {
       title: "T",
       description: "D",
       when: { kind: "day" as const, day: "2026-12-05" },
-      out: false,
     };
     expect(
       await kindOf(
-        googleCalendar(changed.fetchImpl, access()).saveEvent("c", { id: "e", etag: '"7"' }, event),
+        googleCalendar(changed.fetchImpl, access()).updateEvent(
+          "c",
+          { id: "e", etag: '"7"' },
+          event,
+        ),
       ),
     ).toBe("changed-remotely");
     expect(header(changed.calls[0], "if-match")).toBe('"7"');
@@ -112,9 +115,72 @@ describe("google calendar", () => {
     ).toBe("none");
     expect(
       await kindOf(
-        googleCalendar(fakeFetch({ status: 503 }).fetchImpl, access()).busyBlocks(window),
+        googleCalendar(fakeFetch({ status: 503 }).fetchImpl, access()).pullChanges(
+          "c",
+          "t",
+          window,
+        ),
       ),
     ).toBe("unavailable");
+  });
+
+  const TO_DO = {
+    title: "T",
+    description: "D",
+    when: { kind: "day" as const, day: "2026-12-05" },
+  };
+  const KEY = { key: "ab".repeat(32), mayExist: false };
+
+  it("makes an event under the app's own id, so making it twice changes the one already there", async () => {
+    const { calls, fetchImpl } = fakeFetch(
+      { status: 409 },
+      { status: 200, body: { id: KEY.key, etag: '"2"', status: "confirmed" } },
+    );
+    const saved = await googleCalendar(fetchImpl, access()).createEvent("c", TO_DO, KEY);
+    expect(saved).toEqual({ id: KEY.key, etag: '"2"' });
+    expect(JSON.parse(String(calls[0].init.body)).id).toBe(KEY.key);
+    expect(calls[1].init.method).toBe("PUT");
+    expect(calls[1].url).toContain(`/events/${KEY.key}`);
+    expect(JSON.parse(String(calls[1].init.body)).status).toBe("confirmed");
+  });
+
+  it("takes a new id when Google will not bring the deleted event back", async () => {
+    for (const refusal of [
+      { status: 404 },
+      { status: 200, body: { id: KEY.key, status: "cancelled" } },
+    ]) {
+      const { calls, fetchImpl } = fakeFetch({ status: 409 }, refusal, {
+        status: 200,
+        body: { id: "fresh", etag: '"1"' },
+      });
+      const saved = await googleCalendar(fetchImpl, access()).createEvent("c", TO_DO, KEY);
+      expect(saved.id).toBe("fresh");
+      expect(JSON.parse(String(calls[2].init.body)).id).toBeUndefined();
+    }
+  });
+
+  it("says whether a read was a full one, and asks for large pages", async () => {
+    const answer = { status: 200, body: { items: [], nextSyncToken: "n" } };
+    const { calls, fetchImpl } = fakeFetch(answer, answer);
+    const port = googleCalendar(fetchImpl, access());
+    expect((await port.pullChanges("c", null, window)).full).toBe(true);
+    expect((await port.pullChanges("c", "n", window)).full).toBe(false);
+    expect(calls[0].url).toContain("maxResults=2500");
+  });
+
+  it("reads one event by its id: gone, deleted or where it is now", async () => {
+    const read = (reply: Parameters<typeof fakeFetch>[0]) =>
+      googleCalendar(fakeFetch(reply).fetchImpl, access()).readEvent("c", "e");
+    expect(await read({ status: 404 })).toEqual({ id: "e", removed: true });
+    expect(await read({ status: 200, body: { id: "e", status: "cancelled" } })).toEqual({
+      id: "e",
+      removed: true,
+    });
+    expect(
+      await read({ status: 200, body: { id: "e", start: { date: "2026-12-05" } } }),
+    ).toMatchObject({ removed: false, when: { kind: "day", day: "2026-12-05" } });
+    expect(await read({ status: 200, body: { id: "e" } })).toBeNull();
+    expect(await kindOf(read({ status: 503 }))).toBe("unavailable");
   });
 
   it("creates the app calendar again when the stored one is gone", async () => {
@@ -188,23 +254,70 @@ describe("microsoft calendar", () => {
     expect(calls[1].url).toContain("startDateTime=2026-12-02");
   });
 
-  it("sends time off as an all-day out-of-office event", async () => {
+  it("sends an all-day event that ends the next day and shows as busy", async () => {
     const { calls, fetchImpl } = fakeFetch({
       status: 201,
       body: { id: "e1", "@odata.etag": "W/2" },
     });
-    const saved = await microsoftCalendar(fetchImpl, access()).saveEvent("c", null, {
-      title: "Leave",
-      description: "Out",
-      when: { kind: "day", day: "2026-12-24" },
-      out: true,
-    });
+    const saved = await microsoftCalendar(fetchImpl, access()).createEvent(
+      "c",
+      {
+        title: "Review",
+        description: "Project: Alpha",
+        when: { kind: "day", day: "2026-12-24" },
+      },
+      { key: "cd".repeat(32), mayExist: false },
+    );
+    expect(calls).toHaveLength(1);
     expect(saved).toEqual({ id: "e1", etag: "W/2" });
     const body = JSON.parse(String(calls[0].init.body));
     expect(body).toMatchObject({
       isAllDay: true,
-      showAs: "oof",
+      showAs: "busy",
       end: { dateTime: "2026-12-25T00:00:00", timeZone: "UTC" },
+      singleValueExtendedProperties: [{ value: "cd".repeat(32) }],
     });
+  });
+
+  it("finds the event an earlier run made by the app's own name for it, and updates that one", async () => {
+    const key = "ef".repeat(32);
+    const { calls, fetchImpl } = fakeFetch(
+      { status: 200, body: { value: [{ id: "made-before" }] } },
+      { status: 200, body: { id: "made-before", "@odata.etag": "W/3" } },
+    );
+    const saved = await microsoftCalendar(fetchImpl, access()).createEvent(
+      "c",
+      { title: "T", description: "D", when: { kind: "day", day: "2026-12-24" } },
+      { key, mayExist: true },
+    );
+    expect(saved).toEqual({ id: "made-before", etag: "W/3" });
+    expect(new URL(calls[0].url).searchParams.get("$filter")).toContain(`ep/value eq '${key}'`);
+    expect(calls[1].init.method).toBe("PATCH");
+  });
+
+  it("reads one event by its id: gone, where it is now, or there with no time it can read", async () => {
+    const read = (reply: Parameters<typeof fakeFetch>[0]) =>
+      microsoftCalendar(fakeFetch(reply).fetchImpl, access()).readEvent("c", "e");
+    expect(await read({ status: 404 })).toEqual({ id: "e", removed: true });
+    expect(await read({ status: 200, body: { id: "e" } })).toBeNull();
+    const timed = {
+      id: "e",
+      start: { dateTime: "2027-05-09T08:00:00.0000000" },
+      end: { dateTime: "2027-05-09T09:00:00.0000000" },
+    };
+    expect(await read({ status: 200, body: timed })).toMatchObject({
+      removed: false,
+      when: { kind: "time", start: "2027-05-09T08:00:00.000Z" },
+    });
+  });
+
+  it("says a read of a new window is a full one", async () => {
+    const link = "https://graph.microsoft.com/v1.0/me/calendars/c/calendarView/delta?$deltatoken=z";
+    const answer = { status: 200, body: { value: [], "@odata.deltaLink": link } };
+    const { fetchImpl } = fakeFetch(answer, answer, answer);
+    const port = microsoftCalendar(fetchImpl, access());
+    expect((await port.pullChanges("c", null, window)).full).toBe(true);
+    expect((await port.pullChanges("c", `${window.from}|${link}`, window)).full).toBe(false);
+    expect((await port.pullChanges("c", `2026-01-01|${link}`, window)).full).toBe(true);
   });
 });

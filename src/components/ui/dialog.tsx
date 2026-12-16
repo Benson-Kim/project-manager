@@ -56,9 +56,16 @@ function useReturnFocusToOpener() {
   return { onOpenAutoFocus, onCloseAutoFocus };
 }
 
-/** Closing or using a toast (e.g. a due to-do alarm) must not dismiss an open sheet or dialog. */
-function keepOpenForToasts(event: CustomEvent<{ originalEvent: Event }>) {
-  if (isToastInteraction(event)) event.preventDefault();
+/**
+ * Closing or using a toast (e.g. a due to-do alarm) must not dismiss an open sheet or dialog, nor
+ * must using a sticky note drawn in it: React sees that note as part of the page behind.
+ */
+function keepOpenForGuests(event: CustomEvent<{ originalEvent: Event }>) {
+  const { target } = event.detail.originalEvent;
+  const onSticky =
+    target instanceof Element &&
+    target.closest("[role='dialog'] [data-testid='sticky-board']") !== null;
+  if (onSticky || isToastInteraction(event)) event.preventDefault();
 }
 
 function CloseButton({ inspector = false }: { inspector?: boolean }) {
@@ -90,6 +97,7 @@ function Header({
 }) {
   return (
     <div
+      data-sticky-area-skip=""
       className={`relative flex items-center border-b border-line bg-surface-raised py-3 pr-14 pl-4 ${className}`}
     >
       <div className="flex min-w-0 flex-col">
@@ -154,14 +162,22 @@ export function Dialog({
         <Overlay />
         <RadixDialog.Content
           {...focusReturn}
-          onInteractOutside={keepOpenForToasts}
+          onInteractOutside={keepOpenForGuests}
           onEscapeKeyDown={onEscapeKeyDown}
           aria-describedby={description ? undefined : undefined}
           className={`fixed top-1/2 left-1/2 z-(--z-dialog) w-[calc(100vw-2rem)] ${full ? "flex h-[calc(100dvh-2rem)] max-w-[1400px] flex-col" : wide ? "max-w-[720px]" : "max-w-[480px]"} -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface shadow-xl`}
         >
           <Header title={title} description={description} className="rounded-t-lg" />
           {children ? (
-            <div className={full ? "flex min-h-0 flex-1 flex-col" : "p-4"}>{children}</div>
+            <div
+              className={
+                full
+                  ? "flex min-h-0 flex-1 flex-col"
+                  : "max-h-[calc(100dvh-9rem)] overflow-y-auto p-4"
+              }
+            >
+              {children}
+            </div>
           ) : null}
         </RadixDialog.Content>
       </RadixDialog.Portal>
@@ -263,7 +279,7 @@ export function Sheet({
         <Overlay />
         <RadixDialog.Content
           {...focusReturn}
-          onInteractOutside={keepOpenForToasts}
+          onInteractOutside={keepOpenForGuests}
           data-sheet={inspector ? "inspector" : wide ? "wide" : "narrow"}
           className={`fixed inset-x-0 bottom-0 z-(--z-dialog) max-h-[85dvh] overflow-y-auto rounded-t-lg border-t border-line bg-surface shadow-xl md:inset-x-auto md:inset-y-0 md:right-0 md:max-h-none md:max-w-full md:rounded-none md:border-t-0 md:border-l ${
             inspector

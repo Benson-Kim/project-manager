@@ -1,5 +1,11 @@
 import { calendarEntries } from "../calendar";
-import { plannerRepeats, plannerWindow, type PlannerBlock, type PlannerWindow } from "../planner";
+import {
+  addDays,
+  plannerRepeats,
+  plannerWindow,
+  type PlannerBlock,
+  type PlannerWindow,
+} from "../planner";
 import { listTodoCalendar } from "../repository/todo-recurrence";
 import { listTodoItems } from "../repository/todo-items";
 import { listTodoSchedule } from "../repository/todo-schedule";
@@ -34,6 +40,8 @@ export async function loadTodoPlanner(
   today: string,
 ): Promise<TodoPlannerData> {
   const window = plannerWindow(scope.days, today);
+  // A repeat booked past midnight the evening before still shows on the first day.
+  const repeatWindow = { from: addDays(window.from, -1), to: window.to };
   const [scheduled, page, calendar] = await Promise.all([
     listTodoSchedule({ from: window.from, to: window.to, projectId: scope.projectId }, actorUserId),
     listTodoItems(
@@ -47,11 +55,11 @@ export async function loadTodoPlanner(
         today,
       },
     ),
-    listTodoCalendar({ projectId: scope.projectId, from: window.from, to: window.to }, actorUserId),
+    listTodoCalendar({ projectId: scope.projectId, ...repeatWindow }, actorUserId),
   ]);
   const repeats = plannerRepeats(
-    calendarEntries(calendar.todos, calendar.occurrences, window, today).entries,
-  );
+    calendarEntries(calendar.todos, calendar.occurrences, repeatWindow, today).entries,
+  ).filter((repeat) => repeat.end > `${window.from}T00:00`);
   const all: PlannerBlock[] = [...scheduled, ...repeats];
   const entries = scope.withoutProject ? all.filter((entry) => entry.projectId === null) : all;
   const unplaced = page.map((row) => ({

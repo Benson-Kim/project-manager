@@ -1,3 +1,4 @@
+import type { AddNew } from "../form/adding-combobox";
 import type { ReactNode } from "react";
 import type { ActionResult } from "@/lib/action";
 import {
@@ -54,6 +55,8 @@ export interface CellEditor<Row> {
   currentLabel?: (row: Row) => string | null;
   /** Fixed choices for a select that isn't a managed list (e.g. a project picker). */
   choices?: readonly ListChoice[];
+  /** Ends a select with "Add a …", which opens a dialog and puts what it saves in the cell. */
+  addNew?: AddNew;
   /** Whether the select offers an empty choice ("None"). Defaults to true. */
   clearable?: boolean;
   /** What the empty choice of a clearable select reads in data rows; "None" by default. */
@@ -320,13 +323,9 @@ export function panelPosition(
 /** Row height until the user drags a row edge (spacious rows). */
 export const DEFAULT_ROW_HEIGHT = 48;
 
-/**
- * Rich text in a cell shows whole lines only: the room the row leaves inside
- * its padding, rounded down to the rich-text line (1.5rem, globals.css). The
- * smallest row (ROW_HEIGHT_MIN) still fits one line.
- */
-export const RICH_TEXT_CLIP =
-  "block max-h-[round(down,var(--row-h)_-_1rem,1.5rem)] overflow-hidden print:max-h-none";
+/** Rich text in a cell wraps and shows in full, as plain text does; only a picture is kept small. */
+export const RICH_TEXT_BODY =
+  "block w-full min-w-0 wrap-anywhere [&_img]:max-h-32 print:[&_img]:max-h-none";
 
 /** Minimum width per kind so cells stay readable (spacious cells). */
 export const CELL_WIDTH: Record<CellKind, string> = {

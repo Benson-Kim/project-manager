@@ -172,6 +172,7 @@ export async function FinancialView({
     canEdit: allows("financial-tax-invoices:update"),
     canDelete: allows("financial-tax-invoices:delete"),
   };
+  const canAddSupplier = allows("suppliers:create");
   const base = `/projects/${projectId}/financials/${f.id}`;
   const reconciliation =
     tab === "budget" ? await getReconciliation(projectId, session.userId).catch(() => null) : null;
@@ -233,9 +234,16 @@ export async function FinancialView({
         />
       ) : null}
       {tab === "budget" ? (
-        <BudgetPlanner sheet={sheet} {...can} canEditTax={ledger.canEdit} />
+        <BudgetPlanner
+          sheet={sheet}
+          {...can}
+          canEditTax={ledger.canEdit}
+          canAddSupplier={canAddSupplier}
+        />
       ) : null}
-      {tab === "monitoring" ? <MonitoringPanel sheet={sheet} {...ledger} /> : null}
+      {tab === "monitoring" ? (
+        <MonitoringPanel sheet={sheet} {...ledger} canAddSupplier={canAddSupplier} />
+      ) : null}
       {tab === "documents" ? (
         <DocumentsPanel
           sheet={sheet}

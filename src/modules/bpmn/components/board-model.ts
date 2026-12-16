@@ -1,4 +1,5 @@
 import { poolHeight, type BpmnDiagram, type Side, SIDES } from "../model/diagram";
+import { normalizeAnchorKey } from "@/modules/cross-links/schemas/location";
 import type { FlowFlowEdge } from "./flow-edge";
 import type { PoolFlowNode } from "./pool-node";
 import type { ShapeFlowNode } from "./shape-node";
@@ -13,6 +14,11 @@ const Z = { pool: 0, flow: 1, shape: 2 } as const;
 
 /** The class that marks what drags a pool: its heading strips, never its lanes. */
 export const POOL_DRAG_HANDLE = "bpmn-pool-drag";
+
+/** What a cross-link to one thing on the board is kept under, and where its note is drawn. */
+export function boardAnchorKey(of: "shape" | "pool" | "flow", id: string): string {
+  return normalizeAnchorKey(`${of}:${id.toLowerCase().replace(/[^a-z0-9:_-]/g, "_")}`) ?? of;
+}
 
 export function toNodes(diagram: BpmnDiagram, selected: ReadonlySet<string>): BoardNode[] {
   return [

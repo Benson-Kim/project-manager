@@ -34,7 +34,6 @@ describe("calendar sign-in requests", () => {
     }
     expect(OAUTH_ENDPOINTS.google.scopes).toEqual([
       "https://www.googleapis.com/auth/calendar.app.created",
-      "https://www.googleapis.com/auth/calendar.freebusy",
       "openid",
       "email",
     ]);

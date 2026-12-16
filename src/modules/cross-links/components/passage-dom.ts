@@ -8,7 +8,7 @@ import { findPassage, passageAt, type Passage } from "../schemas/passage";
  * not shown (a cell's hidden copy of its text for screen readers): a link must land on words seen.
  */
 const SKIPPED =
-  "script, style, noscript, nav, header, [hidden], [data-sticky-area-skip], [data-testid='sticky-board'], [aria-hidden='true']";
+  "script, style, noscript, nav, header, [hidden], [data-sticky-area-skip], [data-testid='sticky-board'], [data-cl-slot-key], [data-testid^='cross-link-note-'], [aria-hidden='true']";
 
 interface PageText {
   text: string;
@@ -66,10 +66,13 @@ function indexAt(page: PageText, container: Node, offset: number): number {
  * drawn outside that area. The dialogs come first, as the words on top.
  */
 function wordAreas(root: Element): Element[] {
-  const dialogs = Array.from(root.ownerDocument.querySelectorAll("[role='dialog']")).filter(
+  return [...openDialogs(root), root];
+}
+
+export function openDialogs(root: Element): Element[] {
+  return Array.from(root.ownerDocument.querySelectorAll("[role='dialog']")).filter(
     (dialog) => !root.contains(dialog),
   );
-  return [...dialogs, root];
 }
 
 /** The passage the person has selected on the page, or null when nothing is selected there. */
@@ -89,19 +92,58 @@ export function selectedPassage(root: Element | null): Passage | null {
   return passageAt(page.text, start, end, shown);
 }
 
-/** Where a passage is on the page now, as a DOM range, or null when it cannot be found. */
-export function passageRange(root: Element | null, passage: Passage): Range | null {
-  if (!root) return null;
-  for (const area of wordAreas(root)) {
-    const page = readPageText(area);
-    const found = findPassage(page.text, passage);
-    if (!found) continue;
-    const range = root.ownerDocument.createRange();
-    range.setStart(page.nodes[found.start]!, page.offsets[found.start]!);
-    range.setEnd(page.nodes[found.end - 1]!, page.offsets[found.end - 1]! + 1);
-    return range;
-  }
-  return null;
+/** What a canvas, chart or diagram draws for an anchor key, when it is on the page now. */
+export function shapeFor(root: Element, anchorKey: string): Element | null {
+  return root.querySelector(`[data-cl-place="${CSS.escape(anchorKey)}"]`);
+}
+
+/** Words to look for, and the row or card they are in when they belong to one. */
+export interface WantedWords {
+  passage: Passage;
+  anchorKey?: string | null;
+}
+
+export interface FoundWords {
+  range: Range;
+  /** The page's own area, or the dialog over it, that the words are in. */
+  area: Element;
+}
+
+/**
+ * Finds passages on the page as it is now, reading each part of it only once. A passage from a
+ * row or card is looked for there alone, as the same words can be in the next one too.
+ */
+export function wordFinder(root: Element): (wanted: WantedWords) => FoundWords | null {
+  const read = new Map<Element, PageText>();
+  const within = (place: Element, passage: Passage) => {
+    const page = read.get(place) ?? readPageText(place);
+    read.set(place, page);
+    return rangeOn(page, passage);
+  };
+  return ({ passage, anchorKey }) => {
+    if (anchorKey) {
+      const places = root.querySelectorAll(`[data-cl-anchor-key="${CSS.escape(anchorKey)}"]`);
+      for (const place of places) {
+        const range = within(place, passage);
+        if (range) return { range, area: root };
+      }
+      return null;
+    }
+    for (const area of wordAreas(root)) {
+      const range = within(area, passage);
+      if (range) return { range, area };
+    }
+    return null;
+  };
+}
+
+function rangeOn(page: PageText, passage: Passage): Range | null {
+  const found = findPassage(page.text, passage);
+  if (!found) return null;
+  const range = page.nodes[found.start]!.ownerDocument.createRange();
+  range.setStart(page.nodes[found.start]!, page.offsets[found.start]!);
+  range.setEnd(page.nodes[found.end - 1]!, page.offsets[found.end - 1]! + 1);
+  return range;
 }
 
 export const PASSAGE_HIGHLIGHT = "cl-passage";

@@ -5,14 +5,25 @@ import { messages } from "@/lib/messages";
 import type { CrossLinkItem } from "../schemas/cross-link";
 import type { LocationAnchor, StickyColor } from "../schemas/location";
 import type { PageNoteItem } from "../schemas/page-note";
+import type { Passage } from "../schemas/passage";
 import type { EndpointWithLabel } from "../schemas/cross-link";
 import type { PendingCrossLinkSource } from "./pending-link-storage";
+
+/** A screen that shows one of its pages at a time, and can say where a passage is among them. */
+export interface PassagePages {
+  /** Whether the words are on a page that is not the one shown. */
+  elsewhere: (passage: Passage) => boolean;
+  /** Turns to the page the words are on. */
+  open: (passage: Passage) => void;
+}
 
 export interface CrossLinkMenuContextValue {
   location: LocationAnchor | null;
   pageLabel: string;
   pendingSource: PendingCrossLinkSource | null;
   links: CrossLinkItem[];
+  /** The row or card that carries each link's mark now, by `crossLinkKey`. */
+  rowOfLink: ReadonlyMap<string, string>;
   notes: PageNoteItem[];
   loading: boolean;
   currentUserId: number | null;
@@ -27,6 +38,8 @@ export interface CrossLinkMenuContextValue {
     change: { noteText?: string | null; color?: StickyColor },
   ) => void;
   refresh: () => void;
+  /** Told by a screen of several pages, and again with null when it leaves. */
+  setPassagePages: (pages: PassagePages | null) => void;
 }
 
 export const CrossLinkMenuContext = createContext<CrossLinkMenuContextValue | null>(null);

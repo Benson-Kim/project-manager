@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  DeliverableCombobox,
+  type AddedDeliverable,
+} from "@/modules/key-deliverables/components/deliverable-combobox";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
@@ -23,8 +27,10 @@ import {
 } from "../actions";
 import {
   productChoices,
+  withAddedProducts,
   workPackagesWithChoices,
   type ProductCatalog,
+  type ProductChoice,
 } from "../domain/product-register";
 import {
   ACCEPTANCE_CRITERIA_MAX,
@@ -48,7 +54,7 @@ export function ProductDescriptionSheet({
   projectId,
   item,
   open,
-  catalog,
+  catalog: planned,
   described,
   stages,
   canEdit,
@@ -78,6 +84,9 @@ export function ProductDescriptionSheet({
   const [isDirty, setIsDirty] = useState(false);
   const { markClean } = useUnsavedChangesGuard(isDirty);
 
+  // Products added from this sheet, until the page's own plan holds them.
+  const [added, setAdded] = useState<readonly ProductChoice[]>([]);
+  const catalog = useMemo(() => withAddedProducts(planned, added), [planned, added]);
   const keep = item?.keyDeliverableId ?? null;
   const packages = useMemo(
     () => workPackagesWithChoices(catalog, described, keep),
@@ -97,21 +106,21 @@ export function ProductDescriptionSheet({
   );
   const plannedOf = (id: string) =>
     catalog.products.find((product) => String(product.id) === id)?.plannedDate ?? "";
-  const [targetDate, setTargetDate] = useState(
-    item ? formatDate(item.targetDate) : plannedOf(productId),
-  );
-  const [dateTyped, setDateTyped] = useState(item !== null);
+  // The saved or typed date; until there is one, the plan's own date for the picked product.
+  const [ownDate, setOwnDate] = useState(item ? formatDate(item.targetDate) : null);
+  const targetDate = ownDate ?? plannedOf(productId);
 
-  const pickProduct = (id: string) => {
-    setProductId(id);
-    if (!dateTyped) setTargetDate(plannedOf(id));
-  };
+  const addProduct = ({ id, label, end }: AddedDeliverable) =>
+    setAdded((all) => [
+      ...all,
+      { id, label, workPackageId: workPackageId ?? id, plannedDate: end || null },
+    ]);
 
   const pickWorkPackage = (value: string) => {
     const next = value === "" ? null : Number(value);
     setWorkPackageId(next);
     const first = productChoices(catalog, next, described, keep)[0];
-    pickProduct(first ? String(first.id) : "");
+    setProductId(first ? String(first.id) : "");
   };
 
   const close = () => {
@@ -226,19 +235,16 @@ export function ProductDescriptionSheet({
               </Select>
             </Field>
             <Field label={L.product} name="keyDeliverableId" errors={form.errors.keyDeliverableId}>
-              <Select
+              <DeliverableCombobox
+                key={workPackageId}
+                projectId={projectId}
+                parentId={workPackageId}
                 name="keyDeliverableId"
-                data-testid="product-deliverable"
-                value={productId}
-                onChange={(e) => pickProduct(e.target.value)}
-              >
-                {products.length === 0 ? <option value="">{L.allDescribed}</option> : null}
-                {products.map((product) => (
-                  <option key={product.id} value={product.id}>
-                    {product.label}
-                  </option>
-                ))}
-              </Select>
+                defaultValue={productId}
+                options={products.map((p) => ({ value: String(p.id), label: p.label }))}
+                onAdded={addProduct}
+                onSelect={(option) => setProductId(option?.value ?? "")}
+              />
             </Field>
             <Field label={L.productType} name="productType" errors={form.errors.productType}>
               <Select
@@ -301,8 +307,7 @@ export function ProductDescriptionSheet({
                 data-testid="product-target-date"
                 value={targetDate}
                 onChange={(e) => {
-                  setDateTyped(true);
-                  setTargetDate(e.target.value);
+                  setOwnDate(e.target.value);
                 }}
               />
             </Field>

@@ -144,7 +144,7 @@ export function ProjectMath({
         <div
           role="group"
           aria-label={M.currency}
-          className="ml-auto flex flex-wrap gap-1 max-sm:ml-0"
+          className="ml-auto flex min-w-0 flex-wrap gap-1 max-sm:ml-0"
         >
           {currencies.map((code) => (
             <button
@@ -161,7 +161,8 @@ export function ProjectMath({
             aria-label={M.addCurrency}
             value=""
             onChange={(event) => addCurrency(event.target.value)}
-            className={buttonClass("secondary", "compact")}
+            // A select is as wide as its longest option, which is wider than a phone.
+            className={`${buttonClass("secondary", "compact")} max-w-full`}
           >
             <option value="">{M.addCurrency}</option>
             {otherCurrencies.map((item) => (

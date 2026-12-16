@@ -195,6 +195,7 @@ describe("a link's note", () => {
     posX: 0,
     posY: 0,
     passage: null,
+    fromWords: null,
     hidden: false,
   });
   const endA = end("card");
