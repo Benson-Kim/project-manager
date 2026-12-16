@@ -1,5 +1,11 @@
 "use client";
 
+import { datasheet as datasheetMessages } from "@/lib/messages/common";
+import {
+  actions as actionsMessages,
+  customColumns as customColumnsMessages,
+} from "@/lib/messages/common";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -19,7 +25,6 @@ import { notifySaved } from "@/lib/cross-window";
 import { customCellField } from "@/lib/custom-columns/kinds";
 import { MAX_REGISTER_COLUMNS, type RegisterColumn } from "@/lib/custom-columns/register";
 import { moveKey, orderColumns } from "@/lib/list-layout";
-import { messages } from "@/lib/messages";
 import {
   NO_DRAFTS,
   columnSteps,
@@ -35,8 +40,8 @@ import { AddedColumnDetails, ColumnRow, NewColumnFields } from "./column-setting
 
 export type { CustomColumnActionSet } from "./column-drafts";
 
-const M = messages.requirements.columns;
-const C = messages.customColumns;
+const M = requirementsMessages.columns;
+const C = customColumnsMessages;
 
 type OwnNames = ReturnType<typeof namesAfter>;
 
@@ -279,7 +284,7 @@ function ColumnsEditor({
         }}
       >
         <p className="text-sm text-ink-muted">
-          {messages.datasheet.arrangeHint}
+          {datasheetMessages.arrangeHint}
           {can.update && columns.length > 1 ? ` ${M.sharedOrder}` : ""}
         </p>
         <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 py-0.5">
@@ -358,14 +363,14 @@ function ColumnsEditor({
               layout.onOpenChange(false);
             }}
           >
-            {messages.datasheet.resetLayout}
+            {datasheetMessages.resetLayout}
           </Button>
           <div className="flex gap-2">
             <Button type="button" variant="secondary" onClick={() => layout.onOpenChange(false)}>
-              {messages.actions.cancel}
+              {actionsMessages.cancel}
             </Button>
             <Button type="submit" pending={pending} data-testid="register-columns-save">
-              {messages.actions.save}
+              {actionsMessages.save}
             </Button>
           </div>
         </div>
@@ -375,7 +380,7 @@ function ColumnsEditor({
         onOpenChange={(open) => !open && setDeleting(null)}
         title={C.deleteColumn}
         body={deleting ? M.deletePrompt(deleting.Name) : ""}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() => {
           const column = deleting;

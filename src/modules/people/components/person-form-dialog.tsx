@@ -11,7 +11,8 @@ import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Input } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { people as peopleMessages } from "@/lib/messages/projects";
 import { createPersonAction, updatePersonAction } from "../actions";
 import {
   createPersonInput,
@@ -22,7 +23,7 @@ import {
   type Person,
 } from "../schemas/person";
 
-const P = messages.people;
+const P = peopleMessages;
 
 type FieldErrors = Record<string, string[]>;
 
@@ -106,7 +107,7 @@ export function PersonFormDialog({
           setError(result.error.message);
         }
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };
@@ -215,7 +216,7 @@ export function PersonFormDialog({
         </fieldset>
         <DialogActions onCancel={pending ? undefined : onClose}>
           <Button type="submit" pending={pending} data-testid="person-save">
-            {messages.actions.save}
+            {actionsMessages.save}
           </Button>
         </DialogActions>
       </form>

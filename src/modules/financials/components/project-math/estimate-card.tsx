@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { estimateConfidence } from "../../calc/project-analysis";
 import { pert, toNumber } from "../../calc/project-math";
 import { formatDecimal } from "../../calc/project-format";
@@ -23,7 +23,7 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.estimate;
+const M = financials.projectMath.estimate;
 
 function range(low: number | null, high: number | null) {
   return `${formatDecimal(low, 1)} – ${formatDecimal(high, 1)}`;

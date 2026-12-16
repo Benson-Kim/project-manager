@@ -12,11 +12,12 @@ import {
   REGISTER_KINDS,
 } from "@/lib/custom-columns/kinds";
 import type { RegisterColumn } from "@/lib/custom-columns/register";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
+import { customColumns as customColumnsMessages } from "@/lib/messages/common";
 import type { ColumnDrafts, NewColumn, RegisterKind } from "./column-drafts";
 
-const M = messages.requirements.columns;
-const C = messages.customColumns;
+const M = requirementsMessages.columns;
+const C = customColumnsMessages;
 
 export type ChangeDrafts = (change: (drafts: ColumnDrafts) => ColumnDrafts) => void;
 

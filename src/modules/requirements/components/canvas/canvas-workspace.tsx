@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useMemo, useState } from "react";
 import { useFullPage } from "@/components/shell/use-full-page";
@@ -7,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PrintButton } from "@/components/ui/print-button";
 import { PLAIN_STYLE } from "@/lib/connector-style";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { itemConnection, linksTouching, type BranchStart } from "../../canvas/board-model";
 import { canvasGaps, itemKey } from "../../canvas/gaps";
 import { laneSheets } from "../../canvas/lane-sheets";
@@ -16,10 +17,14 @@ import type { SwimLanes } from "../../canvas/swimlanes";
 import { savedLink, stepBack, undoApplies, type CanvasUndo } from "../../canvas/undo";
 import type { CanvasItem, CanvasLink } from "../../schemas/canvas";
 import type { LinkRule } from "../../schemas/link-rules";
-import { CanvasBoard, type CanvasView } from "./canvas-board";
+import type { CanvasView } from "./canvas-board";
+
+const CanvasBoard = dynamic(() => import("./canvas-board").then((m) => m.CanvasBoard), {
+  ssr: false,
+});
 import { LanePrintSheets } from "./lane-print-sheets";
 
-const M = messages.requirements.canvas;
+const M = requirementsMessages.canvas;
 import { RepositoryList } from "./repository-list";
 import { useCanvasLinks } from "./use-canvas-links";
 import { useCanvasLinkStyles } from "./use-canvas-link-styles";

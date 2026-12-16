@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { execProc } from "@/lib/db";
 import {
   canvasItemSchema,
@@ -20,16 +21,15 @@ import {
 } from "../schemas/canvas";
 import { execForProjectId } from "./requirements";
 
-export async function listCanvases(
-  projectId: number,
-  actorUserId: number,
-): Promise<CanvasSummary[]> {
-  const rows = await execProc("usp_RequirementCanvas_List", {
-    ProjectId: projectId,
-    ActorUserId: actorUserId,
-  });
-  return rows.map((r) => canvasSummarySchema.parse(r));
-}
+export const listCanvases = cache(
+  async (projectId: number, actorUserId: number): Promise<CanvasSummary[]> => {
+    const rows = await execProc("usp_RequirementCanvas_List", {
+      ProjectId: projectId,
+      ActorUserId: actorUserId,
+    });
+    return rows.map((r) => canvasSummarySchema.parse(r));
+  },
+);
 
 export async function listCanvasItems(
   canvasId: number,

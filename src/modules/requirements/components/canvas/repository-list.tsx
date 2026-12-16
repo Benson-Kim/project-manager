@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { GripIcon } from "@/components/ui/action-icons";
 import { buttonClass } from "@/components/ui/button-styles";
 import { Input, Switch } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { itemKey, type CanvasGaps } from "../../canvas/gaps";
 import {
   CANVAS_TYPE_FILTERS,
@@ -16,7 +16,7 @@ import type { CanvasItem } from "../../schemas/canvas";
 import { CANVAS_ITEM_MIME } from "./canvas-board";
 import { chip, GapChips, ItemBadge } from "./item-chips";
 
-const M = messages.requirements.canvas;
+const M = requirementsMessages.canvas;
 
 function RepositoryCard({
   item,
@@ -121,7 +121,7 @@ export function RepositoryList({
             data-testid="canvas-new-requirement"
             className={buttonClass("secondary", "compact")}
           >
-            {messages.requirements.newRequirement}
+            {requirementsMessages.newRequirement}
           </Link>
         ) : null}
       </div>

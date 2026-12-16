@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { actions } from "@/lib/messages/common";
 import { useFullPage } from "./use-full-page";
 
 export const FULLSCREEN_FRAME = "fixed inset-0 z-(--z-fullscreen) overflow-auto bg-surface";
 
 export function fullscreenLabel(active: boolean): string {
-  return active ? messages.actions.exitFullscreen : messages.actions.fullscreen;
+  return active ? actions.exitFullscreen : actions.fullscreen;
 }
 
 /**

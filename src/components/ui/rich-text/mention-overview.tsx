@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import { messages } from "@/lib/messages";
+import { app as appMessages } from "@/lib/messages/common";
+import { mentions as mentionsMessages } from "@/lib/messages/notes";
 import { GUEST_MENTION_ID, MENTION_ATTRIBUTE, mentionId } from "@/lib/rich-text/mentions";
 import { getMentionedStakeholderAction } from "@/modules/stakeholders/actions";
 import type { StakeholderRow } from "@/modules/stakeholders/schemas/stakeholder";
 
-const M = messages.mentions;
+const M = mentionsMessages;
 
 /**
  * The overview a mention opens. Put it once on a page that shows rich text:
@@ -57,7 +58,7 @@ export function MentionOverview() {
         {problem ? (
           <p className="text-sm text-ink-muted">{problem}</p>
         ) : !person ? (
-          <p className="text-sm text-ink-muted">{messages.app.loading}</p>
+          <p className="text-sm text-ink-muted">{appMessages.loading}</p>
         ) : (
           <>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">

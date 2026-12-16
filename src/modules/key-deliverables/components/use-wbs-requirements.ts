@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { feedback as feedbackMessages } from "@/lib/messages/common";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import type { MoSCoW } from "@/modules/requirements/schemas/moscow";
 import type { SolutionType } from "@/modules/requirements/schemas/requirement-types";
 import {
@@ -26,7 +27,7 @@ import { readIdSet, writeIdSet } from "./id-set-storage";
 import type { Enqueue } from "./wbs-queue";
 import type { RequirementAccess, RequirementHandlers } from "./wbs-requirements";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 /** A solution type is what the cascade creates; the register makes the other kinds. */
 const DEFAULT_ADD_TYPE: SolutionType = "FR";
@@ -212,7 +213,7 @@ export function useWbsRequirements({
             })
           : null;
       },
-      done: () => announce(messages.feedback.saved),
+      done: () => announce(feedbackMessages.saved),
     });
   }
 

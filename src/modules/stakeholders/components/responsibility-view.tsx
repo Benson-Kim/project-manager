@@ -14,7 +14,8 @@ import { SaveDot } from "@/components/ui/save-dot";
 import { HistoryButtons } from "@/components/undo/history-buttons";
 import { type EditorHistory, useLendHistory } from "@/components/undo/page-history";
 import type { ActionResult } from "@/lib/action";
-import { messages } from "@/lib/messages";
+import { feedback as feedbackMessages } from "@/lib/messages/common";
+import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
 import {
   addResponsibilityMemberAction,
@@ -57,7 +58,7 @@ import { StakeholderQuickCreate, useStakeholderQuickCreate } from "./stakeholder
 import { useLatestReplay } from "./use-latest-replay";
 import { useSaveQueue } from "./use-save-queue";
 
-const t = messages.responsibility;
+const t = responsibilityMessages;
 
 /** The same cell as the diagram's step matrix, so both grids read alike. */
 const CELL_BOX = "border-b px-2 py-1 text-left align-top";
@@ -405,7 +406,7 @@ export function ResponsibilityView({
             {canEdit ? (
               <SaveDot
                 pending={saving}
-                label={messages.feedback.savingState}
+                label={feedbackMessages.savingState}
                 testId="responsibility-saving"
                 status={saving ? "saving" : "saved"}
               />

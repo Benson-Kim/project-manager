@@ -5,8 +5,9 @@ import { Button } from "../button";
 import { Dialog } from "../dialog";
 import { Field } from "../form/field";
 import { Input } from "../form/inputs";
-import { messages } from "@/lib/messages";
-import { STORAGE_LOCATION_MAX } from "@/modules/file-storage/schemas/attachment";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { attachments as attachmentsMessages } from "@/lib/messages/projects";
+import { STORAGE_LOCATION_MAX } from "@/lib/attachment-limits";
 
 /**
  * The attachment dialogs (ADR-0026 §10). They open from inside a record's
@@ -41,10 +42,10 @@ function DialogButtons({
   return (
     <div className="mt-4 flex justify-end gap-2">
       <Button variant="secondary" onClick={onCancel} disabled={pending}>
-        {messages.actions.cancel}
+        {actionsMessages.cancel}
       </Button>
       <Button onClick={onSave} pending={pending} data-testid="attachment-dialog-save">
-        {messages.actions.save}
+        {actionsMessages.save}
       </Button>
     </div>
   );
@@ -68,7 +69,7 @@ export function RenameDialog({
       onOpenChange={(open) => {
         if (!open) onCancel();
       }}
-      title={messages.attachments.renameTitle}
+      title={attachmentsMessages.renameTitle}
     >
       {name !== null ? (
         <RenameFields
@@ -98,14 +99,14 @@ function RenameFields({
   const [errors, setErrors] = useState<FieldErrors>({});
   const save = () => {
     if (!value.trim()) {
-      setErrors({ fileName: [messages.attachments.errors.nameRequired] });
+      setErrors({ fileName: [attachmentsMessages.errors.nameRequired] });
       return;
     }
     void onSave(value).then((r) => setErrors(r.fieldErrors ?? {}));
   };
   return (
     <>
-      <Field label={messages.attachments.name} name="fileName" errors={errors.fileName}>
+      <Field label={attachmentsMessages.name} name="fileName" errors={errors.fileName}>
         <Input
           value={value}
           maxLength={255}
@@ -138,7 +139,7 @@ export function LocationDialog({
       onOpenChange={(next) => {
         if (!next) onCancel();
       }}
-      title={messages.attachments.locationTitle}
+      title={attachmentsMessages.locationTitle}
     >
       {open ? <LocationFields pending={pending} onCancel={onCancel} onSave={onSave} /> : null}
     </Dialog>
@@ -159,15 +160,15 @@ function LocationFields({
   const [errors, setErrors] = useState<FieldErrors>({});
   const save = () => {
     const next: FieldErrors = {};
-    if (!name.trim()) next.fileName = [messages.attachments.errors.nameRequired];
-    if (!location.trim()) next.storageLocation = [messages.attachments.errors.locationRequired];
+    if (!name.trim()) next.fileName = [attachmentsMessages.errors.nameRequired];
+    if (!location.trim()) next.storageLocation = [attachmentsMessages.errors.locationRequired];
     setErrors(next);
     if (next.fileName || next.storageLocation) return;
     void onSave(name, location).then((r) => setErrors(r.fieldErrors ?? {}));
   };
   return (
     <div className="flex flex-col gap-4">
-      <Field label={messages.attachments.name} name="fileName" errors={errors.fileName}>
+      <Field label={attachmentsMessages.name} name="fileName" errors={errors.fileName}>
         <Input
           value={name}
           maxLength={255}
@@ -178,7 +179,7 @@ function LocationFields({
         />
       </Field>
       <Field
-        label={messages.attachments.location}
+        label={attachmentsMessages.location}
         name="storageLocation"
         errors={errors.storageLocation}
       >

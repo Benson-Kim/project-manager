@@ -67,17 +67,20 @@ export async function FinancialView({
   const picked = raw === undefined ? null : idSchema.safeParse(Array.isArray(raw) ? raw[0] : raw);
   if (picked && !picked.success) notFound();
 
-  const [rows, allows, templates] = await Promise.all([
+  const [rows, allows, templates, today, prefetchedSheet] = await Promise.all([
     orNotFound(listFinancials(listParamsSchema.parse({}), session.userId, projectId, 100)),
     getProjectPermissions(projectId, session.userId),
     listTemplates(session.userId),
+    viewerToday(),
+    picked?.success
+      ? orNotFound(getFinancialSheet(picked.data, session.userId))
+      : Promise.resolve(null),
   ]);
   if (!allows("financials:read")) notFound();
   if (picked && !rows.some((r) => r.FinancialId === picked.data)) notFound();
   const chosen = picked?.data ?? (rows.length === 1 ? rows[0]!.FinancialId : null);
 
   const startMonth = templates[0]?.definition.fiscalYearStartMonth ?? 4;
-  const today = await viewerToday();
   const newFinancial = allows("financials:create") ? (
     <NewFinancialDialog
       projectId={projectId}
@@ -158,7 +161,7 @@ export async function FinancialView({
     );
   }
 
-  const sheet = await orNotFound(getFinancialSheet(chosen, session.userId));
+  const sheet = prefetchedSheet ?? (await orNotFound(getFinancialSheet(chosen, session.userId)));
   if (sheet.financial.projectId !== projectId) notFound();
   const f = sheet.financial;
   const can = {

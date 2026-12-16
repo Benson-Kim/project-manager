@@ -12,9 +12,9 @@ import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { LINK_CELL_MAX, isWebAddress, normaliseWebAddress } from "@/lib/custom-columns/kinds";
 import { formatDateTime } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { customColumns as customColumnsMessages } from "@/lib/messages/common";
 
-const M = messages.customColumns;
+const M = customColumnsMessages;
 
 /** Runs a cell action; a refusal shows as a toast and leaves the cell as it was. */
 function useCellAction() {

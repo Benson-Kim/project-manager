@@ -307,7 +307,7 @@ describe("what the viewer's day may decide", () => {
         "modules/governance/components/lessons-log-view.tsx",
         "modules/governance/repository/portfolio-health.ts",
         "modules/key-deliverables/actions/index.ts",
-        "modules/notes/components/notebook-page.tsx",
+        "modules/notes/queries/load-notebook-page-data.ts",
         "modules/todo-items/queries/load-todo-calendar.ts",
         "modules/todo-items/queries/load-todo-planner.ts",
         "modules/todo-items/repository/todo-items.ts",

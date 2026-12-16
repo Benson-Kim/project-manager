@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, PointerEvent as ReactPointerEvent, WheelEvent } from "react";
-import { messages } from "@/lib/messages";
+import { notes } from "@/lib/messages/notes";
 import type { PageImage } from "../../schemas/page-layout";
 import { filterStyle, shadowStyle, shapeClass } from "../../notebook/page-model";
 
@@ -62,8 +62,20 @@ export function ImageFrame({
       id={`nb-frame-${image.id}`}
       data-img-id={image.id}
       data-standalone={!inBento}
+      tabIndex={!readOnly && !cropping ? 0 : undefined}
       onClick={onSelect}
       onDoubleClick={onCrop}
+      onKeyDown={(event) => {
+        if (
+          !readOnly &&
+          !cropping &&
+          event.target === event.currentTarget &&
+          (event.key === "Enter" || event.key === "F2")
+        ) {
+          event.preventDefault();
+          onCrop();
+        }
+      }}
       className={[
         "nb-frame group cursor-pointer select-none",
         shape,
@@ -83,11 +95,30 @@ export function ImageFrame({
       {!cropping && !inBento && !readOnly ? (
         <div
           onPointerDown={onPairDragStart}
-          title={messages.notes.pairHint}
-          className="absolute top-2 left-1/2 z-30 -translate-x-1/2 cursor-grab rounded-full bg-slate-900/70 px-2 py-0.5 text-[10px] text-white opacity-0 backdrop-blur-md transition-opacity group-hover:opacity-100"
+          title={notes.pairHint}
+          className="absolute top-2 left-1/2 z-30 inline-flex min-h-6 -translate-x-1/2 cursor-grab items-center rounded-full bg-slate-900/70 px-2 py-0.5 text-[10px] text-white opacity-0 backdrop-blur-md transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
         >
-          {messages.notes.pair}
+          {notes.pair}
         </div>
+      ) : null}
+
+      {!cropping && !readOnly ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect(event);
+            onCrop();
+          }}
+          aria-label={notes.crop}
+          className={`absolute top-2 right-2 z-30 inline-flex min-h-6 items-center rounded-full bg-slate-900/70 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-md transition-opacity hover:bg-slate-900/90 ${
+            selected
+              ? "opacity-100"
+              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          }`}
+        >
+          {notes.crop}
+        </button>
       ) : null}
 
       <div
@@ -133,6 +164,9 @@ export function ImageFrame({
               className="absolute inset-x-0 bottom-0 z-20 bg-slate-950/55 px-3 py-2 text-[11px] text-white backdrop-blur-md"
             >
               <div
+                role="textbox"
+                aria-label={notes.frameCaption}
+                aria-readonly={readOnly || undefined}
                 contentEditable={!readOnly}
                 suppressContentEditableWarning
                 onBlur={(e) => onCaptionChange?.(e.currentTarget.textContent?.trim() ?? "")}
@@ -163,8 +197,8 @@ export function ImageFrame({
                 <button
                   type="button"
                   onClick={() => onZoomStep?.(-0.1)}
-                  className="px-1 text-slate-600 dark:text-slate-300"
-                  aria-label={messages.notes.zoomOut}
+                  className="inline-flex min-h-6 min-w-6 items-center justify-center px-1 text-slate-600 dark:text-slate-300"
+                  aria-label={notes.zoomOut}
                 >
                   −
                 </button>
@@ -172,17 +206,17 @@ export function ImageFrame({
                 <button
                   type="button"
                   onClick={() => onZoomStep?.(0.1)}
-                  className="px-1 text-slate-600 dark:text-slate-300"
-                  aria-label={messages.notes.zoomIn}
+                  className="inline-flex min-h-6 min-w-6 items-center justify-center px-1 text-slate-600 dark:text-slate-300"
+                  aria-label={notes.zoomIn}
                 >
                   +
                 </button>
                 <button
                   type="button"
                   onClick={onCropDone}
-                  className="rounded-lg bg-slate-900 px-2 py-0.5 font-medium text-white dark:bg-brand-600"
+                  className="inline-flex min-h-6 items-center rounded-lg bg-slate-900 px-2 py-0.5 font-medium text-white dark:bg-brand-600"
                 >
-                  {messages.notes.cropDone}
+                  {notes.cropDone}
                 </button>
               </div>
             </>

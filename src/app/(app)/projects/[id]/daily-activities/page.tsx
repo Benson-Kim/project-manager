@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { uploadsEnabled } from "@/lib/env";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -60,7 +61,11 @@ export default async function DailyActivitiesPage({
   const effectiveParams = listParams;
 
   const isNew = flat.id === "new";
-  const selectedId = !isNew && flat.id ? Number(flat.id) : null;
+  const parsedSelected = !isNew && flat.id ? Number(flat.id) : null;
+  const validSelectedId =
+    parsedSelected !== null && Number.isInteger(parsedSelected) && parsedSelected > 0
+      ? parsedSelected
+      : null;
 
   const filters: DailyActivityListFilters = {
     activityStatusId: flat.statusId ? Number(flat.statusId) : null,
@@ -77,36 +82,44 @@ export default async function DailyActivitiesPage({
     projectless,
     labels,
     addedColumns,
+    prefetchedAttachments,
+    linkOptions,
   ] = await Promise.all([
     orNotFound(
       listForView(effectiveParams, (p, size) =>
         listDailyActivities(p, session.userId, projectId, size, filters),
       ),
     ),
-    getListPreference(session.userId, "daily-activities").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "daily-activities"),
+      "projectDailyActivities.listPref",
+      null,
+    ),
     loadLookupLists(DAILY_ACTIVITY_LISTS, session),
-    selectedId && Number.isInteger(selectedId) && selectedId > 0
-      ? orNull(getDailyActivityById(selectedId, session.userId))
-      : null,
+    validSelectedId ? orNull(getDailyActivityById(validSelectedId, session.userId)) : null,
     getProjectPermissions(projectId, session.userId),
     // The Project column: where an activity can move or be added (shared with the layout).
     listProjectOptions(session.userId),
     getProjectPermissions(null, session.userId),
     orNotFound(activityColumns.listLabels(projectId, session.userId)),
     orNotFound(activityColumns.listColumns(projectId, session.userId)),
+    validSelectedId
+      ? orNull(listAttachments("daily-activity", validSelectedId, session.userId))
+      : null,
+    // Only an open sheet needs them; without them the sheet keeps each saved link as it is.
+    validSelectedId || isNew
+      ? withNonOutageFallback(
+          listDailyActivityLinkOptions(projectId, session.userId),
+          "projectDailyActivities.linkOptions",
+          null,
+        )
+      : null,
   ]);
   if (!allows("daily-activities:read")) notFound();
 
   // A deep link to an activity from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);
-  // Only an open sheet needs them; without them the sheet keeps each saved link as it is.
-  const linkOptions =
-    selected || isNew
-      ? await listDailyActivityLinkOptions(projectId, session.userId).catch(() => null)
-      : null;
-  const attachments = selected
-    ? await listAttachments("daily-activity", selected.DailyActivityId, session.userId)
-    : null;
+  const attachments = selected ? prefetchedAttachments : null;
 
   const totalCount = rows[0]?.TotalCount ?? 0;
   const canCreate = allows("daily-activities:create");

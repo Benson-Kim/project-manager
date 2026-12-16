@@ -4,13 +4,13 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { buttonClass } from "@/components/ui/button-styles";
 import { Input } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { formatNumber } from "../../calc/project-format";
 import type { EvmSnapshotDto } from "../../schemas/control";
 import { savedOr, schemaLike } from "../../schemas/project-math-state";
 
 export type UseValue = (value: number | null, label: string, display?: string) => void;
-export type Category = keyof typeof messages.financials.projectMath.categories;
+export type Category = keyof typeof financials.projectMath.categories;
 
 export interface CardProps {
   onUse: UseValue;
@@ -319,7 +319,7 @@ export function PipeButton({
       >
         {readable}
       </span>
-      <span>{messages.financials.projectMath.toCalculator}</span>
+      <span>{financials.projectMath.toCalculator}</span>
     </button>
   );
 }
@@ -360,7 +360,7 @@ export function Chart({
       >
         {Array.from({ length: periods }, (_, index) => (
           <span key={index} className="flex-1 text-center">
-            {messages.financials.projectMath.periodShort(index + 1)}
+            {financials.projectMath.periodShort(index + 1)}
           </span>
         ))}
       </div>

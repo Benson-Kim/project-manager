@@ -3,7 +3,7 @@ import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { messages } from "@/lib/messages";
 import { visibilityScopeSchema } from "@/lib/visibility";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import {
   PAGE_LAYOUT_MAX,
   PAGE_NUMBER_STYLES,

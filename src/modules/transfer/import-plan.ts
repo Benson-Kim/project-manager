@@ -1,6 +1,6 @@
+import { planModuleTransferImport } from "@/lib/transfer/service";
 import type { TransferModuleKey } from "./module-keys";
 import { transferModuleInfo } from "./modules";
-import { planImportFile } from "./service";
 import type { TransferPlan } from "./registry";
 
 /**
@@ -12,9 +12,5 @@ export function planTransferImport(
   input: { projectId: number; contents: string },
   actorUserId: number,
 ): Promise<TransferPlan> {
-  return planImportFile(
-    transferModuleInfo(key).module,
-    { projectId: input.projectId, actorUserId },
-    new TextEncoder().encode(input.contents),
-  );
+  return planModuleTransferImport(transferModuleInfo(key).module, input, actorUserId);
 }

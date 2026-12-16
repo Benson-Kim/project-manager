@@ -3,7 +3,7 @@
 import {
   DeliverableCombobox,
   type AddedDeliverable,
-} from "@/modules/key-deliverables/components/deliverable-combobox";
+} from "@/components/ui/form/deliverable-combobox";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
@@ -18,7 +18,12 @@ import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+} from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 import { PersonPicker } from "@/modules/people/components/person-picker";
 import {
   createProductDescriptionAction,
@@ -43,7 +48,7 @@ import {
 } from "../schemas/product-description";
 import type { PickerOption } from "./picker-option";
 
-const L = messages.governance.products;
+const L = governanceMessages.products;
 
 /**
  * The "New product description" sheet, and the same sheet for an existing one. The product is
@@ -147,7 +152,7 @@ export function ProductDescriptionSheet({
     event.preventDefault();
     const formEl = event.currentTarget;
     if (!form.validate(formEl)) {
-      setSummary(messages.errors.summaryTitle);
+      setSummary(errorsMessages.summaryTitle);
       return;
     }
     setSummary(null);
@@ -156,7 +161,7 @@ export function ProductDescriptionSheet({
       const result = item
         ? await updateProductDescriptionAction(data)
         : await createProductDescriptionAction(data);
-      if (result.ok) done(item ? messages.feedback.saved : messages.feedback.created);
+      if (result.ok) done(item ? feedbackMessages.saved : feedbackMessages.created);
       else {
         form.applyResult(result);
         setSummary(result.error.message);
@@ -173,7 +178,7 @@ export function ProductDescriptionSheet({
         rowVer: item.rowVer,
       });
       setConfirmDelete(false);
-      if (result.ok) done(messages.feedback.deleted);
+      if (result.ok) done(feedbackMessages.deleted);
       else setSummary(result.error.message);
     });
   };
@@ -356,11 +361,11 @@ export function ProductDescriptionSheet({
                 disabled={nothingToDescribe}
                 data-testid="product-save"
               >
-                {item ? messages.actions.save : L.create}
+                {item ? actionsMessages.save : L.create}
               </Button>
             ) : null}
             <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
+              {actionsMessages.cancel}
             </Button>
             {item && canDelete ? (
               <Button
@@ -369,7 +374,7 @@ export function ProductDescriptionSheet({
                 data-testid="product-delete"
                 onClick={() => setConfirmDelete(true)}
               >
-                {messages.actions.delete}
+                {actionsMessages.delete}
               </Button>
             ) : null}
           </div>
@@ -381,7 +386,7 @@ export function ProductDescriptionSheet({
             onOpenChange={setConfirmDelete}
             title={L.deleteItem}
             body={L.deleteConfirm(item.productName)}
-            confirmLabel={messages.actions.delete}
+            confirmLabel={actionsMessages.delete}
             onConfirm={onDelete}
             pending={pending}
           />
@@ -391,9 +396,9 @@ export function ProductDescriptionSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedbackMessages.unsavedChangesTitle}
+        body={feedbackMessages.unsavedChangesBody}
+        confirmLabel={feedbackMessages.discard}
         onConfirm={close}
         pending={false}
       />

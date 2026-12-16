@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/action";
-import { messages } from "@/lib/messages";
+import { conflictRecovery, errors, feedback } from "@/lib/messages/common";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { useToast } from "@/components/ui/toast";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import type { UndoStep } from "@/lib/undo/history";
 import type { VersionBook } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
+import type { ConflictRecovery } from "@/components/ui/conflict-recovery";
 import type { useZodForm } from "./use-zod-form";
 import { useFormRecovery } from "./use-form-recovery";
 import { notifySaved } from "@/lib/cross-window";
@@ -36,6 +37,11 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
   deleteAction,
   undo,
   copy,
+  dirty,
+  onClean,
+  recordKey,
+  serverKey,
+  rowVer,
 }: {
   isEdit: boolean;
   onSuccess: () => void;
@@ -51,6 +57,16 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
    * is false.
    */
   copy?: { name: string; identity: readonly string[]; canCreate?: boolean };
+  /** Optional external reactive dirty flag merged with internal dirty tracking. */
+  dirty?: boolean;
+  /** Optional callback invoked when state is cleared after save, delete, resync, or soft conflict reload. */
+  onClean?: () => void;
+  /** Identifies the active record (or "new"/"closed") so switching records resets form state. */
+  recordKey?: string | number;
+  /** Identifies the loaded server version (`${id}:${rowVer}`) to sync clean forms without clobbering dirty edits. */
+  serverKey?: string;
+  /** Current server RowVer; tracked as `shownRowVer` and frozen while dirty until reload or save. */
+  rowVer?: number;
 }) {
   const pageHistory = usePageHistory();
   const router = useRouter();
@@ -60,26 +76,72 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
+  const [formSeq, setFormSeq] = useState(0);
+  const [shownRecordKey, setShownRecordKey] = useState(recordKey);
+  const [shownServerKey, setShownServerKey] = useState(serverKey);
+  const [shownRowVer, setShownRowVer] = useState(rowVer ?? 0);
   const pendingNavRef = useRef<(() => void) | null>(null);
-  const { markClean } = useUnsavedChangesGuard(isDirty);
+  const effectiveDirty = Boolean(dirty) || isDirty;
+  const { markClean: clearGuard } = useUnsavedChangesGuard(effectiveDirty);
   const { toast } = useToast();
   const { announce } = useAnnouncer();
-  const { track, recovery } = useFormRecovery({
-    name: copy?.name ?? messages.conflictRecovery.record,
+
+  if (recordKey !== undefined && recordKey !== shownRecordKey) {
+    setShownRecordKey(recordKey);
+    setShownServerKey(serverKey);
+    setShownRowVer(rowVer ?? 0);
+    setIsDirty(false);
+    setShowUnsaved(false);
+    setConflict(false);
+    setSummary(null);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+    onClean?.();
+  } else if (serverKey !== undefined && serverKey !== shownServerKey && !effectiveDirty) {
+    setShownServerKey(serverKey);
+    setShownRowVer(rowVer ?? 0);
+    setShowUnsaved(false);
+    setConflict(false);
+    setSummary(null);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+    onClean?.();
+  }
+
+  const markClean = useCallback(() => {
+    clearGuard();
+    setIsDirty(false);
+    onClean?.();
+  }, [clearGuard, onClean]);
+
+  const reloadAfterConflict = useCallback(() => {
+    markClean();
+    setShowUnsaved(false);
+    setConflict(false);
+    setSummary(null);
+    form.reset();
+    setShownServerKey(serverKey);
+    setShownRowVer(rowVer ?? 0);
+    setFormSeq((seq) => seq + 1);
+    router.refresh();
+  }, [form, markClean, router, rowVer, serverKey]);
+
+  const { track, recovery: baseRecovery } = useFormRecovery({
+    name: copy?.name ?? conflictRecovery.record,
     identity: copy?.identity ?? [],
     create: copy && copy.canCreate !== false ? createAction : undefined,
     onCreated: () => {
       markClean();
-      setIsDirty(false);
       setConflict(false);
       setSummary(null);
       onSuccess();
     },
   });
+  const recovery: ConflictRecovery = { ...baseRecovery, discard: reloadAfterConflict };
 
   useEffect(() => {
     function handleBeforeNavigate(e: Event) {
-      if (!isDirty) return;
+      if (!effectiveDirty) return;
       e.preventDefault();
       const detail =
         e instanceof CustomEvent ? (e.detail as { resume?: unknown } | undefined) : undefined;
@@ -89,22 +151,21 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
     }
     window.addEventListener("before-navigate", handleBeforeNavigate);
     return () => window.removeEventListener("before-navigate", handleBeforeNavigate);
-  }, [isDirty]);
+  }, [effectiveDirty]);
 
   const markDirty = useCallback(() => setIsDirty(true), []);
 
   const closeClean = useCallback(() => {
     markClean();
-    setIsDirty(false);
     setShowUnsaved(false);
     onSuccess();
   }, [markClean, onSuccess]);
 
   const requestClose = useCallback(() => {
     pendingNavRef.current = null;
-    if (isDirty) setShowUnsaved(true);
+    if (effectiveDirty) setShowUnsaved(true);
     else closeClean();
-  }, [isDirty, closeClean]);
+  }, [effectiveDirty, closeClean]);
 
   const discardAndNavigate = useCallback(() => {
     const resume = pendingNavRef.current;
@@ -127,7 +188,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
       track(formElement);
       const valid = form.validate(formElement);
       if (!valid) {
-        setSummary(messages.errors.summaryTitle);
+        setSummary(errors.summaryTitle);
         return;
       }
 
@@ -139,16 +200,15 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
         try {
           result = isEdit ? await updateAction(data) : await createAction(data);
         } catch {
-          setSummary(messages.errors.INTERNAL);
+          setSummary(errors.INTERNAL);
           return;
         }
 
         if (result.ok) {
           markClean();
-          setIsDirty(false);
           const step = undo?.(result.data, data, pageHistory.book);
           if (step) pageHistory.record(step);
-          confirm(isEdit ? messages.feedback.saved : messages.feedback.created);
+          confirm(isEdit ? feedback.saved : feedback.created);
           onSuccess();
           router.refresh();
           notifySaved();
@@ -156,12 +216,12 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
           const { code, message } = result.error;
           if (code === "CONFLICT") {
             setConflict(true);
-            setSummary(messages.errors.CONFLICT);
+            setSummary(errors.CONFLICT);
           } else if (code === "VALIDATION") {
             form.applyResult(result);
-            setSummary(messages.errors.summaryTitle);
+            setSummary(errors.summaryTitle);
           } else {
-            setSummary(message ?? messages.errors.INTERNAL);
+            setSummary(message ?? errors.INTERNAL);
           }
         }
       });
@@ -190,20 +250,20 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
           result = await deleteAction(args);
         } catch {
           setConfirmDelete(false);
-          setSummary(messages.errors.INTERNAL);
+          setSummary(errors.INTERNAL);
           return;
         }
         if (result.ok) {
           markClean();
-          setIsDirty(false);
           setConfirmDelete(false);
-          confirm(messages.feedback.deleted);
+          confirm(feedback.deleted);
           onSuccess();
           router.refresh();
           notifySaved();
         } else {
           setConfirmDelete(false);
-          setSummary(result.error.message ?? messages.errors.INTERNAL);
+          setSummary(result.error.message ?? errors.INTERNAL);
+          if (result.error.code === "CONFLICT") setConflict(true);
         }
       });
     },
@@ -220,12 +280,16 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
     setConfirmDelete,
     onSubmit,
     onDelete,
-    isDirty,
+    isDirty: effectiveDirty,
     markDirty,
     markClean,
     showUnsaved,
     setShowUnsaved,
     requestClose,
     discardAndNavigate,
+    reloadAfterConflict,
+    formSeq,
+    formKey: `${recordKey ?? "record"}:${formSeq}`,
+    shownRowVer,
   };
 }

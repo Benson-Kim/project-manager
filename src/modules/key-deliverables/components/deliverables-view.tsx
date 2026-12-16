@@ -18,7 +18,7 @@ import { listEmptyState } from "@/components/ui/states";
 
 import { rowAllows } from "@/lib/auth/actor-access";
 import { formatDate, toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
 
@@ -41,7 +41,7 @@ import { DeliverableForm } from "./deliverable-form";
 import { DeliverablesToolbar } from "./deliverables-toolbar";
 
 function rowLabel(row: { KeyRequirement: string | null; KeyDeliverableId: number }): string {
-  return row.KeyRequirement ?? messages.keyDeliverables.deliverableFallback(row.KeyDeliverableId);
+  return row.KeyRequirement ?? keyDeliverablesMessages.deliverableFallback(row.KeyDeliverableId);
 }
 
 type Row = KeyDeliverableListRow;
@@ -51,25 +51,25 @@ function StatusCell({ row }: { row: Row }) {
     <span className="inline-flex flex-wrap gap-1.5">
       <Badge value={row.Status} />
       {isOverdue(row.Deadline, row.Status) ? (
-        <Badge value={messages.keyDeliverables.overdue} />
+        <Badge value={keyDeliverablesMessages.overdue} />
       ) : null}
     </span>
   );
 }
 
-const P = messages.keyDeliverables.placeholders;
+const P = keyDeliverablesMessages.placeholders;
 
 const columns: DataViewColumn<Row>[] = [
   {
     key: "WbsCode",
-    header: messages.keyDeliverables.wbsCode,
+    header: keyDeliverablesMessages.wbsCode,
     sort: "Wbs",
     priority: 1,
     render: (r) => <span className="tabular-nums">{r.WbsCode ?? ""}</span>,
   },
   textColumn({
     key: "KeyRequirement",
-    header: messages.keyDeliverables.deliverable,
+    header: keyDeliverablesMessages.deliverable,
     priority: 1,
     field: "keyRequirement",
     value: (r) => r.KeyRequirement,
@@ -80,7 +80,7 @@ const columns: DataViewColumn<Row>[] = [
   // A parent's dates come from its sub-items (ADR-0027): shown, never edited here.
   dateColumn({
     key: "StartDate",
-    header: messages.keyDeliverables.startDate,
+    header: keyDeliverablesMessages.startDate,
     priority: 2,
     field: "startDate",
     value: (r) => r.StartDate ?? null,
@@ -89,7 +89,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   dateColumn({
     key: "Deadline",
-    header: messages.keyDeliverables.deadline,
+    header: keyDeliverablesMessages.deadline,
     priority: 1,
     field: "deadline",
     value: (r) => r.Deadline,
@@ -98,7 +98,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Status",
-    header: messages.keyDeliverables.status,
+    header: keyDeliverablesMessages.status,
     priority: 2,
     field: "status",
     list: "key-deliverable.status",
@@ -108,7 +108,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Priority",
-    header: messages.keyDeliverables.priority,
+    header: keyDeliverablesMessages.priority,
     priority: 2,
     field: "priority",
     list: "key-deliverable.priority",
@@ -117,18 +117,18 @@ const columns: DataViewColumn<Row>[] = [
   }),
   {
     key: "AssignedTo",
-    header: messages.keyDeliverables.assignees,
+    header: keyDeliverablesMessages.assignees,
     priority: 3,
     render: (r) => r.AssigneeNames ?? "",
   },
   // A parent's progress and effort come from its sub-items, so they are shown only.
   numberColumn({
     key: "PercentComplete",
-    header: messages.keyDeliverables.schedule.percentComplete,
+    header: keyDeliverablesMessages.schedule.percentComplete,
     priority: 3,
     field: "percentComplete",
     value: (r) => r.PercentComplete ?? null,
-    placeholder: messages.keyDeliverables.schedule.notStated,
+    placeholder: keyDeliverablesMessages.schedule.notStated,
     min: 0,
     max: 100,
     render: (r) => (r.PercentComplete == null ? "" : `${r.PercentComplete}%`),
@@ -136,11 +136,11 @@ const columns: DataViewColumn<Row>[] = [
   }),
   numberColumn({
     key: "PlannedHours",
-    header: messages.keyDeliverables.schedule.plannedHours,
+    header: keyDeliverablesMessages.schedule.plannedHours,
     priority: 3,
     field: "plannedHours",
     value: (r) => r.PlannedHours ?? null,
-    placeholder: messages.keyDeliverables.schedule.plannedHours,
+    placeholder: keyDeliverablesMessages.schedule.plannedHours,
     min: 0,
     editable: (r) => !r.HasChildren,
   }),
@@ -229,7 +229,7 @@ export function DeliverablesView({
               <Badge value={row.Status} />
               <Badge value={row.Priority} />
               {isOverdue(row.Deadline, row.Status) ? (
-                <Badge value={messages.keyDeliverables.overdue} />
+                <Badge value={keyDeliverablesMessages.overdue} />
               ) : null}
             </div>
             {row.StartDate || row.Deadline ? (
@@ -266,7 +266,7 @@ export function DeliverablesView({
               }
             : undefined,
         }}
-        empty={listEmptyState(filtersActive, messages.keyDeliverables.emptyBody, newAction)}
+        empty={listEmptyState(filtersActive, keyDeliverablesMessages.emptyBody, newAction)}
       />
       <Sheet
         open={sheetOpen}
@@ -275,8 +275,8 @@ export function DeliverablesView({
         }}
         title={
           openDeliverable
-            ? messages.keyDeliverables.editTitle
-            : messages.keyDeliverables.newDeliverable
+            ? keyDeliverablesMessages.editTitle
+            : keyDeliverablesMessages.newDeliverable
         }
       >
         <DeliverableForm

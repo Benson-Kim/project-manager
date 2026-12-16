@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useListUrlState } from "./use-list-url-state";
-import { messages } from "@/lib/messages";
+import { list as listMessages } from "@/lib/messages/common";
 
 /**
  * Controlled search input — debounces 250 ms, syncs to ?q= URL param.
@@ -44,11 +44,11 @@ export function SearchInput({
     <label
       className={`${className ?? (compact ? "w-full min-w-0 sm:w-56" : "min-w-0 flex-1")} print:hidden`}
     >
-      <span className="sr-only">{placeholder ?? messages.list.search}</span>
+      <span className="sr-only">{placeholder ?? listMessages.search}</span>
       <input
         type="search"
         autoComplete="off"
-        placeholder={placeholder ?? messages.list.search}
+        placeholder={placeholder ?? listMessages.search}
         data-testid={testId ?? "search-input"}
         className={`${compact ? "min-h-8" : "min-h-10"} w-full rounded-md border border-line bg-surface px-3 text-sm text-ink`}
         value={query}

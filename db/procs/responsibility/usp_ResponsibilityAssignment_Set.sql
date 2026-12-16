@@ -18,7 +18,10 @@ CREATE OR ALTER PROCEDURE dbo.usp_ResponsibilityAssignment_Set
     @RoleCode NVARCHAR(40) = NULL,
     @ExpectedRoleCode NVARCHAR(40) = NULL,
     @MoveSingle BIT = 0,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @EmitResult BIT = 1,
+    @OutRoleCode NVARCHAR(40) = NULL OUTPUT,
+    @OutKeyDeliverableRowVer BIGINT = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -105,9 +108,12 @@ BEGIN
     IF ISNULL(@Current, N'') = ISNULL(@RoleCode, N'')
     BEGIN
         COMMIT;
-        SELECT @RoleCode AS RoleCode,
-               (SELECT CAST(RowVer AS BIGINT) FROM app.KeyDeliverable
-                WHERE KeyDeliverableId = @KeyDeliverableId) AS KeyDeliverableRowVer;
+        SET @OutRoleCode = @RoleCode;
+        SET @OutKeyDeliverableRowVer =
+            (SELECT CAST(RowVer AS BIGINT) FROM app.KeyDeliverable
+             WHERE KeyDeliverableId = @KeyDeliverableId);
+        IF @EmitResult = 1
+            SELECT @OutRoleCode AS RoleCode, @OutKeyDeliverableRowVer AS KeyDeliverableRowVer;
         RETURN;
     END;
 
@@ -225,8 +231,11 @@ BEGIN
 
     COMMIT;
 
-    SELECT @RoleCode AS RoleCode,
-           (SELECT CAST(RowVer AS BIGINT) FROM app.KeyDeliverable
-            WHERE KeyDeliverableId = @KeyDeliverableId) AS KeyDeliverableRowVer;
+    SET @OutRoleCode = @RoleCode;
+    SET @OutKeyDeliverableRowVer =
+        (SELECT CAST(RowVer AS BIGINT) FROM app.KeyDeliverable
+         WHERE KeyDeliverableId = @KeyDeliverableId);
+    IF @EmitResult = 1
+        SELECT @OutRoleCode AS RoleCode, @OutKeyDeliverableRowVer AS KeyDeliverableRowVer;
 END
 GO

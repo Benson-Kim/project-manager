@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { Input, Textarea, Switch } from "@/components/ui/form/inputs";
 import { ProjectCombobox } from "@/modules/projects/components/project-combobox";
-import { messages } from "@/lib/messages";
+import { boardFlow as boardFlowMessages, boards as boardsMessages } from "@/lib/messages/boards";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import type { BoardView } from "../schemas/board-view";
 import { updateBoardInput, setBoardProjectInput, deleteBoardInput } from "../schemas/board";
@@ -11,7 +11,7 @@ import { boardFormSchema } from "../schemas/board-form";
 import { updateBoardAction, setBoardProjectAction, deleteBoardAction } from "../actions";
 import { BoardForm, BoardField } from "./board-form";
 import { BoardConfirm } from "./board-confirm";
-const M = messages.boards;
+const M = boardsMessages;
 export function BoardDetailsDialog({
   board,
   projects,
@@ -92,13 +92,13 @@ export function BoardDetailsDialog({
       <div className="flex flex-col">
         <Switch
           name="syncDeliverableStatus"
-          label={messages.boardFlow.sync.label}
+          label={boardFlowMessages.sync.label}
           defaultChecked={board.header.SyncDeliverableStatus}
           aria-describedby="board-sync-hint"
           data-testid="board-sync-deliverable-status"
         />
         <p id="board-sync-hint" className="text-sm text-ink-muted">
-          {messages.boardFlow.sync.hint}
+          {boardFlowMessages.sync.hint}
         </p>
       </div>
     </BoardForm>

@@ -12,10 +12,10 @@ vi.mock("@/lib/refusal-log", () => ({
 }));
 
 const getFinancialSheet = vi.fn();
-const listFinancials = vi.fn();
+const exportProjectSheets = vi.fn();
 vi.mock("@/modules/financials/repository/financials", () => ({
   getFinancialSheet: (...args: unknown[]) => getFinancialSheet(...args),
-  listFinancials: (...args: unknown[]) => listFinancials(...args),
+  exportProjectSheets: (...args: unknown[]) => exportProjectSheets(...args),
 }));
 
 vi.mock("@/modules/financials/calc/report", () => ({
@@ -78,7 +78,14 @@ describe("project export and PDF routes security headers & failure handling", ()
       transactions: [],
       documents: [],
     });
-    listFinancials.mockResolvedValue([{ FinancialId: 10 }]);
+    exportProjectSheets.mockResolvedValue([
+      {
+        financial: { id: 10, projectId: 2, title: "Main" },
+        lines: [],
+        transactions: [],
+        documents: [],
+      },
+    ]);
     getProjectById.mockResolvedValue({ ProjectId: 2, Name: "Apollo" });
     getProjectPermissions.mockResolvedValue(() => true);
     listRequirementsForExport.mockResolvedValue([]);
@@ -108,7 +115,7 @@ describe("project export and PDF routes security headers & failure handling", ()
         projectFinancialsCsvGet(new Request("http://localhost/projects/2/financials/export"), {
           params: Promise.resolve({ id: "2" }),
         }),
-      fail: () => listFinancials.mockRejectedValueOnce(new Error("db secret boom")),
+      fail: () => exportProjectSheets.mockRejectedValueOnce(new Error("db secret boom")),
     },
     {
       name: "requirements PDF",

@@ -7,13 +7,13 @@ import {
   type Edge,
   type EdgeProps,
 } from "@xyflow/react";
-import { messages } from "@/lib/messages";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { DIAGRAM_LIMITS, type BpmnFlow, type FlowKind } from "../model/diagram";
 import { defaultSlash, FLOW_DASH } from "../model/svg";
 import { boardAnchorKey } from "./board-model";
 import { InlineText, useBoard } from "./board-context";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 
 export type FlowEdgeData = { flow: BpmnFlow };
 export type FlowFlowEdge = Edge<FlowEdgeData, "flow">;
@@ -157,18 +157,59 @@ export function FlowEdge({
               onCancel={board.stopEdit}
             />
           </div>
-        ) : flow.label ? (
+        ) : flow.label || (selected && board.canEdit) ? (
           <div
-            data-testid="bpmn-flow-label"
-            className={`nodrag nopan absolute max-w-48 rounded bg-surface/90 px-1 text-center text-xs leading-tight whitespace-pre-wrap break-words ${
-              selected ? "text-accent" : "text-ink"
-            }`}
+            className="nodrag nopan group absolute flex items-center gap-1"
             style={{ ...labelStyle, pointerEvents: "all" }}
-            onDoubleClick={() => {
-              if (board.canEdit) board.startEdit(flow.id);
-            }}
           >
-            {flow.label}
+            {flow.label ? (
+              <div
+                data-testid="bpmn-flow-label"
+                tabIndex={board.canEdit ? 0 : undefined}
+                className={`max-w-48 rounded bg-surface/90 px-1 text-center text-xs leading-tight whitespace-pre-wrap break-words ${
+                  selected ? "text-accent" : "text-ink"
+                }`}
+                onDoubleClick={() => {
+                  if (board.canEdit) board.startEdit(flow.id);
+                }}
+                onKeyDown={(event) => {
+                  if (board.canEdit && (event.key === "Enter" || event.key === "F2")) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    board.startEdit(flow.id);
+                  }
+                }}
+              >
+                {flow.label}
+              </div>
+            ) : null}
+            {board.canEdit ? (
+              <button
+                type="button"
+                aria-label={M.menu.editText}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  board.startEdit(flow.id);
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                className={`flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink-muted shadow-sm transition-opacity hover:border-accent hover:text-ink ${
+                  selected
+                    ? "opacity-100"
+                    : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                }`}
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  className="size-3"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  aria-hidden="true"
+                >
+                  <path d="M11.5 2.5a1.5 1.5 0 0 1 2.1 2.1L5.5 12.7l-3 .8.8-3 8.2-8z" />
+                </svg>
+              </button>
+            ) : null}
           </div>
         ) : null}
       </EdgeLabelRenderer>

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { richTextToPlain } from "@/lib/rich-text/plain-text";
 import { orNotFound } from "@/lib/row-access";
 import { viewerToday } from "@/lib/viewer-day";
 import { LessonsLogView } from "@/modules/governance/components/lessons-log-view";
@@ -62,7 +63,7 @@ export default async function GovernanceLessonsPage({
           stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
           issues={issues.map((issue) => ({
             id: issue.RiskIssueId,
-            label: issue.Description ?? String(issue.RiskIssueId),
+            label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
           }))}
           canCreate={allows("governance:create")}
           canEdit={allows("governance:update")}

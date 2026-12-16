@@ -39,4 +39,26 @@ describe("proxy CSP", () => {
     expect(directive).toMatch(/'nonce-[^']+'/);
     expect(directive).toContain("'strict-dynamic'");
   });
+
+  it("never emits Strict-Transport-Security over local HTTP", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AUTH_URL", "http://127.0.0.1:3000");
+    vi.resetModules();
+    const { proxy } = await import("../proxy");
+    const response = await proxy(new NextRequest("http://127.0.0.1:3000/login"));
+    expect(response.headers.get("strict-transport-security")).toBeNull();
+    expect(response.headers.get("x-request-id")).toMatch(/^[A-Za-z0-9_.-]{8,64}$/);
+  });
+
+  it("echoes a valid caller correlation id on X-Request-Id", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.resetModules();
+    const { proxy } = await import("../proxy");
+    const response = await proxy(
+      new NextRequest("https://example.test/login", {
+        headers: { "x-request-id": "corr-id-98765432" },
+      }),
+    );
+    expect(response.headers.get("x-request-id")).toBe("corr-id-98765432");
+  });
 });

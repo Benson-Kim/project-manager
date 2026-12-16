@@ -8,7 +8,9 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { ProjectLink } from "@/components/ui/project-link";
-import { messages } from "@/lib/messages";
+import { notifySaved } from "@/lib/cross-window";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 
 import { createLessonAction } from "../actions";
 import type { PortfolioLesson } from "../schemas/lesson";
@@ -24,11 +26,11 @@ import { PortfolioKpiTiles, PortfolioTable } from "./portfolio-health-strip";
 import { governanceReportDownloadHref, governanceReportHref } from "./report-links";
 import { REPORT_TABS, reportTabHref, type ReportTab } from "./report-tabs";
 
-const H = messages.governance.portfolioHub;
-const P = messages.governance.portfolio;
-const R = messages.governance.reports;
+const H = governanceMessages.portfolioHub;
+const P = governanceMessages.portfolio;
+const R = governanceMessages.reports;
 const RP = R.portfolio;
-const L = messages.governance.lessons;
+const L = governanceMessages.lessons;
 
 const show = (value: string | null | undefined) =>
   value === null || value === undefined || value === "" ? "—" : value;
@@ -371,8 +373,9 @@ export function ApprovalsLessonsView({
         });
         if (!result.ok) return setError(result.error.message);
         setCopiedId(lesson.lessonId);
+        notifySaved({ projectId });
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }

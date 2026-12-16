@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { extensionOf } from "@/lib/file-names";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { attachments as attachmentsMessages } from "@/lib/messages/projects";
 import {
   ACCEPTED_EXTENSIONS,
   MAX_UPLOAD_BYTES,
   type AttachmentOwner,
-} from "@/modules/file-storage/schemas/attachment";
+} from "@/lib/attachment-limits";
 
 /**
  * The browser half of an upload (ADR-0026 §3): the raw file as the POST body
@@ -16,12 +17,12 @@ export type UploadOutcome = { ok: true; fileName: string } | { ok: false; messag
 
 /** Why this file cannot be uploaded, or null. */
 export function preflight(file: { name: string; size: number }): string | null {
-  if (file.size === 0) return messages.attachments.errors.empty;
-  if (file.size > MAX_UPLOAD_BYTES) return messages.attachments.errors.tooLarge;
+  if (file.size === 0) return attachmentsMessages.errors.empty;
+  if (file.size > MAX_UPLOAD_BYTES) return attachmentsMessages.errors.tooLarge;
   const ext = extensionOf(file.name);
   return (ACCEPTED_EXTENSIONS as readonly string[]).includes(ext)
     ? null
-    : messages.attachments.errors.typeNotAllowed;
+    : attachmentsMessages.errors.typeNotAllowed;
 }
 
 export function uploadUrl(owner: AttachmentOwner, ownerId: number, name: string): string {
@@ -47,11 +48,11 @@ export function readUploadResponse(status: number, body: string): UploadOutcome 
     json = null;
   }
   const result = responseSchema.safeParse(json);
-  if (!result.success) return { ok: false, message: messages.errors.INTERNAL };
+  if (!result.success) return { ok: false, message: errorsMessages.INTERNAL };
   if (result.data.ok) {
     return status >= 200 && status < 300
       ? { ok: true, fileName: result.data.data.FileName }
-      : { ok: false, message: messages.errors.INTERNAL };
+      : { ok: false, message: errorsMessages.INTERNAL };
   }
   return { ok: false, message: result.data.error.message };
 }
@@ -70,7 +71,7 @@ export function uploadFile(
       if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
     };
     xhr.onload = () => resolve(readUploadResponse(xhr.status, xhr.responseText));
-    xhr.onerror = () => resolve({ ok: false, message: messages.errors.INTERNAL });
+    xhr.onerror = () => resolve({ ok: false, message: errorsMessages.INTERNAL });
     xhr.onabort = xhr.onerror;
     xhr.send(file);
   });

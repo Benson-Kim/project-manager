@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { richTextToPlain } from "@/lib/rich-text/plain-text";
 import { orNotFound } from "@/lib/row-access";
 import { QualityRegisterView } from "@/modules/governance/components/quality-register-view";
 import { listAllProductDescriptions } from "@/modules/governance/repository/product-descriptions";
@@ -80,7 +81,7 @@ export default async function GovernanceQualityPage({
           }))}
           issues={issues.map((issue) => ({
             id: issue.RiskIssueId,
-            label: issue.Description ?? String(issue.RiskIssueId),
+            label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
           }))}
           canCreate={allows("governance:create")}
           canEdit={allows("governance:update")}

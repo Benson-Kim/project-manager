@@ -6,7 +6,7 @@ import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { parseLinkInput } from "@/lib/rich-text/links";
-import { messages } from "@/lib/messages";
+import { richText as richTextMessages } from "@/lib/messages/notes";
 
 /** What the desktop app lends this dialog: Windows' own folder and file picker. */
 export type LocalTargetKind = "folder" | "file";
@@ -52,7 +52,7 @@ export function LinkDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={messages.richText.link}>
+    <Dialog open={open} onOpenChange={onOpenChange} title={richTextMessages.link}>
       {/* Remounted per opening, so the address starts from the current link. */}
       {open ? (
         <LinkFields
@@ -89,8 +89,8 @@ function LinkFields({
     if (target.kind === "url") onApply(target.href);
     else if (target.kind === "localPath" && onApplyLocalPath) onApplyLocalPath(target.path);
     else if (target.kind === "refused" && target.reason === "executable")
-      setError(messages.richText.localPathBlocked);
-    else setError(messages.richText.linkInvalid);
+      setError(richTextMessages.localPathBlocked);
+    else setError(richTextMessages.linkInvalid);
   };
 
   /** The picked path lands in the box rather than applying itself, so it can still be read or changed. */
@@ -102,7 +102,7 @@ function LinkFields({
         setAddress(result.path);
         setError(null);
       } else if (result.reason === "refused") {
-        setError(messages.richText.localPathBlocked);
+        setError(richTextMessages.localPathBlocked);
       }
     }, undefined);
   };
@@ -110,7 +110,7 @@ function LinkFields({
   return (
     <div className="flex flex-col gap-3">
       <Field
-        label={messages.richText.linkAddress}
+        label={richTextMessages.linkAddress}
         name="rich-text-link"
         errors={error ? [error] : undefined}
       >
@@ -135,21 +135,21 @@ function LinkFields({
       {canPick ? (
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="compact" onClick={() => choose("folder")}>
-            {messages.richText.chooseFolder}
+            {richTextMessages.chooseFolder}
           </Button>
           <Button variant="secondary" size="compact" onClick={() => choose("file")}>
-            {messages.richText.chooseFile}
+            {richTextMessages.chooseFile}
           </Button>
         </div>
       ) : null}
       <DialogActions onCancel={onCancel} size="compact">
         {initialHref ? (
           <Button variant="secondary" size="compact" onClick={onRemove}>
-            {messages.richText.removeLink}
+            {richTextMessages.removeLink}
           </Button>
         ) : null}
         <Button size="compact" onClick={apply}>
-          {messages.richText.applyLink}
+          {richTextMessages.applyLink}
         </Button>
       </DialogActions>
     </div>

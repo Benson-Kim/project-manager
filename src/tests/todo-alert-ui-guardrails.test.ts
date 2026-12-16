@@ -56,7 +56,7 @@ describe("todo alert UI review guardrails", () => {
     expect(sheet).toContain("recurrence");
     expect(sheet).toContain('hidden={todoItem !== null && drawerTab !== "details"}');
     expect(sheet).toContain(
-      'title={todoItem ? (todoItem.TodoItem ?? messages.app.untitled) : "New To-do Item"}',
+      'title={todoItem ? (todoItem.TodoItem ?? app.untitled) : "New To-do Item"}',
     );
     expect(sheet).toContain('data-testid="todo-inspector-footer"');
     expect(dialog).toContain("md:w-1/3");
@@ -79,7 +79,7 @@ describe("todo alert UI review guardrails", () => {
     ]) {
       expect(sheet).toContain(detail);
     }
-    expect(sheet).toContain("messages.todoItems.effort");
+    expect(sheet).toContain("todoItems.effort");
   });
 
   it("renders the prototype Reminder controls", () => {

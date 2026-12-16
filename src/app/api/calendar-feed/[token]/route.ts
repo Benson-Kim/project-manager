@@ -1,3 +1,4 @@
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { answerFeed, feedTimeZone } from "@/modules/calendar-sync/feed-route";
 import { projectCalendarFile } from "@/modules/project-calendar/calendar-file";
 import { resolveCalendarFeedToken } from "@/modules/project-calendar/feed-token";
@@ -14,16 +15,19 @@ export const runtime = "nodejs";
 
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return answerFeed(request, async () => {
-    const owner = await resolveCalendarFeedToken(token);
-    if (!owner) return null;
-    const body = await projectCalendarFile({
-      projectId: owner.projectId,
-      actorUserId: owner.userId,
-      sharedOnly: true,
-      timeZone: feedTimeZone(owner.timeZone),
-      now: new Date(),
-    });
-    return { body, fileName: `project-${owner.projectId}.ics` };
-  });
+  return withRequestContext(request, () =>
+    answerFeed(request, async () => {
+      const owner = await resolveCalendarFeedToken(token);
+      if (!owner) return null;
+      enrichRequestContext({ userId: owner.userId });
+      const body = await projectCalendarFile({
+        projectId: owner.projectId,
+        actorUserId: owner.userId,
+        sharedOnly: true,
+        timeZone: feedTimeZone(owner.timeZone),
+        now: new Date(),
+      });
+      return { body, fileName: `project-${owner.projectId}.ics` };
+    }),
+  );
 }

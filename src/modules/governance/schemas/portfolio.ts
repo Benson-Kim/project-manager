@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { actorAccessSchema } from "@/lib/auth/actor-access";
+import { GOVERNANCE_MODES } from "@/lib/governance-mode";
+import { HEALTH_RAGS, type HealthRag } from "@/components/ui/rag-pill";
 import { RELEASE_STATES, REPORT_TYPES } from "./report";
-import { GOVERNANCE_MODES } from "./settings";
 
-export const HEALTH_RAGS = ["Red", "Amber", "Green"] as const;
-export type HealthRag = (typeof HEALTH_RAGS)[number];
+export { HEALTH_RAGS, type HealthRag };
 
 const id = z.coerce.number().int().positive();
 const nullableDate = z.coerce.date().nullable();

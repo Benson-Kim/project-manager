@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { feedback as feedbackMessages } from "@/lib/messages/common";
 import { STICKY_COLOR_STYLES } from "@/lib/sticky/palette";
 import { SaveDot } from "./save-dot";
 import { AnchoredPanel } from "./dialog";
@@ -175,21 +175,21 @@ export function NotePopover({
           <p className="flex min-h-6 items-center gap-2 text-xs text-ink-muted">
             <SaveDot
               pending={state === "pending" || state === "saving"}
-              label={messages.feedback.savingState}
+              label={feedbackMessages.savingState}
               testId={testId ? `${testId}-save` : undefined}
               status={state}
             />
             {state === "failed" ? (
               <>
                 <span role="alert" className="text-danger">
-                  {messages.feedback.notSaved}
+                  {feedbackMessages.notSaved}
                 </span>
                 <button
                   type="button"
                   onClick={() => void flush()}
                   className="rounded-sm text-accent hover:text-accent-strong"
                 >
-                  {messages.feedback.retry}
+                  {feedbackMessages.retry}
                 </button>
               </>
             ) : null}

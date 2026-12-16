@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { notes as notesMessages } from "@/lib/messages/notes";
 import { createNoteAction } from "../actions";
 import { noteHref } from "../note-links";
 
@@ -19,7 +19,7 @@ export function NewNoteButton({ projectId }: { projectId: number | null }) {
 
   const create = () =>
     startTransition(async () => {
-      const result = await createNoteAction({ projectId, title: messages.notes.untitled });
+      const result = await createNoteAction({ projectId, title: notesMessages.untitled });
       if (result.ok) {
         router.push(noteHref(result.data));
       } else if (result.error.code === "UNAUTHENTICATED") {
@@ -31,7 +31,7 @@ export function NewNoteButton({ projectId }: { projectId: number | null }) {
 
   return (
     <Button pending={pending} onClick={create} data-testid="new-note">
-      {projectId === null ? messages.notes.newSharedNote : messages.notes.newNote}
+      {projectId === null ? notesMessages.newSharedNote : notesMessages.newNote}
     </Button>
   );
 }

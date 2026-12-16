@@ -23,7 +23,8 @@ BEGIN
         EXEC dbo.usp_Project_AssertAccess
              @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'notes:read';
 
-    SELECT nb.NotebookId,
+    SELECT TOP (500)
+           nb.NotebookId,
            nb.ProjectId,
            nb.[Title],
            nb.[SortOrder],

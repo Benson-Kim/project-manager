@@ -10,7 +10,8 @@ import { MenuLink } from "@/components/ui/menu";
 import { canInProject } from "@/lib/auth/rbac";
 import { isCalendarMonth } from "@/lib/day-input";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { app as appMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import {
   entryHasAlert,
   hiddenAlerted,
@@ -39,9 +40,9 @@ import { NonWorkingDaysButton } from "./non-working-days-button";
 import { TodoOccurrenceDialog } from "./todo-occurrence-dialog";
 import { TodoViewBar } from "./todo-view-bar";
 
-const C = messages.todoItems.calendar;
-const N = messages.todoItems.nonWorkingDays;
-const WEEKDAYS = messages.todoItems.repeat.weekdays;
+const C = todoItemsMessages.calendar;
+const N = todoItemsMessages.nonWorkingDays;
+const WEEKDAYS = todoItemsMessages.repeat.weekdays;
 const SHOWN_PER_DAY = 3;
 
 /** ‹ Today › as one joined control, and the month as a heading-weight field (the prototype). */
@@ -121,7 +122,7 @@ function AlertOnEntry({
 }) {
   const alertSet = entryHasAlert(entry);
   const tone = useBellTone(alertSet ? [entry.todo.todoItemId] : []);
-  const title = entry.todo.title ?? messages.app.untitled;
+  const title = entry.todo.title ?? appMessages.untitled;
   const label = (tone === "missed" ? C.alertMissed : tone === "set" ? C.alertSet : C.alertOn)(
     title,
     formatDate(entry.day),
@@ -152,7 +153,7 @@ function EntryButton({
   onOpen: (entry: CalendarEntry) => void;
   showNote?: boolean;
 }) {
-  const title = entry.todo.title ?? messages.app.untitled;
+  const title = entry.todo.title ?? appMessages.untitled;
   const skipped = entry.occurrence?.isSkipped ?? false;
   const done = skipped || isClosedStatus(entry.status);
   const statusClass = useListValueClass("todo-item.status");
@@ -432,7 +433,7 @@ export function TodoCalendar({
                 onClick={() => addOn(null)}
                 className={newButtonClass}
               >
-                {messages.todoItems.newTodoItem}
+                {todoItemsMessages.newTodoItem}
               </button>
             ) : null}
           </div>

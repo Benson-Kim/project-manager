@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { requirementDeleteImpactAction } from "../actions";
 import type { ChildAction, DeleteImpactRow, RequirementRow } from "../schemas/requirement";
 import { deleteImpactText, promoteConsequence, type RegisterRow } from "./register-model";
 
-const M = messages.requirements;
+const M = requirementsMessages;
 
 export interface DeleteChoice {
   childAction: ChildAction;
@@ -38,7 +39,7 @@ export function RequirementDeleteDialog({
       (result) => {
         if (!live) return;
         if (result.ok) setImpact(result.data);
-        else setFailure(result.error.message ?? messages.errors.INTERNAL);
+        else setFailure(result.error.message ?? errorsMessages.INTERNAL);
       },
     );
     return () => {
@@ -50,7 +51,7 @@ export function RequirementDeleteDialog({
     ? promoteConsequence(requirement)
     : (failure ?? (impact ? deleteImpactText(impact) : M.deleteImpactLoading));
 
-  const keepLabel = requirement.ChildCount > 0 ? M.promoteAndDelete : messages.actions.delete;
+  const keepLabel = requirement.ChildCount > 0 ? M.promoteAndDelete : actionsMessages.delete;
 
   const confirm = () => {
     if (!cascade) return onConfirm({ childAction: "Orphan" });

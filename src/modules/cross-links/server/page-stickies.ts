@@ -1,3 +1,5 @@
+import { isDatabaseOutage } from "@/lib/errors";
+import { safeErrorMeta } from "@/lib/log";
 import { can } from "@/lib/auth/rbac";
 import type { Role } from "@/lib/auth/types";
 import { listCrossLinksForLocation } from "../repository/cross-links";
@@ -25,10 +27,11 @@ import type { StickyPreload } from "../schemas/sticky-preload";
 export async function readPageStickies(
   url: string | null | undefined,
   session: { userId: number; role: Role } | null,
+  defaultEntityId: number | null = null,
 ): Promise<StickyPreload | null> {
   if (!url || !session || !can(session.role, "cross-links:read")) return null;
   const { pathname, search } = splitHref(url);
-  const location = parseLocationFromHref(pathname, search);
+  const location = parseLocationFromHref(pathname, search, defaultEntityId);
   if (!location) return null;
 
   const query = {
@@ -42,7 +45,12 @@ export async function readPageStickies(
       listPageNotesForLocation(query, session.userId),
     ]);
     return { scopeKey: locationScopeKey(query), links, notes };
-  } catch {
+  } catch (err) {
+    if (isDatabaseOutage(err)) throw err;
+    console.warn("[fallback]", {
+      scope: "cross-links.readPageStickies",
+      reason: safeErrorMeta(err).message,
+    });
     return null;
   }
 }

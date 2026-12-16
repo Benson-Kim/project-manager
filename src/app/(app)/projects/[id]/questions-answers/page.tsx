@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
@@ -71,7 +72,11 @@ export default async function QuestionsAnswersPage({
         listQuestionAnswers(p, session.userId, projectId, filters, size),
       ),
     ),
-    getListPreference(session.userId, "questions-answers").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "questions-answers"),
+      "questionsAnswers.listPref",
+      null,
+    ),
     selectedId ? orNull(getQuestionAnswerById(selectedId, session.userId)) : null,
     getProjectPermissions(projectId, session.userId),
     loadLookupLists(QUESTION_ANSWER_LISTS, session),

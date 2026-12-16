@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { auth as authMessages } from "@/lib/messages/common";
 import { Input } from "./inputs";
 
 type PasswordInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">;
@@ -21,7 +21,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
         />
         <button
           type="button"
-          aria-label={messages.auth.showPassword}
+          aria-label={authMessages.showPassword}
           aria-pressed={visible}
           data-testid="password-visibility"
           onClick={() => setVisible((current) => !current)}

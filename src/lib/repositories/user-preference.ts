@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { z } from "zod";
 import { execProc } from "../db";
 
@@ -14,11 +15,11 @@ export interface UserPreference {
   idleTimeoutMinutes: number;
 }
 
-export async function getUserPreference(userId: number): Promise<UserPreference> {
+export const getUserPreference = cache(async (userId: number): Promise<UserPreference> => {
   const rows = await execProc("usp_UserPreference_Get", { ActorUserId: userId });
   const row = rowSchema.parse(rows[0]);
   return { dueSoonDays: row.DueSoonDays, idleTimeoutMinutes: row.IdleTimeoutMinutes };
-}
+});
 
 export async function setDueSoonDays(userId: number, dueSoonDays: number): Promise<void> {
   await execProc("usp_UserPreference_SetDueSoonDays", {

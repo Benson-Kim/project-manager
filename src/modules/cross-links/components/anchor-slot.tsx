@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { messages } from "@/lib/messages";
+import { crossLinks } from "@/lib/messages/admin";
 import type { CrossLinkItem } from "../schemas/cross-link";
 import { rowAnchorIdentity, type CrossLinkAnchorKind } from "../schemas/location";
 import { crossLinkKey } from "./board-stickies";
@@ -85,9 +85,9 @@ export function AnchorSlot({
         <span
           role="img"
           data-testid="cross-link-waiting-mark"
-          aria-label={messages.crossLinks.waitingMarkLabel(pending.label)}
-          title={messages.crossLinks.waitingMarkLabel(pending.label)}
-          className="inline-flex shrink-0"
+          aria-label={crossLinks.waitingMarkLabel(pending.label)}
+          title={crossLinks.waitingMarkLabel(pending.label)}
+          className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center"
         >
           <StickyMark kind="waiting" color="yellow" />
         </span>
@@ -105,8 +105,8 @@ export function AnchorSlot({
         <button
           type="button"
           data-testid="cross-link-more-marks"
-          aria-label={messages.crossLinks.moreMarks(hidden.length)}
-          title={messages.crossLinks.moreMarks(hidden.length)}
+          aria-label={crossLinks.moreMarks(hidden.length)}
+          title={crossLinks.moreMarks(hidden.length)}
           onClick={() => setExpanded(true)}
           className={STICKY_MARK_TRIGGER}
         >

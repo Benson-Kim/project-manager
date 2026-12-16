@@ -3,7 +3,7 @@
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { questionsAnswers } from "@/lib/messages/projects";
 
 /**
  * Q&A toolbar: search + category/priority filters (managed lists, ADR-0022) +
@@ -17,15 +17,15 @@ export function QuestionsAnswersToolbar({ children }: { children?: React.ReactNo
       <ListFilter
         list="question-answer.category"
         param="category"
-        label={messages.questionsAnswers.category}
-        allLabel={messages.questionsAnswers.allCategories}
+        label={questionsAnswers.category}
+        allLabel={questionsAnswers.allCategories}
         testId="filter-category"
       />
       <ListFilter
         list="question-answer.priority"
         param="priority"
-        label={messages.questionsAnswers.priority}
-        allLabel={messages.questionsAnswers.allPriorities}
+        label={questionsAnswers.priority}
+        allLabel={questionsAnswers.allPriorities}
         testId="filter-priority"
       />
       {children}

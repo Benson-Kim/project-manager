@@ -12,7 +12,8 @@ import {
   type NumberingType,
 } from "@/lib/rich-text/formats";
 import { galleryItem, type GalleryItem } from "@/lib/markup/shape-catalogue";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { richText as richTextMessages } from "@/lib/messages/notes";
 import {
   AlignIcon,
   BulletListIcon,
@@ -46,7 +47,7 @@ import {
 } from "./toolbar-menus";
 import { ToolbarHint } from "./toolbar-hint";
 
-const t = messages.richText;
+const t = richTextMessages;
 
 const ALIGNMENTS = [
   { value: "left", label: t.alignLeft, shortcut: "Control+Shift+L" },
@@ -231,7 +232,7 @@ export function EditorToolbar({
       onFocus={onFocus}
     >
       <ToolButton
-        label={messages.actions.undo}
+        label={actionsMessages.undo}
         shortcut="Control+Z"
         disabled={!state.canUndo}
         onRun={() => editor.chain().undo().run()}

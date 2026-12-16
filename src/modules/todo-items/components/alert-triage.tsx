@@ -12,13 +12,14 @@ import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { localWallClock } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import { app as appMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { completeTodoItemAction, dismissTodoAlertAction, snoozeTodoAlertAction } from "../actions";
 import { SnoozePopover } from "./snooze-popover";
 import type { UpcomingAlertRow } from "../schemas/todo-item";
 import { TRIAGE_BUCKETS, triageOf, type TriageBucket } from "../triage";
 
-const T = messages.todoItems.triage;
+const T = todoItemsMessages.triage;
 
 /**
  * The alert triage center (prototype AlertTriageCenter): the user's to-dos with an alert or a
@@ -153,7 +154,7 @@ function TriageRow({
   const { toast } = useToast();
   const { announce } = useAnnouncer();
   const [pending, startTransition] = useTransition();
-  const title = row.TodoItem ?? messages.app.untitled;
+  const title = row.TodoItem ?? appMessages.untitled;
   const hasAlert = row.TodoAlertId !== null && row.AlertRowVer !== null;
   const snoozes = hasAlert
     ? (row.SnoozeOptions ?? "15,60")
@@ -178,7 +179,7 @@ function TriageRow({
           toast({ variant: "error", title: result.error.message });
         }
       } catch {
-        toast({ variant: "error", title: messages.errors.INTERNAL });
+        toast({ variant: "error", title: errorsMessages.INTERNAL });
       }
     });
 
@@ -201,15 +202,15 @@ function TriageRow({
       </Link>
       <span className="text-xs text-ink-muted">
         {row.AlertType === "Overdue" ? (
-          <span className="font-semibold text-danger">{messages.todoItems.overdue}</span>
+          <span className="font-semibold text-danger">{todoItemsMessages.overdue}</span>
         ) : row.AlertType !== "Normal" ? (
           <span className="font-semibold text-warning">
-            {messages.todoItems.approachingDeadline}
+            {todoItemsMessages.approachingDeadline}
           </span>
         ) : null}
         {row.DueDate ? ` · ${formatDate(row.DueDate)}` : ""}
         {row.AlertDay
-          ? ` · ${messages.todoItems.alertAt(formatDate(row.AlertDay), row.AlertTime?.slice(0, 5) ?? null)}`
+          ? ` · ${todoItemsMessages.alertAt(formatDate(row.AlertDay), row.AlertTime?.slice(0, 5) ?? null)}`
           : ""}
       </span>
       <div className="flex flex-wrap gap-1">
@@ -248,7 +249,7 @@ function TriageRow({
                     rowVer: row.AlertRowVer!,
                     localNow: localWallClock(),
                   }),
-                messages.todoItems.snoozed,
+                todoItemsMessages.snoozed,
               )
             }
           />
@@ -267,11 +268,11 @@ function TriageRow({
                     todoAlertId: row.TodoAlertId!,
                     rowVer: row.AlertRowVer!,
                   }),
-                messages.todoItems.dismissed,
+                todoItemsMessages.dismissed,
               )
             }
           >
-            {messages.todoItems.dismiss}
+            {todoItemsMessages.dismiss}
           </Button>
         ) : null}
       </div>

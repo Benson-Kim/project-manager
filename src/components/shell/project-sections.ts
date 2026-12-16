@@ -1,7 +1,12 @@
 import { OVERRIDABLE_MODULES, type OverridableModule } from "@/lib/auth/rbac";
 import type { Permission } from "@/lib/auth/types";
-import { messages } from "@/lib/messages";
-import { projectOverviewHref } from "@/modules/projects/project-links";
+import { financials as financialsMessages } from "@/lib/messages/financials";
+import { governance as governanceMessages } from "@/lib/messages/governance";
+import {
+  projects as projectsMessages,
+  stakeholders as stakeholdersMessages,
+} from "@/lib/messages/projects";
+import { projectOverviewHref } from "@/lib/project-links";
 
 export type SectionModule = OverridableModule | "projects";
 
@@ -34,8 +39,8 @@ export interface ProjectSectionGroup {
   sections: ProjectSection[];
 }
 
-const P = messages.projects;
-const F = messages.financials;
+const P = projectsMessages;
+const F = financialsMessages;
 
 const financialsView = (segment: string, label: string): ProjectSection => ({
   segment: `financials/${segment}`,
@@ -74,7 +79,7 @@ export const projectSections: ProjectSection[] = [
   },
   {
     segment: "stakeholders/matrix",
-    label: messages.stakeholders.matrix.title,
+    label: stakeholdersMessages.matrix.title,
     module: "stakeholders",
     match: "prefix",
   },
@@ -116,42 +121,42 @@ export const projectSections: ProjectSection[] = [
   { segment: "decisions", label: P.decisionsSection, module: "decisions", match: "prefix" },
   {
     segment: "governance/stages",
-    label: messages.governance.stages.section,
+    label: governanceMessages.stages.section,
     module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/products",
-    label: messages.governance.products.section,
+    label: governanceMessages.products.section,
     module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/quality",
-    label: messages.governance.quality.section,
+    label: governanceMessages.quality.section,
     module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/benefits",
-    label: messages.governance.benefits.section,
+    label: governanceMessages.benefits.section,
     module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/lessons",
-    label: messages.governance.lessons.section,
+    label: governanceMessages.lessons.section,
     module: "governance",
     match: "prefix",
     requiresPrince2: true,
   },
   {
     segment: "governance/reports",
-    label: messages.governance.reports.section,
+    label: governanceMessages.reports.section,
     module: "governance",
     match: "prefix",
   },

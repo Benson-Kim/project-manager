@@ -11,7 +11,8 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
+import { objectives } from "@/lib/messages/projects";
 import { createObjectiveAction, updateObjectiveAction } from "../actions";
 import type { ObjectiveListRow, ObjectiveRow } from "../schemas/objective";
 import { objectiveFormValues } from "../schemas/objective-form";
@@ -19,12 +20,12 @@ import { ObjectivesToolbar } from "./objectives-toolbar";
 
 export type ObjectiveListItem = WithRichViews<ObjectiveListRow, "QSuccess">;
 type Row = ObjectiveListItem;
-const P = messages.objectives.placeholders;
+const P = objectives.placeholders;
 
 const columns: DataViewColumn<Row>[] = [
   textColumn({
     key: "ObjectiveText",
-    header: messages.objectives.objectiveText,
+    header: objectives.objectiveText,
     priority: 1,
     field: "objectiveText",
     value: (r) => r.ObjectiveText,
@@ -33,7 +34,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "QMeasurable",
-    header: messages.objectives.qMeasurable,
+    header: objectives.qMeasurable,
     priority: 2,
     field: "qMeasurable",
     value: (r) => r.QMeasurable,
@@ -42,7 +43,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   richTextColumn({
     key: "QSuccess",
-    header: messages.objectives.qSuccess,
+    header: objectives.qSuccess,
     priority: 2,
     field: "qSuccess",
     value: (r) => r.QSuccess,
@@ -51,7 +52,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "QAlignmentStrategy",
-    header: messages.objectives.qAlignmentStrategy,
+    header: objectives.qAlignmentStrategy,
     priority: 2,
     field: "qAlignmentStrategy",
     value: (r) => r.QAlignmentStrategy,
@@ -60,7 +61,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   {
     key: "CreatedAtUtc",
-    header: messages.objectives.addedAt,
+    header: objectives.addedAt,
     priority: 3,
     render: (r) => formatDate(r.CreatedAtUtc),
   },
@@ -105,21 +106,19 @@ export function ObjectivesView({
       initialView={initialView}
       initialLayout={layout}
       getRowId={(row) => row.ObjectiveId}
-      getRowLabel={(row) => row.ObjectiveText ?? messages.app.untitled}
+      getRowLabel={(row) => row.ObjectiveText ?? app.untitled}
       onOpen={(row) => update({ id: String(row.ObjectiveId) })}
       renderCard={(row) => (
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-semibold text-ink">
-            {row.ObjectiveText ?? messages.app.untitled}
-          </p>
+          <p className="text-sm font-semibold text-ink">{row.ObjectiveText ?? app.untitled}</p>
           {row.QMeasurable ? (
             <p className="text-xs text-ink-muted">
-              {messages.objectives.qMeasurable}: {row.QMeasurable}
+              {objectives.qMeasurable}: {row.QMeasurable}
             </p>
           ) : null}
           {row.QSuccess ? (
             <div className="text-xs text-ink-muted">
-              {messages.objectives.qSuccess}: {richContent(row.views.QSuccess, row.QSuccess)}
+              {objectives.qSuccess}: {richContent(row.views.QSuccess, row.QSuccess)}
             </div>
           ) : null}
         </div>
@@ -133,7 +132,7 @@ export function ObjectivesView({
           : undefined,
       }}
       renderToolbar={(viewToggle) => <ObjectivesToolbar>{viewToggle}</ObjectivesToolbar>}
-      empty={listEmptyState(filtersActive, messages.objectives.emptyBody, newObjectiveAction)}
+      empty={listEmptyState(filtersActive, objectives.emptyBody, newObjectiveAction)}
     />
   );
 }

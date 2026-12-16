@@ -10,7 +10,8 @@ import { TONES } from "@/components/ui/tones";
 import { OVERRIDABLE_MODULES, OVERRIDE_VERBS, type PermissionOverride } from "@/lib/auth/rbac";
 import type { AccessLevel } from "@/lib/auth/types";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { projects as projectsMessages } from "@/lib/messages/projects";
 import { setProjectPermissionsAction } from "../actions";
 import type { PermissionTemplate } from "../schemas/permission-template";
 import {
@@ -27,12 +28,12 @@ import {
   type Choices,
 } from "./permission-matrix";
 
-const P = messages.projects.permissions;
+const P = projectsMessages.permissions;
 
 const ACCESS_LABELS: Record<AccessLevel, string> = {
-  Viewer: messages.projects.accessViewer,
-  Contributor: messages.projects.accessContributor,
-  Manager: messages.projects.accessManager,
+  Viewer: projectsMessages.accessViewer,
+  Contributor: projectsMessages.accessContributor,
+  Manager: projectsMessages.accessManager,
 };
 
 export interface PermissionsTarget {
@@ -140,7 +141,7 @@ function PermissionsEditor({
           setSummary(result.error.message);
         }
       } catch {
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errorsMessages.INTERNAL);
       }
     });
 
@@ -287,10 +288,10 @@ function PermissionsEditor({
         </Button>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={onDone}>
-            {messages.actions.cancel}
+            {actionsMessages.cancel}
           </Button>
           <Button onClick={save} pending={pending} data-testid="permissions-save">
-            {messages.actions.save}
+            {actionsMessages.save}
           </Button>
         </div>
       </div>

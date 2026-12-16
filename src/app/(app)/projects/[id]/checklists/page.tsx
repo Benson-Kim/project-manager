@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { withRichViews } from "@/components/ui/rich-text/rich-views";
 import { EmptyState } from "@/components/ui/states";
 import { auth } from "@/lib/auth/provider";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { flattenSearchParams, initialViewOf, parseListParams } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -43,10 +44,16 @@ export default async function ChecklistsPage({
   const flat = flattenSearchParams(raw);
   const listParams = parseListParams(raw, CHECKLIST_ITEM_SORT);
 
-  const [checklists, allows, preference] = await Promise.all([
+  const [checklists, allows, preference, people, lookup] = await Promise.all([
     orNotFound(listChecklists(projectId, session.userId)),
     getProjectPermissions(projectId, session.userId),
-    getListPreference(session.userId, "checklists").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "checklists"),
+      "checklists.listPref",
+      null,
+    ),
+    listStakeholderOptions(projectId, session.userId),
+    loadLookupLists(["todo-item.priority"], session),
   ]);
   if (!allows("checklists:read")) notFound();
   const can = {
@@ -78,13 +85,11 @@ export default async function ChecklistsPage({
     );
   }
 
-  const [columns, rows, people, lookup] = await Promise.all([
+  const [columns, rows] = await Promise.all([
     orNotFound(listColumns(current.ChecklistId, session.userId)),
     orNotFound(
       listForView(listParams, (p, size) => listItems(current.ChecklistId, p, session.userId, size)),
     ),
-    listStakeholderOptions(projectId, session.userId),
-    loadLookupLists(["todo-item.priority"], session),
   ]);
 
   return (

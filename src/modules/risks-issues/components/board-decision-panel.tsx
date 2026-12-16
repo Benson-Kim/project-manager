@@ -10,7 +10,8 @@ import { Input, Select, Textarea } from "@/components/ui/form/inputs";
 import { SectionHeading } from "@/components/ui/form/section-heading";
 import { useToast } from "@/components/ui/toast";
 import { toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { errors } from "@/lib/messages/common";
+import { risksIssues } from "@/lib/messages/projects";
 import { notifySaved } from "@/lib/cross-window";
 import { linkRiskIssueDecisionAction } from "../actions";
 import type { RiskIssueRow } from "../schemas/risk-issue";
@@ -37,11 +38,14 @@ export function BoardDecisionPanel({
   const { announce } = useAnnouncer();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
   const [decisionId, setDecisionId] = useState(item.DecisionId ? String(item.DecisionId) : "");
   const [decisionSummary, setDecisionSummary] = useState(item.DecisionSummary ?? "");
   const [decisionDate, setDecisionDate] = useState(toDateInput(item.DecisionDate));
   const [approvedBy, setApprovedBy] = useState(item.ApprovedBy ?? "");
   const [isDirty, setIsDirty] = useState(false);
+  const [shownId, setShownId] = useState(item.RiskIssueId);
+  const [shownRowVer, setShownRowVer] = useState(item.RowVer);
   const serverKey = JSON.stringify([
     item.RiskIssueId,
     item.RowVer,
@@ -51,8 +55,22 @@ export function BoardDecisionPanel({
     item.ApprovedBy ?? "",
   ]);
   const [fromServerKey, setFromServerKey] = useState(serverKey);
-  if (fromServerKey !== serverKey && !isDirty) {
+  if (shownId !== item.RiskIssueId) {
+    setShownId(item.RiskIssueId);
     setFromServerKey(serverKey);
+    setShownRowVer(item.RowVer);
+    setIsDirty(false);
+    setError(null);
+    setConflict(false);
+    setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
+    setDecisionSummary(item.DecisionSummary ?? "");
+    setDecisionDate(toDateInput(item.DecisionDate));
+    setApprovedBy(item.ApprovedBy ?? "");
+  } else if (fromServerKey !== serverKey && !isDirty) {
+    setFromServerKey(serverKey);
+    setShownRowVer(item.RowVer);
+    setError(null);
+    setConflict(false);
     setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
     setDecisionSummary(item.DecisionSummary ?? "");
     setDecisionDate(toDateInput(item.DecisionDate));
@@ -64,26 +82,43 @@ export function BoardDecisionPanel({
     return () => onDirtyChange?.(false);
   }, [isDirty, onDirtyChange]);
 
+  const reload = () => {
+    setIsDirty(false);
+    onDirtyChange?.(false);
+    setError(null);
+    setConflict(false);
+    setFromServerKey(serverKey);
+    setShownRowVer(item.RowVer);
+    setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
+    setDecisionSummary(item.DecisionSummary ?? "");
+    setDecisionDate(toDateInput(item.DecisionDate));
+    setApprovedBy(item.ApprovedBy ?? "");
+    router.refresh();
+  };
+
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     setError(null);
+    setConflict(false);
     startTransition(async () => {
       try {
         const result = await linkRiskIssueDecisionAction(data);
         if (result.ok) {
           setIsDirty(false);
-          toast({ variant: "success", title: messages.risksIssues.decisionSaved });
-          announce(messages.risksIssues.decisionSaved);
+          onDirtyChange?.(false);
+          toast({ variant: "success", title: risksIssues.decisionSaved });
+          announce(risksIssues.decisionSaved);
           router.refresh();
           notifySaved();
         } else {
           setError(result.error.message);
+          setConflict(result.error.code === "CONFLICT" || result.error.code === "NOT_FOUND");
           announce(result.error.message);
         }
       } catch {
-        setError(messages.errors.INTERNAL);
-        announce(messages.errors.INTERNAL);
+        setError(errors.INTERNAL);
+        announce(errors.INTERNAL);
       }
     });
   };
@@ -95,15 +130,27 @@ export function BoardDecisionPanel({
       data-testid="board-decision-form"
       className="flex flex-col gap-5"
     >
-      <SectionHeading>{messages.risksIssues.boardDecision}</SectionHeading>
-      <p className="text-sm text-ink-muted">{messages.risksIssues.boardDecisionHint}</p>
+      <SectionHeading>{risksIssues.boardDecision}</SectionHeading>
+      <p className="text-sm text-ink-muted">{risksIssues.boardDecisionHint}</p>
       <ErrorSummary message={error} />
+      {conflict ? (
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={reload}
+            data-testid="board-decision-reload"
+          >
+            {risksIssues.reload}
+          </Button>
+        </div>
+      ) : null}
 
       <input type="hidden" name="riskIssueId" value={item.RiskIssueId} />
-      <input type="hidden" name="rowVer" value={item.RowVer} />
+      <input type="hidden" name="rowVer" value={shownRowVer} />
 
       <fieldset disabled={!canEdit} className="flex flex-col gap-5">
-        <Field label={messages.risksIssues.decision} name="decisionId">
+        <Field label={risksIssues.decision} name="decisionId">
           <Select
             name="decisionId"
             value={decisionId}
@@ -112,7 +159,7 @@ export function BoardDecisionPanel({
               setIsDirty(true);
             }}
           >
-            <option value="">{messages.risksIssues.decisionNone}</option>
+            <option value="">{risksIssues.decisionNone}</option>
             {decisions.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.label}
@@ -121,7 +168,7 @@ export function BoardDecisionPanel({
           </Select>
         </Field>
 
-        <Field label={messages.risksIssues.decisionSummary} name="decisionSummary">
+        <Field label={risksIssues.decisionSummary} name="decisionSummary">
           <Textarea
             name="decisionSummary"
             rows={3}
@@ -133,7 +180,7 @@ export function BoardDecisionPanel({
           />
         </Field>
 
-        <Field label={messages.risksIssues.decisionDate} name="decisionDate">
+        <Field label={risksIssues.decisionDate} name="decisionDate">
           <Input
             type="date"
             name="decisionDate"
@@ -145,7 +192,7 @@ export function BoardDecisionPanel({
           />
         </Field>
 
-        <Field label={messages.risksIssues.approvedBy} name="approvedBy">
+        <Field label={risksIssues.approvedBy} name="approvedBy">
           <Input
             name="approvedBy"
             maxLength={255}
@@ -161,7 +208,7 @@ export function BoardDecisionPanel({
       {canEdit ? (
         <div className="flex flex-wrap items-center gap-2 px-4 py-2">
           <Button type="submit" pending={pending} data-testid="board-decision-save">
-            {messages.risksIssues.logBoardDecision}
+            {risksIssues.logBoardDecision}
           </Button>
         </div>
       ) : null}

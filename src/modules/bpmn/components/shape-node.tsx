@@ -1,14 +1,14 @@
 "use client";
 
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
-import { messages } from "@/lib/messages";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { DIAGRAM_LIMITS, SIDES, type BpmnShape, type Side } from "../model/diagram";
 import { isResizable, SHAPE_SPECS } from "../model/shapes";
 import { InlineText, useBoard } from "./board-context";
 import { boardAnchorKey } from "./board-model";
 import { Glyph } from "./glyph";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 
 export type ShapeNodeData = { shape: BpmnShape };
 export type ShapeFlowNode = Node<ShapeNodeData, "shape">;
@@ -46,7 +46,41 @@ export function ShapeNode({ data, selected }: NodeProps<ShapeFlowNode>) {
       onDoubleClick={() => {
         if (board.canEdit) board.startEdit(shape.id);
       }}
+      onKeyDown={(event) => {
+        if (board.canEdit && !editing && (event.key === "Enter" || event.key === "F2")) {
+          event.preventDefault();
+          event.stopPropagation();
+          board.startEdit(shape.id);
+        }
+      }}
     >
+      {board.canEdit && !editing ? (
+        <button
+          type="button"
+          aria-label={M.menu.editText}
+          onClick={(event) => {
+            event.stopPropagation();
+            board.startEdit(shape.id);
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+          className={`nodrag nopan absolute -top-3 -right-3 z-10 flex size-6 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink-muted shadow-sm transition-opacity hover:border-accent hover:text-ink ${
+            selected
+              ? "opacity-100"
+              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          }`}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            className="size-3"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            aria-hidden="true"
+          >
+            <path d="M11.5 2.5a1.5 1.5 0 0 1 2.1 2.1L5.5 12.7l-3 .8.8-3 8.2-8z" />
+          </svg>
+        </button>
+      ) : null}
       {board.canEdit && isResizable(shape.kind) ? (
         <NodeResizer
           isVisible={selected && !editing}
@@ -94,8 +128,8 @@ export function ShapeNode({ data, selected }: NodeProps<ShapeFlowNode>) {
           isConnectable={board.canEdit}
           className={`!h-2.5 !w-2.5 !border-accent !bg-surface transition-opacity ${
             board.canEdit
-              ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-              : "!opacity-0"
+              ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 after:content-[''] after:absolute after:-inset-2"
+              : "!opacity-0 pointer-events-none"
           } ${selected && board.canEdit ? "!opacity-100" : ""}`}
         />
       ))}

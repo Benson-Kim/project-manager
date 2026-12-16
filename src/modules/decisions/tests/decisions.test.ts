@@ -195,4 +195,41 @@ describe("decisions repository", () => {
     expect(options.at(-1)).toEqual({ id: 130, label: "DEC-130 T" });
     expect(execProc.mock.calls.map((c) => (c[1] as Record<string, unknown>).Page)).toEqual([1, 2]);
   });
+
+  it("the supersession picker fetches remaining pages concurrently when 3+ pages exist", async () => {
+    const page = (from: number, count: number, total: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...dbRow({ DecisionId: from + i, DecisionNumber: from + i, Title: "T" }),
+        TotalCount: total,
+        ActorAccess: null,
+        ActorGrants: null,
+        ActorRevokes: null,
+      }));
+    const deferred: Array<(rows: unknown[]) => void> = [];
+    execProc
+      .mockResolvedValueOnce(page(1, 100, 230))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            deferred.push(resolve);
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            deferred.push(resolve);
+          }),
+      );
+    const pending = listDecisionOptions(2, 7, null);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(execProc).toHaveBeenCalledTimes(3);
+    expect(execProc.mock.calls.map((c) => (c[1] as Record<string, unknown>).Page)).toEqual([
+      1, 2, 3,
+    ]);
+    deferred[0]?.(page(101, 100, 230));
+    deferred[1]?.(page(201, 30, 230));
+    const options = await pending;
+    expect(options).toHaveLength(230);
+    expect(options.at(-1)).toEqual({ id: 230, label: "DEC-230 T" });
+  });
 });

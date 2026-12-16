@@ -11,7 +11,8 @@ import { LabelListEditor } from "@/components/ui/form/label-list-editor";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { Panel } from "@/components/ui/panel";
 import { NO_CURRENCY } from "@/lib/currency/currencies";
-import { messages } from "@/lib/messages";
+import { actions, confirmDelete, feedback } from "@/lib/messages/common";
+import { financials } from "@/lib/messages/financials";
 import { deleteFinancialAction, setTaxProfilesAction, updateFinancialAction } from "../actions";
 import { fiscalYearLabel, horizonYears } from "../calc/fiscal";
 import { formatPercent, parseFraction } from "../calc/money";
@@ -21,7 +22,7 @@ import { MONTHS } from "./months";
 import { useCurrencies, useSuggestedCurrency } from "./use-currencies";
 import { useFinancialAction } from "./use-financial-action";
 
-const M = messages.financials;
+const M = financials;
 const percentOf = (fraction: string) => formatPercent(parseFraction(fraction) ?? 0n);
 
 /** The breakdown form's values from a financial: what updateFinancialAction takes, as typed. */
@@ -280,7 +281,7 @@ function BreakdownForm({ sheet, canEdit }: { sheet: SheetDto; canEdit: boolean }
       {canEdit ? (
         <div>
           <Button type="submit" pending={action.pending} data-testid="save-breakdown">
-            {messages.actions.save}
+            {actions.save}
           </Button>
         </div>
       ) : null}
@@ -423,7 +424,7 @@ export function TaxProfilesForm({
                     setDirty(true);
                   }}
                 >
-                  {messages.actions.delete}
+                  {actions.delete}
                 </Button>
               </div>
               {years.length > 1 ? (
@@ -512,7 +513,7 @@ export function TaxProfilesForm({
               {M.addProfile}
             </Button>
             <Button type="submit" pending={action.pending} data-testid="save-tax-profiles">
-              {messages.actions.save}
+              {actions.save}
             </Button>
           </div>
         ) : null}
@@ -547,18 +548,18 @@ function DeleteFinancial({ sheet }: { sheet: SheetDto }) {
     <div>
       <ErrorSummary message={action.summary} />
       <Button variant="danger" onClick={() => setOpen(true)} data-testid="delete-financial">
-        {messages.actions.delete}
+        {actions.delete}
       </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title={messages.confirmDelete.title(M.entity, f.title)}
-        body={messages.confirmDelete.body}
-        confirmLabel={messages.actions.delete}
+        title={confirmDelete.title(M.entity, f.title)}
+        body={confirmDelete.body}
+        confirmLabel={actions.delete}
         pending={action.pending}
         onConfirm={() =>
           action.run(() => deleteFinancialAction({ financialId: f.id, rowVer: f.rowVer }), {
-            success: messages.feedback.deleted,
+            success: feedback.deleted,
             onSuccess: () => {
               setOpen(false);
               router.replace(`/projects/${f.projectId}/financials/budget`);

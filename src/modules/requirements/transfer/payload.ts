@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_ROWS } from "@/modules/transfer/envelope";
+import { MAX_ROWS } from "@/lib/transfer/envelope";
 import { moscowSchema } from "../schemas/moscow";
 import { MAX_REQUIREMENT_LENGTH } from "../schemas/requirement";
 import { MAX_CRITERIA_LENGTH, MAX_ESTIMATE_DAYS } from "../schemas/requirement-planning";

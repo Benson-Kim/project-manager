@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { escalations as escalationsMessages } from "@/lib/messages/projects";
 import { dismissEscalationAlertAction } from "../actions";
 
-const E = messages.escalations;
+const E = escalationsMessages;
 
 /** One escalation raised to the viewer, as the shell carries it to the bell. */
 export interface ShellEscalation {

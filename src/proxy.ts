@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { isHttpsPublicOrigin, isLoopbackHostname, parseHttpUrl } from "@/lib/auth/https-origin";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "@/lib/auth/idle-timeout";
+import { normalizeRequestId } from "@/lib/request-context";
 
 /**
  * Next.js 16 proxy (formerly middleware): per-request nonce-based CSP + the
@@ -23,6 +24,7 @@ const PUBLIC_PATHS = [
   "/login",
   "/api/auth",
   "/api/calendar-feed",
+  "/api/health",
   "/calendar/feed",
   "/manifest.webmanifest",
   "/sw.js",
@@ -114,8 +116,10 @@ export async function proxy(request: NextRequest) {
   ].join("; ");
 
   const { pathname } = request.nextUrl;
+  const requestId = normalizeRequestId(request.headers.get("x-request-id")) ?? crypto.randomUUID();
 
   const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-request-id", requestId);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
   // The address the page is being built for. A layout cannot read it any other way, and the
@@ -145,18 +149,21 @@ export async function proxy(request: NextRequest) {
       if (hasSessionCookie(request)) loginUrl.searchParams.set("reason", "expired");
       const redirect = NextResponse.redirect(loginUrl);
       clearSessionCookies(request, redirect);
+      redirect.headers.set("X-Request-Id", requestId);
       applySecurityHeaders(redirect.headers, { csp, https, noStore: true });
       return redirect;
     }
     if (appToken?.mustChangePassword && pathname !== "/change-password") {
       const changeUrl = new URL("/change-password", request.url);
       const redirect = NextResponse.redirect(changeUrl);
+      redirect.headers.set("X-Request-Id", requestId);
       applySecurityHeaders(redirect.headers, { csp, https, noStore: true });
       return redirect;
     }
   }
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("X-Request-Id", requestId);
   applySecurityHeaders(response.headers, { csp, https, noStore: !publicPath });
   return response;
 }

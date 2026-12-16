@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/lib/auth/provider";
+import { isDatabaseOutage } from "@/lib/errors";
 import type { ViewMode } from "@/lib/list-params";
 import { VIEW_PREFERENCE_MODULES, type ViewPreferenceModule } from "@/lib/view-preference-modules";
 import { getViewPreference } from "./view-preference";
@@ -21,7 +22,8 @@ export async function resolveViewPreference(moduleKey: ViewPreferenceModule): Pr
     try {
       const stored = await getViewPreference(session.userId, parsedKey.data);
       if (stored) return stored;
-    } catch {
+    } catch (err) {
+      if (isDatabaseOutage(err)) throw err;
       // Fall through to cookie.
     }
   }

@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { LabelListEditor } from "@/components/ui/form/label-list-editor";
-import { messages } from "@/lib/messages";
+import { actions, lookupLists } from "@/lib/messages/common";
+import { financials } from "@/lib/messages/financials";
 import { updateFinancialAction } from "../actions";
 import type { SheetDto } from "../schemas/financial";
 import { breakdownValues } from "./settings-panel";
@@ -33,7 +34,7 @@ export function LabelListDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={messages.lookupLists.edit(column)}>
+    <Dialog open={open} onOpenChange={onOpenChange} title={lookupLists.edit(column)}>
       {open ? (
         <Editor sheet={sheet} list={list} column={column} onDone={() => onOpenChange(false)} />
       ) : null}
@@ -64,7 +65,7 @@ function Editor({
           ...breakdownValues(f),
           [list]: labels,
         }),
-      { success: messages.lookupLists.saved(column), onSuccess: onDone },
+      { success: lookupLists.saved(column), onSuccess: onDone },
     );
 
   return (
@@ -72,7 +73,7 @@ function Editor({
       <ErrorSummary message={action.summary} />
       {action.conflict ? (
         <Button variant="secondary" onClick={action.reload}>
-          {messages.financials.reload}
+          {financials.reload}
         </Button>
       ) : null}
       <LabelListEditor
@@ -85,10 +86,10 @@ function Editor({
       />
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onDone}>
-          {messages.actions.cancel}
+          {actions.cancel}
         </Button>
         <Button onClick={save} pending={action.pending} data-testid="save-label-list">
-          {messages.actions.save}
+          {actions.save}
         </Button>
       </div>
     </div>

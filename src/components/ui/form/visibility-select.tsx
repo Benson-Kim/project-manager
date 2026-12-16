@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@/lib/messages";
+import { visibility as visibilityMessages } from "@/lib/messages/projects";
 import { allowedVisibilityScopes, type VisibilityScope } from "@/lib/visibility";
 
 const SELECT_CLS =
@@ -35,8 +35,8 @@ export function VisibilitySelect({
 }) {
   const options = allowedVisibilityScopes(isExternal);
   const labels: Record<VisibilityScope, string> = {
-    Shared: messages.visibility.shared,
-    Internal: messages.visibility.internal,
+    Shared: visibilityMessages.shared,
+    Internal: visibilityMessages.internal,
   };
   const safeValue = value !== undefined && !options.includes(value) ? "Shared" : value;
   const safeDefault = !options.includes(defaultValue) ? "Shared" : defaultValue;
@@ -45,7 +45,7 @@ export function VisibilitySelect({
     <select
       id={id}
       name={name}
-      aria-label={ariaLabel ?? messages.visibility.label}
+      aria-label={ariaLabel ?? visibilityMessages.label}
       data-testid={testId}
       disabled={disabled}
       {...(safeValue !== undefined ? { value: safeValue } : { defaultValue: safeDefault })}

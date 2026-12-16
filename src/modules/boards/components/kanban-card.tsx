@@ -4,13 +4,13 @@ import { useLookupLists } from "@/components/ui/lookup-lists";
 import { TONES } from "@/components/ui/tones";
 import { formatDate } from "@/lib/format";
 import { optionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
 import { MOSCOW_TONES, TypeBadge } from "@/modules/requirements/components/requirement-chips";
 import { moscowLabel } from "@/modules/requirements/schemas/moscow";
 import type { BoardCardListRow } from "../schemas/board-card";
 import { cardHealth, cardKind, type MoscowCount, type Tally } from "../schemas/board-kanban";
 
-const M = messages.boards;
+const M = boardsMessages;
 const K = M.kanban;
 
 const tag =

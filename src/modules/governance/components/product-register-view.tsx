@@ -11,7 +11,7 @@ import { ariaSort, type HeaderSort } from "@/components/ui/data-view/sorting";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { formatDate } from "@/lib/format";
 import { nextSortDir, type SortDir } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 import { personLabel } from "@/modules/people/schemas/person-ref";
 import { productTiles, type ProductCatalog } from "../domain/product-register";
 import {
@@ -24,7 +24,7 @@ import {
 import type { PickerOption } from "./picker-option";
 import { ProductDescriptionSheet } from "./product-description-sheet";
 
-const L = messages.governance.products;
+const L = governanceMessages.products;
 
 const STATUS_TONE: Record<ProductStatus, string> = {
   Planned: TONES.gray.badge,

@@ -5,7 +5,10 @@ const service = vi.hoisted(() => ({
   getServiceState: vi.fn<(instance: string) => Promise<string>>(),
   startService: vi.fn<(instance: string) => Promise<boolean>>(),
 }));
-vi.mock("../../../electron/sql-service", () => service);
+vi.mock("../windows-sql-service", () => ({
+  ...service,
+  defaultWindowsSqlServiceAdapter: service,
+}));
 
 import { createDbWatchdog, type WatchdogDeps } from "../../../electron/db-watchdog";
 import { isUnreachable } from "../db";

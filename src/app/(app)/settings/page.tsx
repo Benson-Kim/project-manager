@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { auth } from "@/lib/auth/provider";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { messages } from "@/lib/messages";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES } from "@/lib/auth/idle-timeout";
 import { getUserPreference } from "@/lib/repositories/user-preference";
@@ -56,16 +57,24 @@ export default async function Page({
   const session = await auth.requireSession();
   const isAdmin = session.role === "Admin";
   const hasBackupStatus = isAdmin && backupStatusFiles().length > 0;
-  const preference = await getUserPreference(session.userId).catch(() => ({
-    dueSoonDays: DEFAULT_DUE_SOON_DAYS,
-    idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,
-  }));
   // The desktop edition cannot be reached from outside the PC, so it offers no link (ADR-0086).
-  const feed =
-    publicOrigin() === null ? undefined : await getCalendarFeed(session.userId).catch(() => null);
-  const calendarConnections = await listMyCalendarConnections(session.userId).catch(() => []);
+  const [preference, feed, calendarConnections, resolvedParams] = await Promise.all([
+    withNonOutageFallback(getUserPreference(session.userId), "settings.userPreference", {
+      dueSoonDays: DEFAULT_DUE_SOON_DAYS,
+      idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,
+    }),
+    publicOrigin() === null
+      ? Promise.resolve(undefined)
+      : withNonOutageFallback(getCalendarFeed(session.userId), "settings.calendarFeed", null),
+    withNonOutageFallback(
+      listMyCalendarConnections(session.userId),
+      "settings.calendarConnections",
+      [],
+    ),
+    searchParams,
+  ]);
   const calendarReady = readyProviders(calendarSyncRuntime());
-  const calendarNotice = connectNotice(readConnectOutcome((await searchParams).calendar));
+  const calendarNotice = connectNotice(readConnectOutcome(resolvedParams.calendar));
   return (
     <div className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
       <header className="mb-6 flex min-w-0 items-center gap-3">

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { businessCase } from "../../calc/project-analysis";
 import { toNumber } from "../../calc/project-math";
 import { formatCurrency, formatDecimal, formatSignedPercent } from "../../calc/project-format";
@@ -21,7 +21,7 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.businessCase;
+const M = financials.projectMath.businessCase;
 const YEARS = [1, 2, 3, 4, 5] as const;
 
 export function BusinessCaseCard({ onUse, currency, initial: saved, onChange }: CardProps) {

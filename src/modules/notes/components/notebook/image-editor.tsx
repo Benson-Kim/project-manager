@@ -20,12 +20,13 @@ import {
   turnedSize,
   type Size,
 } from "@/lib/markup/markup";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { markup as markupMessages } from "@/lib/messages/diagrams";
 import type { ImageMarkup, PageImage } from "../../schemas/page-layout";
 import { noteFileIdOf } from "../../notebook/picture-files";
 import { uploadNoteImage } from "../../notebook/upload-image";
 
-const T = messages.markup;
+const T = markupMessages;
 
 /** What the editor hands back: the picture's new addresses and marks, and files to tidy away. */
 export interface PictureEdit {
@@ -145,7 +146,7 @@ export function ImageEditor({
       canvas.height = size.height;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
         return;
       }
       drawPicture(ctx, source, natural, markup, size);
@@ -155,7 +156,7 @@ export function ImageEditor({
         canvas.toBlob(resolve, photo ? "image/jpeg" : "image/png", 0.92),
       );
       if (!blob) {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
         return;
       }
       const fileBase =
@@ -186,7 +187,7 @@ export function ImageEditor({
       );
       onClose();
     } catch {
-      setError(messages.errors.INTERNAL);
+      setError(errorsMessages.INTERNAL);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -302,7 +303,7 @@ export function ImageEditor({
           ) : null}
           <div className="ml-auto flex items-center gap-2">
             <Button type="button" variant="secondary" size="compact" onClick={onClose}>
-              {messages.actions.cancel}
+              {actionsMessages.cancel}
             </Button>
             <Button
               type="button"

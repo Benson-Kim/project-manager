@@ -16,8 +16,8 @@ import { readAllPages } from "./paging";
  * write: a lesson needs the project's Manager, as the rest of the governance registers do.
  */
 
-/** One page of the log. A caller that needs the whole log reads every page. */
-const PAGE_SIZE = 200;
+/** One page of the log, matching the proc's 100-row ceiling so paging stays exact. */
+const PAGE_SIZE = 100;
 
 export async function listLessons(projectId: number, actorUserId: number): Promise<Lesson[]> {
   const rows = await readAllPages<{ TotalCount?: number }>(
@@ -43,11 +43,16 @@ export async function listPortfolioLessons(
   actorUserId: number,
   pageSize: number = PAGE_SIZE,
 ): Promise<PortfolioLesson[]> {
-  const rows = await execProc("usp_Lesson_ListPortfolio", {
-    ActorUserId: actorUserId,
-    Page: 1,
-    PageSize: pageSize,
-  });
+  const capped = Math.min(Math.max(1, pageSize), PAGE_SIZE);
+  const rows = await readAllPages<{ TotalCount?: number }>(
+    (page, size) =>
+      execProc("usp_Lesson_ListPortfolio", {
+        ActorUserId: actorUserId,
+        Page: page,
+        PageSize: size,
+      }),
+    capped,
+  );
   return rows.map((row) => portfolioLessonRowSchema.parse(row));
 }
 

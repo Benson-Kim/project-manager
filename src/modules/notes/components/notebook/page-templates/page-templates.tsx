@@ -15,7 +15,8 @@ import { Sheet } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { confirmDelete as confirmDeleteMessages } from "@/lib/messages/common";
+import { pageTemplates as pageTemplatesMessages } from "@/lib/messages/notes";
 import {
   createPageTemplateAction,
   deletePageTemplateAction,
@@ -43,7 +44,7 @@ import { TemplateChooser } from "./template-chooser";
 import { TemplateEditor } from "./template-editor";
 import { TemplateManager } from "./template-manager";
 
-const M = messages.pageTemplates;
+const M = pageTemplatesMessages;
 
 /** What the server hands the page for its templates. */
 export interface PageTemplateSetup {
@@ -271,7 +272,7 @@ export function PageTemplates({
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => (open ? null : setDeleting(null))}
-        title={messages.confirmDelete.title(M.entity, deleting?.template.name ?? "")}
+        title={confirmDeleteMessages.title(M.entity, deleting?.template.name ?? "")}
         body={M.deleteBody}
         confirmLabel={M.delete}
         pending={pending}

@@ -1,4 +1,4 @@
-import { messages } from "@/lib/messages";
+import { app as appMessages, list as listMessages } from "@/lib/messages/common";
 
 /**
  * The three list/content states : empty (no data at all — states the
@@ -30,14 +30,14 @@ export function ErrorState({ title, onRetry }: { title?: string; onRetry?: () =>
       role="alert"
       className="flex flex-col items-center gap-2 rounded-lg border border-danger bg-danger-soft px-4 py-12 text-center"
     >
-      <p className="text-base font-medium text-ink">{title ?? messages.app.errorTitle}</p>
+      <p className="text-base font-medium text-ink">{title ?? appMessages.errorTitle}</p>
       {onRetry ? (
         <button
           type="button"
           onClick={onRetry}
           className="mt-2 inline-flex min-h-11 items-center rounded-md border border-line bg-surface px-6 text-sm font-medium text-ink"
         >
-          {messages.app.retry}
+          {appMessages.retry}
         </button>
       ) : null}
     </div>
@@ -56,7 +56,7 @@ export function Skeleton({ className }: { className?: string }) {
 /** Standard list-page skeleton for loading.tsx templates. */
 export function ListSkeleton({ rows = 6 }: { rows?: number }) {
   return (
-    <output aria-label={messages.app.loading} className="flex w-full flex-col gap-2">
+    <output aria-label={appMessages.loading} className="flex w-full flex-col gap-2">
       <Skeleton className="h-11 w-full" />
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} className="h-16 w-full" />
@@ -79,9 +79,7 @@ export function listEmptyState(
   newAction?: React.ReactNode,
 ): React.ReactNode {
   if (filtersActive) {
-    return (
-      <EmptyState title={messages.list.zeroResultsTitle} body={messages.list.zeroResultsBody} />
-    );
+    return <EmptyState title={listMessages.zeroResultsTitle} body={listMessages.zeroResultsBody} />;
   }
-  return <EmptyState title={messages.list.emptyTitle} body={emptyBody} action={newAction} />;
+  return <EmptyState title={listMessages.emptyTitle} body={emptyBody} action={newAction} />;
 }

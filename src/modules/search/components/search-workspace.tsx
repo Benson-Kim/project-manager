@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState, ErrorState } from "@/components/ui/states";
-import { messages } from "@/lib/messages";
+import { search } from "@/lib/messages/admin";
+import { app, list } from "@/lib/messages/common";
 import { searchGlobalAction } from "../actions";
 import {
   SEARCH_DEFAULT_TOP_PER_KIND,
@@ -112,7 +113,7 @@ export function SearchWorkspace({
       setResult(null);
       setPrompt(null);
       setActionFailed(false);
-      setError(messages.search.maxLength);
+      setError(search.maxLength);
       setPending(false);
       return;
     }
@@ -200,13 +201,13 @@ export function SearchWorkspace({
       <section className="rounded-xl border border-line bg-surface p-4 shadow-xs">
         <form
           role="search"
-          aria-label={messages.search.queryLabel}
+          aria-label={search.queryLabel}
           data-testid="search-page-form"
           className="flex flex-col gap-3 sm:flex-row sm:items-center"
           onSubmit={onSubmit}
         >
           <label htmlFor={inputId} className="sr-only">
-            {messages.search.queryLabel}
+            {search.queryLabel}
           </label>
           <input
             ref={inputRef}
@@ -214,7 +215,7 @@ export function SearchWorkspace({
             type="search"
             name="q"
             autoComplete="off"
-            placeholder={messages.search.placeholder}
+            placeholder={search.placeholder}
             data-testid="search-page-input"
             className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-faint"
             value={query}
@@ -225,13 +226,13 @@ export function SearchWorkspace({
             data-testid="search-page-submit"
             className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-on-primary shadow-sm hover:bg-primary-hover active:bg-primary-active"
           >
-            {messages.search.submit}
+            {search.submit}
           </button>
         </form>
 
         <div
           role="group"
-          aria-label={messages.list.filter}
+          aria-label={list.filter}
           data-testid="search-kind-filters"
           className="mt-3 flex flex-wrap items-center gap-2"
         >
@@ -246,7 +247,7 @@ export function SearchWorkspace({
                 : "border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink"
             }`}
           >
-            {messages.search.allKinds}
+            {search.allKinds}
           </button>
           {SEARCH_KINDS.map((kind) => {
             const active = selectedKinds?.includes(kind) ?? false;
@@ -270,7 +271,7 @@ export function SearchWorkspace({
           })}
           {pending ? (
             <span className="ml-auto text-xs text-ink-muted" role="status">
-              {messages.app.loading}
+              {app.loading}
             </span>
           ) : result ? (
             <span
@@ -278,14 +279,14 @@ export function SearchWorkspace({
               role="status"
               data-testid="search-total-count"
             >
-              {messages.search.count(totalHits)}
+              {search.count(totalHits)}
             </span>
           ) : null}
         </div>
 
         <div
           role="group"
-          aria-label={messages.search.browseLabel}
+          aria-label={search.browseLabel}
           data-testid="search-browse-buttons"
           className="mt-2 flex flex-wrap items-center gap-2"
         >
@@ -303,7 +304,7 @@ export function SearchWorkspace({
                     : "border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink"
                 }`}
               >
-                {messages.search.browseAll(SEARCH_KIND_REGISTRY[kind].label())}
+                {search.browseAll(SEARCH_KIND_REGISTRY[kind].label())}
               </Link>
             );
           })}
@@ -311,7 +312,7 @@ export function SearchWorkspace({
       </section>
 
       {browseFailed ? (
-        <ErrorState title={messages.search.browseErrorBody} onRetry={() => router.refresh()} />
+        <ErrorState title={search.browseErrorBody} onRetry={() => router.refresh()} />
       ) : browse ? (
         <SearchBrowseResults browse={browse} />
       ) : error ? (
@@ -324,16 +325,16 @@ export function SearchWorkspace({
         </div>
       ) : actionFailed ? (
         <ErrorState
-          title={messages.search.errorBody}
+          title={search.errorBody}
           onRetry={() => void executeSearch(query, selectedKinds)}
         />
       ) : prompt ? (
         <div data-testid="search-prompt">
-          <EmptyState title={messages.search.title} body={messages.search.minLength} />
+          <EmptyState title={search.title} body={search.minLength} />
         </div>
       ) : result && nonEmptyGroups.length === 0 ? (
         <div data-testid="search-empty-results">
-          <EmptyState title={messages.search.noResultsTitle} body={messages.search.noResultsBody} />
+          <EmptyState title={search.noResultsTitle} body={search.noResultsBody} />
         </div>
       ) : (
         <div className="flex flex-col gap-6" data-testid="search-results">
@@ -352,7 +353,7 @@ export function SearchWorkspace({
                       {SEARCH_KIND_REGISTRY[group.kind].label()}
                     </h2>
                     <span className="inline-flex items-center rounded-full border border-line bg-surface-raised px-2 py-0.5 text-xs font-medium text-ink-muted">
-                      {messages.search.count(group.hits.length)}
+                      {search.count(group.hits.length)}
                     </span>
                   </div>
                   {group.hasMore ? (
@@ -360,7 +361,7 @@ export function SearchWorkspace({
                       data-testid={`search-has-more-${group.kind}`}
                       className="text-xs text-ink-muted"
                     >
-                      {messages.search.hasMore(SEARCH_DEFAULT_TOP_PER_KIND)}
+                      {search.hasMore(SEARCH_DEFAULT_TOP_PER_KIND)}
                     </p>
                   ) : null}
                 </div>

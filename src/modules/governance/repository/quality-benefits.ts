@@ -27,8 +27,8 @@ import { readAllPages } from "./paging";
  * re-parses it. The procs decide who may write: all three registers need the project's Manager.
  */
 
-/** One page of a register. A caller that needs the whole register reads every page. */
-const PAGE_SIZE = 200;
+/** One page of a register, matching the procs' 100-row ceiling so paging stays exact. */
+const PAGE_SIZE = 100;
 
 const asDate = (value: Date | null) => value ?? null;
 

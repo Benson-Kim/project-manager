@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { messages } from "@/lib/messages";
+import { projects } from "@/lib/messages/projects";
 import { rankByMatch } from "@/components/ui/form/rank-options";
 
 export interface ProjectOption {
@@ -74,7 +74,7 @@ export function ProjectHeader({
   return (
     <div data-testid="project-header" className="relative min-w-0 flex-1 max-w-xl">
       <label htmlFor="project-switcher" className="sr-only">
-        {messages.projects.jumpToProject}
+        {projects.jumpToProject}
       </label>
       <input
         id="project-switcher"
@@ -86,7 +86,7 @@ export function ProjectHeader({
         aria-activedescendant={
           open && filtered[activeIndex] ? `${listboxId}-${filtered[activeIndex].id}` : undefined
         }
-        aria-label={messages.projects.jumpToProject}
+        aria-label={projects.jumpToProject}
         autoComplete="off"
         className="min-h-11 w-full rounded-full border border-line bg-surface px-4 pr-11 text-base font-medium text-ink"
         value={query}
@@ -104,7 +104,7 @@ export function ProjectHeader({
       />
       <button
         type="button"
-        aria-label={messages.projects.jumpToProject}
+        aria-label={projects.jumpToProject}
         aria-expanded={open}
         tabIndex={-1}
         className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:bg-hover"

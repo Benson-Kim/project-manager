@@ -7,7 +7,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
 import { currencyOrNone, currencySymbol, NO_CURRENCY } from "@/lib/currency/currencies";
-import { messages } from "@/lib/messages";
+import { actions, app, errors } from "@/lib/messages/common";
+import { financials } from "@/lib/messages/financials";
 import { saveProjectMathStateAction } from "../../actions";
 import { formatNumber } from "../../calc/project-format";
 import type { ProjectMathState } from "../../schemas/project-math-state";
@@ -25,7 +26,7 @@ import { PercentCard } from "./percent-card";
 import { ResourceCard } from "./resource-card";
 import { RiskCard } from "./risk-card";
 
-const M = messages.financials.projectMath;
+const M = financials.projectMath;
 
 type Filter = Category | "all";
 
@@ -154,7 +155,7 @@ export function ProjectMath({
           toast({ variant: "error", title: isConflict ? M.conflict : result.error.message });
         }
       } catch {
-        toast({ variant: "error", title: messages.errors.INTERNAL });
+        toast({ variant: "error", title: errors.INTERNAL });
       }
     });
   };
@@ -233,7 +234,7 @@ export function ProjectMath({
                 onClick={reloadSaved}
                 className={buttonClass("secondary", "compact")}
               >
-                {messages.app.retry}
+                {app.retry}
               </button>
             ) : null}
             <button
@@ -244,7 +245,7 @@ export function ProjectMath({
               {M.reset}
             </button>
             <button type="submit" disabled={saving} className={buttonClass("primary", "compact")}>
-              {messages.actions.save}
+              {actions.save}
             </button>
           </form>
         )}

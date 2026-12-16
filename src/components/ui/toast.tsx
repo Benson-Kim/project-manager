@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
 
 /**
  * The ONE toast system . success/info 4 s, warning 6 s, error sticky.
@@ -118,7 +118,7 @@ export function Toaster({ children }: { children: React.ReactNode }) {
             ) : null}
             <button
               type="button"
-              aria-label={messages.actions.close}
+              aria-label={actionsMessages.close}
               className="flex size-11 items-center justify-center text-ink-muted"
               onClick={() => dismiss(t.id)}
             >

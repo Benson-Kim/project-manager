@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
 import { focusFirstInvalid } from "./focus-first-invalid";
 
 /**
@@ -10,7 +10,7 @@ import { focusFirstInvalid } from "./focus-first-invalid";
  */
 export function ErrorSummary({
   message,
-  title = messages.errors.summaryTitle,
+  title = errorsMessages.summaryTitle,
 }: {
   message: string | null;
   title?: string;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { messages } from "@/lib/messages";
+import { whiteboard as whiteboardMessages } from "@/lib/messages/diagrams";
 import {
   sidewaysPercent,
   sidewaysStartAt,
@@ -103,7 +103,7 @@ export function SidewaysScrollbar({
       ref={rail}
       role="scrollbar"
       tabIndex={0}
-      aria-label={messages.whiteboard.scrollSideways}
+      aria-label={whiteboardMessages.scrollSideways}
       aria-controls={controls}
       aria-orientation="horizontal"
       aria-valuemin={0}

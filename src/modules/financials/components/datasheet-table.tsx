@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/data-view/datasheet-cells";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { datasheet } from "@/lib/messages/common";
 import { notifySaved } from "@/lib/cross-window";
 
 /**
@@ -56,7 +56,7 @@ export function DatasheetTable<Row>({
               <HeaderCell key={column.key} column={column} />
             ))}
             <th className="w-24 border border-line bg-surface-raised px-3 py-2 text-left font-medium text-ink-muted">
-              <span className="sr-only">{messages.datasheet.actions}</span>
+              <span className="sr-only">{datasheet.actions}</span>
             </th>
           </tr>
         </thead>
@@ -114,7 +114,7 @@ export function RecordRow<Row>({
             <DatasheetCell
               row={row}
               editor={column.edit}
-              label={messages.datasheet.cellLabel(column.header, label)}
+              label={datasheet.cellLabel(column.header, label)}
               header={column.header}
               onSave={(value) => onSave(column, value)}
             />
@@ -131,7 +131,7 @@ export function RecordRow<Row>({
       )}
       <td className={`${cellClass} py-1`}>
         <div className="flex items-center">
-          <IconButton label={messages.datasheet.open(label)} onClick={onOpen}>
+          <IconButton label={datasheet.open(label)} onClick={onOpen}>
             <path d="M6 3h7v7M13 3L5 11" />
           </IconButton>
           {actions}
@@ -171,12 +171,12 @@ export function useDatasheetFeedback() {
   const { announce } = useAnnouncer();
   return {
     saved: (header: string) => {
-      announce(messages.datasheet.saved(header));
+      announce(datasheet.saved(header));
       router.refresh();
       notifySaved();
     },
     added: () => {
-      announce(messages.datasheet.added);
+      announce(datasheet.added);
       router.refresh();
       notifySaved();
     },

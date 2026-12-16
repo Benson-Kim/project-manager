@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-styles";
 import { SearchInput } from "@/components/ui/data-view/search-input";
@@ -14,7 +15,8 @@ import { useToast } from "@/components/ui/toast";
 import { AnchorSlot } from "@/modules/cross-links/components/anchor-slot";
 import type { ActionResult } from "@/lib/action";
 import { rowAllows } from "@/lib/auth/actor-access";
-import { messages } from "@/lib/messages";
+import { boards as M } from "@/lib/messages/boards";
+import { actions, auth, errors, feedback } from "@/lib/messages/common";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import { deleteBoardCardAction, moveBoardCardAction, readBoardCardAction } from "../actions";
 import {
@@ -45,7 +47,6 @@ import { FlowDrawer } from "./flow-drawer";
 import { PackageRequirementsButton } from "./package-requirements";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.boards;
 const U = M.ui;
 
 const SPRINT_TONE = { planned: "gray", active: "blue", completed: "green" } as const;
@@ -98,14 +99,47 @@ export function BoardWorkspace({
         move(placement);
     },
   });
+  const [authExpired, setAuthExpired] = useState(false);
   const dragging = drag.dragging !== null;
-  useEffect(() => {
-    if (busy || pending || dragging) return;
-    const timer = setInterval(() => {
-      if (!document.querySelector('[role="dialog"]')) router.refresh();
-    }, 20000);
-    return () => clearInterval(timer);
-  }, [busy, pending, dragging, router]);
+  useVisibleInterval(
+    async () => {
+      if (authExpired || document.querySelector('[role="dialog"]')) return;
+      try {
+        const res = await fetch("/api/auth/session", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (res.status === 401) {
+          setAuthExpired(true);
+          toast({
+            variant: "warning",
+            persist: true,
+            title: errors.UNAUTHENTICATED,
+            action: { label: auth.signIn, onAction: () => router.push("/login?reason=expired") },
+          });
+          return;
+        }
+        if (res.ok) {
+          const session = (await res.json().catch(() => null)) as { user?: unknown } | null;
+          if (!session?.user) {
+            setAuthExpired(true);
+            toast({
+              variant: "warning",
+              persist: true,
+              title: errors.UNAUTHENTICATED,
+              action: { label: auth.signIn, onAction: () => router.push("/login?reason=expired") },
+            });
+            return;
+          }
+        }
+      } catch {
+        return;
+      }
+      router.refresh();
+    },
+    20_000,
+    { enabled: !(authExpired || busy || pending || dragging), pauseOnOffline: true },
+  );
   function run(operation: () => Promise<ActionResult<unknown>>, notify = true, didWrite = true) {
     setError("");
     start(async () => {
@@ -114,10 +148,10 @@ export function BoardWorkspace({
         if (!result.ok) setError(result.error.message);
         else {
           if (didWrite) notifySaved();
-          if (notify) toast({ variant: "success", title: messages.feedback.saved });
+          if (notify) toast({ variant: "success", title: feedback.saved });
         }
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errors.INTERNAL);
       }
     });
   }
@@ -346,9 +380,7 @@ export function BoardWorkspace({
                   </>
                 ) : null}
                 {canDelete ? (
-                  <MenuButton onClick={() => setDeleting(card)}>
-                    {messages.actions.delete}
-                  </MenuButton>
+                  <MenuButton onClick={() => setDeleting(card)}>{actions.delete}</MenuButton>
                 ) : null}
               </Menu>
             ) : null;

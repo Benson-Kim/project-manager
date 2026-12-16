@@ -5,6 +5,7 @@ import { can } from "@/lib/auth/rbac";
 import { safeErrorMeta } from "@/lib/log";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { type ConnectOutcome, connectOutcomePath } from "@/modules/calendar-sync/connect-outcome";
 import { finishCalendarConnect } from "@/modules/calendar-sync/finish-connect";
 import { PENDING_COOKIE } from "@/modules/calendar-sync/two-way/pending-authorization";
@@ -34,42 +35,45 @@ function seeOther(location: string): NextResponse {
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const session = await auth.getSession();
-  if (!session) {
-    logRefusal(AREA, "unauthenticated");
-    return seeOther("/login");
-  }
-  if (!can(session.role, "todo-items:read")) {
-    logRefusal(AREA, "forbidden");
-    return seeOther(connectOutcomePath("refused"));
-  }
-  const slot = takeUserSlot("actions", session.userId);
-  if (!slot.allowed) {
-    logRefusal(AREA, "rate-limited");
-    return seeOther(connectOutcomePath("unavailable"));
-  }
+  return withRequestContext(request, async () => {
+    const session = await auth.getSession();
+    if (!session) {
+      logRefusal(AREA, "unauthenticated");
+      return seeOther("/login");
+    }
+    enrichRequestContext({ userId: session.userId });
+    if (!can(session.role, "todo-items:read")) {
+      logRefusal(AREA, "forbidden");
+      return seeOther(connectOutcomePath("refused"));
+    }
+    const slot = takeUserSlot("actions", session.userId);
+    if (!slot.allowed) {
+      logRefusal(AREA, "rate-limited");
+      return seeOther(connectOutcomePath("unavailable"));
+    }
 
-  const params = request.nextUrl.searchParams;
-  let outcome: ConnectOutcome;
-  try {
-    outcome = await finishCalendarConnect(
-      session.userId,
-      {
-        cookie: request.cookies.get(PENDING_COOKIE)?.value,
-        state: params.get("state"),
-        code: params.get("code"),
-        error: params.get("error"),
-      },
-      { fetch, now: Date.now() },
-    );
-  } catch (error) {
-    const meta = safeErrorMeta(error);
-    console.error("[calendar-sync-callback] failed:", {
-      reference: randomBytes(4).toString("hex"),
-      reason: meta.message,
-      ...(meta.code ? { code: meta.code } : {}),
-    });
-    outcome = "unavailable";
-  }
-  return seeOther(connectOutcomePath(outcome));
+    const params = request.nextUrl.searchParams;
+    let outcome: ConnectOutcome;
+    try {
+      outcome = await finishCalendarConnect(
+        session.userId,
+        {
+          cookie: request.cookies.get(PENDING_COOKIE)?.value,
+          state: params.get("state"),
+          code: params.get("code"),
+          error: params.get("error"),
+        },
+        { fetch, now: Date.now() },
+      );
+    } catch (error) {
+      const meta = safeErrorMeta(error);
+      console.error("[calendar-sync-callback] failed:", {
+        reference: randomBytes(4).toString("hex"),
+        reason: meta.message,
+        ...(meta.code ? { code: meta.code } : {}),
+      });
+      outcome = "unavailable";
+    }
+    return seeOther(connectOutcomePath(outcome));
+  });
 }

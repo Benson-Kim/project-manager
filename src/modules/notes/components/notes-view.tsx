@@ -12,14 +12,15 @@ import { Toolbar } from "@/components/ui/toolbar";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { projectPicker as projectPickerMessages } from "@/lib/messages/common";
+import { notes as notesMessages } from "@/lib/messages/notes";
 import { noteHref } from "../note-links";
 import type { NoteListRow } from "../schemas/note";
 import { NOTE_SORT } from "../schemas/note";
 import type { NotebookRow } from "../schemas/notebook";
 import { NotebookFilter } from "./notebook-filter";
 
-const M = messages.notes;
+const M = notesMessages;
 
 /**
  * Notes list: a read-only DataView of notebooks; the title opens the workspace.
@@ -70,11 +71,11 @@ export function NotesView({
       ? [
           {
             key: "ProjectName",
-            header: messages.projectPicker.header,
+            header: projectPickerMessages.header,
             priority: 2 as const,
             render: (r: NoteListRow) => (
               <ProjectLink projectId={r.ProjectId}>
-                {r.ProjectName ?? messages.projectPicker.none}
+                {r.ProjectName ?? projectPickerMessages.none}
               </ProjectLink>
             ),
           },
@@ -113,7 +114,7 @@ export function NotesView({
           {projectFilterOptions ? (
             <p className="text-xs text-ink-muted">
               <ProjectLink projectId={row.ProjectId} className="text-accent">
-                {row.ProjectName ?? messages.projectPicker.none}
+                {row.ProjectName ?? projectPickerMessages.none}
               </ProjectLink>
             </p>
           ) : null}

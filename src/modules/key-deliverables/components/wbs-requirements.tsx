@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { TONES } from "@/components/ui/tones";
-import { messages } from "@/lib/messages";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import {
   MoscowBadge,
   MoscowButtons,
@@ -31,7 +31,7 @@ import { DraftInput } from "./draft-input";
 import { requirementTally } from "./gantt-layout";
 import { RequirementMore } from "./wbs-requirement-more";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 /**
  * The quick-add's extras: a MoSCoW code, a saved requirement of the item to nest under, and the
@@ -376,7 +376,7 @@ export function AddRequirementButton({
   tabIndex?: number;
   children?: React.ReactNode;
 }) {
-  const name = node.item.name || messages.keyDeliverables.deliverableFallback(node.item.id);
+  const name = node.item.name || keyDeliverablesMessages.deliverableFallback(node.item.id);
   return (
     <button
       type="button"
@@ -530,7 +530,7 @@ export function BoxRequirements({
   const requirements = node.item.requirements;
   const field = access.canCreate && (adding || addButton);
   if (requirements.length === 0 && !field) return null;
-  const name = node.item.name || messages.keyDeliverables.deliverableFallback(node.item.id);
+  const name = node.item.name || keyDeliverablesMessages.deliverableFallback(node.item.id);
   const open = alwaysOpen || !hidden || adding;
   const listed = only ? requirements.some((r) => only.has(r.id)) : requirements.length > 0;
   // The toggle counts them all, so say how many the filter leaves out.

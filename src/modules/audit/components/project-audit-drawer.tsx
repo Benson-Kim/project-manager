@@ -5,12 +5,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/dialog";
 import { formatDateTime } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { projectAudit as projectAuditMessages } from "@/lib/messages/projects";
 import { getProjectAuditEntryAction, listProjectAuditAction } from "../actions";
 import { actorText, diffAudit, humanize, projectEntityText } from "../model";
 import type { ProjectAuditEntry, ProjectAuditLogRow } from "../schemas/audit-log";
 
-const M = messages.projectAudit;
+const M = projectAuditMessages;
 
 const ACTION_OPTIONS = ["Create", "Update", "Delete", "Restore"] as const;
 

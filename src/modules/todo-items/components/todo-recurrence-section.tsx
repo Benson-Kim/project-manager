@@ -12,7 +12,8 @@ import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
 import { localWallClock } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages, feedback as feedbackMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { clearTodoRecurrenceAction, setTodoRecurrenceAction } from "../actions";
 import { ORDINALS, upcomingDates, type RecurrenceRule, type RepeatUnit } from "../recurrence";
 import {
@@ -35,7 +36,7 @@ import {
 import { recurrenceRuleSchema, type TodoRecurrence } from "../schemas/todo-recurrence";
 import { compactLabel } from "./compact-label";
 
-const R = messages.todoItems.repeat;
+const R = todoItemsMessages.repeat;
 
 function formatRecurrenceDate(value: string): string {
   const date = new Date(`${value}T00:00:00Z`);
@@ -128,8 +129,8 @@ export function TodoRecurrenceSection({
     if (result.ok) {
       setDirty(false);
       onDirtyChange(false);
-      toast({ variant: "success", title: messages.feedback.saved });
-      announce(messages.feedback.saved);
+      toast({ variant: "success", title: feedbackMessages.saved });
+      announce(feedbackMessages.saved);
       router.refresh();
       notifySaved();
     } else {
@@ -158,7 +159,7 @@ export function TodoRecurrenceSection({
     const parsed = recurrenceRuleSchema.safeParse(rule);
     if (!parsed.success) {
       setErrors(errorsOf(parsed.error));
-      setSummary(messages.errors.VALIDATION);
+      setSummary(errorsMessages.VALIDATION);
       return;
     }
     setErrors({});
@@ -175,7 +176,7 @@ export function TodoRecurrenceSection({
           }),
         );
       } catch {
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errorsMessages.INTERNAL);
       }
     });
   };
@@ -189,7 +190,7 @@ export function TodoRecurrenceSection({
         finish(result);
       } catch {
         setConfirmRemove(false);
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errorsMessages.INTERNAL);
       }
     });
   };
@@ -252,7 +253,7 @@ export function TodoRecurrenceSection({
             {conflict ? (
               <div>
                 <Button type="button" variant="secondary" onClick={reload}>
-                  {messages.todoItems.reload}
+                  {todoItemsMessages.reload}
                 </Button>
               </div>
             ) : null}

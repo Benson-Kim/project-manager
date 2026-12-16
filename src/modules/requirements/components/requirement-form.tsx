@@ -1,19 +1,23 @@
 "use client";
 
-import { DeliverableMultiSelect } from "@/modules/key-deliverables/components/deliverable-combobox";
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { actions, conflictRecovery, feedback } from "@/lib/messages/common";
+import { requirements } from "@/lib/messages/wbs";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
-import { Field } from "@/components/ui/form/field";
-import { Select, Switch, Textarea } from "@/components/ui/form/inputs";
-import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-select";
+import { type MultiSelectOption } from "@/components/ui/form/multi-select";
 import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
-import { messages } from "@/lib/messages";
 import { sheetUndo } from "@/lib/undo/steps";
-import { type DeleteChoice, RequirementDeleteDialog } from "./requirement-delete-dialog";
 import {
   createRequirementAction,
   deleteRequirementAction,
@@ -21,30 +25,19 @@ import {
 } from "../actions";
 import { titleMatches } from "../canvas/title-match";
 import type { CanvasItem } from "../schemas/canvas";
+import { allowedUpstreamTypes, typesKeepingLinks, type LinkRule } from "../schemas/link-rules";
 import type { RequirementOption, RequirementRow } from "../schemas/requirement";
 import {
   createRequirementFormSchema,
   requirementFormValues,
   updateRequirementFormSchema,
 } from "../schemas/requirement-form";
-import {
-  allowedUpstreamTypes,
-  allowsLink,
-  typesKeepingLinks,
-  type LinkRule,
-} from "../schemas/link-rules";
-import { canBeMet, isTest, typeLabel, type RequirementType } from "../schemas/requirement-types";
-import {
-  coverageText,
-  deleteBlockedReason,
-  deleteConsequence,
-  parentText,
-  pickedOptions,
-  refsText,
-  typeBlockedReason,
-} from "./register-model";
+import { type RequirementType } from "../schemas/requirement-types";
+import { deleteBlockedReason, deleteConsequence, pickedOptions } from "./register-model";
+import { type DeleteChoice, RequirementDeleteDialog } from "./requirement-delete-dialog";
+import { RequirementFormFields } from "./requirement-form-fields";
 
-const M = messages.requirements;
+const M = requirements;
 
 type Picked = Dispatch<SetStateAction<MultiSelectOption[]>>;
 
@@ -65,12 +58,6 @@ const removeFrom = (set: Picked) => (id: number) => set((prev) => prev.filter((p
  * "set" flag, so saving here replaces them; a datasheet cell edit never sends them and leaves them
  * alone. The offered types are the ones the picked links and allocations fit (usp_Requirement_Update
  * refuses the others with a message the action wrapper hides).
- *
- * A sub-requirement's type is its parent's (ADR-0048), so for one of those the select is replaced
- * by the type as text and the parent is named above it. There is no parent picker: parentage is set
- * when the row is created, and the only later move is "Move up and delete", which takes a deleted
- * parent's sub-requirements to its own parent, an ancestor of each, so the tree can never grow a
- * cycle.
  */
 export function RequirementForm({
   requirement,
@@ -110,17 +97,25 @@ export function RequirementForm({
   const form = useZodForm(schema);
 
   const allChoices = useMemo(() => linkOptions.map(linkChoice), [linkOptions]);
-  const [type, setType] = useState<RequirementType>(requirement?.RequirementType ?? initialType);
+  const initialTypeValue = requirement?.RequirementType ?? initialType;
+  const initialValidatesList = useMemo(
+    () => pickedOptions(initialValidates, allChoices),
+    [initialValidates, allChoices],
+  );
+  const initialDeliverablesList = useMemo(
+    () => pickedOptions(requirement?.DeliverableIds ?? [], deliverableOptions),
+    [requirement, deliverableOptions],
+  );
+
+  const [type, setType] = useState<RequirementType>(initialTypeValue);
   const linkChoices = useMemo(() => {
     const wanted = new Set<RequirementType>(allowedUpstreamTypes(linkRules, type));
     return linkOptions.filter((o) => wanted.has(o.type)).map(linkChoice);
   }, [linkOptions, linkRules, type]);
-  const [validates, setValidates] = useState<MultiSelectOption[]>(() =>
-    pickedOptions(initialValidates, allChoices),
-  );
-  const [deliverables, setDeliverables] = useState<MultiSelectOption[]>(() =>
-    pickedOptions(requirement?.DeliverableIds ?? [], deliverableOptions),
-  );
+  const [validates, setValidates] = useState<MultiSelectOption[]>(initialValidatesList);
+  const [deliverables, setDeliverables] = useState<MultiSelectOption[]>(initialDeliverablesList);
+  const [selectionDirty, setSelectionDirty] = useState(false);
+  const [warned, setWarned] = useState<{ text: string; refs: string } | null>(null);
 
   // What the save will leave behind, so the select offers exactly the types the procs accept.
   const pickedIds = new Set(validates.map((option) => option.id));
@@ -132,6 +127,16 @@ export function RequirementForm({
     downstream: requirement?.ValidatedBy.map((r) => r.type) ?? [],
     onWbs: deliverables.length > 0,
   });
+
+  const recordKey = requirement?.RequirementId ?? "new";
+  const serverKey = requirement ? `${requirement.RequirementId}:${requirement.RowVer}` : "new";
+  const resetLocal = useCallback(() => {
+    setType(initialTypeValue);
+    setValidates(initialValidatesList);
+    setDeliverables(initialDeliverablesList);
+    setSelectionDirty(false);
+    setWarned(null);
+  }, [initialTypeValue, initialValidatesList, initialDeliverablesList]);
 
   const {
     pending,
@@ -147,21 +152,28 @@ export function RequirementForm({
     setShowUnsaved,
     requestClose,
     discardAndNavigate,
+    formKey,
+    shownRowVer,
   } = useSheetFormActions({
     isEdit: requirement !== null,
     onSuccess: onDone,
     form,
+    dirty: selectionDirty,
+    onClean: resetLocal,
+    recordKey,
+    serverKey,
+    rowVer: requirement?.RowVer ?? 0,
     createAction: createRequirementAction,
     copy: {
-      name: requirement?.Ref ?? messages.conflictRecovery.record,
+      name: requirement?.Ref ?? conflictRecovery.record,
       identity: ["requirementId", "rowVer"],
     },
     updateAction: updateRequirementAction,
-    deleteAction: (choice: DeleteChoice) =>
+    deleteAction: ({ rowVer, ...choice }: DeleteChoice & { rowVer: number }) =>
       requirement
         ? deleteRequirementAction({
             requirementId: requirement.RequirementId,
-            rowVer: requirement.RowVer,
+            rowVer,
             ...choice,
           })
         : Promise.resolve({
@@ -189,7 +201,6 @@ export function RequirementForm({
     };
   }, [closeRequestRef, requestClose]);
 
-  const [warned, setWarned] = useState<{ text: string; refs: string } | null>(null);
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     const text = String(new FormData(e.currentTarget).get("requirement") ?? "");
     const refs = requirement ? [] : titleMatches(text, matchAgainst ?? []).map((item) => item.Ref);
@@ -202,21 +213,13 @@ export function RequirementForm({
     onSubmit(e);
   };
 
-  const test = isTest(type);
-
-  // A child takes its parent's type and cannot change it: an existing one because Depth says so,
-  // a new one because it is being created under initialParent. Either way the type travels as a
-  // hidden field so the schema still sees it, and usp_Requirement_Create re-reads it from the
-  // parent regardless, so the two cannot disagree.
-  const typeBlocked = requirement ? typeBlockedReason(requirement) : null;
-  const inheritsType = initialParent !== null || (requirement?.Depth ?? 0) > 0;
-  const parentLine = requirement ? parentText(requirement) : null;
   // The update ignores it; "Save as new copy" needs it to keep a sub-requirement under its parent.
   const parentId = initialParent?.RequirementId ?? requirement?.ParentRequirementId ?? null;
   const deleteBlocked = requirement ? deleteBlockedReason(requirement) : null;
 
   return (
     <form
+      key={formKey}
       noValidate
       onChange={canEdit ? markDirty : undefined}
       onBlur={canEdit ? form.onBlur : undefined}
@@ -234,115 +237,49 @@ export function RequirementForm({
       {requirement ? (
         <>
           <input type="hidden" name="requirementId" value={requirement.RequirementId} />
-          <input type="hidden" name="rowVer" value={requirement.RowVer} />
+          <input type="hidden" name="rowVer" value={shownRowVer} />
         </>
       ) : null}
 
-      <fieldset disabled={!canEdit} className="flex flex-col gap-5">
-        {initialParent ? (
-          <p className="text-sm text-ink-muted" data-testid="requirement-parent">
-            {M.subRequirementOf(initialParent.Ref)}
-          </p>
-        ) : null}
-        {parentLine ? (
-          <p className="text-sm text-ink-muted" data-testid="requirement-parent">
-            {parentLine}
-          </p>
-        ) : null}
-
-        <Field label={M.type} name="requirementType" errors={form.errors.requirementType}>
-          {inheritsType || typeBlocked ? (
-            <>
-              <input type="hidden" name="requirementType" value={type} />
-              <p className="text-sm text-ink" data-testid="requirement-type-fixed">
-                {M.typeWithCode(typeLabel(type), type)}
-              </p>
-              <p className="text-sm text-ink-muted">{typeBlocked ?? M.typeIsParents}</p>
-            </>
-          ) : (
-            <Select
-              name="requirementType"
-              value={type}
-              onChange={(e) => setType(e.target.value as RequirementType)}
-            >
-              {offeredTypes.map((option) => (
-                <option key={option} value={option}>
-                  {M.typeWithCode(typeLabel(option), option)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-
-        <Field label={M.requirement} name="requirement" errors={form.errors.requirement}>
-          <Textarea name="requirement" rows={4} defaultValue={requirement?.Requirement ?? ""} />
-        </Field>
-
-        {canBeMet(type) ? (
-          <Switch
-            name="isMet"
-            label={test ? M.passed : M.met}
-            defaultChecked={requirement?.IsMet ?? false}
-          />
-        ) : null}
-        {!requirement && allowedUpstreamTypes(linkRules, type).length > 0 ? (
-          <Field label={M.validates} name="validatesIds[]">
-            <MultiSelect
-              options={linkChoices}
-              selected={validates}
-              disabled={!canEdit}
-              inputName="validatesIds[]"
-              removeLabel={M.removeChip}
-              emptyPlaceholder={test ? M.noSolutions : M.noNeeds}
-              onAdd={(option) => {
-                addTo(setValidates)(option);
-                markDirty();
-              }}
-              onRemove={(id) => {
-                removeFrom(setValidates)(id);
-                markDirty();
-              }}
-            />
-          </Field>
-        ) : null}
-        {allowsLink(linkRules, type, "WBS") ? (
-          <>
-            <input type="hidden" name="deliverablesSet" value="1" />
-            <Field label={M.deliverables} name="deliverableIds[]">
-              <DeliverableMultiSelect
-                projectId={requirement?.ProjectId ?? projectId}
-                options={deliverableOptions}
-                selected={deliverables}
-                disabled={!canEdit}
-                inputName="deliverableIds[]"
-                removeLabel={M.removeChip}
-                emptyPlaceholder={M.noDeliverables}
-                onAdd={(option) => {
-                  addTo(setDeliverables)(option);
-                  markDirty();
-                }}
-                onRemove={(id) => {
-                  removeFrom(setDeliverables)(id);
-                  markDirty();
-                }}
-              />
-            </Field>
-          </>
-        ) : null}
-      </fieldset>
-
-      {requirement && !isTest(requirement.RequirementType) ? (
-        <dl className="flex flex-col gap-1">
-          <dt className="text-sm text-ink leading-6">{M.validatedBy}</dt>
-          <dd className="text-sm text-ink-muted" data-testid="requirement-validated-by">
-            {refsText(requirement.ValidatedBy)}
-          </dd>
-          <dt className="text-sm text-ink leading-6">{M.coverage}</dt>
-          <dd className="text-sm text-ink-muted" data-testid="requirement-coverage">
-            {coverageText(requirement)}
-          </dd>
-        </dl>
-      ) : null}
+      <RequirementFormFields
+        requirement={requirement}
+        projectId={projectId}
+        initialParent={initialParent}
+        type={type}
+        offeredTypes={offeredTypes}
+        linkChoices={linkChoices}
+        linkRules={linkRules}
+        validates={validates}
+        deliverables={deliverables}
+        deliverableOptions={deliverableOptions}
+        canEdit={canEdit}
+        errors={form.errors}
+        onTypeChange={(next) => {
+          setType(next);
+          setSelectionDirty(true);
+          markDirty();
+        }}
+        onAddValidates={(option) => {
+          addTo(setValidates)(option);
+          setSelectionDirty(true);
+          markDirty();
+        }}
+        onRemoveValidates={(id) => {
+          removeFrom(setValidates)(id);
+          setSelectionDirty(true);
+          markDirty();
+        }}
+        onAddDeliverable={(option) => {
+          addTo(setDeliverables)(option);
+          setSelectionDirty(true);
+          markDirty();
+        }}
+        onRemoveDeliverable={(id) => {
+          removeFrom(setDeliverables)(id);
+          setSelectionDirty(true);
+          markDirty();
+        }}
+      />
 
       {warned ? (
         <p
@@ -356,11 +293,11 @@ export function RequirementForm({
       <div className="flex flex-wrap items-center gap-2 px-4 py-2">
         {canEdit ? (
           <Button type="submit" pending={pending} data-testid="requirement-save">
-            {messages.actions.save}
+            {actions.save}
           </Button>
         ) : null}
         <Button type="button" variant="secondary" onClick={requestClose}>
-          {messages.actions.cancel}
+          {actions.cancel}
         </Button>
         {requirement && canDelete && deleteBlocked === null ? (
           <Button
@@ -369,7 +306,7 @@ export function RequirementForm({
             data-testid="requirement-delete"
             onClick={() => setConfirmDelete(true)}
           >
-            {messages.actions.delete}
+            {actions.delete}
           </Button>
         ) : null}
         {requirement && canDelete && deleteBlocked !== null ? (
@@ -395,8 +332,8 @@ export function RequirementForm({
           onOpenChange={setConfirmDelete}
           title={M.deleteTitle(requirement.Ref)}
           body={deleteConsequence(requirement)}
-          confirmLabel={messages.actions.delete}
-          onConfirm={() => onDelete({ childAction: "None" })}
+          confirmLabel={actions.delete}
+          onConfirm={() => onDelete({ childAction: "None", rowVer: shownRowVer })}
           pending={pending}
         />
       ) : null}
@@ -404,16 +341,16 @@ export function RequirementForm({
         <RequirementDeleteDialog
           requirement={requirement}
           onOpenChange={setConfirmDelete}
-          onConfirm={onDelete}
+          onConfirm={(choice) => onDelete({ ...choice, rowVer: shownRowVer })}
           pending={pending}
         />
       ) : null}
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
         pending={false}
       />

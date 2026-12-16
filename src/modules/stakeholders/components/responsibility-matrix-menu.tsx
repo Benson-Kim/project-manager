@@ -10,7 +10,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { Menu, MenuButton } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
 import {
   RESPONSIBILITY_FRAMEWORKS,
   responsibilityFramework,
@@ -20,7 +21,7 @@ import {
 import type { ResponsibilityMatrixSummary } from "../schemas/responsibility-matrix";
 import { RoleChips } from "./role-chips";
 
-const t = messages.responsibility;
+const t = responsibilityMessages;
 const LABEL = "flex flex-col gap-0.5 text-[11px] text-ink-muted";
 const NAME_MAX = 100;
 const ROW_KINDS = Object.keys(t.rowKinds) as ResponsibilityRowKind[];
@@ -266,7 +267,7 @@ function RenameForm({
       </label>
       <DialogActions onCancel={onCancel}>
         <Button type="submit" disabled={!value.trim()} data-testid="responsibility-rename-save">
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
       </DialogActions>
     </form>

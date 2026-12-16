@@ -9,7 +9,7 @@ import { SearchInput } from "@/components/ui/data-view/search-input";
 import { ProjectFilter } from "@/components/ui/data-view/project-filter";
 import { Toolbar } from "@/components/ui/toolbar";
 import { Button } from "@/components/ui/button";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
 import { listEmptyState } from "@/components/ui/states";
 import { ProjectLink } from "@/components/ui/project-link";
 import type { BoardListRow } from "../schemas/board";
@@ -21,7 +21,7 @@ import { ProjectCombobox } from "@/modules/projects/components/project-combobox"
 import { boardFormSchema } from "../schemas/board-form";
 import { createBoardInput } from "../schemas/board";
 import { BOARD_NAME_MAX, BOARD_DESCRIPTION_MAX } from "../schemas/board-rules";
-const M = messages.boards;
+const M = boardsMessages;
 export function BoardsList({
   rows,
   page,

@@ -10,7 +10,8 @@ import { listEmptyState } from "@/components/ui/states";
 import { rowAllows } from "@/lib/auth/actor-access";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
+import { parkingLot } from "@/lib/messages/projects";
 import {
   createParkingLotItemAction,
   updateParkingLotItemAction,
@@ -26,12 +27,12 @@ import { parkingLotItemFormValues } from "../schemas/parking-lot-item-form";
 import { ParkingLotToolbar } from "./parking-lot-toolbar";
 
 type Row = ParkingLotItemListRow;
-const P = messages.parkingLot.placeholders;
+const P = parkingLot.placeholders;
 
 const columns: DataViewColumn<Row>[] = [
   textColumn({
     key: "ParkingLotItem",
-    header: messages.parkingLot.item,
+    header: parkingLot.item,
     priority: 1,
     field: "parkingLotItem",
     value: (r) => r.ParkingLotItem,
@@ -44,8 +45,8 @@ const columns: DataViewColumn<Row>[] = [
       <span
         aria-label={
           r.IsStrikethrough
-            ? `${r.ParkingLotItem ?? messages.app.untitled}, ${messages.parkingLot.resolved}`
-            : (r.ParkingLotItem ?? messages.app.untitled)
+            ? `${r.ParkingLotItem ?? app.untitled}, ${parkingLot.resolved}`
+            : (r.ParkingLotItem ?? app.untitled)
         }
         className={r.IsStrikethrough ? "line-through text-ink-muted" : undefined}
       >
@@ -55,7 +56,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "Owner",
-    header: messages.parkingLot.owner,
+    header: parkingLot.owner,
     priority: 2,
     field: "owner",
     value: (r) => r.Owner,
@@ -65,7 +66,7 @@ const columns: DataViewColumn<Row>[] = [
   // A managed list (migration 031): every item has a status, a new one starts Active.
   listColumn({
     key: "Status",
-    header: messages.parkingLot.status,
+    header: parkingLot.status,
     priority: 2,
     field: "status",
     list: "parking-lot-item.status",
@@ -121,7 +122,7 @@ export function ParkingLotView({
       initialView={initialView}
       initialLayout={layout}
       getRowId={(row) => row.ParkingLotItemId}
-      getRowLabel={(row) => row.ParkingLotItem ?? messages.app.untitled}
+      getRowLabel={(row) => row.ParkingLotItem ?? app.untitled}
       filtersActive={filtersActive}
       onOpen={(row) =>
         update({ id: String(row.ParkingLotItemId), page: searchParams.get("page") ?? null })
@@ -131,15 +132,15 @@ export function ParkingLotView({
           <p
             aria-label={
               row.IsStrikethrough
-                ? `${row.ParkingLotItem ?? messages.app.untitled}, ${messages.parkingLot.resolved}`
-                : (row.ParkingLotItem ?? messages.app.untitled)
+                ? `${row.ParkingLotItem ?? app.untitled}, ${parkingLot.resolved}`
+                : (row.ParkingLotItem ?? app.untitled)
             }
             className={[
               "line-clamp-2 text-sm font-semibold",
               row.IsStrikethrough ? "line-through text-ink-muted" : "text-ink",
             ].join(" ")}
           >
-            {row.ParkingLotItem ?? messages.app.untitled}
+            {row.ParkingLotItem ?? app.untitled}
           </p>
           <ListBadge list="parking-lot-item.status" value={row.Status} />
         </div>
@@ -165,7 +166,7 @@ export function ParkingLotView({
           : undefined,
       }}
       renderToolbar={(viewToggle) => <ParkingLotToolbar>{viewToggle}</ParkingLotToolbar>}
-      empty={listEmptyState(filtersActive, messages.parkingLot.emptyBody, newItemAction)}
+      empty={listEmptyState(filtersActive, parkingLot.emptyBody, newItemAction)}
     />
   );
 }

@@ -21,7 +21,12 @@ import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { localWallClock } from "@/lib/local-time";
 import { optionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import {
+  app as appMessages,
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+} from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { createTodoItemAction, updateTodoItemAction } from "../actions";
 import { boardColumns, NO_STATUS } from "../board";
 import {
@@ -37,7 +42,7 @@ import { TodoExportMenuItem, TodoTypeMenuItems } from "./todo-toolbar";
 import { TodoAlertBell } from "./todo-alert-bell";
 import { TodoViewBar } from "./todo-view-bar";
 
-const B = messages.todoItems.board;
+const B = todoItemsMessages.board;
 type Row = TodoItemListRow;
 const canEditRow = rowAllows("todo-items:update");
 const DOING: readonly LaneTone[] = ["blue", "orange", "purple"];
@@ -117,7 +122,7 @@ export function TodoBoard({
           localNow: localWallClock(),
         });
         if (result.ok) {
-          announce(B.moved(row.TodoItem ?? messages.app.untitled, labelOf(status)));
+          announce(B.moved(row.TodoItem ?? appMessages.untitled, labelOf(status)));
           router.refresh();
           notifySaved();
         } else {
@@ -126,7 +131,7 @@ export function TodoBoard({
         }
       } catch {
         revert();
-        toast({ variant: "error", title: messages.errors.INTERNAL });
+        toast({ variant: "error", title: errorsMessages.INTERNAL });
       }
     });
   };
@@ -165,7 +170,7 @@ export function TodoBoard({
             : null
         }
         canDrag={canEditRow}
-        dragLabel={(row) => B.moveCard(row.TodoItem ?? messages.app.untitled)}
+        dragLabel={(row) => B.moveCard(row.TodoItem ?? appMessages.untitled)}
         cardProps={(row) => ({ "data-testid": "todo-board-card", "data-id": row.TodoItemId })}
         lanes={columns.map((status, i) => ({
           key: status,
@@ -214,7 +219,7 @@ function TodoCard({
   onMove: (status: string) => void;
 }) {
   const dates = listedDates(row);
-  const title = row.TodoItem ?? messages.app.untitled;
+  const title = row.TodoItem ?? appMessages.untitled;
   const tone = isOverdue(dates)
     ? "font-semibold text-danger"
     : isApproachingDeadline(dates, dueSoonDays)
@@ -248,7 +253,7 @@ function TodoCard({
         <Badge value={row.Priority} tone={priorityTone} />
         {row.Repeats ? (
           <span className="rounded-full border border-line px-1.5 py-0.5 text-ink-muted">
-            {messages.todoItems.repeats}
+            {todoItemsMessages.repeats}
           </span>
         ) : null}
         {row.ProjectName ? <span className="text-ink-muted">{row.ProjectName}</span> : null}
@@ -302,14 +307,14 @@ function QuickAdd({
         });
         if (result.ok) {
           setTitle("");
-          toast({ variant: "success", title: messages.feedback.created });
+          toast({ variant: "success", title: feedbackMessages.created });
           router.refresh();
           notifySaved();
         } else {
           toast({ variant: "error", title: result.error.message });
         }
       } catch {
-        toast({ variant: "error", title: messages.errors.INTERNAL });
+        toast({ variant: "error", title: errorsMessages.INTERNAL });
       }
     });
   };

@@ -1,4 +1,4 @@
-import { ReportBuilder, type TransferReport } from "@/modules/transfer/report";
+import { ReportBuilder, type TransferReport } from "@/lib/transfer/report";
 import { MAX_LINKS_PER_ROW, type RequirementEntry } from "./payload";
 
 export interface LocalRequirement {

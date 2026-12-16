@@ -1,18 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const { clearPendingCrossLinkMock, clearCanvasHistoriesMock } = vi.hoisted(() => ({
-  clearPendingCrossLinkMock: vi.fn(),
-  clearCanvasHistoriesMock: vi.fn(),
-}));
-
-vi.mock("@/modules/cross-links/components/pending-link-storage", () => ({
-  clearPendingCrossLink: clearPendingCrossLinkMock,
-}));
-
-vi.mock("@/modules/requirements/canvas/history-store", () => ({
-  clearCanvasHistories: clearCanvasHistoriesMock,
-}));
-
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearClientSessionState } from "../client-storage";
 
 function createMemoryStorage(initial: Record<string, string>): Storage {
@@ -40,18 +26,24 @@ function createMemoryStorage(initial: Record<string, string>): Storage {
 }
 
 describe("clearClientSessionState", () => {
-  beforeEach(() => {
-    clearPendingCrossLinkMock.mockReset();
-    clearCanvasHistoriesMock.mockReset();
-  });
-
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   it("clears cross-link, canvas history, and all session-bound storage keys while keeping unrelated prefs", () => {
+    const posted: Array<{ channel: string; msg: unknown }> = [];
+    class FakeBroadcastChannel {
+      constructor(public readonly name: string) {}
+      postMessage(msg: unknown) {
+        posted.push({ channel: this.name, msg });
+      }
+      close() {}
+    }
+
     const sessionStorage = createMemoryStorage({
+      "pm:pending-cross-link:v1": '{"moduleKey":"notes"}',
       "pm:cross-link-return:v1": "/projects/1",
+      "pm:canvas-history:v1:1:2": '{"undos":[]}',
       "todo-alarms-announced": '["1"]',
       "pm.quickCalculator": "42",
       "wbs-collapsed:12": "true",
@@ -66,14 +58,16 @@ describe("clearClientSessionState", () => {
       theme: "dark",
     });
 
+    vi.stubGlobal("BroadcastChannel", FakeBroadcastChannel);
     vi.stubGlobal("window", { sessionStorage, localStorage });
 
     clearClientSessionState();
 
-    expect(clearPendingCrossLinkMock).toHaveBeenCalledTimes(1);
-    expect(clearCanvasHistoriesMock).toHaveBeenCalledTimes(1);
+    expect(posted).toEqual([{ channel: "pm-pending-cross-link", msg: { type: "clear" } }]);
 
+    expect(sessionStorage.getItem("pm:pending-cross-link:v1")).toBeNull();
     expect(sessionStorage.getItem("pm:cross-link-return:v1")).toBeNull();
+    expect(sessionStorage.getItem("pm:canvas-history:v1:1:2")).toBeNull();
     expect(sessionStorage.getItem("todo-alarms-announced")).toBeNull();
     expect(sessionStorage.getItem("pm.quickCalculator")).toBeNull();
     expect(sessionStorage.getItem("wbs-collapsed:12")).toBeNull();
@@ -88,27 +82,19 @@ describe("clearClientSessionState", () => {
   });
 
   it("continues clearing remaining keys if one storage backend throws", () => {
-    const failingSessionStorage = {
-      get length() {
-        throw new Error("blocked");
-      },
-      clear: vi.fn(),
-      getItem: vi.fn(() => null),
-      key: vi.fn(() => null),
-      removeItem: vi.fn(() => {
-        throw new Error("blocked");
-      }),
-      setItem: vi.fn(),
-    } as unknown as Storage;
     const localStorage = createMemoryStorage({
       "pm:lastActivity": "1700000000000",
-      "wbs-chart:5": "{}",
+      "wbs-collapsed:1": "true",
     });
-
-    vi.stubGlobal("window", { sessionStorage: failingSessionStorage, localStorage });
+    vi.stubGlobal("window", {
+      get sessionStorage() {
+        throw new Error("blocked");
+      },
+      localStorage,
+    });
 
     expect(() => clearClientSessionState()).not.toThrow();
     expect(localStorage.getItem("pm:lastActivity")).toBeNull();
-    expect(localStorage.getItem("wbs-chart:5")).toBeNull();
+    expect(localStorage.getItem("wbs-collapsed:1")).toBeNull();
   });
 });

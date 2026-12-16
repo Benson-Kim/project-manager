@@ -51,6 +51,20 @@ describe("readPageStickies", () => {
     );
   });
 
+  it("forwards defaultEntityId for workspace screens that default server-side without an ID in the URL", async () => {
+    const preload = await readPageStickies("/projects/3/whiteboard", session, 42);
+
+    expect(preload?.scopeKey).toBe("whiteboard:3:42");
+    expect(mockListCrossLinks).toHaveBeenCalledWith(
+      { moduleKey: "whiteboard", projectId: 3, entityId: 42 },
+      7,
+    );
+    expect(mockListPageNotes).toHaveBeenCalledWith(
+      { moduleKey: "whiteboard", projectId: 3, entityId: 42 },
+      7,
+    );
+  });
+
   it("reads nothing without a session, without the role, or off an unlisted screen", async () => {
     expect(await readPageStickies("/projects/3/requirements", null)).toBeNull();
 

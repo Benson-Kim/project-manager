@@ -8,7 +8,7 @@ import {
   type LinkTarget,
   type OpenLocalPathResult,
 } from "@/lib/rich-text/links";
-import { messages } from "@/lib/messages";
+import { richText as richTextMessages } from "@/lib/messages/notes";
 
 type DesktopBridge = { openLocalPath?: (path: string) => Promise<OpenLocalPathResult> };
 
@@ -35,17 +35,17 @@ function openRichTextLink(
   target: LinkTarget,
   { open, openUrl, openMail, fail }: RichTextLinkActions,
 ): void {
-  const refused = () => fail(messages.richText.localPathRefused);
+  const refused = () => fail(richTextMessages.localPathRefused);
   if (target.kind === "url") {
     if (!isAllowedLinkHref(target.href)) return refused();
     return MAILTO.test(target.href) ? openMail(target.href) : openUrl(target.href);
   }
   if (!isAllowedLocalPath(target.path)) return refused();
   // Only the desktop build can reach the disk: a web page is not allowed to.
-  if (!open) return fail(messages.richText.localPathWebOnly);
+  if (!open) return fail(richTextMessages.localPathWebOnly);
   open(target.path).then((result) => {
     if (result.ok) return;
-    if (result.reason === "notFound") fail(messages.richText.localPathNotFound);
+    if (result.reason === "notFound") fail(richTextMessages.localPathNotFound);
     else refused();
   }, refused);
 }
@@ -81,7 +81,7 @@ export function activateRichTextLink(event: Event, actions: RichTextLinkActions)
   const href = anchor.getAttribute("href");
   if (path === null) return openRichTextLink({ kind: "url", href: href ?? "" }, actions);
   // A folder link never carries an address as well: the sanitiser drops that shape.
-  if (href !== null) return actions.fail(messages.richText.localPathRefused);
+  if (href !== null) return actions.fail(richTextMessages.localPathRefused);
   openRichTextLink({ kind: "localPath", path }, actions);
 }
 

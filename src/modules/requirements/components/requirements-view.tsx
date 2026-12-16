@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { PackageRequirementsButton } from "@/modules/boards/components/package-requirements";
+import { PackageRequirementsButton } from "@/components/boards/package-requirements";
 import { useFullPage } from "@/components/shell/use-full-page";
 import { Button } from "@/components/ui/button";
 import { booleanColumn, choiceColumn, textColumn } from "@/components/ui/data-view/columns";
@@ -15,7 +15,7 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import {
   createRequirementAction,
   deleteRequirementAction,
@@ -70,7 +70,7 @@ import { useCustomColumns } from "@/components/custom-columns/use-custom-columns
 import { RequirementsToolbar } from "./requirements-toolbar";
 
 type Row = RequirementListRow;
-const M = messages.requirements;
+const M = requirementsMessages;
 const P = M.placeholders;
 
 const columnActions: CustomColumnActionSet = {

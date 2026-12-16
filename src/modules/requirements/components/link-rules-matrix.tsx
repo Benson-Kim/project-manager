@@ -2,7 +2,8 @@
 
 import { useOptimistic, useState, useTransition } from "react";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
-import { messages } from "@/lib/messages";
+import { settings as settingsMessages } from "@/lib/messages/admin";
+import { errors as errorsMessages } from "@/lib/messages/common";
 import { setLinkRuleAction } from "../actions";
 import {
   allowsLink,
@@ -14,7 +15,7 @@ import {
 } from "../schemas/link-rules";
 import { REQUIREMENT_TYPES, typeLabel } from "../schemas/requirement-types";
 
-const L = messages.settings.linkRules;
+const L = settingsMessages.linkRules;
 
 function upstreamLabel(type: LinkUpstreamType): string {
   return type === "WBS" ? L.wbs : typeLabel(type);
@@ -34,7 +35,7 @@ export function LinkRulesMatrix({ rules }: { rules: readonly LinkRule[] }) {
         const result = await setLinkRuleAction(change);
         if (!result.ok) setError(result.error.message);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }

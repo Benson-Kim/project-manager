@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@/lib/messages";
+import { print as printMessages } from "@/lib/messages/common";
 
 export const ORIENTATIONS = ["portrait", "landscape"] as const;
 export type Orientation = (typeof ORIENTATIONS)[number];
@@ -47,7 +47,7 @@ export function PrintOrientation({
               : "text-ink-muted hover:bg-surface-soft hover:text-ink"
           }`}
         >
-          {messages.print.orientations[each]}
+          {printMessages.orientations[each]}
         </button>
       ))}
     </div>

@@ -3,9 +3,10 @@
 import { BELL_TONES, BellIcon, useBellTone } from "@/components/ui/alert-bell";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { app as appMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 
-const C = messages.todoItems.calendar;
+const C = todoItemsMessages.calendar;
 
 /**
  * The bell a to-do carries in the list and on the board once an alert is set on it: the shared
@@ -27,7 +28,7 @@ export function TodoAlertBell({
   if (!alertDay) return null;
   const day = formatDate(alertDay);
   const label = (tone === "missed" ? C.alertMissed : C.alertSet)(
-    title ?? messages.app.untitled,
+    title ?? appMessages.untitled,
     day,
   );
   return (

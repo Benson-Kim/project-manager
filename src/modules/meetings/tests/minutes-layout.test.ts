@@ -125,11 +125,8 @@ describe("a section title is changed where it is read", () => {
 
   it("names the form it opens for what it does, so Rename is not read out either", () => {
     expect(source("minutes-sections.tsx")).toContain("M.changeSectionTitle(title)");
-    const strings = readFileSync("src/lib/messages.ts", "utf8");
-    const meetings = strings.slice(
-      strings.indexOf("  meetings: {"),
-      strings.indexOf("  customColumns: {"),
-    );
+    const meetings = readFileSync("src/lib/messages/meetings.ts", "utf8");
+    expect(meetings.length).toBeGreaterThan(0);
     expect(meetings).not.toMatch(/Rename/);
   });
 

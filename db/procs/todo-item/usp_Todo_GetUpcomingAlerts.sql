@@ -30,7 +30,8 @@ BEGIN
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
-    SELECT t.TodoItemId,
+    SELECT TOP (500)
+           t.TodoItemId,
            t.[TodoItem],
            t.[DueDate],
            t.[Priority],

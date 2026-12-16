@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
 import {
   DIALOG,
   isSaveShortcut,
@@ -59,7 +59,7 @@ export function SaveWorkShortcut() {
       if (target && "work" in target) return target.work();
       const button = target && saveButton(target.form);
       if (target && button) target.form.requestSubmit(button);
-      else toast({ variant: "info", title: messages.app.nothingToSave });
+      else toast({ variant: "info", title: app.nothingToSave });
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isSaveShortcut(event)) return;

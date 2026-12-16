@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
@@ -63,7 +64,11 @@ export default async function ParkingLotPage({
         listParkingLotItems(p, session.userId, projectId, { status }, size),
       ),
     ),
-    getListPreference(session.userId, "parking-lot").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "parking-lot"),
+      "parkingLot.listPref",
+      null,
+    ),
     selectedId && Number.isInteger(selectedId) && selectedId > 0
       ? orNull(getParkingLotItemById(selectedId, session.userId))
       : null,

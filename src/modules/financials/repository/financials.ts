@@ -7,6 +7,7 @@ import {
   importWbsResultSchema,
   savedLineRowSchema,
   syncWbsResultSchema,
+  toExportSheets,
   toFinancialDto,
   toSheetDto,
   transactionRowSchema,
@@ -61,6 +62,17 @@ export async function getFinancialSheet(
     ActorUserId: actorUserId,
   });
   return toSheetDto(sets);
+}
+
+export async function exportProjectSheets(
+  projectId: number,
+  actorUserId: number,
+): Promise<SheetDto[]> {
+  const sets = await execProcSets("usp_Financial_ExportProject", {
+    ProjectId: projectId,
+    ActorUserId: actorUserId,
+  });
+  return toExportSheets(sets);
 }
 
 export async function createFinancial(

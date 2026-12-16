@@ -6,7 +6,7 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
-import { messages } from "@/lib/messages";
+import { errors } from "@/lib/messages/common";
 import { richTextDemoSchema } from "./rich-text-demo-schema";
 
 /**
@@ -44,7 +44,7 @@ export function RichTextDemo({
         className="flex max-w-2xl flex-col gap-4"
         onSubmit={(e) => {
           const valid = form.validate(e.currentTarget);
-          setSummary(valid ? null : messages.errors.VALIDATION);
+          setSummary(valid ? null : errors.VALIDATION);
           if (!valid) e.preventDefault();
         }}
       >

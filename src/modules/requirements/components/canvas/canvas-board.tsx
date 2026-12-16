@@ -22,7 +22,7 @@ import { ContextMenu, menuPoint } from "@/components/ui/context-menu";
 import { MenuButton } from "@/components/ui/menu";
 import { isEditableTarget } from "@/components/ui/data-view/datasheet";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import {
   boardEdges,
   boardNodes,
@@ -69,7 +69,7 @@ import { SwimLaneLayer } from "./swim-lane-layer";
 import { LinkLayoutProvider } from "./link-layout-provider";
 import { useLinkLayout } from "./use-link-layout";
 
-const M = messages.requirements.canvas;
+const M = requirementsMessages.canvas;
 
 export const CANVAS_ITEM_MIME = "application/x-canvas-item";
 

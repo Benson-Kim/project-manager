@@ -1,10 +1,19 @@
 "use client";
 
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { assumptionsConstraints } from "@/lib/messages/projects";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
+import type { ConflictRecovery } from "@/components/ui/conflict-recovery";
 import { useFormRecovery } from "@/components/ui/form/use-form-recovery";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
@@ -17,7 +26,6 @@ import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
 import { sheetUndo } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import type { AssumptionConstraintRow } from "../schemas/assumption-constraint";
@@ -75,28 +83,50 @@ export function AssumptionConstraintSheet({
   const [pending, startTransition] = useTransition();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const { track, recovery } = useFormRecovery({
-    name: item?.Description ?? messages.assumptionsConstraints.newItem,
-    identity: ["assumptionConstraintId", "rowVer"],
-    create: createAssumptionConstraintAction,
-    onCreated: () => {
-      setConflict(false);
-      setSummary(null);
-      close();
-    },
-  });
+  const recordKey = item ? item.AssumptionConstraintId : isNew ? "new" : "closed";
+  const serverKey = item
+    ? `${item.AssumptionConstraintId}:${item.RowVer}`
+    : isNew
+      ? "new"
+      : "closed";
+  const [shownRecordKey, setShownRecordKey] = useState(recordKey);
+  const [shownServerKey, setShownServerKey] = useState(serverKey);
+  const [shownRowVer, setShownRowVer] = useState(item?.RowVer ?? 0);
+  const [formSeq, setFormSeq] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const pendingNavRef = useRef<(() => void) | null>(null);
   const { markClean } = useUnsavedChangesGuard(isDirty);
 
+  if (shownRecordKey !== recordKey) {
+    setShownRecordKey(recordKey);
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setIsDirty(false);
+    setShowUnsaved(false);
+    setSummary(null);
+    setConflict(false);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+  } else if (shownServerKey !== serverKey && !isDirty) {
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setShowUnsaved(false);
+    setSummary(null);
+    setConflict(false);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+  }
+
   useEffect(() => {
     function handleBeforeNavigate(e: Event) {
       if (!isDirty) return;
       e.preventDefault();
-      const resume = (e as CustomEvent<{ resume: () => void }>).detail.resume;
-      pendingNavRef.current = resume;
+      const detail =
+        e instanceof CustomEvent ? (e.detail as { resume?: unknown } | undefined) : undefined;
+      pendingNavRef.current =
+        typeof detail?.resume === "function" ? (detail.resume as () => void) : null;
       setShowUnsaved(true);
     }
     window.addEventListener("before-navigate", handleBeforeNavigate);
@@ -114,6 +144,32 @@ export function AssumptionConstraintSheet({
     // the same page rather than resetting to page 1 (review comment #9).
     update({ id: null, page: searchParams.get("page") ?? null });
   };
+
+  const reloadAfterConflict = () => {
+    markClean();
+    setIsDirty(false);
+    setShowUnsaved(false);
+    setConflict(false);
+    setSummary(null);
+    form.reset();
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setFormSeq((seq) => seq + 1);
+    router.refresh();
+  };
+
+  const { track, recovery: baseRecovery } = useFormRecovery({
+    name: item?.Description ?? assumptionsConstraints.newItem,
+    identity: ["assumptionConstraintId", "rowVer"],
+    create: createAssumptionConstraintAction,
+    onCreated: () => {
+      markClean();
+      setConflict(false);
+      setSummary(null);
+      close();
+    },
+  });
+  const recovery: ConflictRecovery = { ...baseRecovery, discard: reloadAfterConflict };
 
   const discardAndNavigate = () => {
     const resume = pendingNavRef.current;
@@ -134,35 +190,40 @@ export function AssumptionConstraintSheet({
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formEl = e.currentTarget;
+    track(formEl);
     if (!form.validate(formEl)) {
-      setSummary(messages.errors.summaryTitle);
+      setSummary(errors.summaryTitle);
       return;
     }
     setSummary(null);
     setConflict(false);
     const data = new FormData(formEl);
     startTransition(async () => {
-      const result = item
-        ? await updateAssumptionConstraintAction(data)
-        : await createAssumptionConstraintAction(data);
-      if (result.ok) {
-        const step = undoStep(result.data, data, pageHistory.book);
-        if (step) pageHistory.record(step);
-        toast({
-          variant: "success",
-          title: item ? messages.feedback.saved : messages.feedback.created,
-        });
-        announce(item ? messages.feedback.saved : messages.feedback.created);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        form.applyResult(result);
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") {
-          setConflict(true);
-          announce(result.error.message);
+      try {
+        const result = item
+          ? await updateAssumptionConstraintAction(data)
+          : await createAssumptionConstraintAction(data);
+        if (result.ok) {
+          const step = undoStep(result.data, data, pageHistory.book);
+          if (step) pageHistory.record(step);
+          toast({
+            variant: "success",
+            title: item ? feedback.saved : feedback.created,
+          });
+          announce(item ? feedback.saved : feedback.created);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          form.applyResult(result);
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") {
+            setConflict(true);
+            announce(result.error.message);
+          }
         }
+      } catch {
+        setSummary(errors.INTERNAL);
       }
     });
   };
@@ -170,20 +231,25 @@ export function AssumptionConstraintSheet({
   const onDelete = () => {
     if (!item) return;
     startTransition(async () => {
-      const result = await deleteAssumptionConstraintAction({
-        assumptionConstraintId: item.AssumptionConstraintId,
-        rowVer: item.RowVer,
-      });
-      setConfirmDelete(false);
-      if (result.ok) {
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setConflict(true);
+      try {
+        const result = await deleteAssumptionConstraintAction({
+          assumptionConstraintId: item.AssumptionConstraintId,
+          rowVer: shownRowVer,
+        });
+        setConfirmDelete(false);
+        if (result.ok) {
+          toast({ variant: "success", title: feedback.deleted });
+          announce(feedback.deleted);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setConflict(true);
+        }
+      } catch {
+        setConfirmDelete(false);
+        setSummary(errors.INTERNAL);
       }
     });
   };
@@ -191,10 +257,10 @@ export function AssumptionConstraintSheet({
   const open = isNew || item !== null;
 
   const sheetTitle = item
-    ? (item.Description ?? messages.app.untitled).length > 60
-      ? (item.Description ?? messages.app.untitled).slice(0, 57) + "…"
-      : (item.Description ?? messages.app.untitled)
-    : messages.assumptionsConstraints.newItem;
+    ? (item.Description ?? app.untitled).length > 60
+      ? (item.Description ?? app.untitled).slice(0, 57) + "…"
+      : (item.Description ?? app.untitled)
+    : assumptionsConstraints.newItem;
 
   return (
     <>
@@ -206,6 +272,7 @@ export function AssumptionConstraintSheet({
         title={sheetTitle}
       >
         <form
+          key={`${recordKey}:${formSeq}`}
           ref={track}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
@@ -225,7 +292,7 @@ export function AssumptionConstraintSheet({
                 name="assumptionConstraintId"
                 value={item.AssumptionConstraintId}
               />
-              <input type="hidden" name="rowVer" value={item.RowVer} />
+              <input type="hidden" name="rowVer" value={shownRowVer} />
             </>
           ) : null}
 
@@ -235,7 +302,7 @@ export function AssumptionConstraintSheet({
             onChange={() => setIsDirty(true)}
           >
             <Field
-              label={messages.assumptionsConstraints.description}
+              label={assumptionsConstraints.description}
               name="description"
               errors={form.errors.description}
             >
@@ -243,22 +310,18 @@ export function AssumptionConstraintSheet({
             </Field>
 
             <div className={FIELD_PAIR}>
-              <Field
-                label={messages.assumptionsConstraints.type}
-                name="type"
-                errors={form.errors.type}
-              >
+              <Field label={assumptionsConstraints.type} name="type" errors={form.errors.type}>
                 <ListSelect
                   list="assumption-constraint.type"
                   current={item?.Type}
                   name="type"
                   defaultValue={item?.Type ?? ""}
                 >
-                  <option value="">{messages.assumptionsConstraints.typeNone}</option>
+                  <option value="">{assumptionsConstraints.typeNone}</option>
                 </ListSelect>
               </Field>
               <Field
-                label={messages.assumptionsConstraints.impact}
+                label={assumptionsConstraints.impact}
                 name="impact"
                 errors={form.errors.impact}
               >
@@ -268,13 +331,13 @@ export function AssumptionConstraintSheet({
                   name="impact"
                   defaultValue={item?.Impact ?? ""}
                 >
-                  <option value="">{messages.assumptionsConstraints.impactNone}</option>
+                  <option value="">{assumptionsConstraints.impactNone}</option>
                 </ListSelect>
               </Field>
             </div>
 
             <Field
-              label={messages.assumptionsConstraints.validated}
+              label={assumptionsConstraints.validated}
               name="validated"
               errors={form.errors.validated}
             >
@@ -284,7 +347,7 @@ export function AssumptionConstraintSheet({
                 name="validated"
                 defaultValue={item?.Validated ?? ""}
               >
-                <option value="">{messages.assumptionsConstraints.validatedNone}</option>
+                <option value="">{assumptionsConstraints.validatedNone}</option>
               </ListSelect>
             </Field>
           </fieldset>
@@ -292,11 +355,11 @@ export function AssumptionConstraintSheet({
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (
               <Button type="submit" pending={pending} data-testid="assumption-constraint-save">
-                {messages.actions.save}
+                {actions.save}
               </Button>
             ) : null}
             <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
+              {actions.cancel}
             </Button>
             {item && canDelete ? (
               <Button
@@ -305,7 +368,7 @@ export function AssumptionConstraintSheet({
                 data-testid="assumption-constraint-delete"
                 onClick={() => setConfirmDelete(true)}
               >
-                {messages.actions.delete}
+                {actions.delete}
               </Button>
             ) : null}
           </div>
@@ -315,14 +378,14 @@ export function AssumptionConstraintSheet({
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title={messages.confirmDelete.title(
-              messages.assumptionsConstraints.entity,
-              (item.Description ?? messages.app.untitled).length > 40
-                ? (item.Description ?? messages.app.untitled).slice(0, 37) + "…"
-                : (item.Description ?? messages.app.untitled),
+            title={confirmDeleteMessages.title(
+              assumptionsConstraints.entity,
+              (item.Description ?? app.untitled).length > 40
+                ? (item.Description ?? app.untitled).slice(0, 37) + "…"
+                : (item.Description ?? app.untitled),
             )}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
+            body={confirmDeleteMessages.body}
+            confirmLabel={actions.delete}
             onConfirm={onDelete}
             pending={pending}
           />
@@ -332,9 +395,9 @@ export function AssumptionConstraintSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
         pending={false}
       />

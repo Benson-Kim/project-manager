@@ -1,8 +1,15 @@
 import { execFile } from "child_process";
 import { existsSync } from "fs";
-import net from "net";
 import path from "path";
 import { promisify } from "util";
+import {
+  isSqlTcpListening,
+  queryWindowsSqlServiceState,
+  sqlInstanceServiceName,
+  startWindowsSqlServiceProcess,
+  windowsPowershellPath,
+  type ServiceState,
+} from "../src/lib/windows-sql-core";
 import { APP_BETA, windowsProgramData, windowsSystemRoot } from "./app-folders";
 import { describeError } from "./describe-error";
 import {
@@ -30,18 +37,10 @@ function defaultIsPackaged(): boolean {
 
 /** 64-bit Windows PowerShell, regardless of how we were started. */
 function powershellPath(): string {
-  return path.join(windowsSystemRoot(), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return windowsPowershellPath(windowsSystemRoot());
 }
 
-export type ServiceState =
-  "running" | "stopped" | "starting" | "stopping" | "paused" | "missing" | "unknown";
-
-function serviceName(instanceName: string): string {
-  if (!/^[A-Za-z][A-Za-z0-9_]{0,15}$/.test(instanceName)) {
-    throw new Error("Invalid SQL Server instance name.");
-  }
-  return `MSSQL$${instanceName}`;
-}
+export type { ServiceState };
 
 /**
  * "missing" only when Windows says there is no such service. A query that fails
@@ -49,33 +48,7 @@ function serviceName(instanceName: string): string {
  * of a service that is already starting.
  */
 export async function getServiceState(instanceName: string): Promise<ServiceState> {
-  const name = serviceName(instanceName);
-  const command =
-    "$sys = [Environment]::GetFolderPath('System'); " +
-    "$win = [Environment]::GetFolderPath('Windows'); " +
-    "$env:PSModulePath = Join-Path $sys 'WindowsPowerShell\\v1.0\\Modules'; " +
-    '$env:PATH = "$sys;$win"; ' +
-    `try { (Get-Service -Name '${name}' -ErrorAction Stop).Status } ` +
-    "catch { if ($_.FullyQualifiedErrorId -like 'NoServiceFoundForGivenName*') { 'Missing' } else { exit 1 } }";
-  try {
-    const { stdout } = await execFileAsync(
-      powershellPath(),
-      ["-NoProfile", "-NonInteractive", "-Command", command],
-      { windowsHide: true, timeout: 30_000 },
-    );
-    const status = stdout.trim().toLowerCase();
-    const states: Record<string, ServiceState> = {
-      running: "running",
-      stopped: "stopped",
-      startpending: "starting",
-      stoppending: "stopping",
-      paused: "paused",
-      missing: "missing",
-    };
-    return states[status] ?? "unknown";
-  } catch {
-    return "unknown";
-  }
+  return queryWindowsSqlServiceState(instanceName, windowsSystemRoot());
 }
 
 /**
@@ -107,7 +80,7 @@ export async function runElevatedServiceRepair(
   beta = APP_BETA,
   packaged = defaultIsPackaged(),
 ): Promise<number> {
-  serviceName(target.instanceName);
+  sqlInstanceServiceName(target.instanceName);
   if (packaged && !/^PROJECTMGR$/i.test(target.instanceName)) {
     throw new Error("Invalid SQL Server instance name.");
   }
@@ -256,16 +229,7 @@ async function elevated(command: string): Promise<number> {
 
 /** Whether something accepts TCP connections there (cheap: no login, no PowerShell). */
 export function isListening(host: string, port: number, timeoutMs = 5_000): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = net.connect({ host, port });
-    const done = (ok: boolean) => {
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(timeoutMs, () => done(false));
-    socket.once("connect", () => done(true));
-    socket.once("error", () => done(false));
-  });
+  return isSqlTcpListening(host, port, timeoutMs);
 }
 
 /**
@@ -273,18 +237,16 @@ export function isListening(host: string, port: number, timeoutMs = 5_000): Prom
  * once provisioning granted it (provision.ps1 Set-ServiceRecovery); false otherwise.
  */
 export async function startService(instanceName: string, log: Logger): Promise<boolean> {
-  const name = serviceName(instanceName);
-  const executable = path.join(windowsSystemRoot(), "System32", "sc.exe");
-  try {
-    await execFileAsync(executable, ["start", name], { windowsHide: true, timeout: 30_000 });
-    return true;
-  } catch (err) {
-    const e = err as { code?: number | string; stdout?: string; stderr?: string };
-    // ERROR_SERVICE_ALREADY_RUNNING: Windows won the race; still wait for SQL readiness.
-    if (e.code === 1056) return true;
-    const code = e.code ?? "unknown";
-    const output = `${e.stdout?.trim() ?? ""} ${e.stderr?.trim() ?? ""}`.trim();
-    log.warn(`[database] could not start ${name} (code ${code}): ${output}\n${describeError(err)}`);
-    return false;
-  }
+  return startWindowsSqlServiceProcess(
+    instanceName,
+    (name, err) => {
+      const e = err as { code?: number | string; stdout?: string; stderr?: string };
+      const code = e.code ?? "unknown";
+      const output = `${e.stdout?.trim() ?? ""} ${e.stderr?.trim() ?? ""}`.trim();
+      log.warn(
+        `[database] could not start ${name} (code ${code}): ${output}\n${describeError(err)}`,
+      );
+    },
+    windowsSystemRoot(),
+  );
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { projectCalendar as projectCalendarMessages } from "@/lib/messages/projects";
 import {
   HOUR_PX,
   OPEN_AT_MINUTES,
@@ -29,7 +29,7 @@ import {
   type CalendarPageState,
 } from "../schemas/project-calendar";
 
-const C = messages.projectCalendar;
+const C = projectCalendarMessages;
 
 /** How many items a month cell lists before "+N more". */
 const MONTH_CELL_SHOWN = 3;

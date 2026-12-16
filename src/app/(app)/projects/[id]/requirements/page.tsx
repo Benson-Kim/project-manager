@@ -14,6 +14,7 @@ import { flattenSearchParams, initialViewOf, parseListParams } from "@/lib/list-
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
 import { buildNewEntityHref, guardProjectScope } from "@/lib/project-page-helpers";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
 import { listDeliverableOptions } from "@/modules/key-deliverables/repository/key-deliverables";
@@ -92,7 +93,11 @@ export default async function RequirementsPage({
         listRequirements(p, session.userId, projectId, filterType, size, choiceFilter),
       ),
     ),
-    getListPreference(session.userId, "requirements").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "requirements"),
+      "requirements.listPref",
+      null,
+    ),
     selectedId && Number.isInteger(selectedId) && selectedId > 0
       ? orNull(getRequirementById(selectedId, session.userId))
       : null,

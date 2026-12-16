@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button-styles";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { cashFlowRoi, type CashPeriod } from "../../calc/project-analysis";
 import { formatCurrency, formatSignedPercent } from "../../calc/project-format";
 import {
@@ -24,7 +24,7 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.cashFlow;
+const M = financials.projectMath.cashFlow;
 
 const SEED: CashPeriod[] = [
   { id: 1, inflow: "15000", outflow: "5000" },

@@ -4,9 +4,9 @@ import { SearchInput } from "@/components/ui/data-view/search-input";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { DatePicker } from "@/components/ui/form/inputs";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
 
-const M = messages.meetings;
+const M = meetingsMessages;
 
 /**
  * Meetings toolbar: search (title, location, objective), the meeting-date

@@ -5,10 +5,10 @@ import type { ComboboxOption } from "@/components/ui/form/combobox";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { QuickAddDialog } from "@/components/ui/form/quick-add-dialog";
-import { messages } from "@/lib/messages";
+import { suppliers as suppliersMessages } from "@/lib/messages/projects";
 import { createSupplierAction } from "../actions";
 
-const S = messages.suppliers;
+const S = suppliersMessages;
 
 /**
  * Pick one of the project's suppliers. With `canAdd` the list starts with "Add a supplier", which

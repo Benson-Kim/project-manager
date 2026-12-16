@@ -1,5 +1,7 @@
 "use client";
 
+import { app, customColumns, list } from "@/lib/messages/common";
+import { dailyActivities } from "@/lib/messages/projects";
 import { useMemo } from "react";
 import {
   customColumnSettings,
@@ -26,7 +28,6 @@ import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register"
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
 import type { AddNew } from "@/components/ui/form/adding-combobox";
 import { useAddingProjects } from "@/modules/projects/components/project-combobox";
@@ -55,7 +56,7 @@ import { DAILY_ACTIVITY_SORT } from "../schemas/daily-activity";
 export type DailyActivityListItem = WithRichViews<DailyActivityListRow, "Comments">;
 type Row = DailyActivityListItem;
 
-const M = messages.dailyActivities;
+const M = dailyActivities;
 const P = M.placeholders;
 
 const columnActions: CustomColumnActionSet = {
@@ -268,7 +269,7 @@ export function DailyActivitiesView({
       renderCard={(row) => (
         <div className="flex flex-col gap-2">
           <p className="text-sm font-semibold text-ink">
-            {row.Task ?? row.MyActivity ?? messages.app.untitled}
+            {row.Task ?? row.MyActivity ?? app.untitled}
           </p>
           <div className="flex flex-wrap gap-1.5">
             <Badge value={row.ActivityStatus} />
@@ -304,7 +305,7 @@ export function DailyActivitiesView({
               can: canManageColumns,
               builtIns: DAILY_ACTIVITY_BUILT_IN_COLUMNS,
               actions: columnActions,
-              title: messages.customColumns.activityTitle,
+              title: customColumns.activityTitle,
             })
           : undefined
       }
@@ -315,11 +316,11 @@ export function DailyActivitiesView({
       )}
       empty={
         filtersActive ? (
-          <EmptyState title={messages.list.zeroResultsTitle} body={messages.list.zeroResultsBody} />
+          <EmptyState title={list.zeroResultsTitle} body={list.zeroResultsBody} />
         ) : (
           <EmptyState
-            title={messages.list.emptyTitle}
-            body={messages.dailyActivities.emptyBody}
+            title={list.emptyTitle}
+            body={dailyActivities.emptyBody}
             action={newActivityAction}
           />
         )

@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
@@ -48,7 +49,11 @@ export default async function ObjectivesPage({
     orNotFound(
       listForView(listParams, (p, size) => listObjectives(p, session.userId, projectId, size)),
     ),
-    getListPreference(session.userId, "objectives").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "objectives"),
+      "objectives.listPref",
+      null,
+    ),
     selectedId && Number.isInteger(selectedId) && selectedId > 0
       ? orNull(getObjectiveById(selectedId, session.userId))
       : null,

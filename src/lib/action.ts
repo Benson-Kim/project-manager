@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { revalidatePath, updateTag } from "next/cache";
+import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "./auth/provider";
 import { can } from "./auth/rbac";
@@ -10,6 +11,13 @@ import { licenceMessages } from "./licence/messages";
 import { refuseIfReadOnly } from "./licence/write-check";
 import { safeErrorMeta, sanitizeStack } from "./log";
 import { messages } from "./messages";
+import {
+  getRequestContext,
+  mintRequestId,
+  normalizeRequestId,
+  runWithRequestContext,
+} from "./request-context";
+import { logTelemetry, SLOW_ACTION_THRESHOLD_MS } from "./telemetry";
 // Installs the rich-text sanitiser for richTextSchema (ADR-0025): every action
 // input is parsed here, and a server-side parse without it throws.
 import "./rich-text/sanitize";
@@ -124,95 +132,120 @@ function databaseFailureMessage(err: unknown): string | undefined {
   return undefined;
 }
 
+async function readIncomingRequestId(): Promise<string | undefined> {
+  const existing = getRequestContext()?.requestId;
+  if (existing) return existing;
+  try {
+    const hdrs = await headers();
+    return normalizeRequestId(hdrs.get("x-request-id"));
+  } catch {
+    // Outside a Next.js request context (e.g. direct unit tests).
+    return undefined;
+  }
+}
+
 export function action<TSchema extends z.ZodType, TOutput>(
   options: ActionOptions<TSchema, TOutput>,
 ): (rawInput: unknown) => Promise<ActionResult<TOutput>> {
   return async function run(rawInput: unknown): Promise<ActionResult<TOutput>> {
-    // 1. Normalise FormData to a plain object.
-    // Object.fromEntries collapses repeated keys — use getAll() to retain arrays.
-    const input =
-      rawInput instanceof FormData
-        ? (() => {
-            const obj: Record<string, unknown> = {};
-            for (const key of new Set(rawInput.keys())) {
-              const vals = rawInput.getAll(key);
-              obj[key] = vals.length === 1 ? vals[0] : vals;
-            }
-            return obj;
-          })()
-        : rawInput;
+    const startedAt = performance.now();
+    const headerRequestId = await readIncomingRequestId();
+    const ctx = getRequestContext() ?? { requestId: headerRequestId ?? mintRequestId() };
 
-    // Failures are logged, except a schema failure: the form already shows it
-    // per field.
-    let userId: number | undefined;
-    const fail = (
-      code: ActionErrorCode,
-      detail: FailureDetail = {},
-      copy?: string,
-    ): ActionResult<TOutput> => {
-      const reference = newReference();
-      console.error("[action] failed:", {
-        action: options.name,
-        code,
-        reference,
-        userId,
-        ...detail,
-      });
-      return { ok: false, error: { code, message: copy ?? failureMessage(code, reference) } };
-    };
+    return runWithRequestContext(ctx, async () => {
+      // 1. Normalise FormData to a plain object.
+      // Object.fromEntries collapses repeated keys — use getAll() to retain arrays.
+      const input =
+        rawInput instanceof FormData
+          ? (() => {
+              const obj: Record<string, unknown> = {};
+              for (const key of new Set(rawInput.keys())) {
+                const vals = rawInput.getAll(key);
+                obj[key] = vals.length === 1 ? vals[0] : vals;
+              }
+              return obj;
+            })()
+          : rawInput;
 
-    try {
-      // 2. Authenticate, then throttle (ADR-0031: a fixed window of actions per
-      // user and minute), before anything parses the input: validating runs
-      // the rich-text sanitiser, the costliest step, so only a signed-in user
-      // within their quota reaches it.
-      const session = await auth.requireSession();
-      userId = session.userId;
-      if (!takeUserSlot("actions", session.userId).allowed) return fail("RATE_LIMITED");
+      // Failures are logged, except a schema failure: the form already shows it
+      // per field.
+      let userId: number | undefined;
+      const fail = (
+        code: ActionErrorCode,
+        detail: FailureDetail = {},
+        copy?: string,
+      ): ActionResult<TOutput> => {
+        const reference = newReference();
+        console.error("[action] failed:", {
+          action: options.name,
+          code,
+          reference,
+          userId,
+          ...(headerRequestId ? { requestId: headerRequestId } : {}),
+          ...detail,
+        });
+        return { ok: false, error: { code, message: copy ?? failureMessage(code, reference) } };
+      };
 
-      // 3. Validate.
-      const parsed = options.schema.safeParse(input);
-      if (!parsed.success) {
-        const fieldErrors: Record<string, string[]> = {};
-        for (const issue of parsed.error.issues) {
-          const key = issue.path.join(".") || "_";
-          (fieldErrors[key] ??= []).push(issue.message);
+      try {
+        // 2. Authenticate, then throttle (ADR-0031: a fixed window of actions per
+        // user and minute), before anything parses the input: validating runs
+        // the rich-text sanitiser, the costliest step, so only a signed-in user
+        // within their quota reaches it.
+        const session = await auth.requireSession();
+        userId = session.userId;
+        ctx.userId = session.userId;
+        if (!takeUserSlot("actions", session.userId).allowed) return fail("RATE_LIMITED");
+
+        // 3. Validate.
+        const parsed = options.schema.safeParse(input);
+        if (!parsed.success) {
+          const fieldErrors: Record<string, string[]> = {};
+          for (const issue of parsed.error.issues) {
+            const key = issue.path.join(".") || "_";
+            (fieldErrors[key] ??= []).push(issue.message);
+          }
+          return {
+            ok: false,
+            error: { code: "VALIDATION", message: messages.errors.VALIDATION, fieldErrors },
+          };
         }
-        return {
-          ok: false,
-          error: { code: "VALIDATION", message: messages.errors.VALIDATION, fieldErrors },
-        };
+
+        // 3b. Authorise the global role (ADR-0021). What the actor may do inside a
+        // project is the procs' call: they throw FORBIDDEN_ROW, mapped below.
+        const permission =
+          typeof options.permission === "function"
+            ? options.permission(parsed.data)
+            : options.permission;
+        // The permission is the reason, and it is a name from a closed set.
+        if (!can(session.role, permission)) return fail("FORBIDDEN", { reason: permission });
+        if (options.licence !== "read" && (await refuseIfReadOnly())) {
+          return fail("LICENCE_INACTIVE");
+        }
+
+        // 4. Execute (procs enforce row-level access and write audit rows).
+        const data = await options.handler(parsed.data, { session });
+
+        // 5. Revalidate. Tags update immediately (read-your-writes after a
+        // mutation, Next 16 updateTag): revalidateTag(tag, profile) is the
+        // stale-while-revalidate variant, not what a mutation wants.
+        for (const target of options.revalidate ?? []) {
+          if (!target.startsWith("/")) updateTag(target);
+          else if (target.includes("[")) revalidatePath(target, "page");
+          else revalidatePath(target);
+        }
+
+        const durationMs = Math.round(performance.now() - startedAt);
+        if (durationMs >= SLOW_ACTION_THRESHOLD_MS) {
+          logTelemetry("warn", "action.slow", { action: options.name, durationMs });
+        }
+
+        return { ok: true, data };
+      } catch (err) {
+        if (isRedirectLike(err)) throw err;
+        const code = err instanceof AppError ? err.code : "INTERNAL";
+        return fail(code, detailOf(err), databaseFailureMessage(err) ?? options.refusals?.[code]);
       }
-
-      // 3b. Authorise the global role (ADR-0021). What the actor may do inside a
-      // project is the procs' call: they throw FORBIDDEN_ROW, mapped below.
-      const permission =
-        typeof options.permission === "function"
-          ? options.permission(parsed.data)
-          : options.permission;
-      // The permission is the reason, and it is a name from a closed set.
-      if (!can(session.role, permission)) return fail("FORBIDDEN", { reason: permission });
-      if (options.licence !== "read" && (await refuseIfReadOnly())) {
-        return fail("LICENCE_INACTIVE");
-      }
-
-      // 4. Execute (procs enforce row-level access and write audit rows).
-      const data = await options.handler(parsed.data, { session });
-
-      // 5. Revalidate. Tags update immediately (read-your-writes after a
-      // mutation, Next 16 updateTag): revalidateTag(tag, profile) is the
-      // stale-while-revalidate variant, not what a mutation wants.
-      for (const target of options.revalidate ?? []) {
-        if (!target.startsWith("/")) updateTag(target);
-        else if (target.includes("[")) revalidatePath(target, "page");
-        else revalidatePath(target);
-      }
-
-      return { ok: true, data };
-    } catch (err) {
-      if (isRedirectLike(err)) throw err;
-      const code = err instanceof AppError ? err.code : "INTERNAL";
-      return fail(code, detailOf(err), databaseFailureMessage(err) ?? options.refusals?.[code]);
-    }
+    });
   };
 }

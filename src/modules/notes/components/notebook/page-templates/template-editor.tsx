@@ -12,7 +12,10 @@ import {
   SharedToolbarScope,
   useSharedToolbar,
 } from "@/components/ui/rich-text/shared-toolbar";
-import { messages } from "@/lib/messages";
+import {
+  notes as notesMessages,
+  pageTemplates as pageTemplatesMessages,
+} from "@/lib/messages/notes";
 import { placeholderRanges } from "@/lib/rich-text/placeholders";
 import {
   PAGE_PLACEHOLDER_NAMES,
@@ -33,8 +36,8 @@ import {
 } from "../../../schemas/page-layout";
 import { PlaceholderPicker } from "./placeholder-picker";
 
-const M = messages.pageTemplates;
-const N = messages.notes;
+const M = pageTemplatesMessages;
+const N = notesMessages;
 const KNOWN = new Set<string>(PAGE_PLACEHOLDER_NAMES);
 
 const FAMILY_LABELS: Record<PageFontFamily, string> = {

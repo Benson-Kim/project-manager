@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { messages } from "@/lib/messages";
+import { crossLinks } from "@/lib/messages/admin";
 import { searchGlobalAction } from "@/modules/search/actions";
 import type { SearchHit } from "@/modules/search/schemas/search";
 import {
@@ -74,7 +74,7 @@ function PendingPortalDockBody({
   return (
     <aside
       role="region"
-      aria-label={messages.crossLinks.dockRegionLabel}
+      aria-label={crossLinks.dockRegionLabel}
       data-testid="pending-cross-link-dock"
       className="fixed right-4 bottom-4 z-(--z-dialog) w-[min(23rem,calc(100vw-2rem))] rounded-lg border border-focus/50 bg-surface-raised p-3 shadow-xl print:hidden"
     >
@@ -83,7 +83,7 @@ function PendingPortalDockBody({
           <StickyMark kind="waiting" color="yellow" size="dock" />
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-strong">
-              {messages.crossLinks.dockTitle}
+              {crossLinks.dockTitle}
             </p>
             <p className="truncate text-sm font-medium text-ink" title={pendingSource.label}>
               {pendingSource.label}
@@ -96,11 +96,11 @@ function PendingPortalDockBody({
           data-testid="pending-cross-link-cancel"
           onClick={onCancel}
         >
-          {messages.crossLinks.dockCancel}
+          {crossLinks.dockCancel}
         </Button>
       </div>
 
-      <p className="mt-1.5 text-xs text-ink-muted">{messages.crossLinks.dockInstruction}</p>
+      <p className="mt-1.5 text-xs text-ink-muted">{crossLinks.dockInstruction}</p>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         {canCompleteHere && currentLocationEndpoint ? (
@@ -110,7 +110,7 @@ function PendingPortalDockBody({
             data-testid="pending-cross-link-complete-here"
             onClick={() => onCompleteWithEndpoint(currentLocationEndpoint)}
           >
-            {messages.crossLinks.completeCrossLinkMenu}
+            {crossLinks.completeCrossLinkMenu}
           </Button>
         ) : null}
         <Button
@@ -119,7 +119,7 @@ function PendingPortalDockBody({
           aria-expanded={pickerOpen}
           onClick={() => setPickerOpen((v) => !v)}
         >
-          {messages.crossLinks.dockQuickPickToggle}
+          {crossLinks.dockQuickPickToggle}
         </Button>
       </div>
 
@@ -129,7 +129,7 @@ function PendingPortalDockBody({
             type="search"
             value={query}
             autoFocus
-            placeholder={messages.crossLinks.dockQuickPickPlaceholder}
+            placeholder={crossLinks.dockQuickPickPlaceholder}
             onChange={(e) => {
               const nextVal = e.target.value;
               setQuery(nextVal);

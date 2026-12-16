@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { costBuildUp } from "../../calc/project-analysis";
 import { formatCurrency } from "../../calc/project-format";
 import {
@@ -20,7 +20,7 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.cost;
+const M = financials.projectMath.cost;
 
 export function CostCard({ onUse, currency, initial: saved, onChange }: CardProps) {
   const startWith = useStartValues(saved, {

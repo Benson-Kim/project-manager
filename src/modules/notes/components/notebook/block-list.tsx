@@ -2,7 +2,7 @@
 
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
-import { messages } from "@/lib/messages";
+import { notes } from "@/lib/messages/notes";
 import type { BentoBlock, PageBlock, PageImage } from "../../schemas/page-layout";
 import type { BlockViews } from "./block-views";
 import { ImageFrame, type ResizeHandle } from "./image-frame";
@@ -146,7 +146,7 @@ function FlowSection({
         ) : (
           <RichTextEditor
             name={`note-block-${block.id}`}
-            label={messages.notes.pageBody}
+            label={notes.pageBody}
             defaultValue={block.html}
             onChange={(html) => onBlockHtml(block.id, html)}
             height="page"
@@ -187,7 +187,7 @@ function BentoSection({
       {readOnly ? null : (
         <div
           onClick={(e) => e.stopPropagation()}
-          className={`nb-no-print absolute -top-8 right-0 z-30 flex items-center gap-1 text-[11px] transition-opacity group-hover/bento:opacity-100 ${
+          className={`nb-no-print absolute -top-8 right-0 z-30 flex items-center gap-1 text-[11px] transition-opacity group-hover/bento:opacity-100 group-focus-within/bento:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 ${
             anySelected ? "opacity-100" : "opacity-0"
           }`}
         >
@@ -197,23 +197,23 @@ function BentoSection({
           <button
             type="button"
             onClick={() => onEqualize(bento.id)}
-            className="rounded-md border border-slate-200 bg-white/90 px-2 py-0.5 text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md border border-slate-200 bg-white/90 px-2 py-0.5 text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
           >
-            {messages.notes.equalize}
+            {notes.equalize}
           </button>
           <button
             type="button"
             onClick={() => onSwap(bento.id)}
-            className="rounded-md border border-slate-200 bg-white/90 px-2 py-0.5 text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md border border-slate-200 bg-white/90 px-2 py-0.5 text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
           >
-            {messages.notes.swap}
+            {notes.swap}
           </button>
           <button
             type="button"
             onClick={() => onUnpair(bento.id)}
-            className="rounded-md border border-slate-200 bg-white/90 px-2 py-0.5 text-rose-500 shadow-sm dark:border-slate-700 dark:bg-slate-800"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md border border-slate-200 bg-white/90 px-2 py-0.5 text-rose-500 shadow-sm dark:border-slate-700 dark:bg-slate-800"
           >
-            {messages.notes.unpair}
+            {notes.unpair}
           </button>
         </div>
       )}
@@ -309,8 +309,8 @@ function ImageFrameWithSplit({
       {last || readOnly ? null : (
         <div
           onPointerDown={onSplitDragStart}
-          title={messages.notes.rebalance}
-          className="group/split z-30 flex shrink-0 cursor-col-resize items-center justify-center"
+          title={notes.rebalance}
+          className="group/split relative z-30 flex shrink-0 cursor-col-resize items-center justify-center after:absolute after:inset-y-0 after:-inset-x-2 after:content-['']"
           style={{ width: `${gap}px` }}
         >
           <div className="h-10 w-1 rounded-full bg-slate-300/70 transition-all group-hover/split:h-16 group-hover/split:bg-brand-500 dark:bg-slate-700" />

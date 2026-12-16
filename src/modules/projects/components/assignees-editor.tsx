@@ -14,7 +14,11 @@ import { useToast } from "@/components/ui/toast";
 
 import type { PermissionOverride } from "@/lib/auth/rbac";
 import { ACCESS_LEVELS, type AccessLevel } from "@/lib/auth/types";
-import { messages } from "@/lib/messages";
+import {
+  datasheet as datasheetMessages,
+  lookupLists as lookupListsMessages,
+} from "@/lib/messages/common";
+import { people as peopleMessages, projects as projectsMessages } from "@/lib/messages/projects";
 import {
   StakeholderQuickCreate,
   useStakeholderQuickCreate,
@@ -32,9 +36,9 @@ const TITLES = "project-assignee.title" as const;
 const DEFAULT_TITLE = "Team member";
 
 const accessLabels: Record<AccessLevel, string> = {
-  Viewer: messages.projects.accessViewer,
-  Contributor: messages.projects.accessContributor,
-  Manager: messages.projects.accessManager,
+  Viewer: projectsMessages.accessViewer,
+  Contributor: projectsMessages.accessContributor,
+  Manager: projectsMessages.accessManager,
 };
 
 /** A person who can join the team: a user account, or a stakeholder name without one. */
@@ -154,8 +158,8 @@ export function AssigneesEditor({
           person.userId !== null
             ? person.personName
             : person.personId
-              ? messages.people.picker.directoryOption(person.personName)
-              : messages.projects.assigneeStakeholderOption(person.personName),
+              ? peopleMessages.picker.directoryOption(person.personName)
+              : projectsMessages.assigneeStakeholderOption(person.personName),
       })),
     [people],
   );
@@ -169,7 +173,7 @@ export function AssigneesEditor({
       const result = await setProjectAssigneesAction({ projectId, assignees: next });
       if (result.ok) {
         setMembers(result.data.map(toMember));
-        announce(messages.projects.teamSaved);
+        announce(projectsMessages.teamSaved);
         after?.();
         router.refresh();
         notifySaved();
@@ -211,7 +215,7 @@ export function AssigneesEditor({
       setPickedValue("");
       setNewIsExternal(false);
       setComboboxKey((k) => k + 1);
-      toast({ variant: "success", title: messages.projects.teamSaved });
+      toast({ variant: "success", title: projectsMessages.teamSaved });
     });
   };
 
@@ -231,7 +235,7 @@ export function AssigneesEditor({
       className={control}
     >
       <ListOptions list={TITLES} current={value} />
-      {canEditLists ? <option value={EDIT_LIST}>{messages.lookupLists.editInline}</option> : null}
+      {canEditLists ? <option value={EDIT_LIST}>{lookupListsMessages.editInline}</option> : null}
     </select>
   );
 
@@ -244,10 +248,10 @@ export function AssigneesEditor({
         id="assignees-heading"
         className="border-b border-line px-4 py-3 text-base font-semibold text-ink"
       >
-        {messages.projects.assigneesSection}
+        {projectsMessages.assigneesSection}
       </h2>
       {canEdit ? (
-        <p className="px-4 text-sm text-ink-muted">{messages.projects.assigneeAccessHint}</p>
+        <p className="px-4 text-sm text-ink-muted">{projectsMessages.assigneeAccessHint}</p>
       ) : null}
       <div className="px-4">
         <ErrorSummary message={summary} />
@@ -260,32 +264,32 @@ export function AssigneesEditor({
                 scope="col"
                 className="border border-line bg-surface-raised px-2 py-2 text-left font-medium text-ink-muted"
               >
-                {messages.projects.assigneeName}
+                {projectsMessages.assigneeName}
               </th>
               <th
                 scope="col"
                 className="border border-line bg-surface-raised px-2 py-2 text-left font-medium text-ink-muted"
               >
-                {messages.projects.assigneeTitle}
+                {projectsMessages.assigneeTitle}
               </th>
               <th
                 scope="col"
                 className="border border-line bg-surface-raised px-2 py-2 text-left font-medium text-ink-muted"
               >
-                {messages.projects.assigneeAccess}
+                {projectsMessages.assigneeAccess}
               </th>
               {canEdit ? (
                 <th
                   scope="col"
                   className="border border-line bg-surface-raised px-2 py-2 text-center font-medium text-ink-muted"
-                  title={messages.projects.externalHint}
+                  title={projectsMessages.externalHint}
                 >
-                  {messages.projects.externalBadge}
+                  {projectsMessages.externalBadge}
                 </th>
               ) : null}
               {canEdit ? (
                 <th scope="col" className="w-20 border border-line bg-surface-raised px-2 py-2">
-                  <span className="sr-only">{messages.datasheet.actions}</span>
+                  <span className="sr-only">{datasheetMessages.actions}</span>
                 </th>
               ) : null}
             </tr>
@@ -297,7 +301,7 @@ export function AssigneesEditor({
                   colSpan={canEdit ? 5 : 3}
                   className="border border-line px-2 py-3 text-ink-muted"
                 >
-                  {messages.projects.noAssignees}
+                  {projectsMessages.noAssignees}
                 </td>
               </tr>
             ) : null}
@@ -313,7 +317,7 @@ export function AssigneesEditor({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span>{m.personName}</span>
                       {m.isExternal ? (
-                        <Badge value={messages.projects.externalBadge} tone="orange" />
+                        <Badge value={projectsMessages.externalBadge} tone="orange" />
                       ) : null}
                     </div>
                   </td>
@@ -321,7 +325,7 @@ export function AssigneesEditor({
                     {canEdit
                       ? titleSelect(
                           m.role,
-                          messages.projects.assigneeTitleFor(m.personName),
+                          projectsMessages.assigneeTitleFor(m.personName),
                           (role) => update(m, { role }),
                         )
                       : m.role}
@@ -334,10 +338,10 @@ export function AssigneesEditor({
                     }
                   >
                     {m.userId === null ? (
-                      messages.projects.assigneeNoAccount
+                      projectsMessages.assigneeNoAccount
                     ) : canEdit ? (
                       <select
-                        aria-label={messages.projects.assigneeAccessFor(m.personName)}
+                        aria-label={projectsMessages.assigneeAccessFor(m.personName)}
                         value={m.accessLevel}
                         disabled={pending}
                         onChange={(e) => update(m, { accessLevel: e.target.value as AccessLevel })}
@@ -360,11 +364,11 @@ export function AssigneesEditor({
                       ) : (
                         <input
                           type="checkbox"
-                          aria-label={messages.projects.externalToggleFor(m.personName)}
+                          aria-label={projectsMessages.externalToggleFor(m.personName)}
                           title={
                             canToggleExternal
-                              ? messages.projects.externalHint
-                              : messages.projects.externalSelfNote
+                              ? projectsMessages.externalHint
+                              : projectsMessages.externalSelfNote
                           }
                           checked={m.isExternal}
                           disabled={pending || !canToggleExternal}
@@ -380,7 +384,7 @@ export function AssigneesEditor({
                         {canManagePermissions ? (
                           <span className="relative">
                             <IconButton
-                              label={messages.projects.permissionsFor(m.personName)}
+                              label={projectsMessages.permissionsFor(m.personName)}
                               onClick={() =>
                                 setPermissionsFor({
                                   userId: m.userId!,
@@ -396,14 +400,14 @@ export function AssigneesEditor({
                             </IconButton>
                             {memberOverrides.length > 0 ? (
                               <span
-                                title={messages.projects.customPermissions}
+                                title={projectsMessages.customPermissions}
                                 className="absolute top-1.5 right-1 size-2 rounded-full bg-accent"
                               />
                             ) : null}
                           </span>
                         ) : null}
                         <IconButton
-                          label={messages.projects.removeAssignee(m.personName)}
+                          label={projectsMessages.removeAssignee(m.personName)}
                           onClick={() => remove(m)}
                           disabled={pending}
                         >
@@ -421,8 +425,8 @@ export function AssigneesEditor({
                   <Combobox
                     key={comboboxKey}
                     name="assigneeName"
-                    ariaLabel={messages.projects.assigneeName}
-                    placeholder={messages.projects.newMemberPlaceholder}
+                    ariaLabel={projectsMessages.assigneeName}
+                    placeholder={projectsMessages.newMemberPlaceholder}
                     inCell
                     options={personOptions}
                     defaultValue={pickedValue}
@@ -443,13 +447,13 @@ export function AssigneesEditor({
                 <td className={cell}>
                   {titleSelect(
                     newTitle,
-                    `${messages.datasheet.newEntry}: ${messages.projects.assigneeTitle}`,
+                    `${datasheetMessages.newEntry}: ${projectsMessages.assigneeTitle}`,
                     setNewTitle,
                   )}
                 </td>
                 <td className={cell}>
                   <select
-                    aria-label={`${messages.datasheet.newEntry}: ${messages.projects.assigneeAccess}`}
+                    aria-label={`${datasheetMessages.newEntry}: ${projectsMessages.assigneeAccess}`}
                     value={picked?.userId === null ? "Viewer" : newAccess}
                     disabled={picked?.userId === null}
                     onChange={(e) => setNewAccess(e.target.value as AccessLevel)}
@@ -465,8 +469,8 @@ export function AssigneesEditor({
                 <td className="border border-line px-2 py-0 text-center">
                   <input
                     type="checkbox"
-                    aria-label={`${messages.datasheet.newEntry}: ${messages.projects.externalToggle}`}
-                    title={messages.projects.externalHint}
+                    aria-label={`${datasheetMessages.newEntry}: ${projectsMessages.externalToggle}`}
+                    title={projectsMessages.externalHint}
                     checked={
                       picked?.userId != null && (isAdmin || picked.userId !== actorUserId)
                         ? newIsExternal
@@ -485,7 +489,7 @@ export function AssigneesEditor({
                 <td className="border border-line px-1 py-0">
                   <div className="flex items-center justify-end">
                     <IconButton
-                      label={messages.projects.addAssignee}
+                      label={projectsMessages.addAssignee}
                       onClick={add}
                       disabled={!picked || pending}
                       className="text-success"
@@ -528,7 +532,7 @@ export function AssigneesEditor({
       {editingTitles ? (
         <ListEditorDialog
           listKey={TITLES}
-          column={messages.projects.assigneeTitle}
+          column={projectsMessages.assigneeTitle}
           open
           onOpenChange={(open) => {
             if (!open) setEditingTitles(false);

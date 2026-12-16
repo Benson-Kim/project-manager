@@ -1,8 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import type { Editor } from "@tiptap/react";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { EditorToolbar } from "./editor-toolbar";
+
+const EditorToolbar = dynamic(() => import("./editor-toolbar").then((m) => m.EditorToolbar), {
+  ssr: false,
+});
 
 /**
  * One formatting strip for a page made of several rich-text boxes (meeting

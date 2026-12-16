@@ -173,8 +173,49 @@ function maxDate(a: Date | null, b: Date | null): Date | null {
   return a.getTime() >= b.getTime() ? a : b;
 }
 
-function bySortOrder(a: WbsItem, b: WbsItem): number {
+function bySortOrder(
+  a: { sortOrder: number; id: number },
+  b: { sortOrder: number; id: number },
+): number {
   return a.sortOrder - b.sortOrder || a.id - b.id;
+}
+
+export interface DeliverableOptionSeed {
+  id: number;
+  parentId: number | null;
+  sortOrder: number;
+  name: string;
+}
+
+/** Number deliverable option rows in WBS breakdown order without building full tree metadata. */
+export function numberDeliverableOptions(
+  rows: readonly DeliverableOptionSeed[],
+  workPackagesOnly = false,
+): { id: number; label: string }[] {
+  const ids = new Set(rows.map((r) => r.id));
+  const childrenOf = new Map<number | null, DeliverableOptionSeed[]>();
+  for (const row of rows) {
+    const parent = row.parentId !== null && ids.has(row.parentId) ? row.parentId : null;
+    const list = childrenOf.get(parent);
+    if (list) list.push(row);
+    else childrenOf.set(parent, [row]);
+  }
+  for (const list of childrenOf.values()) list.sort(bySortOrder);
+
+  const visited = new Set<number>();
+  const out: { id: number; label: string }[] = [];
+  const visit = (row: DeliverableOptionSeed, code: string) => {
+    if (visited.has(row.id)) return;
+    visited.add(row.id);
+    const name = row.name.trim();
+    out.push({ id: row.id, label: name ? `${code} ${name}` : code });
+    if (workPackagesOnly) return;
+    const kids = (childrenOf.get(row.id) ?? []).filter((k) => !visited.has(k.id));
+    kids.forEach((kid, i) => visit(kid, `${code}.${i + 1}`));
+  };
+  const roots = childrenOf.get(null) ?? [];
+  roots.forEach((root, i) => visit(root, String(i + 1)));
+  return out;
 }
 
 export function statusColor(status: string | null, colors: StatusColors): OptionColor {
@@ -792,17 +833,19 @@ function average(values: readonly number[]): number {
 /** A status that leaves the plan: its item counts in no parent's progress and not in the plan's. */
 export const CANCELLED_STATUS = "Cancelled";
 
-/** Must equal CK_Project_ProgressRollupMode in db/migrations/131. */
-export const PROGRESS_ROLLUP_MODES = ["Duration", "Effort", "Budget", "Equal"] as const;
+import {
+  DEFAULT_ROLLUP_MODE,
+  PROGRESS_ROLLUP_MODES,
+  type ProgressRollupMode,
+  isProgressRollupMode,
+} from "@/lib/deliverable-modes";
 
-export type ProgressRollupMode = (typeof PROGRESS_ROLLUP_MODES)[number];
-
-/** Must equal DF_Project_ProgressRollupMode in db/migrations/131. */
-export const DEFAULT_ROLLUP_MODE: ProgressRollupMode = "Duration";
-
-export function isProgressRollupMode(value: unknown): value is ProgressRollupMode {
-  return typeof value === "string" && (PROGRESS_ROLLUP_MODES as readonly string[]).includes(value);
-}
+export {
+  DEFAULT_ROLLUP_MODE,
+  PROGRESS_ROLLUP_MODES,
+  type ProgressRollupMode,
+  isProgressRollupMode,
+};
 
 /** How a project rolls progress up: what a sub-item weighs, and the days its span counts. */
 export interface ProgressRollup {

@@ -8,7 +8,10 @@ import { MenuButton } from "@/components/ui/menu";
 import { usePopoverPlacement } from "@/components/ui/popover-placement";
 import { SharedEditorToolbar, useSharedToolbar } from "@/components/ui/rich-text/shared-toolbar";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import {
+  notes as notesMessages,
+  pageTemplates as pageTemplatesMessages,
+} from "@/lib/messages/notes";
 import { NOTE_PAGES_MAX, type NoteSectionRow, type NoteTabRow } from "../../schemas/note";
 import {
   PAGE_FONT_FAMILIES,
@@ -26,7 +29,7 @@ import { uploadNoteImage } from "../../notebook/upload-image";
 import { InlineRename } from "./inline-rename";
 import { useDismiss } from "./use-dismiss";
 
-const M = messages.notes;
+const M = notesMessages;
 
 const FAMILY_LABELS: Record<PageFontFamily, string> = {
   "font-sans": M.fontSans,
@@ -168,7 +171,7 @@ function Popover({
 }
 
 const TAB_ACTION =
-  "rounded-md px-1.5 py-1 text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-700 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100";
+  "inline-flex min-h-6 min-w-6 items-center justify-center rounded-md px-1.5 py-1 text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-700 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100";
 
 /** What a focused tab answers to, said out loud for anyone who cannot reach the × with a mouse. */
 function tabShortcuts(canRename: boolean, canRemove: boolean): string | undefined {
@@ -279,10 +282,8 @@ function Tabs({
                     }}
                     title={M.deleteTab}
                     data-testid="note-tab-delete"
-                    className={`shrink-0 cursor-pointer text-slate-400 transition-opacity hover:text-rose-500 ${
-                      active
-                        ? "opacity-100"
-                        : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                    className={`relative shrink-0 cursor-pointer text-slate-400 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 hover:text-rose-500 after:content-[''] after:absolute after:-inset-1.5 ${
+                      active ? "opacity-100" : "opacity-0"
                     }`}
                   >
                     <svg
@@ -353,7 +354,7 @@ function Tabs({
           title={M.addTab}
           aria-label={M.addTab}
           data-testid="note-add-tab"
-          className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-slate-400 transition-colors hover:bg-slate-200/50 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-md px-2 py-1 text-[11px] font-medium text-slate-400 transition-colors hover:bg-slate-200/50 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
         >
           +
         </button>
@@ -363,6 +364,25 @@ function Tabs({
         <div className="flex items-center gap-0.5 border-l border-slate-200 pl-1 dark:border-slate-800">
           {canUpdate ? (
             <>
+              <button
+                type="button"
+                onClick={() => activeSectionId !== null && setRenamingId(activeSectionId)}
+                disabled={activeSectionId === null}
+                aria-label={M.renameLabel}
+                data-testid="note-section-rename"
+                className={TAB_ACTION}
+              >
+                <svg
+                  className="h-3 w-3"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  aria-hidden="true"
+                >
+                  <path d="M11.5 2.5a1.5 1.5 0 0 1 2.1 2.1L5.5 12.7l-3 .8.8-3 8.2-8z" />
+                </svg>
+              </button>
               <button
                 type="button"
                 onClick={() => onMoveTab(-1)}
@@ -442,10 +462,10 @@ function Controls({
       <div className="relative">
         <button
           type="button"
-          onMouseDown={(e) => {
-            e.preventDefault();
-            onOpen("font");
-          }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onOpen("font")}
+          aria-label={M.typography}
+          aria-expanded={popover === "font"}
           title={M.typography}
           className="flex h-7 items-center gap-1 rounded-lg px-2 font-medium text-slate-700 transition-colors hover:bg-slate-200/60 dark:text-slate-200 dark:hover:bg-slate-800"
         >
@@ -476,7 +496,7 @@ function Controls({
                     key={family}
                     type="button"
                     onClick={() => onFontFamily(family)}
-                    className={`${family} rounded-lg border py-1.5 transition-colors ${
+                    className={`${family} min-h-6 rounded-lg border py-1.5 transition-colors ${
                       layout.fontFamily === family
                         ? "border-transparent bg-slate-900 text-white dark:bg-brand-600"
                         : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -501,7 +521,7 @@ function Controls({
                       disabled={!editor}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => editor && apply(editor)}
-                      className={`rounded-lg border py-1.5 transition-colors disabled:opacity-40 ${
+                      className={`min-h-6 rounded-lg border py-1.5 transition-colors disabled:opacity-40 ${
                         editor && active(editor)
                           ? "border-transparent bg-slate-900 text-white dark:bg-brand-600"
                           : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -523,7 +543,7 @@ function Controls({
                     key={size}
                     type="button"
                     onClick={() => onFontSize(size)}
-                    className={`rounded-lg border py-1 tabular-nums transition-colors ${
+                    className={`min-h-6 rounded-lg border py-1 tabular-nums transition-colors ${
                       layout.fontSize === size
                         ? "border-transparent bg-slate-900 text-white dark:bg-brand-600"
                         : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -545,10 +565,9 @@ function Controls({
 
       <button
         type="button"
-        onMouseDown={(e) => {
-          e.preventDefault();
-          onComment(window.getSelection()?.toString().trim().slice(0, 400) ?? "");
-        }}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onComment(window.getSelection()?.toString().trim().slice(0, 400) ?? "")}
+        aria-label={M.commentOnSelection}
         title={M.commentOnSelection}
         className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800"
       >
@@ -570,9 +589,10 @@ function Controls({
         <button
           type="button"
           onClick={() => onOpen("insert")}
+          aria-expanded={popover === "insert"}
           title={M.insertHint}
           data-testid="note-insert"
-          className="flex h-7 items-center gap-1 rounded-lg px-2.5 font-medium text-slate-800 transition-colors hover:bg-slate-200/60 dark:text-slate-100 dark:hover:bg-slate-800"
+          className="flex min-h-7 items-center gap-1 rounded-lg px-2.5 font-medium text-slate-800 transition-colors hover:bg-slate-200/60 dark:text-slate-100 dark:hover:bg-slate-800"
         >
           <svg
             className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400"
@@ -621,7 +641,7 @@ function Controls({
                 }}
                 className="col-span-2 rounded-xl bg-slate-100/80 px-2.5 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                {messages.pageTemplates.saveFromPage}
+                {pageTemplatesMessages.saveFromPage}
               </button>
             </div>
             <div className="border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
@@ -678,8 +698,9 @@ function Pages({
         type="button"
         onClick={() => onStepPage(-1)}
         disabled={pageIndex <= 0}
+        aria-label={M.previousPage}
         title={M.previousPage}
-        className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-200/50 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        className="inline-flex size-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-200/50 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
       >
         <svg
           className="h-3.5 w-3.5"
@@ -697,7 +718,8 @@ function Pages({
         onClick={() => onOpen("pages")}
         data-testid="note-pages"
         aria-label={M.pagesInTab}
-        className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium tabular-nums text-slate-600 transition-colors hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800"
+        aria-expanded={popover === "pages"}
+        className="inline-flex min-h-6 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium tabular-nums text-slate-600 transition-colors hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800"
       >
         <span>{pageLabel}</span>
         <svg
@@ -715,8 +737,9 @@ function Pages({
         type="button"
         onClick={() => onStepPage(1)}
         disabled={pageIndex >= pages.length - 1}
+        aria-label={M.nextPage}
         title={M.nextPage}
-        className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-200/50 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        className="inline-flex size-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-200/50 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
       >
         <svg
           className="h-3.5 w-3.5"
@@ -749,7 +772,7 @@ function Pages({
                 disabled={pagesFull}
                 title={pagesFull ? M.pageLimit(NOTE_PAGES_MAX) : M.addPage}
                 data-testid="note-add-page"
-                className="text-[11px] font-semibold text-brand-600 hover:underline disabled:opacity-40 dark:text-brand-400"
+                className="inline-flex min-h-6 items-center px-1.5 text-[11px] font-semibold text-brand-600 hover:underline disabled:opacity-40 dark:text-brand-400"
               >
                 {M.addPageShort}
               </button>

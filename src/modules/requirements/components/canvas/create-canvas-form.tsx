@@ -1,20 +1,21 @@
 "use client";
 
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { useCanAddDeliverable } from "@/components/ui/form/add-rights";
-import { DeliverableCombobox } from "@/modules/key-deliverables/components/deliverable-combobox";
+import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import { firstError } from "@/lib/action-error";
 import { createCanvasAction, updateCanvasAction } from "../../actions";
 import { CANVAS_NAME_MAX, type CanvasSummary } from "../../schemas/canvas";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.requirements.canvas;
+const M = requirementsMessages.canvas;
 
 export type WbsOption = { id: number; label: string };
 
@@ -76,7 +77,7 @@ export function CanvasForm({
         onSaved?.();
         router.push(`?canvas=${result.data.RequirementCanvasId}`);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };
@@ -114,7 +115,7 @@ export function CanvasForm({
       ) : null}
       <DialogActions onCancel={onSaved}>
         <Button type="submit" pending={pending} data-testid="canvas-create">
-          {canvas ? messages.actions.save : M.create}
+          {canvas ? actionsMessages.save : M.create}
         </Button>
       </DialogActions>
     </form>

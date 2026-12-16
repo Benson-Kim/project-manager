@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migratePayload } from "@/modules/transfer/migrate";
+import { migratePayload } from "@/lib/transfer/migrate";
 import {
   GOVERNANCE_PAYLOAD_MIGRATIONS,
   GOVERNANCE_SCHEMA_VERSION,

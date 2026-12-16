@@ -6,7 +6,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Combobox } from "@/components/ui/form/combobox";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { descendantIds, type Wbs } from "../schemas/wbs";
 import {
   DEPENDENCY_TYPES,
@@ -19,12 +20,12 @@ import {
   type WbsLink,
 } from "../schemas/wbs-dependencies";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 function itemLabel(wbs: Wbs, id: number): string {
   const node = wbs.nodes.get(id);
-  if (!node) return messages.keyDeliverables.deliverableFallback(id);
-  return `${node.code} ${node.item.name || messages.keyDeliverables.deliverableFallback(id)}`;
+  if (!node) return keyDeliverablesMessages.deliverableFallback(id);
+  return `${node.code} ${node.item.name || keyDeliverablesMessages.deliverableFallback(id)}`;
 }
 
 const REFUSALS: Record<LinkRefusal, string> = {
@@ -78,7 +79,7 @@ export function WbsDependenciesDialog({
           {W.linkSummary(
             wbs.nodes.get(otherId)?.code ?? "",
             wbs.nodes.get(otherId)?.item.name ||
-              messages.keyDeliverables.deliverableFallback(otherId),
+              keyDeliverablesMessages.deliverableFallback(otherId),
             W.dependencyTypes[link.type],
             link.lagDays,
           )}
@@ -173,7 +174,7 @@ export function WbsDependenciesDialog({
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={onClose}>
-                {messages.actions.cancel}
+                {actionsMessages.cancel}
               </Button>
               <Button
                 type="submit"

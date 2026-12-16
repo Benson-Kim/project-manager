@@ -6,7 +6,7 @@ import { Sheet } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { DatePicker } from "@/components/ui/form/inputs";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { boardFlow as boardFlowMessages, boards as boardsMessages } from "@/lib/messages/boards";
 import { readBoardMetricsAction } from "../actions";
 import {
   barPercent,
@@ -20,7 +20,7 @@ import {
 } from "../schemas/board-flow";
 import type { BoardSprintViewRow } from "../schemas/board-view";
 
-const F = messages.boardFlow;
+const F = boardFlowMessages;
 
 const CHART = "flex h-24 gap-1 rounded-sm border border-line bg-surface-sunken p-2";
 const TABLE = "w-full text-left text-sm";
@@ -267,7 +267,7 @@ function Ageing({ summary }: { summary: FlowSummary }) {
               {ageing.map((card) => (
                 <tr key={card.BoardCardId} className="border-t border-line align-top">
                   <td className="py-1 pr-3 break-words">
-                    {card.Title ?? messages.boards.untitledCard}
+                    {card.Title ?? boardsMessages.untitledCard}
                   </td>
                   <td className="py-1 pr-3">{card.ColumnName}</td>
                   <td className={`${CELL} w-36`}>

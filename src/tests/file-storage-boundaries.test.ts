@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { normalize, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { clientModules, pathTo, sourceFiles, specifiers } from "./import-graph";
 
@@ -14,9 +13,9 @@ import { clientModules, pathTo, sourceFiles, specifiers } from "./import-graph";
  *    would serve files with no session check.
  */
 const SERVER_ONLY = [
-  normalize("src/lib/files/"),
-  normalize("src/modules/file-storage/repository/"),
-  normalize("src/modules/file-storage/handlers/"),
+  "src/lib/files/",
+  "src/modules/file-storage/repository/",
+  "src/modules/file-storage/handlers/",
 ];
 
 const forbidden = (spec: string, resolved: string | null) =>
@@ -27,11 +26,11 @@ const show = (trail: string[] | null) => (trail ? trail.join(" → ") : "");
 
 describe("file-storage boundaries (ADR-0026)", () => {
   it("finds the attachments component among the client modules", () => {
-    expect(clientModules).toContain(normalize("src/components/ui/attachments/attachments.tsx"));
+    expect(clientModules).toContain("src/components/ui/attachments/attachments.tsx");
   });
 
   it("the walker finds the engine from the route files (it works)", () => {
-    expect(pathTo(normalize("src/app/api/files/route.ts"), forbidden)).not.toBeNull();
+    expect(pathTo("src/app/api/files/route.ts", forbidden)).not.toBeNull();
   });
 
   it.each(clientModules)("%s never reaches server-only file code", (file) => {
@@ -42,10 +41,10 @@ describe("file-storage boundaries (ADR-0026)", () => {
   it("only the /api/files routes import the handlers", () => {
     const importers = sourceFiles.filter(
       (f) =>
-        !f.startsWith(normalize("src/modules/file-storage/handlers/")) &&
+        !f.startsWith("src/modules/file-storage/handlers/") &&
         specifiers(f).some((s) => s.startsWith("@/modules/file-storage/handlers/")),
     );
-    expect(importers.map((f) => f.split(sep).join("/")).sort()).toEqual([
+    expect(importers.sort()).toEqual([
       "src/app/api/files/[id]/route.ts",
       "src/app/api/files/route.ts",
     ]);
@@ -84,7 +83,7 @@ function ungatedExports(source: string): string[] {
 
 describe("/api/files route files are gated by fileRoute (ADR-0026 §3)", () => {
   const routes = sourceFiles.filter(
-    (f) => f.startsWith(normalize("src/app/api/files/")) && /route\.tsx?$/.test(f),
+    (f) => f.startsWith("src/app/api/files/") && /route\.tsx?$/.test(f),
   );
 
   it("finds the route files (the walker works)", () => {

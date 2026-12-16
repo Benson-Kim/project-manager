@@ -10,14 +10,19 @@ import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Menu, MenuButton, MenuSeparator } from "@/components/ui/menu";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import {
+  actions as actionsMessages,
+  confirmDelete as confirmDeleteMessages,
+  errors as errorsMessages,
+} from "@/lib/messages/common";
+import { whiteboard as whiteboardMessages } from "@/lib/messages/diagrams";
+import { firstError } from "@/lib/action-error";
 import { deleteWhiteboardAction } from "../actions";
 import type { WhiteboardSummary } from "../schemas/whiteboard";
 import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { WhiteboardForm } from "./whiteboard-form";
 
-const M = messages.whiteboard;
+const M = whiteboardMessages;
 
 type Open = "new" | "rename" | "delete" | null;
 
@@ -62,7 +67,7 @@ export function WhiteboardMenu({
         setOpen(null);
         router.push(pathname);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
 
@@ -127,9 +132,9 @@ export function WhiteboardMenu({
       <ConfirmDialog
         open={open === "delete"}
         onOpenChange={toggle("delete")}
-        title={messages.confirmDelete.title(M.entity, current.Name)}
+        title={confirmDeleteMessages.title(M.entity, current.Name)}
         body={M.deleteBody}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         onConfirm={remove}
         pending={pending}
       >

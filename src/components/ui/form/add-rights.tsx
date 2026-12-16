@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { ActionResult } from "@/lib/action";
 
 /**
  * What the viewer may add from a picker without leaving the form. The layouts say it once, so no
@@ -9,6 +10,34 @@ import { createContext, useContext } from "react";
  */
 const ProjectRight = createContext(false);
 const DeliverableRight = createContext<number | null>(null);
+
+type AddDeliverable = (deliverable: {
+  projectId: number;
+  name: string;
+  parentId: number | null;
+  afterId: number | null;
+  start: string;
+  end: string;
+}) => Promise<ActionResult<{ id: number }>>;
+
+const DeliverableAdd = createContext<AddDeliverable | null>(null);
+
+/** How a picker saves a new deliverable; the app layout hands it in, as it knows every module. */
+export function AddDeliverableWith({
+  save,
+  children,
+}: {
+  save: AddDeliverable;
+  children: React.ReactNode;
+}) {
+  return <DeliverableAdd value={save}>{children}</DeliverableAdd>;
+}
+
+export function useAddDeliverable(): AddDeliverable {
+  const save = useContext(DeliverableAdd);
+  if (!save) throw new Error("A deliverable picker needs AddDeliverableWith above it.");
+  return save;
+}
 
 export function AddProjectRight({
   allowed,

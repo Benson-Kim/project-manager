@@ -5,7 +5,7 @@ import type { ActionResult } from "@/lib/action";
 import { clampWidth, COLUMN_WIDTH_MIN, RESIZE_STEP } from "@/lib/list-layout";
 import { optionColor, type ListChoice, type LookupListKey } from "@/lib/lookup-lists";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { datasheet, errors, lookupLists } from "@/lib/messages/common";
 import { useFocusFirstInvalid } from "../form/use-focus-first-invalid";
 import { withAdded } from "../form/adding-combobox";
 import { OwnEvents } from "../form/own-events";
@@ -203,9 +203,7 @@ function CellControl<Row>({
           className={`${controlClass} cursor-pointer print:hidden ${toneClass}`}
         >
           {editor.clearable === false ? null : (
-            <option value="">
-              {placeholder ?? editor.emptyLabel ?? messages.datasheet.noValue}
-            </option>
+            <option value="">{placeholder ?? editor.emptyLabel ?? datasheet.noValue}</option>
           )}
           {offered.map((choice) => (
             <option key={choice.value} value={choice.value}>
@@ -213,7 +211,7 @@ function CellControl<Row>({
             </option>
           ))}
           {editor.addNew ? <option value={ADD_NEW}>{`+ ${editor.addNew.label}`}</option> : null}
-          {onEditList ? <option value={EDIT_LIST}>{messages.lookupLists.editInline}</option> : null}
+          {onEditList ? <option value={EDIT_LIST}>{lookupLists.editInline}</option> : null}
         </select>
         <PrintValue
           text={offered.find((choice) => choice.value === value)?.label ?? ""}
@@ -435,7 +433,7 @@ export function DatasheetAddRow<Row>({
     try {
       result = await onAdd(draft);
     } catch {
-      result = { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
+      result = { ok: false, error: { code: "INTERNAL", message: errors.INTERNAL } };
     } finally {
       setPending(false);
     }
@@ -463,7 +461,7 @@ export function DatasheetAddRow<Row>({
               <CellControl
                 editor={edit}
                 value={draft[edit.field] ?? ""}
-                label={messages.datasheet.newEntryField(column.header)}
+                label={datasheet.newEntryField(column.header)}
                 header={column.header}
                 placeholder={edit.placeholder}
                 invalid={invalid.has(edit.field)}
@@ -485,14 +483,14 @@ export function DatasheetAddRow<Row>({
       <td className={`${cellClass} whitespace-nowrap py-1`}>
         <div className="flex items-center gap-1">
           <IconButton
-            label={messages.datasheet.addEntry}
+            label={datasheet.addEntry}
             onClick={() => void commit()}
             disabled={pending || !filled}
             className="text-success"
           >
             <path d="M3 8.5l3.5 3.5L13 5" />
           </IconButton>
-          <IconButton label={messages.datasheet.clearEntry} onClick={reset} disabled={pending}>
+          <IconButton label={datasheet.clearEntry} onClick={reset} disabled={pending}>
             <path d="M4 4l8 8M12 4l-8 8" />
           </IconButton>
         </div>
@@ -647,21 +645,21 @@ export function HeaderCell<Row>({
           <SortButton header={column.header} testId={column.key} state={sort} onSort={onSort} />
         ) : null}
         {editList ? (
-          <IconButton label={messages.lookupLists.edit(column.header)} onClick={editList}>
+          <IconButton label={lookupLists.edit(column.header)} onClick={editList}>
             <path d="M4 6l4 4 4-4" />
           </IconButton>
         ) : null}
       </div>
       {resize ? (
         <ResizeHandle
-          label={messages.datasheet.resizeColumn(column.header)}
+          label={datasheet.resizeColumn(column.header)}
           orientation="vertical"
           value={width}
           estimate={column.edit ? CELL_WIDTH_PX[cellWidthKind(column.edit)] : COLUMN_WIDTH_MIN}
           onResize={(next) => resize.onResize(clampWidth(next))}
           onCommit={resize.onCommit}
           measure={() => thRef.current?.offsetWidth ?? 0}
-          className={`absolute top-0 z-10 h-full cursor-col-resize ${resize.atTableEdge ? "right-0 w-1" : "-right-1 w-2"}`}
+          className={`absolute top-0 z-10 h-full cursor-col-resize after:absolute after:inset-y-0 after:content-[''] ${resize.atTableEdge ? "after:-left-5 after:right-0" : "after:-inset-x-2"} ${resize.atTableEdge ? "right-0 w-1" : "-right-1 w-2"}`}
         />
       ) : null}
     </th>

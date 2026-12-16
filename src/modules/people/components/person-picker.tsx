@@ -1,18 +1,19 @@
 "use client";
 
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { people as peopleMessages } from "@/lib/messages/projects";
 import { useMemo, useState } from "react";
 import { Combobox, type ComboboxOption } from "@/components/ui/form/combobox";
 import { Input } from "@/components/ui/form/inputs";
 import { OwnEvents } from "@/components/ui/form/own-events";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
 import { personAddRightsAction } from "../actions";
 import { personLabel, pickerChoices } from "../schemas/person-ref";
 import type { Person } from "../schemas/person";
 import { PersonFormDialog } from "./person-form-dialog";
 import { usePeople } from "./use-people";
 
-const P = messages.people.picker;
+const P = peopleMessages.picker;
 
 interface Adding {
   name: string;
@@ -107,7 +108,7 @@ export function PersonPicker({
         if (result.ok) setAdding({ name: text.trim(), ...result.data });
         else toast({ variant: "error", title: result.error.message });
       })
-      .catch(() => toast({ variant: "error", title: messages.errors.INTERNAL }));
+      .catch(() => toast({ variant: "error", title: errorsMessages.INTERNAL }));
   }
 
   function pickAdded({ personId, displayName }: { personId: number; displayName: string }) {

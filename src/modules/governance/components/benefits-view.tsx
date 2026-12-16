@@ -10,7 +10,8 @@ import { Input, Select, Textarea } from "@/components/ui/form/inputs";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 import {
   createFollowOnActionAction,
   createProjectBenefitAction,
@@ -33,7 +34,7 @@ import {
 } from "../schemas/quality-benefits";
 import type { PickerOption } from "./picker-option";
 
-const L = messages.governance.benefits;
+const L = governanceMessages.benefits;
 const F = L.followOn;
 
 const dateValue = (value: Date | null) => (value ? formatDate(value) : "");
@@ -225,10 +226,10 @@ function BenefitForm({
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
         <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       </div>
     </div>
@@ -362,10 +363,10 @@ function ActionForm({
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
         <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       </div>
     </div>
@@ -457,7 +458,7 @@ export function BenefitsView({
       try {
         await work();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -488,12 +489,17 @@ export function BenefitsView({
     handoverNotes: form.handoverNotes,
   });
 
+  useUnsavedChangesGuard(
+    addingBenefit || editingBenefitId !== null || addingAction || editingActionId !== null,
+  );
+
   function createBenefit(form: BenefitFormState) {
     run(async () => {
       const result = await createProjectBenefitAction({ projectId, ...benefitInput(form) });
       if (!result.ok) return setError(result.error.message);
       setBenefits((rows) => [...rows, result.data]);
       setAddingBenefit(false);
+      notifySaved();
       notifySaved();
       router.refresh();
     });
@@ -511,6 +517,7 @@ export function BenefitsView({
       setBenefits((rows) => rows.map((row) => (row.benefitId === saved.benefitId ? saved : row)));
       setEditingBenefitId(null);
       notifySaved();
+      notifySaved();
       router.refresh();
     });
   }
@@ -525,6 +532,7 @@ export function BenefitsView({
       setBenefits((rows) => rows.filter((row) => row.benefitId !== benefit.benefitId));
       setRemovingBenefit(null);
       notifySaved();
+      notifySaved();
       router.refresh();
     });
   }
@@ -535,6 +543,7 @@ export function BenefitsView({
       if (!result.ok) return setError(result.error.message);
       setActions((rows) => [...rows, result.data]);
       setAddingAction(false);
+      notifySaved();
       notifySaved();
       router.refresh();
     });
@@ -554,6 +563,7 @@ export function BenefitsView({
       );
       setEditingActionId(null);
       notifySaved();
+      notifySaved();
       router.refresh();
     });
   }
@@ -567,6 +577,7 @@ export function BenefitsView({
       if (!result.ok) return setError(result.error.message);
       setActions((rows) => rows.filter((row) => row.followOnActionId !== action.followOnActionId));
       setRemovingAction(null);
+      notifySaved();
       notifySaved();
       router.refresh();
     });
@@ -795,7 +806,7 @@ export function BenefitsView({
         onOpenChange={(open) => (open ? null : setRemovingBenefit(null))}
         title={L.deleteBenefit}
         body={L.deleteBenefitConfirm}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() => removingBenefit && removeBenefit(removingBenefit)}
       />
@@ -804,7 +815,7 @@ export function BenefitsView({
         onOpenChange={(open) => (open ? null : setRemovingAction(null))}
         title={F.deleteAction}
         body={F.deleteActionConfirm}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() => removingAction && removeAction(removingAction)}
       />

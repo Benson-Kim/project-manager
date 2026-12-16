@@ -1,8 +1,8 @@
 "use client";
 
+import { actions as actionsMessages, datasheet as datasheetMessages } from "@/lib/messages/common";
 import { useId, useState } from "react";
 import { moveKey, ROW_HEIGHT_MAX, ROW_HEIGHT_MIN, clampRowHeight } from "@/lib/list-layout";
-import { messages } from "@/lib/messages";
 import { Button } from "../button";
 import { Dialog } from "../dialog";
 import { IconButton } from "./datasheet-cells";
@@ -44,7 +44,7 @@ export function TableLayoutDialog({
   onReset,
 }: TableLayoutProps) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={messages.datasheet.tableLayout}>
+    <Dialog open={open} onOpenChange={onOpenChange} title={datasheetMessages.tableLayout}>
       {open ? (
         <TableLayoutEditor
           columns={columns}
@@ -83,7 +83,7 @@ function TableLayoutEditor({
 
   return (
     <div className="flex max-h-[70vh] flex-col gap-4">
-      <p className="text-sm text-ink-muted">{messages.datasheet.arrangeHint}</p>
+      <p className="text-sm text-ink-muted">{datasheetMessages.arrangeHint}</p>
       <ol
         className="-mx-1 flex min-h-0 flex-col gap-2 overflow-y-auto px-1 py-0.5"
         data-testid="column-order-list"
@@ -113,14 +113,14 @@ function TableLayoutEditor({
       <RowHeightField height={height} onChange={setHeight} />
       <div className="flex flex-wrap justify-between gap-2">
         <Button variant="secondary" onClick={onReset}>
-          {messages.datasheet.resetLayout}
+          {datasheetMessages.resetLayout}
         </Button>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={onCancel}>
-            {messages.actions.cancel}
+            {actionsMessages.cancel}
           </Button>
           <Button onClick={() => onApply({ order: keys, rowHeight: height })}>
-            {messages.actions.save}
+            {actionsMessages.save}
           </Button>
         </div>
       </div>
@@ -143,14 +143,10 @@ export function MoveColumnButtons({
 }) {
   return (
     <>
-      <IconButton label={messages.datasheet.moveColumnUp(header)} disabled={first} onClick={onUp}>
+      <IconButton label={datasheetMessages.moveColumnUp(header)} disabled={first} onClick={onUp}>
         <path d="M4 10l4-4 4 4" />
       </IconButton>
-      <IconButton
-        label={messages.datasheet.moveColumnDown(header)}
-        disabled={last}
-        onClick={onDown}
-      >
+      <IconButton label={datasheetMessages.moveColumnDown(header)} disabled={last} onClick={onDown}>
         <path d="M4 6l4 4 4-4" />
       </IconButton>
     </>
@@ -168,7 +164,7 @@ export function RowHeightField({
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={heightId} className="text-sm leading-6 text-ink">
-        {messages.datasheet.rowHeight(height)}
+        {datasheetMessages.rowHeight(height)}
       </label>
       <input
         id={heightId}

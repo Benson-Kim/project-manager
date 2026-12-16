@@ -9,6 +9,7 @@ import { getPushConfig } from "@/lib/push/config";
 import { isPermanentPushFailure, sendTodoAlertPush } from "@/lib/push/sender";
 import { takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
+import { withRequestContext } from "@/lib/request-context";
 import {
   claimPushDispatch,
   completePushDispatch,
@@ -76,94 +77,99 @@ async function dispatchOne(
  * run (at most once per interval; its failure never stops the pushes).
  */
 export async function POST(request: Request): Promise<NextResponse> {
-  const config = getPushConfig();
-  if (!config) {
-    return NextResponse.json(
-      { error: "Push dispatch is not configured" },
-      { status: 503, headers: NO_STORE },
-    );
-  }
-  if (!hasDispatchToken(request, config.dispatchToken)) {
-    const authSlot = takeSlot(badTokenBucket("dispatch", request), DISPATCH_BAD_TOKEN_LIMIT);
-    if (!authSlot.allowed) {
-      logRefusal("dispatch", "rate-limited");
+  return withRequestContext(request, async () => {
+    const config = getPushConfig();
+    if (!config) {
       return NextResponse.json(
-        { error: "Too many requests" },
-        {
-          status: 429,
-          headers: retryAfter(authSlot),
-        },
+        { error: "Push dispatch is not configured" },
+        { status: 503, headers: NO_STORE },
       );
     }
-    logRefusal("dispatch", "bad-token");
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
-  }
+    if (!hasDispatchToken(request, config.dispatchToken)) {
+      const authSlot = takeSlot(badTokenBucket("dispatch", request), DISPATCH_BAD_TOKEN_LIMIT);
+      if (!authSlot.allowed) {
+        logRefusal("dispatch", "rate-limited");
+        return NextResponse.json(
+          { error: "Too many requests" },
+          {
+            status: 429,
+            headers: retryAfter(authSlot),
+          },
+        );
+      }
+      logRefusal("dispatch", "bad-token");
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
+    }
 
-  const localNow = wallClockInZone(config.timeZone);
-  if (!localNow) {
-    return NextResponse.json(
-      { error: "Time zone is not valid" },
-      { status: 503, headers: NO_STORE },
-    );
-  }
+    const localNow = wallClockInZone(config.timeZone);
+    if (!localNow) {
+      return NextResponse.json(
+        { error: "Time zone is not valid" },
+        { status: 503, headers: NO_STORE },
+      );
+    }
 
-  if (dispatchInFlight) {
-    return NextResponse.json(
-      { error: "Push dispatch already running" },
-      { status: 409, headers: NO_STORE },
-    );
-  }
-  dispatchInFlight = true;
-  const holderToken = randomUUID();
-  let acquired = false;
-  let cursorUpdated = false;
-  let nextCursor: PushDeliveryCursor | null = null;
-
-  try {
-    const claim = await claimPushDispatch(holderToken);
-    if (!claim.acquired) {
+    if (dispatchInFlight) {
       return NextResponse.json(
         { error: "Push dispatch already running" },
         { status: 409, headers: NO_STORE },
       );
     }
-    acquired = true;
+    dispatchInFlight = true;
+    const holderToken = randomUUID();
+    let acquired = false;
+    let cursorUpdated = false;
+    let nextCursor: PushDeliveryCursor | null = null;
 
-    await evaluateEscalationsWhenDue();
-    const { deliveries, skipped, next } = await listDuePushDeliveries(localNow, claim.resumeAfter);
-    nextCursor = next ?? null;
-    cursorUpdated = true;
-    let sent = 0;
-    let failed = 0;
-    let retired = 0;
+    try {
+      const claim = await claimPushDispatch(holderToken);
+      if (!claim.acquired) {
+        return NextResponse.json(
+          { error: "Push dispatch already running" },
+          { status: 409, headers: NO_STORE },
+        );
+      }
+      acquired = true;
 
-    for (let i = 0; i < deliveries.length; i += DISPATCH_CONCURRENCY) {
-      const results = await Promise.allSettled(
-        deliveries.slice(i, i + DISPATCH_CONCURRENCY).map(dispatchOne),
+      await evaluateEscalationsWhenDue();
+      const { deliveries, skipped, next } = await listDuePushDeliveries(
+        localNow,
+        claim.resumeAfter,
       );
-      for (const r of results) {
-        if (r.status === "fulfilled") {
-          sent += r.value.sent;
-          failed += r.value.failed;
-          retired += r.value.retired;
-        } else {
-          failed += 1;
+      nextCursor = next ?? null;
+      cursorUpdated = true;
+      let sent = 0;
+      let failed = 0;
+      let retired = 0;
+
+      for (let i = 0; i < deliveries.length; i += DISPATCH_CONCURRENCY) {
+        const results = await Promise.allSettled(
+          deliveries.slice(i, i + DISPATCH_CONCURRENCY).map(dispatchOne),
+        );
+        for (const r of results) {
+          if (r.status === "fulfilled") {
+            sent += r.value.sent;
+            failed += r.value.failed;
+            retired += r.value.retired;
+          } else {
+            failed += 1;
+          }
         }
       }
-    }
 
-    return NextResponse.json(
-      { attempted: deliveries.length, sent, failed, retired, skipped },
-      { headers: NO_STORE },
-    );
-  } catch (err) {
-    return jsonRouteError("dispatch", err);
-  } finally {
-    if (acquired) {
-      await completePushDispatch(holderToken, cursorUpdated, nextCursor).catch((err) => {
-        console.warn("[alerts] completePushDispatch failed:", safeErrorMeta(err));
-      });
+      return NextResponse.json(
+        { attempted: deliveries.length, sent, failed, retired, skipped },
+        { headers: NO_STORE },
+      );
+    } catch (err) {
+      return jsonRouteError("dispatch", err);
+    } finally {
+      if (acquired) {
+        await completePushDispatch(holderToken, cursorUpdated, nextCursor).catch((err) => {
+          console.warn("[alerts] completePushDispatch failed:", safeErrorMeta(err));
+        });
+      }
+      dispatchInFlight = false;
     }
-    dispatchInFlight = false;
-  }
+  });
 }

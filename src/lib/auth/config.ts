@@ -10,11 +10,12 @@ import {
 } from "@/modules/auth/repository/users";
 import { loginInput } from "@/modules/auth/schemas/user";
 import { getAuthUrl, getEnv } from "@/lib/env";
-import { isAppError, isDatabaseTimeout, isDatabaseUnavailable } from "@/lib/errors";
+import { isAppError, isDatabaseOutage } from "@/lib/errors";
 import { resolveTrustedIp } from "@/lib/net/client-ip";
 import { limitFor, takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
-import { getUserPreference } from "@/lib/repositories/user-preference";
+import { withRequestContext } from "@/lib/request-context";
+import { getUserPreference, type UserPreference } from "@/lib/repositories/user-preference";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES, isIdleExpired } from "./idle-timeout";
 import { verifyPassword } from "./password";
 import { consumeReauthHandoff } from "./reauth-handoff";
@@ -222,7 +223,10 @@ export async function authorizeCredentials(
     }
     throw err;
   }
-  const preference = await getUserPreference(user.UserId).catch(() => null);
+  const preference = await getUserPreference(user.UserId).catch((err) => {
+    if (isDatabaseOutage(err)) throw err;
+    return null;
+  });
   const now = nowSeconds();
   const idleTimeoutMinutes = effectiveIdleTimeout(
     preference?.idleTimeoutMinutes ?? DEFAULT_IDLE_TIMEOUT_MINUTES,
@@ -245,13 +249,7 @@ export async function authorizeCredentials(
   };
 }
 
-export const {
-  handlers,
-  auth,
-  signIn,
-  signOut,
-  unstable_update: updateSession,
-} = NextAuth({
+const nextAuth = NextAuth({
   session: {
     strategy: "jwt",
     // The cap for an idle sign-out of Never; each user's shorter idle time is
@@ -305,7 +303,7 @@ export const {
       try {
         stamp = await getSessionStamp(appToken.userId);
       } catch (err) {
-        if (isDatabaseUnavailable(err) || isDatabaseTimeout(err)) {
+        if (isDatabaseOutage(err)) {
           // Keep an otherwise valid token intact during transient DB outages rather than
           // signing the user out; auth.getSession() re-validates via getSessionStamp and fails closed.
           return token;
@@ -319,7 +317,13 @@ export const {
         return null;
       }
 
-      const preference = await getUserPreference(appToken.userId).catch(() => null);
+      let preference: UserPreference | null = null;
+      try {
+        preference = await getUserPreference(appToken.userId);
+      } catch (err) {
+        if (isDatabaseOutage(err)) return token;
+        preference = null;
+      }
       const syncedIdle = effectiveIdleTimeout(
         preference?.idleTimeoutMinutes ?? currentIdle,
         stamp.mustChangePassword,
@@ -368,3 +372,10 @@ export const {
     },
   },
 });
+
+export const { auth, signIn, signOut, unstable_update: updateSession } = nextAuth;
+
+export const handlers: typeof nextAuth.handlers = {
+  GET: (request) => withRequestContext(request, () => nextAuth.handlers.GET(request)),
+  POST: (request) => withRequestContext(request, () => nextAuth.handlers.POST(request)),
+};

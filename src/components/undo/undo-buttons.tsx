@@ -1,10 +1,10 @@
 "use client";
 
 import { UndoIcon } from "@/components/ui/action-icons";
-import { messages } from "@/lib/messages";
+import { pageHistory as pageHistoryMessages } from "@/lib/messages/common";
 import { usePageHistory } from "./page-history";
 
-const H = messages.pageHistory;
+const H = pageHistoryMessages;
 
 const buttonClass =
   "flex min-h-10 min-w-10 items-center justify-center rounded-md text-ink-muted hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";

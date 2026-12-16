@@ -1,6 +1,9 @@
 import type { ActionResult } from "@/lib/action";
+import { firstError } from "@/lib/action-error";
 import type { WbsData } from "../schemas/key-deliverable";
 import type { WbsItem } from "../schemas/wbs";
+
+export { firstError };
 
 /** One change for the editor's save queue: shown at once, saved in order behind the others. */
 export interface QueuedChange<T extends WbsData> {
@@ -15,11 +18,3 @@ export interface QueuedChange<T extends WbsData> {
 }
 
 export type Enqueue = <T extends WbsData>(change: QueuedChange<T>) => void;
-
-/** What a refused save says: the first field's reason, else the error's own message. */
-export function firstError(error: {
-  message: string;
-  fieldErrors?: Record<string, string[]>;
-}): string {
-  return (error.fieldErrors && Object.values(error.fieldErrors).flat()[0]) || error.message;
-}

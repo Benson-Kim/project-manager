@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { messages } from "@/lib/messages";
+import { nav as navMessages } from "@/lib/messages/common";
 
 /**
  * The way back from a full-route page (ADR-0010 exception) to its list: links
@@ -7,7 +7,7 @@ import { messages } from "@/lib/messages";
  */
 export function Breadcrumbs({ items }: { items: { label: string; href?: string }[] }) {
   return (
-    <nav aria-label={messages.nav.breadcrumb}>
+    <nav aria-label={navMessages.breadcrumb}>
       <ol className="flex flex-wrap items-center gap-1 text-sm text-ink-muted">
         {items.map((item, index) => (
           <li key={`${index}-${item.label}`} className="flex min-w-0 items-center gap-1">

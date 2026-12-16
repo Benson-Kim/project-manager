@@ -11,11 +11,11 @@ import { Panel } from "@/components/ui/panel";
 import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { projectCalendar as projectCalendarMessages } from "@/lib/messages/projects";
 import { createCalendarFeedTokenAction, revokeCalendarFeedTokenAction } from "../actions";
 import { FEED_LABEL_MAX, type FeedToken } from "../schemas/project-calendar";
 
-const F = messages.projectCalendar.feeds;
+const F = projectCalendarMessages.feeds;
 
 /** At most this many live links per person (the proc refuses the next one). */
 const FEED_LIMIT = 10;

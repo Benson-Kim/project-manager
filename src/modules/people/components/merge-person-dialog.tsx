@@ -9,11 +9,12 @@ import { Field } from "@/components/ui/form/field";
 import { Select } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { people as peopleMessages } from "@/lib/messages/projects";
 import { mergePeopleAction } from "../actions";
 import type { Person } from "../schemas/person";
 
-const P = messages.people;
+const P = peopleMessages;
 
 /**
  * Folding a duplicate into the person to keep. The confirmation names both, and says what happens
@@ -62,7 +63,7 @@ export function MergePersonDialog({
           onClose();
         } else setError(result.error.message);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };

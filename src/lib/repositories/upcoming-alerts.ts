@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { z } from "zod";
 import { execProc } from "../db";
 
@@ -23,27 +24,33 @@ export interface UpcomingAlert {
  * and their own to-dos that are overdue or due soon. The proc returns one row
  * per alert, so keep the first (earliest) row of each to-do item.
  */
+const loadUpcomingAlertsCached = cache(
+  async (actorUserId: number, localNowMs: number | null): Promise<UpcomingAlert[]> => {
+    const rows = await execProc("usp_Todo_GetUpcomingAlerts", {
+      ActorUserId: actorUserId,
+      ...(localNowMs !== null ? { LocalNow: new Date(localNowMs) } : {}),
+    });
+    const seen = new Set<number>();
+    const alerts: UpcomingAlert[] = [];
+    for (const raw of rows) {
+      const row = rowSchema.parse(raw);
+      if (seen.has(row.TodoItemId)) continue;
+      seen.add(row.TodoItemId);
+      alerts.push({
+        id: row.TodoItemId,
+        title: row.TodoItem,
+        dueDate: row.DueDate ?? null,
+        alertDay: row.AlertDay ?? null,
+        alertType: row.AlertType,
+      });
+    }
+    return alerts;
+  },
+);
+
 export async function getUpcomingAlerts(
   actorUserId: number,
   localNow?: Date | null,
 ): Promise<UpcomingAlert[]> {
-  const rows = await execProc("usp_Todo_GetUpcomingAlerts", {
-    ActorUserId: actorUserId,
-    ...(localNow ? { LocalNow: localNow } : {}),
-  });
-  const seen = new Set<number>();
-  const alerts: UpcomingAlert[] = [];
-  for (const raw of rows) {
-    const row = rowSchema.parse(raw);
-    if (seen.has(row.TodoItemId)) continue;
-    seen.add(row.TodoItemId);
-    alerts.push({
-      id: row.TodoItemId,
-      title: row.TodoItem,
-      dueDate: row.DueDate ?? null,
-      alertDay: row.AlertDay ?? null,
-      alertType: row.AlertType,
-    });
-  }
-  return alerts;
+  return loadUpcomingAlertsCached(actorUserId, localNow ? localNow.getTime() : null);
 }

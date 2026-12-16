@@ -44,12 +44,14 @@ async function respond(
   }
 
   try {
-    const bundle = await getGovernanceReport(reportId, session.userId);
+    const [bundle, settings] = await Promise.all([
+      getGovernanceReport(reportId, session.userId),
+      getGovernanceSettings(session.userId),
+    ]);
     if (bundle === null || bundle.report.projectId !== projectId) {
       return refuseDownload(request, 404);
     }
 
-    const settings = await getGovernanceSettings(session.userId);
     const { report, revisions, approvals, distribution } = bundle;
     const body =
       format === "docx"

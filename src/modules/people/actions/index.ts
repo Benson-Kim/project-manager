@@ -2,10 +2,10 @@
 
 import { action } from "@/lib/action";
 import { z } from "zod";
-import { listProjectOptions } from "@/modules/projects/repository/projects";
 import {
   createPerson,
   listPeople,
+  managesAnyProject,
   mergePeople,
   offboardPerson,
   previewOffboard,
@@ -42,11 +42,7 @@ export const personAddRightsAction = action({
   licence: "read",
   handler: async (_input, ctx) => {
     const isAdmin = ctx.session.role === "Admin";
-    const details =
-      isAdmin ||
-      (await listProjectOptions(ctx.session.userId)).some(
-        (project) => project.access === "Manager",
-      );
+    const details = isAdmin || (await managesAnyProject(ctx.session.userId));
     return { details, rate: isAdmin };
   },
 });

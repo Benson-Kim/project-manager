@@ -346,6 +346,7 @@ describe("proxy and edge", () => {
       "/login",
       "/api/auth",
       "/api/calendar-feed",
+      "/api/health",
       "/calendar/feed",
       "/manifest.webmanifest",
       "/sw.js",
@@ -415,6 +416,7 @@ describe("route inventory", () => {
       "edit-sessions/release/route.ts",
       "files/[id]/route.ts",
       "files/route.ts",
+      "health/route.ts",
       "internal/calendar-sync/run/route.ts",
       "internal/files/sweep/route.ts",
       "internal/todo-alerts/dispatch/route.ts",
@@ -425,13 +427,14 @@ describe("route inventory", () => {
     ]);
   });
 
-  it.each(routes.map((r) => [relative(ROOT, r).split("\\").join("/"), r]))(
-    "%s authenticates inside its own handler",
-    (_name, file) => {
-      const source = readFileSync(file as string, "utf8");
-      expect(GATES.some((gate) => source.includes(gate))).toBe(true);
-    },
-  );
+  it.each(
+    routes
+      .filter((r) => relative(apiRoot, r).split("\\").join("/") !== "health/route.ts")
+      .map((r) => [relative(ROOT, r).split("\\").join("/"), r]),
+  )("%s authenticates inside its own handler", (_name, file) => {
+    const source = readFileSync(file as string, "utf8");
+    expect(GATES.some((gate) => source.includes(gate))).toBe(true);
+  });
 
   it("every GET handler that returns per-user JSON from /api sets no-store", () => {
     const feedAnswers = read("src/modules/calendar-sync/feed-route.ts");
@@ -449,7 +452,7 @@ describe("route inventory", () => {
         const shared =
           /import \{[^}]*\bNO_STORE\b[^}]*\} from "@\/lib\/http-replies"/.test(source) &&
           /headers: NO_STORE\b/.test(source);
-        const feed = /\breturn answerFeed\(request,/.test(source) && !/new Response\(/.test(source);
+        const feed = /\banswerFeed\(request,/.test(source) && !/new Response\(/.test(source);
         return !shared && !feed && !/no-store/.test(source) && !/files\/http/.test(source);
       })
       .map((file) => relative(ROOT, file).split("\\").join("/"));
@@ -458,7 +461,10 @@ describe("route inventory", () => {
 });
 
 describe("client host", () => {
-  const host = read("src/modules/cross-links/components/cross-link-context-host.tsx");
+  const host =
+    read("src/modules/cross-links/components/cross-link-context-host.tsx") +
+    "\n" +
+    read("src/modules/cross-links/components/use-cross-link-location.ts");
 
   it("builds the query with URLSearchParams and never concatenates raw values", () => {
     expect(host).toContain("new URLSearchParams({ moduleKey: query.moduleKey })");

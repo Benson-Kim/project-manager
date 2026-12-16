@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { execProc } from "@/lib/db";
 import {
   savedWhiteboardSchema,
@@ -17,16 +18,15 @@ import {
  * space: the whiteboards that belong to no project (migration 109).
  */
 
-export async function listWhiteboards(
-  projectId: number | null,
-  actorUserId: number,
-): Promise<WhiteboardSummary[]> {
-  const rows = await execProc("usp_Whiteboard_List", {
-    ProjectId: projectId,
-    ActorUserId: actorUserId,
-  });
-  return rows.map((row) => whiteboardSummarySchema.parse(row));
-}
+export const listWhiteboards = cache(
+  async (projectId: number | null, actorUserId: number): Promise<WhiteboardSummary[]> => {
+    const rows = await execProc("usp_Whiteboard_List", {
+      ProjectId: projectId,
+      ActorUserId: actorUserId,
+    });
+    return rows.map((row) => whiteboardSummarySchema.parse(row));
+  },
+);
 
 export async function getWhiteboard(
   whiteboardId: number,

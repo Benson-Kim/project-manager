@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { visibilityScopeSchema } from "@/lib/visibility";
-import { MAX_ROWS } from "@/modules/transfer/envelope";
-import type { PayloadMigrations } from "@/modules/transfer/migrate";
+import { MAX_ROWS } from "@/lib/transfer/envelope";
+import type { PayloadMigrations } from "@/lib/transfer/migrate";
 import { PRODUCT_STATUSES, PRODUCT_TYPES } from "../schemas/product-description";
 import { REPORT_TYPES } from "../schemas/report";
 import { RAG_STATUSES } from "../schemas/stage-tolerance";

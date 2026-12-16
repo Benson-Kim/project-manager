@@ -8,7 +8,7 @@ import { Select, Textarea } from "@/components/ui/form/inputs";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-select";
 import type { ActionResult } from "@/lib/action";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import {
   createRequirementLinkAction,
   deleteRequirementLinkAction,
@@ -25,7 +25,7 @@ import {
 } from "../schemas/requirement-link";
 import { linkChoice } from "./requirement-form";
 
-const M = messages.requirements;
+const M = requirementsMessages;
 
 type Write = () => Promise<ActionResult<unknown>>;
 

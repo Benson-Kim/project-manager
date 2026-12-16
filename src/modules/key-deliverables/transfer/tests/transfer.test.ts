@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DbTransaction } from "@/lib/db";
-import { ENVELOPE_VERSION, sealEnvelope } from "@/modules/transfer/envelope";
+import { ENVELOPE_VERSION, sealEnvelope } from "@/lib/transfer/envelope";
 import { wbsPayloadSchema, type WbsEntry } from "../payload";
 
 vi.mock("@/lib/db", () => ({

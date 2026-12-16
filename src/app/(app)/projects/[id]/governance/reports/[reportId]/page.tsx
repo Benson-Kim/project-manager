@@ -32,14 +32,19 @@ export default async function GovernanceReportPage({
   const parsedReportId = parseProjectId(reportId);
   if (projectId === null || parsedReportId === null) notFound();
 
-  const project = await orNotFound(getProjectCached(projectId, session.userId));
-  const [bundle, settings, allows] = await Promise.all([
-    getGovernanceReport(parsedReportId, session.userId).catch(() => null),
+  const [project, bundle, settings, allows] = await Promise.all([
+    orNotFound(getProjectCached(projectId, session.userId)),
+    orNotFound(getGovernanceReport(parsedReportId, session.userId)),
     getGovernanceSettings(session.userId),
     getProjectPermissions(projectId, session.userId),
   ]);
-  if (bundle === null || bundle.report.projectId !== projectId) notFound();
-  if (!reportTypesFor(project.GovernanceMode).includes(bundle.report.reportType)) notFound();
+  if (
+    bundle === null ||
+    bundle.report.projectId !== projectId ||
+    !reportTypesFor(project.GovernanceMode).includes(bundle.report.reportType)
+  ) {
+    notFound();
+  }
 
   const preview = buildReportDocument(
     bundle.report,

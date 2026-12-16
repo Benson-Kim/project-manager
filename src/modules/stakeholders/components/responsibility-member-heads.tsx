@@ -4,10 +4,10 @@ import { BinIcon } from "@/components/ui/action-icons";
 import { Button } from "@/components/ui/button";
 import { DragHandle } from "@/components/ui/drag/drag-look";
 import type { DragGesture, ListDrop } from "@/components/ui/drag/use-pointer-drag";
-import { messages } from "@/lib/messages";
+import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
 import type { ResponsibilityMember } from "../schemas/responsibility-matrix";
 
-const t = messages.responsibility;
+const t = responsibilityMessages;
 
 /** The row of headings the people's columns are dragged along. */
 export const MEMBER_LANE = "members";

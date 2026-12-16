@@ -26,7 +26,14 @@ const COMPONENTS: [string, string][] = [
     "src/modules/decisions/components/decision-sheet.tsx",
     "const canAdd = canEdit && canAddStakeholder;",
   ],
-  ["src/modules/key-deliverables/components/deliverable-form.tsx", "canAdd={canAddStakeholder}"],
+  [
+    "src/modules/key-deliverables/components/deliverable-form.tsx",
+    "canAddStakeholder={canAddStakeholder}",
+  ],
+  [
+    "src/modules/key-deliverables/components/deliverable-form-fields.tsx",
+    "canAdd={canAddStakeholder}",
+  ],
   ["src/modules/meetings/components/minutes-forms.tsx", "canAdd={canAddStakeholder}"],
   [
     "src/modules/meetings/components/participants-panel.tsx",

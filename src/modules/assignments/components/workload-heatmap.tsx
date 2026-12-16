@@ -6,11 +6,14 @@ import { ProjectLink } from "@/components/ui/project-link";
 import { TONES } from "@/components/ui/tones";
 import { formatDate } from "@/lib/format";
 import type { OptionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import {
+  assignments as assignmentsMessages,
+  capacity as capacityMessages,
+} from "@/lib/messages/projects";
 import { formatHours, type HeatmapRow } from "../heatmap";
 import type { WorkloadBand, WorkloadCell } from "../schemas/workload";
 
-const C = messages.capacity;
+const C = capacityMessages;
 
 /** Each band has a colour and always its word, so the colour is never the only signal. */
 const BAND_TONE: Record<WorkloadBand, OptionColor> = {
@@ -134,7 +137,7 @@ export function WorkloadHeatmap({
                           </th>
                           {project.hours.map((hours, i) => (
                             <td key={weeks[i]} className="px-2 py-1 text-right tabular-nums">
-                              {hours > 0 ? messages.assignments.hours(formatHours(hours)) : ""}
+                              {hours > 0 ? assignmentsMessages.hours(formatHours(hours)) : ""}
                             </td>
                           ))}
                           <td />

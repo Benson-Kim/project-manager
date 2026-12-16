@@ -6,7 +6,8 @@ import { GoToIcon } from "@/components/ui/action-icons";
 import { panelPosition, type PanelPosition } from "@/components/ui/data-view/datasheet";
 import { AnchoredPanel } from "@/components/ui/dialog";
 import { StickyNote } from "@/components/ui/sticky-note";
-import { messages } from "@/lib/messages";
+import { crossLinks } from "@/lib/messages/admin";
+import { sticky } from "@/lib/messages/notes";
 import { STICKY_NOTE_WIDTH } from "@/lib/sticky/palette";
 import type { CrossLinkItem } from "../schemas/cross-link";
 import { MAX_LINK_NOTE_LEN, type StickyColor } from "../schemas/location";
@@ -40,7 +41,7 @@ export function LinkNoteFooter({
         className="min-w-0 truncate underline-offset-2 hover:underline"
       >
         <GoToIcon className="me-1 inline size-3 shrink-0" />
-        {messages.crossLinks.targetPrefix}: {link.there.label}
+        {crossLinks.targetPrefix}: {link.there.label}
         {link.there.passage ? (
           <span
             data-testid={`${testIdPrefix}-passage-${link.crossLinkId}`}
@@ -56,7 +57,7 @@ export function LinkNoteFooter({
         data-testid={`${testIdPrefix}-edit-${link.crossLinkId}`}
         className="nb-plain-focus shrink-0 opacity-70 hover:opacity-100"
       >
-        {messages.crossLinks.editAction}
+        {crossLinks.editAction}
       </button>
     </div>
   );
@@ -82,7 +83,7 @@ export function InlineLinkNote({
   const [position, setPosition] = useState<PanelPosition | null>(null);
   const name = stickyMarkName(
     { note: link.noteText, title: link.linkTitle, target: link.there.label },
-    messages.crossLinks.linkedBadgeLabel,
+    crossLinks.linkedBadgeLabel,
   );
 
   const open = () => {
@@ -106,13 +107,13 @@ export function InlineLinkNote({
         ref={mark}
         type="button"
         aria-expanded={position !== null}
-        title={`${link.linkTitle} — ${messages.crossLinks.targetPrefix} ${link.there.label}`}
+        title={`${link.linkTitle} — ${crossLinks.targetPrefix} ${link.there.label}`}
         data-testid={`cross-link-mark-${link.crossLinkId}`}
         onClick={() => (position ? close() : open())}
         className={`${STICKY_MARK_TRIGGER} size-6 items-center justify-center`}
       >
         <StickyMark kind="note" color={link.color} />
-        <span className="sr-only">{messages.sticky.show(name)}</span>
+        <span className="sr-only">{sticky.show(name)}</span>
       </button>
       {position ? (
         <AnchoredPanel
@@ -139,7 +140,7 @@ export function InlineLinkNote({
               text={link.noteText ?? ""}
               color={link.color}
               maxLength={MAX_LINK_NOTE_LEN}
-              placeholder={messages.crossLinks.linkNotePlaceholder}
+              placeholder={crossLinks.linkNotePlaceholder}
               heading={link.linkTitle}
               footer={
                 <LinkNoteFooter

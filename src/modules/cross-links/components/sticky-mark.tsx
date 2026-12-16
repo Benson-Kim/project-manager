@@ -1,4 +1,4 @@
-import { messages } from "@/lib/messages";
+import { sticky } from "@/lib/messages/notes";
 import { stickyLeft } from "@/lib/sticky/palette";
 import { STICKY_COLOR_STYLES } from "@/lib/sticky/palette";
 import type { StickyColor } from "../schemas/location";
@@ -13,7 +13,7 @@ const SIZE_CLASS: Record<StickyMarkSize, string> = {
 };
 
 export const STICKY_MARK_TRIGGER =
-  "group inline-flex shrink-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
+  "group relative inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-sm after:absolute after:-inset-1 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
 
 const LIFT_CLASS =
   "rotate-1 drop-shadow-sm transition group-hover:rotate-0 group-hover:drop-shadow-md group-focus-visible:rotate-0 group-focus-visible:drop-shadow-md motion-reduce:transition-none";
@@ -88,8 +88,8 @@ export function FoldedNote({
     <button
       type="button"
       data-testid={testId}
-      aria-label={messages.sticky.show(label)}
-      title={messages.sticky.show(label)}
+      aria-label={sticky.show(label)}
+      title={sticky.show(label)}
       onClick={onOpen}
       style={{ left, top: `${y}px` }}
       className={`${STICKY_MARK_TRIGGER} pointer-events-auto absolute size-6 items-center justify-center`}

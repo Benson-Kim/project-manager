@@ -12,7 +12,7 @@ import {
 } from "../minutes-sections";
 import { richTextSchema } from "@/lib/rich-text/schema";
 import { visibilityScopeSchema, type VisibilityScope } from "@/lib/visibility";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import {
   DEFAULT_ACTION_STATUS,
   ON_HOLD_REASON_MAX,

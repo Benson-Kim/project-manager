@@ -39,10 +39,15 @@ vi.mock("mssql", () => {
   return { default: sql, ...sql };
 });
 
-vi.mock("../../../electron/sql-service", () => ({
+vi.mock("../windows-sql-service", () => ({
   isListening: vi.fn(),
   getServiceState: vi.fn(),
   startService: vi.fn(),
+  defaultWindowsSqlServiceAdapter: {
+    isListening: vi.fn(),
+    getServiceState: vi.fn(),
+    startService: vi.fn(),
+  },
 }));
 
 import { servesRequests } from "../../../electron/db";

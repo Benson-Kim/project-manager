@@ -100,7 +100,9 @@ describe("a pending cross-link does not outlive the person who picked it", () =>
     for (const file of ["header-actions", "sidebar-content"]) {
       expect(read(`src/components/shell/${file}.tsx`), file).toContain("<SignOutForm>");
     }
-    expect(read("src/lib/auth/client-storage.ts")).toContain("clearPendingCrossLink()");
+    const clientStorage = read("src/lib/auth/client-storage.ts");
+    expect(clientStorage).toContain("pm:pending-cross-link:v1");
+    expect(clientStorage).toContain("pm-pending-cross-link");
   });
 
   it("the idle sign-out clears it before the sign-out is requested", () => {

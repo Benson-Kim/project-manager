@@ -2,11 +2,11 @@
 
 import { createContext, useContext } from "react";
 import { Button } from "@/components/ui/button";
-import { messages } from "@/lib/messages";
+import { editPresence as editPresenceMessages } from "@/lib/messages/common";
 import type { EditSessionEntity } from "../schemas/edit-session";
 import { useEditSession, type EditSession } from "./use-edit-session";
 
-const M = messages.editPresence;
+const M = editPresenceMessages;
 
 function namesOf(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";

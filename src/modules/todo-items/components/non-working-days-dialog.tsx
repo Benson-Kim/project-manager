@@ -1,5 +1,8 @@
 "use client";
 
+import { people as peopleMessages } from "@/lib/messages/projects";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
@@ -12,7 +15,6 @@ import { Input, Select } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
 import { listPeopleAction } from "@/modules/people/actions";
 import { PersonFormDialog } from "@/modules/people/components/person-form-dialog";
 import type { Person } from "@/modules/people/schemas/person";
@@ -34,9 +36,9 @@ import {
   nonWorkingDayKindLabel,
 } from "./non-working-day-mark";
 
-const N = messages.todoItems.nonWorkingDays;
+const N = todoItemsMessages.nonWorkingDays;
 const ADD_PERSON: AddNew = {
-  label: messages.people.picker.addPerson,
+  label: peopleMessages.picker.addPerson,
   dialog: ({ name, onCreated, onClose }) => (
     <PersonFormDialog
       person={null}
@@ -48,7 +50,7 @@ const ADD_PERSON: AddNew = {
     />
   ),
 };
-const WEEKDAYS = messages.todoItems.repeat.weekdays;
+const WEEKDAYS = todoItemsMessages.repeat.weekdays;
 
 /**
  * Marking days not worked: a mini month, several days at a time, with what they are chosen once
@@ -215,7 +217,7 @@ function DayPicker({
           onDone();
         } else setSummary(result.error.message);
       } catch {
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errorsMessages.INTERNAL);
       }
     });
   };
@@ -234,7 +236,7 @@ function DayPicker({
           router.refresh();
         } else setSummary(result.error.message);
       } catch {
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errorsMessages.INTERNAL);
       }
     });
   };

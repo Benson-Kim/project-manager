@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import { messages } from "@/lib/messages";
+import { crossLinks } from "@/lib/messages/admin";
 import type { CrossLinkItem } from "../schemas/cross-link";
 import type { LocationAnchor, StickyColor } from "../schemas/location";
 import type { PageNoteItem } from "../schemas/page-note";
@@ -90,10 +90,8 @@ export function crossLinkMenuEntries(
           id,
           slug: "complete-link",
           label: (endpoint.passage
-            ? messages.crossLinks.completePassageLinkMenu
-            : messages.crossLinks.completeCrossLinkWithMenu)(
-            (pendingSource?.label ?? "").slice(0, 40),
-          ),
+            ? crossLinks.completePassageLinkMenu
+            : crossLinks.completeCrossLinkWithMenu)((pendingSource?.label ?? "").slice(0, 40)),
           run: () => {
             close();
             menu.completeCrossLink(endpoint);
@@ -103,9 +101,7 @@ export function crossLinkMenuEntries(
         return {
           id,
           slug: "add-link",
-          label: endpoint.passage
-            ? messages.crossLinks.addPassageLinkMenu
-            : messages.crossLinks.addCrossLinkMenu,
+          label: endpoint.passage ? crossLinks.addPassageLinkMenu : crossLinks.addCrossLinkMenu,
           run: () => {
             close();
             menu.startCrossLink(endpoint);
@@ -115,7 +111,7 @@ export function crossLinkMenuEntries(
         return {
           id,
           slug: "discard-link",
-          label: messages.crossLinks.discardCrossLinkMenu,
+          label: crossLinks.discardCrossLinkMenu,
           run: () => {
             close();
             menu.cancelPendingCrossLink();
@@ -125,7 +121,7 @@ export function crossLinkMenuEntries(
         return {
           id,
           slug: "add-note",
-          label: messages.crossLinks.addPageNoteMenu,
+          label: crossLinks.addPageNoteMenu,
           run: () => {
             close();
             menu.openAddPageNote(endpoint);

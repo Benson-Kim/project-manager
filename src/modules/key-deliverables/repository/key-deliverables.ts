@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { z } from "zod";
 import { execProc } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import {
@@ -38,7 +40,7 @@ import {
   type WbsData,
 } from "../schemas/key-deliverable";
 import type { DependencyType } from "../schemas/wbs-dependencies";
-import { buildWbs } from "../schemas/wbs";
+import { numberDeliverableOptions } from "../schemas/wbs";
 
 /**
  * KeyDeliverable repository — stored procedures only, every row
@@ -361,24 +363,43 @@ export interface DeliverableOption {
   label: string;
 }
 
+const deliverableOptionRowSchema = z.object({
+  KeyDeliverableId: z.number().int(),
+  ParentKeyDeliverableId: z.number().int().nullable(),
+  SortOrder: z.number().int(),
+  KeyRequirement: z.string().nullable(),
+});
+
+const listDeliverableOptionSeeds = cache(async (projectId: number, actorUserId: number) => {
+  const rows = await execProc("usp_KeyDeliverable_ListOptions", {
+    ProjectId: projectId,
+    ActorUserId: actorUserId,
+  });
+  return rows.map((raw) => {
+    const r = deliverableOptionRowSchema.parse(raw);
+    return {
+      id: r.KeyDeliverableId,
+      parentId: r.ParentKeyDeliverableId,
+      sortOrder: r.SortOrder,
+      name: r.KeyRequirement ?? "",
+    };
+  });
+});
+
 /**
- * The project's deliverables for a picker, in breakdown order with their WBS numbering. Reads the
- * same breakdown as the editor, so the numbers a person sees in the WBS are the ones they pick by.
+ * The project's deliverables for a picker, in breakdown order with their WBS numbering.
+ * Cached per request by primitive `(projectId, actorUserId)` so option objects never bypass React
+ * `cache()`, backed by usp_KeyDeliverable_ListOptions so pickers skip full row joins.
  */
 export async function listDeliverableOptions(
   projectId: number,
   actorUserId: number,
   { workPackagesOnly = false }: { workPackagesOnly?: boolean } = {},
 ): Promise<DeliverableOption[]> {
-  const { items } = await getWbs(projectId, actorUserId);
-  const wbs = buildWbs(items);
-  // The work packages are the breakdown's top level, as governance reports read them.
-  const ids = workPackagesOnly ? wbs.rootIds : wbs.order;
-  return ids.map((id) => {
-    const node = wbs.nodes.get(id)!;
-    const name = node.item.name.trim();
-    return { id, label: name ? `${node.code} ${name}` : node.code };
-  });
+  return numberDeliverableOptions(
+    await listDeliverableOptionSeeds(projectId, actorUserId),
+    workPackagesOnly,
+  );
 }
 
 /*

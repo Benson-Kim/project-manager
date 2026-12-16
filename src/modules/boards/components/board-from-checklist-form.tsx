@@ -6,14 +6,14 @@ import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import { checklists as checklistsMessages } from "@/lib/messages/boards";
+import { firstError } from "@/lib/action-error";
 import { createBoardFromChecklistAction } from "../actions";
 import { BOARD_METHODS, type BoardMethod } from "../schemas/board";
 import { BOARD_NAME_MAX } from "../schemas/board-rules";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.checklists;
+const M = checklistsMessages;
 
 /** Names a board made from one checklist, picks Kanban or Scrum, and opens the new board. */
 export function BoardFromChecklistForm({

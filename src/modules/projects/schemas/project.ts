@@ -3,12 +3,14 @@ import type { ListSort } from "@/lib/list-params";
 import { LOOKUP_LABEL_MAX } from "@/lib/lookup-lists";
 import { actorAccessSchema } from "@/lib/auth/actor-access";
 import { ACCESS_LEVELS } from "@/lib/auth/types";
-import { projectGovernanceModeColumn } from "@/modules/governance/schemas/settings";
-import { PROGRESS_ROLLUP_MODES } from "@/modules/key-deliverables/schemas/wbs";
-import { WORKING_DAYS_MODES } from "@/modules/key-deliverables/schemas/work-calendar";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
+import { projectGovernanceModeColumn } from "@/lib/governance-mode";
+import { PROGRESS_ROLLUP_MODES, WORKING_DAYS_MODES } from "@/lib/deliverable-modes";
 
 /** Live projects one non-Admin may have created; usp_Project_AssertCreateRoom enforces it. */
 export const ACTIVE_PROJECT_LIMIT = 200;
+
+export { rowVerSchema };
 
 /**
  * Project (app.Project ← tblProjectFramework) — zod contracts for the
@@ -17,7 +19,6 @@ export const ACTIVE_PROJECT_LIMIT = 200;
  * DATETIME2 as Date, BIT as boolean and CAST(RowVer AS BIGINT) as a
  * string/number (coerced to number here).
  */
-export const rowVerSchema = z.coerce.number().int().nonnegative();
 
 /**
  * The labels a project is aligned to, as usp_Project_{Create,GetById,Update} return them:

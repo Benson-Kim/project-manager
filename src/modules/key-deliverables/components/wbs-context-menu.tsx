@@ -5,12 +5,13 @@ import { createPortal } from "react-dom";
 import { TONES } from "@/components/ui/tones";
 import { formatDate } from "@/lib/format";
 import type { OptionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { crossLinks as crossLinksMessages } from "@/lib/messages/admin";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { useCrossLinkMenu } from "@/modules/cross-links/components/context-menu-bridge";
 import { isSameEndpoint } from "@/modules/cross-links/schemas/location";
 import type { WbsNode } from "../schemas/wbs";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 /** One menu entry. */
 export interface MenuCommand {
@@ -132,7 +133,7 @@ export function WbsContextMenu({
   const [subPlace, setSubPlace] = useState<{ left: number; top: number } | null>(null);
 
   const item = node.item;
-  const name = item.name || messages.keyDeliverables.deliverableFallback(item.id);
+  const name = item.name || keyDeliverablesMessages.deliverableFallback(item.id);
   const current = item.status;
   const dated = node.start !== null && node.end !== null;
 
@@ -243,20 +244,20 @@ export function WbsContextMenu({
     };
     const cmds: MenuCommand[] = [
       {
-        label: messages.crossLinks.addCrossLinkMenu,
+        label: crossLinksMessages.addCrossLinkMenu,
         testId: "wbs-menu-cl-add-link",
         run: () => cl.startCrossLink(endpoint),
       },
     ];
     if (cl.pendingSource && !isSameEndpoint(cl.pendingSource, endpoint)) {
       cmds.push({
-        label: messages.crossLinks.completeCrossLinkWithMenu(cl.pendingSource.label.slice(0, 40)),
+        label: crossLinksMessages.completeCrossLinkWithMenu(cl.pendingSource.label.slice(0, 40)),
         testId: "wbs-menu-cl-complete-link",
         run: () => cl.completeCrossLink(endpoint),
       });
     }
     cmds.push({
-      label: messages.crossLinks.addPageNoteMenu,
+      label: crossLinksMessages.addPageNoteMenu,
       testId: "wbs-menu-cl-add-note",
       run: () => cl.openAddPageNote(endpoint),
     });

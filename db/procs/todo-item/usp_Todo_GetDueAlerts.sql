@@ -26,7 +26,8 @@ BEGIN
     DECLARE @NowDate DATE = CAST(@Now AS DATE);
     DECLARE @NowTime TIME(0) = CAST(@Now AS TIME(0));
 
-    SELECT a.TodoAlertId,
+    SELECT TOP (200)
+           a.TodoAlertId,
            a.TodoItemId,
            t.[TodoItem],
            a.AlertDay,
@@ -51,6 +52,7 @@ BEGIN
       AND (
             a.AlertDay < @NowDate
             OR (a.AlertDay = @NowDate AND (a.AlertTime IS NULL OR a.AlertTime <= @NowTime))
-          );
+          )
+    ORDER BY a.AlertDay ASC, a.AlertTime ASC, a.TodoAlertId ASC;
 END;
 GO

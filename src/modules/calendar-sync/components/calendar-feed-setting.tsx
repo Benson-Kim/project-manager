@@ -9,11 +9,12 @@ import { Input } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDateTime } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { calendarSync as calendarSyncMessages } from "@/lib/messages/projects";
 import { createCalendarFeedAction, revokeCalendarFeedAction } from "../actions";
 import type { CalendarFeed } from "../repository/calendar-feed";
 
-const M = messages.calendarSync.feed;
+const M = calendarSyncMessages.feed;
 
 /**
  * The signed-in person's private calendar subscription link (ADR-0086 §2.1). A new link's address
@@ -34,7 +35,7 @@ export function CalendarFeedSetting({ feed }: { feed: CalendarFeed | null }) {
       try {
         await work();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };

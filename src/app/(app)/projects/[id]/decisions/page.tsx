@@ -9,6 +9,7 @@ import { flattenSearchParams, initialViewOf, parseListParams } from "@/lib/list-
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
 import { buildNewEntityHref, guardProjectScope } from "@/lib/project-page-helpers";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
 import { DecisionSheet } from "@/modules/decisions/components/decision-sheet";
@@ -73,7 +74,11 @@ export default async function DecisionsPage({
           listDecisions(p, session.userId, projectId, filters, size),
         ),
       ),
-      getListPreference(session.userId, "decisions").catch(() => null),
+      withNonOutageFallback(
+        getListPreference(session.userId, "decisions"),
+        "decisions.listPref",
+        null,
+      ),
       selectedId ? orNull(getDecisionById(selectedId, session.userId)) : null,
       getProjectPermissions(projectId, session.userId),
       loadLookupLists(DECISION_LISTS, session),

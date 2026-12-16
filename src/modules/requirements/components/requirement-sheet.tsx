@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { Sheet } from "@/components/ui/dialog";
 import type { MultiSelectOption } from "@/components/ui/form/multi-select";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import type { CanvasItem } from "../schemas/canvas";
 import type { LinkRule } from "../schemas/link-rules";
 import type { RequirementOption, RequirementRow } from "../schemas/requirement";
@@ -65,10 +65,10 @@ export function RequirementSheet({
       }}
       title={
         requirement
-          ? messages.requirements.typeWithRef(typeCell(requirement), requirement.Ref)
+          ? requirementsMessages.typeWithRef(typeCell(requirement), requirement.Ref)
           : initialParent
-            ? messages.requirements.addSubRequirementUnder(initialParent.Ref)
-            : messages.requirements.newRequirement
+            ? requirementsMessages.addSubRequirementUnder(initialParent.Ref)
+            : requirementsMessages.newRequirement
       }
     >
       {open ? (

@@ -7,11 +7,12 @@ import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { actions, feedback } from "@/lib/messages/common";
+import { financials } from "@/lib/messages/financials";
 import { createFinancialAction } from "../actions";
 import { useFinancialAction } from "./use-financial-action";
 
-const M = messages.financials;
+const M = financials;
 
 export interface TemplateChoice {
   id: number;
@@ -40,7 +41,7 @@ export function NewFinancialDialog({
     action.run(
       () => createFinancialAction({ projectId, title, templateId, firstFiscalYear: firstYear }),
       {
-        success: messages.feedback.created,
+        success: feedback.created,
         onSuccess: (data) => {
           setOpen(false);
           router.push(`/projects/${projectId}/financials/budget?f=${data.financialId}`);
@@ -96,10 +97,10 @@ export function NewFinancialDialog({
           </Field>
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setOpen(false)}>
-              {messages.actions.cancel}
+              {actions.cancel}
             </Button>
             <Button type="submit" pending={action.pending} data-testid="create-financial">
-              {messages.actions.create}
+              {actions.create}
             </Button>
           </div>
         </form>

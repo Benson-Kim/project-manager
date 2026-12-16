@@ -2,12 +2,12 @@
 
 import { createContext, useContext } from "react";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { timeOffConflict } from "../non-working-days";
 import type { NonWorkingDay } from "../schemas/non-working-day";
 import { NON_WORKING_DAY_EMOJI } from "./non-working-day-mark";
 
-const N = messages.todoItems.nonWorkingDays;
+const N = todoItemsMessages.nonWorkingDays;
 
 /**
  * The time off the page loaded (ADR-0089), for every view of its to-dos: the list, the board,

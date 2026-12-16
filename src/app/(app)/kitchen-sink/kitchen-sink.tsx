@@ -22,7 +22,8 @@ import { Toolbar } from "@/components/ui/toolbar";
 import { useToast } from "@/components/ui/toast";
 import { useAnnouncer } from "@/components/ui/announcer";
 import type { LookupList, LookupLists, SaveLookupListInput } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { actions, app, confirmDelete, errors, feedback, list } from "@/lib/messages/common";
+import { projects } from "@/lib/messages/projects";
 
 const demoSchema = z.object({
   name: z.string().trim().min(1, "Enter a name").max(50),
@@ -125,7 +126,7 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
       <PageHeader
         title="Kitchen sink"
         action={
-          <Button onClick={() => toast({ variant: "success", title: messages.feedback.saved })}>
+          <Button onClick={() => toast({ variant: "success", title: feedback.saved })}>
             Success toast
           </Button>
         }
@@ -145,7 +146,7 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
             <Button pending>Pending</Button>
             <Button
               variant="secondary"
-              onClick={() => toast({ variant: "error", title: messages.errors.INTERNAL })}
+              onClick={() => toast({ variant: "error", title: errors.INTERNAL })}
             >
               Error toast
             </Button>
@@ -154,8 +155,8 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
               onClick={() =>
                 toast({
                   variant: "info",
-                  title: messages.feedback.deleted,
-                  action: { label: messages.actions.undo, onAction: () => announce("Restored") },
+                  title: feedback.deleted,
+                  action: { label: actions.undo, onAction: () => announce("Restored") },
                 })
               }
             >
@@ -179,8 +180,8 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
             onSubmit={(e) => {
               e.preventDefault();
               const valid = form.validate(e.currentTarget);
-              setSummary(valid ? null : messages.errors.VALIDATION);
-              if (valid) toast({ variant: "success", title: messages.feedback.saved });
+              setSummary(valid ? null : errors.VALIDATION);
+              if (valid) toast({ variant: "success", title: feedback.saved });
             }}
           >
             <ErrorSummary message={summary} />
@@ -190,7 +191,7 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
             <Field label="Category" name="category" errors={form.errors.category}>
               <Select name="category" defaultValue="">
                 <option value="" disabled>
-                  {messages.list.filter}
+                  {list.filter}
                 </option>
                 <option value="a">Category A</option>
                 <option value="b">Category B</option>
@@ -230,7 +231,7 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
             </Field>
             <Switch name="active" label="Active" defaultChecked />
             <div>
-              <Button type="submit">{messages.actions.save}</Button>
+              <Button type="submit">{actions.save}</Button>
             </div>
           </form>
         </section>
@@ -258,7 +259,7 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
             title="Dialog title"
             description="One sentence of context."
           >
-            <Button onClick={() => setDialogOpen(false)}>{messages.actions.close}</Button>
+            <Button onClick={() => setDialogOpen(false)}>{actions.close}</Button>
           </Dialog>
           <Sheet open={sheetOpen} onOpenChange={setSheetOpen} title="Sheet title">
             <p className="text-sm text-ink-muted">Record detail and edit forms render here.</p>
@@ -266,12 +267,12 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
           <ConfirmDialog
             open={confirmOpen}
             onOpenChange={setConfirmOpen}
-            title={messages.confirmDelete.title("record", "Demo")}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
+            title={confirmDelete.title("record", "Demo")}
+            body={confirmDelete.body}
+            confirmLabel={actions.delete}
             onConfirm={() => {
               setConfirmOpen(false);
-              toast({ variant: "success", title: messages.feedback.deleted });
+              toast({ variant: "success", title: feedback.deleted });
             }}
           />
         </section>
@@ -297,11 +298,8 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
             States
           </h2>
           <div className="flex flex-col gap-3">
-            <EmptyState title={messages.list.emptyTitle} body="Create the first record." />
-            <ErrorState
-              title={messages.list.errorTitle}
-              onRetry={() => announce(messages.app.retry)}
-            />
+            <EmptyState title={list.emptyTitle} body="Create the first record." />
+            <ErrorState title={list.errorTitle} onRetry={() => announce(app.retry)} />
             <ListSkeleton rows={2} />
           </div>
         </section>
@@ -312,8 +310,8 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
           </h2>
           <Toolbar>
             <label className="flex-1">
-              <span className="sr-only">{messages.list.search}</span>
-              <Input name="q" type="search" placeholder={messages.list.search} />
+              <span className="sr-only">{list.search}</span>
+              <Input name="q" type="search" placeholder={list.search} />
             </label>
           </Toolbar>
           <div className="mt-3">
@@ -322,7 +320,7 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
                 <div className="mb-3 max-w-xs">
                   <Field label="Status" name="ks-status">
                     <ListSelect list="project.status" name="ks-status" defaultValue="In progress">
-                      <option value="">{messages.projects.none}</option>
+                      <option value="">{projects.none}</option>
                     </ListSelect>
                   </Field>
                 </div>
@@ -368,14 +366,14 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
                     <Button
                       variant="danger"
                       onClick={() => {
-                        toast({ variant: "success", title: messages.feedback.deleted });
+                        toast({ variant: "success", title: feedback.deleted });
                         clear();
                       }}
                     >
-                      {messages.actions.delete} ({ids.length})
+                      {actions.delete} ({ids.length})
                     </Button>
                   )}
-                  empty={<EmptyState title={messages.list.emptyTitle} />}
+                  empty={<EmptyState title={list.emptyTitle} />}
                 />
               </ListEditorHost>
             </LookupListsProvider>

@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import { checklists } from "@/lib/messages/boards";
+import { actions } from "@/lib/messages/common";
+import { firstError } from "@/lib/action-error";
 import { createChecklistAction, renameChecklistAction } from "../actions";
 import { CHECKLIST_NAME_MAX, type Checklist } from "../schemas/checklist";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.checklists;
+const M = checklists;
 
 /** Names a new checklist and opens it, or with `rename`, renames the open one. */
 export function ChecklistForm({
@@ -69,7 +70,7 @@ export function ChecklistForm({
       </Field>
       <DialogActions onCancel={onDone}>
         <Button type="submit" pending={pending} data-testid="checklist-save">
-          {rename ? messages.actions.save : M.create}
+          {rename ? actions.save : M.create}
         </Button>
       </DialogActions>
     </form>

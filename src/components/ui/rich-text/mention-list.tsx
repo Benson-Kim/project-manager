@@ -2,7 +2,7 @@
 
 import type { Editor } from "@tiptap/react";
 import { useMemo } from "react";
-import { messages } from "@/lib/messages";
+import { mentions as mentionsMessages } from "@/lib/messages/notes";
 import {
   insertMention,
   matchPeople,
@@ -10,7 +10,7 @@ import {
   type MentionQuery,
 } from "./mention-extensions";
 
-const M = messages.mentions;
+const M = mentionsMessages;
 
 /**
  * The list `@` opens, at the caret. The arrow keys and Enter are handled inside

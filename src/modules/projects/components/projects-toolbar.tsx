@@ -5,7 +5,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { closeAfterBlur } from "@/components/ui/form/close-after-blur";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { list as listMessages } from "@/lib/messages/common";
+import { projects as projectsMessages } from "@/lib/messages/projects";
 import { searchProjectsAction } from "../actions";
 import type { ProjectSearchRow } from "../schemas/project";
 import { ListFilter } from "@/components/ui/data-view/list-filter";
@@ -98,7 +99,7 @@ export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
     <Toolbar>
       <div className="relative min-w-0 flex-1">
         <label>
-          <span className="sr-only">{messages.list.search}</span>
+          <span className="sr-only">{listMessages.search}</span>
           <input
             type="search"
             role="combobox"
@@ -111,7 +112,7 @@ export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
                 : undefined
             }
             autoComplete="off"
-            placeholder={messages.list.search}
+            placeholder={listMessages.search}
             data-testid="projects-search"
             className="min-h-10 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink"
             value={query}
@@ -123,7 +124,7 @@ export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
         <ul
           id={listboxId}
           role="listbox"
-          aria-label={messages.projects.jumpToProject}
+          aria-label={projectsMessages.jumpToProject}
           hidden={!open}
           className="absolute z-(--z-dropdown) mt-1 max-h-60 w-full overflow-auto rounded-lg border border-line bg-surface-raised shadow-lg"
         >
@@ -150,15 +151,15 @@ export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
       <ListFilter
         list="project.status"
         param="status"
-        label={messages.projects.status}
-        allLabel={messages.projects.allStatuses}
+        label={projectsMessages.status}
+        allLabel={projectsMessages.allStatuses}
         testId="filter-status"
       />
       <ListFilter
         list="project.priority"
         param="priority"
-        label={messages.projects.priority}
-        allLabel={messages.projects.allPriorities}
+        label={projectsMessages.priority}
+        allLabel={projectsMessages.allPriorities}
         testId="filter-priority"
       />
       {children}

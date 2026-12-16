@@ -7,7 +7,12 @@ import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { TONES } from "@/components/ui/tones";
 import { formatDate, toDateInput } from "@/lib/format";
 import { OPTION_COLORS, type OptionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { lookupLists as lookupListsMessages } from "@/lib/messages/common";
+import {
+  projects as projectsMessages,
+  visibility as visibilityMessages,
+} from "@/lib/messages/projects";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { StakeholderMultiSelect } from "@/modules/stakeholders/components/stakeholder-picker";
 import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeholder-options";
 import { withoutPick, withPick } from "@/modules/stakeholders/stakeholder-picks";
@@ -24,7 +29,7 @@ import { BRANCH_LAYOUTS, type BranchLayout } from "./wbs-diagram-layout";
 import { Segmented } from "./wbs-segmented";
 import { TaskMeetingActions } from "./task-meeting-actions";
 
-const K = messages.keyDeliverables;
+const K = keyDeliverablesMessages;
 const P = K.wbs.panel;
 const S = K.schedule;
 
@@ -206,11 +211,11 @@ export function WbsDetailsPanel({
               onChange={(event) => on.update({ priority: event.target.value || null })}
               className={field}
             >
-              <option value="">{messages.projects.none}</option>
+              <option value="">{projectsMessages.none}</option>
             </ListSelect>
           </Labelled>
         ) : (
-          <ReadOnly label={K.priority} value={item.priority ?? messages.projects.none} />
+          <ReadOnly label={K.priority} value={item.priority ?? projectsMessages.none} />
         )}
 
         {canEdit && !parent ? (
@@ -370,8 +375,8 @@ export function WbsDetailsPanel({
                 type="button"
                 role="radio"
                 aria-checked={item.color === color}
-                aria-label={color ? messages.lookupLists.colors[color] : P.levelColour}
-                title={color ? messages.lookupLists.colors[color] : P.levelColour}
+                aria-label={color ? lookupListsMessages.colors[color] : P.levelColour}
+                title={color ? lookupListsMessages.colors[color] : P.levelColour}
                 disabled={!canEdit}
                 data-testid={`wbs-details-colour-${color ?? "level"}`}
                 onClick={() => item.color !== color && on.update({ color })}
@@ -384,7 +389,7 @@ export function WbsDetailsPanel({
         </div>
 
         {canEdit ? (
-          <Labelled label={messages.visibility.label}>
+          <Labelled label={visibilityMessages.label}>
             <VisibilitySelect
               value={item.visibilityScope ?? "Shared"}
               isExternal={isExternal}
@@ -395,11 +400,11 @@ export function WbsDetailsPanel({
           </Labelled>
         ) : (
           <ReadOnly
-            label={messages.visibility.label}
+            label={visibilityMessages.label}
             value={
               (item.visibilityScope ?? "Shared") === "Internal"
-                ? messages.visibility.internal
-                : messages.visibility.shared
+                ? visibilityMessages.internal
+                : visibilityMessages.shared
             }
           />
         )}

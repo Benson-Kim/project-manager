@@ -57,12 +57,12 @@ import { todoAlertFormSchema, updateTodoAlertFormSchema } from "../schemas/todo-
 import { pushSubscriptionInput } from "../schemas/alert-subscription";
 import { deleteTodoItemInput, dueSoonDaysInput, reorderTodoItemInput } from "../schemas/todo-item";
 import { deleteTodoAlertInput, rowVerSchema } from "../schemas/todo-alert";
-import { queueOwnCalendarSync } from "@/modules/calendar-sync/own-calendars";
+import { notifyTodoSaved } from "@/lib/todo-sync-hook";
 
 /** Once a save lands, the person's calendars get the change after the reply. */
 async function syncedAfter<T>(ctx: { session: { userId: number } }, saved: Promise<T>): Promise<T> {
   const result = await saved;
-  await queueOwnCalendarSync(ctx.session.userId);
+  await notifyTodoSaved(ctx.session.userId);
   return result;
 }
 

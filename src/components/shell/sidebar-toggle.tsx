@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
 import { CollapseIcon } from "./shell-icons";
 import {
   applySidebar,
@@ -71,10 +71,10 @@ export function SidebarToggle({
   return (
     <button
       type="button"
-      aria-label={messages.app.sidebarToggle}
+      aria-label={app.sidebarToggle}
       aria-expanded={!collapsed}
       aria-controls={controls}
-      title={collapsed ? messages.app.expandSidebar : messages.app.collapseSidebar}
+      title={collapsed ? app.expandSidebar : app.collapseSidebar}
       data-testid="sidebar-toggle"
       className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
       onClick={onToggle}

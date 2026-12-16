@@ -2,13 +2,13 @@
 
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
 import { responsibilityCsv, type CsvRow } from "../schemas/responsibility-csv";
 import type { ResponsibilityFramework } from "../schemas/responsibility-frameworks";
 import type { ResponsibilityGrid } from "../schemas/responsibility-grid";
 import type { ResponsibilityMember } from "../schemas/responsibility-matrix";
 
-const t = messages.responsibility;
+const t = responsibilityMessages;
 
 interface Props {
   framework: ResponsibilityFramework;

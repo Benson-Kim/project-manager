@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { notes as notesMessages } from "@/lib/messages/notes";
 import { notePrintHref } from "../../note-links";
 import type { NoteRow, NoteSectionRow, NoteTabRow } from "../../schemas/note";
 import type { NotebookWithNotes } from "../../schemas/notebook";
@@ -10,7 +11,7 @@ import { formatPageNumber } from "../../notebook/page-model";
 import type { PageBlockViews } from "./block-views";
 import { PrintedBlocks } from "./printed-blocks";
 
-const M = messages.notes;
+const M = notesMessages;
 
 /**
  * Print preview (ADR-0084): every page of the open tab as it will come out of the printer —
@@ -63,7 +64,7 @@ export function PrintPreview({
               onClick={onClose}
               className="rounded-lg px-3 py-1.5 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
-              {messages.actions.close}
+              {actionsMessages.close}
             </button>
             <button
               type="button"

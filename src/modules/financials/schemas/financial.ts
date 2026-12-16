@@ -2,7 +2,7 @@ import { z } from "zod";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { messages } from "@/lib/messages";
 import type { AttachmentRow } from "@/modules/file-storage/schemas/attachment";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { currencyOrNone } from "@/lib/currency/currencies";
 import {
   centsFromDb,
@@ -11,7 +11,12 @@ import {
   microsToFraction,
   parseMoney,
 } from "../calc/money";
-import { toDocumentDto, toDocumentFiles, type DocumentDto } from "./documents";
+import {
+  savedDocumentRowSchema,
+  toDocumentDto,
+  toDocumentFiles,
+  type DocumentDto,
+} from "./documents";
 import {
   budgetAmountText,
   fiscalYearSchema,
@@ -406,6 +411,126 @@ export function toSheetDto(sets: unknown[][]): SheetDto {
       return { id: s.StageId, number: s.StageNumber, name: s.Name };
     }),
   };
+}
+
+/** Shapes the seven bulk result sets returned by usp_Financial_ExportProject into per-financial sheets. */
+export function toExportSheets(sets: unknown[][]): SheetDto[] {
+  const [
+    financialRows = [],
+    profileRows = [],
+    lineRows = [],
+    amountRows = [],
+    transactionRows = [],
+    documentRows = [],
+    supplierRows = [],
+  ] = sets;
+
+  const suppliers: SupplierOptionDto[] = supplierRows.map((raw) => {
+    const s = supplierOptionRowSchema.parse(raw);
+    return {
+      id: s.SupplierId,
+      name: s.SupplierName?.trim() || `#${s.SupplierId}`,
+      contractStart: s.ContractStartDate,
+      contractEnd: s.ContractEndDate,
+      isDeleted: s.IsDeleted,
+    };
+  });
+
+  const amountsByLine = new Map<number, Record<number, string>>();
+  for (const raw of amountRows) {
+    const a = amountRowSchema.extend({ FinancialId: z.number().int() }).parse(raw);
+    const forLine = amountsByLine.get(a.FinancialLineId) ?? {};
+    forLine[a.FiscalYear] = money(a.Amount);
+    amountsByLine.set(a.FinancialLineId, forLine);
+  }
+
+  const groupByFinancial = <T extends { FinancialId: number }, V>(
+    rows: unknown[],
+    schema: z.ZodType<T>,
+    map: (row: T) => V,
+  ): Map<number, V[]> => {
+    const grouped = new Map<number, V[]>();
+    for (const raw of rows) {
+      const parsed = schema.parse(raw);
+      const list = grouped.get(parsed.FinancialId) ?? [];
+      list.push(map(parsed));
+      grouped.set(parsed.FinancialId, list);
+    }
+    return grouped;
+  };
+
+  const profilesByFin = groupByFinancial(
+    profileRows,
+    taxProfileRowSchema.extend({ FinancialId: z.number().int() }),
+    (p) => ({
+      id: p.FinancialTaxProfileId,
+      name: p.Name,
+      rate: fraction(p.Rate),
+      steps: stepsJson
+        .parse(JSON.parse(p.Steps))
+        .map((s) => ({ fromFiscalYear: s.fromFiscalYear, rate: fraction(s.rate) })),
+    }),
+  );
+
+  const linesByFin = groupByFinancial(
+    lineRows,
+    sheetLineRowSchema.extend({ FinancialId: z.number().int() }),
+    (l) => ({
+      id: l.FinancialLineId,
+      section: l.Section,
+      description: l.Description,
+      costCategory: l.CostCategory,
+      fundingSource: l.FundingSource,
+      supplier: l.Supplier,
+      glAccount: l.GlAccount,
+      taxProfileId: l.FinancialTaxProfileId,
+      isRecurrent: l.IsRecurrent,
+      comments: l.Comments,
+      supplierId: l.SupplierId,
+      keyDeliverableId: l.KeyDeliverableId,
+      wbsBudget: l.WbsBudget === null ? null : money(l.WbsBudget),
+      amounts: amountsByLine.get(l.FinancialLineId) ?? {},
+      stageId: l.StageId ?? null,
+      rowVer: l.RowVer,
+    }),
+  );
+
+  const txByFin = groupByFinancial(
+    transactionRows,
+    transactionRowSchema.extend({ FinancialId: z.number().int() }),
+    (t) => ({
+      id: t.FinancialTransactionId,
+      lineId: t.FinancialLineId,
+      fiscalYear: t.FiscalYear,
+      date: t.TransactionDate,
+      reference: t.Reference,
+      description: t.Description,
+      amount: money(t.Amount),
+      taxRate: fraction(t.TaxRate),
+      kind: t.TransactionKind,
+      commitmentId: t.CommitmentId,
+      purchaseOrderRef: t.PurchaseOrderRef,
+      supplierId: t.SupplierId,
+      isForecast: t.IsForecast ?? false,
+      rowVer: t.RowVer,
+    }),
+  );
+
+  const docsByFin = groupByFinancial(documentRows, savedDocumentRowSchema, (d) => toDocumentDto(d));
+
+  return financialRows.map((raw) => {
+    const financial = toFinancialDto(financialRowSchema.parse(raw));
+    return {
+      financial,
+      profiles: profilesByFin.get(financial.id) ?? [],
+      lines: linesByFin.get(financial.id) ?? [],
+      transactions: txByFin.get(financial.id) ?? [],
+      documents: docsByFin.get(financial.id) ?? [],
+      documentFiles: {},
+      suppliers,
+      stages: [],
+    };
+  });
 }
 
 // ── Inputs ───────────────────────────────────────────────────────────────────

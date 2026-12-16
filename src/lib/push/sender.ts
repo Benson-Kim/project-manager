@@ -1,6 +1,15 @@
 import webpush from "web-push";
-import type { PushDeliveryRow } from "@/modules/todo-items/schemas/alert-subscription";
 import { getPushConfig } from "./config";
+
+export interface PushDeliveryTarget {
+  TodoAlertId: number;
+  TodoItemId: number;
+  TodoItem: string | null;
+  Endpoint: string;
+  P256dh: string;
+  Auth: string;
+  ExpirationTimeUtc: Date | null;
+}
 
 export const PUSH_REQUEST_TIMEOUT_MS = 5_000;
 
@@ -30,7 +39,7 @@ export function isPermanentPushFailure(error: unknown): boolean {
   );
 }
 
-export async function sendTodoAlertPush(delivery: PushDeliveryRow): Promise<void> {
+export async function sendTodoAlertPush(delivery: PushDeliveryTarget): Promise<void> {
   const title = delivery.TodoItem || "To-do alert";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

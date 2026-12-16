@@ -214,7 +214,9 @@ describe("the dialog arranges the same columns the table shows", () => {
     const text = source(VIEW);
     const save = text.slice(text.indexOf("const saveLayout ="));
     const body = save.slice(0, save.indexOf("\n  };"));
-    expect(body.match(/messages\.datasheet\.layoutNotSaved/g)).toHaveLength(2);
+    expect(body.match(/(?:messages\.datasheet|datasheetMessages)\.layoutNotSaved/g)).toHaveLength(
+      2,
+    );
     expect(body).toContain(".catch(");
   });
 });

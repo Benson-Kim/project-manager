@@ -6,6 +6,7 @@ import { guardProjectScope } from "@/lib/project-page-helpers";
 import { orNotFound } from "@/lib/row-access";
 import { permissionCheck } from "@/lib/auth/rbac";
 import { NotebookPage } from "@/modules/notes/components/notebook-page";
+import { loadNotebookPageExtras } from "@/modules/notes/queries/load-notebook-page-data";
 import { getNoteWorkspace } from "@/modules/notes/repository/notes";
 import { getProjectAccessInfo } from "@/modules/projects/repository/project-access";
 import { getProjectCached } from "../../get-project";
@@ -31,10 +32,18 @@ export default async function NotePage({
   const noteId = parseProjectId(rawNoteId);
   if (projectId === null || noteId === null) notFound();
 
-  const [workspace, access, project] = await Promise.all([
+  const [workspace, access, project, preloaded] = await Promise.all([
     orNotFound(getNoteWorkspace(noteId, session.userId)),
     getProjectAccessInfo(projectId, session.userId),
     orNotFound(getProjectCached(projectId, session.userId)),
+    orNotFound(
+      loadNotebookPageExtras({
+        noteId,
+        projectId,
+        userId: session.userId,
+        username: session.username,
+      }),
+    ),
   ]);
   const allows = permissionCheck(access);
   if (!allows("notes:read")) notFound();
@@ -46,6 +55,7 @@ export default async function NotePage({
       allows={allows}
       project={{ name: project.ProjectName, canShareTemplates: access.level === "Manager" }}
       isExternal={access.isExternal}
+      preloaded={preloaded}
     />
   );
 }

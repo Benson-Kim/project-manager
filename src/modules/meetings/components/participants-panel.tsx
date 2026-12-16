@@ -11,7 +11,9 @@ import { Select } from "@/components/ui/form/inputs";
 import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { useToast } from "@/components/ui/toast";
 import { PANEL_BODY, PANEL_SHELL } from "@/components/ui/panel-styles";
-import { messages } from "@/lib/messages";
+import { actions, app, feedback } from "@/lib/messages/common";
+import { meetings } from "@/lib/messages/meetings";
+import { stakeholders } from "@/lib/messages/projects";
 import { StakeholderQuickCreate } from "@/modules/stakeholders/components/stakeholder-quick-create";
 import { getLastMeetingAttendeesAction, setParticipantsAction } from "../actions";
 import type { MeetingRoster, RosterEntry } from "../schemas/meeting";
@@ -40,7 +42,7 @@ import {
 import { notifySaved } from "@/lib/cross-window";
 import { useEditGate } from "@/modules/edit-sessions/components/edit-presence";
 
-const M = messages.meetings;
+const M = meetings;
 const NO_CHOICES: Choices = new Map();
 const INPUT = "min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink";
 
@@ -243,7 +245,6 @@ export function ParticipantsPanel({
     setConflict(false);
     markClean();
     router.refresh();
-    notifySaved();
   };
 
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -272,8 +273,8 @@ export function ParticipantsPanel({
         }
         setChoices((current) => choicesAfterSave(sentEntries, stored, sent, current));
         setPicked(undefined);
-        toast({ variant: "success", title: messages.feedback.saved });
-        announce(messages.feedback.saved);
+        toast({ variant: "success", title: feedback.saved });
+        announce(feedback.saved);
         router.refresh();
         notifySaved();
       } else if (result.error.code === "UNAUTHENTICATED") {
@@ -378,7 +379,7 @@ export function ParticipantsPanel({
               href={`/projects/${projectId}/stakeholders`}
               className="inline-flex min-h-11 items-center font-medium text-accent"
             >
-              {messages.stakeholders.viewStakeholders}
+              {stakeholders.viewStakeholders}
             </Link>
           </div>
         ) : null}
@@ -437,7 +438,7 @@ export function ParticipantsPanel({
             ) : null}
             {!canEdit ? (
               <p id={`${searchId}-read-only`} className="sr-only">
-                {messages.app.readOnly}
+                {app.readOnly}
               </p>
             ) : null}
             {visible.length === 0 ? (
@@ -468,7 +469,7 @@ export function ParticipantsPanel({
                   disabled={!dirty}
                   data-testid="participants-save"
                 >
-                  {messages.actions.save}
+                  {actions.save}
                 </Button>
               </div>
             ) : null}
@@ -643,7 +644,7 @@ function ParticipantRow({
             onClick={() => onChair(entry)}
             data-testid="participant-chair"
             title={M.chairHint}
-            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold capitalize tracking-wider transition-colors ${
+            className={`inline-flex min-h-6 shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] font-bold capitalize tracking-wider transition-colors ${
               isChair
                 ? "border-accent bg-accent text-white"
                 : "border-line text-ink-muted hover:bg-surface-soft hover:text-ink"
@@ -704,13 +705,14 @@ function ParticipantRow({
           <button
             type="button"
             onClick={() => onRemove(entry)}
-            title={messages.actions.delete}
-            className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1 text-ink-muted hover:text-danger hover:bg-danger-soft rounded text-base leading-none"
+            aria-label={`${actions.delete} ${displayName}`}
+            title={actions.delete}
+            className="flex size-7 items-center justify-center rounded text-base leading-none text-ink-muted opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus:opacity-100 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
           >
             ×
           </button>
         ) : (
-          <span className="w-5" />
+          <span className="w-7" />
         )}
       </div>
     </fieldset>

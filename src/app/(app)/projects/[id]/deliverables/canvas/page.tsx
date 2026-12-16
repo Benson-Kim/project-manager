@@ -61,31 +61,38 @@ export default async function RequirementCanvasPage({
   if (projectId === null) notFound();
 
   const raw = flattenSearchParams(await searchParams);
-  const [canvases, allows, deliverableOptions] = await Promise.all([
+  const inspectId = parsePositiveInt32(raw.inspect);
+  const inspecting = inspectId !== null;
+  const isNew = raw.id === "new";
+  const [
+    canvases,
+    allows,
+    deliverableOptions,
+    linkRules,
+    inspectedRaw,
+    inspectedLinks,
+    prefetchedLinkOptions,
+  ] = await Promise.all([
     orNotFound(listCanvases(projectId, session.userId)),
     getProjectPermissions(projectId, session.userId),
     orNotFound(listDeliverableOptions(projectId, session.userId)),
+    listLinkRules(session.userId),
+    inspecting ? orNull(getRequirementById(inspectId, session.userId)) : null,
+    inspecting ? orNull(listRequirementLinks(inspectId, session.userId)) : null,
+    inspecting || isNew ? orNotFound(listRequirementOptions(projectId, session.userId)) : [],
   ]);
   if (!allows("requirements:read")) notFound();
   const filter = parseWbsFilter(raw.wbs);
   const listed = filterCanvases(canvases, filter);
   const canvas = pickCanvas(canvases, listed, raw.canvas);
-  const inspectId = parsePositiveInt32(raw.inspect);
-  const inspecting = inspectId !== null;
   const canCreate = allows("requirements:create");
-  const isNew = raw.id === "new";
-  const [items, links, linkRules, inspectedRaw, inspectedLinks, linkOptions] = canvas
+  const linkOptions = inspecting || (isNew && canCreate) ? prefetchedLinkOptions : [];
+  const [items, links] = canvas
     ? await Promise.all([
         listCanvasItems(canvas.RequirementCanvasId, session.userId),
         listCanvasLinks(canvas.RequirementCanvasId, session.userId),
-        listLinkRules(session.userId),
-        inspecting ? orNull(getRequirementById(inspectId, session.userId)) : null,
-        inspecting ? orNull(listRequirementLinks(inspectId, session.userId)) : null,
-        inspecting || (isNew && canCreate)
-          ? orNotFound(listRequirementOptions(projectId, session.userId))
-          : [],
       ])
-    : [[], [], [], null, null, []];
+    : [[], []];
   const inspected = guardProjectScope(inspectedRaw, projectId);
   const canEdit = allows("requirements:update");
   const wbsParam = wbsFilterParam(filter);

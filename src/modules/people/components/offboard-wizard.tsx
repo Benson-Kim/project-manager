@@ -11,18 +11,22 @@ import { Select } from "@/components/ui/form/inputs";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import {
+  assignments as assignmentsMessages,
+  people as peopleMessages,
+} from "@/lib/messages/projects";
 import { assignedEntity } from "@/modules/assignments/schemas/assignment";
 import { offboardPersonAction, previewOffboardAction } from "../actions";
 import { offboardProjects, reassignmentPlan, type OffboardProject } from "../offboard";
 import type { Person } from "../schemas/person";
 
-const P = messages.people;
-const E = messages.assignments.entities;
+const P = peopleMessages;
+const E = assignmentsMessages.entities;
 
 const entityLabel = (name: string) => {
   const entity = assignedEntity(name);
-  return entity ? E[entity] : messages.assignments.otherRecord;
+  return entity ? E[entity] : assignmentsMessages.otherRecord;
 };
 
 /**
@@ -62,7 +66,7 @@ export function OffboardWizard({
         else setError(result.error.message);
       })
       .catch(() => {
-        if (live) setError(messages.errors.INTERNAL);
+        if (live) setError(errorsMessages.INTERNAL);
       });
     return () => {
       live = false;
@@ -95,7 +99,7 @@ export function OffboardWizard({
         }
       } catch {
         setConfirming(false);
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };

@@ -10,7 +10,13 @@ import { Input, Textarea } from "@/components/ui/form/inputs";
 import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
-import { messages } from "@/lib/messages";
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  feedback,
+} from "@/lib/messages/common";
+import { objectives } from "@/lib/messages/projects";
 import type { ObjectiveRow } from "../schemas/objective";
 import { objectiveFormSchema, updateObjectiveFormSchema } from "../schemas/objective-form";
 import { createObjectiveAction, deleteObjectiveAction, updateObjectiveAction } from "../actions";
@@ -40,6 +46,13 @@ export function ObjectiveSheet({
 
   const close = () => update({ id: null });
 
+  const recordKey = objective ? objective.ObjectiveId : isNew ? "new" : "closed";
+  const serverKey = objective
+    ? `${objective.ObjectiveId}:${objective.RowVer}`
+    : isNew
+      ? "new"
+      : "closed";
+
   const {
     pending,
     summary,
@@ -54,13 +67,18 @@ export function ObjectiveSheet({
     setShowUnsaved,
     requestClose,
     discardAndNavigate,
+    formKey,
+    shownRowVer,
   } = useSheetFormActions({
     isEdit: objective !== null,
     onSuccess: close,
     form,
+    recordKey,
+    serverKey,
+    rowVer: objective?.RowVer ?? 0,
     createAction: createObjectiveAction,
     copy: {
-      name: objective?.ObjectiveText ?? messages.objectives.newObjective,
+      name: objective?.ObjectiveText ?? objectives.newObjective,
       identity: ["objectiveId", "rowVer"],
     },
     updateAction: updateObjectiveAction,
@@ -77,13 +95,10 @@ export function ObjectiveSheet({
         onOpenChange={(next) => {
           if (!next) requestClose();
         }}
-        title={
-          objective
-            ? (objective.ObjectiveText ?? messages.app.untitled)
-            : messages.objectives.newObjective
-        }
+        title={objective ? (objective.ObjectiveText ?? app.untitled) : objectives.newObjective}
       >
         <form
+          key={formKey}
           noValidate
           onChange={canEdit ? markDirty : undefined}
           onBlur={canEdit ? form.onBlur : undefined}
@@ -97,13 +112,13 @@ export function ObjectiveSheet({
           {objective ? (
             <>
               <input type="hidden" name="objectiveId" value={objective.ObjectiveId} />
-              <input type="hidden" name="rowVer" value={objective.RowVer} />
+              <input type="hidden" name="rowVer" value={shownRowVer} />
             </>
           ) : null}
 
           <fieldset disabled={!canEdit} className="flex flex-col gap-5">
             <Field
-              label={messages.objectives.objectiveText}
+              label={objectives.objectiveText}
               name="objectiveText"
               errors={form.errors.objectiveText}
             >
@@ -114,21 +129,17 @@ export function ObjectiveSheet({
               />
             </Field>
             <Field
-              label={messages.objectives.qMeasurable}
+              label={objectives.qMeasurable}
               name="qMeasurable"
               errors={form.errors.qMeasurable}
             >
               <Input name="qMeasurable" defaultValue={objective?.QMeasurable ?? ""} />
             </Field>
-            <Field
-              label={messages.objectives.qSuccess}
-              name="qSuccess"
-              errors={form.errors.qSuccess}
-            >
+            <Field label={objectives.qSuccess} name="qSuccess" errors={form.errors.qSuccess}>
               <RichTextEditor name="qSuccess" defaultValue={objective?.QSuccess} />
             </Field>
             <Field
-              label={messages.objectives.qAlignmentStrategy}
+              label={objectives.qAlignmentStrategy}
               name="qAlignmentStrategy"
               errors={form.errors.qAlignmentStrategy}
             >
@@ -139,11 +150,11 @@ export function ObjectiveSheet({
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (
               <Button type="submit" pending={pending} data-testid="objective-save">
-                {messages.actions.save}
+                {actions.save}
               </Button>
             ) : null}
             <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
+              {actions.cancel}
             </Button>
             {objective && canDelete ? (
               <Button
@@ -152,7 +163,7 @@ export function ObjectiveSheet({
                 data-testid="objective-delete"
                 onClick={() => setConfirmDelete(true)}
               >
-                {messages.actions.delete}
+                {actions.delete}
               </Button>
             ) : null}
           </div>
@@ -162,15 +173,13 @@ export function ObjectiveSheet({
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title={messages.confirmDelete.title(
-              messages.objectives.entity,
-              objective.ObjectiveText ?? messages.app.untitled,
+            title={confirmDeleteMessages.title(
+              objectives.entity,
+              objective.ObjectiveText ?? app.untitled,
             )}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
-            onConfirm={() =>
-              onDelete({ objectiveId: objective.ObjectiveId, rowVer: objective.RowVer })
-            }
+            body={confirmDeleteMessages.body}
+            confirmLabel={actions.delete}
+            onConfirm={() => onDelete({ objectiveId: objective.ObjectiveId, rowVer: shownRowVer })}
             pending={pending}
           />
         ) : null}
@@ -178,9 +187,9 @@ export function ObjectiveSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
         pending={false}
       />

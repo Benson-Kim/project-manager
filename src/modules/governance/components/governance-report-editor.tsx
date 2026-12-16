@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { DownloadMenu } from "@/components/ui/download-menu";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
-import { BinIcon, EditIcon } from "@/components/ui/action-icons";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { SaveButton } from "@/components/ui/save-button";
@@ -17,8 +16,9 @@ import { Field } from "@/components/ui/form/field";
 import { Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
 import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { notifySaved } from "@/lib/cross-window";
-import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { errors } from "@/lib/messages/common";
+import { governance } from "@/lib/messages/governance";
+import { visibility } from "@/lib/messages/projects";
 import type { VisibilityScope } from "@/lib/visibility";
 import { RAG_STATUSES, type RagStatus } from "../schemas/stage-tolerance";
 import {
@@ -29,8 +29,6 @@ import {
 } from "../actions";
 import { unmetCriteria } from "../domain/quality-criteria";
 import {
-  APPROVAL_STATUSES,
-  type ApprovalStatus,
   type GovernanceReportDetail,
   type ReportApproval,
   type ReportBody,
@@ -39,9 +37,15 @@ import {
 } from "../schemas/report";
 import type { ReportPages } from "../exports/pdf-report";
 import { ReportBlocksView } from "./report-blocks-view";
+import {
+  ReportCoverPanels,
+  namedRow as named,
+  type ApprovalRow,
+  type RecipientRow,
+} from "./report-cover-panels";
 import type { DocumentBlock } from "../exports/report-document";
 
-const R = messages.governance.reports;
+const R = governance.reports;
 const F = R.fields;
 
 type FieldKey = keyof typeof F;
@@ -118,29 +122,7 @@ const BUSINESS_CASE_KEYS: FieldKey[] = [
   "aggregatedRiskExposure",
 ];
 
-/** Whether a row has been given a name, which is what makes it a row worth saving. */
-const named = (row: { name: string }) => row.name.trim() !== "";
-
 type SaveKind = "draft" | "release" | "approvals" | "distribution";
-
-interface ApprovalRow {
-  clientKey: string;
-  approverUserId: string;
-  name: string;
-  title: string;
-  signatureText: string;
-  approvalStatus: ApprovalStatus;
-  dateOfIssue: string;
-}
-
-interface RecipientRow {
-  clientKey: string;
-  stakeholderId: string;
-  name: string;
-  title: string;
-  dateOfIssue: string;
-}
-
 const emptyToNull = (value: string) => (value.trim() === "" ? null : value);
 const toId = (value: string) => (value === "" ? null : Number(value));
 const idValue = (value: number | null) => (value === null ? "" : String(value));
@@ -376,7 +358,7 @@ export function GovernanceReportEditor({
       try {
         await work();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errors.INTERNAL);
       }
     });
   }
@@ -721,12 +703,12 @@ export function GovernanceReportEditor({
                 >
                   {RAG_STATUSES.map((rag) => (
                     <option key={rag} value={rag}>
-                      {messages.governance.rag[rag]}
+                      {governance.rag[rag]}
                     </option>
                   ))}
                 </Select>
               </Field>
-              <Field label={messages.visibility.label} name="visibilityScope">
+              <Field label={visibility.label} name="visibilityScope">
                 <VisibilitySelect
                   value={visibilityScope}
                   disabled={draftInputsDisabled}
@@ -770,10 +752,10 @@ export function GovernanceReportEditor({
                       disabled={draftInputsDisabled}
                       onChange={(e) => setStatusPack(key, e.target.value)}
                     >
-                      <option value="">{messages.governance.rag.none}</option>
+                      <option value="">{governance.rag.none}</option>
                       {RAG_STATUSES.map((rag) => (
                         <option key={rag} value={rag}>
-                          {messages.governance.rag[rag]}
+                          {governance.rag[rag]}
                         </option>
                       ))}
                     </Select>
@@ -857,260 +839,64 @@ export function GovernanceReportEditor({
             </Card>
           ) : null}
 
-          <Card
-            id="report-approvals"
-            title={R.approvals}
-            testId="report-approvals"
-            flush
-            action={
-              canEdit ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="compact"
-                    disabled={editingApprovalRow !== null && !named(editingApprovalRow)}
-                    onClick={() => {
-                      approvalsRevRef.current += 1;
-                      rowKeySeqRef.current += 1;
-                      const clientKey = `approval-new-${rowKeySeqRef.current}`;
-                      setApprovals((rows) => [
-                        ...rows.filter(named),
-                        {
-                          clientKey,
-                          approverUserId: "",
-                          name: "",
-                          title: "",
-                          signatureText: "",
-                          approvalStatus: "Pending",
-                          dateOfIssue: "",
-                        },
-                      ]);
-                      setEditingApprovalKey(clientKey);
-                    }}
-                  >
-                    {R.addApprover}
-                  </Button>
-                  <SaveButton
-                    size="compact"
-                    dirty={approvalsDirty}
-                    pending={busyWith("approvals")}
-                    disabled={pending && busy !== "approvals"}
-                    onClick={saveApprovals}
-                    data-testid="save-approvals"
-                  >
-                    {R.saveApprovals}
-                  </SaveButton>
-                </>
-              ) : null
-            }
-          >
-            {approvals.length === 0 ? (
-              <p className="px-4 py-3 text-xs text-ink-muted">{R.noApprovals}</p>
-            ) : (
-              <ul className="divide-y divide-line">
-                {approvals.map((row) =>
-                  editingApprovalKey === row.clientKey ? (
-                    <li
-                      key={row.clientKey}
-                      className="flex flex-col gap-3 bg-surface-sunken px-4 py-3"
-                    >
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label={R.approverName} name={`approval-name-${row.clientKey}`}>
-                          <Input
-                            autoFocus
-                            value={row.name}
-                            maxLength={255}
-                            onChange={(e) => editApproval(row.clientKey, { name: e.target.value })}
-                          />
-                        </Field>
-                        <Field label={R.approverTitle} name={`approval-title-${row.clientKey}`}>
-                          <Input
-                            value={row.title}
-                            maxLength={255}
-                            onChange={(e) => editApproval(row.clientKey, { title: e.target.value })}
-                          />
-                        </Field>
-                        <Field label={R.approvalStatus} name={`approval-status-${row.clientKey}`}>
-                          <Select
-                            value={row.approvalStatus}
-                            onChange={(e) =>
-                              editApproval(row.clientKey, {
-                                approvalStatus: e.target.value as ApprovalStatus,
-                              })
-                            }
-                          >
-                            {APPROVAL_STATUSES.map((status) => (
-                              <option key={status} value={status}>
-                                {R.statuses[status]}
-                              </option>
-                            ))}
-                          </Select>
-                        </Field>
-                        <Field label={R.dateOfIssue} name={`approval-date-${row.clientKey}`}>
-                          <Input
-                            type="date"
-                            value={row.dateOfIssue}
-                            onChange={(e) =>
-                              editApproval(row.clientKey, { dateOfIssue: e.target.value })
-                            }
-                          />
-                        </Field>
-                      </div>
-                      <RowEditEnd
-                        name={row.name}
-                        onRemove={() => removeApproval(row.clientKey)}
-                        onDone={closeApproval}
-                      />
-                    </li>
-                  ) : (
-                    <PersonRow
-                      key={row.clientKey}
-                      name={row.name}
-                      title={row.title}
-                      date={row.dateOfIssue}
-                      status={
-                        <Badge
-                          value={R.statuses[row.approvalStatus]}
-                          tone={STATUS_TONES[row.approvalStatus]}
-                        />
-                      }
-                      canEdit={canEdit}
-                      onEdit={() => {
-                        closeApproval();
-                        setEditingApprovalKey(row.clientKey);
-                      }}
-                      onRemove={() => removeApproval(row.clientKey)}
-                    />
-                  ),
-                )}
-              </ul>
-            )}
-          </Card>
-
-          <Card
-            id="report-distribution"
-            title={R.distribution}
-            testId="report-distribution"
-            flush
-            action={
-              canEdit ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="compact"
-                    disabled={editingRecipientRow !== null && !named(editingRecipientRow)}
-                    onClick={() => {
-                      recipientsRevRef.current += 1;
-                      rowKeySeqRef.current += 1;
-                      const clientKey = `recipient-new-${rowKeySeqRef.current}`;
-                      setRecipients((rows) => [
-                        ...rows.filter(named),
-                        { clientKey, stakeholderId: "", name: "", title: "", dateOfIssue: "" },
-                      ]);
-                      setEditingRecipientKey(clientKey);
-                    }}
-                  >
-                    {R.addRecipient}
-                  </Button>
-                  <SaveButton
-                    size="compact"
-                    dirty={recipientsDirty}
-                    pending={busyWith("distribution")}
-                    disabled={pending && busy !== "distribution"}
-                    onClick={saveDistribution}
-                    data-testid="save-distribution"
-                  >
-                    {R.saveDistribution}
-                  </SaveButton>
-                </>
-              ) : null
-            }
-          >
-            {recipients.length === 0 ? (
-              <p className="px-4 py-3 text-xs text-ink-muted">{R.noDistribution}</p>
-            ) : (
-              <ul className="divide-y divide-line">
-                {recipients.map((row) =>
-                  editingRecipientKey === row.clientKey ? (
-                    <li
-                      key={row.clientKey}
-                      className="flex flex-col gap-3 bg-surface-sunken px-4 py-3"
-                    >
-                      <div className="grid gap-3 sm:grid-cols-3">
-                        <Field label={R.approverName} name={`recipient-name-${row.clientKey}`}>
-                          <Input
-                            autoFocus
-                            value={row.name}
-                            maxLength={255}
-                            onChange={(e) => editRecipient(row.clientKey, { name: e.target.value })}
-                          />
-                        </Field>
-                        <Field label={R.approverTitle} name={`recipient-title-${row.clientKey}`}>
-                          <Input
-                            value={row.title}
-                            maxLength={255}
-                            onChange={(e) =>
-                              editRecipient(row.clientKey, { title: e.target.value })
-                            }
-                          />
-                        </Field>
-                        <Field label={R.dateOfIssue} name={`recipient-date-${row.clientKey}`}>
-                          <Input
-                            type="date"
-                            value={row.dateOfIssue}
-                            onChange={(e) =>
-                              editRecipient(row.clientKey, { dateOfIssue: e.target.value })
-                            }
-                          />
-                        </Field>
-                      </div>
-                      <RowEditEnd
-                        name={row.name}
-                        onRemove={() => removeRecipient(row.clientKey)}
-                        onDone={closeRecipient}
-                      />
-                    </li>
-                  ) : (
-                    <PersonRow
-                      key={row.clientKey}
-                      name={row.name}
-                      title={row.title}
-                      date={row.dateOfIssue}
-                      canEdit={canEdit}
-                      onEdit={() => {
-                        closeRecipient();
-                        setEditingRecipientKey(row.clientKey);
-                      }}
-                      onRemove={() => removeRecipient(row.clientKey)}
-                    />
-                  ),
-                )}
-              </ul>
-            )}
-          </Card>
-
-          <Card id="report-revisions" title={R.revisions} flush>
-            <ul className="divide-y divide-line">
-              {revisions.map((revision) => (
-                <li
-                  key={revision.revisionId}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2"
-                >
-                  <span className="rounded-full bg-surface-sunken px-1.5 text-xs font-medium tabular-nums text-ink">
-                    {revision.versionLabel}
-                  </span>
-                  <span className="min-w-0 flex-1 text-sm text-ink">
-                    {revision.summaryOfChanges ?? R.notSet}
-                  </span>
-                  <span className="text-xs text-ink-muted tabular-nums">
-                    {revision.revisionDate ? formatDate(revision.revisionDate) : R.notSet}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+          <ReportCoverPanels
+            canEdit={canEdit}
+            pending={pending}
+            busyKind={busy}
+            approvals={approvals}
+            approvalsDirty={approvalsDirty}
+            editingApprovalKey={editingApprovalKey}
+            canAddApprover={editingApprovalRow === null || named(editingApprovalRow)}
+            onAddApprover={() => {
+              approvalsRevRef.current += 1;
+              rowKeySeqRef.current += 1;
+              const clientKey = `approval-new-${rowKeySeqRef.current}`;
+              setApprovals((rows) => [
+                ...rows.filter(named),
+                {
+                  clientKey,
+                  approverUserId: "",
+                  name: "",
+                  title: "",
+                  signatureText: "",
+                  approvalStatus: "Pending",
+                  dateOfIssue: "",
+                },
+              ]);
+              setEditingApprovalKey(clientKey);
+            }}
+            startEditApproval={(clientKey) => {
+              closeApproval();
+              setEditingApprovalKey(clientKey);
+            }}
+            editApproval={editApproval}
+            removeApproval={removeApproval}
+            closeApproval={closeApproval}
+            saveApprovals={saveApprovals}
+            recipients={recipients}
+            recipientsDirty={recipientsDirty}
+            editingRecipientKey={editingRecipientKey}
+            canAddRecipient={editingRecipientRow === null || named(editingRecipientRow)}
+            onAddRecipient={() => {
+              recipientsRevRef.current += 1;
+              rowKeySeqRef.current += 1;
+              const clientKey = `recipient-new-${rowKeySeqRef.current}`;
+              setRecipients((rows) => [
+                ...rows.filter(named),
+                { clientKey, stakeholderId: "", name: "", title: "", dateOfIssue: "" },
+              ]);
+              setEditingRecipientKey(clientKey);
+            }}
+            startEditRecipient={(clientKey) => {
+              closeRecipient();
+              setEditingRecipientKey(clientKey);
+            }}
+            editRecipient={editRecipient}
+            removeRecipient={removeRecipient}
+            closeRecipient={closeRecipient}
+            saveDistribution={saveDistribution}
+            revisions={revisions}
+          />
         </div>
 
         <aside
@@ -1129,114 +915,6 @@ export function GovernanceReportEditor({
           </div>
         </aside>
       </div>
-    </div>
-  );
-}
-
-const STATUS_TONES: Record<ApprovalStatus, "green" | "red" | "gray"> = {
-  Approved: "green",
-  Rejected: "red",
-  Pending: "gray",
-};
-
-/**
- * An approver or recipient as one line of the list, the alert rows' shape: name and title on the
- * left; the date of issue and, for an approver, the status in fixed columns so every row lines
- * up; then Edit and Remove.
- */
-function PersonRow({
-  name,
-  title,
-  date,
-  status,
-  canEdit,
-  onEdit,
-  onRemove,
-}: {
-  name: string;
-  title: string;
-  date: string;
-  status?: React.ReactNode;
-  canEdit: boolean;
-  onEdit: () => void;
-  onRemove: () => void;
-}) {
-  const who = (
-    <>
-      <span className="truncate text-sm text-ink group-hover/who:text-accent">{name}</span>
-      {title ? <span className="truncate text-xs text-ink-muted">{title}</span> : null}
-    </>
-  );
-  return (
-    <li className="flex items-center gap-3 px-4 py-2">
-      {canEdit ? (
-        <button
-          type="button"
-          onClick={onEdit}
-          className="group/who flex min-w-0 flex-1 items-baseline gap-2 rounded-md text-left focus-visible:outline-2 focus-visible:outline-focus"
-        >
-          {who}
-        </button>
-      ) : (
-        <span className="flex min-w-0 flex-1 items-baseline gap-2">{who}</span>
-      )}
-      <span className="w-20 shrink-0 text-right text-xs text-ink-muted tabular-nums">
-        {date ? formatDate(date) : ""}
-      </span>
-      {status ? <span className="flex w-20 shrink-0 justify-end">{status}</span> : null}
-      {canEdit ? (
-        <div className="flex shrink-0 gap-0.5 text-ink-muted">
-          <Button
-            type="button"
-            size="mini"
-            variant="ghost"
-            aria-label={R.editRow(name)}
-            onClick={onEdit}
-          >
-            <EditIcon />
-          </Button>
-          <Button
-            type="button"
-            size="mini"
-            variant="ghost"
-            aria-label={R.removeRowOf(name)}
-            className="hover:text-danger"
-            onClick={onRemove}
-          >
-            <BinIcon />
-          </Button>
-        </div>
-      ) : null}
-    </li>
-  );
-}
-
-/** The foot of a row open for editing: Remove at the left, Done at the right. */
-function RowEditEnd({
-  name,
-  onRemove,
-  onDone,
-}: {
-  name: string;
-  onRemove: () => void;
-  onDone: () => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <Button
-        type="button"
-        size="mini"
-        variant="ghost"
-        className="text-ink-muted hover:text-danger"
-        aria-label={name ? R.removeRowOf(name) : undefined}
-        onClick={onRemove}
-      >
-        <BinIcon />
-        {R.removeRow}
-      </Button>
-      <Button type="button" size="mini" variant="secondary" onClick={onDone}>
-        {R.done}
-      </Button>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { dayInZone } from "@/lib/local-time";
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { messages } from "@/lib/messages";
 import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
 import { answerFeed, feedTimeZone } from "@/modules/calendar-sync/feed-route";
@@ -20,30 +21,33 @@ const REFRESH_MINUTES = 60;
 
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return answerFeed(request, async () => {
-    const origin = publicOrigin();
-    if (origin === null || !token.endsWith(".ics")) return null;
-    const owner = await resolveCalendarFeed(token.slice(0, -4));
-    if (owner === null) return null;
-    const now = new Date();
-    const timeZone = feedTimeZone(owner.timeZone);
-    const today = dayInZone(timeZone, now);
-    const events = await loadTodoEvents({
-      actorUserId: owner.userId,
-      projectId: null,
-      onlyMine: true,
-      window: feedWindow(today),
-      today,
-      origin,
-    });
-    const body = icsCalendar({
-      name: messages.calendarSync.calendarName,
-      product: "To-dos",
-      events,
-      timeZone,
-      now,
-      refreshMinutes: REFRESH_MINUTES,
-    });
-    return { body, fileName: "modulus-todos.ics" };
-  });
+  return withRequestContext(request, () =>
+    answerFeed(request, async () => {
+      const origin = publicOrigin();
+      if (origin === null || !token.endsWith(".ics")) return null;
+      const owner = await resolveCalendarFeed(token.slice(0, -4));
+      if (owner === null) return null;
+      enrichRequestContext({ userId: owner.userId });
+      const now = new Date();
+      const timeZone = feedTimeZone(owner.timeZone);
+      const today = dayInZone(timeZone, now);
+      const events = await loadTodoEvents({
+        actorUserId: owner.userId,
+        projectId: null,
+        onlyMine: true,
+        window: feedWindow(today),
+        today,
+        origin,
+      });
+      const body = icsCalendar({
+        name: messages.calendarSync.calendarName,
+        product: "To-dos",
+        events,
+        timeZone,
+        now,
+        refreshMinutes: REFRESH_MINUTES,
+      });
+      return { body, fileName: "modulus-todos.ics" };
+    }),
+  );
 }

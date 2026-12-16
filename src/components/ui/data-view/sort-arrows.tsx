@@ -1,11 +1,11 @@
-import { messages } from "@/lib/messages";
+import { list as listMessages } from "@/lib/messages/common";
 import type { HeaderSort } from "./sorting";
 
 /** What a sort button does, in words: its accessible name and tooltip. */
 export function sortLabel(header: string, state: HeaderSort): string {
-  if (state.active === "asc") return messages.list.sortedAscending(header);
-  if (state.active === "desc") return messages.list.sortedDescending(header);
-  return messages.list.sortBy(header);
+  if (state.active === "asc") return listMessages.sortedAscending(header);
+  if (state.active === "desc") return listMessages.sortedDescending(header);
+  return listMessages.sortBy(header);
 }
 
 export function SortArrows({ state }: { state: HeaderSort }) {

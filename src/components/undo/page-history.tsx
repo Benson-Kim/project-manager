@@ -13,7 +13,7 @@ import {
 } from "react";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { pageHistory as pageHistoryMessages } from "@/lib/messages/common";
 import {
   EMPTY_HISTORY,
   nextStep,
@@ -141,14 +141,12 @@ export function PageHistoryProvider({ children }: { children: ReactNode }) {
       running.current = false;
       setBusy(false);
       if (outcome === "done") {
-        const said =
-          direction === "undo" ? messages.pageHistory.undone : messages.pageHistory.redone;
+        const said = direction === "undo" ? pageHistoryMessages.undone : pageHistoryMessages.redone;
         announce(said(step.label));
         router.refresh();
         notifySaved();
       } else {
-        const title =
-          outcome === "stale" ? messages.pageHistory.stale : messages.pageHistory.failed;
+        const title = outcome === "stale" ? pageHistoryMessages.stale : pageHistoryMessages.failed;
         toast({ variant: outcome === "stale" ? "warning" : "error", title });
         if (outcome === "stale") router.refresh();
       }

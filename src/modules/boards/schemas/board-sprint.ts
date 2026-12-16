@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { BOARD_SPRINT_GOAL_MAX, BOARD_SPRINT_NAME_MAX, SPRINT_STATES } from "./board-rules";
 
 /**

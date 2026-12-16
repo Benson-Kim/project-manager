@@ -1,12 +1,12 @@
 "use client";
 
-import { PackageRequirementsButton } from "@/modules/boards/components/package-requirements";
+import { PackageRequirementsButton } from "@/components/boards/package-requirements";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { buttonClass } from "@/components/ui/button-styles";
 import { Select } from "@/components/ui/form/inputs";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { REQUIREMENT_TYPES, typeLabel } from "../schemas/requirement-types";
 
 /**
@@ -33,7 +33,7 @@ export function RequirementsToolbar({
     <Toolbar>
       <SearchInput testId="requirements-search" />
       <label>
-        <span className="sr-only">{messages.requirements.type}</span>
+        <span className="sr-only">{requirementsMessages.type}</span>
         <Select
           name="type"
           data-testid="filter-type"
@@ -41,10 +41,10 @@ export function RequirementsToolbar({
           onChange={(e) => update({ type: e.target.value || null })}
           className="w-auto"
         >
-          <option value="">{messages.requirements.allTypes}</option>
+          <option value="">{requirementsMessages.allTypes}</option>
           {REQUIREMENT_TYPES.map((type) => (
             <option key={type} value={type}>
-              {messages.requirements.typeWithCode(typeLabel(type), type)}
+              {requirementsMessages.typeWithCode(typeLabel(type), type)}
             </option>
           ))}
         </Select>
@@ -54,14 +54,14 @@ export function RequirementsToolbar({
         className={buttonClass("ghost")}
         data-testid="export-requirements-csv"
       >
-        {messages.requirements.exportCsv}
+        {requirementsMessages.exportCsv}
       </a>
       <a
         href={`${base}/pdf${query}`}
         className={buttonClass("ghost")}
         data-testid="export-requirements-pdf"
       >
-        {messages.requirements.exportPdf}
+        {requirementsMessages.exportPdf}
       </a>
       {canPackage ? <PackageRequirementsButton projectId={projectId} /> : null}
       {children}

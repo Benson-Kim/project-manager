@@ -7,7 +7,7 @@ import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { PasswordInput } from "@/components/ui/form/password-input";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
-import { messages } from "@/lib/messages";
+import { auth } from "@/lib/messages/common";
 import type { ActionResult } from "@/lib/action";
 import { signInWithDatabase, type DesktopDatabaseBridge } from "@/lib/desktop-database";
 import { loginAction } from "@/modules/auth/actions";
@@ -57,8 +57,8 @@ export function LoginForm() {
       }}
       className="flex flex-col gap-4"
     >
-      <ErrorSummary message={serverError} title={messages.auth.loginErrorTitle} />
-      <Field label={messages.auth.username} name="username" errors={form.errors.username}>
+      <ErrorSummary message={serverError} title={auth.loginErrorTitle} />
+      <Field label={auth.username} name="username" errors={form.errors.username}>
         <Input
           name="username"
           value={username}
@@ -71,7 +71,7 @@ export function LoginForm() {
           required
         />
       </Field>
-      <Field label={messages.auth.password} name="password" errors={form.errors.password}>
+      <Field label={auth.password} name="password" errors={form.errors.password}>
         <PasswordInput
           name="password"
           value={password}
@@ -82,11 +82,7 @@ export function LoginForm() {
         />
       </Field>
       <Button type="submit" pending={pending}>
-        {connecting
-          ? messages.auth.connecting
-          : pending
-            ? messages.auth.signingIn
-            : messages.auth.signIn}
+        {connecting ? auth.connecting : pending ? auth.signingIn : auth.signIn}
       </Button>
     </form>
   );

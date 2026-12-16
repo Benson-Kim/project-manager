@@ -7,12 +7,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { messages } from "@/lib/messages";
+import { sticky as stickyMessages } from "@/lib/messages/notes";
 import { readWrittenText } from "@/lib/sticky/editable-text";
 import { STICKY_COLORS, STICKY_COLOR_STYLES, type StickyColor } from "@/lib/sticky/palette";
 import { stickyTextParts } from "@/lib/sticky/text-links";
 
-const M = messages.sticky;
+const M = stickyMessages;
 
 /**
  * The words on a note, with a folder path or an address on a line of its own left as a link to

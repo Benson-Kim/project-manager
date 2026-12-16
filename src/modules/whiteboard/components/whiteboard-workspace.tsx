@@ -14,7 +14,8 @@ import {
 import { usePrintWhenReady } from "@/components/ui/print-button";
 import { SaveDot } from "@/components/ui/save-dot";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { conflictRecovery } from "@/lib/messages/common";
+import { whiteboard as M } from "@/lib/messages/diagrams";
 import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
 import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
 import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
@@ -31,8 +32,6 @@ import { useWhiteboardSave } from "./use-whiteboard-save";
 import type { BoardControls } from "./whiteboard-canvas";
 import { WhiteboardMenu } from "./whiteboard-menu";
 
-const M = messages.whiteboard;
-
 const WhiteboardCanvas = dynamic(() => import("./whiteboard-canvas"), { ssr: false });
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
@@ -40,7 +39,7 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   unsaved: M.unsaved,
   saving: M.saving,
   failed: M.saveFailed,
-  conflict: messages.conflictRecovery.status,
+  conflict: conflictRecovery.status,
   tooLarge: M.tooLarge,
 };
 
@@ -79,15 +78,28 @@ export function WhiteboardWorkspace({
   boards: readonly WhiteboardSummary[];
   can: { create: boolean; update: boolean; delete: boolean };
 }) {
-  const [{ scene: initial, readable }] = useState(() => readBoardScene(row.BoardJson));
+  const [shownRow, setShownRow] = useState(row);
+  const [canvasSeq, setCanvasSeq] = useState(0);
+  const [pendingReload, setPendingReload] = useState(false);
+  const [{ scene: initial, readable }, setParsedInitial] = useState(() =>
+    readBoardScene(row.BoardJson),
+  );
   const presence = useEditSession({
     entity: EDIT_SESSION_ENTITIES.whiteboard.name,
-    entityId: row.WhiteboardId,
+    entityId: shownRow.WhiteboardId,
     canEdit: can.update && readable,
   });
   const canEdit = can.update && readable && !presence.viewOnly;
   const [scene, setScene] = useState(initial);
-  const saver = useWhiteboardSave(row.WhiteboardId, row.RowVer, scene, canEdit);
+  const saver = useWhiteboardSave(shownRow.WhiteboardId, shownRow.RowVer, scene, canEdit);
+  if (row !== shownRow && (pendingReload || saver.status === "saved")) {
+    const nextParsed = readBoardScene(row.BoardJson);
+    setShownRow(row);
+    setParsedInitial(nextParsed);
+    setScene(nextParsed.scene);
+    setCanvasSeq((seq) => seq + 1);
+    setPendingReload(false);
+  }
   const router = useRouter();
   const unfilledCopy = useRef<WhiteboardSummary | null>(null);
   const problem =
@@ -96,9 +108,19 @@ export function WhiteboardWorkspace({
   const [board, setBoard] = useState<BoardControls | null>(null);
   const printing = usePrintBoard(board);
   const drawn = (): BoardScene => board?.flush() ?? scene;
+  const discardAndReload = () => {
+    const clean = readBoardScene(shownRow.BoardJson);
+    setParsedInitial(clean);
+    setScene(clean.scene);
+    saver.reset(clean.scene, shownRow.RowVer);
+    setCanvasSeq((seq) => seq + 1);
+    setPendingReload(true);
+    router.refresh();
+  };
   const recovery: ConflictRecovery = {
+    discard: discardAndReload,
     unsavedCopy: () => ({
-      fileName: copyFileName(messages.conflictRecovery.fileName(row.Name), "json"),
+      fileName: copyFileName(conflictRecovery.fileName(shownRow.Name), "json"),
       type: "application/json",
       content: JSON.stringify(drawn()),
     }),
@@ -108,7 +130,7 @@ export function WhiteboardWorkspace({
             create: () =>
               createWhiteboardAction({
                 projectId,
-                name: messages.conflictRecovery.copyOf(row.Name).slice(0, WHITEBOARD_NAME_MAX),
+                name: conflictRecovery.copyOf(shownRow.Name).slice(0, WHITEBOARD_NAME_MAX),
               }),
             fill: (created) =>
               saveWhiteboardAction({
@@ -218,6 +240,7 @@ export function WhiteboardWorkspace({
         className={`border-t border-line print:hidden ${fullscreen.active ? "min-h-0 flex-1" : "h-[calc(100dvh-14rem)] min-h-96"}`}
       >
         <WhiteboardCanvas
+          key={`${shownRow.WhiteboardId}:${canvasSeq}`}
           initialScene={initial}
           readOnly={!canEdit}
           onChange={setScene}

@@ -7,12 +7,13 @@ import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { transfer as transferMessages } from "@/lib/messages/governance";
 import { transferDownloadHref, type TransferModuleKey } from "../module-keys";
 import type { TransferReport } from "../report";
 import { TransferReportSummary } from "./transfer-report-summary";
 
-const T = messages.transfer;
+const T = transferMessages;
 
 export type TransferAction = (input: {
   projectId: number;
@@ -86,7 +87,7 @@ export function TransferControls({
       }
       setReport(result.data);
     } catch {
-      if (seq === fileSeq.current) fail(messages.errors.INTERNAL);
+      if (seq === fileSeq.current) fail(errorsMessages.INTERNAL);
     }
   };
 
@@ -104,7 +105,7 @@ export function TransferControls({
         router.refresh();
         notifySaved();
       } catch {
-        fail(messages.errors.INTERNAL);
+        fail(errorsMessages.INTERNAL);
       }
     });
   };

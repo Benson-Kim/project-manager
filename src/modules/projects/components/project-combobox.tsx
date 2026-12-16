@@ -11,11 +11,11 @@ import type { ComboboxOption } from "@/components/ui/form/combobox";
 import { Field } from "@/components/ui/form/field";
 import { DatePicker, Input } from "@/components/ui/form/inputs";
 import { QuickAddDialog } from "@/components/ui/form/quick-add-dialog";
-import { messages } from "@/lib/messages";
+import { projects as projectsMessages } from "@/lib/messages/projects";
 import { createProjectAction } from "../actions";
 import type { ProjectOption, ProjectPicker } from "../project-options";
 
-const P = messages.projects;
+const P = projectsMessages;
 
 const ADD_PROJECT: AddNew = {
   label: P.addNew,

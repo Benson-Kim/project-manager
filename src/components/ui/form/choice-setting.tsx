@@ -8,7 +8,11 @@ import { Field } from "@/components/ui/form/field";
 import { Select } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+} from "@/lib/messages/common";
 import { notifySaved } from "@/lib/cross-window";
 
 interface ChoiceSettingProps {
@@ -51,11 +55,11 @@ export function ChoiceSetting({
               setError(result.error.message);
               return;
             }
-            toast({ variant: "success", title: messages.feedback.saved });
+            toast({ variant: "success", title: feedbackMessages.saved });
             router.refresh();
             notifySaved();
           } catch {
-            setError(messages.errors.INTERNAL);
+            setError(errorsMessages.INTERNAL);
           }
         });
       }}
@@ -76,7 +80,7 @@ export function ChoiceSetting({
       </Field>
       <div className="flex justify-end">
         <Button type="submit" pending={pending} disabled={choice === value}>
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
       </div>
     </form>

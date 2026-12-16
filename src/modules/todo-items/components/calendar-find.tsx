@@ -12,7 +12,8 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { FindControls } from "@/components/ui/rich-text/find-controls";
-import { messages } from "@/lib/messages";
+import { richText as richTextMessages } from "@/lib/messages/notes";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import type { CalendarEntry } from "../calendar";
 import {
   FIND_START,
@@ -26,8 +27,8 @@ import {
   type FindMark,
 } from "../calendar-find";
 
-const C = messages.todoItems.calendar;
-const R = messages.richText;
+const C = todoItemsMessages.calendar;
+const R = richTextMessages;
 
 export interface CalendarFindMarks {
   entry: (key: string) => FindMark;

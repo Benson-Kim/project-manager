@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { messages } from "@/lib/messages";
+import { errors } from "@/lib/messages/common";
 
 /**
  * The row above a print page: the way back, then what the page offers. Print pages have no menu
@@ -42,7 +42,7 @@ export function PrintPageBusy({ backHref, backLabel }: { backHref: string; backL
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
       <PrintPageBar backHref={backHref} backLabel={backLabel} />
-      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
+      <p className="py-8 text-center text-sm text-ink-muted">{errors.RATE_LIMITED}</p>
     </main>
   );
 }

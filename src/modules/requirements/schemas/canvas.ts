@@ -8,7 +8,7 @@ import {
   LINE_SIDES,
   connectorStyleSchema,
 } from "@/lib/connector-style";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { LANE_NAME_MAX, type SwimLanes } from "../canvas/swimlanes";
 import { idSchema } from "./requirement-link";
 import { requirementTypeSchema } from "./requirement-types";

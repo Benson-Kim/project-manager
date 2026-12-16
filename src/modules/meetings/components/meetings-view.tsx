@@ -10,7 +10,8 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { app as appMessages } from "@/lib/messages/common";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
 import { createMeetingAction, updateMeetingAction, deleteMeetingAction } from "../actions";
 import type { MeetingListRow, MeetingRow } from "../schemas/meeting";
 import { attendanceSummary, meetingTimes } from "../schemas/meeting-display";
@@ -22,7 +23,7 @@ import { MEETING_SORT } from "../schemas/meeting";
 export type MeetingListItem = MeetingListRow & { views: { Objective: RichCellView } };
 
 type Row = MeetingListItem;
-const M = messages.meetings;
+const M = meetingsMessages;
 const P = M.placeholders;
 
 const columns: DataViewColumn<Row>[] = [
@@ -34,7 +35,7 @@ const columns: DataViewColumn<Row>[] = [
     value: (r) => r.Subject,
     placeholder: P.subject,
     maxLength: 255,
-    render: (r) => r.Subject ?? <span className="text-ink-muted">{messages.app.untitled}</span>,
+    render: (r) => r.Subject ?? <span className="text-ink-muted">{appMessages.untitled}</span>,
   }),
   dateColumn({
     key: "StartDate",
@@ -123,7 +124,7 @@ export function MeetingsView({
       initialView={initialView}
       initialLayout={layout}
       getRowId={(row) => row.MeetingId}
-      getRowLabel={(row) => row.Subject ?? messages.app.untitled}
+      getRowLabel={(row) => row.Subject ?? appMessages.untitled}
       filtersActive={filtersActive}
       onOpen={open}
       renderCard={(row) => {
@@ -132,7 +133,7 @@ export function MeetingsView({
         return (
           <div className="flex flex-col gap-1.5">
             <p className="line-clamp-2 text-sm font-semibold text-ink">
-              {row.Subject ?? messages.app.untitled}
+              {row.Subject ?? appMessages.untitled}
             </p>
             <p className="text-sm text-ink-muted">
               {[formatDate(row.StartDate), times, row.Location].filter(Boolean).join(" · ")}

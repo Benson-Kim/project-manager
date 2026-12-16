@@ -7,11 +7,12 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 import { setProjectGovernanceModeAction } from "../actions";
 import { GOVERNANCE_MODES, PROJECT_CODE_MAX, type GovernanceMode } from "../schemas/settings";
 
-const L = messages.governance;
+const L = governanceMessages;
 
 type Settings = { governanceMode: GovernanceMode; projectCode: string; tailoringNotes: string };
 
@@ -87,7 +88,7 @@ export function GovernanceModeCard({
           setError(result.error.message);
         }
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -131,7 +132,7 @@ export function GovernanceModeCard({
         </Field>
         <div className="flex items-center gap-3">
           <Button type="button" pending={pending} onClick={save}>
-            {messages.actions.save}
+            {actionsMessages.save}
           </Button>
           {saved ? <span className="text-xs text-ink-muted">{L.mode.saved}</span> : null}
         </div>

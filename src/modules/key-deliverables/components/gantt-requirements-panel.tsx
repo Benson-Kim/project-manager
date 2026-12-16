@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { messages } from "@/lib/messages";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import type { RequirementOption } from "@/modules/requirements/schemas/requirement";
 import type { SolutionType } from "@/modules/requirements/schemas/requirement-types";
 import type { WbsNode } from "../schemas/wbs";
@@ -20,7 +20,7 @@ import {
   requirementCountText,
 } from "./wbs-requirements";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 const B = W.board;
 
 /**
@@ -48,7 +48,7 @@ export function GanttRequirementsPanel({
   const [filter, setFilter] = useState<WbsFilter>(NO_FILTER);
   const requirements = node.item.requirements;
   const only = itemRequirementsShown(node.item, filter) ?? undefined;
-  const name = node.item.name || messages.keyDeliverables.deliverableFallback(node.item.id);
+  const name = node.item.name || keyDeliverablesMessages.deliverableFallback(node.item.id);
 
   return (
     <section

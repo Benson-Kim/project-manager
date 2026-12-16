@@ -8,13 +8,13 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { messages } from "@/lib/messages";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { DIAGRAM_LIMITS, poolHeight, type BpmnLane, type BpmnPool } from "../model/diagram";
 import { LANE_HEADER, laneRects, POOL_HEADER } from "../model/edit";
 import { InlineText, useBoard } from "./board-context";
 import { boardAnchorKey, POOL_DRAG_HANDLE } from "./board-model";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 
 export type PoolNodeData = { pool: BpmnPool };
 export type PoolFlowNode = Node<PoolNodeData, "pool">;
@@ -83,13 +83,47 @@ export function PoolNode({ data, selected }: NodeProps<PoolFlowNode>) {
         data-testid="bpmn-pool-header"
         data-cl-place={boardAnchorKey("pool", pool.id)}
         title={pool.name}
-        className={`${HEADER} left-0`}
+        className={`${HEADER} group left-0`}
         style={{ width: POOL_HEADER, pointerEvents: "auto" }}
         onDoubleClick={() => {
           if (board.canEdit) board.startEdit(pool.id);
         }}
+        onKeyDown={(event) => {
+          if (board.canEdit && !editingPool && (event.key === "Enter" || event.key === "F2")) {
+            event.preventDefault();
+            event.stopPropagation();
+            board.startEdit(pool.id);
+          }
+        }}
       >
         <span className={`${VERTICAL} text-ink`}>{pool.name}</span>
+        {board.canEdit && !editingPool ? (
+          <button
+            type="button"
+            aria-label={`${M.menu.rename}: ${pool.name}`}
+            className={`nodrag nopan absolute bottom-1 left-1/2 flex size-6 -translate-x-1/2 cursor-pointer items-center justify-center rounded text-ink-muted transition-opacity hover:bg-surface hover:text-ink ${
+              selected
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+            }`}
+            onClick={(event) => {
+              event.stopPropagation();
+              board.startEdit(pool.id);
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              className="size-3"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <path d="M11.5 2.5a1.5 1.5 0 0 1 2.1 2.1L5.5 12.7l-3 .8.8-3 8.2-8z" />
+            </svg>
+          </button>
+        ) : null}
       </div>
       {editingPool ? (
         <div
@@ -135,6 +169,17 @@ export function PoolNode({ data, selected }: NodeProps<PoolFlowNode>) {
                   event.stopPropagation();
                   if (board.canEdit) board.startEdit(lane.id);
                 }}
+                onKeyDown={(event) => {
+                  if (
+                    board.canEdit &&
+                    !editingLane &&
+                    (event.key === "Enter" || event.key === "F2")
+                  ) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    board.startEdit(lane.id);
+                  }
+                }}
               >
                 <span className={`${VERTICAL} text-ink-muted`}>{lane.name}</span>
                 {board.canEdit && selected ? (
@@ -143,13 +188,40 @@ export function PoolNode({ data, selected }: NodeProps<PoolFlowNode>) {
                     data-testid="bpmn-remove-lane"
                     aria-label={M.removeLane(lane.name)}
                     title={M.removeLane(lane.name)}
-                    className="nodrag absolute top-1 left-1/2 -translate-x-1/2 rounded px-1 text-xs leading-none text-ink-muted hover:bg-surface hover:text-danger"
+                    className="nodrag absolute top-1 left-1/2 flex size-6 -translate-x-1/2 cursor-pointer items-center justify-center rounded text-xs leading-none text-ink-muted hover:bg-surface hover:text-danger"
                     onClick={(event) => {
                       event.stopPropagation();
                       board.removeLane(pool.id, lane.id);
                     }}
                   >
                     ×
+                  </button>
+                ) : null}
+                {board.canEdit && !editingLane ? (
+                  <button
+                    type="button"
+                    aria-label={`${M.menu.rename}: ${lane.name}`}
+                    className={`nodrag nopan absolute bottom-1 left-1/2 flex size-6 -translate-x-1/2 cursor-pointer items-center justify-center rounded text-ink-muted transition-opacity hover:bg-surface hover:text-ink ${
+                      selected
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                    }`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      board.startEdit(lane.id);
+                    }}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                  >
+                    <svg
+                      viewBox="0 0 16 16"
+                      className="size-3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      aria-hidden="true"
+                    >
+                      <path d="M11.5 2.5a1.5 1.5 0 0 1 2.1 2.1L5.5 12.7l-3 .8.8-3 8.2-8z" />
+                    </svg>
                   </button>
                 ) : null}
               </div>
@@ -182,7 +254,7 @@ export function PoolNode({ data, selected }: NodeProps<PoolFlowNode>) {
                 aria-valuemax={DIAGRAM_LIMITS.maxSize}
                 tabIndex={0}
                 data-testid="bpmn-lane-resize"
-                className="nodrag absolute -bottom-1 left-0 h-2 w-full cursor-row-resize hover:bg-accent/30 focus-visible:bg-accent/30 focus-visible:outline-none"
+                className="nodrag absolute -bottom-1 left-0 h-2 w-full cursor-row-resize hover:bg-accent/30 focus-visible:bg-accent/30 focus-visible:outline-none after:content-[''] after:absolute after:-inset-y-2 after:inset-x-0"
                 style={{ pointerEvents: "auto" }}
                 onPointerDown={startLaneDrag(lane)}
                 onKeyDown={(event) => {
@@ -201,7 +273,7 @@ export function PoolNode({ data, selected }: NodeProps<PoolFlowNode>) {
         <button
           type="button"
           data-testid="bpmn-add-lane"
-          className="nodrag absolute left-0 rounded-b border border-t-0 border-ink-muted bg-surface px-2 py-0.5 text-xs text-ink hover:bg-surface-raised"
+          className="nodrag absolute left-0 inline-flex min-h-6 items-center rounded-b border border-t-0 border-ink-muted bg-surface px-2 py-0.5 text-xs text-ink hover:bg-surface-raised"
           style={{ top: height, pointerEvents: "auto" }}
           onClick={(event) => {
             event.stopPropagation();

@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  actions,
+  confirmDelete as confirmDeleteMessages,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { questionsAnswers } from "@/lib/messages/projects";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
@@ -16,7 +23,6 @@ import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
 import type { QuestionAnswerRow } from "../schemas/question-answer";
 import {
   questionAnswerFormSchema,
@@ -64,18 +70,22 @@ export function QuestionAnswerSheet({
   const pendingNavRef = useRef<(() => void) | null>(null);
   const { markClean } = useUnsavedChangesGuard(isDirty);
 
+  const recordKey = questionAnswer ? questionAnswer.QuestionAnswerId : isNew ? "new" : "closed";
   const serverKey = questionAnswer
     ? `${questionAnswer.QuestionAnswerId}:${questionAnswer.RowVer}`
-    : "new";
-  const [shownId, setShownId] = useState(questionAnswer?.QuestionAnswerId ?? null);
+    : isNew
+      ? "new"
+      : "closed";
+  const [shownRecordKey, setShownRecordKey] = useState(recordKey);
   const [shownKey, setShownKey] = useState(serverKey);
   const [shownRowVer, setShownRowVer] = useState(questionAnswer?.RowVer ?? 0);
   const [formSeq, setFormSeq] = useState(0);
-  if (shownId !== (questionAnswer?.QuestionAnswerId ?? null)) {
-    setShownId(questionAnswer?.QuestionAnswerId ?? null);
+  if (shownRecordKey !== recordKey) {
+    setShownRecordKey(recordKey);
     setShownKey(serverKey);
     setShownRowVer(questionAnswer?.RowVer ?? 0);
     setIsDirty(false);
+    setShowUnsaved(false);
     setSummary(null);
     setConflict(false);
     form.reset();
@@ -83,6 +93,7 @@ export function QuestionAnswerSheet({
   } else if (shownKey !== serverKey && !isDirty) {
     setShownKey(serverKey);
     setShownRowVer(questionAnswer?.RowVer ?? 0);
+    setShowUnsaved(false);
     setSummary(null);
     setConflict(false);
     form.reset();
@@ -137,6 +148,7 @@ export function QuestionAnswerSheet({
   const reload = () => {
     markClean();
     setIsDirty(false);
+    setShowUnsaved(false);
     setConflict(false);
     setSummary(null);
     form.reset();
@@ -150,7 +162,7 @@ export function QuestionAnswerSheet({
     e.preventDefault();
     const formEl = e.currentTarget;
     if (!form.validate(formEl)) {
-      setSummary(messages.errors.summaryTitle);
+      setSummary(errors.summaryTitle);
       return;
     }
     setSummary(null);
@@ -164,9 +176,9 @@ export function QuestionAnswerSheet({
         if (result.ok) {
           toast({
             variant: "success",
-            title: questionAnswer ? messages.feedback.saved : messages.feedback.created,
+            title: questionAnswer ? feedback.saved : feedback.created,
           });
-          announce(questionAnswer ? messages.feedback.saved : messages.feedback.created);
+          announce(questionAnswer ? feedback.saved : feedback.created);
           close();
           router.refresh();
           notifySaved();
@@ -176,7 +188,7 @@ export function QuestionAnswerSheet({
           if (result.error.code === "CONFLICT") setConflict(true);
         }
       } catch {
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errors.INTERNAL);
       }
     });
   };
@@ -191,8 +203,8 @@ export function QuestionAnswerSheet({
         });
         setConfirmDelete(false);
         if (result.ok) {
-          toast({ variant: "success", title: messages.feedback.deleted });
-          announce(messages.feedback.deleted);
+          toast({ variant: "success", title: feedback.deleted });
+          announce(feedback.deleted);
           close();
           router.refresh();
           notifySaved();
@@ -202,7 +214,7 @@ export function QuestionAnswerSheet({
         }
       } catch {
         setConfirmDelete(false);
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errors.INTERNAL);
       }
     });
   };
@@ -215,7 +227,7 @@ export function QuestionAnswerSheet({
     ? questionAnswer.Question.length > 60
       ? questionAnswer.Question.slice(0, 57) + "…"
       : questionAnswer.Question
-    : messages.questionsAnswers.newQuestion;
+    : questionsAnswers.newQuestion;
 
   return (
     <>
@@ -227,7 +239,7 @@ export function QuestionAnswerSheet({
         title={sheetTitle}
       >
         <form
-          key={`${questionAnswer?.QuestionAnswerId ?? "new"}:${formSeq}`}
+          key={`${recordKey}:${formSeq}`}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
           onSubmit={onSubmit}
@@ -238,7 +250,7 @@ export function QuestionAnswerSheet({
           {conflict ? (
             <div>
               <Button type="button" variant="secondary" onClick={reload}>
-                {messages.questionsAnswers.reload}
+                {questionsAnswers.reload}
               </Button>
             </div>
           ) : null}
@@ -261,25 +273,17 @@ export function QuestionAnswerSheet({
             className="flex flex-col gap-5"
             onChange={() => setIsDirty(true)}
           >
-            <Field
-              label={messages.questionsAnswers.question}
-              name="question"
-              errors={form.errors.question}
-            >
+            <Field label={questionsAnswers.question} name="question" errors={form.errors.question}>
               <Textarea name="question" rows={4} defaultValue={questionAnswer?.Question ?? ""} />
             </Field>
 
-            <Field
-              label={messages.questionsAnswers.answer}
-              name="answer"
-              errors={form.errors.answer}
-            >
+            <Field label={questionsAnswers.answer} name="answer" errors={form.errors.answer}>
               <RichTextEditor name="answer" defaultValue={questionAnswer?.Answer} />
             </Field>
 
             <div className={FIELD_PAIR}>
               <Field
-                label={messages.questionsAnswers.category}
+                label={questionsAnswers.category}
                 name="category"
                 errors={form.errors.category}
               >
@@ -293,7 +297,7 @@ export function QuestionAnswerSheet({
                 </ListSelect>
               </Field>
               <Field
-                label={messages.questionsAnswers.priority}
+                label={questionsAnswers.priority}
                 name="priority"
                 errors={form.errors.priority}
               >
@@ -309,7 +313,7 @@ export function QuestionAnswerSheet({
             </div>
 
             <Field
-              label={messages.questionsAnswers.assignedTo}
+              label={questionsAnswers.assignedTo}
               name="assignedTo"
               errors={form.errors.assignedTo}
             >
@@ -327,11 +331,11 @@ export function QuestionAnswerSheet({
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (
               <Button type="submit" pending={pending} data-testid="qa-save">
-                {messages.actions.save}
+                {actions.save}
               </Button>
             ) : null}
             <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
+              {actions.cancel}
             </Button>
             {questionAnswer && canDelete ? (
               <Button
@@ -340,7 +344,7 @@ export function QuestionAnswerSheet({
                 data-testid="qa-delete"
                 onClick={() => setConfirmDelete(true)}
               >
-                {messages.actions.delete}
+                {actions.delete}
               </Button>
             ) : null}
           </div>
@@ -350,14 +354,14 @@ export function QuestionAnswerSheet({
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title={messages.confirmDelete.title(
-              messages.questionsAnswers.entity,
+            title={confirmDeleteMessages.title(
+              questionsAnswers.entity,
               questionAnswer.Question.length > 40
                 ? questionAnswer.Question.slice(0, 37) + "…"
                 : questionAnswer.Question,
             )}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
+            body={confirmDeleteMessages.body}
+            confirmLabel={actions.delete}
             onConfirm={onDelete}
             pending={pending}
           />
@@ -367,9 +371,9 @@ export function QuestionAnswerSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
         pending={false}
       />

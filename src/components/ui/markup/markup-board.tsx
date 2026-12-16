@@ -65,7 +65,7 @@ import {
   withRecent,
   type GalleryItem,
 } from "@/lib/markup/shape-catalogue";
-import { messages } from "@/lib/messages";
+import { markup as markupMessages } from "@/lib/messages/diagrams";
 import { ShapeGallery } from "./shape-gallery";
 
 /**
@@ -75,7 +75,7 @@ import { ShapeGallery } from "./shape-gallery";
  * both use it; each keeps the marks and their history its own way and hands them in.
  */
 
-const T = messages.markup;
+const T = markupMessages;
 
 /** The tools: pick and move, a gallery shape, a gallery line, and the drawing tools. */
 export const MARKUP_TOOLS = [

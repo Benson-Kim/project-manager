@@ -22,25 +22,29 @@ export async function BoardPage({
   const id = Number(boardId);
   if (!Number.isSafeInteger(id) || id < 1) notFound();
   const planning = query.view === "plan";
-  const board = await orNotFound(
-    getBoard(
-      {
-        boardId: id,
-        view: planning ? "plan" : "board",
-        cardsPerList: 200,
-        search: query.q?.slice(0, 100),
-      },
-      session.userId,
+  const [board, assignees, projects, lookup, today, scopedAllows] = await Promise.all([
+    orNotFound(
+      getBoard(
+        {
+          boardId: id,
+          view: planning ? "plan" : "board",
+          cardsPerList: 200,
+          search: query.q?.slice(0, 100),
+        },
+        session.userId,
+      ),
     ),
-  );
-  if (projectId !== undefined && board.header.ProjectId !== projectId) notFound();
-  const [assignees, projects, lookup, allows, today] = await Promise.all([
     listBoardAssignees(id, session.userId),
     listProjectOptions(session.userId),
     loadLookupLists(["key-deliverable.priority", DELIVERABLE_STATUS_LIST], session),
-    getProjectPermissions(board.header.ProjectId, session.userId),
     viewerToday(),
+    projectId !== undefined
+      ? getProjectPermissions(projectId, session.userId)
+      : Promise.resolve(null),
   ]);
+  if (projectId !== undefined && board.header.ProjectId !== projectId) notFound();
+  const allows =
+    scopedAllows ?? (await getProjectPermissions(board.header.ProjectId, session.userId));
   if (!allows("boards:read")) notFound();
   return (
     <LookupListsScope {...lookup}>

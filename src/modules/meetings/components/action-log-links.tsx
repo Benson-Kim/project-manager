@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
 import {
   GOVERNANCE_LOGS,
   governanceLogOf,
@@ -12,7 +12,7 @@ import {
 import type { WorkspaceActionItem } from "../schemas/meeting";
 import { useMinutes } from "./minutes-context";
 
-const M = messages.meetings;
+const M = meetingsMessages;
 
 /**
  * The logs an action is recorded in: a chip per linked record, opening it in

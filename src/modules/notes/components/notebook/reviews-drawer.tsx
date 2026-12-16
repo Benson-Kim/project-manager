@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { notes as notesMessages } from "@/lib/messages/notes";
+import { visibility as visibilityMessages } from "@/lib/messages/projects";
 import type { VisibilityScope } from "@/lib/visibility";
 import {
   createPageCommentAction,
@@ -28,7 +30,7 @@ type RunAction = (
   onOk?: () => void,
 ) => void;
 
-const M = messages.notes;
+const M = notesMessages;
 
 const COMMENT_LABELS: Record<CommentStatus, string> = {
   open: M.statusOpen,
@@ -41,7 +43,7 @@ const NOTE_STATUS_LABELS: Record<NoteStatus, string> = {
   draft: M.statusDraft,
   "in-review": M.statusInReview,
   approved: M.statusApproved,
-  archived: messages.actions.close,
+  archived: actionsMessages.close,
 };
 
 export interface NoteMetadataFields {
@@ -107,8 +109,9 @@ export function ReviewsDrawer({
         <div className="flex items-center gap-4">
           <button
             type="button"
+            aria-pressed={tab === "reviews"}
             onClick={() => onTab("reviews")}
-            className={`border-b-2 pb-2.5 text-xs ${
+            className={`min-h-7 border-b-2 pb-2.5 text-xs ${
               tab === "reviews"
                 ? "border-brand-600 font-semibold text-slate-900 dark:text-white"
                 : "border-transparent font-medium text-slate-400"
@@ -118,8 +121,9 @@ export function ReviewsDrawer({
           </button>
           <button
             type="button"
+            aria-pressed={tab === "metadata"}
             onClick={() => onTab("metadata")}
-            className={`border-b-2 pb-2.5 text-xs ${
+            className={`min-h-7 border-b-2 pb-2.5 text-xs ${
               tab === "metadata"
                 ? "border-brand-600 font-semibold text-slate-900 dark:text-white"
                 : "border-transparent font-medium text-slate-400"
@@ -131,8 +135,9 @@ export function ReviewsDrawer({
         <button
           type="button"
           onClick={onClose}
+          aria-label={M.closePanel}
           title={M.closePanel}
-          className="-mt-2 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          className="-mt-2 inline-flex size-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
         >
           ×
         </button>
@@ -200,8 +205,9 @@ function Reviews({
           <button
             key={key}
             type="button"
+            aria-pressed={filter === key}
             onClick={() => setFilter(key)}
-            className={`rounded-md px-2 py-0.5 whitespace-nowrap ${
+            className={`min-h-6 rounded-md px-2 py-0.5 whitespace-nowrap ${
               filter === key
                 ? "bg-slate-900 text-white dark:bg-brand-600"
                 : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -294,7 +300,7 @@ function Reviews({
                           replyTo === comment.NotePageCommentId ? null : comment.NotePageCommentId,
                         )
                       }
-                      className="text-[11px] font-medium text-brand-600 hover:underline dark:text-brand-400"
+                      className="inline-flex min-h-6 items-center px-1.5 text-[11px] font-medium text-brand-600 hover:underline dark:text-brand-400"
                     >
                       {M.reply}
                     </button>
@@ -310,8 +316,9 @@ function Reviews({
                           }),
                         )
                       }
+                      aria-label={M.deleteComment}
                       title={M.deleteComment}
-                      className="text-[11px] text-slate-400 hover:text-rose-500"
+                      className="inline-flex size-6 items-center justify-center rounded text-[11px] text-slate-400 hover:text-rose-500"
                     >
                       ×
                     </button>
@@ -346,7 +353,7 @@ function Reviews({
                       );
                     }}
                     data-testid="note-reply-post"
-                    className="rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-medium text-white dark:bg-brand-600"
+                    className="min-h-7 rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-medium text-white dark:bg-brand-600"
                   >
                     {M.postComment}
                   </button>
@@ -364,8 +371,9 @@ function Reviews({
               <span className="truncate italic">{quote}</span>
               <button
                 type="button"
+                aria-label={actionsMessages.close}
                 onClick={() => onQuote("")}
-                className="shrink-0 text-slate-400 hover:text-slate-700"
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded text-slate-400 hover:text-slate-700"
               >
                 ×
               </button>
@@ -413,7 +421,7 @@ function Reviews({
                 );
               }}
               data-testid="note-comment-post"
-              className="rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-medium text-white hover:opacity-90 dark:bg-brand-600"
+              className="min-h-7 rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-medium text-white hover:opacity-90 dark:bg-brand-600"
             >
               {M.postComment}
             </button>
@@ -532,21 +540,21 @@ function Metadata({
         {note.ProjectId !== null ? (
           <div>
             <label className="mb-1 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-              {messages.visibility.label}
+              {visibilityMessages.label}
             </label>
             <VisibilitySelect
               value={metadata.visibilityScope}
               disabled={!canUpdate}
               isExternal={isExternal}
               testId="note-visibility"
-              ariaLabel={messages.visibility.label}
+              ariaLabel={visibilityMessages.label}
               onChange={(visibilityScope) => set({ visibilityScope })}
               className="w-full rounded-lg border border-slate-200 bg-transparent px-2.5 py-1.5 dark:border-slate-700"
             />
             <p className="mt-1 text-[11px] text-slate-400">
               {metadata.visibilityScope === "Internal"
-                ? messages.visibility.internalHint
-                : messages.visibility.sharedHint}
+                ? visibilityMessages.internalHint
+                : visibilityMessages.sharedHint}
             </p>
           </div>
         ) : null}
@@ -559,14 +567,15 @@ function Metadata({
             {metadata.tags.map((value, index) => (
               <span
                 key={`${value}-${index}`}
-                className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] dark:bg-slate-800"
+                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] dark:bg-slate-800"
               >
-                #{value}{" "}
+                #{value}
                 {canUpdate ? (
                   <button
                     type="button"
+                    aria-label={`${actionsMessages.delete} ${value}`}
                     onClick={() => set({ tags: metadata.tags.filter((_, i) => i !== index) })}
-                    className="text-slate-400 hover:text-rose-500"
+                    className="relative inline-flex size-4 items-center justify-center text-slate-400 hover:text-rose-500 after:content-[''] after:absolute after:-inset-1.5"
                   >
                     ×
                   </button>

@@ -1,4 +1,5 @@
 import { execProc, execProcSets } from "@/lib/db";
+import { readAllPages } from "./paging";
 import {
   governanceReportDetailRowSchema,
   governanceReportRowSchema,
@@ -47,16 +48,20 @@ export async function listGovernanceReports(
   actorUserId: number,
   filters: { reportType?: ReportType | null; releaseState?: "Draft" | "Final" | null } = {},
 ): Promise<GovernanceReport[]> {
-  const rows = await execProc("usp_GovernanceReport_List", {
-    ActorUserId: actorUserId,
-    ProjectId: projectId,
-    ReportType: filters.reportType ?? null,
-    ReleaseState: filters.releaseState ?? null,
-    SortBy: "ReportDate",
-    SortDir: "desc",
-    Page: 1,
-    PageSize: PAGE_SIZE,
-  });
+  const rows = await readAllPages<{ TotalCount?: number }>(
+    (page, pageSize) =>
+      execProc("usp_GovernanceReport_List", {
+        ActorUserId: actorUserId,
+        ProjectId: projectId,
+        ReportType: filters.reportType ?? null,
+        ReleaseState: filters.releaseState ?? null,
+        SortBy: "ReportDate",
+        SortDir: "desc",
+        Page: page,
+        PageSize: pageSize,
+      }),
+    PAGE_SIZE,
+  );
   return rows.map((row) => governanceReportRowSchema.parse(row));
 }
 
@@ -199,11 +204,16 @@ export async function listPortfolioReports(
   actorUserId: number,
   pageSize: number = PAGE_SIZE,
 ): Promise<PortfolioReport[]> {
-  const rows = await execProc("usp_GovernanceReport_ListPortfolio", {
-    ActorUserId: actorUserId,
-    Page: 1,
-    PageSize: pageSize,
-  });
+  const capped = Math.min(Math.max(1, pageSize), PAGE_SIZE);
+  const rows = await readAllPages<{ TotalCount?: number }>(
+    (page, size) =>
+      execProc("usp_GovernanceReport_ListPortfolio", {
+        ActorUserId: actorUserId,
+        Page: page,
+        PageSize: size,
+      }),
+    capped,
+  );
   return rows.map((row) => portfolioReportRowSchema.parse(row));
 }
 
@@ -212,10 +222,15 @@ export async function listPortfolioStageHealth(
   actorUserId: number,
   pageSize: number = PAGE_SIZE,
 ): Promise<PortfolioStageHealth[]> {
-  const rows = await execProc("usp_ProjectStage_ListPortfolio", {
-    ActorUserId: actorUserId,
-    Page: 1,
-    PageSize: pageSize,
-  });
+  const capped = Math.min(Math.max(1, pageSize), PAGE_SIZE);
+  const rows = await readAllPages<{ TotalCount?: number }>(
+    (page, size) =>
+      execProc("usp_ProjectStage_ListPortfolio", {
+        ActorUserId: actorUserId,
+        Page: page,
+        PageSize: size,
+      }),
+    capped,
+  );
   return rows.map((row) => portfolioStageHealthRowSchema.parse(row));
 }

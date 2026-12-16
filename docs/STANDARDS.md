@@ -28,8 +28,10 @@ src/modules/suppliers/
   queries/        list-suppliers.ts, get-supplier.ts (Server Component reads)
 ```
 
-`src/app/(app)/<module>/` holds thin routes only (`page.tsx`, `loading.tsx`,
-`error.tsx`); all real code is in the module slice. Rationale: 23 modules built by
+`src/app/(app)/<module>/` holds thin routes only (`page.tsx`); shared loading
+skeletons (`src/app/(app)/loading.tsx` -> `PageSkeleton`) and route error
+boundaries (`RouteErrorView`) live at the shell level rather than duplicated per
+route. All real domain code is in the module slice. Rationale: modules built by
 independent sessions stay navigable and uniform.
 
 ### 1.2 Rendering and mutations
@@ -40,7 +42,9 @@ independent sessions stay navigable and uniform.
   Route Handlers are allowed only for file downloads, report exports, webhooks and
   Auth.js routes.
 - Reads happen in Server Components via `queries/` → repository → proc. The client
-  never fetches the app's own API for data.
+  does not fetch ad-hoc CRUD APIs; only explicitly sanctioned Route Handlers
+  (`/api/health`, `/api/due-alerts`, `/api/files/*`, `/api/heartbeat`, `/api/push/*`,
+  `/api/calendar/*`, `/api/transfer/*`, and report exports) are called over HTTP.
 
 ### 1.3 Cache revalidation
 
@@ -427,10 +431,11 @@ in `src/lib/messages.ts` — short, sentence case, no exclamation marks, no jarg
   < 200 ms.
 - Per-route first-load JS ≤ 170 kB gzip (Next build output is the meter; the build
   fails review if a module exceeds it without justification).
-- Streaming: `loading.tsx` per route segment; Suspense around slow queries so shells
-  paint immediately.
+- Streaming: shared route-group `loading.tsx` (`PageSkeleton`) and Suspense around
+  slow queries so shells paint immediately.
 - Images via `next/image` only; icons are inline SVG (no icon-font/library); fonts:
-  system font stack (zero font bytes) — changing this needs an ADR.
+  self-hosted `next/font/google` (`Plus Jakarta Sans` + `JetBrains Mono`) with system
+  fallbacks (loaded once in root `layout.tsx`).
 - Caching: Server Component fetch-less reads hit SQL per request (fine for internal
   scale); expensive aggregates (reports, Gantt) may cache with tags + revalidate on
   mutation. No client-side data caches (no SWR/React Query — forbidden list).

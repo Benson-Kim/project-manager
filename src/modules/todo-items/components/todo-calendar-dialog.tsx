@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/form/inputs";
 import { notifySaved } from "@/lib/cross-window";
 import { toDateInput } from "@/lib/format";
 import { localWallClock } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import { app as appMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import {
   findScheduleOverlapsAction,
   scheduleTodoItemAction,
@@ -22,7 +23,7 @@ import { todoItemFormValues } from "../schemas/todo-item-form";
 import { runsOvernight, slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
 import { slotOf } from "../planner";
 
-const P = messages.todoItems.planner;
+const P = todoItemsMessages.planner;
 
 type Form = CalendarForm & { dueDate: string };
 
@@ -136,7 +137,7 @@ export function TodoCalendarButton({
     startTransition(() => save(form));
   }
 
-  const title = row.TodoItem ?? messages.app.untitled;
+  const title = row.TodoItem ?? appMessages.untitled;
   return (
     <>
       <button
@@ -163,10 +164,10 @@ export function TodoCalendarButton({
             className="grid grid-cols-2 gap-3"
             data-testid="todo-calendar-form"
           >
-            <Field label={messages.todoItems.startDate} name="day">
+            <Field label={todoItemsMessages.startDate} name="day">
               <Input type="date" required value={form.day} onChange={set("day")} />
             </Field>
-            <Field label={messages.todoItems.dueDate} name="dueDate">
+            <Field label={todoItemsMessages.dueDate} name="dueDate">
               <Input
                 type="date"
                 value={form.dueDate}

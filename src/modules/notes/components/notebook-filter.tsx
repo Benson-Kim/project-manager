@@ -2,10 +2,10 @@
 
 import { Select } from "@/components/ui/form/inputs";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
-import { messages } from "@/lib/messages";
+import { notes as notesMessages } from "@/lib/messages/notes";
 import type { NotebookRow } from "../schemas/notebook";
 
-const M = messages.notes;
+const M = notesMessages;
 
 /**
  * The shelf filter of a notes list (ADR-0084): every notebook, the ungrouped notes, or one

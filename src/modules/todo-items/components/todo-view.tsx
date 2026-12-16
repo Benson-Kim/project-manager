@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  app as appMessages,
+  customColumns as customColumnsMessages,
+  errors as errorsMessages,
+  list as listMessages,
+} from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -28,7 +35,6 @@ import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register"
 import type { ListLayout } from "@/lib/list-layout";
 import type { OptionColor } from "@/lib/lookup-lists";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
 import { formatDate } from "@/lib/format";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
 import type { AddNew } from "@/components/ui/form/adding-combobox";
@@ -76,7 +82,7 @@ import { occupiedDay, TimeOffBadge } from "./time-off";
 import { notifySaved } from "@/lib/cross-window";
 
 type Row = TodoItemListRow;
-const P = messages.todoItems.placeholders;
+const P = todoItemsMessages.placeholders;
 
 const columnActions: CustomColumnActionSet = {
   setLabel: setTodoColumnLabelAction,
@@ -138,13 +144,13 @@ function ReorderControls({
           toast({ variant: "error", title: result.error.message });
         }
       } catch {
-        toast({ variant: "error", title: messages.errors.INTERNAL });
+        toast({ variant: "error", title: errorsMessages.INTERNAL });
       }
     });
   };
 
   return (
-    <div className="ml-auto flex shrink-0 flex-col" aria-label={messages.todoItems.reorderLabel}>
+    <div className="ml-auto flex shrink-0 flex-col" aria-label={todoItemsMessages.reorderLabel}>
       <button
         type="button"
         disabled={isFirst || pending}
@@ -152,7 +158,7 @@ function ReorderControls({
           e.stopPropagation();
           move(idx - 1);
         }}
-        aria-label={messages.todoItems.moveUp}
+        aria-label={todoItemsMessages.moveUp}
         className="flex size-11 items-center justify-center rounded text-xs text-ink-muted hover:bg-surface-raised disabled:opacity-30"
       >
         ▲
@@ -164,7 +170,7 @@ function ReorderControls({
           e.stopPropagation();
           move(idx + 1);
         }}
-        aria-label={messages.todoItems.moveDown}
+        aria-label={todoItemsMessages.moveDown}
         className="flex size-11 items-center justify-center rounded text-xs text-ink-muted hover:bg-surface-raised disabled:opacity-30"
       >
         ▼
@@ -184,7 +190,7 @@ const PILL =
 function RepeatsBadge({ className = "" }: { className?: string }) {
   return (
     <span className={`${PILL} ${className}`} data-testid="todo-repeats-badge">
-      {messages.todoItems.repeats}
+      {todoItemsMessages.repeats}
     </span>
   );
 }
@@ -211,7 +217,7 @@ function CalendarMarker({
     return (
       <span
         className={`whitespace-nowrap tabular-nums ${className}`}
-        title={messages.todoItems.planner.markerTitle(when)}
+        title={todoItemsMessages.planner.markerTitle(when)}
         data-testid="todo-calendar-marker"
       >
         <span aria-hidden="true">{slot.start.slice(0, 16).replace("T", " ")}</span>
@@ -221,10 +227,10 @@ function CalendarMarker({
   return (
     <span
       className={`${PILL} ${className}`}
-      title={messages.todoItems.planner.markerTitle(when)}
+      title={todoItemsMessages.planner.markerTitle(when)}
       data-testid="todo-calendar-marker"
     >
-      {messages.todoItems.planner.marker}
+      {todoItemsMessages.planner.marker}
       <span className="sr-only">{when}</span>
     </span>
   );
@@ -241,7 +247,7 @@ export function buildColumns(
     ...(projects ? [projectColumn<Row>({ priority: 2, ...projects })] : []),
     textColumn({
       key: "TodoItem",
-      header: messages.todoItems.todoItem,
+      header: todoItemsMessages.todoItem,
       priority: 1,
       field: "todoItem",
       value: (r) => r.TodoItem,
@@ -257,7 +263,7 @@ export function buildColumns(
     }),
     {
       key: "Calendar",
-      header: messages.todoItems.planner.marker,
+      header: todoItemsMessages.planner.marker,
       priority: 2,
       // The whole cell is the control, tinted on hover like its neighbours' cells; the bell, when
       // an alert is set, sits at its end.
@@ -280,7 +286,7 @@ export function buildColumns(
     },
     listColumn({
       key: "Status",
-      header: messages.todoItems.status,
+      header: todoItemsMessages.status,
       priority: 1,
       field: "status",
       list: "todo-item.status",
@@ -289,7 +295,7 @@ export function buildColumns(
     }),
     textColumn({
       key: "Assignee",
-      header: messages.todoItems.assignee,
+      header: todoItemsMessages.assignee,
       priority: 2,
       field: TODO_ASSIGNEE.field,
       value: TODO_ASSIGNEE.label,
@@ -298,7 +304,7 @@ export function buildColumns(
     }),
     listColumn({
       key: "Priority",
-      header: messages.todoItems.priority,
+      header: todoItemsMessages.priority,
       priority: 1,
       field: "priority",
       list: "todo-item.priority",
@@ -307,7 +313,7 @@ export function buildColumns(
     }),
     dateColumn({
       key: "DueDate",
-      header: messages.todoItems.dueDate,
+      header: todoItemsMessages.dueDate,
       priority: 2,
       field: "dueDate",
       value: (r) => r.DueDate,
@@ -315,14 +321,14 @@ export function buildColumns(
       editable: ownDates,
       render: (r) => (
         <span className={dueTone(r, dueSoonDays)}>
-          {formatDate(listedDates(r).DueDate) || messages.todoItems.noDueDate}
+          {formatDate(listedDates(r).DueDate) || todoItemsMessages.noDueDate}
           {isOverdue(listedDates(r)) ? (
             <span className="ml-1.5 inline-flex items-center rounded-full border border-danger bg-danger-soft px-1.5 py-0.5 text-xs font-medium text-danger">
-              {messages.todoItems.overdue}
+              {todoItemsMessages.overdue}
             </span>
           ) : isApproachingDeadline(listedDates(r), dueSoonDays) ? (
             <span className="ml-1.5 inline-flex items-center rounded-full border border-warning bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">
-              {messages.todoItems.approachingDeadline}
+              {todoItemsMessages.approachingDeadline}
             </span>
           ) : null}
         </span>
@@ -330,7 +336,7 @@ export function buildColumns(
     }),
     dateColumn({
       key: "StartDate",
-      header: messages.todoItems.startDate,
+      header: todoItemsMessages.startDate,
       priority: 3,
       field: "startDate",
       value: (r) => r.StartDate,
@@ -341,7 +347,7 @@ export function buildColumns(
     // The drawer's Type (and the CSV's): a managed list, edited in place like Status.
     listColumn({
       key: "TodoType",
-      header: messages.todoItems.todoType,
+      header: todoItemsMessages.todoType,
       priority: 3,
       field: "todoType",
       list: "todo-item.type",
@@ -350,7 +356,7 @@ export function buildColumns(
     }),
     {
       key: "Reorder",
-      header: messages.todoItems.reorderLabel,
+      header: todoItemsMessages.reorderLabel,
       // The order the buttons write; sorting by it puts the list back in manual order.
       sort: "SortKey",
       priority: 2,
@@ -453,7 +459,7 @@ export function TodoView({
       initialLayout={layout}
       rowTone={overdueTone}
       getRowId={(row) => row.TodoItemId}
-      getRowLabel={(row) => row.TodoItem ?? messages.app.untitled}
+      getRowLabel={(row) => row.TodoItem ?? appMessages.untitled}
       onOpen={(row) => update({ id: String(row.TodoItemId) })}
       columnSettings={
         columnSpace
@@ -465,7 +471,7 @@ export function TodoView({
               can: canManageColumns,
               builtIns: TODO_ITEM_BUILT_IN_COLUMNS,
               actions: columnActions,
-              title: messages.customColumns.todoTitle,
+              title: customColumnsMessages.todoTitle,
             })
           : undefined
       }
@@ -486,7 +492,7 @@ export function TodoView({
       )}
       renderCard={(row) => (
         <div className="flex flex-col gap-2">
-          <p className="text-sm font-semibold text-ink">{row.TodoItem ?? messages.app.untitled}</p>
+          <p className="text-sm font-semibold text-ink">{row.TodoItem ?? appMessages.untitled}</p>
           <div className="flex flex-wrap gap-1.5">
             <Badge value={row.Status} />
             <Badge value={row.Priority} />
@@ -510,9 +516,9 @@ export function TodoView({
             <p className={`text-xs ${dueTone(row, dueSoonDays) ?? "text-ink-muted"}`}>
               {formatDate(listedDates(row).DueDate)}
               {isOverdue(listedDates(row))
-                ? ` — ${messages.todoItems.overdue}`
+                ? ` — ${todoItemsMessages.overdue}`
                 : isApproachingDeadline(listedDates(row), dueSoonDays)
-                  ? ` — ${messages.todoItems.approachingDeadline}`
+                  ? ` — ${todoItemsMessages.approachingDeadline}`
                   : ""}
             </p>
           ) : null}
@@ -558,14 +564,11 @@ export function TodoView({
             }
           />
           {filtersActive ? (
-            <EmptyState
-              title={messages.list.zeroResultsTitle}
-              body={messages.list.zeroResultsBody}
-            />
+            <EmptyState title={listMessages.zeroResultsTitle} body={listMessages.zeroResultsBody} />
           ) : (
             <EmptyState
-              title={messages.list.emptyTitle}
-              body={emptyBody ?? messages.todoItems.emptyBody}
+              title={listMessages.emptyTitle}
+              body={emptyBody ?? todoItemsMessages.emptyBody}
               action={newTodoAction}
             />
           )}

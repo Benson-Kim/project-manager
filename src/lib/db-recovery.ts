@@ -1,17 +1,15 @@
 import os from "node:os";
-import { createDatabaseRecovery } from "../../electron/db-recovery";
-import type { Logger } from "../../electron/log";
-import { getServiceState, isListening, startService } from "../../electron/sql-service";
+import { createDatabaseRecovery, type RecoveryLogger } from "./db-recovery-engine";
 import { getEnv } from "./env";
 import { safeErrorMeta, singleLine } from "./log";
+import { defaultWindowsSqlServiceAdapter, type SqlServiceAdapter } from "./windows-sql-service";
 
 /** After a failed attempt, requests fail fast instead of each spawning Windows tools again. */
 export const RETRY_AFTER_FAILURE_MS = 30_000;
 const READY_TIMEOUT_MS = 90_000;
 const READY_POLL_MS = 2_000;
 
-const log: Logger = {
-  file: "",
+const log: RecoveryLogger = {
   info: (message) => console.info(singleLine(message)),
   warn: (message) => console.warn(singleLine(message)),
   error: (message, err) =>
@@ -29,6 +27,7 @@ export interface WebRecoveryDeps {
   probe(): Promise<void>;
   /** Runs one small request; false when the engine took the login but served nothing. */
   serves(): Promise<boolean>;
+  service?: SqlServiceAdapter;
   now?(): number;
   wait?(ms: number): Promise<void>;
 }
@@ -38,12 +37,13 @@ export function createWebDatabaseRecovery(
   target: WebRecoveryTarget,
   deps: WebRecoveryDeps,
 ): () => Promise<boolean> {
+  const service = deps.service ?? defaultWindowsSqlServiceAdapter;
   const now = deps.now ?? Date.now;
   const wait = deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const recovery = createDatabaseRecovery({
-    reachable: () => isListening(target.host, target.port),
-    serviceState: () => getServiceState(target.instance),
-    startService: () => startService(target.instance, log),
+    reachable: () => service.isListening(target.host, target.port),
+    serviceState: () => service.getServiceState(target.instance),
+    startService: () => service.startService(target.instance, log),
     async waitForSql() {
       const deadline = now() + READY_TIMEOUT_MS;
       for (;;) {

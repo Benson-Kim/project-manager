@@ -5,7 +5,7 @@ import {
   type CalendarEntry,
   type MonthGrid,
 } from "../calendar";
-import { daysThatMoveWork } from "../non-working-days";
+import { daysThatMoveWork, windowContains } from "../non-working-days";
 import { listNonWorkingDays } from "../repository/non-working-days";
 import { listTodoCalendar } from "../repository/todo-recurrence";
 import type { NonWorkingDay } from "../schemas/non-working-day";
@@ -29,12 +29,19 @@ export async function loadTodoCalendar(
   scope: { month: string | undefined; projectId: number | null; withoutProject?: boolean },
   actorUserId: number,
   today: string,
+  prefetched?: { window: { from: string; to: string }; daysPromise: Promise<NonWorkingDay[]> },
 ): Promise<TodoCalendarData> {
   const month = calendarMonth(scope.month, today);
   const grid = monthGrid(month);
+  const canReusePrefetch =
+    prefetched !== undefined && windowContains(prefetched.window, grid.window);
   const [{ todos, occurrences }, nonWorkingDays] = await Promise.all([
     listTodoCalendar({ projectId: scope.projectId, ...grid.window }, actorUserId),
-    listNonWorkingDays(grid.window, actorUserId),
+    canReusePrefetch
+      ? prefetched.daysPromise.then((days) =>
+          days.filter((d) => d.day >= grid.window.from && d.day <= grid.window.to),
+        )
+      : listNonWorkingDays(grid.window, actorUserId),
   ]);
   const shown = scope.withoutProject ? todos.filter((todo) => todo.projectId === null) : todos;
   const { entries, cut } = calendarEntries(

@@ -1,8 +1,8 @@
 "use client";
 
-import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFullPage } from "@/components/shell/use-full-page";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
@@ -16,7 +16,11 @@ import { SaveDot } from "@/components/ui/save-dot";
 import { HistoryButtons } from "@/components/undo/history-buttons";
 import { useLendHistory } from "@/components/undo/page-history";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import {
+  app as appMessages,
+  conflictRecovery as conflictRecoveryMessages,
+} from "@/lib/messages/common";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
 import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
 import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
@@ -27,7 +31,19 @@ import { addPool, addShape, connectShapes, NEW_POOL, type Point } from "../model
 import { diagramSvg } from "../model/svg";
 import type { DiagramRow, DiagramSummary } from "../schemas/bpmn";
 import { newId } from "./board-model";
-import { BpmnBoard, type BoardView } from "./bpmn-board";
+import type { BoardView } from "./bpmn-board";
+
+const BpmnBoard = dynamic(() => import("./bpmn-board").then((m) => m.BpmnBoard), {
+  ssr: false,
+  loading: () => (
+    <div
+      aria-busy="true"
+      className="flex h-full min-h-[16rem] w-full items-center justify-center rounded-md border border-line bg-surface-sunken/30 text-sm text-ink-muted"
+    >
+      {appMessages.loading}
+    </div>
+  ),
+});
 import { DiagramMenu } from "./diagram-menu";
 import { downloadBpmnXml, downloadPng, svgDataUrl } from "./export";
 import { Palette, type PaletteItem } from "./palette";
@@ -35,9 +51,10 @@ import { StepInspector } from "./step-inspector";
 import { MatrixView, SwimlaneView } from "./step-views";
 import { useDiagramEditor } from "./use-diagram-editor";
 import type { SaveStatus } from "@/components/shell/use-drawing-save";
+import { takesNewerRow } from "./newer-row";
 import { useDiagramSave } from "./use-diagram-save";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 
 const LAYOUTS = ["canvas", "swimlanes", "matrix"] as const;
 type Layout = (typeof LAYOUTS)[number];
@@ -47,7 +64,7 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   unsaved: M.unsaved,
   saving: M.saving,
   failed: M.saveFailed,
-  conflict: messages.conflictRecovery.status,
+  conflict: conflictRecoveryMessages.status,
   tooLarge: M.tooLarge,
 };
 
@@ -60,15 +77,15 @@ interface WorkspaceProps {
 
 /** One diagram open for drawing: the palette, the canvas, saving, print and export. */
 export function BpmnWorkspace(props: WorkspaceProps) {
-  return (
-    <ReactFlowProvider>
-      <Workspace {...props} />
-    </ReactFlowProvider>
-  );
+  return <Workspace key={props.row.BpmnDiagramId} {...props} />;
 }
 
 function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
-  const [{ diagram: initial, readable }] = useState(() => readDiagram(row.DiagramJson));
+  const { diagram: stored, readable } = useMemo(
+    () => readDiagram(row.DiagramJson),
+    [row.DiagramJson],
+  );
+  const [opened] = useState({ diagram: stored, rowVer: row.RowVer });
   const presence = useEditSession({
     entity: EDIT_SESSION_ENTITIES.bpmnDiagram.name,
     entityId: row.BpmnDiagramId,
@@ -77,17 +94,29 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
   const canEdit = can.update && readable && !presence.viewOnly;
   const router = useRouter();
   const unfilledCopy = useRef<DiagramSummary | null>(null);
-  const editor = useDiagramEditor(initial);
-  const saver = useDiagramSave(row.BpmnDiagramId, row.RowVer, editor.diagram, canEdit);
+  const editor = useDiagramEditor(opened.diagram);
+  const saver = useDiagramSave(row.BpmnDiagramId, opened.rowVer, editor.diagram, canEdit);
+  const { load } = editor;
+  const { status: saveStatus, rowVer: heldRowVer, reset: resetSaver } = saver;
+  const showStored = useCallback(() => {
+    load(stored);
+    resetSaver(stored, row.RowVer);
+  }, [load, resetSaver, stored, row.RowVer]);
+  useEffect(() => {
+    if (takesNewerRow(saveStatus, heldRowVer(), row.RowVer)) showStored();
+  }, [saveStatus, heldRowVer, row.RowVer, showStored]);
   useLendHistory(canEdit ? { label: M.diagramChange, ...editor } : null);
   const [connector, setConnector] = useState<FlowKind>("sequence");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [view, setView] = useState<BoardView>("board");
   const [layout, setLayout] = useState<Layout>("canvas");
   useFullPage(view !== "board", () => setView("board"));
-  const { screenToFlowPosition } = useReactFlow();
+  const screenToFlowRef = useRef<((point: Point) => Point) | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const panesRef = useRef<HTMLDivElement>(null);
+
+  const toFlowPoint = (point: Point): Point =>
+    screenToFlowRef.current ? screenToFlowRef.current(point) : point;
 
   const place = (item: PaletteItem, at: Point) => {
     const id = newId(item === "pool" ? "pool" : "shape");
@@ -106,9 +135,13 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
 
   const placeInView = (item: PaletteItem) => {
     const rect = boardRef.current?.getBoundingClientRect();
-    const centre = rect
-      ? screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
-      : { x: 0, y: 0 };
+    const centre =
+      rect && screenToFlowRef.current
+        ? screenToFlowRef.current({
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          })
+        : { x: 0, y: 0 };
     const step = (editor.diagram.shapes.length % 8) * 16;
     place(item, { x: centre.x + step, y: centre.y + step });
   };
@@ -119,7 +152,7 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
       return under && boardRef.current?.contains(under) ? { x, y } : null;
     },
     same: (a, b) => (a === null) === (b === null),
-    onDrop: (item, at) => place(item, screenToFlowPosition(at)),
+    onDrop: (item, at) => place(item, toFlowPoint(at)),
   });
   const isShape = (id: string) => editor.diagram.shapes.some((shape) => shape.id === id);
   const connectorDrag = useDragGesture<FlowKind, string>({
@@ -182,7 +215,7 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
   const notice = !readable ? M.unreadable : !can.update ? M.readOnly : null;
   const recovery: ConflictRecovery = {
     unsavedCopy: () => ({
-      fileName: copyFileName(messages.conflictRecovery.fileName(row.Name), "bpmn"),
+      fileName: copyFileName(conflictRecoveryMessages.fileName(row.Name), "bpmn"),
       type: "application/xml",
       content: diagramToBpmnXml(editor.diagram, row.Name),
     }),
@@ -192,7 +225,7 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
             create: () =>
               createDiagramAction({
                 projectId,
-                name: messages.conflictRecovery.copyOf(row.Name).slice(0, DIAGRAM_NAME_MAX),
+                name: conflictRecoveryMessages.copyOf(row.Name).slice(0, DIAGRAM_NAME_MAX),
               }),
             fill: (created) =>
               saveDiagramAction({
@@ -207,6 +240,10 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
           return { ok: true };
         }
       : undefined,
+    discard: () => {
+      showStored();
+      router.refresh();
+    },
   };
   const problem =
     saver.status === "failed" || saver.status === "conflict" || saver.status === "tooLarge";
@@ -346,6 +383,7 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
               selected={selected}
               onSelect={(update) => setSelected(update)}
               onPlace={place}
+              screenToFlowRef={screenToFlowRef}
             />
           </div>
         ) : (

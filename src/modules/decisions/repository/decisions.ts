@@ -2,6 +2,7 @@ import { execProc } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { fetchAllOptionPages } from "@/lib/paginated-options";
 import {
   createDecisionInput,
   decisionListRowSchema,
@@ -154,18 +155,13 @@ export async function listDecisionOptions(
   actorUserId: number,
   exceptDecisionId: number | null = null,
 ): Promise<DecisionOption[]> {
-  const rows: DecisionListRow[] = [];
-  for (let page = 1; page <= OPTIONS_MAX_PAGES; page++) {
-    const batch = await listDecisions(
-      { page, dir: "asc", q: undefined },
-      actorUserId,
-      projectId,
-      {},
-      OPTIONS_PAGE,
-    );
-    rows.push(...batch);
-    if (batch.length < OPTIONS_PAGE || rows.length >= (batch[0]?.TotalCount ?? 0)) break;
-  }
+  const rows = await fetchAllOptionPages<DecisionListRow>({
+    pageSize: OPTIONS_PAGE,
+    maxPages: OPTIONS_MAX_PAGES,
+    getTotalCount: (batch) => batch[0]?.TotalCount,
+    fetchPage: (page) =>
+      listDecisions({ page, dir: "asc", q: undefined }, actorUserId, projectId, {}, OPTIONS_PAGE),
+  });
   return rows
     .filter((row) => row.DecisionId !== exceptDecisionId)
     .map((row) => ({

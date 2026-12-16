@@ -1,7 +1,37 @@
+import { cache } from "react";
 import { AppError } from "../errors";
 import { auth as authJs } from "./config";
 import { getSessionStamp } from "./session-stamp";
 import { ROLES, type AuthProvider, type Session, type SessionOptions } from "./types";
+
+/**
+ * Resolve and revoke-check the caller's session at most once per React Server
+ * Component request; outside an RSC render React's cache passes straight through.
+ */
+const loadVerifiedSession = cache(async (): Promise<Session | null> => {
+  const session = await authJs();
+  const token = session?.appToken;
+  if (!token) return null;
+
+  const stamp = await getSessionStamp(token.userId);
+  if (!stamp || !stamp.isActive || stamp.sessionVersion !== token.sessionVersion) {
+    return null; // revoked, deactivated or deleted — treat as signed out
+  }
+  if (
+    !(ROLES as readonly string[]).includes(token.role) ||
+    !stamp.role ||
+    !(ROLES as readonly string[]).includes(stamp.role)
+  ) {
+    return null; // minted or stored with a role retired by ADR-0021 — fail closed
+  }
+
+  return {
+    userId: token.userId,
+    username: stamp.username,
+    role: stamp.role,
+    mustChangePassword: stamp.mustChangePassword,
+  };
+});
 
 /**
  * Auth.js-backed provider (module #4; replaces the ADR-0015 dev stub — the
@@ -11,31 +41,12 @@ import { ROLES, type AuthProvider, type Session, type SessionOptions } from "./t
  */
 export const auth: AuthProvider = {
   async getSession(opts?: SessionOptions): Promise<Session | null> {
-    const session = await authJs();
-    const token = session?.appToken;
-    if (!token) return null;
-
-    const stamp = await getSessionStamp(token.userId);
-    if (!stamp || !stamp.isActive || stamp.sessionVersion !== token.sessionVersion) {
-      return null; // revoked, deactivated or deleted — treat as signed out
-    }
-    if (
-      !(ROLES as readonly string[]).includes(token.role) ||
-      !stamp.role ||
-      !(ROLES as readonly string[]).includes(stamp.role)
-    ) {
-      return null; // minted or stored with a role retired by ADR-0021 — fail closed
-    }
-    if (stamp.mustChangePassword && !opts?.allowMustChangePassword) {
+    const resolved = await loadVerifiedSession();
+    if (!resolved) return null;
+    if (resolved.mustChangePassword && !opts?.allowMustChangePassword) {
       return null; // forced password change — refuse app/action/API access
     }
-
-    return {
-      userId: token.userId,
-      username: stamp.username,
-      role: stamp.role,
-      mustChangePassword: stamp.mustChangePassword,
-    };
+    return resolved;
   },
   async requireSession(opts?: SessionOptions): Promise<Session> {
     const session = await auth.getSession(opts);

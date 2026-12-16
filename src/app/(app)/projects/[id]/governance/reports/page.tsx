@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { richTextToPlain } from "@/lib/rich-text/plain-text";
 import { orNotFound } from "@/lib/row-access";
 import { viewerToday } from "@/lib/viewer-day";
 import { projectToken } from "@/modules/governance/domain/doc-number";
@@ -69,7 +70,7 @@ export default async function GovernanceReportsPage({
       workPackages={workPackages}
       registerEntries={issues.map((issue) => ({
         id: issue.RiskIssueId,
-        label: issue.Description ?? String(issue.RiskIssueId),
+        label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
       }))}
       documentNumberPattern={settings.documentNumberPattern}
       documentPrefix={settings.documentPrefix}

@@ -16,7 +16,8 @@ import { listEmptyState } from "@/components/ui/states";
 import { rowAllows } from "@/lib/auth/actor-access";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
+import { decisions } from "@/lib/messages/projects";
 import type { OptionColor } from "@/lib/lookup-lists";
 import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeholder-options";
 import { updateDecisionAction, createDecisionAction, deleteDecisionAction } from "../actions";
@@ -30,12 +31,12 @@ export type DecisionListItem = WithRichViews<
 >;
 type Row = DecisionListItem;
 
-const M = messages.decisions;
+const M = decisions;
 const P = M.placeholders;
 
 /** The decision as a row label or a title: its number and what it decided. */
 export const decisionLabel = (row: { DecisionNumber: number; Title: string }) =>
-  M.refWithTitle(row.DecisionNumber, row.Title || messages.app.untitled);
+  M.refWithTitle(row.DecisionNumber, row.Title || app.untitled);
 
 /** The people names a column or card shows, by id, from the project's roster. */
 function namesOf(ids: readonly number[], people: readonly StakeholderOption[]): string {

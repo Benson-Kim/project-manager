@@ -7,13 +7,14 @@ import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { whiteboard as whiteboardMessages } from "@/lib/messages/diagrams";
+import { firstError } from "@/lib/action-error";
 import { createWhiteboardAction, renameWhiteboardAction } from "../actions";
 import { WHITEBOARD_NAME_MAX } from "../schemas/whiteboard";
 import type { WithRowVer } from "@/components/shell/use-drawing-save";
 
-const M = messages.whiteboard;
+const M = whiteboardMessages;
 
 /** Names a new whiteboard, or with `rename`, renames the open one between the editor's saves. */
 export function WhiteboardForm({
@@ -49,7 +50,7 @@ export function WhiteboardForm({
         onDone?.();
         router.push(`?board=${result.data.WhiteboardId}`);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };
@@ -71,7 +72,7 @@ export function WhiteboardForm({
       </Field>
       <DialogActions onCancel={onDone}>
         <Button type="submit" pending={pending} data-testid="whiteboard-save">
-          {rename ? messages.actions.save : M.create}
+          {rename ? actionsMessages.save : M.create}
         </Button>
       </DialogActions>
     </form>

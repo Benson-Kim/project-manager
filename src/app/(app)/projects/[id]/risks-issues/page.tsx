@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { permissionCheck } from "@/lib/auth/rbac";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -66,22 +67,25 @@ export default async function RisksIssuesPage({
     severity: flat.severity?.trim() || null,
   };
 
-  const project = await orNotFound(getProjectCached(projectId, session.userId));
-  const issueControl = project.GovernanceMode === "PRINCE2";
-
-  const [rows, preference, selectedRaw, access, lookup] = await Promise.all([
+  const [project, rows, preference, selectedRaw, access, lookup] = await Promise.all([
+    orNotFound(getProjectCached(projectId, session.userId)),
     orNotFound(
       listForView(listParams, (p, size) =>
         listRiskIssues(p, session.userId, projectId, filters, size),
       ),
     ),
-    getListPreference(session.userId, "risks-issues").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "risks-issues"),
+      "risksIssues.listPref",
+      null,
+    ),
     selectedId ? orNull(getRiskIssueById(selectedId, session.userId)) : null,
     getProjectAccessInfo(projectId, session.userId),
     loadLookupLists(RISK_ISSUE_LISTS, session),
   ]);
   const allows = permissionCheck(access);
   if (!allows("risks-issues:read")) notFound();
+  const issueControl = project.GovernanceMode === "PRINCE2";
 
   // Cross-project leak guard: deep links to another project's record yield not-found.
   const selected = guardProjectScope(selectedRaw, projectId);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
-import { messages } from "@/lib/messages";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 import {
   QUADRANTS,
   STAKEHOLDER_DRAG_MIME,
@@ -14,7 +14,7 @@ import {
   type Stance,
 } from "../matrix";
 
-const S = messages.stakeholders;
+const S = stakeholdersMessages;
 
 const LEGEND_ORDER: readonly Quadrant[] = ["manage", "satisfied", "informed", "monitor"];
 

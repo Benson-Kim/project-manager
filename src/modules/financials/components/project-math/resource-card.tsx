@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button-styles";
-import { messages } from "@/lib/messages";
+import { financialControl, financials } from "@/lib/messages/financials";
 import { resourceLevel } from "../../calc/project-analysis";
 import { formatDecimal, formatSignedPercent } from "../../calc/project-format";
 import {
@@ -22,8 +22,8 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.resource;
-const L = messages.financialControl.evm;
+const M = financials.projectMath.resource;
+const L = financialControl.evm;
 
 const utilisation = (value: number | null) => formatSignedPercent(value, 0, { signed: false });
 
@@ -123,7 +123,7 @@ export function ResourceCard({ onUse, initial: saved, onChange, live }: CardProp
           value={
             overloaded
               ? result.overloaded
-                  .map((period) => messages.financials.projectMath.periodShort(period))
+                  .map((period) => financials.projectMath.periodShort(period))
                   .join(", ")
               : M.none
           }

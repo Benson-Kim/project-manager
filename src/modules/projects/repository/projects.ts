@@ -1,5 +1,8 @@
 import { cache } from "react";
+import { z } from "zod";
+import { actorAccessSchema } from "@/lib/auth/actor-access";
 import { execProc } from "@/lib/db";
+import { fetchAllOptionPages } from "@/lib/paginated-options";
 import { personRef } from "@/modules/people/schemas/person-ref";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import {
@@ -124,41 +127,43 @@ export async function listProjects(
   return rows.map((r) => projectListRowSchema.parse(r));
 }
 
+const projectOptionRowSchema = z.object({
+  ProjectId: z.number().int(),
+  ProjectName: z.string(),
+  ActorAccess: actorAccessSchema,
+});
+
 /**
  * Every project the actor can see, by name, with their access level — the shell's
  * project switcher and the cross-project pickers/filters. Cached per request, so
- * the layout and the page share these proc calls.
- *
- * usp_Project_List returns at most PROJECT_LIST_PAGE_MAX rows a call, so the list is read a page
- * at a time until a short page; asking for more in one call used to cut it off at the first 100
- * names, and a form could not then preselect a project later in the alphabet.
+ * the layout and the page share one lightweight usp_Project_ListOptions call.
  */
 export const PROJECT_LIST_PAGE_MAX = 100;
 const PROJECT_OPTION_PAGES_MAX = 100;
 
 /** Every project the actor can see, by name: the rows the options and the template picker read. */
 export const listAllProjects = cache(async (actorUserId: number): Promise<ProjectListRow[]> => {
-  const all: ProjectListRow[] = [];
-  for (let page = 1; page <= PROJECT_OPTION_PAGES_MAX; page++) {
-    const rows = await listProjects(
-      { q: undefined, sort: "ProjectName", dir: "asc", view: undefined, page },
-      actorUserId,
-      {},
-      PROJECT_LIST_PAGE_MAX,
-    );
-    all.push(...rows);
-    if (rows.length < PROJECT_LIST_PAGE_MAX) break;
-  }
-  return all;
+  return fetchAllOptionPages<ProjectListRow>({
+    pageSize: PROJECT_LIST_PAGE_MAX,
+    maxPages: PROJECT_OPTION_PAGES_MAX,
+    getTotalCount: (rows) => rows[0]?.TotalCount,
+    fetchPage: (page) =>
+      listProjects(
+        { q: undefined, sort: "ProjectName", dir: "asc", view: undefined, page },
+        actorUserId,
+        {},
+        PROJECT_LIST_PAGE_MAX,
+      ),
+  });
 });
 
-export const listProjectOptions = cache(async (actorUserId: number): Promise<ProjectOption[]> =>
-  (await listAllProjects(actorUserId)).map((row) => ({
-    id: row.ProjectId,
-    name: row.ProjectName,
-    access: row.ActorAccess,
-  })),
-);
+export const listProjectOptions = cache(async (actorUserId: number): Promise<ProjectOption[]> => {
+  const rows = await execProc("usp_Project_ListOptions", { ActorUserId: actorUserId });
+  return rows.map((raw) => {
+    const row = projectOptionRowSchema.parse(raw);
+    return { id: row.ProjectId, name: row.ProjectName, access: row.ActorAccess };
+  });
+});
 
 export async function updateProject(
   input: UpdateProjectInput,

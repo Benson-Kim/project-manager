@@ -7,10 +7,10 @@ import { Switch } from "@/components/ui/form/inputs";
 import { Panel } from "@/components/ui/panel";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { projectTemplates as projectTemplatesMessages } from "@/lib/messages/projects";
 import { setProjectTemplateAction } from "../actions";
 
-const T = messages.projectTemplates;
+const T = projectTemplatesMessages;
 
 /**
  * "Use as template" on the project overview, for the project's Manager or an Admin (the page

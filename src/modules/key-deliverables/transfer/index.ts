@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { execProcSets, execProcTx, type DbTransaction, type ProcParams } from "@/lib/db";
 import { getLookupLists } from "@/modules/lookup-lists/repository/lookup-lists";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
-import { defineTransfer } from "@/modules/transfer/registry";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
+import { defineTransfer } from "@/lib/transfer/registry";
 import { DEPENDENCY_TYPES } from "../schemas/wbs-dependencies";
 import { WBS_SCHEMA_VERSION, wbsPayloadSchema, type WbsEntry } from "./payload";
 import { planWbs, type LocalWbs, type UpdateOp, type WbsPlan } from "./planner";

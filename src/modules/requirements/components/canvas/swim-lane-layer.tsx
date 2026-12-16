@@ -1,12 +1,12 @@
 "use client";
 
 import { type KeyboardEvent, useState } from "react";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import type { LaneBand } from "../../canvas/lane-bands";
 import { LANE_HEADER_HEIGHT, laneHeaderTop } from "../../canvas/lane-layout";
 import { LANE_NAME_MAX } from "../../canvas/swimlanes";
 
-const M = messages.requirements.canvas.swimLanes;
+const M = requirementsMessages.canvas.swimLanes;
 
 function LaneName({
   band,

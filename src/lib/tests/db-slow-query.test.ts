@@ -5,7 +5,10 @@ const service = vi.hoisted(() => ({
   getServiceState: vi.fn<(instance: string) => Promise<string>>(),
   startService: vi.fn<(instance: string) => Promise<boolean>>(),
 }));
-vi.mock("../../../electron/sql-service", () => service);
+vi.mock("../windows-sql-service", () => ({
+  ...service,
+  defaultWindowsSqlServiceAdapter: service,
+}));
 
 import { isRequestTimeout, isUnreachable, sql } from "../db";
 import { DatabaseTimeoutError, DatabaseUnavailableError } from "../errors";

@@ -2,9 +2,9 @@
 
 import { ContextMenu } from "@/components/ui/context-menu";
 import { MenuButton } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 
-const M = messages.requirements.canvas;
+const M = requirementsMessages.canvas;
 
 /** A link's right-click menu. Drawing the link again brings it back, so removing it asks nothing. */
 export function LinkMenu({

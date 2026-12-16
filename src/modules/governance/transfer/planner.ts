@@ -1,5 +1,5 @@
-import { canonicalJson } from "@/modules/transfer/canonical";
-import { ReportBuilder, type TransferReport } from "@/modules/transfer/report";
+import { canonicalJson } from "@/lib/transfer/canonical";
+import { ReportBuilder, type TransferReport } from "@/lib/transfer/report";
 import type { GovernancePayload } from "./payload";
 
 export const GOVERNANCE_TABLES = [

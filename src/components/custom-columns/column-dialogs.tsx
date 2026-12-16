@@ -20,9 +20,12 @@ import {
   type ColumnKind,
   type CustomColumnDef,
 } from "@/lib/custom-columns/kinds";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  customColumns as customColumnsMessages,
+} from "@/lib/messages/common";
 
-const M = messages.customColumns;
+const M = customColumnsMessages;
 
 /**
  * "+ Add column" (ADR-0066): a name, what the column holds, and for a button what it does. The
@@ -279,7 +282,7 @@ export function ColumnsButton({
         onOpenChange={(isOpen) => !isOpen && setDeleting(null)}
         title={M.deleteColumn}
         body={deleting ? M.deleteColumnPrompt(deleting.name) : ""}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() => {
           const column = deleting;

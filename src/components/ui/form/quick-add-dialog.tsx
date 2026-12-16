@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages, actions as actionsMessages } from "@/lib/messages/common";
 import { Button } from "../button";
 import { Dialog, DialogActions } from "../dialog";
 import { useToast } from "../toast";
@@ -55,7 +55,7 @@ export function QuickAddDialog<R>({
         onSaved(result.data);
         if (refresh) router.refresh();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };
@@ -81,7 +81,7 @@ export function QuickAddDialog<R>({
         {children(errors)}
         <DialogActions onCancel={pending ? undefined : onClose}>
           <Button type="submit" pending={pending} data-testid={`${testId}-quick-save`}>
-            {messages.actions.save}
+            {actionsMessages.save}
           </Button>
         </DialogActions>
       </form>

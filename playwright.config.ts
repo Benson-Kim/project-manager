@@ -21,7 +21,7 @@ export default defineConfig({
     {
       name: "app",
       testMatch:
-        /(home|search|cross-links|kitchen-sink|projects|bpmn|checklists|checklist-board|cross-window|key-deliverables|shell|stakeholders|stakeholder-matrix|stakeholder-picker|responsibility-matrix|suppliers|daily-activities|todo-items|todo-planner|questions-answers|parking-lot|assumptions-constraints|datasheet|rich-text|file-storage|financials|financial-documents|project-math|meetings|meeting-minutes|requirements|requirements-canvas|risks-issues|notes|boards|decisions|settings|admin-users|page-undo|whiteboard|list-print|custom-columns|local-folder-links|product-register|governance-reports|time-off)\.spec\.ts/,
+        /(home|search|cross-links|kitchen-sink|projects|bpmn|checklists|checklist-board|cross-window|key-deliverables|shell|stakeholders|stakeholder-matrix|stakeholder-picker|responsibility-matrix|suppliers|daily-activities|todo-items|todo-planner|questions-answers|parking-lot|assumptions-constraints|datasheet|rich-text|file-storage|financials|financial-documents|project-math|meetings|meeting-minutes|requirements|requirements-canvas|risks-issues|notes|boards|decisions|settings|admin-users|page-undo|whiteboard|list-print|custom-columns|local-folder-links|product-register|governance-reports|time-off|resilience)\.spec\.ts/,
       dependencies: ["setup", "viewer-setup"],
       use: { storageState: "e2e/.auth/pm.json" },
     },
@@ -34,7 +34,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run build && npm run start",
+    command:
+      process.env.PLAYWRIGHT_SKIP_BUILD === "1"
+        ? "npm run start"
+        : "npm run build && npm run start",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

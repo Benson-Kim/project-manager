@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { projectOverviewHref } from "@/modules/projects/project-links";
+import { projectOverviewHref } from "@/lib/project-links";
 
 /**
  * A project's name, linked to that project's Overview.

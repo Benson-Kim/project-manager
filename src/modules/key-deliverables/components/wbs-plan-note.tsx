@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NotePopover } from "@/components/ui/note-popover";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { setPlanNoteAction } from "../actions";
 import { MAX_NOTE_LENGTH } from "../schemas/key-deliverable";
 import { PaperclipIcon } from "./wbs-box-note";
@@ -49,7 +50,7 @@ export function PlanNote({
     try {
       result = await setPlanNoteAction({ projectId, note: text, rowVer: version.current });
     } catch {
-      toast({ variant: "error", title: messages.errors.INTERNAL });
+      toast({ variant: "error", title: errorsMessages.INTERNAL });
       return false;
     }
     if (result.ok) {
@@ -66,7 +67,7 @@ export function PlanNote({
 
   return (
     <NotePopover
-      label={messages.keyDeliverables.wbs.note.plan}
+      label={keyDeliverablesMessages.wbs.note.plan}
       value={shownNote}
       maxLength={MAX_NOTE_LENGTH}
       onSave={save}
@@ -75,7 +76,7 @@ export function PlanNote({
       triggerClassName="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-focus"
     >
       {shownNote ? <PaperclipIcon /> : null}
-      {messages.keyDeliverables.note}
+      {keyDeliverablesMessages.note}
     </NotePopover>
   );
 }

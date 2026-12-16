@@ -1,10 +1,9 @@
 import { auth } from "@/lib/auth/provider";
-import { viewerToday } from "@/lib/viewer-day";
-import { getUserById } from "@/modules/auth/repository/users";
 import type { ProjectPermissions } from "@/modules/projects/repository/project-access";
-import { listNotebooks, listUngroupedNotes } from "../repository/notebooks";
-import { listPageComments } from "../repository/page-comments";
-import { listPageTemplates } from "../repository/page-templates";
+import {
+  loadNotebookPageExtras,
+  type NotebookPageExtras,
+} from "../queries/load-notebook-page-data";
 import { sampleContext } from "../notebook/placeholders";
 import { templateLibrary } from "../notebook/template-library";
 import type { NoteWorkspace } from "../schemas/note";
@@ -24,25 +23,26 @@ export async function NotebookPage({
   allows,
   project = null,
   isExternal = false,
+  preloaded,
 }: {
   workspace: NoteWorkspace;
   allows: ProjectPermissions;
   project?: { name: string; canShareTemplates: boolean } | null;
   isExternal?: boolean;
+  preloaded?: NotebookPageExtras;
 }) {
-  const session = await auth.requireSession();
   const { note, sections, tabs } = workspace;
-  const [notebooks, ungrouped, comments, templateData, today, author] = await Promise.all([
-    listNotebooks(session.userId, note.ProjectId),
-    listUngroupedNotes(session.userId, note.ProjectId),
-    listPageComments(note.NoteId, session.userId),
-    listPageTemplates(session.userId, note.ProjectId),
-    // Display only: the date a template's {{today}} shows.
-    viewerToday(),
-    getUserById(session.userId, session.userId)
-      .then((user) => user.DisplayName)
-      .catch(() => session.username),
-  ]);
+  const { notebooks, ungrouped, comments, templateData, today, author } =
+    preloaded ??
+    (await (async () => {
+      const session = await auth.requireSession();
+      return loadNotebookPageExtras({
+        noteId: note.NoteId,
+        projectId: note.ProjectId,
+        userId: session.userId,
+        username: session.username,
+      });
+    })());
   const notebookName = notebooks.find((n) => n.NotebookId === note.NotebookId)?.Title ?? null;
   const projectName = project?.name ?? null;
   const previews = templatePreviews(

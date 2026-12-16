@@ -4,7 +4,10 @@ import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PrintOrientation } from "@/components/ui/print-orientation";
 import { PrintPageBar } from "@/components/ui/print-page-bar";
-import { messages } from "@/lib/messages";
+import {
+  meetings as meetingsMessages,
+  minutesPrint as minutesPrintMessages,
+} from "@/lib/messages/meetings";
 import type { MeetingWorkspace } from "../schemas/meeting";
 import { printPageName } from "../schemas/print-layout";
 import type { PrintTemplateRow } from "../schemas/print-template";
@@ -15,8 +18,8 @@ import { richFromViews, type MinutesRichViews } from "./minutes-rich";
 import { PrintMinutesButton } from "./print-minutes-button";
 import { useMinutesLayout } from "./use-minutes-layout";
 
-const M = messages.meetings;
-const P = messages.minutesPrint;
+const M = meetingsMessages;
+const P = minutesPrintMessages;
 
 /**
  * The print page of a meeting's minutes. The page direction can be turned here, and the Format

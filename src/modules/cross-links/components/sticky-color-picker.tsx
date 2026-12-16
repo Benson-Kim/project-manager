@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@/lib/messages";
+import { crossLinks } from "@/lib/messages/admin";
 import { STICKY_COLORS, type StickyColor } from "../schemas/location";
 import { STICKY_COLOR_STYLES } from "@/lib/sticky/palette";
 
@@ -16,7 +16,7 @@ export function StickyColorPicker({
   return (
     <fieldset className="space-y-1.5">
       <legend className="text-xs font-medium text-ink-muted">
-        {messages.crossLinks.dialogColorLabel}
+        {crossLinks.dialogColorLabel}
         <span className="ml-1.5 font-normal">{STICKY_COLOR_STYLES[value].label}</span>
       </legend>
       <div className="flex flex-wrap gap-2.5">

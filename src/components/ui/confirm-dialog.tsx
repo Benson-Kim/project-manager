@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { Button } from "./button";
 import { Dialog } from "./dialog";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
 
 /**
  * The ONE destructive-confirmation pattern (STANDARDS §5.6): names the object,
@@ -48,7 +48,7 @@ export function ConfirmDialog({
           onClick={() => onOpenChange(false)}
           disabled={pending}
         >
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
         <Button variant="destructive" onClick={onConfirm} pending={pending}>
           {confirmLabel}

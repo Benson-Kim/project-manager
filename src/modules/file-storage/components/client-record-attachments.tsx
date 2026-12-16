@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Attachments } from "@/components/ui/attachments/attachments";
-import { messages } from "@/lib/messages";
+import { clientAttachments as clientAttachmentsMessages } from "@/lib/messages/common";
 import { listAttachmentsAction } from "../actions";
 import type { AttachmentOwner, AttachmentRow } from "../schemas/attachment";
 
@@ -48,7 +48,7 @@ export function ClientRecordAttachments({
   if (!loaded || loaded.ownerId !== ownerId) {
     return (
       <p className="text-sm text-ink-muted" aria-busy="true">
-        {messages.clientAttachments.loading}
+        {clientAttachmentsMessages.loading}
       </p>
     );
   }

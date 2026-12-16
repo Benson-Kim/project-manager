@@ -3,7 +3,7 @@
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { suppliers } from "@/lib/messages/projects";
 
 /**
  * Suppliers toolbar: search + rating filter + view toggle (passed as children
@@ -20,8 +20,8 @@ export function SuppliersToolbar({ children }: { children?: React.ReactNode }) {
       <ListFilter
         list="supplier.rating"
         param="rating"
-        label={messages.suppliers.rating}
-        allLabel={messages.suppliers.allRatings}
+        label={suppliers.rating}
+        allLabel={suppliers.allRatings}
         testId="filter-rating"
       />
 

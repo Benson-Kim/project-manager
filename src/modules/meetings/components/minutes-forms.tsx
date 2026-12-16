@@ -12,7 +12,8 @@ import { DatePicker, Input, Select, Textarea } from "@/components/ui/form/inputs
 import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
-import { messages } from "@/lib/messages";
+import { actions, errors, feedback } from "@/lib/messages/common";
+import { meetings } from "@/lib/messages/meetings";
 import { StakeholderSelect } from "@/modules/stakeholders/components/stakeholder-picker";
 import {
   createActionItemAction,
@@ -56,7 +57,7 @@ import {
 import { useMinutes, type MinutesAnswer } from "./minutes-context";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.meetings;
+const M = meetings;
 
 /**
  * One inline minutes form: validates against the action's own schema (on
@@ -115,7 +116,7 @@ export function MinutesForm<S extends z.ZodType>({
     event.preventDefault();
     const element = event.currentTarget;
     if (!form.validate(element)) {
-      setSummary(messages.errors.VALIDATION);
+      setSummary(errors.VALIDATION);
       return;
     }
     setSummary(null);
@@ -125,7 +126,7 @@ export function MinutesForm<S extends z.ZodType>({
       const result = await submit(data);
       if (result.ok) {
         markClean();
-        announce(messages.feedback.saved);
+        announce(feedback.saved);
         notifySaved();
         onSaved(result.data);
       } else if (result.error.code === "UNAUTHENTICATED") {
@@ -174,10 +175,10 @@ export function MinutesForm<S extends z.ZodType>({
       {children(form.errors, changed)}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" pending={pending} className="min-h-11" data-testid="minutes-save">
-          {messages.actions.save}
+          {actions.save}
         </Button>
         <Button type="button" variant="secondary" className="min-h-11" onClick={close}>
-          {messages.actions.cancel}
+          {actions.cancel}
         </Button>
       </div>
     </form>
@@ -434,7 +435,7 @@ export function OnHoldReasonDialog({
         <p className="text-xs text-ink-muted">{M.onHoldReasonHint}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={onCancel} disabled={pending}>
-            {messages.actions.cancel}
+            {actions.cancel}
           </Button>
           <Button
             variant="secondary"

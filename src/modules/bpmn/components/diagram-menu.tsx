@@ -9,15 +9,20 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Menu, MenuButton, MenuSeparator } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import {
+  actions as actionsMessages,
+  confirmDelete as confirmDeleteMessages,
+  errors as errorsMessages,
+} from "@/lib/messages/common";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
+import { firstError } from "@/lib/action-error";
 import { deleteDiagramAction } from "../actions";
 import type { DiagramSummary } from "../schemas/bpmn";
 import { DiagramForm } from "./diagram-form";
 import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 
 type Open = "new" | "rename" | "delete" | null;
 
@@ -62,7 +67,7 @@ export function DiagramMenu({
         setOpen(null);
         router.push(pathname);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
 
@@ -131,9 +136,9 @@ export function DiagramMenu({
       <ConfirmDialog
         open={open === "delete"}
         onOpenChange={toggle("delete")}
-        title={messages.confirmDelete.title(M.entity, current.Name)}
+        title={confirmDeleteMessages.title(M.entity, current.Name)}
         body={M.deleteBody}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         onConfirm={remove}
         pending={pending}
       >
