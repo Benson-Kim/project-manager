@@ -10,6 +10,7 @@ const INSIDE_SHELL = ["src/app/(app)", "src/modules", "src/components"];
 const OWNS_MAIN = new Set([
   "src/app/(app)/layout.tsx",
   "src/components/shell/app-shell.tsx",
+  "src/components/ui/print-page-bar.tsx",
   "src/modules/meetings/components/minutes-print-view.tsx",
   "src/modules/notes/components/notebook-print.tsx",
 ]);

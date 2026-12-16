@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
+import { PrintButton } from "@/components/ui/print-button";
+import { PrintPageBar } from "@/components/ui/print-page-bar";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { ReportBlocksView } from "@/modules/governance/components/report-blocks-view";
@@ -9,8 +11,10 @@ import { buildReportDocument } from "@/modules/governance/exports/report-documen
 import { getGovernanceSettings } from "@/modules/governance/repository/governance-settings";
 import { getGovernanceReport } from "@/modules/governance/repository/reports";
 
+const R = messages.governance.reports;
+
 export const metadata: Metadata = {
-  title: `${messages.governance.reports.printView} — ${messages.app.name}`,
+  title: `${R.printView} — ${messages.app.name}`,
 };
 
 /**
@@ -46,6 +50,14 @@ export default async function GovernanceReportPrintPage({
 
   return (
     <main className="mx-auto max-w-[210mm] p-6 print:p-0">
+      <PrintPageBar
+        backHref={`/projects/${projectId}/governance/reports/${parsedReportId}`}
+        backLabel={R.backToReport}
+        backTestId="report-print-back"
+        sticky
+      >
+        <PrintButton label={R.print} testId="report-print" />
+      </PrintPageBar>
       <ReportBlocksView blocks={document.blocks} pages={reportPages(document)} />
     </main>
   );

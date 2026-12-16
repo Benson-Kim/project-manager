@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { parseProjectId as parseNoteId } from "@/app/(app)/projects/[id]/project-id";
+import { PrintPageBusy } from "@/components/ui/print-page-bar";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
 import { NotebookPrint } from "@/modules/notes/components/notebook-print";
-import { notePrintHref } from "@/modules/notes/note-links";
+import { noteHref, notePrintHref } from "@/modules/notes/note-links";
 import { getNoteWorkspace } from "@/modules/notes/repository/notes";
 
 type Params = Promise<{ noteId: string }>;
@@ -36,11 +37,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * open is not found.
  */
 export default async function SharedNotePrintPage({ params }: { params: Params }) {
-  const workspace = await load((await params).noteId);
+  const { noteId } = await params;
+  const workspace = await load(noteId);
   if (!workspace) {
-    return (
-      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
-    );
+    const note = { ProjectId: null, NoteId: Number(noteId) };
+    return <PrintPageBusy backHref={noteHref(note)} backLabel={messages.notes.backToNotebook} />;
   }
   return <NotebookPrint workspace={workspace} />;
 }
