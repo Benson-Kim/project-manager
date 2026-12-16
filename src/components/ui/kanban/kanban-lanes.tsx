@@ -151,7 +151,7 @@ export function KanbanLanes<T>({
                         {draggable ? (
                           <DragHandle
                             label={dragLabel(item)}
-                            className={`absolute top-1/2 -left-px z-10 h-10 w-4 -translate-y-1/2 rounded-r-md ${kanbanReveal}`}
+                            className={`absolute top-1/2 -left-px z-10 h-10 w-6 -translate-y-1/2 rounded-r-md ${kanbanReveal}`}
                           />
                         ) : null}
                         {renderCard(item)}
