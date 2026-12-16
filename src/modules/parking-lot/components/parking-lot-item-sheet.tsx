@@ -122,6 +122,7 @@ export function ParkingLotItemSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (isDirty) {
       setShowUnsaved(true);
     } else {

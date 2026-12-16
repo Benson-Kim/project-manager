@@ -318,6 +318,45 @@ describe("scheduleAnalysis", () => {
     expect(result).toEqual({ items: [3], links: [] });
   });
 
+  it("carries a limit from outside all the way round a loop that can be met", () => {
+    const loop = [1, 2, 3, 4, 5, 6];
+    const items = [
+      ...loop.map((id) => item(id, null, "2026-01-10", "2026-01-10")),
+      item(7, null, "2026-01-20", "2026-01-20"),
+    ];
+    const links = [...loop.map((id) => link(id, (id % 6) + 1, "FF")), link(1, 7, "FF", 10)];
+    const at = floats(items, links);
+    for (const id of loop) expect(at(id).totalFloatDays).toBe(0);
+  });
+
+  it("settles a long loop that can be met, whichever way its links run", () => {
+    const size = 2_000;
+    const ids = Array.from({ length: size }, (_, i) => i + 1);
+    const items = [
+      ...ids.map((id) => item(id, null, "2026-01-10", "2026-01-10")),
+      item(size + 1, null, "2026-01-20", "2026-01-20"),
+    ];
+    const limit = link(1, size + 1, "FF", 10);
+    const onward = ids.map((id) => link(id, (id % size) + 1, "FF"));
+    const backward = ids.map((id) => link((id % size) + 1, id, "FF"));
+    for (const ring of [onward, backward]) {
+      expect(scheduleAnalysis(buildWbs(items), [...ring, limit]).itemIds.size).toBe(size + 1);
+    }
+  });
+
+  it("marks every item on a loop that cannot be met as late, by one day", () => {
+    const loop = [1, 2, 3, 4, 5, 6];
+    const items = [
+      ...loop.map((id) => item(id, null, "2026-01-10", "2026-01-10")),
+      item(7, null, "2026-03-20", "2026-03-20"),
+    ];
+    const at = floats(
+      items,
+      loop.map((id) => link(id, (id % 6) + 1, "FF", id === 6 ? 1 : 0)),
+    );
+    for (const id of loop) expect(at(id).totalFloatDays).toBe(-1);
+  });
+
   it("finishes quickly on a long chain closed into a loop", () => {
     const size = 10_000;
     const items = Array.from({ length: size }, (_, i) =>

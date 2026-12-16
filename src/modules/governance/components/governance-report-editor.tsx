@@ -459,7 +459,9 @@ export function GovernanceReportEditor({
       body,
       snapshot: report.snapshot,
     };
-    applyReportFromServer(written);
+    // Typing carries on during a save, so the fields stay as they are and only what was sent counts as saved.
+    setReport(written);
+    setSavedDraft(draftNow);
     return written;
   }
 

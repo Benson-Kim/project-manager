@@ -101,6 +101,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
   }, [markClean, onSuccess]);
 
   const requestClose = useCallback(() => {
+    pendingNavRef.current = null;
     if (isDirty) setShowUnsaved(true);
     else closeClean();
   }, [isDirty, closeClean]);

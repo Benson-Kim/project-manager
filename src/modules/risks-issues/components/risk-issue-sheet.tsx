@@ -139,6 +139,7 @@ export function RiskIssueSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (anyDirty) setShowUnsaved(true);
     else close();
   };
