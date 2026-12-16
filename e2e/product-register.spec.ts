@@ -92,7 +92,12 @@ test("a product is described, listed, counted and approved", async ({ page }) =>
   await expect(box).toHaveValue(second);
   await expect(again.getByTestId("product-target-date")).toHaveValue("2027-04-30");
   await again.getByRole("button", { name: messages.actions.cancel }).click();
-  await expect(again).toBeHidden();
+  // The picked product is an unsaved change, so leaving asks first.
+  await page
+    .getByRole("dialog", { name: messages.feedback.unsavedChangesTitle })
+    .getByRole("button", { name: messages.feedback.discard })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // The product is named as the plan numbers it: "1 E2E product …".
   await row.getByRole("button", { name: L.edit(`1 ${product}`), exact: true }).click();

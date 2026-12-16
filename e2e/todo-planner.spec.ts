@@ -176,8 +176,9 @@ test("planner — type 14:00-15:00, set 08:30-08:42, see the list marker, take i
   const form = page.getByTestId("planner-entry-form");
   await form.getByLabel(P.title, { exact: true }).fill(title);
   await form.getByLabel(P.day, { exact: true }).selectOption(day);
+  // An earlier end is the next day's, so only an end at the start is refused.
   await form.getByLabel(P.start, { exact: true }).fill("15:00");
-  await form.getByLabel(P.end, { exact: true }).fill("14:00");
+  await form.getByLabel(P.end, { exact: true }).fill("15:00");
   await form.getByRole("button", { name: P.save }).click();
   await expect(page.getByTestId("planner-error")).toBeVisible();
   await form.getByLabel(P.start, { exact: true }).fill("14:00");

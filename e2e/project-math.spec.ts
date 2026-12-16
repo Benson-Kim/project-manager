@@ -164,6 +164,8 @@ test("the cards never scroll the page sideways at 360 px", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(URL);
   await expect(card(page, EV.name)).toBeVisible();
+  // The currencies arrive with hydration, and the longest name decides how wide their box asks to be.
+  await expect(page.getByRole("option", { name: /^AFN/ })).toBeAttached();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
