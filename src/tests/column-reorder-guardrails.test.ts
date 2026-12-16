@@ -188,7 +188,9 @@ describe("the dialog arranges the same columns the table shows", () => {
     const props = dialog.slice(0, dialog.indexOf("\n  };"));
     expect(props).toContain("columns: shownColumns,");
     expect(text).toContain("<TableLayoutDialog {...layoutDialog} />");
-    expect(text).toContain("columnSettings.render(layoutDialog)");
+    expect(text).toContain(
+      "<ColumnSettingsDialog render={columnSettings.render} {...layoutDialog} />",
+    );
   });
 
   it("mounts the editor only while open, so it never reopens on a stale order", () => {

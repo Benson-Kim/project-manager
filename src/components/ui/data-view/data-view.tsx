@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   clampRowHeight,
   moveKey,
@@ -90,6 +90,13 @@ function rowsStillAhead<Row>(
     if (served !== null && written !== null && served < written) ahead.set(id, mine);
   }
   return ahead;
+}
+
+function ColumnSettingsDialog({
+  render,
+  ...dialog
+}: TableLayoutProps & { render: (dialog: TableLayoutProps) => ReactNode }) {
+  return render(dialog);
 }
 
 /**
@@ -906,7 +913,7 @@ export function DataView<Row>({
       {printingAll ? null : <ListPager page={page} pages={pages} />}
 
       {columnSettings ? (
-        columnSettings.render(layoutDialog)
+        <ColumnSettingsDialog render={columnSettings.render} {...layoutDialog} />
       ) : (
         <TableLayoutDialog {...layoutDialog} />
       )}
