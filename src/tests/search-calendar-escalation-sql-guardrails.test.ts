@@ -252,7 +252,7 @@ describe("project calendar and its feed (ADR-0091)", () => {
     expect(m123).toContain(
       "TokenHash BINARY(32) NOT NULL CONSTRAINT UQ_ProjectCalendarFeedToken_TokenHash UNIQUE",
     );
-    const resolve = flat(proc("calendar-feed-token/usp_CalendarFeedToken_Resolve"));
+    const resolve = flat(proc("project-calendar-feed/usp_ProjectCalendarFeed_Resolve"));
     for (const fragment of [
       "t.RevokedAtUtc IS NULL",
       "u.IsActive = 1 AND u.IsDeleted = 0",
@@ -261,16 +261,44 @@ describe("project calendar and its feed (ADR-0091)", () => {
       "SET LastUsedAtUtc = SYSUTCDATETIME()",
     ])
       expect(resolve, fragment).toContain(fragment);
-    for (const name of ["usp_CalendarFeedToken_List", "usp_CalendarFeedToken_Create"]) {
-      const selects = [...proc(`calendar-feed-token/${name}`).matchAll(/SELECT t\.[\s\S]*?FROM/g)];
+    for (const name of ["usp_ProjectCalendarFeed_List", "usp_ProjectCalendarFeed_Create"]) {
+      const selects = [
+        ...proc(`project-calendar-feed/${name}`).matchAll(/SELECT t\.[\s\S]*?FROM/g),
+      ];
       for (const [select] of selects) expect(select, name).not.toContain("TokenHash");
     }
-    expect(proc("calendar-feed-token/usp_CalendarFeedToken_Create")).toMatch(
+    expect(proc("project-calendar-feed/usp_ProjectCalendarFeed_Create")).toMatch(
       /IF @Live >= 10\s+THROW 50004/,
     );
-    expect(proc("calendar-feed-token/usp_CalendarFeedToken_Revoke")).toMatch(
+    expect(proc("project-calendar-feed/usp_ProjectCalendarFeed_Revoke")).toMatch(
       /IF @OwnerId <> @ActorUserId\s+THROW 50003/,
     );
+  });
+});
+
+describe("every calendar link (ADR-0086, ADR-0091)", () => {
+  const PERSONAL = "calendar-sync/usp_CalendarFeed_";
+  const PROJECT = "project-calendar-feed/usp_ProjectCalendarFeed_";
+
+  it.each([PERSONAL, PROJECT])(
+    "%s*: making and turning off a link is audited, never with its hash",
+    (kind) => {
+      for (const name of ["Create", "Revoke"]) {
+        const source = flat(proc(`${kind}${name}`));
+        const audit = source.slice(source.indexOf("INSERT INTO audit.AuditLog"));
+        expect(source, name).toContain("INSERT INTO audit.AuditLog");
+        expect(audit.slice(0, audit.indexOf("COMMIT")), name).not.toContain("TokenHash");
+      }
+    },
+  );
+
+  it.each([PERSONAL, PROJECT])("%s*: notes the last use at most every five minutes", (kind) => {
+    expect(flat(proc(`${kind}Resolve`))).toContain("DATEADD(MINUTE, -5, SYSUTCDATETIME())");
+  });
+
+  it.each([PERSONAL, PROJECT])("%s*: keeps the maker's zone and hands it to the reader", (kind) => {
+    expect(proc(`${kind}Create`)).toContain("@TimeZone LIKE N'%[^-A-Za-z0-9_+/]%'");
+    expect(proc(`${kind}Resolve`)).toContain("TimeZone");
   });
 });
 

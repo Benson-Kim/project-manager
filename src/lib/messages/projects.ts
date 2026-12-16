@@ -20,6 +20,8 @@ export const projects = {
   entity: "project",
   sectionsNav: "Project sections",
   newProject: "New project",
+  addNew: "Add a project",
+  added: (name: string) => `${name} added to projects`,
   jumpToProject: "Go to project",
   charterSection: "Project overview",
   /** The client's "Schedule, Phase & Progress" section (2026-11-04). */
@@ -243,10 +245,6 @@ export const dailyActivities = {
   comments: "Comments",
   allStatuses: "All statuses",
   allTaskTypes: "All task types",
-  sortNote: (column: string, dir: "asc" | "desc", dated: boolean) =>
-    dated
-      ? `Sorted by ${column}, ${dir === "desc" ? "newest" : "oldest"} first`
-      : `Sorted by ${column}`,
   invalidDate: "Enter a valid date",
   invalidNumber: "Enter a number between 0 and 100",
   invalidTimeSpent: "Enter a number between 0 and 9999",
@@ -291,6 +289,7 @@ export const attachments = {
     imagesOnly: "Only PNG, JPG, GIF and WebP images can be attached.",
     empty: "This file is empty.",
     refused: "This file was refused by the virus check.",
+    notChecked: "This file could not be checked for viruses, so it was not saved.",
     /** A toast names the file and the reason: "Plan.pdf: This file is larger than 25 MB." */
     failedWith: (name: string, reason: string) => `${name}: ${reason}`,
     nameRequired: "Enter a name.",
@@ -325,15 +324,18 @@ export const calendarSync = {
   },
   twoWay: {
     title: "Calendar sync",
-    intro: "To-dos sync with a Modulus to-dos calendar. Your other events only mark you busy.",
+    intro: "To-dos sync with a Modulus to-dos calendar. Your other events are not read.",
     notSetUp: "Calendar sync is not set up in this version.",
     elsewhere: "Connected on another computer. Connect it again here to sync from this one.",
     none: "No calendar connected.",
     providers: { google: "Google Calendar", microsoft: "Outlook", icloud: "iCloud" },
     connect: (name: string) => `Connect ${name}`,
     connectAgain: "Connect again",
+    reconnect: "Connect the calendar again.",
     lastSync: (date: string) => `Last synced ${date}.`,
     neverSynced: "Not synced yet.",
+    failing: (date: string | null) =>
+      `Sync keeps failing. It will try again.${date ? ` Last synced ${date}.` : ""}`,
     syncNow: "Sync now",
     synced: "Calendar synced",
     partial: "Synced. Some changes go at the next sync.",
@@ -399,7 +401,6 @@ export const people = {
     placeholder: "Pick a person or type a name",
     typeName: "Type a name",
     addPerson: "Add as a new person",
-    added: (name: string) => `${name} added to people`,
     directoryOption: (name: string) => `${name} (no account)`,
   },
   stakeholderDelete: {
@@ -586,6 +587,8 @@ export const suppliers = {
   title: "Suppliers",
   entity: "supplier",
   newSupplier: "New supplier",
+  addNew: "Add a supplier",
+  added: (name: string) => `${name} added to suppliers`,
   detailsSection: "Details",
   contractSection: "Contract",
   addressSection: "Address",
@@ -982,6 +985,8 @@ export const projectCalendar = {
   feeds: {
     heading: "Calendar links",
     intro: "Subscribe from another calendar app. Internal items and who is away are never shared.",
+    unavailable:
+      "Calendar links are not available on this computer. Use “Download calendar file” instead.",
     label: "Name (optional)",
     create: "Make a link",
     createdTitle: "Your new calendar link",
@@ -1020,7 +1025,7 @@ export const escalations = {
   daysBefore: "Days before",
   percent: "Share of budget (%)",
   save: "Save",
-  saved: "Escalation saved",
+  saved: "Escalations saved",
   readOnly: "Only a project manager can change these.",
   prince2Only: "Only projects run with PRINCE2 use this escalation.",
   conflict: "Someone else changed this escalation. Reload to see their version.",

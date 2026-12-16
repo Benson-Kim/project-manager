@@ -72,6 +72,10 @@ jobs:
           PM_LICENSING: ${{ vars.PM_LICENSING }}
           PM_LICENCE_PUBLIC_KEYS: ${{ vars.PM_LICENCE_PUBLIC_KEYS }}
           PM_LICENCE_SERVICE_URL: ${{ vars.PM_LICENCE_SERVICE_URL }}
+          # Calendar sign-in (docs/calendar-sync.md); an empty ID leaves that calendar greyed out.
+          PM_CALENDAR_GOOGLE_CLIENT_ID: ${{ vars.PM_CALENDAR_GOOGLE_CLIENT_ID }}
+          PM_CALENDAR_GOOGLE_CLIENT_SECRET: ${{ secrets.PM_CALENDAR_GOOGLE_CLIENT_SECRET }}
+          PM_CALENDAR_MICROSOFT_CLIENT_ID: ${{ vars.PM_CALENDAR_MICROSOFT_CLIENT_ID }}
         run: node scripts/desktop/build.mjs --stage-only
 
       - name: Build installer

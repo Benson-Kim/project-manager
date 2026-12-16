@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { listedOptions } from "./support/picker";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
 import { escapeRegExp } from "./support/datasheet";
@@ -218,7 +219,7 @@ test("Kanban: a deliverable card, its stats, filters, JSON copy and drawer", asy
   await sheet.getByRole("radio", { name: B.source.deliverable }).check();
   const picker = sheet.getByRole("combobox", { name: B.source.deliverables, exact: true });
   await picker.click();
-  const option = sheet.getByRole("option").first();
+  const option = listedOptions(sheet).first();
   const label = ((await option.textContent()) ?? "").trim();
   await option.click();
   await sheet.getByRole("button", { name: messages.actions.save }).click();

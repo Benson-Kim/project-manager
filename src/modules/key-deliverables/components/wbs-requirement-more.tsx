@@ -1,14 +1,15 @@
 "use client";
 
-import { createContext, useContext, useId, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { panelPosition, type PanelPosition } from "@/components/ui/data-view/datasheet";
-import { AnchoredPanel } from "@/components/ui/dialog";
 import { actions as actionsMessages } from "@/lib/messages/common";
 import {
   keyDeliverables as keyDeliverablesMessages,
   requirements as requirementsMessages,
 } from "@/lib/messages/wbs";
+import { createContext, useContext, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { panelPosition, type PanelPosition } from "@/components/ui/data-view/datasheet";
+import { AnchoredPanel } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/form/field";
 import { MoscowButtons } from "@/modules/requirements/components/requirement-chips";
 import type { MoSCoW } from "@/modules/requirements/schemas/moscow";
 import {
@@ -17,6 +18,7 @@ import {
   MAX_CRITERIA_LENGTH,
 } from "@/modules/requirements/schemas/requirement-planning";
 import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeholder-options";
+import { StakeholderSelect } from "@/modules/stakeholders/components/stakeholder-picker";
 import type { RequirementPlanning, WbsRequirement } from "../schemas/wbs";
 import { keepInside } from "./wbs-box-note";
 
@@ -24,13 +26,21 @@ const R = requirementsMessages;
 const W = keyDeliverablesMessages.wbs;
 const PANEL_SIZE = { minWidth: 320, minBelow: 320 };
 
-/** The project's stakeholders, any of whom can own a requirement. WbsGantt provides them. */
-export const RequirementOwnersContext = createContext<readonly StakeholderOption[]>([]);
+/**
+ * The project's stakeholders, any of whom can own a requirement, and whether the viewer may add
+ * one while picking. WbsGantt provides them.
+ */
+export const RequirementOwnersContext = createContext<{
+  owners: readonly StakeholderOption[];
+  projectId?: number;
+  canAdd: boolean;
+}>({ owners: [], canAdd: false });
 
 interface Draft {
   criteria: string;
   estimate: string;
   owner: string;
+  ownerName: string | null;
 }
 
 function draftOf(requirement: WbsRequirement): Draft {
@@ -38,6 +48,7 @@ function draftOf(requirement: WbsRequirement): Draft {
     criteria: requirement.criteria ?? "",
     estimate: requirement.estimateDays === null ? "" : String(requirement.estimateDays),
     owner: requirement.ownerId === null ? "" : String(requirement.ownerId),
+    ownerName: requirement.ownerName,
   };
 }
 
@@ -45,9 +56,9 @@ function draftOf(requirement: WbsRequirement): Draft {
 function ownerChoices(
   owners: readonly StakeholderOption[],
   requirement: WbsRequirement,
-): readonly StakeholderOption[] {
+): StakeholderOption[] {
   const { ownerId, ownerName } = requirement;
-  if (ownerId === null || owners.some((o) => o.stakeholderId === ownerId)) return owners;
+  if (ownerId === null || owners.some((o) => o.stakeholderId === ownerId)) return [...owners];
   return [...owners, { stakeholderId: ownerId, name: ownerName ?? R.owner }];
 }
 
@@ -86,7 +97,7 @@ export function RequirementMore({
   onMoscow: (moscow: MoSCoW | null) => void;
   onPlanning: (planning: RequirementPlanning) => void;
 }) {
-  const owners = useContext(RequirementOwnersContext);
+  const { owners, projectId, canAdd } = useContext(RequirementOwnersContext);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState<PanelPosition | null>(null);
   const [draft, setDraft] = useState<Draft>(() => draftOf(requirement));
@@ -122,7 +133,7 @@ export function RequirementMore({
       criteria: criteria.data,
       estimateDays: estimate.data,
       ownerId,
-      ownerName: owners.find((o) => o.stakeholderId === ownerId)?.name ?? null,
+      ownerName: ownerId === null ? null : draft.ownerName,
     };
     if (!sameAs(requirement, planning)) onPlanning(planning);
     close(true);
@@ -196,23 +207,29 @@ export function RequirementMore({
                   className={field}
                 />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
-                {R.owner}
-                <select
-                  value={draft.owner}
-                  disabled={!canEdit}
-                  onChange={(event) => setDraft({ ...draft, owner: event.target.value })}
-                  className={field}
-                >
-                  <option value="">{R.unassigned}</option>
-                  {ownerChoices(owners, requirement).map((o) => (
-                    <option key={o.stakeholderId} value={o.stakeholderId}>
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
             </div>
+            <fieldset disabled={!canEdit} className="m-0 min-w-0 border-0 p-0">
+              <Field
+                label={R.owner}
+                name="owner"
+                labelClassName="text-xs font-medium text-ink-muted"
+              >
+                <StakeholderSelect
+                  name="owner"
+                  options={ownerChoices(owners, requirement)}
+                  defaultValue={requirement.ownerId}
+                  projectId={projectId}
+                  canAdd={canAdd}
+                  onSelect={(option) =>
+                    setDraft((d) => ({
+                      ...d,
+                      owner: option?.value ?? "",
+                      ownerName: option?.label ?? null,
+                    }))
+                  }
+                />
+              </Field>
+            </fieldset>
             {error ? (
               <p id={`${ids}-error`} role="alert" className="m-0 text-xs text-danger">
                 {error}

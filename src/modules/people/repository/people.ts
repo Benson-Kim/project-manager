@@ -133,3 +133,10 @@ export async function offboardPerson(
   });
   return { personId: p.personId };
 }
+
+export async function managesAnyProject(actorUserId: number): Promise<boolean> {
+  const rows = await execProc<{ ActorAccess: string | null }>("usp_Project_ListOptions", {
+    ActorUserId: actorUserId,
+  });
+  return rows.some((row) => row.ActorAccess === "Manager");
+}

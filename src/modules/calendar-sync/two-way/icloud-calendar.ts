@@ -1,26 +1,24 @@
 import { randomUUID } from "node:crypto";
 
-import { escapeText, foldLine, type IcsWhen, nextDay } from "../ics";
+import { compactDay, escapeText, foldLine, type IcsWhen, nextDay, utcStamp } from "../ics";
 import {
-  type BusyBlock,
   CALENDAR_NAME,
   type CalendarPort,
   CalendarError,
   errorFor,
   ignoreMissing,
+  isGone,
   MAX_PAGES,
   type OutboundEvent,
   type PullResult,
   type RemoteChange,
   type SavedEvent,
-  type SyncWindow,
 } from "./calendar-port";
 import { type FetchLike, OUTBOUND_TIMEOUT_MS } from "./oauth-client";
 import { knownTimeZone, wallToInstant } from "./wall-clock";
 
 export const ICLOUD_ORIGIN = "https://caldav.icloud.com";
 export const MAX_REDIRECTS = 5;
-const MAX_CALENDARS = 20;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const NS = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"';
 
@@ -111,12 +109,13 @@ function whenOf(event: string, timeZone: string): IcsWhen | null {
   return startAt && endAt ? { kind: "time", start: startAt, end: endAt } : null;
 }
 
-const compactUtc = (instant: string) =>
-  new Date(instant)
-    .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\.\d{3}/, "");
-const compactDay = (day: string) => day.replace(/-/g, "");
+/** When the event itself is, leaving out single changed dates of a repeating one. */
+function mainWhen(calendarData: string, timeZone: string): IcsWhen | null {
+  const event = vevents(calendarData).find((block) => !icsLine(block, "RECURRENCE-ID"));
+  return event ? whenOf(event, timeZone) : null;
+}
+
+const compactUtc = (instant: string) => utcStamp(new Date(instant));
 
 function eventBody(uid: string, event: OutboundEvent, now: Date): string {
   const when =
@@ -132,7 +131,7 @@ function eventBody(uid: string, event: OutboundEvent, now: Date): string {
     "PRODID:-//Modulus//To-dos//EN",
     "BEGIN:VEVENT",
     `UID:${uid}`,
-    `DTSTAMP:${compactUtc(now.toISOString())}`,
+    `DTSTAMP:${utcStamp(now)}`,
     ...when,
     `SUMMARY:${escapeText(event.title)}`,
     `DESCRIPTION:${escapeText(event.description)}`,
@@ -144,7 +143,7 @@ function eventBody(uid: string, event: OutboundEvent, now: Date): string {
 }
 
 type DavRequest = {
-  method: "PROPFIND" | "REPORT" | "MKCALENDAR" | "PUT" | "DELETE";
+  method: "GET" | "PROPFIND" | "REPORT" | "MKCALENDAR" | "PUT" | "DELETE";
   url: URL;
   depth?: "0" | "1";
   body?: string;
@@ -196,7 +195,8 @@ export function icloudCalendar(
       if (!response.ok) {
         if (/valid-sync-token/i.test(text))
           throw new CalendarError("cursor-expired", "iCloud asked for a full read.");
-        throw errorFor(response.status);
+        // CalDAV answers 409 when the calendar an event goes into is not there.
+        throw errorFor(response.status === 409 ? 404 : response.status);
       }
       return { response, url, text };
     }
@@ -237,6 +237,18 @@ export function icloudCalendar(
     if (url.origin !== calendar.origin || !url.pathname.startsWith(calendar.pathname))
       throw outside();
     return url;
+  }
+
+  async function put(url: URL, event: OutboundEvent, condition: Record<string, string>) {
+    const uid = (url.pathname.split("/").pop() ?? "").replace(/\.ics$/i, "");
+    const answer = await dav({
+      method: "PUT",
+      url,
+      body: eventBody(uid, event, now()),
+      contentType: "text/calendar; charset=utf-8",
+      headers: condition,
+    });
+    return { id: url.href, etag: answer.response.headers.get("etag") };
   }
 
   return {
@@ -290,11 +302,7 @@ export function icloudCalendar(
             continue;
           }
           const data = first(entry, "calendar-data");
-          const event =
-            data === null
-              ? undefined
-              : vevents(decodeXml(data)).find((block) => !icsLine(block, "RECURRENCE-ID"));
-          const when = event ? whenOf(event, timeZone) : null;
+          const when = data === null ? null : mainWhen(decodeXml(data), timeZone);
           if (when)
             changes.push({
               id: url.href,
@@ -307,76 +315,47 @@ export function icloudCalendar(
         if (next === null)
           throw new CalendarError("unavailable", "iCloud did not send a sync token.");
         token = decodeXml(next).trim();
-        if (!truncated) return { changes, cursor: token };
+        if (!truncated) return { changes, cursor: token, full: cursor === null };
       }
       throw new CalendarError("unavailable", "iCloud sent more changes than one sync can read.");
     },
 
-    async saveEvent(calendarId, existing, event): Promise<SavedEvent> {
-      const url = existing
-        ? within(calendarId, existing.id)
-        : within(calendarId, `${randomUUID()}.ics`);
-      const uid = (url.pathname.split("/").pop() ?? "").replace(/\.ics$/i, "");
-      const condition: Record<string, string> = existing
-        ? existing.etag
-          ? { "if-match": existing.etag }
-          : {}
-        : { "if-none-match": "*" };
-      const answer = await dav({
-        method: "PUT",
-        url,
-        body: eventBody(uid, event, now()),
-        contentType: "text/calendar; charset=utf-8",
-        headers: condition,
-      });
-      return { id: url.href, etag: answer.response.headers.get("etag") };
+    async readEvent(calendarId, eventId) {
+      const url = within(calendarId, eventId);
+      try {
+        const { response, text } = await dav({ method: "GET", url });
+        const when = mainWhen(text, timeZone);
+        return when
+          ? { id: eventId, removed: false, etag: response.headers.get("etag"), when }
+          : null;
+      } catch (error) {
+        if (error instanceof CalendarError && isGone(error)) return { id: eventId, removed: true };
+        throw error;
+      }
     },
+
+    async createEvent(calendarId, event, { key }): Promise<SavedEvent> {
+      const url = within(calendarId, `${key}.ics`);
+      try {
+        return await put(url, event, { "if-none-match": "*" });
+      } catch (error) {
+        if (!(error instanceof CalendarError) || error.kind !== "changed-remotely") throw error;
+        return put(url, event, {});
+      }
+    },
+
+    updateEvent: async (calendarId, existing, event) =>
+      put(
+        within(calendarId, existing.id),
+        event,
+        existing.etag ? { "if-match": existing.etag } : {},
+      ),
 
     async deleteEvent(calendarId, existing) {
       const url = within(calendarId, existing.id);
       await ignoreMissing(
         dav({ method: "DELETE", url, headers: existing.etag ? { "if-match": existing.etag } : {} }),
       );
-    },
-
-    async busyBlocks(window: SyncWindow): Promise<BusyBlock[]> {
-      const homeUrl = await calendarHome();
-      const listing = await dav({
-        method: "PROPFIND",
-        url: homeUrl,
-        depth: "1",
-        body: `<d:propfind ${NS}><d:prop><d:resourcetype/><d:displayname/></d:prop></d:propfind>`,
-      });
-      const calendars = elements(listing.text, "response")
-        .filter((entry) => /<(?:[\w-]+:)?calendar\b/i.test(first(entry, "resourcetype") ?? ""))
-        .filter((entry) => decodeXml(first(entry, "displayname") ?? "").trim() !== CALENDAR_NAME)
-        .map((entry) => icloudUrl(decodeXml(first(entry, "href") ?? "").trim(), listing.url.href))
-        .slice(0, MAX_CALENDARS);
-      const start = `${compactDay(window.from)}T000000Z`;
-      const end = `${compactDay(nextDay(window.to))}T000000Z`;
-      const blocks: BusyBlock[] = [];
-      for (const calendar of calendars) {
-        const answer = await dav({
-          method: "REPORT",
-          url: calendar,
-          depth: "1",
-          body: `<c:calendar-query ${NS}><d:prop><c:calendar-data><c:expand start="${start}" end="${end}"/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="${start}" end="${end}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>`,
-        });
-        for (const data of elements(answer.text, "calendar-data")) {
-          for (const event of vevents(decodeXml(data))) {
-            if (icsLine(event, "TRANSP")?.value.toUpperCase() === "TRANSPARENT") continue;
-            const when = whenOf(event, timeZone);
-            if (when?.kind === "time") blocks.push({ start: when.start, end: when.end });
-            if (when?.kind === "day") {
-              blocks.push({
-                start: wallToInstant(`${when.day}T00:00`, timeZone),
-                end: wallToInstant(`${nextDay(when.day)}T00:00`, timeZone),
-              });
-            }
-          }
-        }
-      }
-      return blocks;
     },
   };
 }

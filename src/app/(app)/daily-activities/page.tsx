@@ -1,3 +1,4 @@
+import { AddDeliverableRight } from "@/components/ui/form/add-rights";
 import { withRichViews } from "@/components/ui/rich-text/rich-views";
 import type { Metadata } from "next";
 import { auth } from "@/lib/auth/provider";
@@ -179,15 +180,20 @@ export default async function GlobalDailyActivitiesPage({
           />
         </div>
         {/* Sheet: create (project-unscoped, projectId=null) or edit/view */}
-        <DailyActivitySheet
-          activity={selected}
-          attachments={attachments}
-          uploadsEnabled={uploadsEnabled()}
-          isNew={isNew && canCreate}
+        <AddDeliverableRight
           projectId={selected?.ProjectId ?? null}
-          canEdit={isNew ? canCreate : canEdit}
-          canDelete={canDelete}
-        />
+          allowed={allows("key-deliverables:create")}
+        >
+          <DailyActivitySheet
+            activity={selected}
+            attachments={attachments}
+            uploadsEnabled={uploadsEnabled()}
+            isNew={isNew && canCreate}
+            projectId={selected?.ProjectId ?? null}
+            canEdit={isNew ? canCreate : canEdit}
+            canDelete={canDelete}
+          />
+        </AddDeliverableRight>
       </LookupListsScope>
     </>
   );

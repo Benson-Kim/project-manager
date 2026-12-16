@@ -165,7 +165,7 @@ describe("useCrossLinkLocation (AUD-ARCH-H11 & AUD-ARCH-L2)", () => {
     }));
 
     vi.stubGlobal("fetch", fetchMock);
-    vi.stubGlobal("document", { title: "App" });
+    vi.stubGlobal("document", { title: "App", body: {}, querySelector: () => null });
     vi.stubGlobal("window", {
       setTimeout: (fn: () => void) => {
         fn();
@@ -276,8 +276,8 @@ describe("useCrossLinkLocation (AUD-ARCH-H11 & AUD-ARCH-L2)", () => {
     await h.flush();
     expect(h.current().fallbackLabel).toBe("Initial Title");
 
-    const latestObserver = observedConfigs.at(-1)!;
-    expect(latestObserver.options.characterData).toBe(true);
+    const latestObserver = observedConfigs.filter((one) => one.options.characterData).at(-1)!;
+    expect(latestObserver).toBeDefined();
 
     headingText = "Renamed Title";
     latestObserver.callback(

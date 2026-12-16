@@ -26,7 +26,23 @@ export function nextMidnight(start: string): string {
   return `${day.toISOString().slice(0, 10)}T00:00`;
 }
 
-export type SlotProblem = "order" | "midnight" | "past";
+/**
+ * Where a typed end time falls: on the start's own day, or on the next one when the clock has
+ * already passed it, so 23:45 to 01:00 ends the next morning. The start's own time again is no
+ * length at all, except 00:00 to 00:00, which is the whole day.
+ */
+export function slotEnd(start: string, endTime: string): string {
+  const startTime = start.slice(11, 16);
+  const nextDay = endTime < startTime || endTime === "00:00";
+  return `${nextDay ? nextMidnight(start).slice(0, 10) : start.slice(0, 10)}T${endTime}`;
+}
+
+/** True when a slot carries on past the midnight that closes its first day. */
+export function runsOvernight(slot: { start: string; end: string }): boolean {
+  return slot.end > nextMidnight(slot.start);
+}
+
+export type SlotProblem = "order" | "length" | "past";
 
 /** The user's current minute, and the start already stored, which may stay where it is. */
 export interface SlotClock {
@@ -40,7 +56,8 @@ export interface SlotClock {
  */
 export function slotProblem(start: string, end: string, clock?: SlotClock): SlotProblem | null {
   if (end <= start) return "order";
-  if (end > nextMidnight(start)) return "midnight";
+  if (end > nextMidnight(start) && end >= `${nextMidnight(start).slice(0, 10)}${start.slice(10)}`)
+    return "length";
   if (clock && start !== clock.startWas && isPastMinute(start, clock.now)) return "past";
   return null;
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, DatePicker } from "@/components/ui/form/inputs";
+import { AddingCombobox } from "@/components/ui/form/adding-combobox";
 import { Combobox } from "@/components/ui/form/combobox";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { boards as boardsMessages } from "@/lib/messages/boards";
@@ -10,6 +11,7 @@ import {
   errors as errorsMessages,
   lookupLists as lookupListsMessages,
 } from "@/lib/messages/common";
+import { rowAllows } from "@/lib/auth/actor-access";
 import { toDateInput } from "@/lib/format";
 import { OPTION_COLORS } from "@/lib/lookup-lists";
 import type { BoardView, BoardAssigneeRow } from "../schemas/board-view";
@@ -31,6 +33,7 @@ import {
 import type { ProjectOption } from "@/modules/projects/project-options";
 import { buildTodoFromBoardCardAction } from "@/modules/todo-items/actions";
 import { BoardForm, BoardField } from "./board-form";
+import { SprintDialog } from "./sprint-dialog";
 import { CardDeliverablePanel } from "./card-deliverable-panel";
 import { CardRequirementPanel } from "./card-requirement-panel";
 import { CardSourceSwitch, DeliverablePicker, type CardSource } from "./deliverable-source";
@@ -252,6 +255,7 @@ export function CardMoveDialog({
   close: () => void;
   onMoved: () => void;
 }) {
+  const canAdd = rowAllows("boards:create")(board.header);
   return (
     <BoardForm
       title={U.move}
@@ -273,7 +277,7 @@ export function CardMoveDialog({
         />
       </BoardField>
       <BoardField name="toSprintId" label={U.sprint}>
-        <Combobox
+        <AddingCombobox
           name="toSprintId"
           defaultValue={String(card.BoardSprintId ?? "")}
           options={[
@@ -282,6 +286,22 @@ export function CardMoveDialog({
               .filter((s) => s.State !== "completed")
               .map((s) => ({ value: String(s.BoardSprintId), label: s.Name })),
           ]}
+          add={
+            canAdd
+              ? {
+                  label: M.addSprint,
+                  dialog: ({ name, onCreated, onClose }) => (
+                    <SprintDialog
+                      board={board}
+                      mode="sprint"
+                      initialName={name}
+                      onSaved={(s) => onCreated({ value: String(s.BoardSprintId), label: s.Name })}
+                      close={onClose}
+                    />
+                  ),
+                }
+              : undefined
+          }
         />
       </BoardField>
     </BoardForm>

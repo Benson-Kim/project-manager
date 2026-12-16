@@ -69,6 +69,20 @@ describe("user procs check the actor's role themselves", () => {
     expect(source).toMatch(/ELSE IF NOT EXISTS[\s\S]*IsActive\s*=\s*1/);
     expect(source).toContain("(@UserId <> @ActorUserId OR IsActive = 1)");
   });
+
+  it.each(["usp_User_SetPassword", "usp_User_Deactivate", "usp_User_Update"])(
+    "%s turns the user's calendar links off in its own transaction",
+    (name) => {
+      const source = proc(name);
+      const revoke = source.indexOf("EXEC dbo.usp_CalendarFeed_RevokeAllForUser");
+      expect(revoke).toBeGreaterThan(source.indexOf("UPDATE auth.[User]"));
+      expect(revoke).toBeLessThan(source.lastIndexOf("COMMIT"));
+    },
+  );
+
+  it("an ordinary sign-out keeps the calendar links", () => {
+    expect(proc("usp_User_BumpSessionVersion")).not.toContain("CalendarFeed");
+  });
 });
 
 describe("usp_User_AssertAdminChange", () => {

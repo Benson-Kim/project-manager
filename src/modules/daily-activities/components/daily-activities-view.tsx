@@ -1,8 +1,10 @@
 "use client";
 
+import { app, customColumns, list } from "@/lib/messages/common";
+import { dailyActivities } from "@/lib/messages/projects";
 import { useMemo } from "react";
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -21,13 +23,14 @@ import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { ProjectLink } from "@/components/ui/project-link";
 import { EmptyState } from "@/components/ui/states";
 import { rowAllows } from "@/lib/auth/actor-access";
+import type { ListSpace } from "@/lib/custom-columns/project-columns";
 import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { app, customColumns, list } from "@/lib/messages/common";
-import { dailyActivities } from "@/lib/messages/projects";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import type { AddNew } from "@/components/ui/form/adding-combobox";
+import { useAddingProjects } from "@/modules/projects/components/project-combobox";
 import type { ProjectPicker } from "@/modules/projects/project-options";
 import { createDailyActivityAction, updateDailyActivityAction } from "../actions";
 import {
@@ -40,13 +43,13 @@ import {
   renameActivityChoiceAction,
   renameActivityColumnAction,
   setActivityCellAction,
+  saveActivityOwnNamesAction,
   setActivityColumnKindAction,
   setActivityColumnLabelAction,
 } from "../actions/columns";
 import { DAILY_ACTIVITY_BUILT_IN_COLUMNS } from "../schemas/columns";
 import type { DailyActivityListRow, DailyActivityRow } from "../schemas/daily-activity";
 import { DAILY_ACTIVITY_REQUESTER, dailyActivityFormValues } from "../schemas/daily-activity-form";
-import { dailyActivitySortNote } from "./sort-note";
 import { DailyActivitiesToolbar } from "./daily-activities-toolbar";
 import { DAILY_ACTIVITY_SORT } from "../schemas/daily-activity";
 
@@ -61,6 +64,7 @@ const columnActions: CustomColumnActionSet = {
   clearLabel: clearActivityColumnLabelAction,
   createColumn: createActivityColumnAction,
   renameColumn: renameActivityColumnAction,
+  saveOwnNames: saveActivityOwnNamesAction,
   moveColumn: moveActivityColumnAction,
   setColumnKind: setActivityColumnKindAction,
   deleteColumn: deleteActivityColumnAction,
@@ -82,7 +86,7 @@ export function RequesterLine({ row }: { row: DailyActivityRow }) {
  * Task type, progress, assigned-to and what the time was logged against stay in the record sheet.
  * Users can still rearrange them (ADR-0023); this is the default.
  */
-export function buildColumns(projects: ProjectPicker): DataViewColumn<Row>[] {
+export function buildColumns(projects: ProjectPicker & { addNew?: AddNew }): DataViewColumn<Row>[] {
   return [
     projectColumn<Row>({ priority: 1, ...projects }),
     textColumn({
@@ -230,14 +234,15 @@ export function DailyActivitiesView({
   projectFilterOptions?: readonly { id: number; name: string }[];
   canCreate: boolean;
   newActivityAction?: React.ReactNode;
-  /** Whose columns the toolbar manages, when the list is narrowed to one space. */
-  columnSpace?: { projectId: number | null };
+  /** Whose column names and added columns the list shows and the Columns tool changes. */
+  columnSpace?: ListSpace;
   labels?: readonly ColumnLabel[];
   addedColumns?: readonly RegisterColumn[];
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
 }) {
-  const { searchParams, update } = useListUrlState();
-  const columns = useMemo(() => buildColumns(projects), [projects]);
+  const { update } = useListUrlState();
+  const pickable = useAddingProjects(projects);
+  const columns = useMemo(() => buildColumns(pickable), [pickable]);
   // A project's own column names replace only the headings; keys, data, sorting and saved
   // layouts stay on the stable keys (ADR-0067).
   const { shownColumns, saveCell } = useCustomColumns<Row>({
@@ -248,10 +253,6 @@ export function DailyActivitiesView({
     rowId: activityId,
     setCell: setActivityCellAction,
     fallback: saveDailyActivityCell,
-  });
-  const sortNote = dailyActivitySortNote(shownColumns, {
-    sort: searchParams.get("sort"),
-    dir: searchParams.get("dir"),
   });
 
   return (
@@ -294,19 +295,22 @@ export function DailyActivitiesView({
         saveCell,
         addRow: canCreate ? { add: (values) => createDailyActivityAction(values) } : undefined,
       }}
+      columnSettings={
+        columnSpace
+          ? customColumnSettings({
+              projectId: columnSpace.projectId,
+              everyProject: columnSpace.everyProject,
+              labels: labels,
+              columns: addedColumns,
+              can: canManageColumns,
+              builtIns: DAILY_ACTIVITY_BUILT_IN_COLUMNS,
+              actions: columnActions,
+              title: customColumns.activityTitle,
+            })
+          : undefined
+      }
       renderToolbar={(viewToggle) => (
-        <DailyActivitiesToolbar projectFilterOptions={projectFilterOptions} sortNote={sortNote}>
-          {columnSpace ? (
-            <CustomColumnsButton
-              projectId={columnSpace.projectId}
-              labels={labels}
-              columns={addedColumns}
-              can={canManageColumns}
-              builtIns={DAILY_ACTIVITY_BUILT_IN_COLUMNS}
-              actions={columnActions}
-              title={customColumns.activityTitle}
-            />
-          ) : null}
+        <DailyActivitiesToolbar projectFilterOptions={projectFilterOptions}>
           {viewToggle}
         </DailyActivitiesToolbar>
       )}

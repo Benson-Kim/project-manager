@@ -1325,8 +1325,13 @@ export function WbsGantt({
     />
   );
 
+  const requirementOwners = useMemo(
+    () => ({ owners: assigneeOptions, projectId, canAdd: canAddStakeholder }),
+    [assigneeOptions, projectId, canAddStakeholder],
+  );
+
   return (
-    <RequirementOwnersContext value={assigneeOptions}>
+    <RequirementOwnersContext value={requirementOwners}>
       <div
         ref={editorRef}
         data-testid="wbs-editor"

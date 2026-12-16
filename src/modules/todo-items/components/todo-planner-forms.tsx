@@ -3,9 +3,11 @@
 import { useId, type Ref } from "react";
 import { actions } from "@/lib/messages/common";
 import { todoItems } from "@/lib/messages/todos";
+import { runsOvernight } from "../schemas/todo-schedule";
 import {
   DRAG_TYPE,
   accentButton,
+  draftSlot,
   fieldClass,
   labelClass,
   navButton,
@@ -51,6 +53,8 @@ export function SlotFields({
   onChange: (draft: Draft) => void;
 }) {
   const dayId = useId();
+  const slot = draftSlot(draft);
+  const overnight = slot && runsOvernight(slot) ? slot : null;
   const time = (key: "start" | "end") => (
     <label className={labelClass}>
       {P[key]}
@@ -85,6 +89,11 @@ export function SlotFields({
       </div>
       {time("start")}
       {time("end")}
+      {overnight ? (
+        <p role="status" data-testid="planner-overnight" className="w-full text-xs text-ink-muted">
+          {P.endsNextDay(overnight.end.slice(11, 16), overnight.end.slice(0, 10))}
+        </p>
+      ) : null}
     </>
   );
 }

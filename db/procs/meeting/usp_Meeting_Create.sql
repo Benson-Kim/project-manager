@@ -3,7 +3,7 @@
 -- that the workspace then fills in (checklist row 53).
 -- Access: Contributor on @ProjectId, or a per-person grant (meetings:create, ADR-0024); the project
 --   must be live (NOT_FOUND 50001).
--- VALIDATION 50004: @ProjectId missing; StartTime not before EndTime when both are set.
+-- VALIDATION 50004: @ProjectId missing; StartTime equal to EndTime (an earlier EndTime is the next day's).
 -- Description, Objective and Conclusion are rich text sanitised by the app (ADR-0025); stored as given.
 USE ProjectManager;
 GO
@@ -56,8 +56,8 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM app.Project WHERE ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:Project not found', 1;
-    IF @StartTime IS NOT NULL AND @EndTime IS NOT NULL AND @EndTime <= @StartTime
-        THROW 50004, N'VALIDATION:EndTime must be after StartTime', 1;
+    IF @StartTime IS NOT NULL AND @EndTime IS NOT NULL AND @EndTime = @StartTime
+        THROW 50004, N'VALIDATION:EndTime must differ from StartTime', 1;
 
     BEGIN TRAN;
 

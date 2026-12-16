@@ -12,17 +12,37 @@ import {
 import type { PageNoteItem } from "../schemas/page-note";
 import type { StickyPreload } from "../schemas/sticky-preload";
 import { readPageEntityFromDom, resolveFallbackPageLabel } from "./anchor-capture";
-import { mountedSlotKey } from "./board-stickies";
+import { crossLinkKey, type ScreenNow } from "./board-stickies";
 import { RecordSaves, linkFrom } from "./record-saves";
 
-const MARKER_SELECTOR = "[data-cl-slot-key], [data-cl-page-entity], [data-cl-page-label], h1";
+const MARKER_SELECTOR =
+  "[data-cl-slot-key], [data-cl-place], [data-cl-page-entity], [data-cl-page-label], [data-sticky-sheet], [data-sticky-area], h1";
 const ATTRIBUTE_FILTER = [
   "data-cl-slot-key",
-  "data-cl-entity-id",
-  "data-cl-sub-entity-id",
+  "data-cl-place",
   "data-cl-page-entity",
   "data-cl-page-label",
 ];
+
+/** The sheet a record is open in, drawn over the page's own area. */
+const RECORD_SHEET = "[data-sheet]";
+
+export function stickySheet(root: ParentNode): HTMLElement | null {
+  return root.querySelector<HTMLElement>("[data-sticky-sheet]");
+}
+
+function anchorKeysIn(root: Element, attribute: string): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const el of root.querySelectorAll(`[${attribute}]`)) {
+    const key = normalizeAnchorKey(el.getAttribute(attribute));
+    if (key) keys.add(key);
+  }
+  return keys;
+}
+
+function sameKeys(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((key) => b.has(key));
+}
 
 /**
  * Reads the screen's stickies over plain HTTP, not as a Server Action, so reads never
@@ -95,7 +115,11 @@ export function useCrossLinkLocation({
     label: string | null;
     fallbackLabel: string;
   }>({ entityId: null, label: null, fallbackLabel: "Current page" });
-  const [mountedAnchorKeys, setMountedAnchorKeys] = useState<Set<string>>(() => new Set());
+  /** Where the stickies are drawn, and the sheet alone when the screen has one. */
+  const [frame, setFrame] = useState<{ area: Element; sheet: HTMLElement | null } | null>(null);
+  const [recordSheet, setRecordSheet] = useState<Element | null>(null);
+  const [mountedAnchorKeys, setMountedAnchorKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [shapeAnchorKeys, setShapeAnchorKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [links, drawLinks] = useState<CrossLinkItem[]>(stickies?.links ?? []);
   const [notes, setNotes] = useState<PageNoteItem[]>(stickies?.notes ?? []);
   /** The links as last changed, for a press that also ends the writing on one of them. */
@@ -128,6 +152,11 @@ export function useCrossLinkLocation({
   const locationProjectId = location?.projectId ?? null;
   const queryEntityId =
     location && isWorkspaceScopedModule(location.moduleKey) ? location.entityId : null;
+  const openRecordId = location?.entityId ?? null;
+  const screenNow = useMemo<ScreenNow>(
+    () => ({ mountedAnchorKeys, shapeAnchorKeys, openRecordId }),
+    [mountedAnchorKeys, shapeAnchorKeys, openRecordId],
+  );
   const scope = useMemo(
     () =>
       locationModuleKey
@@ -166,27 +195,15 @@ export function useCrossLinkLocation({
         ? prev
         : { entityId: domPage.entityId, label: domPage.label, fallbackLabel },
     );
-    const nextSlots = new Set<string>();
-    const slotEls = root.querySelectorAll<HTMLElement>("[data-cl-slot-key]");
-    for (const el of slotEls) {
-      const k = normalizeAnchorKey(el.dataset.clSlotKey);
-      if (!k) continue;
-      const entityRaw = el.dataset.clEntityId;
-      const subRaw = el.dataset.clSubEntityId;
-      const entityId = entityRaw ? Number(entityRaw) : domPage.entityId;
-      const subEntityId = subRaw ? Number(subRaw) : null;
-      nextSlots.add(
-        mountedSlotKey(
-          Number.isInteger(entityId) ? entityId : null,
-          Number.isInteger(subEntityId) ? subEntityId : null,
-          k,
-        ),
-      );
-    }
-    setMountedAnchorKeys((prev) => {
-      if (prev.size === nextSlots.size && [...prev].every((k) => nextSlots.has(k))) return prev;
-      return nextSlots;
-    });
+    const sheet = stickySheet(root);
+    const area = sheet ?? root.querySelector("[data-sticky-area]");
+    setFrame((prev) =>
+      prev?.area === area && prev?.sheet === sheet ? prev : area && { area, sheet },
+    );
+    const slots = anchorKeysIn(root, "data-cl-slot-key");
+    setMountedAnchorKeys((prev) => (sameKeys(prev, slots) ? prev : slots));
+    const shapes = anchorKeysIn(root, "data-cl-place");
+    setShapeAnchorKeys((prev) => (sameKeys(prev, shapes) ? prev : shapes));
   }, [containerRef]);
 
   useEffect(() => {
@@ -225,6 +242,17 @@ export function useCrossLinkLocation({
     };
   }, [containerRef, pathname, search, syncDomTracking]);
 
+  useEffect(() => {
+    const look = () => setRecordSheet(document.querySelector(RECORD_SHEET));
+    const observer = new MutationObserver(look);
+    observer.observe(document.body, { childList: true });
+    const id = window.setTimeout(look, 0);
+    return () => {
+      window.clearTimeout(id);
+      observer.disconnect();
+    };
+  }, []);
+
   const loadSeqRef = useRef(0);
   const loadLocationStickies = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -243,11 +271,11 @@ export function useCrossLinkLocation({
       }
       if (res) {
         setLinks((all) => {
-          const inFlight = new Map(all.map((l) => [l.crossLinkId, l]));
+          const inFlight = new Map(all.map((l) => [crossLinkKey(l), l]));
           return linkSaves
             .current(res.links)
             .map((fresh) =>
-              linkSaves.saving(fresh) ? (inFlight.get(fresh.crossLinkId) ?? fresh) : fresh,
+              linkSaves.saving(fresh) ? (inFlight.get(crossLinkKey(fresh)) ?? fresh) : fresh,
             );
         });
         setNotes((all) => {
@@ -306,7 +334,9 @@ export function useCrossLinkLocation({
     location,
     fallbackLabel: pageDomState.fallbackLabel,
     currentPageEndpoint,
-    mountedAnchorKeys,
+    frame,
+    recordSheet,
+    screenNow,
     links,
     setLinks,
     shownLinks,

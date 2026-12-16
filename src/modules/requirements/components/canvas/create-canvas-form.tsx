@@ -1,13 +1,15 @@
 "use client";
 
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
+import { useCanAddDeliverable } from "@/components/ui/form/add-rights";
+import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
-import { Input, Select } from "@/components/ui/form/inputs";
-import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
-import { requirements as requirementsMessages } from "@/lib/messages/wbs";
+import { Input } from "@/components/ui/form/inputs";
 import { firstError } from "@/lib/action-error";
 import { createCanvasAction, updateCanvasAction } from "../../actions";
 import { CANVAS_NAME_MAX, type CanvasSummary } from "../../schemas/canvas";
@@ -33,6 +35,7 @@ export function CanvasForm({
   onSaved?: () => void;
 }) {
   const router = useRouter();
+  const canAdd = useCanAddDeliverable(projectId);
   const [name, setName] = useState(canvas?.Name ?? "");
   const [wbsId, setWbsId] = useState(canvas ? canvas.KeyDeliverableId : defaultWbsId);
   const [dirty, setDirty] = useState(false);
@@ -95,24 +98,19 @@ export function CanvasForm({
           }}
         />
       </Field>
-      {deliverableOptions.length > 0 ? (
+      {deliverableOptions.length > 0 || canAdd ? (
         <Field label={M.wbsLabel} name="keyDeliverableId">
-          <Select
+          <DeliverableCombobox
+            projectId={projectId}
             name="keyDeliverableId"
-            data-testid="canvas-create-wbs"
-            value={wbsId ?? ""}
-            onChange={(event) => {
-              setWbsId(event.target.value ? Number(event.target.value) : null);
+            defaultValue={String(wbsId ?? "")}
+            emptyLabel={M.unfiled}
+            options={deliverableOptions.map((o) => ({ value: String(o.id), label: o.label }))}
+            onSelect={(option) => {
+              setWbsId(option?.value ? Number(option.value) : null);
               setDirty(true);
             }}
-          >
-            <option value="">{M.unfiled}</option>
-            {deliverableOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
+          />
         </Field>
       ) : null}
       <DialogActions onCancel={onSaved}>

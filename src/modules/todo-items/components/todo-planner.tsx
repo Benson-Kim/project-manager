@@ -1,5 +1,7 @@
 "use client";
 
+import { actions, app, confirmDelete as confirmDeleteMsg, errors } from "@/lib/messages/common";
+import { todoItems } from "@/lib/messages/todos";
 import {
   useEffect,
   useRef,
@@ -18,8 +20,6 @@ import { canInProject } from "@/lib/auth/rbac";
 import { notifySaved } from "@/lib/cross-window";
 import { isCalendarDay } from "@/lib/day-input";
 import { localWallClock } from "@/lib/local-time";
-import { actions, app, confirmDelete as confirmDeleteMsg, errors } from "@/lib/messages/common";
-import { todoItems } from "@/lib/messages/todos";
 import { userNow } from "@/lib/not-past";
 import {
   createPlannerEntryAction,
@@ -30,6 +30,7 @@ import {
 } from "../actions";
 import {
   DAY_MINUTES,
+  addDays,
   OPEN_AT_MINUTES,
   SLOT_MINUTES,
   edgeGrabbed,
@@ -63,7 +64,7 @@ import {
   OPENING_PRESS_MS,
   draftAt,
   draftOf,
-  draftSpan,
+  draftSlot,
   headerField,
   hhmm,
   minuteAt,
@@ -88,6 +89,8 @@ interface Pending {
 interface Gesture {
   entry: PlannerEntry;
   mode: "move" | "resize";
+  /** The day column pressed: an overnight block's second part is a day after its start. */
+  day: string;
   x: number;
   y: number;
   moved: boolean;
@@ -198,7 +201,7 @@ export function TodoPlanner({
     })
     .filter((entry) => matchesTodoFilters(entry, filters));
   const selected = shown.find((entry) => entry.todoItemId === selectedId) ?? null;
-  const drawn = newEntry ? draftSpan(newEntry) : null;
+  const drawn = newEntry ? draftSlot(newEntry) : null;
   const editable = (entry: PlannerEntry) =>
     !entry.occursAt && canEdit && canInProject(entry.actorAccess, "todo-items:update");
   const deletable = (entry: PlannerEntry) =>
@@ -417,23 +420,37 @@ export function TodoPlanner({
     const delta = pxToMinutes(e.clientY - g.y);
     return g.mode === "resize"
       ? resizeSlot(g.entry, toMinutes(g.entry.end, day) + delta)
-      : moveSlot(g.entry, dayAt(e.clientX, day), toMinutes(g.entry.start, day) + delta);
+      : moveSlot(
+          g.entry,
+          addDays(day, days.indexOf(dayAt(e.clientX, g.day)) - days.indexOf(g.day)),
+          toMinutes(g.entry.start, day) + delta,
+        );
   }
 
-  function onPointerDown(e: PointerEvent<HTMLElement>, entry: PlannerEntry, mode: Gesture["mode"]) {
+  function onPointerDown(
+    e: PointerEvent<HTMLElement>,
+    entry: PlannerEntry,
+    mode: Gesture["mode"],
+    day: string,
+  ) {
     if (e.button !== 0) return;
     e.stopPropagation();
     if (!editable(entry)) {
       openFrom(e, entry);
       return;
     }
-    beginGesture(e, entry, mode);
+    beginGesture(e, entry, mode, day);
   }
 
-  function beginGesture(e: PointerEvent<HTMLElement>, entry: PlannerEntry, mode: Gesture["mode"]) {
+  function beginGesture(
+    e: PointerEvent<HTMLElement>,
+    entry: PlannerEntry,
+    mode: Gesture["mode"],
+    day: string,
+  ) {
     gestureStopRef.current?.();
     e.currentTarget.setPointerCapture(e.pointerId);
-    gesture.current = { entry, mode, x: e.clientX, y: e.clientY, moved: false };
+    gesture.current = { entry, mode, day, x: e.clientX, y: e.clientY, moved: false };
     const move = (ev: Pointer) => live.current?.move(ev);
     const up = (ev: Pointer) => {
       stop();
@@ -493,7 +510,7 @@ export function TodoPlanner({
     const column = e.currentTarget.getBoundingClientRect();
     const grabbed = edgeGrabbed(shown, day, pxToMinutes(e.clientY - column.top));
     if (grabbed && editable(grabbed)) {
-      beginGesture(e, grabbed, "resize");
+      beginGesture(e, grabbed, "resize", day);
       return;
     }
     if (!canAdd) return;

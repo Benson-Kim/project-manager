@@ -437,6 +437,12 @@ describe("route inventory", () => {
   });
 
   it("every GET handler that returns per-user JSON from /api sets no-store", () => {
+    const feedAnswers = read("src/modules/calendar-sync/feed-route.ts");
+    expect(feedAnswers.match(/new Response\(/g)).toHaveLength(1);
+    expect(feedAnswers).toMatch(
+      /new Response\("Not found", \{\s*status: 404,\s*headers: \{ \.\.\.NO_STORE/,
+    );
+    expect(feedAnswers).toMatch(/import \{[^}]*\bNO_STORE\b[^}]*\} from "@\/lib\/http-replies"/);
     const missing = routes
       .filter((file) =>
         /cross-links|due-alerts|calendar-feed|calendar-sync|calendar\.ics|edit-sessions/.test(file),
@@ -446,7 +452,8 @@ describe("route inventory", () => {
         const shared =
           /import \{[^}]*\bNO_STORE\b[^}]*\} from "@\/lib\/http-replies"/.test(source) &&
           /headers: NO_STORE\b/.test(source);
-        return !shared && !/no-store/.test(source) && !/files\/http/.test(source);
+        const feed = /\banswerFeed\(request,/.test(source) && !/new Response\(/.test(source);
+        return !shared && !feed && !/no-store/.test(source) && !/files\/http/.test(source);
       })
       .map((file) => relative(ROOT, file).split("\\").join("/"));
     expect(missing).toEqual([]);

@@ -1,5 +1,7 @@
 "use client";
 
+import { actions, confirmDelete as confirmDeleteMessages, feedback } from "@/lib/messages/common";
+import { financialControl, financials } from "@/lib/messages/financials";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -8,8 +10,7 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { DatePicker, Input, Select } from "@/components/ui/form/inputs";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
-import { actions, confirmDelete as confirmDeleteMessages, feedback } from "@/lib/messages/common";
-import { financialControl, financials } from "@/lib/messages/financials";
+import { SupplierPicker } from "@/modules/suppliers/components/supplier-picker";
 import { deleteTransactionAction, updateTransactionAction } from "../actions";
 import { rateOf } from "../calc/engine";
 import { fiscalYearLabel, fiscalYearOf, horizonYears } from "../calc/fiscal";
@@ -58,6 +59,7 @@ export function TransactionSheet({
   open,
   onOpenChange,
   canEdit,
+  canAddSupplier,
   canDelete,
 }: {
   sheet: SheetDto;
@@ -65,6 +67,8 @@ export function TransactionSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   canEdit: boolean;
+  /** The viewer may add a supplier while picking one (suppliers:create). */
+  canAddSupplier: boolean;
   canDelete: boolean;
 }) {
   const f = sheet.financial;
@@ -115,6 +119,7 @@ export function TransactionSheet({
     onOpenChange(false);
   };
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (dirty) setShowUnsaved(true);
     else closeClean();
   };
@@ -258,17 +263,14 @@ export function TransactionSheet({
                 />
               </Field>
               <Field label={FC.po.supplier} name="supplierId" errors={err.supplierId}>
-                <Select
+                <SupplierPicker
+                  projectId={f.projectId}
+                  options={supplierChoices(sheet, transaction.supplierId)}
                   value={state.supplierId}
-                  onChange={(e) => change({ supplierId: e.target.value })}
-                >
-                  <option value="">{FC.po.lineSupplier}</option>
-                  {supplierChoices(sheet, transaction.supplierId).map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </Select>
+                  emptyLabel={FC.po.lineSupplier}
+                  canAdd={canEdit && canAddSupplier}
+                  onChange={(supplierId) => change({ supplierId })}
+                />
               </Field>
               <Field label={M.date} name="date" errors={err.date}>
                 <DatePicker value={state.date} onChange={(e) => change({ date: e.target.value })} />

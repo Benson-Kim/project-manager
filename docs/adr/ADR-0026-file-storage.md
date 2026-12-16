@@ -157,8 +157,8 @@ The extension must agree with the sniffed type, and anything else is refused
 
 - **File names.** Path separators, control characters and `<>:"|?*` are
   stripped. The name is capped at 255 characters, keeping the extension.
-- **AV scan.** `scanFile()` is a stub that always passes, the single place
-  where a scanner plugs in.
+- **AV scan.** `scanFile()` is the single place where a scanner plugs in (the
+  modes are listed under the later hardening amendment).
 
 ### 5. Dedupe, deletion and the orphan sweep
 
@@ -395,12 +395,26 @@ refreshes with `router.refresh()`. The client never fetches it.
 - **Sniffing, AV, filenames & downloads:**
   - `sniff.ts` normalizes ZIP slashes, tokenizes `.rels` XML attributes before decoding
     entities and fails closed on duplicate attributes, blocks `vbaProject.bin`, macrosheets,
-    ActiveX/OLE, `TargetMode="External"` templates, XML entities, Zip64/EOCD anomalies, LFH
-    flag/method/name mismatches, and decompression bombs; verifies OLE CFBF MAPI directory
-    streams for `.msg`; and caps decoded image pixel dimensions (`<= 8192 px` per side,
-    `<= 32 MP`).
+    ActiveX/OLE, templates and objects loaded from the web or another PC, XML entities,
+    Zip64/EOCD anomalies, LFH encryption/method/name mismatches, and decompression bombs;
+    verifies OLE CFBF MAPI directory streams for `.msg`; and caps decoded image pixel
+    dimensions (`<= 32767 px` per side, `<= 65 MP`).
   - `scan.ts` implements `AV_MODE=clamd|defender|disabled` with fail-closed production
     enforcement (`503` unless `AV_ALLOW_UNSCANNED=true`).
+  - **Amended 2026-12-16: ordinary files must get through.** The first version of these
+    checks refused every upload on some PCs and some uploads on all of them.
+    - `MpCmdRun` answers 2 for malware and for a scan it could not run. The second case is
+      now told apart by its `Failed with hr = 0x…` line and counts as unavailable.
+    - `AV_ALLOW_UNSCANNED=true` also covers a scan that could not run, and the desktop app
+      sets it. A server keeps failing closed by default.
+    - Accepted again: ZIPs whose sizes follow the data (Google Docs exports), chart data and
+      workbooks embedded as `.docx`/`.xlsx`/`.pptx`, links a reader follows on request
+      (other workbooks, shared drives, phone numbers), templates on the same PC, linked web
+      pictures and videos, long screenshots, and Outlook messages over 7 MB.
+    - PDF keywords are looked for outside streams only: `/JS` turns up by chance in
+      compressed data.
+    - Still refused: macros, ActiveX, OLE packages, remote templates and objects, pictures on
+      another PC, and links to scripts or Windows tools.
   - `file-names.ts` strips BiDi/invisible format characters and lone surrogates, prefixes
     Windows reserved device names, and avoids splitting UTF-16 surrogate pairs on truncation
     (mirrored in SQL `usp_*_RenameFile`).

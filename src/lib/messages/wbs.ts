@@ -13,6 +13,8 @@ export const keyDeliverables = {
     priority: "[Select priority…]",
   },
   newDeliverable: "New deliverable",
+  addNew: "Add a deliverable",
+  added: (name: string) => `${name} added to deliverables`,
   editTitle: "Edit deliverable",
   deliverable: "Deliverable",
   deliverableRequired: "Enter the deliverable",
@@ -520,8 +522,7 @@ export const requirements = {
     hint: "Rename or add columns for this project. A new name changes the heading, never the data.",
     hintShared:
       "Rename or add columns everyone shares. A new name changes the heading, never the data.",
-    builtIn: "Columns",
-    added: "Added columns",
+    sharedOrder: "Added columns also move for everyone.",
     defaultName: (name: string) => `Default: ${name}`,
     reset: "Use the default name",
     resetLabel: (name: string) => `Use the default name for ${name}`,

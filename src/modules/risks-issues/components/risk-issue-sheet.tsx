@@ -1,5 +1,14 @@
 "use client";
 
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { risksIssues, visibility } from "@/lib/messages/projects";
+import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
@@ -11,23 +20,17 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
-import { Input, Select, Switch } from "@/components/ui/form/inputs";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
+import { Input, Switch } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
+import { SharedEditorToolbar, SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
 import { toDateInput } from "@/lib/format";
-import {
-  actions,
-  app,
-  confirmDelete as confirmDeleteMessages,
-  errors,
-  feedback,
-} from "@/lib/messages/common";
-import { risksIssues, visibility } from "@/lib/messages/projects";
 import { sheetUndo } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
@@ -198,6 +201,7 @@ export function RiskIssueSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (anyDirty) setShowUnsaved(true);
     else close();
   };
@@ -309,227 +313,246 @@ export function RiskIssueSheet({
             </>
           ) : null}
 
-          <fieldset
-            disabled={!canEdit}
-            className="flex flex-col gap-5"
-            onChange={() => setIsDirty(true)}
-          >
-            <Field
-              label={risksIssues.description}
-              name="description"
-              errors={form.errors.description}
+          <SharedToolbarScope>
+            <fieldset
+              disabled={!canEdit}
+              className="flex flex-col gap-5"
+              onChange={() => setIsDirty(true)}
             >
-              <RichTextEditor name="description" defaultValue={item?.Description} />
-            </Field>
-
-            <Field label={risksIssues.category} name="category" errors={form.errors.category}>
-              <ListSelect
-                list="risk-issue.category"
-                current={item?.Category}
-                name="category"
-                defaultValue={item ? (item.Category ?? "") : RISK_ISSUE_CATEGORY.risk}
+              <SharedEditorToolbar />
+              <Field
+                label={risksIssues.description}
+                name="description"
+                errors={form.errors.description}
               >
-                <option value="">{risksIssues.categoryNone}</option>
-              </ListSelect>
-            </Field>
+                <RichTextEditor name="description" defaultValue={item?.Description} />
+              </Field>
 
-            <Field label={risksIssues.status} name="status" errors={form.errors.status}>
-              <ListSelect
-                list="risk-issue.status"
-                current={item?.Status}
-                name="status"
-                defaultValue={item ? (item.Status ?? "") : RISK_ISSUE_STATUS.open}
-              >
-                <option value="">{risksIssues.statusNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field label={risksIssues.priority} name="priority" errors={form.errors.priority}>
-              <ListSelect
-                list="risk-issue.priority"
-                current={item?.Priority}
-                name="priority"
-                defaultValue={item?.Priority ?? ""}
-              >
-                <option value="">{risksIssues.priorityNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field label={risksIssues.impact} name="impact" errors={form.errors.impact}>
-              <ListSelect
-                list="risk-issue.impact"
-                current={item?.Impact}
-                name="impact"
-                defaultValue={item?.Impact ?? ""}
-              >
-                <option value="">{risksIssues.impactNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field
-              label={risksIssues.probability}
-              name="probability"
-              errors={form.errors.probability}
-            >
-              <ListSelect
-                list="risk-issue.probability"
-                current={item?.Probability}
-                name="probability"
-                defaultValue={item?.Probability ?? ""}
-              >
-                <option value="">{risksIssues.probabilityNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field label={risksIssues.owner} name="owner" errors={form.errors.owner}>
-              <PersonPicker
-                personIdName="ownerPersonId"
-                textName="owner"
-                defaultPersonId={item?.OwnerPersonId}
-                defaultPersonName={item?.OwnerPersonName}
-                defaultText={item?.Owner}
-                onSelect={canEdit ? () => setIsDirty(true) : undefined}
-              />
-            </Field>
-
-            <Field
-              label={risksIssues.dateIdentified}
-              name="dateIdentified"
-              errors={form.errors.dateIdentified}
-            >
-              <Input
-                type="date"
-                name="dateIdentified"
-                defaultValue={toDateInput(item?.DateIdentified)}
-              />
-            </Field>
-
-            <Field label={risksIssues.dueDate} name="dueDate" errors={form.errors.dueDate}>
-              <Input type="date" name="dueDate" defaultValue={toDateInput(item?.DueDate)} />
-            </Field>
-
-            <Field
-              label={visibility.label}
-              name="visibilityScope"
-              errors={form.errors.visibilityScope}
-            >
-              <VisibilitySelect
-                name="visibilityScope"
-                defaultValue={item?.VisibilityScope ?? "Shared"}
-                isExternal={isExternal}
-                testId="risk-issue-visibility"
-              />
-            </Field>
-
-            <Field
-              label={risksIssues.mitigationPlan}
-              name="mitigationPlan"
-              errors={form.errors.mitigationPlan}
-            >
-              <RichTextEditor name="mitigationPlan" defaultValue={item?.MitigationPlan} />
-            </Field>
-            {issueControl ? (
-              <>
-                <Field
-                  label={risksIssues.issueType}
-                  name="issueType"
-                  errors={form.errors.issueType}
-                >
+              <div className={FIELD_PAIR}>
+                <Field label={risksIssues.category} name="category" errors={form.errors.category}>
                   <ListSelect
-                    list="risk-issue.issue-type"
-                    current={item?.IssueType}
-                    name="issueType"
-                    defaultValue={item?.IssueType ?? ""}
+                    list="risk-issue.category"
+                    current={item?.Category}
+                    name="category"
+                    defaultValue={item ? (item.Category ?? "") : RISK_ISSUE_CATEGORY.risk}
                   >
-                    <option value="">{risksIssues.issueTypeNone}</option>
+                    <option value="">{risksIssues.categoryNone}</option>
                   </ListSelect>
                 </Field>
 
-                <Field label={risksIssues.severity} name="severity" errors={form.errors.severity}>
+                <Field label={risksIssues.status} name="status" errors={form.errors.status}>
                   <ListSelect
-                    list="risk-issue.severity"
-                    current={item?.Severity}
-                    name="severity"
-                    defaultValue={item?.Severity ?? ""}
+                    list="risk-issue.status"
+                    current={item?.Status}
+                    name="status"
+                    defaultValue={item ? (item.Status ?? "") : RISK_ISSUE_STATUS.open}
                   >
-                    <option value="">{risksIssues.severityNone}</option>
+                    <option value="">{risksIssues.statusNone}</option>
+                  </ListSelect>
+                </Field>
+              </div>
+
+              <div className={FIELD_PAIR}>
+                <Field label={risksIssues.priority} name="priority" errors={form.errors.priority}>
+                  <ListSelect
+                    list="risk-issue.priority"
+                    current={item?.Priority}
+                    name="priority"
+                    defaultValue={item?.Priority ?? ""}
+                  >
+                    <option value="">{risksIssues.priorityNone}</option>
                   </ListSelect>
                 </Field>
 
-                <Field label={risksIssues.raisedBy} name="raisedBy" errors={form.errors.raisedBy}>
-                  <Input name="raisedBy" maxLength={255} defaultValue={item?.RaisedBy ?? ""} />
+                <Field label={risksIssues.impact} name="impact" errors={form.errors.impact}>
+                  <ListSelect
+                    list="risk-issue.impact"
+                    current={item?.Impact}
+                    name="impact"
+                    defaultValue={item?.Impact ?? ""}
+                  >
+                    <option value="">{risksIssues.impactNone}</option>
+                  </ListSelect>
+                </Field>
+              </div>
+
+              <div className={FIELD_PAIR}>
+                <Field
+                  label={risksIssues.probability}
+                  name="probability"
+                  errors={form.errors.probability}
+                >
+                  <ListSelect
+                    list="risk-issue.probability"
+                    current={item?.Probability}
+                    name="probability"
+                    defaultValue={item?.Probability ?? ""}
+                  >
+                    <option value="">{risksIssues.probabilityNone}</option>
+                  </ListSelect>
                 </Field>
 
-                <Field
-                  label={risksIssues.reportAuthor}
-                  name="reportAuthor"
-                  errors={form.errors.reportAuthor}
-                >
-                  <Input
-                    name="reportAuthor"
-                    maxLength={255}
-                    defaultValue={item?.ReportAuthor ?? ""}
+                <Field label={risksIssues.owner} name="owner" errors={form.errors.owner}>
+                  <PersonPicker
+                    personIdName="ownerPersonId"
+                    textName="owner"
+                    defaultPersonId={item?.OwnerPersonId}
+                    defaultPersonName={item?.OwnerPersonName}
+                    defaultText={item?.Owner}
+                    onSelect={canEdit ? () => setIsDirty(true) : undefined}
                   />
                 </Field>
+              </div>
 
+              <div className={FIELD_PAIR}>
                 <Field
-                  label={risksIssues.affectedDeliverable}
-                  name="affectedDeliverableId"
-                  errors={form.errors.affectedDeliverableId}
-                >
-                  <Select
-                    name="affectedDeliverableId"
-                    defaultValue={
-                      item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""
-                    }
-                  >
-                    <option value="">{risksIssues.affectedDeliverableNone}</option>
-                    {deliverables.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.label}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-
-                <Field
-                  label={risksIssues.impactAnalysis}
-                  name="impactAnalysis"
-                  errors={form.errors.impactAnalysis}
-                >
-                  <RichTextEditor name="impactAnalysis" defaultValue={item?.ImpactAnalysis} />
-                </Field>
-
-                <Field
-                  label={risksIssues.recommendation}
-                  name="recommendation"
-                  errors={form.errors.recommendation}
-                >
-                  <RichTextEditor name="recommendation" defaultValue={item?.Recommendation} />
-                </Field>
-
-                <Field
-                  label={risksIssues.closureDate}
-                  name="closureDate"
-                  errors={form.errors.closureDate}
+                  label={risksIssues.dateIdentified}
+                  name="dateIdentified"
+                  errors={form.errors.dateIdentified}
                 >
                   <Input
                     type="date"
-                    name="closureDate"
-                    defaultValue={toDateInput(item?.ClosureDate)}
+                    name="dateIdentified"
+                    defaultValue={toDateInput(item?.DateIdentified)}
                   />
                 </Field>
 
-                <Switch
-                  name="formalReportRequired"
-                  label={risksIssues.formalReportRequired}
-                  defaultChecked={item?.FormalReportRequired ?? false}
-                />
-              </>
-            ) : null}
+                <Field label={risksIssues.dueDate} name="dueDate" errors={form.errors.dueDate}>
+                  <Input type="date" name="dueDate" defaultValue={toDateInput(item?.DueDate)} />
+                </Field>
+              </div>
 
-            {item ? attachments : null}
-          </fieldset>
+              <Field
+                label={visibility.label}
+                name="visibilityScope"
+                errors={form.errors.visibilityScope}
+              >
+                <VisibilitySelect
+                  name="visibilityScope"
+                  defaultValue={item?.VisibilityScope ?? "Shared"}
+                  isExternal={isExternal}
+                  testId="risk-issue-visibility"
+                />
+              </Field>
+
+              <Field
+                label={risksIssues.mitigationPlan}
+                name="mitigationPlan"
+                errors={form.errors.mitigationPlan}
+              >
+                <RichTextEditor name="mitigationPlan" defaultValue={item?.MitigationPlan} />
+              </Field>
+              {issueControl ? (
+                <>
+                  <div className={FIELD_PAIR}>
+                    <Field
+                      label={risksIssues.issueType}
+                      name="issueType"
+                      errors={form.errors.issueType}
+                    >
+                      <ListSelect
+                        list="risk-issue.issue-type"
+                        current={item?.IssueType}
+                        name="issueType"
+                        defaultValue={item?.IssueType ?? ""}
+                      >
+                        <option value="">{risksIssues.issueTypeNone}</option>
+                      </ListSelect>
+                    </Field>
+
+                    <Field
+                      label={risksIssues.severity}
+                      name="severity"
+                      errors={form.errors.severity}
+                    >
+                      <ListSelect
+                        list="risk-issue.severity"
+                        current={item?.Severity}
+                        name="severity"
+                        defaultValue={item?.Severity ?? ""}
+                      >
+                        <option value="">{risksIssues.severityNone}</option>
+                      </ListSelect>
+                    </Field>
+                  </div>
+
+                  <div className={FIELD_PAIR}>
+                    <Field
+                      label={risksIssues.raisedBy}
+                      name="raisedBy"
+                      errors={form.errors.raisedBy}
+                    >
+                      <Input name="raisedBy" maxLength={255} defaultValue={item?.RaisedBy ?? ""} />
+                    </Field>
+
+                    <Field
+                      label={risksIssues.reportAuthor}
+                      name="reportAuthor"
+                      errors={form.errors.reportAuthor}
+                    >
+                      <Input
+                        name="reportAuthor"
+                        maxLength={255}
+                        defaultValue={item?.ReportAuthor ?? ""}
+                      />
+                    </Field>
+                  </div>
+
+                  <Field
+                    label={risksIssues.affectedDeliverable}
+                    name="affectedDeliverableId"
+                    errors={form.errors.affectedDeliverableId}
+                  >
+                    <DeliverableCombobox
+                      projectId={projectId}
+                      name="affectedDeliverableId"
+                      defaultValue={
+                        item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""
+                      }
+                      emptyLabel={risksIssues.affectedDeliverableNone}
+                      options={deliverables.map((d) => ({ value: String(d.id), label: d.label }))}
+                    />
+                  </Field>
+
+                  <Field
+                    label={risksIssues.impactAnalysis}
+                    name="impactAnalysis"
+                    errors={form.errors.impactAnalysis}
+                  >
+                    <RichTextEditor name="impactAnalysis" defaultValue={item?.ImpactAnalysis} />
+                  </Field>
+
+                  <Field
+                    label={risksIssues.recommendation}
+                    name="recommendation"
+                    errors={form.errors.recommendation}
+                  >
+                    <RichTextEditor name="recommendation" defaultValue={item?.Recommendation} />
+                  </Field>
+
+                  <Field
+                    label={risksIssues.closureDate}
+                    name="closureDate"
+                    errors={form.errors.closureDate}
+                  >
+                    <Input
+                      type="date"
+                      name="closureDate"
+                      defaultValue={toDateInput(item?.ClosureDate)}
+                    />
+                  </Field>
+
+                  <Switch
+                    name="formalReportRequired"
+                    label={risksIssues.formalReportRequired}
+                    defaultChecked={item?.FormalReportRequired ?? false}
+                  />
+                </>
+              ) : null}
+
+              {item ? attachments : null}
+            </fieldset>
+          </SharedToolbarScope>
 
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (

@@ -6,15 +6,16 @@ import { messages } from "@/lib/messages";
 import { calendarMonth, monthGrid } from "@/modules/todo-items/calendar";
 import { recordTodoCalendarAdd } from "@/modules/todo-items/repository/todo-items";
 import { publicOrigin } from "./feed-origin";
-import { icsCalendar } from "./ics";
+import { ICS_CONTENT_TYPE, icsCalendar } from "./ics";
 import { loadTodoEvents } from "./load-todo-events";
 import { feedWindow } from "./todo-events";
+import { personTimeZone } from "./two-way/person-time-zone";
 
-/** A calendar file's response: a download, or (for a subscription) served inline. */
-export function icsResponse(body: string, fileName: string, download: boolean): Response {
+/** A calendar file to download. */
+export function icsResponse(body: string, fileName: string): Response {
   return fileReply(body, {
-    contentType: "text/calendar; charset=utf-8",
-    disposition: `${download ? "attachment" : "inline"}; filename="${fileName}"`,
+    contentType: ICS_CONTENT_TYPE,
+    disposition: `attachment; filename="${fileName}"`,
   });
 }
 
@@ -59,9 +60,14 @@ export async function todoIcsResponse({
     if (todoItemId !== null) await recordTodoCalendarAdd(todoItemId, userId);
     const fileName = todoItemId === null ? `${fileStem}-${month}.ics` : `todo-${todoItemId}.ics`;
     return icsResponse(
-      icsCalendar({ name: messages.calendarSync.calendarName, events, now: new Date() }),
+      icsCalendar({
+        name: messages.calendarSync.calendarName,
+        product: "To-dos",
+        events,
+        timeZone: await personTimeZone(),
+        now: new Date(),
+      }),
       fileName,
-      true,
     );
   } catch (err) {
     return failedDownload(request, "todos.ics", err);

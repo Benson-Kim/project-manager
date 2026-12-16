@@ -5,7 +5,6 @@ import {
   SLOT_MINUTES,
   fromMinutes,
   pxToMinutes,
-  toMinutes,
   typedSlot,
   type PlannerBlock as PlannerEntry,
   type Slot,
@@ -49,25 +48,23 @@ export function hhmm(day: string, minutes: number): string {
 }
 
 export function draftAt(day: string, minutes: number): Draft {
-  return { day, start: hhmm(day, minutes), end: hhmm(day, minutes + 60) };
+  return { day, start: hhmm(day, minutes), end: hhmm(day, Math.min(minutes + 60, DAY_MINUTES)) };
 }
 
 export function draftOf(entry: PlannerEntry): Edit {
-  const day = entry.start.slice(0, 10);
   return {
     title: entry.title,
-    day,
+    day: entry.start.slice(0, 10),
     start: entry.start.slice(11, 16),
-    end: hhmm(day, toMinutes(entry.end, day)),
+    end: entry.end.slice(11, 16),
   };
 }
 
-export function draftSpan(draft: Draft): { top: number; bottom: number } | null {
+/** The slot a draft stands for, so one being typed shows on the day or days it covers. */
+export function draftSlot(draft: Draft): Slot | null {
   if (!TIME.test(draft.start) || !TIME.test(draft.end)) return null;
-  const top = toMinutes(`${draft.day}T${draft.start}`, draft.day);
-  const bottom =
-    draft.end === "00:00" ? DAY_MINUTES : toMinutes(`${draft.day}T${draft.end}`, draft.day);
-  return bottom > top ? { top, bottom } : null;
+  const { start, end } = typedSlot(draft.day, draft.start, draft.end);
+  return end > start ? { start, end } : null;
 }
 
 export function readDraft(draft: Draft, startWas?: string): { slot: Slot } | { problem: string } {

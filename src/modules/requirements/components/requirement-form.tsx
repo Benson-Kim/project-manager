@@ -1,5 +1,7 @@
 "use client";
 
+import { actions, conflictRecovery, feedback } from "@/lib/messages/common";
+import { requirements } from "@/lib/messages/wbs";
 import {
   useCallback,
   useEffect,
@@ -15,8 +17,6 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { type MultiSelectOption } from "@/components/ui/form/multi-select";
 import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
-import { actions, conflictRecovery, feedback } from "@/lib/messages/common";
-import { requirements } from "@/lib/messages/wbs";
 import { sheetUndo } from "@/lib/undo/steps";
 import {
   createRequirementAction,
@@ -243,6 +243,7 @@ export function RequirementForm({
 
       <RequirementFormFields
         requirement={requirement}
+        projectId={projectId}
         initialParent={initialParent}
         type={type}
         offeredTypes={offeredTypes}

@@ -8,12 +8,14 @@ import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { LabelMultiSelect } from "@/components/ui/form/label-multi-select";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
+import { SharedEditorToolbar, SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
 import { toDateInput } from "@/lib/format";
 import { actions, confirmDelete as confirmDeleteMessages, feedback } from "@/lib/messages/common";
 import { decisions } from "@/lib/messages/projects";
@@ -179,20 +181,22 @@ export function DecisionSheet({
               <Input name="title" maxLength={255} defaultValue={item?.Title ?? ""} />
             </Field>
 
-            <Field label={M.status} name="status" errors={form.errors.status}>
-              <ListSelect
-                list="decision.status"
-                current={item?.Status}
-                name="status"
-                defaultValue={item?.Status ?? ""}
-              >
-                <option value="">{M.statusNone}</option>
-              </ListSelect>
-            </Field>
+            <div className={FIELD_PAIR}>
+              <Field label={M.status} name="status" errors={form.errors.status}>
+                <ListSelect
+                  list="decision.status"
+                  current={item?.Status}
+                  name="status"
+                  defaultValue={item?.Status ?? ""}
+                >
+                  <option value="">{M.statusNone}</option>
+                </ListSelect>
+              </Field>
 
-            <Field label={M.dateLogged} name="dateLogged" errors={form.errors.dateLogged}>
-              <Input type="date" name="dateLogged" defaultValue={toDateInput(item?.DateLogged)} />
-            </Field>
+              <Field label={M.dateLogged} name="dateLogged" errors={form.errors.dateLogged}>
+                <Input type="date" name="dateLogged" defaultValue={toDateInput(item?.DateLogged)} />
+              </Field>
+            </div>
 
             <Field
               label={M.owner}
@@ -244,29 +248,32 @@ export function DecisionSheet({
               />
             </Field>
 
-            <Field
-              label={M.problemContext}
-              name="problemContext"
-              errors={form.errors.problemContext}
-            >
-              <RichTextEditor name="problemContext" defaultValue={item?.ProblemContext} />
-            </Field>
+            <SharedToolbarScope>
+              <SharedEditorToolbar />
+              <Field
+                label={M.problemContext}
+                name="problemContext"
+                errors={form.errors.problemContext}
+              >
+                <RichTextEditor name="problemContext" defaultValue={item?.ProblemContext} />
+              </Field>
 
-            <Field
-              label={M.optionsConsidered}
-              name="optionsConsidered"
-              errors={form.errors.optionsConsidered}
-            >
-              <RichTextEditor name="optionsConsidered" defaultValue={item?.OptionsConsidered} />
-            </Field>
+              <Field
+                label={M.optionsConsidered}
+                name="optionsConsidered"
+                errors={form.errors.optionsConsidered}
+              >
+                <RichTextEditor name="optionsConsidered" defaultValue={item?.OptionsConsidered} />
+              </Field>
 
-            <Field label={M.rationale} name="rationale" errors={form.errors.rationale}>
-              <RichTextEditor name="rationale" defaultValue={item?.Rationale} />
-            </Field>
+              <Field label={M.rationale} name="rationale" errors={form.errors.rationale}>
+                <RichTextEditor name="rationale" defaultValue={item?.Rationale} />
+              </Field>
 
-            <Field label={M.nextSteps} name="nextSteps" errors={form.errors.nextSteps}>
-              <RichTextEditor name="nextSteps" defaultValue={item?.NextSteps} />
-            </Field>
+              <Field label={M.nextSteps} name="nextSteps" errors={form.errors.nextSteps}>
+                <RichTextEditor name="nextSteps" defaultValue={item?.NextSteps} />
+              </Field>
+            </SharedToolbarScope>
 
             <Field
               label={M.supersededBy}

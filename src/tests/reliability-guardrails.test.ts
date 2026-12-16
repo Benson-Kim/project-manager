@@ -49,10 +49,11 @@ describe("reliability static guardrails", () => {
     expect(buildProc).toMatch(/LEFT\s*\([\s\S]*?,\s*255\s*\)/i);
     expect(buildProc).toMatch(/WITH\s*\(\s*UPDLOCK\s*,\s*HOLDLOCK\s*\)/i);
 
-    const mig150 = readFileSync("db/migrations/150_reliability_fixes.sql", "utf8");
-    expect(mig150).toContain("IX_BoardCard_KeyDeliverable");
-    expect(mig150).toContain("app.PushDispatchLease");
-    expect(mig150).toContain("IF NOT EXISTS");
+    const migration = readFileSync("db/migrations/156_reliability_fixes.sql", "utf8");
+    expect(migration).toContain("IX_BoardCard_KeyDeliverable");
+    expect(migration).toContain("app.PushDispatchLease");
+    expect(migration).toContain("IF NOT EXISTS");
+    expect(migration).not.toMatch(/UPDATE|DELETE FROM/);
   });
 
   it("provides route-level and global Next.js error boundaries", () => {

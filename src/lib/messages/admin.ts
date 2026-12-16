@@ -85,10 +85,10 @@ export const settings = {
     you: "You",
     deactivateTitle: (name: string) => `Deactivate ${name}?`,
     deactivateBody: (name: string) =>
-      `${name} is signed out at once and can't sign in until reactivated.`,
+      `${name} is signed out at once and can't sign in until reactivated. Calendar links stop.`,
     resetTitle: (name: string) => `Reset the password for ${name}?`,
     resetBody: (name: string) =>
-      `${name} is signed out and must choose a new password at next sign-in.`,
+      `${name} is signed out and must choose a new password at next sign-in. Calendar links stop.`,
     roleChangeBody: (name: string) => `${name} is signed out and signs in again with the new role.`,
     created: "User added",
     reset: "Password reset",

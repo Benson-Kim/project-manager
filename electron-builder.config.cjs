@@ -25,6 +25,9 @@
 //   PM_LICENSING           — "enforce" turns licensing on; empty leaves it off.
 //   PM_LICENCE_PUBLIC_KEYS — JSON object of key id to base64url Ed25519 public key.
 //   PM_LICENCE_SERVICE_URL — the licence service's https:// address.
+// Read by scripts/desktop/build.mjs (scripts/desktop/calendar-clients.cjs), not here:
+//   PM_CALENDAR_GOOGLE_CLIENT_ID / _SECRET, PM_CALENDAR_MICROSOFT_CLIENT_ID — calendar sign-in;
+//                       an empty ID leaves that calendar off (docs/calendar-sync.md).
 
 const fs = require("fs");
 const path = require("path");

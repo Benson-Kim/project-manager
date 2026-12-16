@@ -27,6 +27,8 @@ function toEndpointDto(
   place: { posX: number; posY: number },
   quote: { exact?: string | null; prefix?: string | null; suffix?: string | null },
   hidden: boolean,
+  wordsX: number | null,
+  wordsY: number | null,
 ): CrossLinkEndpointDto {
   return {
     ...loc,
@@ -37,6 +39,7 @@ function toEndpointDto(
     passage: quote.exact
       ? { exact: quote.exact, prefix: quote.prefix ?? "", suffix: quote.suffix ?? "" }
       : null,
+    fromWords: wordsX === null || wordsY === null ? null : { x: wordsX, y: wordsY },
     hidden,
   };
 }
@@ -56,6 +59,8 @@ export function mapCrossLinkRow(raw: unknown): CrossLinkItem {
     { posX: row.EndAPosX, posY: row.EndAPosY },
     { exact: row.EndAQuote, prefix: row.EndAQuotePrefix, suffix: row.EndAQuoteSuffix },
     row.EndAHidden,
+    row.EndAWordsX,
+    row.EndAWordsY,
   );
   const endB = toEndpointDto(
     {
@@ -70,6 +75,8 @@ export function mapCrossLinkRow(raw: unknown): CrossLinkItem {
     { posX: row.EndBPosX, posY: row.EndBPosY },
     { exact: row.EndBQuote, prefix: row.EndBQuotePrefix, suffix: row.EndBQuoteSuffix },
     row.EndBHidden,
+    row.EndBWordsX,
+    row.EndBWordsY,
   );
   const side: "A" | "B" = row.Side ?? "A";
   const here = side === "B" ? endB : endA;
@@ -176,6 +183,8 @@ export async function updateCrossLink(
     PosX: parsed.posX ?? null,
     PosY: parsed.posY ?? null,
     Hidden: parsed.hidden ?? null,
+    WordsX: parsed.fromWords?.x ?? null,
+    WordsY: parsed.fromWords?.y ?? null,
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
   });

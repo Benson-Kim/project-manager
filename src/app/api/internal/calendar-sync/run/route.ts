@@ -57,10 +57,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       if (await refuseIfReadOnly()) {
         return NextResponse.json({ skipped: "read-only" }, { headers: NO_STORE });
       }
+      const startedAt = Date.now();
       const summary = await syncAllConnections(
         { config: sync.config, cipher: sync.cipher },
         { fetch, now: new Date() },
       );
+      console.info("[calendar-sync] background run:", {
+        ...summary,
+        durationMs: Date.now() - startedAt,
+      });
       return NextResponse.json(summary, { headers: NO_STORE });
     } catch (err) {
       const reference = randomBytes(4).toString("hex");

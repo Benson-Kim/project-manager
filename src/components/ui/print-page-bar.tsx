@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { errors } from "@/lib/messages/core";
+import { errors } from "@/lib/messages/common";
 
 /**
  * The row above a print page: the way back, then what the page offers. Print pages have no menu

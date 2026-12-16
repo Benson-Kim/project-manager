@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  feedback,
+} from "@/lib/messages/common";
+import { dailyActivities } from "@/lib/messages/projects";
 import { useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -13,13 +20,6 @@ import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import {
-  actions,
-  app,
-  confirmDelete as confirmDeleteMessages,
-  feedback,
-} from "@/lib/messages/common";
-import { dailyActivities } from "@/lib/messages/projects";
 import type { AttachmentRow } from "@/modules/file-storage/schemas/attachment";
 import { buildTodoFromDailyActivityAction } from "@/modules/todo-items/actions";
 import {
@@ -189,6 +189,7 @@ export function DailyActivitySheet({
             uploadsEnabled={uploadsEnabled}
             canEdit={canEdit}
             hasProject={hasProject}
+            projectId={projectId ?? null}
             linkOptions={linkOptions}
             errors={form.errors}
             onPersonSelect={() => {

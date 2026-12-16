@@ -1,5 +1,6 @@
 "use client";
 
+import { DeliverableMultiSelect } from "@/components/ui/form/deliverable-combobox";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -14,7 +15,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
-import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-select";
+import { type MultiSelectOption } from "@/components/ui/form/multi-select";
 import { VisibilitySelect } from "@/components/ui/form/visibility-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { notifySaved } from "@/lib/cross-window";
@@ -309,7 +310,8 @@ export function GovernanceReportsHub({
                 </Field>
                 <div className="sm:col-span-2">
                   <Field label={R.workPackages} name="workPackageIds[]">
-                    <MultiSelect
+                    <DeliverableMultiSelect
+                      projectId={projectId}
                       options={workPackages}
                       selected={form.workPackages}
                       disabled={false}

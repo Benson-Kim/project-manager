@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { listedOptions } from "./support/picker";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
 import { escapeRegExp, expectListed } from "./support/datasheet";
@@ -42,7 +43,7 @@ const chips = (field: Locator) => field.getByRole("button", { name: /^Remove / }
 async function pickFirst(field: Locator): Promise<void> {
   const before = await chips(field).count();
   await field.getByRole("combobox").click();
-  await field.getByRole("option").first().click();
+  await listedOptions(field).first().click();
   await expect(chips(field)).toHaveCount(before + 1);
 }
 

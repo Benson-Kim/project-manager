@@ -2,7 +2,7 @@
 -- CONFLICT, checked in the transaction) and an in-transaction audit row (module #10, ADR-0028).
 -- Access: Contributor on the meeting's project, or a per-person grant (meetings:update, ADR-0024).
 -- The project is immutable: @ProjectId is accepted but ignored.
--- VALIDATION 50004: StartTime not before EndTime when both are set and either changed (Access left
+-- VALIDATION 50004: StartTime equal to EndTime (an earlier EndTime is the next day's) when either changed (Access left
 --   00:00-00:00 pairs, which must stay saveable).
 USE ProjectManager;
 GO
@@ -67,9 +67,9 @@ BEGIN
        )
         THROW 50003, N'FORBIDDEN_ROW:External members cannot mark items internal', 1;
 
-    IF @StartTime IS NOT NULL AND @EndTime IS NOT NULL AND @EndTime <= @StartTime
+    IF @StartTime IS NOT NULL AND @EndTime IS NOT NULL AND @EndTime = @StartTime
        AND NOT (@StartTime = @CurrentStart AND @EndTime = @CurrentEnd)
-        THROW 50004, N'VALIDATION:EndTime must be after StartTime', 1;
+        THROW 50004, N'VALIDATION:EndTime must differ from StartTime', 1;
 
     BEGIN TRAN;
 

@@ -1,5 +1,13 @@
 "use client";
 
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { assumptionsConstraints } from "@/lib/messages/projects";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
@@ -11,20 +19,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
-import {
-  actions,
-  app,
-  confirmDelete as confirmDeleteMessages,
-  errors,
-  feedback,
-} from "@/lib/messages/common";
-import { assumptionsConstraints } from "@/lib/messages/projects";
 import { sheetUndo } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import type { AssumptionConstraintRow } from "../schemas/assumption-constraint";
@@ -178,6 +179,7 @@ export function AssumptionConstraintSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (isDirty) {
       setShowUnsaved(true);
     } else {
@@ -307,27 +309,32 @@ export function AssumptionConstraintSheet({
               <Textarea name="description" rows={4} defaultValue={item?.Description ?? ""} />
             </Field>
 
-            <Field label={assumptionsConstraints.type} name="type" errors={form.errors.type}>
-              <ListSelect
-                list="assumption-constraint.type"
-                current={item?.Type}
-                name="type"
-                defaultValue={item?.Type ?? ""}
-              >
-                <option value="">{assumptionsConstraints.typeNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field label={assumptionsConstraints.impact} name="impact" errors={form.errors.impact}>
-              <ListSelect
-                list="assumption-constraint.impact"
-                current={item?.Impact}
+            <div className={FIELD_PAIR}>
+              <Field label={assumptionsConstraints.type} name="type" errors={form.errors.type}>
+                <ListSelect
+                  list="assumption-constraint.type"
+                  current={item?.Type}
+                  name="type"
+                  defaultValue={item?.Type ?? ""}
+                >
+                  <option value="">{assumptionsConstraints.typeNone}</option>
+                </ListSelect>
+              </Field>
+              <Field
+                label={assumptionsConstraints.impact}
                 name="impact"
-                defaultValue={item?.Impact ?? ""}
+                errors={form.errors.impact}
               >
-                <option value="">{assumptionsConstraints.impactNone}</option>
-              </ListSelect>
-            </Field>
+                <ListSelect
+                  list="assumption-constraint.impact"
+                  current={item?.Impact}
+                  name="impact"
+                  defaultValue={item?.Impact ?? ""}
+                >
+                  <option value="">{assumptionsConstraints.impactNone}</option>
+                </ListSelect>
+              </Field>
+            </div>
 
             <Field
               label={assumptionsConstraints.validated}

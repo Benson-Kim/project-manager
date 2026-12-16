@@ -98,6 +98,23 @@ export function findPassage(page: string, passage: Passage): { start: number; en
   return { start, end: after };
 }
 
+/**
+ * Which of several spaceless pages a passage is on: the one whose words around it match best, as
+ * the same words can be on more than one. Null when it is on none of them.
+ */
+export function pageOfPassage(pages: readonly string[], passage: Passage): number | null {
+  let best: { page: number; score: number } | null = null;
+  pages.forEach((page, at) => {
+    const found = findPassage(page, passage);
+    if (!found) return;
+    const score =
+      sharedTail(page.slice(0, found.start), passage.prefix) +
+      sharedHead(page.slice(found.end), passage.suffix);
+    if (!best || score > best.score) best = { page: at, score };
+  });
+  return (best as { page: number } | null)?.page ?? null;
+}
+
 /** Two passages are the same place when they hold the same words. */
 export function samePassage(
   a: { exact: string } | null | undefined,

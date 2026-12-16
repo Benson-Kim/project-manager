@@ -1,5 +1,7 @@
 "use client";
 
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { calendarSync as calendarSyncMessages } from "@/lib/messages/projects";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,9 +12,6 @@ import { Input } from "@/components/ui/form/inputs";
 import { PasswordInput } from "@/components/ui/form/password-input";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { formatDateTime } from "@/lib/format";
-import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
-import { calendarSync as calendarSyncMessages } from "@/lib/messages/projects";
 import {
   connectIcloudAction,
   deleteCalendarConnectionAction,
@@ -21,7 +20,7 @@ import {
 } from "../actions/connections";
 import type { CalendarConnectionSummary } from "../repository/calendar-connection";
 import { CALENDAR_PROVIDERS, type CalendarProvider } from "../two-way/providers";
-import { type ConnectNotice, syncNotice } from "./sync-notice";
+import { connectionLine, type ConnectNotice, syncNotice } from "./sync-notice";
 
 const M = calendarSyncMessages.twoWay;
 
@@ -106,8 +105,11 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
       const result = await syncCalendarConnectionAction({
         calendarConnectionId: connection.calendarConnectionId,
       });
-      if (!result.ok) return setError(result.error.message);
-      const notice = syncNotice(result.data, connection.lastError ?? M.connectAgain);
+      if (!result.ok) {
+        setError(result.error.message);
+        return router.refresh();
+      }
+      const notice = syncNotice(result.data, M.reconnect);
       if (notice.tone === "error") {
         setError(notice.text);
         return router.refresh();
@@ -154,13 +156,7 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
                   {M.providers[connection.provider]}{" "}
                   <span className="font-normal text-ink-muted">{connection.accountEmail}</span>
                 </p>
-                <p className={connection.status === "active" ? "text-ink-muted" : "text-danger"}>
-                  {connection.status !== "active" && connection.lastError
-                    ? connection.lastError
-                    : connection.lastSync
-                      ? M.lastSync(formatDateTime(connection.lastSync))
-                      : M.neverSynced}
-                </p>
+                <ConnectionStatusLine connection={connection} ready={ready[connection.provider]} />
               </div>
               <div className="flex gap-2">
                 {connection.status === "reconnect" ? (
@@ -247,4 +243,15 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
       />
     </div>
   );
+}
+
+function ConnectionStatusLine({
+  connection,
+  ready,
+}: {
+  connection: CalendarConnectionSummary;
+  ready: boolean;
+}) {
+  const line = connectionLine(connection, ready);
+  return <p className={line.tone === "error" ? "text-danger" : "text-ink-muted"}>{line.text}</p>;
 }

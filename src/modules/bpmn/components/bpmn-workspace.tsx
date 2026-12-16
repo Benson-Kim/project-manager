@@ -51,7 +51,8 @@ import { StepInspector } from "./step-inspector";
 import { MatrixView, SwimlaneView } from "./step-views";
 import { useDiagramEditor } from "./use-diagram-editor";
 import type { SaveStatus } from "@/components/shell/use-drawing-save";
-import { takesNewerRow, useDiagramSave } from "./use-diagram-save";
+import { takesNewerRow } from "./newer-row";
+import { useDiagramSave } from "./use-diagram-save";
 
 const M = bpmnMessages;
 

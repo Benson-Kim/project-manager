@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  actions,
+  confirmDelete as confirmDeleteMessages,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { questionsAnswers } from "@/lib/messages/projects";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
@@ -9,19 +16,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
-import {
-  actions,
-  confirmDelete as confirmDeleteMessages,
-  errors,
-  feedback,
-} from "@/lib/messages/common";
-import { questionsAnswers } from "@/lib/messages/projects";
 import type { QuestionAnswerRow } from "../schemas/question-answer";
 import {
   questionAnswerFormSchema,
@@ -136,6 +137,7 @@ export function QuestionAnswerSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (isDirty) {
       setShowUnsaved(true);
     } else {
@@ -279,27 +281,36 @@ export function QuestionAnswerSheet({
               <RichTextEditor name="answer" defaultValue={questionAnswer?.Answer} />
             </Field>
 
-            <Field label={questionsAnswers.category} name="category" errors={form.errors.category}>
-              <ListSelect
-                list="question-answer.category"
-                current={questionAnswer?.Category}
+            <div className={FIELD_PAIR}>
+              <Field
+                label={questionsAnswers.category}
                 name="category"
-                defaultValue={questionAnswer?.Category ?? ""}
+                errors={form.errors.category}
               >
-                <option value="">—</option>
-              </ListSelect>
-            </Field>
-
-            <Field label={questionsAnswers.priority} name="priority" errors={form.errors.priority}>
-              <ListSelect
-                list="question-answer.priority"
-                current={questionAnswer?.Priority}
+                <ListSelect
+                  list="question-answer.category"
+                  current={questionAnswer?.Category}
+                  name="category"
+                  defaultValue={questionAnswer?.Category ?? ""}
+                >
+                  <option value="">—</option>
+                </ListSelect>
+              </Field>
+              <Field
+                label={questionsAnswers.priority}
                 name="priority"
-                defaultValue={questionAnswer?.Priority ?? ""}
+                errors={form.errors.priority}
               >
-                <option value="">—</option>
-              </ListSelect>
-            </Field>
+                <ListSelect
+                  list="question-answer.priority"
+                  current={questionAnswer?.Priority}
+                  name="priority"
+                  defaultValue={questionAnswer?.Priority ?? ""}
+                >
+                  <option value="">—</option>
+                </ListSelect>
+              </Field>
+            </div>
 
             <Field
               label={questionsAnswers.assignedTo}

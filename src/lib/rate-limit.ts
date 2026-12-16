@@ -22,6 +22,8 @@ export const RATE_LIMITS = {
   reads: { env: "RATE_LIMIT_READS_PER_MINUTE", fallback: 600 },
   /** Password change attempts per user (brute-force protection on currentPassword). */
   passwordChanges: { env: "RATE_LIMIT_PASSWORD_CHANGES_PER_MINUTE", fallback: 5 },
+  /** iCloud sign-ins per user: each one has the server try an Apple ID and password at Apple. */
+  calendarSignIns: { env: "RATE_LIMIT_CALENDAR_SIGN_INS_PER_MINUTE", fallback: 5 },
   /** Attachment uploads per user (/api/files POST). */
   uploads: { env: "RATE_LIMIT_UPLOADS_PER_MINUTE", fallback: 30 },
   /** Attachment downloads per user (/api/files/[id] GET). */

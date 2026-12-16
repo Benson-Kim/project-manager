@@ -1,6 +1,6 @@
 // Behaviour checks for the planner slot (migration 082): a to-do placed at a time of day. Placing,
 // moving and clearing the slot go through usp_TodoItem_Schedule only, never the to-do's dates; a
-// stale RowVer is refused; a slot must end after it starts and by the next midnight; the planner
+// stale RowVer is refused; a slot must end after it starts and within a day, past midnight or not; the planner
 // read shows only placed to-dos the actor may read, in a window of at most 31 days.
 //
 // Runs against the seeded database in the CI db-apply job (E2E_SEED=1: users 1 admin,
@@ -72,7 +72,7 @@ run(async () => {
   const bad = [
     ["an end before the start", clock(2, "11:00"), clock(2, "10:00")],
     ["an end equal to the start", clock(2, "11:00"), clock(2, "11:00")],
-    ["an end past midnight", clock(2, "23:00"), clock(3, "00:15")],
+    ["a whole day from mid-morning", clock(2, "11:00"), clock(3, "11:00")],
     ["half a slot", clock(2, "11:00"), null],
   ];
   for (const [label, start, end] of bad)
@@ -85,7 +85,17 @@ run(async () => {
   ok(window.some((r) => r.TodoItemId === todo.TodoItemId) && window.some((r) => r.TodoItemId === typed.TodoItemId),
     "the planner shows placed to-dos in the window");
   ok(!(await planner(3, 5)).some((r) => r.TodoItemId === todo.TodoItemId),
-    "a slot shows on the day it starts only");
+    "a slot that ends at midnight is not on the next day");
+
+  // ---- past midnight -----------------------------------------------------------------------------
+  const overnight = await schedule(typed, clock(2, "23:45"), clock(3, "01:00"));
+  ok(wall(overnight.ScheduledStart) === `${day(2)}T23:45` && wall(overnight.ScheduledEnd) === `${day(3)}T01:00`,
+    "a slot may run past midnight");
+  ok((await planner(2, 2)).some((r) => r.TodoItemId === typed.TodoItemId)
+      && (await planner(3, 5)).some((r) => r.TodoItemId === typed.TodoItemId),
+    "an overnight slot shows on both its days");
+  ok(!(await planner(4, 5)).some((r) => r.TodoItemId === typed.TodoItemId),
+    "an overnight slot is not on the day after it ends");
   ok(!(await planner(0, 2, OTHER)).some((r) => r.TodoItemId === todo.TodoItemId),
     "another user does not see someone's personal slot");
   await expectCode(50004, "a window over 31 days is refused", () => planner(0, 31));

@@ -6,6 +6,7 @@ import { crossLinks as crossLinksMessages } from "@/lib/messages/admin";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { useCrossLinkMenu } from "@/modules/cross-links/components/context-menu-bridge";
 import { isSameEndpoint } from "@/modules/cross-links/schemas/location";
+import { canvasAnchorKey } from "../../canvas/gaps";
 import type { CanvasItem } from "../../schemas/canvas";
 
 const M = requirementsMessages.canvas;
@@ -46,7 +47,7 @@ export function NodeMenu({
           ...cl.location,
           subEntityId: isRequirement ? item.ItemId : null,
           anchorKind: "subrecord" as const,
-          anchorKey: `${isRequirement ? "requirement" : "wbs"}:${item.ItemId}`,
+          anchorKey: canvasAnchorKey(item),
           label: item.Ref.slice(0, 120),
         }
       : null;

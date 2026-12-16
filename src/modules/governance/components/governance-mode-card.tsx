@@ -14,6 +14,13 @@ import { GOVERNANCE_MODES, PROJECT_CODE_MAX, type GovernanceMode } from "../sche
 
 const L = governanceMessages;
 
+type Settings = { governanceMode: GovernanceMode; projectCode: string; tailoringNotes: string };
+
+const sameSettings = (a: Settings, b: Settings) =>
+  a.governanceMode === b.governanceMode &&
+  a.projectCode === b.projectCode &&
+  a.tailoringNotes === b.tailoringNotes;
+
 /**
  * The project's own governance choice: the mode it runs under, its short code for document
  * numbers, and how the method was tailored here. Only a project manager sees it — the proc asks
@@ -38,26 +45,17 @@ export function GovernanceModeCard({
     tailoringNotes: tailoringNotes ?? "",
   };
   const [form, setForm] = useState(serverForm);
-  const [fromServer, setFromServer] = useState({ ...serverForm, rowVer });
-  const [version, setVersion] = useState(rowVer);
+  /** The saved settings this form started from; their version goes with the next save. */
+  const [base, setBase] = useState({ ...serverForm, rowVer });
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, start] = useTransition();
   const router = useRouter();
 
-  const dirty =
-    form.governanceMode !== fromServer.governanceMode ||
-    form.projectCode !== fromServer.projectCode ||
-    form.tailoringNotes !== fromServer.tailoringNotes;
-
-  if (
-    fromServer.governanceMode !== serverForm.governanceMode ||
-    fromServer.projectCode !== serverForm.projectCode ||
-    fromServer.tailoringNotes !== serverForm.tailoringNotes ||
-    fromServer.rowVer !== rowVer
-  ) {
-    setFromServer({ ...serverForm, rowVer });
-    setVersion((current) => Math.max(current, rowVer));
+  // Settings saved elsewhere while this form has edits keep the old version, so saving over them is refused.
+  const dirty = !sameSettings(form, base);
+  if (rowVer > base.rowVer && (!dirty || sameSettings(serverForm, base))) {
+    setBase({ ...serverForm, rowVer });
     if (!dirty) setForm(serverForm);
   }
 
@@ -73,7 +71,7 @@ export function GovernanceModeCard({
           governanceMode: form.governanceMode,
           projectCode: trimmedCode === "" ? null : trimmedCode,
           tailoringNotes: trimmedNotes === "" ? null : form.tailoringNotes,
-          rowVer: version,
+          rowVer: base.rowVer,
         });
         if (result.ok) {
           const nextForm = {
@@ -81,9 +79,8 @@ export function GovernanceModeCard({
             projectCode: result.data.projectCode ?? "",
             tailoringNotes: result.data.tailoringNotes ?? "",
           };
-          setFromServer({ ...nextForm, rowVer: result.data.rowVer });
-          setForm(nextForm);
-          setVersion(result.data.rowVer);
+          setBase({ ...nextForm, rowVer: result.data.rowVer });
+          setForm((current) => (current === form ? nextForm : current));
           setSaved(true);
           notifySaved();
           router.refresh();

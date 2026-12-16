@@ -4,6 +4,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import type { ShellAlert } from "@/components/shell/header-actions";
 import { SignOutForm } from "@/components/shell/sign-out-form";
 import { Button } from "@/components/ui/button";
+import { AddDeliverableWith, AddProjectRight } from "@/components/ui/form/add-rights";
 import { RichTextLinkHandler } from "@/components/ui/rich-text/local-path-view";
 import { DEFAULT_IDLE_TIMEOUT_MINUTES } from "@/lib/auth/idle-timeout";
 import { auth } from "@/lib/auth/provider";
@@ -19,6 +20,7 @@ import { ViewerTimeZone } from "@/components/shell/viewer-time-zone";
 import { IdleSignOut } from "@/modules/auth/components/idle-sign-out";
 import { CalendarAutoSync } from "@/modules/calendar-sync/components/calendar-auto-sync";
 import { calendarSyncRuntime } from "@/modules/calendar-sync/sync-runtime";
+import { addWbsItemAction } from "@/modules/key-deliverables/actions";
 import { listProjectOptions } from "@/modules/projects/repository/projects";
 import type { ShellEscalation } from "@/modules/escalations/components/escalation-alert-list";
 import { listEscalationAlerts } from "@/modules/escalations/repository/escalations";
@@ -125,7 +127,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <ViewerTimeZone />
           <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} />
           {desktopCalendarSync() ? <CalendarAutoSync /> : null}
-          {children}
+          <AddProjectRight allowed={canCreateProject}>
+            <AddDeliverableWith save={addWbsItemAction}>{children}</AddDeliverableWith>
+          </AddProjectRight>
           <RichTextLinkHandler />
         </AppShell>
       );

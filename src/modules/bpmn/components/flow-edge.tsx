@@ -10,6 +10,7 @@ import {
 import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { DIAGRAM_LIMITS, type BpmnFlow, type FlowKind } from "../model/diagram";
 import { defaultSlash, FLOW_DASH } from "../model/svg";
+import { boardAnchorKey } from "./board-model";
 import { InlineText, useBoard } from "./board-context";
 
 const M = bpmnMessages;
@@ -133,6 +134,12 @@ export function FlowEdge({
         />
       ) : null}
       <EdgeLabelRenderer>
+        <span
+          aria-hidden="true"
+          data-cl-place={boardAnchorKey("flow", flow.id)}
+          className="pointer-events-none absolute size-px"
+          style={labelStyle}
+        />
         {editing ? (
           <div
             className="nodrag nopan absolute z-10 w-48"

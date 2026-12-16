@@ -4,7 +4,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { createContext, memo, useContext } from "react";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import type { ItemNode } from "../../canvas/board-model";
-import { itemKey, type CanvasGaps } from "../../canvas/gaps";
+import { canvasAnchorKey, itemKey, type CanvasGaps } from "../../canvas/gaps";
 import type { CanvasItem } from "../../schemas/canvas";
 import { GapChips, ItemBadge } from "./item-chips";
 
@@ -30,6 +30,7 @@ export const ItemNodeView = memo(function ItemNodeView({ data, selected }: NodeP
   return (
     <div
       data-testid={`canvas-node-${item.Kind}-${item.ItemId}`}
+      data-cl-place={canvasAnchorKey(item)}
       data-dimmed={dimmed || undefined}
       className={`flex h-full w-full flex-col gap-1 overflow-hidden rounded-md bg-surface-raised p-2 text-left shadow-sm ${
         selected ? "ring-2 ring-accent" : ""

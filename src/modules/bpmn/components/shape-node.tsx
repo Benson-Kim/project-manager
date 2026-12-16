@@ -5,6 +5,7 @@ import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { DIAGRAM_LIMITS, SIDES, type BpmnShape, type Side } from "../model/diagram";
 import { isResizable, SHAPE_SPECS } from "../model/shapes";
 import { InlineText, useBoard } from "./board-context";
+import { boardAnchorKey } from "./board-model";
 import { Glyph } from "./glyph";
 
 const M = bpmnMessages;
@@ -37,6 +38,7 @@ export function ShapeNode({ data, selected }: NodeProps<ShapeFlowNode>) {
     <div
       data-testid="bpmn-shape"
       data-kind={shape.kind}
+      data-cl-place={boardAnchorKey("shape", shape.id)}
       data-label={shape.label}
       aria-label={shape.label ? `${name}: ${shape.label}` : name}
       className={`group relative rounded-sm ${selected ? "outline-2 outline-offset-4 outline-accent outline-dashed" : ""}`}

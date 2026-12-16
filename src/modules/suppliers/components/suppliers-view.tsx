@@ -1,7 +1,9 @@
 "use client";
 
+import { customColumns } from "@/lib/messages/common";
+import { suppliers } from "@/lib/messages/projects";
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -17,8 +19,6 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { customColumns } from "@/lib/messages/common";
-import { suppliers } from "@/lib/messages/projects";
 import { formatDate } from "@/lib/format";
 
 import { createSupplierAction, updateSupplierAction } from "../actions";
@@ -208,20 +208,16 @@ export function SuppliersView({
           ? { add: (values) => createSupplierAction({ ...values, projectId: String(projectId) }) }
           : undefined,
       }}
-      renderToolbar={(viewToggle) => (
-        <SuppliersToolbar>
-          <CustomColumnsButton
-            projectId={projectId}
-            labels={labels}
-            columns={addedColumns}
-            can={canManageColumns}
-            builtIns={SUPPLIER_BUILT_IN_COLUMNS}
-            actions={columnActions}
-            title={customColumns.supplierTitle}
-          />
-          {viewToggle}
-        </SuppliersToolbar>
-      )}
+      columnSettings={customColumnSettings({
+        projectId: projectId,
+        labels: labels,
+        columns: addedColumns,
+        can: canManageColumns,
+        builtIns: SUPPLIER_BUILT_IN_COLUMNS,
+        actions: columnActions,
+        title: customColumns.supplierTitle,
+      })}
+      renderToolbar={(viewToggle) => <SuppliersToolbar>{viewToggle}</SuppliersToolbar>}
       empty={listEmptyState(filtersActive, suppliers.emptyBody, newSupplierAction)}
     />
   );

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { takesNewerRow } from "../components/use-diagram-save";
+import { takesNewerRow } from "../components/newer-row";
 
 describe("a refreshed diagram row", () => {
   it("is shown when it is newer and everything here is saved", () => {

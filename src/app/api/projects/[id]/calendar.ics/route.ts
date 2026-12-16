@@ -7,10 +7,9 @@ import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
 import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { isRowUnavailable } from "@/lib/row-access";
-import {
-  CALENDAR_CONTENT_TYPE,
-  projectCalendarFile,
-} from "@/modules/project-calendar/calendar-file";
+import { ICS_CONTENT_TYPE } from "@/modules/calendar-sync/ics";
+import { personTimeZone } from "@/modules/calendar-sync/two-way/person-time-zone";
+import { projectCalendarFile } from "@/modules/project-calendar/calendar-file";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 
 const NO_STORE = "private, no-store";
@@ -50,11 +49,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         projectId,
         actorUserId: session.userId,
         sharedOnly: false,
+        timeZone: await personTimeZone(),
         now: new Date(),
       });
       return new Response(body, {
         headers: {
-          "Content-Type": CALENDAR_CONTENT_TYPE,
+          "Content-Type": ICS_CONTENT_TYPE,
           "Content-Disposition": `attachment; filename="project-${projectId}.ics"`,
           "Cache-Control": NO_STORE,
           "X-Content-Type-Options": "nosniff",

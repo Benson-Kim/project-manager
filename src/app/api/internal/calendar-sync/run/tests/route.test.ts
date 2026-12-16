@@ -50,10 +50,15 @@ describe("POST /api/internal/calendar-sync/run", () => {
   });
 
   it("syncs every connection with the scheduler's token and reports the counts", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const res = await call(jobToken);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toEqual(summary);
+    expect(info).toHaveBeenCalledExactlyOnceWith("[calendar-sync] background run:", {
+      ...summary,
+      durationMs: expect.any(Number),
+    });
     expect(mocks.syncAllConnections).toHaveBeenCalledWith(
       { config, cipher },
       { fetch, now: expect.any(Date) },

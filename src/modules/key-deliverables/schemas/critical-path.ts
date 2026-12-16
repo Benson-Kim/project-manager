@@ -255,15 +255,6 @@ function latestEnds(network: Network, seed: (id: number) => number): ReadonlyMap
 
   for (const comp of sccs) {
     const compSet = new Set(comp);
-    const compLinks = links.filter(
-      (l) =>
-        compSet.has(l.predecessorId) &&
-        (compSet.has(l.successorId) || !remSet.has(l.successorId) || assigned.has(l.successorId)),
-    );
-    const isCyclic =
-      comp.length > 1 ||
-      compLinks.some((l) => l.predecessorId === l.successorId && compSet.has(l.predecessorId));
-    const maxRounds = isCyclic ? Math.min(comp.length + 1, 4) : 1;
 
     // Seed constraints coming from outside this component (parent or already-settled successors).
     for (const id of comp) {
@@ -280,45 +271,75 @@ function latestEnds(network: Network, seed: (id: number) => number): ReadonlyMap
       latest.set(id, allowed);
     }
 
-    let stillChanging = false;
-    for (let round = 0; round < maxRounds; round += 1) {
-      let changed = false;
-      for (const id of comp) {
-        const parentId = wbs.nodes.get(id)!.parentId;
-        if (parentId !== null && compSet.has(parentId)) {
-          const parentVal = latest.get(parentId);
-          if (parentVal !== undefined && parentVal < latest.get(id)!) {
-            latest.set(id, parentVal);
-            changed = true;
-          }
-        }
-        for (const link of asPredecessor.get(id) ?? []) {
-          if (!compSet.has(link.successorId)) continue;
-          const allowed = boundOf(network, latest, link);
-          if (allowed < latest.get(id)!) {
-            latest.set(id, allowed);
-            changed = true;
-          }
-        }
-      }
-      if (!changed) {
-        stillChanging = false;
-        break;
-      }
-      stillChanging = round === maxRounds - 1;
-    }
-
-    if (isCyclic && stillChanging) {
-      // Negative/infeasible cycle: mark every node in the cycle as having no positive float
-      // without driving lateStart/lateFinish centuries into the past.
-      for (const id of comp) {
-        const spanEnd = spans.get(id)!.end;
-        latest.set(id, Math.max(latest.get(id)!, spanEnd - 1));
-      }
+    if (!settleLoop(network, comp, compSet, fwd, latest)) {
+      // No day suits every item on the loop, so each counts as a day late rather than centuries.
+      for (const id of comp) latest.set(id, spans.get(id)!.end - 1);
     }
   }
 
   return latest;
+}
+
+/**
+ * Lowers the latest ends inside one component until none moves, and says whether that is possible.
+ * Links shift dates by a fixed number of days, so ends that can all be met settle within one round
+ * per item, and items that each last moved because of the next, round in a circle, never settle.
+ */
+function settleLoop(
+  network: Network,
+  comp: readonly number[],
+  compSet: ReadonlySet<number>,
+  affectedBy: ReadonlyMap<number, readonly number[]>,
+  latest: Map<number, number>,
+): boolean {
+  const movedBy = new Map<number, number>();
+  let toCheck: Iterable<number> = comp;
+  let nextLoopCheck = 1;
+  for (let round = 1; round <= comp.length; round += 1) {
+    const affected = new Set<number>();
+    for (const id of toCheck) {
+      let allowed = latest.get(id)!;
+      let cause: number | null = null;
+      const parentId = network.wbs.nodes.get(id)!.parentId;
+      if (parentId !== null && compSet.has(parentId) && latest.get(parentId)! < allowed) {
+        allowed = latest.get(parentId)!;
+        cause = parentId;
+      }
+      for (const link of network.asPredecessor.get(id) ?? []) {
+        if (!compSet.has(link.successorId)) continue;
+        const bound = boundOf(network, latest, link);
+        if (bound < allowed) {
+          allowed = bound;
+          cause = link.successorId;
+        }
+      }
+      if (cause === null) continue;
+      latest.set(id, allowed);
+      movedBy.set(id, cause);
+      for (const next of affectedBy.get(id) ?? []) if (compSet.has(next)) affected.add(next);
+    }
+    if (affected.size === 0) return true;
+    if (round === nextLoopCheck) {
+      if (hasCircle(movedBy)) return false;
+      nextLoopCheck *= 2;
+    }
+    toCheck = affected;
+  }
+  return false;
+}
+
+/** Whether following each item to the one that moved it ever comes back round. */
+function hasCircle(movedBy: ReadonlyMap<number, number>): boolean {
+  const walkOf = new Map<number, number>();
+  for (const start of movedBy.keys()) {
+    let at: number | undefined = start;
+    while (at !== undefined && !walkOf.has(at)) {
+      walkOf.set(at, start);
+      at = movedBy.get(at);
+    }
+    if (at !== undefined && walkOf.get(at) === start) return true;
+  }
+  return false;
 }
 
 /** Float against some latest ends, a summary taking the least of its own and its sub-items'. */

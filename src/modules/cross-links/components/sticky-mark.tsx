@@ -71,6 +71,7 @@ export function FoldedNote({
   color,
   x,
   y,
+  left = stickyLeft(x),
   testId,
   onOpen,
 }: {
@@ -78,6 +79,8 @@ export function FoldedNote({
   color: StickyColor;
   x: number;
   y: number;
+  /** The mark's left edge, where it is not the note's own. */
+  left?: string;
   testId?: string;
   onOpen: () => void;
 }) {
@@ -88,7 +91,7 @@ export function FoldedNote({
       aria-label={sticky.show(label)}
       title={sticky.show(label)}
       onClick={onOpen}
-      style={{ left: stickyLeft(x), top: `${y}px` }}
+      style={{ left, top: `${y}px` }}
       className={`${STICKY_MARK_TRIGGER} pointer-events-auto absolute size-6 items-center justify-center`}
     >
       <StickyMark kind="note" color={color} />

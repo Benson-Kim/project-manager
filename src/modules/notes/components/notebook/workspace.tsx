@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { registerSaveWork } from "@/components/shell/save-work";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -39,7 +39,13 @@ import {
   purgeNotePicturesAction,
 } from "../../actions";
 import { noteHref, notesListHref } from "../../note-links";
-import { firstPageWith, groupPages, spaceForNoteOnShelf, swapInOrder } from "../../notebook-model";
+import {
+  firstPageWith,
+  groupPages,
+  pagesAsWords,
+  spaceForNoteOnShelf,
+  swapInOrder,
+} from "../../notebook-model";
 import {
   NOTE_PAGES_MAX,
   type NoteRow,
@@ -94,6 +100,11 @@ import { StickyLayer } from "./sticky-layer";
 import { WorkspaceHeader } from "./workspace-header";
 import { usePageDraft } from "./use-page-layout";
 import type { ResizeHandle } from "./image-frame";
+import {
+  useCrossLinkMenu,
+  type PassagePages,
+} from "@/modules/cross-links/components/context-menu-bridge";
+import { pageOfPassage, type Passage } from "@/modules/cross-links/schemas/passage";
 import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
 import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
 import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
@@ -214,6 +225,40 @@ export function NotebookWorkspace({
   const [tabToDelete, setTabToDelete] = useState<number | null>(null);
   const [shelfToDelete, setShelfToDelete] = useState<NotebookWithNotes | null>(null);
   const [afterDiscard, setAfterDiscard] = useState<(() => void) | null>(null);
+  // A sticky made from words on one page of the note shows on that page, not on every page.
+  const setPassagePages = useCrossLinkMenu()?.setPassagePages;
+  const shownPageId = page?.NoteTabId ?? null;
+  const passagePages = useMemo<PassagePages>(() => {
+    const all = pagesAsWords(groupPages(sections, tabs));
+    const holder = (passage: Passage) => {
+      const at = pageOfPassage(
+        all.map((one) => one.words),
+        passage,
+      );
+      return at === null ? null : all[at]!.page;
+    };
+    return {
+      elsewhere: (passage) => {
+        const on = holder(passage);
+        return on !== null && on.NoteTabId !== shownPageId;
+      },
+      open: (passage) => {
+        const on = holder(passage);
+        if (!on) return;
+        const turn = () => {
+          setActiveSectionId(on.NoteSectionId ?? null);
+          setActivePageId(on.NoteTabId);
+        };
+        if (draft.dirty) setAfterDiscard(() => turn);
+        else turn();
+      },
+    };
+  }, [sections, tabs, shownPageId, draft.dirty, setAfterDiscard]);
+  useEffect(() => {
+    setPassagePages?.(passagePages);
+    return () => setPassagePages?.(null);
+  }, [setPassagePages, passagePages]);
+
   const serverMeta: NoteMetadataFields = {
     ownerName: note.OwnerName ?? "",
     status: note.StatusKey ?? "",
@@ -1135,6 +1180,7 @@ export function NotebookWorkspace({
 
             <article
               ref={sheetRef}
+              data-sticky-sheet=""
               className="nb-sheet relative mx-auto flex min-h-[780px] max-w-[820px] flex-col justify-between rounded-2xl border border-slate-200/70 bg-white px-7 py-10 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.08)] transition-colors sm:px-14 sm:py-12 dark:border-slate-800/80 dark:bg-[#111726]"
             >
               <div ref={columnRef} className="relative w-full">

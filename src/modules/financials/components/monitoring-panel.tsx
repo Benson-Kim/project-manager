@@ -94,11 +94,14 @@ export function MonitoringPanel({
   canCreate,
   canEdit,
   canDelete,
+  canAddSupplier = false,
 }: {
   sheet: SheetDto;
   canCreate: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  /** The viewer may add a supplier while picking one (suppliers:create). */
+  canAddSupplier?: boolean;
 }) {
   const feedback = useDatasheetFeedback();
   const f = sheet.financial;
@@ -483,6 +486,7 @@ export function MonitoringPanel({
           onOpenChange={(open) => !open && setOpenId(null)}
           canEdit={canEdit}
           canDelete={canDelete}
+          canAddSupplier={canAddSupplier}
         />
       ) : null}
     </div>

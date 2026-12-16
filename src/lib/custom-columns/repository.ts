@@ -13,6 +13,7 @@ import {
   type DeleteChoiceInput,
   type DeleteRegisterColumnInput,
   type MoveRegisterColumnInput,
+  type OwnNamesInput,
   type RegisterColumn,
   type RegisterCellResult,
   type RenameChoiceInput,
@@ -42,6 +43,25 @@ export function customColumnRepository(
     async listLabels(projectId: number | null, actorUserId: number): Promise<ColumnLabel[]> {
       const rows = await run("Label_List", { ProjectId: projectId, ActorUserId: actorUserId });
       return rows.map((row) => columnLabelSchema.parse(row));
+    },
+    /** The viewer's own names for the list of every project (daily activities and to-dos only). */
+    async listOwnLabels(actorUserId: number): Promise<ColumnLabel[]> {
+      const rows = await execProc("usp_UserColumnName_List", {
+        ListName: entity,
+        ActorUserId: actorUserId,
+      });
+      return rows.map((row) => columnLabelSchema.parse(row));
+    },
+    async saveOwnNames(input: OwnNamesInput, actorUserId: number): Promise<void> {
+      await execProc("usp_UserColumnName_Save", {
+        ListName: entity,
+        Everywhere: input.everywhere,
+        NamesJson: JSON.stringify(
+          input.names.map(({ columnKey, label }) => ({ key: columnKey, label })),
+        ),
+        BuiltInJson: builtInJson,
+        ActorUserId: actorUserId,
+      });
     },
     async setLabel(input: SetLabelInput, actorUserId: number): Promise<ColumnLabel> {
       const rows = await run("Label_Set", {

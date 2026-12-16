@@ -466,21 +466,23 @@ export function EditorSurface({
   // worked in, and gives it up when it goes. With no scope around it the box
   // carries its own strip, as a lone field does.
   const shared = useSharedToolbar();
-  // Only the two functions, which never change. Depending on the whole scope
-  // rebinds every box each time the strip changes hands, and then the last box
-  // on the page takes it instead of the one being worked in.
-  const take = shared?.bind;
+  // Only the functions, which never change: depending on the whole scope would
+  // make every box join again each time the strip changes hands.
+  const join = shared?.join;
+  const take = shared?.take;
   const give = shared?.release;
+  const hasSharedStrip = Boolean(shared && editor && shared.active?.editor === editor);
   useEffect(() => {
-    if (!editor || !take || !give || !editable) return;
-    const bind = () => take({ editor, openLink: () => setLinkOpen(true) });
-    bind();
-    editor.on("focus", bind);
+    if (!editor || !join || !take || !give || !editable) return;
+    const onFocus = () => take(editor);
+    join({ editor, openLink: () => setLinkOpen(true), place: bridge });
+    if (editor.isFocused) onFocus();
+    editor.on("focus", onFocus);
     return () => {
-      editor.off("focus", bind);
+      editor.off("focus", onFocus);
       give(editor);
     };
-  }, [editor, take, give, editable, setLinkOpen]);
+  }, [editor, join, take, give, editable, setLinkOpen, bridge]);
 
   useEffect(() => {
     if (editor) setMentionPeople(editor, mentionPeople ?? []);
@@ -575,7 +577,7 @@ export function EditorSurface({
         // its own; only a failed check draws one.
         height === "page"
           ? `relative ${invalid ? "rounded-md border border-danger" : ""}`
-          : `relative rounded-md border ${invalid ? "border-danger" : "border-line"} ${editable ? "bg-surface" : "bg-surface-sunken"}`
+          : `relative rounded-md border ${invalid ? "border-danger" : hasSharedStrip ? "border-accent" : "border-line"} ${editable ? "bg-surface" : "bg-surface-sunken"}`
       }
     >
       {editable && !shared ? (

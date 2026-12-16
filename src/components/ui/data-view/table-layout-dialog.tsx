@@ -1,8 +1,8 @@
 "use client";
 
+import { actions as actionsMessages, datasheet as datasheetMessages } from "@/lib/messages/common";
 import { useId, useState } from "react";
 import { moveKey, ROW_HEIGHT_MAX, ROW_HEIGHT_MIN, clampRowHeight } from "@/lib/list-layout";
-import { actions as actionsMessages, datasheet as datasheetMessages } from "@/lib/messages/common";
 import { Button } from "../button";
 import { Dialog } from "../dialog";
 import { IconButton } from "./datasheet-cells";
@@ -10,6 +10,22 @@ import { IconButton } from "./datasheet-cells";
 interface ArrangeableColumn {
   key: string;
   header: string;
+}
+
+export interface TableLayoutProps {
+  /** The columns in their current display order. */
+  columns: readonly ArrangeableColumn[];
+  rowHeight: number;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onApply: (layout: { order: string[]; rowHeight: number }) => void;
+  onReset: () => void;
+}
+
+/** A list's own dialog in place of "Table layout", for one whose columns have more to set. */
+export interface ColumnSettings {
+  label: string;
+  render: (layout: TableLayoutProps) => React.ReactNode;
 }
 
 /**
@@ -26,15 +42,7 @@ export function TableLayoutDialog({
   onOpenChange,
   onApply,
   onReset,
-}: {
-  /** The columns in their current display order. */
-  columns: readonly ArrangeableColumn[];
-  rowHeight: number;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onApply: (layout: { order: string[]; rowHeight: number }) => void;
-  onReset: () => void;
-}) {
+}: TableLayoutProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={datasheetMessages.tableLayout}>
       {open ? (
@@ -72,12 +80,14 @@ function TableLayoutEditor({
   const headers = new Map(columns.map((column) => [column.key, column.header]));
   const [keys, setKeys] = useState(() => columns.map((column) => column.key));
   const [height, setHeight] = useState(rowHeight);
-  const heightId = useId();
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex max-h-[70vh] flex-col gap-4">
       <p className="text-sm text-ink-muted">{datasheetMessages.arrangeHint}</p>
-      <ol className="flex flex-col gap-2" data-testid="column-order-list">
+      <ol
+        className="-mx-1 flex min-h-0 flex-col gap-2 overflow-y-auto px-1 py-0.5"
+        data-testid="column-order-list"
+      >
         {keys.map((key, index) => {
           const header = headers.get(key) ?? key;
           return (
@@ -89,39 +99,18 @@ function TableLayoutEditor({
                 {index + 1}
               </span>
               <span className="flex-1 text-sm text-ink">{header}</span>
-              <IconButton
-                label={datasheetMessages.moveColumnUp(header)}
-                disabled={index === 0}
-                onClick={() => setKeys((current) => moveKey(current, index, index - 1))}
-              >
-                <path d="M4 10l4-4 4 4" />
-              </IconButton>
-              <IconButton
-                label={datasheetMessages.moveColumnDown(header)}
-                disabled={index === keys.length - 1}
-                onClick={() => setKeys((current) => moveKey(current, index, index + 1))}
-              >
-                <path d="M4 6l4 4 4-4" />
-              </IconButton>
+              <MoveColumnButtons
+                header={header}
+                first={index === 0}
+                last={index === keys.length - 1}
+                onUp={() => setKeys((current) => moveKey(current, index, index - 1))}
+                onDown={() => setKeys((current) => moveKey(current, index, index + 1))}
+              />
             </li>
           );
         })}
       </ol>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={heightId} className="text-sm leading-6 text-ink">
-          {datasheetMessages.rowHeight(height)}
-        </label>
-        <input
-          id={heightId}
-          type="range"
-          min={ROW_HEIGHT_MIN}
-          max={ROW_HEIGHT_MAX}
-          step={4}
-          value={height}
-          onChange={(e) => setHeight(clampRowHeight(Number(e.target.value)))}
-          className="w-full accent-(--accent)"
-        />
-      </div>
+      <RowHeightField height={height} onChange={setHeight} />
       <div className="flex flex-wrap justify-between gap-2">
         <Button variant="secondary" onClick={onReset}>
           {datasheetMessages.resetLayout}
@@ -135,6 +124,58 @@ function TableLayoutEditor({
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+export function MoveColumnButtons({
+  header,
+  first,
+  last,
+  onUp,
+  onDown,
+}: {
+  header: string;
+  first: boolean;
+  last: boolean;
+  onUp: () => void;
+  onDown: () => void;
+}) {
+  return (
+    <>
+      <IconButton label={datasheetMessages.moveColumnUp(header)} disabled={first} onClick={onUp}>
+        <path d="M4 10l4-4 4 4" />
+      </IconButton>
+      <IconButton label={datasheetMessages.moveColumnDown(header)} disabled={last} onClick={onDown}>
+        <path d="M4 6l4 4 4-4" />
+      </IconButton>
+    </>
+  );
+}
+
+export function RowHeightField({
+  height,
+  onChange,
+}: {
+  height: number;
+  onChange: (height: number) => void;
+}) {
+  const heightId = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={heightId} className="text-sm leading-6 text-ink">
+        {datasheetMessages.rowHeight(height)}
+      </label>
+      <input
+        id={heightId}
+        type="range"
+        min={ROW_HEIGHT_MIN}
+        max={ROW_HEIGHT_MAX}
+        step={4}
+        value={height}
+        onChange={(e) => onChange(clampRowHeight(Number(e.target.value)))}
+        className="w-full accent-(--accent)"
+      />
     </div>
   );
 }

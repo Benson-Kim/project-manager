@@ -319,7 +319,97 @@ run(async () => {
       }),
     );
 
-    link12.RowVer = keptPlace.RowVer;
+    await expectCode(50004, "half a distance from the words is refused", () =>
+      one("usp_CrossLink_Update", {
+        CrossLinkId: link12.CrossLinkId,
+        LinkTitle: `${stamp} Link 1-2`,
+        NoteText: null,
+        Color: "teal",
+        Side: "B",
+        WordsX: 10,
+        RowVer: keptPlace.RowVer,
+        ActorUserId: CONTRIB,
+      }),
+    );
+
+    await expectCode(50004, "a distance from the words must name its side", () =>
+      one("usp_CrossLink_Update", {
+        CrossLinkId: link12.CrossLinkId,
+        LinkTitle: `${stamp} Link 1-2`,
+        NoteText: null,
+        Color: "teal",
+        WordsX: 10,
+        WordsY: 10,
+        RowVer: keptPlace.RowVer,
+        ActorUserId: CONTRIB,
+      }),
+    );
+
+    const noWords = await one("usp_CrossLink_Update", {
+      CrossLinkId: link12.CrossLinkId,
+      LinkTitle: `${stamp} Link 1-2`,
+      NoteText: "x < y is valid plain text",
+      Color: "teal",
+      Side: "B",
+      WordsX: 10,
+      WordsY: 10,
+      RowVer: keptPlace.RowVer,
+      ActorUserId: CONTRIB,
+    });
+    ok(
+      noWords.EndBWordsX === null && noWords.EndBWordsY === null,
+      "an end made from no words keeps no distance from them",
+    );
+
+    link12.RowVer = noWords.RowVer;
+
+    const worded = await one("usp_CrossLink_Create", {
+      EndAModule: "decisions",
+      EndAProjectId: p1.ProjectId,
+      EndAEntityId: d1.DecisionId,
+      EndAAnchorKind: "record",
+      EndAAnchorKey: `row:${d1.DecisionId}`,
+      EndALabel: "Decision 1",
+      EndAQuote: "the archive folder",
+      EndBModule: "decisions",
+      EndBProjectId: p2.ProjectId,
+      EndBEntityId: d2.DecisionId,
+      EndBAnchorKind: "record",
+      EndBAnchorKey: `row:${d2.DecisionId}`,
+      EndBLabel: "Decision 2",
+      LinkTitle: `${stamp} Worded link`,
+      NoteText: null,
+      Color: "sky",
+      ActorUserId: CONTRIB,
+    });
+    cleanupCrossLinks.push(worded);
+    ok(worded.EndAWordsX === null, "a new link's note has not been moved from its words");
+    const dragged = await one("usp_CrossLink_Update", {
+      CrossLinkId: worded.CrossLinkId,
+      LinkTitle: `${stamp} Worded link`,
+      NoteText: null,
+      Color: "sky",
+      Side: "A",
+      PosX: 50,
+      PosY: 60,
+      WordsX: -30,
+      WordsY: 45,
+      RowVer: worded.RowVer,
+      ActorUserId: CONTRIB,
+    });
+    const recoloured = await one("usp_CrossLink_Update", {
+      CrossLinkId: worded.CrossLinkId,
+      LinkTitle: `${stamp} Worded link`,
+      NoteText: null,
+      Color: "pink",
+      RowVer: dragged.RowVer,
+      ActorUserId: CONTRIB,
+    });
+    ok(
+      Number(recoloured.EndAWordsX) === -30 && Number(recoloured.EndAWordsY) === 45,
+      "a dragged note keeps its distance from its words through later edits",
+    );
+    worded.RowVer = recoloured.RowVer;
 
     // Same-page link returns both Side A and Side B entries.
     const samePageLink = await one("usp_CrossLink_Create", {

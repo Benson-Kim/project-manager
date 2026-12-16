@@ -70,6 +70,7 @@ flowchart TD
 - **Live-Project Resolution (`ufn_CrossLink_ResolveEndpoint` + `usp_CrossLink_AssertAccess`):**
   - Every proc resolves the target's live `Entity` (`IsDeleted = 0`), live `ProjectId`, and live `app.Project.IsDeleted = 0` directly from the owning table (`app.Board`, `app.TodoItem`, `app.DailyActivity`, `app.Note`, etc.). Stored `End*ProjectId` is never trusted for access control.
   - Access delegates to each entity's true rule: `ufn_TodoItem_AccessLevel` for `todo`, `ufn_Board_AccessLevel` for `board`, and `ufn_AccessLevel_Resolve` + `usp_Permission_Require` for all other modules.
+  - The resolver is a multi-statement function with one `IF` branch per module. Inline, every branch was copied into each caller's plan: `usp_CrossLink_ListForLocation` took 24 s and 730 MB to compile, past the app's 30 s limit on a PC short of memory. It now takes under 0.1 s and 7 MB.
 - **ADR-0040 Existence-Oracle Non-Disclosure:**
   - `usp_CrossLink_ListForLocation` returns only the actor's own rows, and a row **only** when **both** live ends exist (`IsDeleted = 0`, `p.IsDeleted = 0`) and the actor has `Viewer+` read access on **both** ends; otherwise the row is completely omitted (zero count or label leak).
   - Whenever an actor has `@Level IS NULL` (not a member / no access) on either end in `GetById`, `Create`, `Update`, or `Delete`, or either end/project is missing/deleted, the proc throws **`50001 NOT_FOUND`** identically (preventing ID enumeration across hidden projects), except for the creator's orphan delete below. Another user's link or note raises `50001` for everyone, `Admin` included. `50003 FORBIDDEN_ROW` is returned only to a project member lacking the required role/override (`Viewer` attempting `Create`/`Update` on a project page).
@@ -121,10 +122,35 @@ not delete.
   A note changed in another window is still refused when both changed the same words; otherwise the
   change is put on top of the newest version, once.
 
+### 3.7 A Sticky Stays With What It Was Put On
+
+Client feedback: a sticky put at the end of a sentence in a note "moves. It doesn't stay in the place
+where I initiated the link". Its place was pixels from the page area, while a note scrolls its own
+sheet inside that area and centres it, so scrolling, resizing or editing left the sticky behind.
+
+- **The frame.** A screen that scrolls a sheet inside itself marks it `data-sticky-sheet`. The board
+  is then drawn in that sheet and places are measured from it. Other screens keep the page area.
+- **Linked words.** An end made from words is placed by them: just under their end, or as far from
+  there as the sticky was dragged (`End{A,B}WordsX/Y`, migration 154; NULL until it is dragged). The
+  words are measured again when the page scrolls, resizes or changes. `End{A,B}PosX/Y` is the place
+  used when the words are no longer on the page, so a link is never lost from view.
+- **Out of sight.** Words scrolled out of a box of their own take the sticky with them.
+- **Both ends (2026-12-16).** A link's note is drawn only where its end is: in its record's row or
+  card, in the record's open sheet, at its words (looked for in that row or card alone), or at its
+  shape on a canvas, chart or diagram (`data-cl-place`). An end whose record is not on the screen is
+  not drawn there at all; only an end made on a page itself keeps its saved place. A link with both
+  ends on one screen has a note at each. A note on a shape follows it and cannot be dragged away: a
+  distance is stored only for words (`CK_CrossLink_WordsOffset`).
+- **The mark.** A hidden link folds to a mark at the end of its words, wherever its note was dragged.
+  Any other sticky folds to the middle of its top edge, the point it was put down by.
+- **Notes of several pages.** The address of a note does not say which page is open, so the workspace
+  tells the board which page holds a passage (`PassagePages`). The sticky shows on that page only,
+  and following a link turns to it. A sticky with no words shows on every page of its note.
+
 ## 4. Consequences & Trade-offs
 
 - **Positive:** Strict 1-to-1 structural integrity in SQL; zero raw URLs or pixel coordinates; Electron's praised spelling/grammar/PDF right-click menu stays 100% intact; BOLA across project moves (`usp_Board_SetProject`, `usp_TodoItem_Update`, `usp_DailyActivity_Update`) is eliminated by live SQL resolution; ADR-0040 prevents cross-project existence enumeration.
-- **Negative / Cost:** Adding a new future linkable module requires one registry entry in `CROSS_LINK_MODULES` plus one `WHEN` arm in `ufn_CrossLink_ResolveEndpoint` + CHECK constraint update. Mutual-write on Create means a `Viewer` on Project B cannot create a bidirectional portal into Project B (must use a `PageNote` on Project A or ask for a `cross-links:create` override).
+- **Negative / Cost:** Adding a new future linkable module requires one registry entry in `CROSS_LINK_MODULES` plus one `IF` branch in `ufn_CrossLink_ResolveEndpoint` + CHECK constraint update. Mutual-write on Create means a `Viewer` on Project B cannot create a bidirectional portal into Project B (must use a `PageNote` on Project A or ask for a `cross-links:create` override).
 - **Neutral:** Cross-link portals and page notes hide in `@media print` by default; Excalidraw retains its internal canvas context menu, limiting whiteboard annotations to the workspace shell/strip unless Excalidraw options are extended later.
 
 ## 5. Security Threat Model Summary

@@ -22,6 +22,9 @@ export interface MultiSelectItem {
   label: string;
 }
 
+/** The highlighted row when it is "Add a …", above the first option. */
+const ADD_NEW = -1;
+
 /** A picked option; its hidden input carries the value in the form's data. */
 export function ChipTag<T extends string | number>({
   id,
@@ -73,6 +76,7 @@ export function MultiSelectField({
   emptyPlaceholder,
   autoFocus = false,
   noMatch,
+  addNew,
   onAdd,
   onRemove,
 }: {
@@ -90,6 +94,8 @@ export function MultiSelectField({
    * `clear` empties the box, for a control in it that has added the person some other way.
    */
   noMatch?: (text: string, clear: () => void) => React.ReactNode;
+  /** A first list item that hands the typed text over to create what is not listed (see Combobox). */
+  addNew?: { label: string; onChoose: (text: string) => void };
   onAdd: (item: MultiSelectItem) => void;
   onRemove: (value: string) => void;
 }) {
@@ -127,9 +133,13 @@ export function MultiSelectField({
   const unmatched = noMatch !== undefined && matchesNone(options, query, (o) => o.label);
   // Placed against the whole field, so a panel that opens upwards sits above the chips and every
   // chosen item stays in reach of its ×.
-  usePopoverPlacement(fieldRef, listRef, open && filtered.length > 0, {
+  const firstIndex = addNew ? ADD_NEW : 0;
+  const itemCount = filtered.length + (addNew ? 1 : 0);
+  const listed = open && itemCount > 0;
+  const onAddNew = addNew !== undefined && activeIndex === ADD_NEW;
+  usePopoverPlacement(fieldRef, listRef, listed, {
     fit: true,
-    contentKey: filtered.length,
+    contentKey: itemCount,
   });
 
   // The panel closes on each pick: its options take mousedown, so left open it swallows a click
@@ -153,17 +163,32 @@ export function MultiSelectField({
     [onAdd, clear],
   );
 
+  const chooseAddNew = () => {
+    if (!addNew) return;
+    const text = query.trim();
+    keyedRef.current = false;
+    setQuery("");
+    setActiveIndex(0);
+    setOpen(false);
+    addNew.onChoose(text);
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
       keyedRef.current = true;
       if (!open) setOpen(true);
-      else setActiveIndex((i) => Math.min(i + 1, filtered.length - 1));
+      else setActiveIndex((i) => Math.min(i + 1, Math.max(filtered.length - 1, firstIndex)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       keyedRef.current = true;
-      setActiveIndex((i) => Math.max(i - 1, 0));
+      setActiveIndex((i) => Math.max(i - 1, firstIndex));
     } else if (e.key === "Enter") {
+      if (open && onAddNew && keyedRef.current) {
+        e.preventDefault();
+        chooseAddNew();
+        return;
+      }
       const active = ranked[activeIndex];
       if (open && active && (keyedRef.current || active.rank < NO_MATCH)) {
         e.preventDefault();
@@ -210,9 +235,13 @@ export function MultiSelectField({
             aria-controls={listboxId}
             aria-autocomplete="list"
             aria-activedescendant={
-              open && filtered[activeIndex]
-                ? `${listboxId}-${filtered[activeIndex].value}`
-                : undefined
+              !open
+                ? undefined
+                : onAddNew
+                  ? `${listboxId}-add-new`
+                  : filtered[activeIndex]
+                    ? `${listboxId}-${filtered[activeIndex].value}`
+                    : undefined
             }
             aria-invalid={fieldCtx?.invalid || undefined}
             aria-describedby={fieldCtx?.invalid ? fieldCtx.errorId : undefined}
@@ -241,9 +270,28 @@ export function MultiSelectField({
           ref={listRef}
           id={listboxId}
           role="listbox"
-          hidden={!open || filtered.length === 0}
+          hidden={!listed}
           className="fixed z-(--z-dropdown) max-h-60 overflow-auto rounded-md border border-line bg-surface-raised shadow-lg"
         >
+          {addNew ? (
+            <li
+              id={`${listboxId}-add-new`}
+              role="option"
+              aria-selected={false}
+              data-testid="combobox-add-new"
+              className={`flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium text-accent first:rounded-t-md last:rounded-b-md ${
+                filtered.length > 0 ? "border-b border-line" : ""
+              } ${onAddNew ? "bg-accent-soft" : ""}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                chooseAddNew();
+              }}
+              onMouseEnter={() => setActiveIndex(ADD_NEW)}
+            >
+              <span aria-hidden="true">+</span>
+              {addNew.label}
+            </li>
+          ) : null}
           {ranked.map(({ option, rank }, idx) => (
             <li
               key={option.value}
@@ -292,6 +340,7 @@ export function MultiSelect({
   emptyPlaceholder: string;
   autoFocus?: boolean;
   noMatch?: (text: string, clear: () => void) => React.ReactNode;
+  addNew?: { label: string; onChoose: (text: string) => void };
   onAdd: (option: MultiSelectOption) => void;
   onRemove: (id: number) => void;
 }) {

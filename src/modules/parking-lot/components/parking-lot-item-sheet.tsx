@@ -1,5 +1,13 @@
 "use client";
 
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { parkingLot } from "@/lib/messages/projects";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
@@ -12,20 +20,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Input, Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
-import {
-  actions,
-  app,
-  confirmDelete as confirmDeleteMessages,
-  errors,
-  feedback,
-} from "@/lib/messages/common";
-import { parkingLot } from "@/lib/messages/projects";
 import { sheetUndo } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import { PARKING_LOT_STATUS, type ParkingLotItemRow } from "../schemas/parking-lot-item";
@@ -172,6 +173,7 @@ export function ParkingLotItemSheet({
   };
 
   const requestClose = () => {
+    pendingNavRef.current = null;
     if (isDirty) {
       setShowUnsaved(true);
     } else {
@@ -329,18 +331,19 @@ export function ParkingLotItemSheet({
               <RichTextEditor name="followUpActions" defaultValue={item?.FollowUpActions} />
             </Field>
 
-            <Field label={parkingLot.owner} name="owner" errors={form.errors.owner}>
-              <Input name="owner" defaultValue={item?.Owner ?? ""} />
-            </Field>
-
-            <Field label={parkingLot.status} name="status" errors={form.errors.status}>
-              <ListSelect
-                list="parking-lot-item.status"
-                current={item?.Status}
-                name="status"
-                defaultValue={item?.Status ?? PARKING_LOT_STATUS.active}
-              ></ListSelect>
-            </Field>
+            <div className={FIELD_PAIR}>
+              <Field label={parkingLot.owner} name="owner" errors={form.errors.owner}>
+                <Input name="owner" defaultValue={item?.Owner ?? ""} />
+              </Field>
+              <Field label={parkingLot.status} name="status" errors={form.errors.status}>
+                <ListSelect
+                  list="parking-lot-item.status"
+                  current={item?.Status}
+                  name="status"
+                  defaultValue={item?.Status ?? PARKING_LOT_STATUS.active}
+                ></ListSelect>
+              </Field>
+            </div>
           </fieldset>
 
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">

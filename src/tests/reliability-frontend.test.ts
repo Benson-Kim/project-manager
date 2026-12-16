@@ -436,6 +436,10 @@ vi.mock("@/modules/bpmn/actions", () => ({
   saveDiagramAction: mocks.saveDiagramAction,
 }));
 
+vi.mock("@/modules/suppliers/actions", () => ({ createSupplierAction: vi.fn() }));
+
+vi.mock("@/modules/key-deliverables/actions", () => ({ addWbsItemAction: vi.fn() }));
+
 vi.mock("@/modules/requirements/actions", () => ({
   setCanvasLanesAction: mocks.setCanvasLanesAction,
 }));
@@ -888,6 +892,7 @@ describe("frontend reliability & fault-injection regressions", () => {
         open: true,
         onOpenChange: vi.fn(),
         canEdit: true,
+        canAddSupplier: false,
         canDelete: true,
         inUse: false,
       });
@@ -923,6 +928,7 @@ describe("frontend reliability & fault-injection regressions", () => {
         open: true,
         onOpenChange: vi.fn(),
         canEdit: true,
+        canAddSupplier: false,
         canDelete: true,
         inUse: false,
       });
@@ -961,6 +967,7 @@ describe("frontend reliability & fault-injection regressions", () => {
         open: true,
         onOpenChange: vi.fn(),
         canEdit: true,
+        canAddSupplier: false,
         canDelete: true,
       });
 
@@ -992,6 +999,7 @@ describe("frontend reliability & fault-injection regressions", () => {
         open: true,
         onOpenChange: vi.fn(),
         canEdit: true,
+        canAddSupplier: false,
         canDelete: true,
       });
       await view.flush();

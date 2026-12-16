@@ -2,7 +2,7 @@
 -- audits in-transaction; returns the new row.
 -- THROW 50003 FORBIDDEN_ROW : no Contributor access to @ProjectId, or @DailyActivityId unreadable (ADR-0021).
 -- THROW 50004 VALIDATION : DueDate before StartDate; a planner slot (@ScheduledStart/@ScheduledEnd)
---   not both set, ending before it starts or after the next midnight (as CK_TodoItem_Schedule).
+--   not both set, ending before it starts or a day or more after it (as CK_TodoItem_Schedule).
 -- Dropdown values (ADR-0022): Status, Priority and Type must be live options of their lists (VALIDATION 50004),
 --   and are stored as listed.
 -- Entity app.TodoItem (source: tblTodoList). Module: database-schema-and-procs (#3).

@@ -52,7 +52,7 @@ export function ResourceCard({ onUse, initial: saved, onChange, live }: CardProp
       {weeks.length > 0 ? (
         <button
           type="button"
-          className={`${buttonClass("secondary", "compact")} self-start`}
+          className={`${buttonClass("secondary", "compact")} max-w-full self-start max-sm:whitespace-normal`}
           data-testid="resource-live"
           onClick={() => setDemand(logged)}
         >

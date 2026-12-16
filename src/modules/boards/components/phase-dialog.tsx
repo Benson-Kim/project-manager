@@ -7,6 +7,7 @@ import {
   createBoardPhaseInput,
   updateBoardPhaseInput,
   deleteBoardPhaseInput,
+  type BoardPhaseRow,
 } from "../schemas/board-phase";
 import { BOARD_PHASE_NAME_MAX } from "../schemas/board-rules";
 import { boardFormSchema } from "../schemas/board-form";
@@ -18,11 +19,16 @@ export function PhaseDialog({
   board,
   id,
   deleting = false,
+  initialName,
+  onSaved,
   close,
 }: {
   board: BoardView;
   id?: number;
   deleting?: boolean;
+  /** A picker's add: the name to start from, and who takes the saved phase. */
+  initialName?: string;
+  onSaved?: (phase: BoardPhaseRow) => void;
   close: () => void;
 }) {
   const phase = board.phases.find((p) => p.BoardPhaseId === id);
@@ -42,6 +48,7 @@ export function PhaseDialog({
     <BoardForm
       title={phase ? M.ui.editPhase : M.newPhase}
       close={close}
+      onSaved={onSaved}
       schema={boardFormSchema(
         phase ? updateBoardPhaseInput : createBoardPhaseInput,
         phase
@@ -53,7 +60,12 @@ export function PhaseDialog({
       }
     >
       <BoardField name="name" label={M.phaseName}>
-        <Input name="name" defaultValue={phase?.Name} maxLength={BOARD_PHASE_NAME_MAX} autoFocus />
+        <Input
+          name="name"
+          defaultValue={phase?.Name ?? initialName}
+          maxLength={BOARD_PHASE_NAME_MAX}
+          autoFocus
+        />
       </BoardField>
       <BoardField name="startDate" label={M.ui.start}>
         <DatePicker name="startDate" defaultValue={toDateInput(phase?.StartDate)} />

@@ -31,6 +31,24 @@ test("create daily activity happy path — appears in the list", async ({ page }
   await expectListed(page, task);
 });
 
+test("a person not listed yet is added in a dialog, picked, and the activity stays open", async ({
+  page,
+}) => {
+  const name = `E2E Person ${Date.now()}`;
+  await page.goto("/projects/2/daily-activities?id=new");
+  const form = page.getByTestId("daily-activity-form");
+  const requester = form.getByRole("combobox", { name: messages.dailyActivities.requester });
+  await requester.fill(name);
+  await form.getByTestId("combobox-add-new").filter({ visible: true }).click();
+  const dialog = page.getByTestId("person-form");
+  await expect(dialog.getByLabel(messages.people.displayName)).toHaveValue(name);
+  await dialog.getByTestId("person-save").click();
+  await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+  await expect(requester).toHaveValue(name);
+  await expect(form).toBeVisible();
+  await expect(form.getByRole("alert")).toHaveCount(0);
+});
+
 test("validation failure — invalid timeSpent shows inline error", async ({ page }) => {
   await page.goto("/projects/2/daily-activities?id=new");
   const form = page.getByTestId("daily-activity-form");
@@ -62,13 +80,18 @@ test("status filter narrows the list", async ({ page }) => {
   await expect(page.getByTestId("filter-task-type")).toHaveValue("Technical");
 });
 
-test("the toolbar says how the list is sorted and follows the sort", async ({ page }) => {
+test("the sorted column says so to screen readers, with no note in the toolbar", async ({
+  page,
+}) => {
   const M = messages.dailyActivities;
-  const note = page.getByTestId("daily-activities-sort-note");
-  await page.goto("/projects/2/daily-activities");
-  await expect(note).toHaveText(M.sortNote(M.requestDate, "desc", true));
-  await page.goto("/projects/2/daily-activities?sort=ActivityDate&dir=asc");
-  await expect(note).toHaveText(M.sortNote(M.columns.activityDate, "asc", true));
+  const sorted = page.locator("th[aria-sort='ascending'], th[aria-sort='descending']");
+  await page.goto("/projects/2/daily-activities?view=list");
+  await expect(sorted).toHaveAttribute("aria-sort", "descending");
+  await expect(sorted).toContainText(M.requestDate);
+  await page.goto("/projects/2/daily-activities?view=list&sort=ActivityDate&dir=asc");
+  await expect(sorted).toHaveAttribute("aria-sort", "ascending");
+  await expect(sorted).toContainText(M.columns.activityDate);
+  await expect(page.getByText(/^Sorted by .* first$/)).toHaveCount(0);
 });
 
 test("build to-do from daily activity — creates a to-do linked to the activity", async ({

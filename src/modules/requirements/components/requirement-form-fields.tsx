@@ -4,6 +4,7 @@ import { Field } from "@/components/ui/form/field";
 import { Select, Switch, Textarea } from "@/components/ui/form/inputs";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-select";
 import { requirements } from "@/lib/messages/wbs";
+import { DeliverableMultiSelect } from "@/components/ui/form/deliverable-combobox";
 import { allowedUpstreamTypes, allowsLink, type LinkRule } from "../schemas/link-rules";
 import type { RequirementRow } from "../schemas/requirement";
 import { canBeMet, isTest, typeLabel, type RequirementType } from "../schemas/requirement-types";
@@ -13,6 +14,7 @@ const M = requirements;
 
 export function RequirementFormFields({
   requirement,
+  projectId,
   initialParent,
   type,
   offeredTypes,
@@ -30,6 +32,7 @@ export function RequirementFormFields({
   onRemoveDeliverable,
 }: {
   requirement: RequirementRow | null;
+  projectId: number;
   initialParent: RequirementRow | null;
   type: RequirementType;
   offeredTypes: readonly RequirementType[];
@@ -118,7 +121,8 @@ export function RequirementFormFields({
           <>
             <input type="hidden" name="deliverablesSet" value="1" />
             <Field label={M.deliverables} name="deliverableIds[]">
-              <MultiSelect
+              <DeliverableMultiSelect
+                projectId={requirement?.ProjectId ?? projectId}
                 options={deliverableOptions}
                 selected={deliverables}
                 disabled={!canEdit}

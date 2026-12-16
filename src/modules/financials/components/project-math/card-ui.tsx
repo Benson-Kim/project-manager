@@ -309,7 +309,7 @@ export function PipeButton({
       type="button"
       disabled={!ready}
       onClick={() => onUse(value, text, readable)}
-      className={buttonClass(primary ? "primary" : "secondary", "compact")}
+      className={`${buttonClass(primary ? "primary" : "secondary", "compact")} max-w-full max-sm:flex-wrap max-sm:gap-y-0 max-sm:whitespace-normal`}
     >
       <span>{text}</span>
       <span

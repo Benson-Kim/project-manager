@@ -7,6 +7,10 @@ export interface CanvasGaps {
 
 export const itemKey = (kind: CanvasItem["Kind"], id: number) => `${kind}:${id}`;
 
+/** What a cross-link to a card on the canvas is kept under, and where its note is drawn. */
+export const canvasAnchorKey = (item: Pick<CanvasItem, "Kind" | "ItemId">) =>
+  `${item.Kind === "Requirement" ? "requirement" : "wbs"}:${item.ItemId}`;
+
 const NO_GAPS: CanvasGaps = { missingTest: false, noDownstream: false };
 
 /**

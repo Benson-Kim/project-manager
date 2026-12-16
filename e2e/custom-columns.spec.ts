@@ -34,15 +34,14 @@ async function expectCreated(page: Page, form: string) {
 }
 
 async function addTextColumn(page: Page, title: string) {
-  await (await tool(page, "register-columns")).click();
+  await (await tool(page, "table-layout")).click();
   const dialog = page.getByRole("dialog", { name: title });
   await expect(dialog.getByTestId("register-column")).toHaveCount(0);
+  await dialog.getByTestId("register-column-add").click();
   await dialog.getByTestId("register-column-add-name").fill(COLUMN);
   await dialog.getByTestId("register-column-add-kind").selectOption("text");
-  await dialog.getByTestId("register-column-add-save").click();
-  await expect(dialog.getByTestId("register-column")).toHaveCount(1, { timeout: 30_000 });
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await dialog.getByTestId("register-columns-save").click();
+  await expect(dialog).toBeHidden({ timeout: 30_000 });
   await expect(header(page, COLUMN)).toBeVisible({ timeout: 30_000 });
 }
 
@@ -59,8 +58,8 @@ async function fillAndReload(page: Page, row: string, value: string) {
   });
 }
 
-// Columns belong to a project, so the main-menu page shows them (and the Columns button) only
-// when its project filter picks that one project.
+// Added columns belong to a project, so the main-menu page shows them only when its project filter
+// picks that one project. The list of every project still renames its built-in columns.
 async function expectOnMainMenu(
   page: Page,
   path: string,
@@ -70,12 +69,35 @@ async function expectOnMainMenu(
   await expect(page.getByRole("textbox", { name: cell(COLUMN, row) })).toHaveValue(value, {
     timeout: 30_000,
   });
-  await expect(await tool(page, "register-columns")).toBeVisible();
+  await expect(await tool(page, "table-layout")).toBeVisible();
 
   await page.goto(`${path}?view=list`);
   await expect(page.getByTestId("data-view-table")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("register-columns")).toHaveCount(0);
   await expect(header(page, COLUMN)).toHaveCount(0);
+  await (await tool(page, "table-layout")).click();
+  await expect(page.getByTestId("register-columns-dialog")).toBeVisible();
+  await expect(page.getByTestId("register-column-add")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+}
+
+/** Renames a built-in column in the open list, saves it and answers the question. */
+async function renameColumn(
+  page: Page,
+  {
+    title,
+    key,
+    name,
+    everywhere,
+  }: { title: string; key: string; name: string; everywhere: boolean },
+) {
+  await (await tool(page, "table-layout")).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await dialog.getByTestId(`register-label-${key}-name`).fill(name);
+  await dialog.getByTestId("register-columns-save").click();
+  const E = messages.customColumns.everywhere;
+  const question = page.getByRole("dialog", { name: E.title });
+  await question.getByRole("button", { name: everywhere ? E.yes : E.no, exact: true }).click();
+  await expect(question).toBeHidden({ timeout: 30_000 });
 }
 
 test.describe("project custom columns", () => {
@@ -147,5 +169,69 @@ test.describe("project custom columns", () => {
     await page.goto(`/projects/${projectId}/keywords?view=list`);
     await addTextColumn(page, messages.customColumns.keywordTitle);
     await fillAndReload(page, keyword, "PO-4210");
+  });
+});
+
+/**
+ * Names reused everywhere follow the person into every list, so this signs in as someone no other
+ * spec reads these lists as: e2e-pm's headings are asserted by specs running at the same time.
+ */
+test.describe("column names reused everywhere", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("a column renamed outside a project can be reused everywhere", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto("/login");
+    await page.getByLabel(messages.auth.username).fill("e2e-contributor");
+    await page
+      .getByLabel(messages.auth.password, { exact: true })
+      .fill(process.env.E2E_USER_PASSWORD!);
+    await page.getByRole("button", { name: messages.auth.signIn }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
+    const projects = [await createProject(page), await createProject(page)];
+
+    for (const list of [
+      {
+        main: "/daily-activities",
+        inProject: "daily-activities",
+        title: messages.customColumns.activityTitle,
+        key: "Requester",
+      },
+      {
+        main: "/todo",
+        inProject: "todos",
+        title: messages.customColumns.todoTitle,
+        key: "Priority",
+      },
+    ]) {
+      const here = `Here ${Date.now()}`;
+      const everywhere = `Everywhere ${Date.now()}`;
+      const urls = projects.map((id) => `/projects/${id}/${list.inProject}?view=list`);
+
+      await page.goto(`${list.main}?view=list`);
+      await renameColumn(page, { ...list, name: here, everywhere: false });
+      await expect(header(page, here)).toBeVisible({ timeout: 30_000 });
+      await page.goto(urls[0]!);
+      await expect(page.getByTestId("data-view-table")).toBeVisible({ timeout: 30_000 });
+      await expect(header(page, here)).toHaveCount(0);
+
+      await page.goto(`${list.main}?view=list`);
+      await renameColumn(page, { ...list, name: everywhere, everywhere: true });
+      for (const url of [...urls, `${list.main}?view=list&project=none`]) {
+        await page.goto(url);
+        await expect(header(page, everywhere)).toBeVisible({ timeout: 30_000 });
+      }
+
+      // Back to the default names, for the next run.
+      await page.goto(`${list.main}?view=list`);
+      await (await tool(page, "table-layout")).click();
+      const reset = page.getByTestId(`register-label-${list.key}-reset`);
+      await reset.click();
+      await expect(reset).toHaveCount(0);
+      await page.getByTestId("register-columns-save").click();
+      const question = page.getByRole("dialog", { name: messages.customColumns.everywhere.title });
+      await question.getByTestId("register-names-question-yes").click();
+      await expect(question).toBeHidden({ timeout: 30_000 });
+    }
   });
 });

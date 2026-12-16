@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { messages } from "@/lib/messages";
-import { connectNotice, syncNotice } from "../components/sync-notice";
+import { connectionLine, connectNotice, syncNotice } from "../components/sync-notice";
 import { CONNECT_OUTCOMES, connectOutcomePath, readConnectOutcome } from "../connect-outcome";
 
 const M = messages.calendarSync.twoWay;
@@ -42,6 +42,43 @@ describe("syncNotice", () => {
 
   it("keeps the both-sides wording", () => {
     expect(M.movedBack).toBe("Moved back: changed in both places");
+  });
+});
+
+describe("connectionLine", () => {
+  const healthy = {
+    status: "active",
+    lastError: null,
+    lastSync: "2026-12-14T09:05:00.000Z",
+  } as const;
+
+  it("shows when a working calendar last synced", () => {
+    expect(connectionLine(healthy, true)).toMatchObject({ tone: "muted" });
+    expect(connectionLine(healthy, true).text).toContain("2026-12-14");
+    expect(connectionLine({ ...healthy, lastSync: null }, true).text).toBe(M.neverSynced);
+  });
+
+  it("says a calendar that keeps failing is failing, and when it last worked", () => {
+    const failing = { ...healthy, status: "error", lastError: "503" } as const;
+    const line = connectionLine(failing, true);
+    expect(line.tone).toBe("error");
+    expect(line.text).toContain("Sync keeps failing.");
+    expect(line.text).toContain("2026-12-14");
+    expect(line.text).not.toContain("503");
+    expect(connectionLine({ ...failing, lastSync: null }, true).text).toBe(M.failing(null));
+  });
+
+  it("asks to connect again when the sign-in was refused", () => {
+    const refused = {
+      ...healthy,
+      status: "reconnect",
+      lastError: "Connect the calendar again.",
+    } as const;
+    expect(connectionLine(refused, true)).toEqual({ tone: "error", text: refused.lastError });
+  });
+
+  it("does not look healthy when this version cannot sync it", () => {
+    expect(connectionLine(healthy, false)).toEqual({ tone: "error", text: M.notSetUp });
   });
 });
 

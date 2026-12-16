@@ -54,6 +54,16 @@ describe("assignmentHref", () => {
     expect(assignmentHref({ projectId: 2, entityName, entityId: 30 })).toBe(href);
   });
 
+  it.each([
+    ["app.TodoItem", "/todo?id=30"],
+    ["app.DailyActivity", "/daily-activities?id=30"],
+    ["app.BoardCard", "/boards"],
+    ["app.RiskIssue", "/"],
+    ["app.SomethingNew", "/"],
+  ])("links %s outside any project to %s", (entityName, href) => {
+    expect(assignmentHref({ projectId: null, entityName, entityId: 30 })).toBe(href);
+  });
+
   it("knows a register with or without its schema, and nothing else", () => {
     expect(assignedEntity("app.Decision")).toBe("Decision");
     expect(assignedEntity("Decision")).toBe("Decision");
@@ -69,6 +79,29 @@ describe("assignments repository", () => {
       ActorUserId: ACTOR,
       IncludeDone: false,
     });
+  });
+
+  it("keeps the whole list when one item is in no project", async () => {
+    const row = {
+      AssignmentId: 1,
+      ProjectId: 2,
+      ProjectName: "Clinic",
+      EntityName: "app.TodoItem",
+      EntityId: 30,
+      WorkTitle: "Call the supplier",
+      DueDate: null,
+      Status: "Open",
+      EffortHours: null,
+    };
+    execProc.mockResolvedValue([
+      row,
+      { ...row, AssignmentId: 2, ProjectId: null, ProjectName: null },
+    ]);
+    const mine = await listMyAssignments({}, ACTOR);
+    expect(mine.map((one) => [one.projectId, one.projectName])).toEqual([
+      [2, "Clinic"],
+      [null, null],
+    ]);
   });
 
   it("reads both heatmap sets with the window and project", async () => {

@@ -49,8 +49,9 @@ const WEBP = [0x57, 0x45, 0x42, 0x50]; // WEBP, after the RIFF size
 const ZIP = [0x50, 0x4b, 0x03, 0x04]; // PK\x03\x04
 const CFB = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]; // OLE compound file (.msg)
 
-export const MAX_IMAGE_SIDE = 8192;
-export const MAX_IMAGE_PIXELS = 32_000_000;
+/** Room for a long scrolling screenshot and a 64-megapixel photo. */
+export const MAX_IMAGE_SIDE = 32_767;
+export const MAX_IMAGE_PIXELS = 65_000_000;
 
 const startsWith = (bytes: Uint8Array, magic: readonly number[]) =>
   bytes.length >= magic.length && magic.every((b, i) => bytes[i] === b);
@@ -211,7 +212,12 @@ async function isValidJpeg(source: ByteSource): Promise<boolean> {
   return false;
 }
 
-const PDF_ACTIVE_PATTERN = /\/(?:JavaScript|JS|Launch|RichMedia|SubmitForm|ImportData)\b/;
+const PDF_ACTIVE_PATTERN =
+  /\/(?:JavaScript|JS|Launch|RichMedia|SubmitForm|ImportData)(?=[\0\s()<>[\]{}/%])/;
+const PDF_STREAM_START = />>\s*stream\r?\n/;
+const PDF_STREAM_END = "endstream";
+/** Kept from one read to the next, so a word cut in two is still found. */
+const PDF_CARRY = 64;
 
 async function isValidPdf(source: ByteSource, head: Uint8Array): Promise<boolean> {
   const headText = new TextDecoder("latin1").decode(head);
@@ -222,16 +228,37 @@ async function isValidPdf(source: ByteSource, head: Uint8Array): Promise<boolean
   const tailText = new TextDecoder("latin1").decode(tail);
   if (!/%%EOF[\r\n\s]*$/.test(tailText)) return false;
 
+  return !(await hasActivePdfContent(source));
+}
+
+/**
+ * Looks outside the streams only: a stream is compressed data, where a short
+ * word such as /JS turns up by chance in any PDF of a few megabytes.
+ */
+async function hasActivePdfContent(source: ByteSource): Promise<boolean> {
   const chunk = 64 * 1024;
-  let overlap = "";
   const latin1 = new TextDecoder("latin1");
+  let text = "";
+  let inStream = false;
   for (let offset = 0; offset < source.size; offset += chunk) {
-    const bytes = await source.read(offset, Math.min(chunk, source.size - offset));
-    const window = overlap + latin1.decode(bytes);
-    if (PDF_ACTIVE_PATTERN.test(window)) return false;
-    overlap = window.slice(-32);
+    text += latin1.decode(await source.read(offset, Math.min(chunk, source.size - offset)));
+    for (;;) {
+      if (inStream) {
+        const end = text.indexOf(PDF_STREAM_END);
+        if (end < 0) break;
+        text = text.slice(end + PDF_STREAM_END.length);
+        inStream = false;
+        continue;
+      }
+      const start = PDF_STREAM_START.exec(text);
+      if (PDF_ACTIVE_PATTERN.test(start ? text.slice(0, start.index) : text)) return true;
+      if (!start) break;
+      text = text.slice(start.index + start[0].length);
+      inStream = true;
+    }
+    text = text.slice(-PDF_CARRY);
   }
-  return true;
+  return false;
 }
 
 const CRC32_TABLE = (() => {
@@ -260,7 +287,10 @@ const MAX_CENTRAL_DIRECTORY = 4 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 10_000;
 const MAX_UNCOMPRESSED_BYTES = 150 * 1024 * 1024;
 const MAX_COMPRESSION_RATIO = 100;
-const MAX_XML_PART_BYTES = 512 * 1024;
+/** A workbook with thousands of links has a few megabytes of them. */
+const MAX_XML_PART_BYTES = 4 * 1024 * 1024;
+/** Bit 0 of a ZIP entry's flags. Bit 3 only says the sizes follow the data, as Google Docs writes. */
+const ZIP_ENCRYPTED = 0x0001;
 
 interface ZipPart {
   name: string;
@@ -310,8 +340,7 @@ async function readZipEntryText(
   if (part.localOffset + 30 > cdOffset) return null;
   const lh = await source.read(part.localOffset, 30);
   if (lh.length < 30 || u32(lh, 0) !== LOCAL_SIGNATURE) return null;
-  const lhFlags = u16(lh, 6);
-  if ((lhFlags & 0x0009) !== 0) return null;
+  if ((u16(lh, 6) & ZIP_ENCRYPTED) !== 0) return null;
   const lhMethod = u16(lh, 8);
   if (lhMethod !== part.method) return null;
   const nameLen = u16(lh, 26);
@@ -371,8 +400,28 @@ function decodeXmlEntities(xml: string): string {
   );
 }
 
-const OOXML_HYPERLINK_TYPE =
-  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+const OOXML_RELATIONSHIP =
+  /^http:\/\/(?:schemas\.openxmlformats\.org\/officedocument\/2006|purl\.oclc\.org\/ooxml\/officedocument|schemas\.microsoft\.com\/office\/\d{4}(?:\/\d{2})?)\/relationships\/([a-z]+)(?:\/[a-z]+)?$/i;
+
+/** Followed only when the reader asks, so these may lead anywhere but to a script or a Windows tool. */
+const FOLLOWED_ON_REQUEST = new Set(["hyperlink", "externallinkpath", "xlexternallinkpath"]);
+const RUNS_SOMETHING = /^(?:javascript|vbscript|data|search|ms-[a-z-]+|search-ms):/i;
+
+/** Office shows these from the web as the file opens. */
+const SHOWN_FROM_WEB = new Set(["image", "video", "audio", "media"]);
+
+/** A drive path or a relative one: never the web, and never another PC, which would be sent a sign-in. */
+function isOnThisPc(target: string): boolean {
+  const place = target.replace(/^file:\/{0,3}(?=[a-z]:)/i, "");
+  return /^[a-z]:[\\/]/i.test(place) || !/^(?:[\\/]{2}|[a-z][a-z0-9+.-]*:)/i.test(place);
+}
+
+function isSafeExternalTarget(type: string, target: string): boolean {
+  const kind = OOXML_RELATIONSHIP.exec(type)?.[1]?.toLowerCase();
+  if (!kind) return false;
+  if (FOLLOWED_ON_REQUEST.has(kind)) return !RUNS_SOMETHING.test(target);
+  return isOnThisPc(target) || (SHOWN_FROM_WEB.has(kind) && /^https?:\/\//i.test(target));
+}
 
 /** Quote-aware scan on raw XML for start/self-closing tags matching a local name. */
 function extractXmlElementAttrBlocks(xml: string, localName: string): string[] | null {
@@ -496,11 +545,7 @@ function isSafeRelsXml(xml: string): boolean {
     const targetMode = attrs.get("targetmode") ?? "";
     if (targetMode.toLowerCase() === "external") {
       externalCount++;
-      const type = (attrs.get("type") ?? "").toLowerCase();
-      const target = attrs.get("target") ?? "";
-      const isHyperlink = type === OOXML_HYPERLINK_TYPE.toLowerCase();
-      const isSafeWebHref = /^(?:https?:\/\/|mailto:)/i.test(target);
-      if (!isHyperlink || !isSafeWebHref) return false;
+      if (!isSafeExternalTarget(attrs.get("type") ?? "", attrs.get("target") ?? "")) return false;
     }
   }
 
@@ -526,8 +571,9 @@ function isSafeContentTypesXml(xml: string): boolean {
 /**
  * Which Office part folder ("word/", "xl/" or "ppt/") a ZIP's central directory
  * lists, or null: not OOXML ([Content_Types].xml missing), more than one kind,
- * macro/ActiveX/OLE/external-template parts, Zip64, decompression bombs, or
- * damaged/mismatched directory records.
+ * macro/ActiveX/OLE/remote-template parts, Zip64, decompression bombs, or
+ * damaged/mismatched directory records. Chart data and workbooks embedded as
+ * Office files of their own are ordinary content.
  */
 async function officeFolder(source: ByteSource): Promise<string | null> {
   const tailLength = Math.min(source.size, 22 + 0xffff);
@@ -613,7 +659,8 @@ async function officeFolder(source: ByteSource): Promise<string | null> {
 
     if (
       /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml)$/i.test(norm) ||
-      /(?:^|\/)(?:macrosheets|activex|embeddings)\//i.test(norm)
+      /(?:^|\/)(?:macrosheets|activex)\//i.test(norm) ||
+      (/(?:^|\/)embeddings\//i.test(norm) && !/(?:\/|\.(?:docx|xlsx|pptx|rels))$/i.test(norm))
     ) {
       return null;
     }
@@ -659,6 +706,38 @@ const FORBIDDEN_CFB_ENTRIES = new Set([
   "_stringdata",
 ]);
 
+/**
+ * Where the sector table of an OLE2 file lies: 109 places in the header, then a
+ * chain of further sectors once the file passes about 7 MB. Null when damaged.
+ */
+async function cfbFatSectors(
+  source: ByteSource,
+  header: Uint8Array,
+  sectorSize: number,
+): Promise<number[] | null> {
+  const END_OF_CHAIN = 0xfffffffe;
+  const UNUSED = 0xffffffff;
+  const perSector = sectorSize / 4 - 1;
+  const longestChain = Math.ceil(source.size / sectorSize / perSector);
+  const found: number[] = [];
+  const take = (table: Uint8Array, at: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      const sector = u32(table, at + i * 4);
+      if (sector !== UNUSED && sector !== END_OF_CHAIN) found.push(sector);
+    }
+  };
+  take(header, 76, 109);
+  let next = u32(header, 68);
+  for (let links = 0; next !== END_OF_CHAIN && next !== UNUSED; links++) {
+    if (links >= longestChain) return null;
+    const table = await source.read((next + 1) * sectorSize, sectorSize);
+    if (table.length !== sectorSize) return null;
+    take(table, 0, perSector);
+    next = u32(table, perSector * 4);
+  }
+  return found;
+}
+
 /** Verify an OLE2 CFBF container is an Outlook `.msg` (not `.msi`, `.doc`, `.xls`, `.ppt`, or encrypted OOXML). */
 async function isOutlookMsgCfb(source: ByteSource): Promise<boolean> {
   if (source.size < 512) return false;
@@ -673,14 +752,8 @@ async function isOutlookMsgCfb(source: ByteSource): Promise<boolean> {
   const firstFatSector = u32(header, 76);
   if (firstDirSector === 0xfffffffe || firstFatSector === 0xfffffffe) return false;
 
-  // Read up to all 109 DIFAT pointers from the CFBF header so large directories are walked completely.
-  const fatSectors: number[] = [];
-  for (let i = 0; i < 109; i++) {
-    const sec = u32(header, 76 + i * 4);
-    if (sec === 0xffffffff || sec === 0xfffffffe) break;
-    fatSectors.push(sec);
-  }
-  if (fatSectors.length === 0) return false;
+  const fatSectors = await cfbFatSectors(source, header, sectorSize);
+  if (fatSectors === null || fatSectors.length === 0) return false;
 
   const fatBuffers: Uint8Array[] = [];
   for (const fatSec of fatSectors) {
@@ -701,8 +774,9 @@ async function isOutlookMsgCfb(source: ByteSource): Promise<boolean> {
   const visited = new Set<number>();
   let sawMapiEntry = false;
   let inspectedEntries = 0;
-  const MAX_DIR_SECTORS = 256;
-  const MAX_DIR_ENTRIES = 4096;
+  // A message to a long list of people, or with many attachments, has thousands of entries.
+  const MAX_DIR_SECTORS = 4096;
+  const MAX_DIR_ENTRIES = 16_384;
 
   while (sector !== 0xfffffffe) {
     if (sector >= 0xfffffffa) return false;

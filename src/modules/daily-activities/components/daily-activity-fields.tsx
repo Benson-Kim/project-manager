@@ -10,6 +10,7 @@ import { toDateInput } from "@/lib/format";
 import { financialControl } from "@/lib/messages/financials";
 import { dailyActivities } from "@/lib/messages/projects";
 import type { AttachmentRow } from "@/modules/file-storage/schemas/attachment";
+import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
 import { PersonPicker } from "@/modules/people/components/person-picker";
 import type {
   DailyActivityLinkOptions,
@@ -19,7 +20,13 @@ import type {
 
 const T = financialControl.time;
 
-/** A link select; a saved link missing from the options (hidden or since deleted) stays as is. */
+/** The choices, with a saved link they no longer hold (hidden or since deleted) kept as it is. */
+const withCurrent = (options: readonly LinkOption[], current: number | null): LinkOption[] =>
+  current === null || options.some((o) => o.value === String(current))
+    ? [...options]
+    : [{ value: String(current), label: `#${current}` }, ...options];
+
+/** A link select over those choices. */
 function LinkSelect({
   name,
   options,
@@ -29,12 +36,10 @@ function LinkSelect({
   options: readonly LinkOption[];
   current: number | null;
 }) {
-  const known = current === null || options.some((o) => o.value === String(current));
   return (
     <Select name={name} defaultValue={current === null ? "" : String(current)}>
       <option value="">{T.noLink}</option>
-      {known ? null : <option value={String(current)}>{`#${current}`}</option>}
-      {options.map((o) => (
+      {withCurrent(options, current).map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
         </option>
@@ -49,6 +54,7 @@ export function DailyActivityFormFields({
   uploadsEnabled,
   canEdit,
   hasProject,
+  projectId,
   linkOptions,
   errors,
   onPersonSelect,
@@ -58,6 +64,7 @@ export function DailyActivityFormFields({
   uploadsEnabled: boolean;
   canEdit: boolean;
   hasProject: boolean;
+  projectId: number | null;
   linkOptions: DailyActivityLinkOptions;
   errors: Record<string, string[]>;
   onPersonSelect?: () => void;
@@ -205,10 +212,17 @@ export function DailyActivityFormFields({
               name="keyDeliverableId"
               errors={errors.keyDeliverableId}
             >
-              <LinkSelect
+              <DeliverableCombobox
+                key={linkOptions.keyDeliverables.length > 0 ? "loaded" : "loading"}
+                projectId={activity?.ProjectId ?? projectId ?? 0}
                 name="keyDeliverableId"
-                options={linkOptions.keyDeliverables}
-                current={activity?.KeyDeliverableId ?? null}
+                options={withCurrent(
+                  linkOptions.keyDeliverables,
+                  activity?.KeyDeliverableId ?? null,
+                )}
+                defaultValue={String(activity?.KeyDeliverableId ?? "")}
+                emptyLabel={T.noLink}
+                onSelect={canEdit ? onPersonSelect : undefined}
               />
             </Field>
             <Field label={T.boardCard} name="boardCardId" errors={errors.boardCardId}>

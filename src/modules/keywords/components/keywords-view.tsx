@@ -1,8 +1,10 @@
 "use client";
 
+import { customColumns } from "@/lib/messages/common";
+import { keywords } from "@/lib/messages/projects";
 import { textColumn } from "@/components/ui/data-view/columns";
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -16,8 +18,6 @@ import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register"
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { customColumns } from "@/lib/messages/common";
-import { keywords } from "@/lib/messages/projects";
 import { createKeywordAction, updateKeywordAction } from "../actions";
 import {
   clearKeywordColumnLabelAction,
@@ -161,20 +161,16 @@ export function KeywordsView({
           ? { add: (values) => createKeywordAction({ ...values, projectId: String(projectId) }) }
           : undefined,
       }}
-      renderToolbar={(viewToggle) => (
-        <KeywordsToolbar>
-          <CustomColumnsButton
-            projectId={projectId}
-            labels={labels}
-            columns={addedColumns}
-            can={canManageColumns}
-            builtIns={KEYWORD_BUILT_IN_COLUMNS}
-            actions={columnActions}
-            title={customColumns.keywordTitle}
-          />
-          {viewToggle}
-        </KeywordsToolbar>
-      )}
+      columnSettings={customColumnSettings({
+        projectId: projectId,
+        labels: labels,
+        columns: addedColumns,
+        can: canManageColumns,
+        builtIns: KEYWORD_BUILT_IN_COLUMNS,
+        actions: columnActions,
+        title: customColumns.keywordTitle,
+      })}
+      renderToolbar={(viewToggle) => <KeywordsToolbar>{viewToggle}</KeywordsToolbar>}
       empty={listEmptyState(filtersActive, keywords.emptyBody, newKeywordAction)}
     />
   );

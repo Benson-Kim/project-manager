@@ -6,28 +6,29 @@ export const MAX_PAGES = 50;
 
 /** Timed events carry UTC instants; the sync converts them to and from the person's wall clock. */
 export type SyncWindow = { from: string; to: string };
-export type OutboundEvent = { title: string; description: string; when: IcsWhen; out: boolean };
+export type OutboundEvent = { title: string; description: string; when: IcsWhen };
 export type SavedEvent = { id: string; etag: string | null };
 export type RemoteChange =
   | { id: string; removed: true }
   | { id: string; removed: false; etag: string | null; when: IcsWhen };
-export type PullResult = { changes: RemoteChange[]; cursor: string };
-export type BusyBlock = { start: string; end: string };
+/** `full`: the read listed what is there rather than what changed, so it names no deletion. */
+export type PullResult = { changes: RemoteChange[]; cursor: string; full: boolean };
+/** The app's own name for a new event; `mayExist` when an earlier run may have made it already. */
+export type NewEventId = { key: string; mayExist: boolean };
 
 export interface CalendarPort {
   ensureCalendar(knownId: string | null): Promise<string>;
   pullChanges(calendarId: string, cursor: string | null, window: SyncWindow): Promise<PullResult>;
-  saveEvent(
-    calendarId: string,
-    existing: SavedEvent | null,
-    event: OutboundEvent,
-  ): Promise<SavedEvent>;
+  /** One event by its id: how it is now, removed, or null when it is there but cannot be read. */
+  readEvent(calendarId: string, eventId: string): Promise<RemoteChange | null>;
+  /** Makes the event, or brings the one already made under the same key up to date. */
+  createEvent(calendarId: string, event: OutboundEvent, id: NewEventId): Promise<SavedEvent>;
+  updateEvent(calendarId: string, existing: SavedEvent, event: OutboundEvent): Promise<SavedEvent>;
   deleteEvent(calendarId: string, existing: SavedEvent): Promise<void>;
-  busyBlocks(window: SyncWindow): Promise<BusyBlock[]>;
 }
 
 export type CalendarErrorKind =
-  "rejected" | "unavailable" | "cursor-expired" | "changed-remotely" | "missing";
+  "rejected" | "unavailable" | "cursor-expired" | "changed-remotely" | "missing" | "exists";
 
 export class CalendarError extends Error {
   constructor(
@@ -41,6 +42,7 @@ export class CalendarError extends Error {
 
 export function errorFor(status: number): CalendarError {
   if (status === 404) return new CalendarError("missing", "The calendar item no longer exists.");
+  if (status === 409) return new CalendarError("exists", "The calendar item already exists.");
   if (status === 410)
     return new CalendarError("cursor-expired", "The calendar asked for a full read.");
   if (status === 412)
@@ -93,20 +95,18 @@ export async function calendarJson(response: Response): Promise<unknown> {
   }
 }
 
+/** For one item, 410 means deleted; only a list answers it for a cursor. */
+export const isGone = (error: CalendarError) =>
+  error.kind === "missing" || error.kind === "cursor-expired";
+
 export async function ignoreMissing(work: Promise<unknown>): Promise<void> {
   try {
     await work;
   } catch (error) {
-    if (
-      error instanceof CalendarError &&
-      (error.kind === "missing" || error.kind === "cursor-expired")
-    )
-      return;
+    if (error instanceof CalendarError && isGone(error)) return;
     throw error;
   }
 }
-
-export { nextDay } from "../ics";
 
 export function utcInstant(value: string): string {
   const date = new Date(value);

@@ -467,8 +467,6 @@ export function TodoRecurrenceSection({
                   <option value="nextMon">{R.weekendNextMon}</option>
                 </Select>
               </Field>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label={R.ends} name="repeatRuleEnds" labelClassName={compactLabel}>
                 <Select
                   name="repeatRuleEnds"
