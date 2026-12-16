@@ -74,7 +74,7 @@ export const startCalendarConnectAction = action({
     const provider: OAuthProvider = input.provider;
     const runtime = readyRuntime(provider);
     const client = runtime?.config.clients[provider];
-    const redirectUri = runtime?.config.redirectUri;
+    const redirectUri = runtime?.config.redirectUris[provider];
     if (!runtime || !client || !redirectUri) return notSetUp;
     const { cipher } = runtime;
     const pkce = createPkcePair();

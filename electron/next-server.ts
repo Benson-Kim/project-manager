@@ -49,11 +49,12 @@ export interface NextServerOptions {
   desktopToken?: string;
   /** Per-launch 256-bit secret enabling idle orphan-file sweeps via /api/internal/files/sweep. */
   sweepToken?: string;
-  /** Calendar sync: the sealed token key, the loopback port and the release's client IDs. */
+  /** Calendar sync: the sealed token key, the loopback port and the release's sign-in clients. */
   calendar?: {
     tokenKey: string | null;
     loopbackPort: number;
     googleClientId?: string;
+    googleClientSecret?: string;
     microsoftClientId?: string;
   };
   /** Optional resource-integrity gate verified before every server start/restart. */
@@ -139,6 +140,7 @@ export function nextServerEnv(
     CALENDAR_TOKEN_KEY: opts.calendar?.tokenKey ?? "",
     CALENDAR_LOOPBACK_PORT: opts.calendar ? String(opts.calendar.loopbackPort) : "",
     CALENDAR_GOOGLE_CLIENT_ID: opts.calendar?.googleClientId ?? "",
+    CALENDAR_GOOGLE_CLIENT_SECRET: opts.calendar?.googleClientSecret ?? "",
     CALENDAR_MICROSOFT_CLIENT_ID: opts.calendar?.microsoftClientId ?? "",
     TRUSTED_PROXY_COUNT: "0",
     NEXT_TELEMETRY_DISABLED: "1",

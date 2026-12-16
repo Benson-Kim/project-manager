@@ -55,7 +55,10 @@ const config: CalendarSyncConfig = {
     google: { clientId: "google-client", clientSecret: null },
     microsoft: { clientId: "microsoft-client", clientSecret: null },
   },
-  redirectUri: "http://127.0.0.1:47613/callback",
+  redirectUris: {
+    google: "http://127.0.0.1:47613/callback",
+    microsoft: "http://localhost:47613/callback",
+  },
   keyPerComputer: false,
 };
 

@@ -16,6 +16,7 @@ import {
   type ContextMenuParams,
   type WebContents,
 } from "electron";
+import { CALENDAR_CLIENTS } from "./calendar-clients";
 import {
   calendarCallbackListener,
   type CalendarCallbackListener,
@@ -1660,6 +1661,7 @@ async function bootstrap(): Promise<void> {
           safeStorage,
         ),
         loopbackPort: calendarPort,
+        ...CALENDAR_CLIENTS,
       },
       verifyIntegrity: async () => {
         await verifyResourceIntegrity();

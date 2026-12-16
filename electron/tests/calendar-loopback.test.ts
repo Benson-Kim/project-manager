@@ -5,7 +5,7 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   calendarCallbackListener,
-  calendarSignInState,
+  calendarSignInReply,
   loadCalendarTokenKey,
   pickCalendarPort,
 } from "../calendar-loopback";
@@ -58,26 +58,34 @@ describe("calendar sign-in links", () => {
     extra: Record<string, string> = { state: "s" },
   ) => `${origin}/o/oauth2/v2/auth?${new URLSearchParams({ redirect_uri: redirect, ...extra })}`;
 
-  it("knows a sign-in that comes back to our loopback address, and its state", () => {
-    expect(calendarSignInState(signIn("http://127.0.0.1:5000/callback"), 5000)).toBe("s");
+  it("knows a sign-in that comes back to our loopback address, its state and its host", () => {
+    for (const host of ["127.0.0.1:5000", "localhost:5000"]) {
+      expect(calendarSignInReply(signIn(`http://${host}/callback`), 5000)).toEqual({
+        state: "s",
+        host,
+      });
+    }
   });
 
   it("ignores other links, other ports, plain http pages and sign-ins without a state", () => {
-    expect(calendarSignInState("https://example.com/help", 5000)).toBeNull();
-    expect(calendarSignInState(signIn("http://127.0.0.1:5001/callback"), 5000)).toBeNull();
+    expect(calendarSignInReply("https://example.com/help", 5000)).toBeNull();
+    expect(calendarSignInReply(signIn("http://127.0.0.1:5001/callback"), 5000)).toBeNull();
     expect(
-      calendarSignInState(signIn("http://127.0.0.1:5000/callback", "http://example.com"), 5000),
+      calendarSignInReply(signIn("http://127.0.0.1:5000/callback", "http://example.com"), 5000),
     ).toBeNull();
     expect(
-      calendarSignInState(signIn("http://127.0.0.1:5000/callback", undefined, {}), 5000),
+      calendarSignInReply(signIn("http://127.0.0.1:5000/callback", undefined, {}), 5000),
     ).toBeNull();
     expect(
-      calendarSignInState(
+      calendarSignInReply(
         signIn("http://127.0.0.1:5000/callback", undefined, { state: "s".repeat(5000) }),
         5000,
       ),
     ).toBeNull();
-    expect(calendarSignInState("not a link", 5000)).toBeNull();
+    expect(
+      calendarSignInReply(signIn("http://localhost.example.com:5000/callback"), 5000),
+    ).toBeNull();
+    expect(calendarSignInReply("not a link", 5000)).toBeNull();
   });
 });
 
@@ -134,14 +142,27 @@ describe("calendar sign-in port", () => {
   });
 });
 
+describe("calendar sign-in port on ::1", () => {
+  it("is another one when a program holds the usual one there, where localhost may lead", async (ctx) => {
+    const busy = http.createServer();
+    const held = await new Promise<number | null>((resolve) => {
+      busy.once("error", () => resolve(null));
+      busy.listen(0, "::1", () => resolve((busy.address() as { port: number }).port));
+    });
+    if (held === null) return ctx.skip();
+    expect(await pickCalendarPort(held)).not.toBe(held);
+    await new Promise((resolve) => busy.close(resolve));
+  });
+});
+
 describe("calendar sign-in listener", () => {
   let port: number;
   let onCallback: ReturnType<typeof vi.fn<(query: string) => void>>;
   let listener: ReturnType<typeof calendarCallbackListener>;
-  const start = (state = "s1") =>
+  const start = (state = "s1", name = "127.0.0.1") =>
     listener.watch(
       `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?${new URLSearchParams({
-        redirect_uri: `http://127.0.0.1:${port}/callback`,
+        redirect_uri: `http://${name}:${port}/callback`,
         state,
       })}`,
     );
@@ -199,6 +220,15 @@ describe("calendar sign-in listener", () => {
     expect((await send(port, "GET", "/callback?code=a&state=s1", "example.test")).status).toBe(404);
     expect(onCallback).not.toHaveBeenCalled();
     expect((await send(port, "GET", "/callback?code=a&state=s1")).status).toBe(200);
+  });
+
+  it("takes a reply sent to localhost when the sign-in named localhost, and only then", async () => {
+    await start("s1", "localhost");
+    expect((await send(port, "GET", "/callback?code=a&state=s1")).status).toBe(404);
+    expect((await send(port, "GET", "/callback?code=a&state=s1", `localhost:${port}`)).status).toBe(
+      200,
+    );
+    expect(onCallback).toHaveBeenCalledExactlyOnceWith("code=a&state=s1");
   });
 
   it("drops a value too long to be a real reply", async () => {

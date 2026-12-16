@@ -1,6 +1,6 @@
 # ADR-0086: Calendar Sync with Google, Outlook and Phone Calendars
 
-- Status: Accepted (USER approved 2026-12-10); amended 2026-12-15, see section 5
+- Status: Accepted (USER approved 2026-12-10); amended 2026-12-15 and 2026-12-16, see sections 5 and 6
 - Date: 2026-12-10
 - Modules: `todo-items`, `calendar-sync` (new), `settings`, desktop shell
 - Builds on: ADR-0021, ADR-0032, ADR-0059, ADR-0077, ADR-0080, ADR-0089
@@ -42,7 +42,8 @@ Facts that shape the design:
 ### 2.2 Connecting an account
 
 - OAuth 2.0 authorization code with PKCE. On the desktop, the system browser opens the provider's
-  sign-in page and returns to a loopback redirect (`http://127.0.0.1:<port>/callback`) that the
+  sign-in page and returns to a loopback redirect (`http://127.0.0.1:<port>/callback`, or
+  `http://localhost:<port>/callback` for Microsoft, section 6) that the
   Electron main process listens on for that sign-in only; on the server edition, a normal redirect
   to `<AUTH_URL>/api/calendar-sync/callback`. The user signs in on Google's or Microsoft's own page;
   the app never sees the password.
@@ -192,3 +193,22 @@ to-dos and the other a project, and links already in use must keep working.
   feature, and people who connected before then connect again to grant it.
 - Time off as "out" events.
 - The `modulus://todo/<id>` link back on the desktop edition.
+
+## 6. Amendment 2026-12-16: the desktop edition's clients and redirect addresses
+
+**Built into the release.** The Google and Microsoft client IDs come from the release settings and are
+bundled into the main process, like the licence service's address. A release without an ID keeps that
+calendar's button greyed out.
+
+**Google's client secret is bundled too.** Google issues one to desktop apps, calls it optional, and
+says such apps cannot keep it confidential; developers report that sign-ins without it are refused. It
+comes from a build secret and is never committed. Anyone can read it in the installer, so nothing
+relies on it: PKCE and the state protect the sign-in. It is the one secret the staging step of the
+release job is given, and the build drops it before starting any other program.
+
+**Microsoft comes back to `localhost`.** The port can change between runs, and Microsoft ignores it only
+for `localhost`; Google documents `127.0.0.1` with any port. The app still listens on `127.0.0.1` only,
+and takes a reply only at the name its sign-in used. A port that another program holds on `::1` is
+passed over, since a browser may try that address first.
+
+What to register is in [calendar-sync.md](../calendar-sync.md).

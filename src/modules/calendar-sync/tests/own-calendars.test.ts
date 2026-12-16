@@ -18,7 +18,7 @@ const deps: OwnSyncDeps = {
     config: {
       tokenKey: null,
       clients: { google: null, microsoft: null },
-      redirectUri: null,
+      redirectUris: { google: null, microsoft: null },
       keyPerComputer: true,
     },
     cipher: createTokenCipher(randomBytes(32)),
