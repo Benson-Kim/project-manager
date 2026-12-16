@@ -21,11 +21,11 @@ export const metadata: Metadata = {
 
 const DAY_MS = 86_400_000;
 
-/** Five years behind and ten ahead around the viewer's today, covering long-range plans. */
+/** A year behind and two ahead around the viewer's today (within usp_NonWorkingDay_List's 1100-day cap). */
 function workingDayWindow(todayIso: string) {
   const base = Date.parse(`${todayIso}T00:00:00Z`);
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  return { from: iso(base - 5 * 365 * DAY_MS), to: iso(base + 10 * 365 * DAY_MS) };
+  return { from: iso(base - 365 * DAY_MS), to: iso(base + 730 * DAY_MS) };
 }
 
 /** The project's currency: the open financial's (?f=<id>), else the first financial that has one. */
