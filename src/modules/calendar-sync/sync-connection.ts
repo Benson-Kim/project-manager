@@ -10,6 +10,7 @@ import {
   listEventLinks,
   recordSync,
   recordSyncAttempt,
+  setConnectionCalendar,
 } from "./repository/calendar-connection";
 import { feedWindow } from "./todo-events";
 import { CalendarError, type CalendarPort } from "./two-way/calendar-port";
@@ -65,7 +66,7 @@ async function syncOnce(
   calendarConnectionId: number,
   deps: SyncDeps,
 ): Promise<SyncResult> {
-  const connection = await getConnectionForSync(actorUserId, calendarConnectionId);
+  let connection = await getConnectionForSync(actorUserId, calendarConnectionId);
   if (!providerReady(deps.config, connection.provider)) {
     await recordAttemptQuietly(actorUserId, connection, null);
     return { state: "not-set-up" };
@@ -98,10 +99,17 @@ async function syncOnce(
         today,
         origin: publicOrigin(),
       }),
-      listEventLinks(actorUserId, calendarConnectionId),
+      listEventLinks(actorUserId, calendarConnectionId, window.from),
     ]);
     const outcome = await runSync({
       port: opened.port,
+      store: {
+        setCalendar: async (calendarId) => {
+          const rowVer = await setConnectionCalendar(actorUserId, connection, calendarId);
+          connection = { ...connection, calendarId, cursor: null, rowVer };
+        },
+        saveLinks: (changes) => applyLinkChanges(actorUserId, calendarConnectionId, changes),
+      },
       calendarId: connection.calendarId,
       cursor: connection.cursor,
       links,
@@ -110,7 +118,9 @@ async function syncOnce(
       window,
       mover: createTodoMover({ actorUserId, timeZone: zone, wanted, now: deps.now }),
     });
-    await applyLinkChanges(actorUserId, calendarConnectionId, outcome.linkChanges);
+    // The account was just read, so a refusal here is about one event, not a reason to reconnect.
+    if (outcome.stoppedBy && !outcome.progressed)
+      throw new CalendarError("unavailable", outcome.stoppedBy.message);
     await recordQuietly(actorUserId, connection, {
       status: "active",
       cursor: outcome.cursor,
@@ -118,8 +128,9 @@ async function syncOnce(
       lastError: null,
       sealedRefreshToken: sealRotated(connection, deps, opened.rotatedToken),
       timeZone: zone === connection.timeZone ? null : zone,
+      linksBefore: outcome.stoppedBy ? null : window.from,
     });
-    return { state: outcome.incomplete ? "partial" : "synced", movedBack: outcome.movedBack };
+    return { state: outcome.stoppedBy ? "partial" : "synced", movedBack: outcome.movedBack };
   } catch (err) {
     if (needsReconnect(err)) return markReconnect(actorUserId, connection);
     await recordAttemptQuietly(

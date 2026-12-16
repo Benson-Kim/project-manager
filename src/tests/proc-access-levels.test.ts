@@ -758,7 +758,7 @@ const UNSCOPED: Record<string, string> = {
   role: "the reference list of roles, holding no project's rows",
   "search-document":
     "the search index (ADR-0091): its writers are internal and run inside the register writers after their checks, refusing to run outside a transaction; its access rule (ufn_SearchDocument_CanSee) is applied by the search procs",
-  "calendar-feed-token":
+  "project-calendar-feed":
     "the actor's own calendar links: list and revoke are keyed by the actor, create asserts Viewer on the project itself, and resolve re-checks the link's user's access on every fetch",
   escalation:
     "the system evaluation run, with no actor; each recipient must pass ufn_AccessLevel_Resolve, the section's read permission and ufn_Visibility_CanSee before an alert is raised",

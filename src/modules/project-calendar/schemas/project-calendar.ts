@@ -248,8 +248,16 @@ export const feedTokenRowSchema = z
 export type FeedToken = z.output<typeof feedTokenRowSchema>;
 
 export const feedTokenOwnerSchema = z
-  .object({ UserId: z.number().int().positive(), ProjectId: z.number().int().positive() })
-  .transform((row) => ({ userId: row.UserId, projectId: row.ProjectId }));
+  .object({
+    UserId: z.number().int().positive(),
+    ProjectId: z.number().int().positive(),
+    TimeZone: z.string().nullable(),
+  })
+  .transform((row) => ({
+    userId: row.UserId,
+    projectId: row.ProjectId,
+    timeZone: row.TimeZone,
+  }));
 
 export type FeedTokenOwner = z.output<typeof feedTokenOwnerSchema>;
 

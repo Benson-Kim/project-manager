@@ -143,13 +143,36 @@ describe("calendar connection repository", () => {
         ExternalEventId: "ev-1",
         ETag: '"3"',
         PushedHash: "h1",
+        OverdueDay: null,
+        OverdueStart: null,
+        OverdueEnd: null,
       },
-      { TodoItemId: 12, OccursAt: null, ExternalEventId: "ev-2", ETag: null, PushedHash: "h2" },
+      {
+        TodoItemId: 12,
+        OccursAt: null,
+        ExternalEventId: "ev-2",
+        ETag: null,
+        PushedHash: "h2",
+        OverdueDay: new Date("2027-02-10T00:00:00Z"),
+        OverdueStart: new Date("2027-02-10T09:00:00Z"),
+        OverdueEnd: new Date("2027-02-10T10:00:00Z"),
+      },
+      {
+        TodoItemId: 13,
+        OccursAt: null,
+        ExternalEventId: "ev-3",
+        ETag: null,
+        PushedHash: "h3",
+        OverdueDay: new Date("2027-02-11T00:00:00Z"),
+        OverdueStart: null,
+        OverdueEnd: null,
+      },
     ]);
-    const links = await listEventLinks(7, 4);
+    const links = await listEventLinks(7, 4, "2027-03-01");
     expect(execProc).toHaveBeenCalledWith("usp_CalendarEventLink_List", {
       ActorUserId: 7,
       CalendarConnectionId: 4,
+      WindowFrom: "2027-03-01",
     });
     expect(links).toEqual([
       {
@@ -158,8 +181,24 @@ describe("calendar connection repository", () => {
         externalEventId: "ev-1",
         etag: '"3"',
         pushedHash: "h1",
+        overdue: null,
       },
-      { todoItemId: 12, occursAt: null, externalEventId: "ev-2", etag: null, pushedHash: "h2" },
+      {
+        todoItemId: 12,
+        occursAt: null,
+        externalEventId: "ev-2",
+        etag: null,
+        pushedHash: "h2",
+        overdue: { kind: "time", start: "2027-02-10T09:00", end: "2027-02-10T10:00" },
+      },
+      {
+        todoItemId: 13,
+        occursAt: null,
+        externalEventId: "ev-3",
+        etag: null,
+        pushedHash: "h3",
+        overdue: { kind: "day", day: "2027-02-11" },
+      },
     ]);
   });
 
@@ -204,6 +243,7 @@ describe("calendar connection repository", () => {
       EncryptedRefreshToken: null,
       TimeZone: "Asia/Kathmandu",
       CalendarId: "cal-2",
+      LinksBefore: null,
     });
 
     await expect(

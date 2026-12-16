@@ -10,6 +10,8 @@ export type EventLink = EventKey & {
   externalEventId: string;
   etag: string | null;
   pushedHash: string;
+  /** When an open one-off from before the window is, on the person's wall clock: its event stays. */
+  overdue?: IcsWhen | null;
 };
 
 export type PlannedSave = {
@@ -23,8 +25,14 @@ export type PlannedSave = {
 export type SyncPlan = {
   saves: PlannedSave[];
   deletes: { key: EventKey; existing: SavedEvent }[];
-  /** `restore` puts the app's version back when the to-do cannot be changed. */
-  moves: { key: EventKey; when: IcsWhen; pushedHash: string; restore: PlannedSave }[];
+  /** `restore` puts the app's version back when the to-do cannot be changed; null leaves it. */
+  moves: {
+    key: EventKey;
+    when: IcsWhen;
+    pushedHash: string;
+    existing: SavedEvent;
+    restore: PlannedSave | null;
+  }[];
   /** The calendar changed only what the app does not read, so only its new ETag is kept. */
   relinks: { key: EventKey; existing: SavedEvent; pushedHash: string }[];
   unplaces: { key: EventKey; restore: PlannedSave }[];
@@ -78,7 +86,8 @@ const sameWhen = (a: IcsWhen, b: IcsWhen) => JSON.stringify(a) === JSON.stringif
 /**
  * Decide one sync. The app owns the title and wins when both sides changed; a move made in the
  * calendar moves the to-do, and a deletion there takes it off the planner, never deleting it.
- * Occurrence links from before the window are left alone, so history stays where it was.
+ * Occurrence links from before the window are left alone, so history stays where it was, and so is
+ * the event of an overdue to-do, which can still be moved or deleted in the calendar.
  */
 export function planSync({
   wanted,
@@ -128,6 +137,21 @@ export function planSync({
 
     if (want === undefined) {
       if (link.occursAt !== null && link.occursAt.slice(0, 10) < window.from) continue;
+      if (link.overdue) {
+        if (change?.removed) plan.forgets.push(key);
+        else if (change) {
+          const when = wallWhen(change.when, timeZone);
+          const kept = {
+            key,
+            existing: { id: link.externalEventId, etag: change.etag },
+            pushedHash: link.pushedHash,
+          };
+          if (sameWhen(when, link.overdue) || when.kind !== link.overdue.kind)
+            plan.relinks.push(kept);
+          else plan.moves.push({ ...kept, when, restore: null });
+        }
+        continue;
+      }
       if (change?.removed) plan.forgets.push(key);
       else
         plan.deletes.push({
@@ -168,6 +192,7 @@ export function planSync({
       key,
       when: remoteWall,
       pushedHash: link.pushedHash,
+      existing: fresh,
       restore: { key, existing: fresh, event: want.event, hash: want.hash },
     });
   }

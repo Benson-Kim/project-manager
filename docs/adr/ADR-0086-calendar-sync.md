@@ -97,7 +97,7 @@ edition, the same job runs for every connected user, as the push alerts' dispatc
   SyncToken, LastSyncUtc, LastAttemptUtc, FailedAttempts, Status, LastError.
 - `app.CalendarEventLink`: ConnectionId, TodoItemId, OccursAt (NULL for a one-off), ExternalEventId,
   ETag, PushedHash (what was last sent), so an unchanged to-do is not re-sent.
-- `app.CalendarFeedToken`: UserId, TokenHash, CreatedAtUtc, RevokedAtUtc.
+- `app.CalendarFeedToken`: UserId, TokenHash, TimeZone, CreatedAtUtc, LastUsedAtUtc, RevokedAtUtc.
 
 All through stored procedures; a person reads and changes only their own rows.
 
@@ -158,6 +158,33 @@ their calendar in iCloud would otherwise have no two-way sync on the desktop edi
 to `error`, and Settings shows it with the time of the last sync that worked. It is still tried, and
 the first success clears it. `reconnect` is kept for a refused sign-in, which is not tried again. The
 server edition's schedule and what to watch are in [calendar-sync.md](../calendar-sync.md).
+
+**A sync cut short leaves no duplicates.** Each event is made under a name worked out from the calendar,
+the to-do and the occurrence, so asking for it again finds the one already there: an event id in
+Google, a file name in iCloud, and a hidden property in Outlook, which chooses its own ids. Links are
+saved every 20 events, and a new calendar is stored before anything is written to it. A to-do that is
+deleted while a sync runs loses only its own link. A run that gets nothing done counts as a failed try.
+
+**A full read looks for deletions itself.** It lists what is there and names nothing that was deleted,
+and Outlook's first sync of each day is one. Any event that should be there and was not listed is
+asked for by its id. One that is there but cannot be read is left alone.
+
+**Past events.** The event of an overdue to-do stays in the calendar until the to-do is finished or
+deleted, and moving it there moves the to-do. Events of past occurrences stay as history, but their
+links are dropped once they leave the window, so a to-do that repeats hourly does not add links forever.
+
+**What time a file means.** The app stores wall-clock times with no zone. Every calendar file, here and
+for a project ([ADR-0091](ADR-0091-search-index-calendar-feeds-and-escalations.md)), writes them as UTC
+instants. A download uses the zone of the person downloading it. A subscription link uses the zone its
+maker's browser reported when they made it, kept with the link, and "today" is the day in that zone. A
+link from before this uses the server's zone (`ORGANISATION_TIME_ZONE`, or the computer's own);
+making a new link fixes it. Someone who moves to another zone makes a new link.
+
+**One way to answer a link.** A person's link and a project's link share the token, the file writer and
+the answers: 60 reads a minute per address, counted before the link is looked up; the same 404 for
+every link that does not work; 503 with `Retry-After` when the database fails. Making a link and
+turning it off are audited. The two tables and addresses stay separate, because one opens a person's
+to-dos and the other a project, and links already in use must keep working.
 
 **Not built yet.** None of these is asked for, stored or claimed in the app until it is:
 

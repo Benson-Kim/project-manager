@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { publicOrigin } from "../feed-origin";
 import { createCalendarFeed, revokeCalendarFeed } from "../repository/calendar-feed";
+import { personTimeZone } from "../two-way/person-time-zone";
 
 const noInput = z.object({}).strict();
 
@@ -25,7 +26,7 @@ export const createCalendarFeedAction = action({
   handler: async (_input, ctx) => {
     const origin = publicOrigin();
     if (origin === null) throw new AppError("VALIDATION", messages.calendarSync.feed.unavailable);
-    const { token, feed } = await createCalendarFeed(ctx.session.userId);
+    const { token, feed } = await createCalendarFeed(ctx.session.userId, await personTimeZone());
     return { url: feedUrl(origin, token), feed };
   },
 });

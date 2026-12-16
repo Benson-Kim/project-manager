@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { IcsWhen } from "../ics";
+import { type IcsWhen, nextDay } from "../ics";
 import {
   CALENDAR_NAME,
   CalendarError,
@@ -11,7 +11,7 @@ import {
   calendarFetch,
   calendarJson,
   ignoreMissing,
-  nextDay,
+  isGone,
   utcInstant,
 } from "./calendar-port";
 import type { FetchLike } from "./oauth-client";
@@ -57,13 +57,42 @@ function eventBody(event: OutboundEvent) {
     event.when.kind === "day"
       ? { start: { date: event.when.day }, end: { date: nextDay(event.when.day) } }
       : { start: { dateTime: event.when.start }, end: { dateTime: event.when.end } };
-  return { summary: event.title, description: event.description, transparency: "opaque", ...range };
+  return {
+    summary: event.title,
+    description: event.description,
+    status: "confirmed",
+    transparency: "opaque",
+    ...range,
+  };
+}
+
+function changeOf(item: z.infer<typeof eventSchema>): RemoteChange {
+  const when = item.status === "cancelled" ? null : whenOf(item);
+  return when
+    ? { id: item.id, removed: false, etag: item.etag ?? null, when }
+    : { id: item.id, removed: true };
 }
 
 export function googleCalendar(fetchImpl: FetchLike, accessToken: string): CalendarPort {
   const call = (path: string, request: CalendarRequest) =>
     calendarFetch(fetchImpl, accessToken, `${API}${path}`, request);
   const calendarPath = (calendarId: string) => `/calendars/${encodeURIComponent(calendarId)}`;
+  const eventPath = (calendarId: string, eventId: string) =>
+    `${calendarPath(calendarId)}/events/${encodeURIComponent(eventId)}`;
+
+  async function write(
+    method: "POST" | "PUT",
+    path: string,
+    body: Record<string, unknown>,
+    etag: string | null = null,
+  ) {
+    const headers = etag ? { "if-match": etag } : undefined;
+    const saved = parse(
+      eventSchema,
+      await calendarJson(await call(path, { method, body, headers })),
+    );
+    return { id: saved.id, etag: saved.etag ?? null, cancelled: saved.status === "cancelled" };
+  }
 
   return {
     async ensureCalendar(knownId) {
@@ -86,46 +115,69 @@ export function googleCalendar(fetchImpl: FetchLike, accessToken: string): Calen
       const changes: RemoteChange[] = [];
       let pageToken: string | undefined;
       for (let page = 0; page < MAX_PAGES; page += 1) {
-        const query = new URLSearchParams({ showDeleted: "true", maxResults: "250" });
+        const query = new URLSearchParams({ showDeleted: "true", maxResults: "2500" });
         if (cursor) query.set("syncToken", cursor);
         if (pageToken) query.set("pageToken", pageToken);
         const response = await call(`${calendarPath(calendarId)}/events?${query}`, {
           method: "GET",
         });
         const body = parse(pageSchema, await calendarJson(response));
-        for (const item of body.items) {
-          const when = item.status === "cancelled" ? null : whenOf(item);
-          changes.push(
-            when
-              ? { id: item.id, removed: false, etag: item.etag ?? null, when }
-              : { id: item.id, removed: true },
-          );
-        }
-        if (body.nextSyncToken) return { changes, cursor: body.nextSyncToken };
+        changes.push(...body.items.map(changeOf));
+        if (body.nextSyncToken)
+          return { changes, cursor: body.nextSyncToken, full: cursor === null };
         if (!body.nextPageToken) break;
         pageToken = body.nextPageToken;
       }
       throw new CalendarError("unavailable", "The calendar sent more changes than one sync reads.");
     },
 
-    async saveEvent(calendarId, existing, event) {
-      const response = existing
-        ? await call(`${calendarPath(calendarId)}/events/${encodeURIComponent(existing.id)}`, {
-            method: "PUT",
-            body: eventBody(event),
-            headers: existing.etag ? { "if-match": existing.etag } : undefined,
-          })
-        : await call(`${calendarPath(calendarId)}/events`, {
-            method: "POST",
-            body: eventBody(event),
-          });
-      const saved = parse(eventSchema, await calendarJson(response));
-      return { id: saved.id, etag: saved.etag ?? null };
+    async readEvent(calendarId, eventId) {
+      try {
+        const response = await call(eventPath(calendarId, eventId), { method: "GET" });
+        const item = parse(eventSchema, await calendarJson(response));
+        return item.status === "cancelled" || whenOf(item) ? changeOf(item) : null;
+      } catch (error) {
+        if (error instanceof CalendarError && isGone(error)) return { id: eventId, removed: true };
+        throw error;
+      }
+    },
+
+    async createEvent(calendarId, event, { key }) {
+      const path = `${calendarPath(calendarId)}/events`;
+      try {
+        const { id, etag } = await write("POST", path, { id: key, ...eventBody(event) });
+        return { id, etag };
+      } catch (error) {
+        if (!(error instanceof CalendarError) || error.kind !== "exists") throw error;
+      }
+      // Google never frees an id, so a deleted event's id is taken too: bring that event back.
+      try {
+        const { id, etag, cancelled } = await write(
+          "PUT",
+          eventPath(calendarId, key),
+          eventBody(event),
+        );
+        if (!cancelled) return { id, etag };
+      } catch (error) {
+        if (!(error instanceof CalendarError) || !isGone(error)) throw error;
+      }
+      const { id, etag } = await write("POST", path, eventBody(event));
+      return { id, etag };
+    },
+
+    async updateEvent(calendarId, existing, event) {
+      const { id, etag } = await write(
+        "PUT",
+        eventPath(calendarId, existing.id),
+        eventBody(event),
+        existing.etag,
+      );
+      return { id, etag };
     },
 
     async deleteEvent(calendarId, existing) {
       await ignoreMissing(
-        call(`${calendarPath(calendarId)}/events/${encodeURIComponent(existing.id)}`, {
+        call(eventPath(calendarId, existing.id), {
           method: "DELETE",
           headers: existing.etag ? { "if-match": existing.etag } : undefined,
         }),

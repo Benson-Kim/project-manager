@@ -17,6 +17,10 @@ vi.mock("@/lib/auth/provider", () => ({
 }));
 vi.mock("@/lib/licence/write-check", () => ({ refuseIfReadOnly: () => Promise.resolve(false) }));
 
+vi.mock("@/modules/calendar-sync/two-way/person-time-zone", () => ({
+  personTimeZone: async () => "Africa/Nairobi",
+}));
+
 const repo = vi.hoisted(() => ({ createFeedToken: vi.fn(), revokeFeedToken: vi.fn() }));
 vi.mock("../repository/project-calendar", () => ({ ...repo, resolveFeedTokenHash: vi.fn() }));
 

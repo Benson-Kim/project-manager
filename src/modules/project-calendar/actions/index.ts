@@ -4,7 +4,8 @@ import { action } from "@/lib/action";
 import { AppError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
-import { newCalendarFeedToken } from "../feed-token";
+import { newFeedToken } from "@/modules/calendar-sync/feed-token";
+import { personTimeZone } from "@/modules/calendar-sync/two-way/person-time-zone";
 import { createFeedToken, revokeFeedToken } from "../repository/project-calendar";
 import {
   calendarFeedPath,
@@ -25,8 +26,12 @@ export const createCalendarFeedTokenAction = action({
     const origin = publicOrigin();
     if (origin === null)
       throw new AppError("VALIDATION", messages.projectCalendar.feeds.unavailable);
-    const { token, hash } = newCalendarFeedToken();
-    const feedToken = await createFeedToken(input, hash, ctx.session.userId);
+    const { token, hash } = newFeedToken();
+    const feedToken = await createFeedToken(
+      input,
+      { tokenHash: hash, timeZone: await personTimeZone() },
+      ctx.session.userId,
+    );
     return { feedToken, url: `${origin}${calendarFeedPath(token)}` };
   },
 });

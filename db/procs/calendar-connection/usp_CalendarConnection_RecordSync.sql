@@ -1,6 +1,8 @@
 -- usp_CalendarConnection_RecordSync — store the result of one sync of the actor's connection: the
 -- provider's new change token, the outcome, a rotated refresh token when the provider sent one, the
 -- calendar the sync wrote to, and the person's time zone when the sync ran from their own request and it has changed.
+-- @LinksBefore drops the links of occurrences before that day, so they do not pile up for ever; an
+-- occurrence moved to that day or later keeps its link. Their events stay in the calendar as history.
 -- @RowVer guards against two syncs of the same account overwriting each other's change token.
 -- Access: own rows only. THROW 50001 NOT_FOUND, 50003 FORBIDDEN_ROW, 50004 VALIDATION, 50002 CONFLICT.
 USE ProjectManager;
@@ -14,7 +16,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_CalendarConnection_RecordSync
     @LastError             NVARCHAR(400) = NULL,
     @EncryptedRefreshToken VARBINARY(4000) = NULL,
     @TimeZone              NVARCHAR(64) = NULL,
-    @CalendarId            NVARCHAR(1024) = NULL
+    @CalendarId            NVARCHAR(1024) = NULL,
+    @LinksBefore           DATE = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -50,6 +53,15 @@ BEGIN
         TimeZone = COALESCE(@TimeZone, TimeZone),
         CalendarId = COALESCE(@CalendarId, CalendarId)
     WHERE CalendarConnectionId = @CalendarConnectionId;
+
+    IF @Status = N'active' AND @LinksBefore IS NOT NULL
+        DELETE l
+        FROM app.CalendarEventLink AS l
+        WHERE l.CalendarConnectionId = @CalendarConnectionId
+          AND l.OccursAt < @LinksBefore
+          AND NOT EXISTS (SELECT 1 FROM app.TodoOccurrence AS o
+                          WHERE o.TodoItemId = l.TodoItemId AND o.OccursAt = l.OccursAt
+                            AND o.MovedTo >= @LinksBefore);
 
     COMMIT;
 END;
