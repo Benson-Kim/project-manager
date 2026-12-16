@@ -291,6 +291,10 @@ Uses a throwaway database `PM_DesktopTest_<random>` and drops it afterwards.
    password (with a *Copy password* button); the app forces a new password at
    first sign-in.
 3. Work. Closing the window keeps it in the tray, where backups keep running.
+   From there it opens no window on its own for a lost database connection, a failed
+   backup or a licence reminder: the first is repaired quietly (it is in the log), a
+   failed backup is one Windows notification a day, and the last waits until the
+   window is opened.
    *Open in new window* (header, next to the bell) opens the current page in a
    window of its own, to move it to another screen. It opens where the last one
    was closed, or on a screen other than the main window's. Shift- or Ctrl-click

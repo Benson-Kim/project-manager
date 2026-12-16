@@ -151,7 +151,8 @@ describe("a database that answers but cannot serve", () => {
       reachable: () => serves(),
       ensureReady: recover,
       onRecovered: vi.fn(),
-      onDown: vi.fn(),
+      attended: () => true,
+      onDown: vi.fn(async () => true),
       log: watchdogLog(),
     };
     const watchdog = createDbWatchdog(deps);
@@ -172,7 +173,8 @@ describe("a database that answers but cannot serve", () => {
         reachable: serves,
         ensureReady: recover,
         onRecovered: vi.fn(),
-        onDown: vi.fn(),
+        attended: () => true,
+        onDown: vi.fn(async () => true),
         log: watchdogLog(),
       });
 
