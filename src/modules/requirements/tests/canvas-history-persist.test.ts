@@ -437,7 +437,7 @@ describe("canvas history: sign-out clears it", () => {
       idle.indexOf("clearClientSessionState();"),
     );
     expect(read("src/app/login/clear-pending-link.tsx")).toContain("clearClientSessionState();");
-    expect(read("src/lib/auth/client-storage.ts")).toContain("clearCanvasHistories();");
+    expect(read("src/lib/auth/client-storage.ts")).toContain("pm:canvas-history:");
   });
 });
 

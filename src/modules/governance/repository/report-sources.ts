@@ -29,8 +29,8 @@ import type { ReportType } from "../schemas/report";
  * it delivers — and it needs no column the plan does not already have.
  */
 
-/** One page of a register. Reports read every page, however long the register has grown. */
-const PAGE_SIZE = 200;
+/** One page of a register, matching the proc's 100-row ceiling. */
+const PAGE_SIZE = 100;
 
 /** The project's own words, as the reports that quote the business case read them. */
 export interface ProjectSourceRow {
@@ -177,10 +177,14 @@ export async function gatherReportSources(
     tree.rootIds.length === 0
       ? null
       : Math.round(planProgress(tree, itemProgress(tree, rollup), rollup));
+  const packageIds = new Map<number, number>();
   const workPackageOf = (id: number): number => {
-    let node = tree.nodes.get(id)!;
-    while (node.parentId !== null) node = tree.nodes.get(node.parentId)!;
-    return node.item.id;
+    const cached = packageIds.get(id);
+    if (cached !== undefined) return cached;
+    const node = tree.nodes.get(id)!;
+    const pkgId = node.parentId === null ? node.item.id : workPackageOf(node.parentId);
+    packageIds.set(id, pkgId);
+    return pkgId;
   };
   const describedAs = new Map(
     descriptions.map((row) => [

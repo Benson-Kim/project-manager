@@ -11,7 +11,7 @@ import { listEmptyState } from "@/components/ui/states";
 import { rowAllows } from "@/lib/auth/actor-access";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { questionsAnswers } from "@/lib/messages/projects";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
 import { createQuestionAnswerAction, updateQuestionAnswerAction } from "../actions";
 import type { QuestionAnswerListRow, QuestionAnswerRow } from "../schemas/question-answer";
@@ -21,12 +21,12 @@ import { QUESTION_ANSWER_SORT } from "../schemas/question-answer";
 
 export type QuestionAnswerListItem = WithRichViews<QuestionAnswerListRow, "Answer">;
 type Row = QuestionAnswerListItem;
-const P = messages.questionsAnswers.placeholders;
+const P = questionsAnswers.placeholders;
 
 export const questionAnswerColumns: DataViewColumn<Row>[] = [
   textColumn({
     key: "Question",
-    header: messages.questionsAnswers.question,
+    header: questionsAnswers.question,
     priority: 1,
     field: "question",
     value: (r) => r.Question,
@@ -35,7 +35,7 @@ export const questionAnswerColumns: DataViewColumn<Row>[] = [
   }),
   richTextColumn({
     key: "Answer",
-    header: messages.questionsAnswers.answer,
+    header: questionsAnswers.answer,
     priority: 1,
     field: "answer",
     value: (r) => r.Answer,
@@ -44,7 +44,7 @@ export const questionAnswerColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Category",
-    header: messages.questionsAnswers.category,
+    header: questionsAnswers.category,
     priority: 1,
     field: "category",
     list: "question-answer.category",
@@ -53,7 +53,7 @@ export const questionAnswerColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Priority",
-    header: messages.questionsAnswers.priority,
+    header: questionsAnswers.priority,
     priority: 2,
     field: "priority",
     list: "question-answer.priority",
@@ -62,7 +62,7 @@ export const questionAnswerColumns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "AssignedTo",
-    header: messages.questionsAnswers.assignedTo,
+    header: questionsAnswers.assignedTo,
     priority: 2,
     field: QUESTION_ASSIGNED_TO.field,
     value: QUESTION_ASSIGNED_TO.label,
@@ -153,7 +153,7 @@ export function QuestionsAnswersView({
       renderToolbar={(viewToggle) => (
         <QuestionsAnswersToolbar>{viewToggle}</QuestionsAnswersToolbar>
       )}
-      empty={listEmptyState(filtersActive, messages.questionsAnswers.emptyBody, newQuestionAction)}
+      empty={listEmptyState(filtersActive, questionsAnswers.emptyBody, newQuestionAction)}
     />
   );
 }

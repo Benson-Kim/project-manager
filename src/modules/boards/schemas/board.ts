@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { actorAccessFields } from "@/lib/auth/actor-access";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import {
   BOARD_NAME_MAX,
   BOARD_DESCRIPTION_MAX,

@@ -17,10 +17,10 @@ import {
   type ColorName,
   type NumberingType,
 } from "@/lib/rich-text/formats";
-import { messages } from "@/lib/messages";
+import { richText as richTextMessages } from "@/lib/messages/notes";
 import { HighlightIcon, InsertIcon, ShadingIcon } from "./icons";
 
-const t = messages.richText;
+const t = richTextMessages;
 
 export const toolbarButtonClass =
   "flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-sm text-ink " +

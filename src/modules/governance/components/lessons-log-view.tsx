@@ -11,7 +11,8 @@ import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { dayInZone, resolveTimeZone } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 import { createLessonAction, deleteLessonAction, updateLessonAction } from "../actions";
 import {
   ACTION_OWNER_MAX,
@@ -26,7 +27,7 @@ import {
 } from "../schemas/lesson";
 import type { PickerOption } from "./picker-option";
 
-const L = messages.governance.lessons;
+const L = governanceMessages.lessons;
 
 const dateValue = (value: Date | null) => (value ? formatDate(value) : "");
 
@@ -265,10 +266,10 @@ function LessonForm({
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
         <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       </div>
     </div>
@@ -345,7 +346,7 @@ export function LessonsLogView({
       try {
         await work();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -366,6 +367,8 @@ export function LessonsLogView({
     actionOwner: form.actionOwner,
     actionStatus: form.actionStatus,
   });
+
+  useUnsavedChangesGuard(adding || editingId !== null);
 
   function createRow(form: LessonFormState) {
     run(async () => {
@@ -569,7 +572,7 @@ export function LessonsLogView({
         onOpenChange={(open) => (open ? null : setRemoving(null))}
         title={L.deleteLesson}
         body={L.deleteLessonConfirm}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() => removing && removeRow(removing)}
       />

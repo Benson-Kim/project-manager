@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { menuItemClass } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { listNonWorkingDaysAction } from "../actions/non-working-days";
 import { monthGrid } from "../calendar";
 import type { NonWorkingDay } from "../schemas/non-working-day";
 import { NonWorkingDaysDialog } from "./non-working-days-dialog";
 
-const N = messages.todoItems.nonWorkingDays;
+const N = todoItemsMessages.nonWorkingDays;
 
 /**
  * The one way in to marking vacation, days off and statutory holidays. Any view that shows dates

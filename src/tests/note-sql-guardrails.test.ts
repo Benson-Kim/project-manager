@@ -65,7 +65,6 @@ describe("note SQL guardrails", () => {
         "usp_NoteTab_Create",
         "usp_NoteTab_Delete",
         "usp_NoteTab_GetById",
-        "usp_NoteTab_List",
         "usp_NoteTab_Move",
         "usp_NoteTab_Reorder",
         "usp_NoteTab_Update",
@@ -196,7 +195,6 @@ describe("note SQL guardrails", () => {
         [
           "usp_NoteTab_Create",
           "usp_NoteTab_GetById",
-          "usp_NoteTab_List",
           "usp_NoteTab_Move",
           "usp_NoteTab_Reorder",
           "usp_NoteTab_Update",
@@ -227,7 +225,6 @@ describe("note SQL guardrails", () => {
       "usp_Note_ListFiles",
       "usp_Note_GetFile",
       "usp_NoteTab_GetById",
-      "usp_NoteTab_List",
     ]) {
       expect(sql(name), name).toMatch(/@MinLevel\s*=\s*N'Viewer'/);
     }
@@ -350,8 +347,6 @@ describe("note SQL guardrails", () => {
     const likes = list.match(/LIKE N'%'[^\n]*/g) ?? [];
     expect(likes.length).toBeGreaterThanOrEqual(2);
     for (const like of likes) expect(like).toContain("ESCAPE N'\\'");
-    const pages = sql("usp_NoteTab_List");
-    expect(pages).not.toMatch(/\[?Content\]?\s+LIKE/i);
   });
 
   it("locks the note row before reordering and validates the order JSON", () => {

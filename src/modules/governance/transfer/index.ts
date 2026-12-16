@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { execProcSets, execProcTx, type DbTransaction, type ProcParams } from "@/lib/db";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
-import { defineTransfer } from "@/modules/transfer/registry";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
+import { defineTransfer } from "@/lib/transfer/registry";
 import { visibilityScopeSchema } from "@/lib/visibility";
 import { PRODUCT_STATUSES, PRODUCT_TYPES } from "../schemas/product-description";
 import { REPORT_TYPES } from "../schemas/report";
@@ -282,18 +282,33 @@ async function one<T>(proc: string, schema: z.ZodType<T>, params: ProcParams): P
 async function loadRegisters(projectId: number | null, actorUserId: number): Promise<Registers> {
   if (projectId === null) return EMPTY;
   const params = { ProjectId: projectId, ActorUserId: actorUserId };
-  const [reports = [], revisions = [], approvals = [], distributions = []] = await execProcSets(
-    "usp_GovernanceReport_ListForTransfer",
-    params,
-  );
+  const [
+    [reports = [], revisions = [], approvals = [], distributions = []],
+    stages,
+    tolerances,
+    qualityRecords,
+    productDescriptions,
+    benefits,
+    followOnActions,
+    lessons,
+  ] = await Promise.all([
+    execProcSets("usp_GovernanceReport_ListForTransfer", params),
+    one("usp_ProjectStage_ListForTransfer", stageRow, params),
+    one("usp_Tolerance_ListForTransfer", toleranceRow, params),
+    one("usp_QualityRecord_ListForTransfer", qualityRow, params),
+    one("usp_ProductDescription_ListForTransfer", productRow, params),
+    one("usp_ProjectBenefit_ListForTransfer", benefitRow, params),
+    one("usp_FollowOnAction_ListForTransfer", followOnRow, params),
+    one("usp_Lesson_ListForTransfer", lessonRow, params),
+  ]);
   return {
-    stages: await one("usp_ProjectStage_ListForTransfer", stageRow, params),
-    tolerances: await one("usp_Tolerance_ListForTransfer", toleranceRow, params),
-    qualityRecords: await one("usp_QualityRecord_ListForTransfer", qualityRow, params),
-    productDescriptions: await one("usp_ProductDescription_ListForTransfer", productRow, params),
-    benefits: await one("usp_ProjectBenefit_ListForTransfer", benefitRow, params),
-    followOnActions: await one("usp_FollowOnAction_ListForTransfer", followOnRow, params),
-    lessons: await one("usp_Lesson_ListForTransfer", lessonRow, params),
+    stages,
+    tolerances,
+    qualityRecords,
+    productDescriptions,
+    benefits,
+    followOnActions,
+    lessons,
     reports: z.array(reportRow).parse(reports),
     revisions: z.array(revisionRow).parse(revisions),
     approvals: z.array(approvalRow).parse(approvals),

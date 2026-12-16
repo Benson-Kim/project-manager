@@ -21,11 +21,11 @@ export default async function Page({
   if (id === null) notFound();
   const raw = await searchParams;
   const list = parseListParams(raw, BOARD_SORT);
-  const [rows, projects] = await Promise.all([
+  const [rows, projects, allows] = await Promise.all([
     orNotFound(listForView(list, (p, size) => listBoards(p, session.userId, id, size))),
     listProjectOptions(session.userId),
+    orNotFound(getProjectPermissions(id, session.userId)),
   ]);
-  const allows = await orNotFound(getProjectPermissions(id, session.userId));
   if (!allows("boards:read")) notFound();
   return (
     <BoardsList

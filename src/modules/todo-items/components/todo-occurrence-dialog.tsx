@@ -10,13 +10,14 @@ import { Field } from "@/components/ui/form/field";
 import { DatePicker } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { app as appMessages, feedback as feedbackMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { setTodoOccurrenceAction } from "../actions";
 import type { CalendarEntry } from "../calendar";
 import { COMPLETED_STATUS, isClosedStatus } from "../schemas/todo-item";
 import { notifySaved } from "@/lib/cross-window";
 
-const C = messages.todoItems.calendar;
+const C = todoItemsMessages.calendar;
 
 type Change = { status: string | null; movedTo: string | null; isSkipped: boolean };
 
@@ -39,7 +40,7 @@ export function TodoOccurrenceDialog({
       onOpenChange={(isOpen) => {
         if (!isOpen) onClose();
       }}
-      title={entry?.todo.title ?? messages.app.untitled}
+      title={entry?.todo.title ?? appMessages.untitled}
       description={entry ? C.occurrenceOn(formatDate(entry.day), entry.time) : undefined}
     >
       {entry?.occurrence ? (
@@ -77,8 +78,8 @@ function OccurrenceChoices({
         ...change,
       });
       if (result.ok) {
-        toast({ variant: "success", title: messages.feedback.saved });
-        announce(messages.feedback.saved);
+        toast({ variant: "success", title: feedbackMessages.saved });
+        announce(feedbackMessages.saved);
         onClose();
         router.refresh();
         notifySaved();

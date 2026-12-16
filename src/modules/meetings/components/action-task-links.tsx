@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { list as listMessages } from "@/lib/messages/common";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
 import type { WorkspaceActionItem } from "../schemas/meeting";
 import { useMinutes } from "./minutes-context";
 
-const M = messages.meetings;
+const M = meetingsMessages;
 
 /**
  * The WBS tasks an action is about: a chip per linked task and a "Tasks" list
@@ -138,7 +139,7 @@ export function ActionTaskLinks({ action, name }: { action: WorkspaceActionItem;
                     ref={searchRef}
                     type="search"
                     value={filter}
-                    aria-label={messages.list.search}
+                    aria-label={listMessages.search}
                     placeholder="Search tasks..."
                     onChange={(event) => setFilter(event.target.value)}
                     className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"

@@ -3,17 +3,20 @@
 import { useEffect, useState } from "react";
 import { Field } from "@/components/ui/form/field";
 import { Select } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import {
+  assignments as assignmentsMessages,
+  people as peopleMessages,
+} from "@/lib/messages/projects";
 import { assignedEntity } from "@/modules/assignments/schemas/assignment";
 import { getStakeholderUsageAction } from "../actions";
 import type { StakeholderOption } from "../repository/stakeholder-options";
 import type { StakeholderUsage } from "../schemas/stakeholder";
 
-const S = messages.people.stakeholderDelete;
+const S = peopleMessages.stakeholderDelete;
 
 const entityLabel = (name: string) => {
   const entity = assignedEntity(name);
-  return entity ? messages.assignments.entities[entity] : name.replace(/^app\./i, "");
+  return entity ? assignmentsMessages.entities[entity] : name.replace(/^app\./i, "");
 };
 
 /** What deleting a stakeholder would leave behind, and who takes it: null until it has been read. */

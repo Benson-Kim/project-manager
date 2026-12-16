@@ -5,12 +5,18 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BELL_TONES, BellIcon, useBellTone } from "@/components/ui/alert-bell";
 import { Menu, MenuButton, MenuLink } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { search as searchMessages } from "@/lib/messages/admin";
+import {
+  app as appMessages,
+  auth as authMessages,
+  nav as navMessages,
+} from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import {
   EscalationAlertList,
   type ShellEscalation,
 } from "@/modules/escalations/components/escalation-alert-list";
-import { SEARCH_MAX_LENGTH } from "@/modules/search/schemas/search";
+import { SEARCH_MAX_LENGTH } from "@/lib/search-constants";
 import { useTheme } from "../theme/theme-provider";
 import { initialsFrom } from "./initials";
 import { SignOutForm } from "./sign-out-form";
@@ -112,7 +118,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
         role="search"
         action="/search"
         method="get"
-        aria-label={messages.search.queryLabel}
+        aria-label={searchMessages.queryLabel}
         data-testid="header-search-form"
         className="hidden lg:flex items-center"
         onSubmit={(event) => {
@@ -121,7 +127,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
         }}
       >
         <label htmlFor={desktopInputId} className="sr-only">
-          {messages.search.queryLabel}
+          {searchMessages.queryLabel}
         </label>
         <div className="relative flex items-center">
           <SearchIcon className="pointer-events-none absolute left-2.5 size-4 text-ink-muted" />
@@ -131,7 +137,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
             name="q"
             autoComplete="off"
             maxLength={SEARCH_MAX_LENGTH}
-            placeholder={messages.search.placeholder}
+            placeholder={searchMessages.placeholder}
             data-testid="header-search-input"
             className="min-h-10 w-48 xl:w-64 rounded-md border border-line bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-faint"
             value={query}
@@ -142,7 +148,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
       <button
         ref={triggerRef}
         type="button"
-        aria-label={messages.search.title}
+        aria-label={searchMessages.title}
         aria-expanded={mobileOpen}
         aria-controls={mobileOpen ? overlayId : undefined}
         data-testid="header-search-trigger"
@@ -158,7 +164,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
           role="search"
           action="/search"
           method="get"
-          aria-label={messages.search.queryLabel}
+          aria-label={searchMessages.queryLabel}
           data-testid="header-search-overlay"
           className="absolute inset-0 z-(--z-dropdown) flex items-center gap-2 rounded-t-md bg-surface px-2.5 sm:px-4 lg:hidden"
           onSubmit={(event) => {
@@ -174,7 +180,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
           }}
         >
           <label htmlFor={mobileInputId} className="sr-only">
-            {messages.search.queryLabel}
+            {searchMessages.queryLabel}
           </label>
           <input
             ref={overlayInputRef}
@@ -183,7 +189,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
             name="q"
             autoComplete="off"
             maxLength={SEARCH_MAX_LENGTH}
-            placeholder={messages.search.placeholder}
+            placeholder={searchMessages.placeholder}
             data-testid="header-search-overlay-input"
             className="min-h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-faint"
             value={query}
@@ -194,11 +200,11 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
             data-testid="header-search-overlay-submit"
             className="inline-flex min-h-10 shrink-0 items-center rounded-md bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary-hover"
           >
-            {messages.search.submit}
+            {searchMessages.submit}
           </button>
           <button
             type="button"
-            aria-label={messages.search.closeSearch}
+            aria-label={searchMessages.closeSearch}
             data-testid="header-search-overlay-close"
             className="flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
             onClick={() => {
@@ -313,7 +319,7 @@ export function NotificationsBell({
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={
-          hasAlerts ? messages.app.notificationsWithCount(count) : messages.app.notifications
+          hasAlerts ? appMessages.notificationsWithCount(count) : appMessages.notifications
         }
         data-testid="notifications-bell"
         data-state={hasAlerts ? "filled" : "outline"}
@@ -336,7 +342,7 @@ export function NotificationsBell({
         className="absolute right-0 z-(--z-dropdown) mt-1 w-72 rounded-md border border-line bg-surface-raised py-1 shadow-lg"
       >
         {alarms.length > 0 ? (
-          <ul aria-label={messages.app.alarmsDue} data-testid="due-alarms">
+          <ul aria-label={appMessages.alarmsDue} data-testid="due-alarms">
             {alarms.map((alarm) => (
               <li key={alarm.todoAlertId}>
                 <Link
@@ -345,7 +351,7 @@ export function NotificationsBell({
                   className="flex min-h-10 flex-col justify-center px-6 py-1.5 text-sm hover:bg-hover"
                 >
                   <span className="text-xs font-semibold text-warning">
-                    {messages.app.alarmsDue}
+                    {appMessages.alarmsDue}
                   </span>
                   <span className="truncate font-medium text-ink">{alarm.title}</span>
                 </Link>
@@ -363,12 +369,12 @@ export function NotificationsBell({
             }
             className="w-full px-6 py-2 text-left text-sm font-medium text-accent hover:bg-hover"
           >
-            {messages.app.enableDesktopAlerts}
+            {appMessages.enableDesktopAlerts}
           </button>
         ) : null}
         <EscalationAlertList alerts={escalations} onNavigate={() => setOpen(false)} />
         {alerts.length > 0 ? (
-          <ul aria-label={messages.app.notifications}>
+          <ul aria-label={appMessages.notifications}>
             {alerts.map((alert) => (
               <li
                 key={alert.id}
@@ -380,7 +386,7 @@ export function NotificationsBell({
                     data-testid="notification-alert"
                     className={`text-xs ${BELL_TONES.set.ink}`}
                   >
-                    {messages.todoItems.alertAt(alert.alertDay, null)}
+                    {todoItemsMessages.alertAt(alert.alertDay, null)}
                   </span>
                 ) : null}
                 {alert.dueDate !== null ? (
@@ -390,7 +396,7 @@ export function NotificationsBell({
             ))}
           </ul>
         ) : alarms.length === 0 && escalations.length === 0 ? (
-          <p className="px-6 py-2 text-sm text-ink-muted">{messages.app.noNotifications}</p>
+          <p className="px-6 py-2 text-sm text-ink-muted">{appMessages.noNotifications}</p>
         ) : null}
       </div>
     </div>
@@ -407,7 +413,7 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
-      aria-label={messages.app.themeToggle}
+      aria-label={appMessages.themeToggle}
       data-testid="theme-toggle"
       className={iconButtonClass}
       onClick={() => {
@@ -430,7 +436,7 @@ export function NewWindowButton() {
   return (
     <button
       type="button"
-      aria-label={messages.app.openInNewWindow}
+      aria-label={appMessages.openInNewWindow}
       data-testid="open-in-new-window"
       className={`${iconButtonClass} max-sm:hidden`}
       onClick={() =>
@@ -450,7 +456,7 @@ export function NewWindowButton() {
 export function AvatarMenu({ username }: { username: string }) {
   return (
     <Menu
-      label={messages.app.account}
+      label={appMessages.account}
       testId="avatar-menu"
       triggerClassName="flex min-h-10 min-w-9 items-center justify-center rounded-md hover:bg-hover"
       trigger={
@@ -459,10 +465,10 @@ export function AvatarMenu({ username }: { username: string }) {
         </span>
       }
     >
-      <MenuLink href="/change-password">{messages.auth.changePassword}</MenuLink>
-      <MenuLink href="/settings">{messages.nav.settings}</MenuLink>
+      <MenuLink href="/change-password">{authMessages.changePassword}</MenuLink>
+      <MenuLink href="/settings">{navMessages.settings}</MenuLink>
       <SignOutForm>
-        <MenuButton type="submit">{messages.auth.signOut}</MenuButton>
+        <MenuButton type="submit">{authMessages.signOut}</MenuButton>
       </SignOutForm>
     </Menu>
   );

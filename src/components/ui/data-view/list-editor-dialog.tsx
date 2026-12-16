@@ -7,7 +7,10 @@ import {
   type LookupListKey,
   type OptionColor,
 } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  lookupLists as lookupListsMessages,
+} from "@/lib/messages/common";
 import { useAnnouncer } from "../announcer";
 import { Button } from "../button";
 import { Dialog } from "../dialog";
@@ -51,7 +54,7 @@ export function ListEditorDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={messages.lookupLists.edit(column)}>
+    <Dialog open={open} onOpenChange={onOpenChange} title={lookupListsMessages.edit(column)}>
       {open ? (
         <ListEditor listKey={listKey} column={column} onDone={() => onOpenChange(false)} />
       ) : null}
@@ -98,8 +101,8 @@ function ListEditor({
     startTransition(async () => {
       const result = await save(toSaveInput(listKey, rowVer, options, tintRows));
       if (result.ok) {
-        announce(messages.lookupLists.saved(column));
-        toast({ variant: "success", title: messages.lookupLists.saved(column) });
+        announce(lookupListsMessages.saved(column));
+        toast({ variant: "success", title: lookupListsMessages.saved(column) });
         onDone();
       } else {
         setServerError(result.error.message);
@@ -112,7 +115,7 @@ function ListEditor({
       <ErrorSummary message={serverError} />
 
       {options.length === 0 ? (
-        <p className="text-sm text-ink-muted">{messages.lookupLists.empty}</p>
+        <p className="text-sm text-ink-muted">{lookupListsMessages.empty}</p>
       ) : (
         <ol className="flex flex-col gap-2" data-testid="list-editor-options">
           {options.map((option, index) => (
@@ -145,20 +148,20 @@ function ListEditor({
         />
         <div className="flex flex-col">
           <label htmlFor={tintId} className="text-sm leading-6 text-ink">
-            {messages.lookupLists.tintRows}
+            {lookupListsMessages.tintRows}
           </label>
           <p id={`${tintId}-hint`} className="text-xs text-ink-muted">
-            {messages.lookupLists.tintRowsHint}
+            {lookupListsMessages.tintRowsHint}
           </p>
         </div>
       </div>
 
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onDone}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
         <Button onClick={submit} pending={pending} disabled={invalid}>
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
       </div>
     </div>
@@ -190,7 +193,7 @@ export function OptionRow({
   onRemove: () => void;
 }) {
   const errorId = useId();
-  const name = option.label.trim() || messages.lookupLists.option(position);
+  const name = option.label.trim() || lookupListsMessages.option(position);
   // The name shows in its colour, as the cells and badges will.
   const tone = option.color ? `${TONES[option.color].fill} font-medium` : "";
   return (
@@ -200,7 +203,7 @@ export function OptionRow({
           value={option.label}
           readOnly={option.locked}
           maxLength={maxLength}
-          aria-label={messages.lookupLists.option(position)}
+          aria-label={lookupListsMessages.option(position)}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           onChange={(e) => onRename(e.target.value)}
@@ -208,40 +211,40 @@ export function OptionRow({
         />
         {option.locked ? (
           <span className="px-1 text-xs font-medium text-ink-muted">
-            {messages.lookupLists.locked}
+            {lookupListsMessages.locked}
           </span>
         ) : null}
         {onRecolor ? (
           <select
-            aria-label={messages.lookupLists.color(name)}
+            aria-label={lookupListsMessages.color(name)}
             value={option.color ?? ""}
             onChange={(e) => onRecolor((e.target.value || null) as OptionColor | null)}
             className={`min-h-10 w-28 shrink-0 rounded-md border border-line px-2 text-sm ${tone || "bg-surface text-ink"}`}
           >
-            <option value="">{messages.lookupLists.noColor}</option>
+            <option value="">{lookupListsMessages.noColor}</option>
             {OPTION_COLORS.map((color) => (
               <option key={color} value={color}>
-                {messages.lookupLists.colors[color]}
+                {lookupListsMessages.colors[color]}
               </option>
             ))}
           </select>
         ) : null}
         <IconButton
-          label={messages.lookupLists.moveUp(name)}
+          label={lookupListsMessages.moveUp(name)}
           disabled={first}
           onClick={() => onMove(-1)}
         >
           <path d="M4 10l4-4 4 4" />
         </IconButton>
         <IconButton
-          label={messages.lookupLists.moveDown(name)}
+          label={lookupListsMessages.moveDown(name)}
           disabled={last}
           onClick={() => onMove(1)}
         >
           <path d="M4 6l4 4 4-4" />
         </IconButton>
         {option.locked ? null : (
-          <IconButton label={messages.lookupLists.remove(name)} onClick={onRemove}>
+          <IconButton label={lookupListsMessages.remove(name)} onClick={onRemove}>
             <path d="M4 4l8 8M12 4l-8 8" />
           </IconButton>
         )}
@@ -274,8 +277,8 @@ export function AddOptionRow({
     <input
       value={value}
       maxLength={maxLength}
-      aria-label={messages.lookupLists.newOption}
-      placeholder={messages.lookupLists.newOptionPlaceholder}
+      aria-label={lookupListsMessages.newOption}
+      placeholder={lookupListsMessages.newOptionPlaceholder}
       data-testid="list-editor-new"
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {

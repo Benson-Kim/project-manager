@@ -17,7 +17,8 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { customColumns } from "@/lib/messages/common";
+import { suppliers } from "@/lib/messages/projects";
 import { formatDate } from "@/lib/format";
 
 import { createSupplierAction, updateSupplierAction } from "../actions";
@@ -52,12 +53,12 @@ export function contractRange(row: {
 }
 
 type Row = SupplierListRow;
-const P = messages.suppliers.placeholders;
+const P = suppliers.placeholders;
 
 const columns: DataViewColumn<Row>[] = [
   textColumn({
     key: "SupplierName",
-    header: messages.suppliers.supplierName,
+    header: suppliers.supplierName,
     priority: 1,
     field: "supplierName",
     value: (r) => r.SupplierName,
@@ -66,7 +67,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   dateColumn({
     key: "ContractEndDate",
-    header: messages.suppliers.contractEndDate,
+    header: suppliers.contractEndDate,
     priority: 1,
     field: "contractEndDate",
     value: (r) => r.ContractEndDate,
@@ -74,7 +75,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "ContactPerson",
-    header: messages.suppliers.contactPerson,
+    header: suppliers.contactPerson,
     priority: 2,
     field: "contactPerson",
     value: (r) => r.ContactPerson,
@@ -83,7 +84,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Rating",
-    header: messages.suppliers.rating,
+    header: suppliers.rating,
     priority: 2,
     field: "rating",
     list: "supplier.rating",
@@ -92,7 +93,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "City",
-    header: messages.suppliers.city,
+    header: suppliers.city,
     priority: 3,
     field: "city",
     value: (r) => r.City,
@@ -101,7 +102,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "EmailAddress",
-    header: messages.suppliers.emailAddress,
+    header: suppliers.emailAddress,
     priority: 3,
     field: "emailAddress",
     value: (r) => r.EmailAddress,
@@ -216,12 +217,12 @@ export function SuppliersView({
             can={canManageColumns}
             builtIns={SUPPLIER_BUILT_IN_COLUMNS}
             actions={columnActions}
-            title={messages.customColumns.supplierTitle}
+            title={customColumns.supplierTitle}
           />
           {viewToggle}
         </SuppliersToolbar>
       )}
-      empty={listEmptyState(filtersActive, messages.suppliers.emptyBody, newSupplierAction)}
+      empty={listEmptyState(filtersActive, suppliers.emptyBody, newSupplierAction)}
     />
   );
 }

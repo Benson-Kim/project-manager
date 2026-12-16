@@ -8,10 +8,13 @@
  * weekday is in the workweek mask (bit n = weekday n, Sunday = 0) and it is not a holiday.
  */
 
-/** Must equal CK_Project_WorkingDaysMode in db/migrations/131. */
-export const WORKING_DAYS_MODES = ["Calendar", "MonFri", "SunThu"] as const;
+import {
+  WORKING_DAYS_MODES,
+  type WorkingDaysMode,
+  isWorkingDaysMode,
+} from "@/lib/deliverable-modes";
 
-export type WorkingDaysMode = (typeof WORKING_DAYS_MODES)[number];
+export { WORKING_DAYS_MODES, type WorkingDaysMode, isWorkingDaysMode };
 
 /** Must equal CK_Project_WorkweekMask and DF_Project_WorkweekMask in db/migrations/131. */
 export const WORKWEEK_MASK_MIN = 1;
@@ -46,10 +49,6 @@ export const EVERY_DAY: WorkCalendar = {
   workweekMask: WORKWEEK_MASK_MAX,
   holidays: NO_HOLIDAYS,
 };
-
-export function isWorkingDaysMode(value: unknown): value is WorkingDaysMode {
-  return typeof value === "string" && (WORKING_DAYS_MODES as readonly string[]).includes(value);
-}
 
 export function isWorkweekMask(value: unknown): value is number {
   return (

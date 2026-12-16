@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { messages } from "@/lib/messages";
+import { lookupLists as lookupListsMessages } from "@/lib/messages/common";
 import { AddOptionRow, OptionRow } from "../data-view/list-editor-dialog";
 import {
   addOption,
@@ -56,7 +56,7 @@ export function LabelListEditor({
         {legend}
       </legend>
       {options.length === 0 ? (
-        <p className="text-sm text-ink-muted">{messages.lookupLists.empty}</p>
+        <p className="text-sm text-ink-muted">{lookupListsMessages.empty}</p>
       ) : (
         <ol className="flex flex-col gap-2">
           {options.map((option, index) => (

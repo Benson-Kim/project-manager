@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, initialViewOf, parseListParams } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound } from "@/lib/row-access";
 import { MeetingsView, type MeetingListItem } from "@/modules/meetings/components/meetings-view";
@@ -50,7 +51,7 @@ export default async function MeetingsPage({
         listMeetings(projectId, p, session.userId, { dateFrom, dateTo }, size),
       ),
     ),
-    getListPreference(session.userId, "meetings").catch(() => null),
+    withNonOutageFallback(getListPreference(session.userId, "meetings"), "meetings.listPref", null),
     getProjectPermissions(projectId, session.userId),
   ]);
   if (!allows("meetings:read")) notFound();

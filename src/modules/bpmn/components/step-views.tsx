@@ -5,11 +5,11 @@ import { useMemo } from "react";
 import { useLookupLists } from "@/components/ui/lookup-lists";
 import { TONES } from "@/components/ui/tones";
 import { optionColor, type LookupList } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { diagramFramework, type BpmnDiagram, type BpmnShape } from "../model/diagram";
 import { diagramSteps, stepsByRole } from "../model/steps";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 const S = M.stepViews;
 const I = M.inspector;
 

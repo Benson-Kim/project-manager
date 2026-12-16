@@ -54,6 +54,41 @@ describe("stakeholder picker options", () => {
     expect(execProc).toHaveBeenCalledTimes(50);
   });
 
+  it("fetches remaining pages concurrently when TotalCount is reported", async () => {
+    const page = (from: number, count: number, total: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        StakeholderId: from + i,
+        FirstName: `S${from + i}`,
+        LastName: null,
+        TotalCount: total,
+      }));
+    const deferred: Array<(rows: unknown[]) => void> = [];
+    execProc
+      .mockResolvedValueOnce(page(1, 100, 225))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            deferred.push(resolve);
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            deferred.push(resolve);
+          }),
+      );
+
+    const pending = listStakeholderOptions(2, 7);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(execProc).toHaveBeenCalledTimes(3);
+    expect(execProc.mock.calls.map((c) => (c[1] as { Page: number }).Page)).toEqual([1, 2, 3]);
+    deferred[0]?.(page(101, 100, 225));
+    deferred[1]?.(page(201, 25, 225));
+    const options = await pending;
+    expect(options).toHaveLength(225);
+    expect(options.at(-1)).toEqual({ stakeholderId: 225, name: "S225" });
+  });
+
   it("sends no actor role: the proc resolves it (ADR-0021)", async () => {
     execProc.mockResolvedValue([]);
     await listStakeholderOptions(2, 7);

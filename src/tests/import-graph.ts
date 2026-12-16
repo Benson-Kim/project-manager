@@ -1,25 +1,27 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { dirname, posix } from "node:path";
+
+const norm = (p: string): string => posix.normalize(p.replace(/\\/g, "/"));
 
 /**
  * A static import graph of src/ for boundary guardrails (what a "use client"
  * module can reach). A "use server" module is a boundary: the client bundles a
  * reference to it, not its imports. Type-only imports are erased, so they are
- * not edges. Paths are normalised relative paths ("src/lib/x.ts").
+ * not edges. Paths are normalised POSIX relative paths ("src/lib/x.ts").
  */
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
-    const p = join(dir, name);
+    const p = posix.join(dir, name);
     if (statSync(p).isDirectory()) return walk(p);
     return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [p] : [];
   });
 }
 
-export const sourceFiles = walk("src").map((f) => normalize(f));
+export const sourceFiles = walk("src").map(norm);
 const source = new Map(sourceFiles.map((f) => [f, readFileSync(f, "utf8")]));
 
 export function directive(file: string): "client" | "server" | null {
-  const head = (source.get(file) ?? "")
+  const head = (source.get(norm(file)) ?? "")
     .replace(/^\s*(\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*/g, "")
     .trimStart();
   if (/^["']use client["']/.test(head)) return "client";
@@ -29,7 +31,7 @@ export function directive(file: string): "client" | "server" | null {
 
 /** Value imports, re-exports and dynamic imports of a file. */
 export function specifiers(file: string): string[] {
-  const text = source.get(file) ?? "";
+  const text = source.get(norm(file)) ?? "";
   const found: string[] = [];
   for (const m of text.matchAll(
     /^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s+)?["']([^"']+)["']/gm,
@@ -43,19 +45,19 @@ export function specifiers(file: string): string[] {
 /** A specifier resolved to a file in src/, or null for packages and builtins. */
 export function resolveImport(from: string, spec: string): string | null {
   const base = spec.startsWith("@/")
-    ? join("src", spec.slice(2))
+    ? posix.join("src", spec.slice(2))
     : spec.startsWith(".")
-      ? join(dirname(from), spec)
+      ? posix.join(dirname(norm(from)), spec)
       : null;
   if (base === null) return null;
   for (const candidate of [
     base,
     `${base}.ts`,
     `${base}.tsx`,
-    join(base, "index.ts"),
-    join(base, "index.tsx"),
+    posix.join(base, "index.ts"),
+    posix.join(base, "index.tsx"),
   ]) {
-    const file = normalize(candidate);
+    const file = norm(candidate);
     if (source.has(file)) return file;
   }
   return null;
@@ -70,7 +72,9 @@ export function pathTo(
   isForbidden: (spec: string, resolved: string | null) => boolean,
 ): string[] | null {
   const seen = new Set<string>();
-  const queue: Array<{ file: string; trail: string[] }> = [{ file: start, trail: [start] }];
+  const queue: Array<{ file: string; trail: string[] }> = [
+    { file: norm(start), trail: [norm(start)] },
+  ];
   while (queue.length > 0) {
     const { file, trail } = queue.shift()!;
     if (seen.has(file)) continue;

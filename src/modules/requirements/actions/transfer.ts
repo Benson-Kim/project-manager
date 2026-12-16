@@ -2,12 +2,11 @@
 
 import { action } from "@/lib/action";
 import { withTransaction } from "@/lib/db";
-import { buildTransferExport } from "@/modules/transfer/export-file";
-import { planTransferImport } from "@/modules/transfer/import-plan";
-import {
-  transferExportInput,
-  transferImportInput,
-} from "@/modules/transfer/schemas/transfer-input";
+import { messages } from "@/lib/messages";
+import { buildModuleTransferExport, planModuleTransferImport } from "@/lib/transfer/service";
+import { transferExportInput, transferImportInput } from "@/lib/transfer/transfer-input";
+import { getProjectById } from "@/modules/projects/repository/projects";
+import { requirementsTransfer } from "../transfer";
 
 /**
  * Carrying a project's requirement register between two copies of the program. Saving a copy is a
@@ -20,11 +19,16 @@ export const exportRequirementsAction = action({
   name: "requirements.export",
   schema: transferExportInput,
   permission: "requirements:read",
-  handler: (input, ctx) =>
-    buildTransferExport("requirements", {
-      projectId: input.projectId,
-      actorUserId: ctx.session.userId,
-    }),
+  handler: async (input, ctx) => {
+    const project = await getProjectById(input.projectId, ctx.session.userId);
+    return buildModuleTransferExport(
+      requirementsTransfer,
+      project.ProjectName,
+      messages.transfer.requirementsFile,
+      { projectId: input.projectId, actorUserId: ctx.session.userId },
+      messages.app.name,
+    );
+  },
 });
 
 export const previewRequirementsImportAction = action({
@@ -32,7 +36,7 @@ export const previewRequirementsImportAction = action({
   schema: transferImportInput,
   permission: "requirements:read",
   handler: async (input, ctx) =>
-    (await planTransferImport("requirements", input, ctx.session.userId)).report,
+    (await planModuleTransferImport(requirementsTransfer, input, ctx.session.userId)).report,
 });
 
 export const importRequirementsAction = action({
@@ -41,7 +45,7 @@ export const importRequirementsAction = action({
   permission: "requirements:create",
   revalidate: ["/projects/[id]/requirements"],
   handler: async (input, ctx) => {
-    const plan = await planTransferImport("requirements", input, ctx.session.userId);
+    const plan = await planModuleTransferImport(requirementsTransfer, input, ctx.session.userId);
     await withTransaction((tx) => plan.apply(tx, input.projectId));
     return plan.report;
   },

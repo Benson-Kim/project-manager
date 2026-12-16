@@ -16,13 +16,30 @@ const POSTERS = [
   "src/modules/todo-items/components/todo-occurrence-dialog.tsx",
   "src/modules/todo-items/components/todo-recurrence-section.tsx",
   "src/modules/todo-items/components/todo-view.tsx",
-  "src/modules/boards/components/board-form.tsx",
+  "src/components/boards/board-form.tsx",
   "src/modules/boards/components/board-confirm.tsx",
   "src/modules/boards/components/board-workspace.tsx",
   "src/components/shell/use-drawing-save.ts",
   "src/modules/whiteboard/components/whiteboard-form.tsx",
   "src/modules/whiteboard/components/whiteboard-menu.tsx",
+  "src/modules/meetings/components/minutes-editor.tsx",
+  "src/modules/meetings/components/minutes-forms.tsx",
+  "src/modules/meetings/components/participants-panel.tsx",
+  "src/modules/meetings/components/meeting-header-form.tsx",
+  "src/modules/meetings/components/minutes-print-templates.tsx",
 ];
+
+/** Exact count of non-mutation `router.refresh()` calls (conflict reload / poll / manual refresh). */
+const NON_SAVE_REFRESHES: Record<string, number> = {
+  "src/components/ui/form/use-sheet-form-actions.ts": 1,
+  "src/modules/todo-items/components/todo-item-sheet.tsx": 1,
+  "src/modules/todo-items/components/todo-recurrence-section.tsx": 1,
+  "src/modules/boards/components/board-workspace.tsx": 2,
+  "src/modules/meetings/components/minutes-editor.tsx": 1,
+  "src/modules/meetings/components/minutes-forms.tsx": 1,
+  "src/modules/meetings/components/participants-panel.tsx": 1,
+  "src/modules/meetings/components/meeting-header-form.tsx": 1,
+};
 
 const LISTENERS = new Set(["src/components/shell/cross-window-sync.tsx"]);
 
@@ -68,12 +85,43 @@ describe("cross-window sync", () => {
     expect(own).toEqual([]);
   });
 
-  it.each(POSTERS)("%s tells the other windows after each save", (path) => {
-    const source = read(path);
-    expect(source).toContain('import { notifySaved } from "@/lib/cross-window";');
-    const refreshes = source.match(/router\.refresh\(\);/g)?.length ?? 0;
-    const posts = source.match(/notifySaved\(\);/g)?.length ?? 0;
-    expect(posts).toBeGreaterThanOrEqual(path.endsWith("datasheet.ts") ? 1 : refreshes - 1);
-    expect(posts).toBeGreaterThan(0);
+  it.each(POSTERS)(
+    "%s tells the other windows after each save and never on bare reloads",
+    (path) => {
+      const source = read(path);
+      expect(source).toContain('import { notifySaved } from "@/lib/cross-window";');
+      const refreshes = source.match(/router\.refresh\(\);/g)?.length ?? 0;
+      const posts = source.match(/notifySaved\(/g)?.length ?? 0;
+      const nonSave = NON_SAVE_REFRESHES[path] ?? 0;
+      expect(posts).toBeGreaterThanOrEqual(Math.max(1, refreshes - nonSave));
+      expect(posts).toBeGreaterThan(0);
+      // Conflict reload / error-refresh handlers must never broadcast notifySaved().
+      expect(source).not.toMatch(
+        /const\s+reload\w*\s*=\s*(?:\(\)|useCallback\(\(\)\s*=>)\s*\{[^}]*notifySaved\(/,
+      );
+    },
+  );
+
+  it("wires notifySaved onto TodoItemSheet.onDelete and Minutes mutations rather than Reload buttons", () => {
+    const todoSheet = read("src/modules/todo-items/components/todo-item-sheet.tsx");
+    expect(todoSheet).toMatch(/const\s+onDelete\s*=[\s\S]*?notifySaved\(\)/);
+
+    const minutesEditor = read("src/modules/meetings/components/minutes-editor.tsx");
+    expect(minutesEditor).toMatch(/const\s+answer\s*=[\s\S]*?notifySaved\(\)/);
+    const failureBlock =
+      minutesEditor.match(/const\s+failureAlert\s*=[\s\S]*?\n\s*\)\s*:\s*null;/)?.[0] ?? "";
+    expect(failureBlock).not.toContain("notifySaved(");
+
+    const minutesForms = read("src/modules/meetings/components/minutes-forms.tsx");
+    expect(minutesForms).toMatch(/const\s+onSubmit\s*=[\s\S]*?notifySaved\(\)/);
+    const staleBlock = minutesForms.match(/\{stale\s*\?[\s\S]*?:\s*null\}/)?.[0] ?? "";
+    expect(staleBlock).not.toContain("notifySaved(");
+
+    const participants = read("src/modules/meetings/components/participants-panel.tsx");
+    expect(participants).toMatch(/const\s+onSubmit\s*=[\s\S]*?notifySaved\(\)/);
+    const participantsReload =
+      participants.match(/const\s+reload\s*=\s*\(\)\s*=>\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(participantsReload).not.toBe("");
+    expect(participantsReload).not.toContain("notifySaved(");
   });
 });

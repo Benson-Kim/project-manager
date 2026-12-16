@@ -3,11 +3,11 @@
 import { type Editor, useEditorState } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { messages } from "@/lib/messages";
+import { richText as richTextMessages } from "@/lib/messages/notes";
 import { FindControls, findField } from "./find-controls";
 import { readFind, replaceAll, replaceCurrent, setFind, stepFind } from "./find-replace";
 
-const M = messages.richText;
+const M = richTextMessages;
 
 export interface FindRequest {
   replace: boolean;

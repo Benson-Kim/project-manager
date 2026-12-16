@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { execProc } from "@/lib/db";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import {
   readProjectMathState,
   type ProjectMathState,

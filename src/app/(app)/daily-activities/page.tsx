@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { auth } from "@/lib/auth/provider";
 import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { uploadsEnabled } from "@/lib/env";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -59,45 +60,90 @@ export default async function GlobalDailyActivitiesPage({
   const effectiveParams = listParams;
 
   const isNew = flat.id === "new";
-  const selectedId = flat.id && !isNew ? parsePositiveInt32(flat.id) : null;
+  const validSelectedId = flat.id && !isNew ? parsePositiveInt32(flat.id) : null;
 
-  // Shared with the layout's project switcher (cached per request).
-  const projectOptions = await listProjectOptions(session.userId);
-  const projectFilter = parseProjectFilter(flat.project, projectOptions);
-  const filters: DailyActivityListFilters = {
+  const hasProjectFilter = Boolean(flat.project?.trim());
+  const baseFilters: DailyActivityListFilters = {
     activityStatusId: flat.statusId ? parsePositiveInt32(flat.statusId) : null,
     taskType: flat.taskType ?? null,
-    withoutProject: projectFilter.kind === "none",
   };
 
-  const [rows, preference, lookup, projectless, selected, columns] = await Promise.all([
-    listForView(effectiveParams, (p, size) =>
-      listDailyActivities(p, session.userId, filteredProjectId(projectFilter), size, filters),
+  const [
+    projectOptions,
+    preference,
+    lookup,
+    projectless,
+    selected,
+    prefetchedAttachments,
+    prefetchedRows,
+    prefetchedColumns,
+  ] = await Promise.all([
+    listProjectOptions(session.userId),
+    withNonOutageFallback(
+      getListPreference(session.userId, "daily-activities"),
+      "dailyActivities.listPref",
+      null,
     ),
-    getListPreference(session.userId, "daily-activities").catch(() => null),
     loadLookupLists(DAILY_ACTIVITY_LISTS, session),
     // The new-entry row adds project-less activities (the shared space, ADR-0021).
     getProjectPermissions(null, session.userId),
-    selectedId !== null ? orNull(getDailyActivityById(selectedId, session.userId)) : null,
-    loadProjectColumns(
-      filteredSpace(projectFilter),
-      {
-        columns: activityColumns,
-        permissions: getProjectPermissions,
-        rights: {
-          create: "daily-activities:create",
-          update: "daily-activities:update",
-          delete: "daily-activities:delete",
+    validSelectedId !== null ? orNull(getDailyActivityById(validSelectedId, session.userId)) : null,
+    validSelectedId !== null
+      ? orNull(listAttachments("daily-activity", validSelectedId, session.userId))
+      : null,
+    !hasProjectFilter
+      ? listForView(effectiveParams, (p, size) =>
+          listDailyActivities(p, session.userId, null, size, baseFilters),
+        )
+      : Promise.resolve(null),
+    !hasProjectFilter
+      ? loadProjectColumns(
+          null,
+          {
+            columns: activityColumns,
+            permissions: getProjectPermissions,
+            rights: {
+              create: "daily-activities:create",
+              update: "daily-activities:update",
+              delete: "daily-activities:delete",
+            },
+          },
+          session.userId,
+        )
+      : Promise.resolve(null),
+  ]);
+
+  const projectFilter = parseProjectFilter(flat.project, projectOptions);
+  const filters: DailyActivityListFilters = {
+    ...baseFilters,
+    withoutProject: projectFilter.kind === "none",
+  };
+  const targetProjectId = filteredProjectId(projectFilter);
+
+  const [rows, columns, allows] = await Promise.all([
+    prefetchedRows ??
+      listForView(effectiveParams, (p, size) =>
+        listDailyActivities(p, session.userId, targetProjectId, size, filters),
+      ),
+    prefetchedColumns ??
+      loadProjectColumns(
+        filteredSpace(projectFilter),
+        {
+          columns: activityColumns,
+          permissions: getProjectPermissions,
+          rights: {
+            create: "daily-activities:create",
+            update: "daily-activities:update",
+            delete: "daily-activities:delete",
+          },
         },
-      },
-      session.userId,
-    ),
+        session.userId,
+      ),
+    selected && selected.ProjectId !== null
+      ? getProjectPermissions(selected.ProjectId, session.userId)
+      : Promise.resolve(projectless),
   ]);
-  // New activities start project-less; an open activity follows its own project (ADR-0021).
-  const [allows, attachments] = await Promise.all([
-    getProjectPermissions(selected?.ProjectId ?? null, session.userId),
-    selected ? listAttachments("daily-activity", selected.DailyActivityId, session.userId) : null,
-  ]);
+  const attachments = selected ? prefetchedAttachments : null;
 
   const totalCount = rows[0]?.TotalCount ?? 0;
   const canCreate = allows("daily-activities:create");

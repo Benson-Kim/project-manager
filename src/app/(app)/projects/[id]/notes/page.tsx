@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { flattenSearchParams, initialViewOf, parseListParams } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -34,24 +35,37 @@ export default async function NotesPage({
   if (projectId === null) notFound();
 
   const raw = await searchParams;
+  const flat = flattenSearchParams(raw);
   const listParams = parseListParams(raw, NOTE_SORT);
 
-  const notebooks = await orNotFound(listNotebooks(session.userId, projectId));
-  const notebookFilter = parseNotebookFilter(flattenSearchParams(raw).notebook, notebooks);
-
-  const [rows, preference, allows] = await Promise.all([
-    orNotFound(
+  const hasNotebookParam = Boolean(flat.notebook?.trim());
+  // When no ?notebook= filter is active, listNotes can execute immediately in parallel with notebooks.
+  const [notebooks, preference, allows, prefetchedRows] = await Promise.all([
+    orNotFound(listNotebooks(session.userId, projectId)),
+    withNonOutageFallback(
+      getListPreference(session.userId, "notes"),
+      "projectNotes.listPref",
+      null,
+    ),
+    getProjectPermissions(projectId, session.userId),
+    hasNotebookParam
+      ? Promise.resolve(null)
+      : orNotFound(
+          listForView(listParams, (p, size) => listNotes(p, session.userId, projectId, size, {})),
+        ),
+  ]);
+  if (!allows("notes:read")) notFound();
+  const notebookFilter = parseNotebookFilter(flat.notebook, notebooks);
+  const rows =
+    prefetchedRows ??
+    (await orNotFound(
       listForView(listParams, (p, size) =>
         listNotes(p, session.userId, projectId, size, {
           notebookId: notebookFilter.notebookId,
           withoutNotebook: notebookFilter.withoutNotebook,
         }),
       ),
-    ),
-    getListPreference(session.userId, "notes").catch(() => null),
-    getProjectPermissions(projectId, session.userId),
-  ]);
-  if (!allows("notes:read")) notFound();
+    ));
 
   const newNote = allows("notes:create") ? <NewNoteButton projectId={projectId} /> : undefined;
 

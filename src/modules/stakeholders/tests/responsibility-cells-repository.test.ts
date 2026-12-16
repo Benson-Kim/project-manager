@@ -1,15 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const tx = { id: "tx" };
-const execProcTx = vi.fn();
 const execProc = vi.fn();
-const withTransaction = vi.fn();
 vi.mock("@/lib/db", () => ({
   execProc: (...a: unknown[]) => execProc(...a) as Promise<unknown[]>,
   execProcSets: vi.fn(),
-  execProcTx: (...a: unknown[]) => execProcTx(...a) as Promise<unknown[]>,
-  withTransaction: (fn: (t: unknown) => Promise<unknown>) =>
-    withTransaction(fn) as Promise<unknown>,
 }));
 
 import { setResponsibilityCells } from "../repository/responsibility";
@@ -29,48 +23,67 @@ const input = (writes: ReturnType<typeof write>[]) => ({ projectId: 1, matrixId:
 
 describe("setResponsibilityCells", () => {
   beforeEach(() => {
-    execProcTx.mockReset();
     execProc.mockReset();
-    withTransaction.mockReset();
-    withTransaction.mockImplementation((fn: (t: unknown) => Promise<unknown>) => fn(tx));
   });
 
-  it("applies every cell inside one transaction, never outside it", async () => {
-    execProcTx.mockResolvedValue([{ RoleCode: null, KeyDeliverableRowVer: null }]);
+  it("batches every cell into a single atomic usp_ResponsibilityAssignment_SetBatch call", async () => {
+    execProc.mockResolvedValue([
+      { RoleCode: null, KeyDeliverableRowVer: null },
+      { RoleCode: "A", KeyDeliverableRowVer: 42 },
+    ]);
     const out = await setResponsibilityCells(input([write(3, null, "A"), write(4, "A", null)]), 9);
-    expect(withTransaction).toHaveBeenCalledTimes(1);
-    expect(execProc).not.toHaveBeenCalled();
-    expect(execProcTx).toHaveBeenCalledTimes(2);
-    expect(execProcTx.mock.calls.map((c) => c[0])).toEqual([tx, tx]);
-    expect(
-      execProcTx.mock.calls.map((c) => (c[2] as { StakeholderId: number }).StakeholderId),
-    ).toEqual([3, 4]);
-    expect(execProcTx.mock.calls[0]?.[2]).toMatchObject({
-      KeyDeliverableId: 5,
-      RoleCode: null,
-      ExpectedRoleCode: "A",
-      MoveSingle: false,
+    expect(execProc).toHaveBeenCalledTimes(1);
+    expect(execProc).toHaveBeenCalledWith("usp_ResponsibilityAssignment_SetBatch", {
+      ProjectId: 1,
+      ResponsibilityMatrixId: 2,
+      WritesJson: JSON.stringify([
+        {
+          keyDeliverableId: 5,
+          decisionId: null,
+          stakeholderId: 3,
+          roleCode: null,
+          expectedRoleCode: "A",
+        },
+        {
+          keyDeliverableId: 5,
+          decisionId: null,
+          stakeholderId: 4,
+          roleCode: "A",
+          expectedRoleCode: null,
+        },
+      ]),
       ActorUserId: 9,
     });
     expect(out).toHaveLength(2);
+    expect(out[1]).toEqual({ roleCode: "A", keyDeliverableRowVer: 42 });
   });
 
-  it("stops at the first refused cell and lets the transaction roll back", async () => {
-    execProcTx
-      .mockResolvedValueOnce([{ RoleCode: null, KeyDeliverableRowVer: null }])
-      .mockRejectedValueOnce(new Error("CONFLICT"))
-      .mockResolvedValue([{ RoleCode: null, KeyDeliverableRowVer: null }]);
+  it("propagates proc conflict errors so the caller rolls back/refreshes", async () => {
+    execProc.mockRejectedValueOnce(new Error("CONFLICT"));
     await expect(
       setResponsibilityCells(
         input([write(3, null, "A"), write(4, "A", null), write(5, "A", null)]),
         9,
       ),
     ).rejects.toThrow("CONFLICT");
-    expect(execProcTx).toHaveBeenCalledTimes(2);
+    expect(execProc).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an empty change", async () => {
     await expect(setResponsibilityCells(input([]), 9)).rejects.toThrow();
-    expect(withTransaction).not.toHaveBeenCalled();
+    expect(execProc).not.toHaveBeenCalled();
+  });
+
+  it("allows up to 250 writes (matching usp_ResponsibilityAssignment_SetBatch) and rejects 251", async () => {
+    const writes250 = Array.from({ length: 250 }, (_, i) => write(i + 1, "R", null));
+    execProc.mockResolvedValue(writes250.map(() => ({ RoleCode: "R", KeyDeliverableRowVer: 10 })));
+    const out = await setResponsibilityCells(input(writes250), 9);
+    expect(out).toHaveLength(250);
+    expect(execProc).toHaveBeenCalledTimes(1);
+
+    execProc.mockClear();
+    const writes251 = Array.from({ length: 251 }, (_, i) => write(i + 1, "R", null));
+    await expect(setResponsibilityCells(input(writes251), 9)).rejects.toThrow();
+    expect(execProc).not.toHaveBeenCalled();
   });
 });

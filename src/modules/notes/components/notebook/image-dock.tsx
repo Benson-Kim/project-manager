@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@/lib/messages";
+import { notes as notesMessages } from "@/lib/messages/notes";
 import {
   IMAGE_ALIGNS,
   IMAGE_FRAMES,
@@ -16,7 +16,7 @@ import {
 } from "../../schemas/page-layout";
 import { OPTICAL_PRESETS } from "../../notebook/page-model";
 
-const M = messages.notes;
+const M = notesMessages;
 
 const ALIGN_LABELS: Record<ImageAlign, string> = {
   "float-left": M.floatLeft,
@@ -132,8 +132,9 @@ export function ImageDock({
     <button
       key={label}
       type="button"
+      aria-pressed={active}
       onClick={onClick}
-      className={`rounded-lg border px-2 py-1 transition-colors ${
+      className={`min-h-6 rounded-lg border px-2 py-1 transition-colors ${
         active
           ? "border-transparent bg-slate-900 text-white dark:bg-brand-600"
           : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"
@@ -146,10 +147,10 @@ export function ImageDock({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="nb-no-print fixed z-40 transition-opacity duration-150"
+      className="nb-no-print fixed z-40 max-w-[calc(100vw-1.5rem)] transition-opacity duration-150"
       style={{ left: at.left, top: at.top }}
     >
-      <div className="nb-glass flex items-center gap-0.5 rounded-2xl p-1 text-xs">
+      <div className="nb-glass flex max-w-full items-center gap-0.5 overflow-x-auto rounded-2xl p-1 text-xs">
         <div className="flex items-center gap-0.5 border-r border-slate-200/70 pr-1 dark:border-slate-700/70">
           {IMAGE_ALIGNS.map((align) => (
             <button
@@ -157,8 +158,10 @@ export function ImageDock({
               type="button"
               disabled={inBento}
               onClick={() => onAlign(align)}
+              aria-label={ALIGN_LABELS[align]}
+              aria-pressed={!inBento && image.align === align}
               title={ALIGN_LABELS[align]}
-              className={`rounded-xl p-1.5 transition-colors ${
+              className={`inline-flex min-h-7 min-w-7 items-center justify-center rounded-xl p-1.5 transition-colors ${
                 !inBento && image.align === align
                   ? "bg-slate-900 text-white"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -182,7 +185,7 @@ export function ImageDock({
           <button
             type="button"
             onClick={onCrop}
-            className="rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="min-h-7 rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {M.crop}
           </button>
@@ -190,14 +193,15 @@ export function ImageDock({
             type="button"
             onClick={onMarkUp}
             data-testid="picture-mark-up"
-            className="rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="min-h-7 rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {M.markUp}
           </button>
           <button
             type="button"
             onClick={onToggleInspector}
-            className="rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            aria-expanded={inspectorOpen}
+            className="min-h-7 rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {M.styleAndOptics}
           </button>
@@ -205,7 +209,7 @@ export function ImageDock({
             <button
               type="button"
               onClick={onPair}
-              className="rounded-xl px-2 py-1.5 font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-600/20"
+              className="min-h-7 rounded-xl px-2 py-1.5 font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-600/20"
             >
               {M.pair.replace("⋮⋮ ", "")}
             </button>
@@ -218,7 +222,7 @@ export function ImageDock({
             download={image.title || true}
             aria-label={M.downloadPicture}
             data-testid="picture-download"
-            className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -236,8 +240,9 @@ export function ImageDock({
           <button
             type="button"
             onClick={onDuplicate}
+            aria-label={M.duplicate}
             title={M.duplicate}
-            className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -254,8 +259,9 @@ export function ImageDock({
           <button
             type="button"
             onClick={onDelete}
+            aria-label={M.deletePicture}
             title={M.deletePicture}
-            className="rounded-xl p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15"
+            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -273,7 +279,7 @@ export function ImageDock({
       </div>
 
       {inspectorOpen ? (
-        <div className="nb-glass nb-pop mt-2 max-h-[65vh] w-80 space-y-3.5 overflow-y-auto rounded-2xl p-4 text-xs">
+        <div className="nb-glass nb-pop mt-2 max-h-[65vh] w-80 max-w-[calc(100vw-1.5rem)] space-y-3.5 overflow-y-auto rounded-2xl p-4 text-xs">
           {!inBento && (image.align === "float-left" || image.align === "float-right") ? (
             <div className="space-y-1 border-b border-slate-200/70 pb-2.5 dark:border-slate-700/70">
               <div className="flex justify-between font-medium">

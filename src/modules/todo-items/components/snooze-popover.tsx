@@ -5,7 +5,8 @@ import { buttonClass } from "@/components/ui/button-styles";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { usePopoverPlacement } from "@/components/ui/popover-placement";
 import { localWallClock } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import {
   customSnoozeMinutes,
   SNOOZE_UNITS,
@@ -16,7 +17,7 @@ import {
 import { compactLabel } from "./compact-label";
 import { newButtonClass } from "./todo-calendar";
 
-const T = messages.todoItems.triage;
+const T = todoItemsMessages.triage;
 
 const choiceClass =
   "h-8 rounded-md border border-line px-2.5 text-left text-xs font-medium text-ink transition-colors duration-(--duration-fast) hover:border-accent hover:bg-accent-soft disabled:opacity-50";
@@ -111,7 +112,7 @@ export function SnoozePopover({
             </h3>
             <button
               type="button"
-              aria-label={messages.actions.close}
+              aria-label={actionsMessages.close}
               onClick={close}
               className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-surface-sunken hover:text-ink"
             >

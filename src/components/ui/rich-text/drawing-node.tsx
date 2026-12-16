@@ -46,7 +46,7 @@ import {
 import type { Size } from "@/lib/markup/markup";
 import type { ImageMarkup, MarkupShape } from "@/lib/markup/schema";
 import type { GalleryItem } from "@/lib/markup/shape-catalogue";
-import { messages } from "@/lib/messages";
+import { markup as markupMessages } from "@/lib/messages/diagrams";
 
 /**
  * A drawing in text (ADR-0088): the shape gallery's shapes and lines, pen, labels and steps on a
@@ -56,7 +56,7 @@ import { messages } from "@/lib/messages";
  * both alike.
  */
 
-const T = messages.markup;
+const T = markupMessages;
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {

@@ -2,13 +2,13 @@
 
 import { DRAG_SOURCE } from "@/components/ui/drag/drag-look";
 import type { DragGesture } from "@/components/ui/drag/use-pointer-drag";
-import { messages } from "@/lib/messages";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { FLOW_KINDS, type FlowKind, type ShapeKind } from "../model/diagram";
 import { PALETTE_GROUPS } from "../model/shapes";
 import { FLOW_DASH } from "../model/svg";
 import { GlyphIcon } from "./glyph";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 
 /** What a palette item places on the canvas: a symbol kind, or a pool. */
 export type PaletteItem = ShapeKind | "pool";

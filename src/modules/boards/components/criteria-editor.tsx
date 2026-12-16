@@ -2,10 +2,11 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
+import { actions as actionsMessages } from "@/lib/messages/common";
 import { MAX_CRITERIA_LENGTH } from "@/modules/requirements/schemas/requirement-planning";
 
-const D = messages.boards.drawer;
+const D = boardsMessages.drawer;
 
 /**
  * A requirement's acceptance criteria in the card drawer: read in place, edited on demand. The
@@ -63,7 +64,7 @@ export function CriteriaEditor({
           {D.saveCriteria}
         </Button>
         <Button variant="secondary" className="min-h-8 px-3 text-xs" onClick={() => setDraft(null)}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       </div>
     </div>

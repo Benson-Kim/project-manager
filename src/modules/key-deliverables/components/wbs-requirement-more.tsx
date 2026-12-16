@@ -4,7 +4,11 @@ import { createContext, useContext, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { panelPosition, type PanelPosition } from "@/components/ui/data-view/datasheet";
 import { AnchoredPanel } from "@/components/ui/dialog";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import {
+  keyDeliverables as keyDeliverablesMessages,
+  requirements as requirementsMessages,
+} from "@/lib/messages/wbs";
 import { MoscowButtons } from "@/modules/requirements/components/requirement-chips";
 import type { MoSCoW } from "@/modules/requirements/schemas/moscow";
 import {
@@ -16,8 +20,8 @@ import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeh
 import type { RequirementPlanning, WbsRequirement } from "../schemas/wbs";
 import { keepInside } from "./wbs-box-note";
 
-const R = messages.requirements;
-const W = messages.keyDeliverables.wbs;
+const R = requirementsMessages;
+const W = keyDeliverablesMessages.wbs;
 const PANEL_SIZE = { minWidth: 320, minBelow: 320 };
 
 /** The project's stakeholders, any of whom can own a requirement. WbsGantt provides them. */
@@ -217,10 +221,10 @@ export function RequirementMore({
             {canEdit ? (
               <div className="flex justify-end gap-2">
                 <Button variant="secondary" onClick={() => close(true)}>
-                  {messages.actions.cancel}
+                  {actionsMessages.cancel}
                 </Button>
                 <Button type="submit" data-testid={`wbs-req-more-${requirement.id}-save`}>
-                  {messages.actions.save}
+                  {actionsMessages.save}
                 </Button>
               </div>
             ) : null}

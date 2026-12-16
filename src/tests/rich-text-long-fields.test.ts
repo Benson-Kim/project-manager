@@ -28,7 +28,7 @@ const LONG_FIELDS: [form: string, field: string][] = [
   ["src/modules/objectives/components/objective-sheet.tsx", "qSuccess"],
   ["src/modules/parking-lot/components/parking-lot-item-sheet.tsx", "followUpActions"],
   ["src/modules/todo-items/components/todo-item-sheet.tsx", "notes"],
-  ["src/modules/daily-activities/components/daily-activity-sheet.tsx", "comments"],
+  ["src/modules/daily-activities/components/daily-activity-fields.tsx", "comments"],
 ];
 
 describe("long text fields take rich text", () => {

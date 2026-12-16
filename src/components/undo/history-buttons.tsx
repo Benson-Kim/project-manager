@@ -2,10 +2,10 @@
 
 import { UndoIcon } from "@/components/ui/action-icons";
 import { Button } from "@/components/ui/button";
-import { messages } from "@/lib/messages";
+import { pageHistory as pageHistoryMessages } from "@/lib/messages/common";
 import type { EditorHistory } from "./page-history";
 
-const H = messages.pageHistory;
+const H = pageHistoryMessages;
 
 const KEYS = {
   undo: { aria: "Control+Z", shown: H.shortcutUndo },

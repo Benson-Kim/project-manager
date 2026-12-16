@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { DIAGRAM_NAME_MAX, diagramSchema } from "../model/diagram";
 
 const idSchema = z.coerce.number().int().positive();

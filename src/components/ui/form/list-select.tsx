@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import { renamedValue, type LookupListKey } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { lookupLists as lookupListsMessages } from "@/lib/messages/common";
 import { ListEditorDialog } from "../data-view/list-editor-dialog";
 import { EDIT_LIST, ListOptions, useLookupLists } from "../lookup-lists";
 import { useFieldContext } from "./field";
@@ -114,7 +114,7 @@ export const ListSelect = forwardRef<HTMLSelectElement, ListSelectProps>(functio
       {children}
       <ListOptions list={list} current={current} currentLabel={currentLabel} />
       {canEdit && openEditor ? (
-        <option value={EDIT_LIST}>{messages.lookupLists.editInline}</option>
+        <option value={EDIT_LIST}>{lookupListsMessages.editInline}</option>
       ) : null}
     </Control>
   );

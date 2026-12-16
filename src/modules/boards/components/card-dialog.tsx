@@ -5,7 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Input, DatePicker } from "@/components/ui/form/inputs";
 import { Combobox } from "@/components/ui/form/combobox";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
+import {
+  errors as errorsMessages,
+  lookupLists as lookupListsMessages,
+} from "@/lib/messages/common";
 import { toDateInput } from "@/lib/format";
 import { OPTION_COLORS } from "@/lib/lookup-lists";
 import type { BoardView, BoardAssigneeRow } from "../schemas/board-view";
@@ -32,7 +36,7 @@ import { CardRequirementPanel } from "./card-requirement-panel";
 import { CardSourceSwitch, DeliverablePicker, type CardSource } from "./deliverable-source";
 import { notifySaved } from "@/lib/cross-window";
 import { ClientRecordAttachments } from "@/modules/file-storage/components/client-record-attachments";
-const M = messages.boards;
+const M = boardsMessages;
 const U = M.ui;
 export function CardDialog({
   board,
@@ -173,7 +177,7 @@ export function CardDialog({
             { value: "", label: U.noColor },
             ...OPTION_COLORS.map((color) => ({
               value: color,
-              label: messages.lookupLists.colors[color],
+              label: lookupListsMessages.colors[color],
             })),
           ]}
         />
@@ -214,7 +218,7 @@ function CardTodoAlert({ boardCardId, dueDate }: { boardCardId: number; dueDate:
           setTodo(result.data);
         } else setError(result.error.message);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   return (

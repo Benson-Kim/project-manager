@@ -6,7 +6,7 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
-import { messages } from "@/lib/messages";
+import { auth } from "@/lib/messages/common";
 import { changePasswordAction } from "@/modules/auth/actions";
 import { changePasswordInput } from "@/modules/auth/schemas/user";
 
@@ -34,24 +34,24 @@ export function ChangePasswordForm() {
     >
       <ErrorSummary message={serverError} />
       <Field
-        label={messages.auth.currentPassword}
+        label={auth.currentPassword}
         name="currentPassword"
         errors={errorsFor("currentPassword")}
       >
         <Input name="currentPassword" type="password" autoComplete="current-password" required />
       </Field>
-      <Field label={messages.auth.newPassword} name="newPassword" errors={errorsFor("newPassword")}>
+      <Field label={auth.newPassword} name="newPassword" errors={errorsFor("newPassword")}>
         <Input name="newPassword" type="password" autoComplete="new-password" required />
       </Field>
       <Field
-        label={messages.auth.confirmPassword}
+        label={auth.confirmPassword}
         name="confirmPassword"
         errors={errorsFor("confirmPassword")}
       >
         <Input name="confirmPassword" type="password" autoComplete="new-password" required />
       </Field>
       <Button type="submit" pending={pending}>
-        {pending ? messages.auth.changingPassword : messages.auth.changePassword}
+        {pending ? auth.changingPassword : auth.changePassword}
       </Button>
     </form>
   );

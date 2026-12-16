@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { visibilityScopeSchema } from "@/lib/visibility";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { actionLogLinksSchema } from "@/modules/meetings/governance-logs";
 import { minutesSectionKeySchema } from "@/modules/meetings/minutes-sections";
 

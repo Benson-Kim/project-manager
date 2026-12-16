@@ -1,13 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { DatePicker, Input, Select } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
+import { actions, confirmDelete as confirmDeleteMessages, feedback } from "@/lib/messages/common";
+import { financialControl, financials } from "@/lib/messages/financials";
 import { deleteTransactionAction, updateTransactionAction } from "../actions";
 import { rateOf } from "../calc/engine";
 import { fiscalYearLabel, fiscalYearOf, horizonYears } from "../calc/fiscal";
@@ -24,8 +26,8 @@ import { TRANSACTION_KINDS, type SheetDto, type TransactionDto } from "../schema
 import { commitmentChoices, supplierChoices } from "./transaction-choices";
 import { useFinancialAction } from "./use-financial-action";
 
-const M = messages.financials;
-const FC = messages.financialControl;
+const M = financials;
+const FC = financialControl;
 
 function transactionDraftOf(transaction: TransactionDto) {
   return {
@@ -70,6 +72,9 @@ export function TransactionSheet({
   const [state, setState] = useState(() => transactionDraftOf(transaction));
   const [shownRowVer, setShownRowVer] = useState(transaction.rowVer);
   const [dirty, setDirty] = useState(false);
+  const [showUnsaved, setShowUnsaved] = useState(false);
+  const pendingNavRef = useRef<(() => void) | null>(null);
+  const { markClean } = useUnsavedChangesGuard(dirty);
   const [formSeq, setFormSeq] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const action = useFinancialAction();
@@ -90,12 +95,43 @@ export function TransactionSheet({
       }
     }
   }
+  useEffect(() => {
+    function handleBeforeNavigate(e: Event) {
+      if (!dirty) return;
+      e.preventDefault();
+      const detail =
+        e instanceof CustomEvent ? (e.detail as { resume?: unknown } | undefined) : undefined;
+      pendingNavRef.current =
+        typeof detail?.resume === "function" ? (detail.resume as () => void) : null;
+      setShowUnsaved(true);
+    }
+    window.addEventListener("before-navigate", handleBeforeNavigate);
+    return () => window.removeEventListener("before-navigate", handleBeforeNavigate);
+  }, [dirty]);
+  const closeClean = () => {
+    markClean();
+    setDirty(false);
+    setShowUnsaved(false);
+    onOpenChange(false);
+  };
+  const requestClose = () => {
+    if (dirty) setShowUnsaved(true);
+    else closeClean();
+  };
+  const discardAndNavigate = () => {
+    const resume = pendingNavRef.current;
+    pendingNavRef.current = null;
+    closeClean();
+    resume?.();
+  };
   const change = (patch: Partial<typeof state>) => {
     setState((s) => ({ ...s, ...patch }));
     setDirty(true);
   };
   const reload = () => {
+    markClean();
     setDirty(false);
+    setShowUnsaved(false);
     setState(transactionDraftOf(transaction));
     setShownRowVer(transaction.rowVer);
     setFormSeq((seq) => seq + 1);
@@ -127,8 +163,7 @@ export function TransactionSheet({
         }),
       {
         onSuccess: () => {
-          setDirty(false);
-          onOpenChange(false);
+          closeClean();
         },
       },
     );
@@ -138,186 +173,202 @@ export function TransactionSheet({
     action.run(
       () => deleteTransactionAction({ transactionId: transaction.id, rowVer: shownRowVer }),
       {
-        success: messages.feedback.deleted,
+        success: feedback.deleted,
         onSuccess: () => {
-          setDirty(false);
           setConfirmDelete(false);
-          onOpenChange(false);
+          closeClean();
         },
       },
     );
   const err = action.fieldErrors;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={M.editTransaction(name)}>
-      <form
-        key={formSeq}
-        noValidate
-        onSubmit={submit}
-        className="flex flex-col gap-4"
-        data-testid="transaction-form"
+    <>
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+        title={M.editTransaction(name)}
       >
-        <ErrorSummary message={action.summary} />
-        {action.conflict ? (
-          <Button variant="secondary" onClick={reload}>
-            {M.reload}
-          </Button>
-        ) : null}
-        <fieldset disabled={!canEdit} className="flex flex-col gap-4">
-          <Field label={M.line} name="lineId" errors={err.lineId}>
-            <Select value={state.lineId} onChange={(e) => change({ lineId: e.target.value })}>
-              {sheet.lines.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.description}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={FC.po.kind} name="kind" errors={err.kind}>
-              <Select
-                value={state.kind}
-                onChange={(e) => {
-                  const kind = TRANSACTION_KINDS.find((k) => k === e.target.value) ?? "actual";
-                  change(
-                    kind === "committed" ? { kind, commitmentId: "", isForecast: "" } : { kind },
-                  );
-                }}
-              >
-                {TRANSACTION_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {FC.po.kinds[k]}
+        <form
+          key={formSeq}
+          noValidate
+          onSubmit={submit}
+          className="flex flex-col gap-4"
+          data-testid="transaction-form"
+        >
+          <ErrorSummary message={action.summary} />
+          {action.conflict ? (
+            <Button variant="secondary" onClick={reload}>
+              {M.reload}
+            </Button>
+          ) : null}
+          <fieldset disabled={!canEdit} className="flex flex-col gap-4">
+            <Field label={M.line} name="lineId" errors={err.lineId}>
+              <Select value={state.lineId} onChange={(e) => change({ lineId: e.target.value })}>
+                {sheet.lines.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.description}
                   </option>
                 ))}
               </Select>
             </Field>
-            {state.kind === "actual" ? (
-              <Field label={FC.po.drawsDown} name="commitmentId" errors={err.commitmentId}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={FC.po.kind} name="kind" errors={err.kind}>
                 <Select
-                  value={state.commitmentId}
-                  onChange={(e) => change({ commitmentId: e.target.value })}
+                  value={state.kind}
+                  onChange={(e) => {
+                    const kind = TRANSACTION_KINDS.find((k) => k === e.target.value) ?? "actual";
+                    change(
+                      kind === "committed" ? { kind, commitmentId: "", isForecast: "" } : { kind },
+                    );
+                  }}
                 >
-                  <option value="">{FC.po.noOrder}</option>
-                  {commitmentChoices(sheet, transaction.id).map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
+                  {TRANSACTION_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {FC.po.kinds[k]}
                     </option>
                   ))}
                 </Select>
               </Field>
-            ) : (
-              <div />
-            )}
-            <Field label={FC.po.reference} name="purchaseOrderRef" errors={err.purchaseOrderRef}>
-              <Input
-                value={state.purchaseOrderRef}
-                maxLength={100}
-                spellCheck={false}
-                onChange={(e) => change({ purchaseOrderRef: e.target.value })}
-              />
-            </Field>
-            <Field label={FC.po.supplier} name="supplierId" errors={err.supplierId}>
-              <Select
-                value={state.supplierId}
-                onChange={(e) => change({ supplierId: e.target.value })}
-              >
-                <option value="">{FC.po.lineSupplier}</option>
-                {supplierChoices(sheet, transaction.supplierId).map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label={M.date} name="date" errors={err.date}>
-              <DatePicker value={state.date} onChange={(e) => change({ date: e.target.value })} />
-            </Field>
-            <Field label={M.fiscalYear} name="fiscalYear" errors={err.fiscalYear}>
-              <Select
-                value={state.fiscalYear}
-                onChange={(e) => change({ fiscalYear: e.target.value })}
-              >
-                <option value="">
-                  {M.fiscalYearAuto}
-                  {derivedYear ? ` (${fiscalYearLabel(derivedYear, f.startMonth)})` : ""}
-                </option>
-                {years.map((y) => (
-                  <option key={y} value={y}>
-                    {fiscalYearLabel(y, f.startMonth)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label={M.reference} name="reference" errors={err.reference}>
-              <Input
-                value={state.reference}
-                maxLength={100}
-                spellCheck={false}
-                onChange={(e) => change({ reference: e.target.value })}
-              />
-            </Field>
-            <Field label={M.amountBeforeTax} name="amount" errors={err.amount}>
-              <Input
-                inputMode="decimal"
-                value={state.amount}
-                onChange={(e) => change({ amount: e.target.value })}
-              />
-            </Field>
-            {state.kind === "actual" ? (
-              <Field label={M.amountKind} name="isForecast" errors={err.isForecast}>
+              {state.kind === "actual" ? (
+                <Field label={FC.po.drawsDown} name="commitmentId" errors={err.commitmentId}>
+                  <Select
+                    value={state.commitmentId}
+                    onChange={(e) => change({ commitmentId: e.target.value })}
+                  >
+                    <option value="">{FC.po.noOrder}</option>
+                    {commitmentChoices(sheet, transaction.id).map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : (
+                <div />
+              )}
+              <Field label={FC.po.reference} name="purchaseOrderRef" errors={err.purchaseOrderRef}>
+                <Input
+                  value={state.purchaseOrderRef}
+                  maxLength={100}
+                  spellCheck={false}
+                  onChange={(e) => change({ purchaseOrderRef: e.target.value })}
+                />
+              </Field>
+              <Field label={FC.po.supplier} name="supplierId" errors={err.supplierId}>
                 <Select
-                  value={state.isForecast}
-                  onChange={(e) => change({ isForecast: e.target.value })}
+                  value={state.supplierId}
+                  onChange={(e) => change({ supplierId: e.target.value })}
                 >
-                  <option value="">{M.amountSpent}</option>
-                  <option value="true">{M.amountExpected}</option>
+                  <option value="">{FC.po.lineSupplier}</option>
+                  {supplierChoices(sheet, transaction.supplierId).map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
                 </Select>
               </Field>
+              <Field label={M.date} name="date" errors={err.date}>
+                <DatePicker value={state.date} onChange={(e) => change({ date: e.target.value })} />
+              </Field>
+              <Field label={M.fiscalYear} name="fiscalYear" errors={err.fiscalYear}>
+                <Select
+                  value={state.fiscalYear}
+                  onChange={(e) => change({ fiscalYear: e.target.value })}
+                >
+                  <option value="">
+                    {M.fiscalYearAuto}
+                    {derivedYear ? ` (${fiscalYearLabel(derivedYear, f.startMonth)})` : ""}
+                  </option>
+                  {years.map((y) => (
+                    <option key={y} value={y}>
+                      {fiscalYearLabel(y, f.startMonth)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={M.reference} name="reference" errors={err.reference}>
+                <Input
+                  value={state.reference}
+                  maxLength={100}
+                  spellCheck={false}
+                  onChange={(e) => change({ reference: e.target.value })}
+                />
+              </Field>
+              <Field label={M.amountBeforeTax} name="amount" errors={err.amount}>
+                <Input
+                  inputMode="decimal"
+                  value={state.amount}
+                  onChange={(e) => change({ amount: e.target.value })}
+                />
+              </Field>
+              {state.kind === "actual" ? (
+                <Field label={M.amountKind} name="isForecast" errors={err.isForecast}>
+                  <Select
+                    value={state.isForecast}
+                    onChange={(e) => change({ isForecast: e.target.value })}
+                  >
+                    <option value="">{M.amountSpent}</option>
+                    <option value="true">{M.amountExpected}</option>
+                  </Select>
+                </Field>
+              ) : null}
+            </div>
+            <Field label={M.description} name="description" errors={err.description}>
+              <Input
+                value={state.description}
+                maxLength={255}
+                onChange={(e) => change({ description: e.target.value })}
+              />
+            </Field>
+          </fieldset>
+          <p className="text-sm text-ink-muted tabular-nums" aria-live="polite">
+            {M.capturedRate}: {formatPercent(rate)} %
+            {cents !== null
+              ? ` · ${M.withTax}: ${formatMoney(applyRate(cents, rate), f.currency)}`
+              : ""}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {canEdit ? (
+              <Button type="submit" pending={action.pending} data-testid="save-transaction">
+                {actions.save}
+              </Button>
+            ) : null}
+            <Button type="button" variant="secondary" onClick={requestClose}>
+              {actions.cancel}
+            </Button>
+            {canDelete ? (
+              <Button
+                variant="danger"
+                data-testid="delete-transaction"
+                onClick={() => setConfirmDelete(true)}
+              >
+                {actions.delete}
+              </Button>
             ) : null}
           </div>
-          <Field label={M.description} name="description" errors={err.description}>
-            <Input
-              value={state.description}
-              maxLength={255}
-              onChange={(e) => change({ description: e.target.value })}
-            />
-          </Field>
-        </fieldset>
-        <p className="text-sm text-ink-muted tabular-nums" aria-live="polite">
-          {M.capturedRate}: {formatPercent(rate)} %
-          {cents !== null
-            ? ` · ${M.withTax}: ${formatMoney(applyRate(cents, rate), f.currency)}`
-            : ""}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {canEdit ? (
-            <Button type="submit" pending={action.pending} data-testid="save-transaction">
-              {messages.actions.save}
-            </Button>
-          ) : null}
-          <Button variant="secondary" onClick={() => onOpenChange(false)}>
-            {messages.actions.cancel}
-          </Button>
-          {canDelete ? (
-            <Button
-              variant="danger"
-              data-testid="delete-transaction"
-              onClick={() => setConfirmDelete(true)}
-            >
-              {messages.actions.delete}
-            </Button>
-          ) : null}
-        </div>
-      </form>
+        </form>
+        <ConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title={M.deleteTransaction(name)}
+          body={confirmDeleteMessages.body}
+          confirmLabel={actions.delete}
+          pending={action.pending}
+          onConfirm={remove}
+        />
+      </Sheet>
       <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={M.deleteTransaction(name)}
-        body={messages.confirmDelete.body}
-        confirmLabel={messages.actions.delete}
-        pending={action.pending}
-        onConfirm={remove}
+        open={showUnsaved}
+        onOpenChange={setShowUnsaved}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
+        onConfirm={discardAndNavigate}
+        pending={false}
       />
-    </Sheet>
+    </>
   );
 }

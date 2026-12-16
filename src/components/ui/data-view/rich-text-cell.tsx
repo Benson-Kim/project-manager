@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, datasheet as datasheetMessages } from "@/lib/messages/common";
+import { richText as richTextMessages } from "@/lib/messages/notes";
 import { Button } from "../button";
 import { AnchoredPanel, Dialog } from "../dialog";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
@@ -117,22 +118,22 @@ export function RichTextCell({
     >
       {mode === "panel" ? (
         <Button variant="secondary" onClick={() => setMode("zoom")}>
-          {messages.datasheet.largerEditor}
+          {datasheetMessages.largerEditor}
         </Button>
       ) : null}
       <Button variant="secondary" onClick={close}>
-        {messages.actions.cancel}
+        {actionsMessages.cancel}
       </Button>
       <Button onClick={() => void commit()} pending={saving} data-testid="rich-cell-save">
-        {messages.actions.save}
+        {actionsMessages.save}
       </Button>
     </div>
   );
 
   const preview = previewText(value);
   const hasImage = /<img\b/i.test(value);
-  const description = preview || (hasImage ? messages.richText.imageIndicator : "");
-  const editorLabel = messages.datasheet.editCell(header);
+  const description = preview || (hasImage ? richTextMessages.imageIndicator : "");
+  const editorLabel = datasheetMessages.editCell(header);
 
   return (
     <>
@@ -168,7 +169,7 @@ export function RichTextCell({
           </span>
         ) : hasImage ? (
           <span aria-hidden="true" className="text-ink-muted">
-            {messages.richText.imageIndicator}
+            {richTextMessages.imageIndicator}
           </span>
         ) : placeholder ? (
           <span aria-hidden="true" className="text-ink-muted print:hidden">

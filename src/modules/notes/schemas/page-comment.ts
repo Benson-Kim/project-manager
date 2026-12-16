@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { messages } from "@/lib/messages";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 
 /**
  * Review comments on a page (ADR-0084). A comment may quote the words it was raised on; the

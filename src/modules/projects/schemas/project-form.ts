@@ -12,8 +12,7 @@ import {
   personFormValues,
 } from "@/modules/people/schemas/person-ref";
 import type { ProjectRow } from "./project";
-import { PROGRESS_ROLLUP_MODES } from "@/modules/key-deliverables/schemas/wbs";
-import { WORKING_DAYS_MODES } from "@/modules/key-deliverables/schemas/work-calendar";
+import { PROGRESS_ROLLUP_MODES, WORKING_DAYS_MODES } from "@/lib/deliverable-modes";
 
 /** A setting the form may leave out or blank: either keeps the project's own (migration 131). */
 const keptChoice = <T extends readonly [string, ...string[]]>(values: T) =>

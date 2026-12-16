@@ -7,6 +7,7 @@ import { permissionCheck } from "@/lib/auth/rbac";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { guardProjectScope } from "@/lib/project-page-helpers";
 import { orNotFound, orNull } from "@/lib/row-access";
@@ -66,7 +67,11 @@ export default async function DeliverablesPage({
         listKeyDeliverables(projectId, p, session.userId, filters, size),
       ),
     ),
-    getListPreference(session.userId, "key-deliverables").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "key-deliverables"),
+      "deliverables.listPref",
+      null,
+    ),
     listStakeholderOptions(projectId, session.userId),
     openId ? orNull(getKeyDeliverableById(openId, session.userId)) : null,
     getProjectAccessInfo(projectId, session.userId),

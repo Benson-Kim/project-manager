@@ -8,7 +8,11 @@ import { moveBefore } from "@/components/ui/drag/pointer-drag";
 import { usePointerDrag } from "@/components/ui/drag/use-pointer-drag";
 import { Input, Select, Switch } from "@/components/ui/form/inputs";
 import { SaveDot } from "@/components/ui/save-dot";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  conflictRecovery as conflictRecoveryMessages,
+} from "@/lib/messages/common";
+import { minutesPrint as minutesPrintMessages } from "@/lib/messages/meetings";
 import type { MeetingWorkspace } from "../schemas/meeting";
 import {
   ACTION_ITEM_LAYOUTS,
@@ -47,14 +51,14 @@ import {
   type MinutesLayoutState,
 } from "./use-minutes-layout";
 
-const P = messages.minutesPrint;
+const P = minutesPrintMessages;
 
 const STATUS_TEXT: Record<LayoutSaveStatus, string> = {
   saved: P.saved,
   unsaved: P.unsaved,
   saving: P.saving,
   failed: P.saveFailed,
-  conflict: messages.conflictRecovery.status,
+  conflict: conflictRecoveryMessages.status,
 };
 
 const sectionId = (key: LayoutSectionKey) => LAYOUT_SECTION_KEYS.indexOf(key);
@@ -636,7 +640,7 @@ export function MinutesPrintLayout({
                       data-testid="print-layout-edit"
                       onClick={() => open(key)}
                     >
-                      {messages.actions.edit}
+                      {actionsMessages.edit}
                     </Button>
                   ) : null}
                 </div>

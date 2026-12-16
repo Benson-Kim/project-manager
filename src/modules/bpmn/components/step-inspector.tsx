@@ -5,7 +5,7 @@ import { BinIcon } from "@/components/ui/action-icons";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
-import { messages } from "@/lib/messages";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { RESPONSIBILITY_FRAMEWORKS } from "@/modules/stakeholders/schemas/responsibility-frameworks";
 import {
   diagramFramework,
@@ -25,7 +25,7 @@ import {
 } from "../model/edit";
 import type { DiagramEditor } from "./use-diagram-editor";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 const I = M.inspector;
 const GENERAL = ["role", "duration", "sla"] as const;
 const LABEL = "flex flex-col gap-0.5 text-[11px] text-ink-muted";

@@ -9,7 +9,13 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { previewText, type RichCellView } from "@/components/ui/data-view/datasheet";
 import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  feedback,
+} from "@/lib/messages/common";
+import { meetings, minutesPrint } from "@/lib/messages/meetings";
 import {
   deleteActionItemAction,
   deleteAgendaItemAction,
@@ -65,8 +71,8 @@ import { richFromViews } from "./minutes-rich";
 import { notifySaved } from "@/lib/cross-window";
 import { useEditGate } from "@/modules/edit-sessions/components/edit-presence";
 
-const M = messages.meetings;
-const P = messages.minutesPrint;
+const M = meetings;
+const P = minutesPrint;
 
 /** What the print layout needs beside the minutes: whose page it is and what it may become. */
 export interface MinutesPrintOptions {
@@ -125,9 +131,9 @@ const ENTITY = {
 const DELETE_BODY = {
   agenda: M.deleteAgendaBody,
   point: M.deletePointBody,
-  action: messages.confirmDelete.body,
-  followUp: messages.confirmDelete.body,
-  section: messages.confirmDelete.body,
+  action: confirmDeleteMessages.body,
+  followUp: confirmDeleteMessages.body,
+  section: confirmDeleteMessages.body,
 } as const;
 
 /**
@@ -295,7 +301,7 @@ export function MinutesEditor({
       }
       answer(result.data);
       focusSoon("agenda-heading");
-      announce(messages.feedback.deleted);
+      announce(feedback.deleted);
     });
   };
 
@@ -618,10 +624,10 @@ export function MinutesEditor({
                   {late ? <OverdueBadge /> : null}
                   <Link
                     href={`${meetingsHref}/${action.FromMeetingId}`}
-                    aria-label={M.openCarriedMeeting(action.FromSubject ?? messages.app.untitled)}
+                    aria-label={M.openCarriedMeeting(action.FromSubject ?? app.untitled)}
                     className="text-accent print:text-ink-muted"
                   >
-                    {M.carriedFrom(action.FromSubject ?? messages.app.untitled)}
+                    {M.carriedFrom(action.FromSubject ?? app.untitled)}
                   </Link>
                   <ActionStatusCell action={action} name={name} />
                 </li>
@@ -683,9 +689,9 @@ export function MinutesEditor({
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={target ? messages.confirmDelete.title(ENTITY[target.kind], target.name) : ""}
+        title={target ? confirmDeleteMessages.title(ENTITY[target.kind], target.name) : ""}
         body={target ? DELETE_BODY[target.kind] : ""}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actions.delete}
         onConfirm={confirmDelete}
         pending={busy}
       />

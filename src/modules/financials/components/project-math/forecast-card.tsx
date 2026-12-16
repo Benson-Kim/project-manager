@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { deliveryForecast } from "../../calc/project-analysis";
 import { toIsoDate, toNumber } from "../../calc/project-math";
 import { formatDay, formatDecimal, formatNumber } from "../../calc/project-format";
@@ -22,7 +22,7 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.forecast;
+const M = financials.projectMath.forecast;
 
 function initialForm(today?: string) {
   const start =

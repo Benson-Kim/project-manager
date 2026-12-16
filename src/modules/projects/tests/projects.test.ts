@@ -12,7 +12,6 @@ import {
   getProjectById,
   listProjectOptions,
   listProjects,
-  PROJECT_LIST_PAGE_MAX,
   searchProjects,
   updateProject,
 } from "../repository/projects";
@@ -125,28 +124,19 @@ describe("projects repository", () => {
     });
   });
 
-  it("project options read every page, so a project past the first 100 names is still offered", async () => {
-    const page = (from: number, count: number) =>
-      Array.from({ length: count }, (_, i) =>
-        dbRow({
-          ProjectId: from + i,
-          ProjectName: `Project ${from + i}`,
-          TotalCount: 215,
-          ActorAccess: "Viewer",
-        }),
-      );
-    execProc
-      .mockResolvedValueOnce(page(1, PROJECT_LIST_PAGE_MAX))
-      .mockResolvedValueOnce(page(101, PROJECT_LIST_PAGE_MAX))
-      .mockResolvedValueOnce(page(201, 15));
+  it("project options reads all visible projects in one lightweight proc call", async () => {
+    const sample = Array.from({ length: 215 }, (_, i) => ({
+      ProjectId: i + 1,
+      ProjectName: `Project ${i + 1}`,
+      ActorAccess: i % 3 === 0 ? "Manager" : "Viewer",
+    }));
+    execProc.mockResolvedValueOnce(sample);
     const options = await listProjectOptions(41);
     expect(options).toHaveLength(215);
+    expect(options[0]).toEqual({ id: 1, name: "Project 1", access: "Manager" });
     expect(options[214]).toEqual({ id: 215, name: "Project 215", access: "Viewer" });
-    expect(execProc.mock.calls.map(([, p]) => [p.Page, p.PageSize])).toEqual([
-      [1, PROJECT_LIST_PAGE_MAX],
-      [2, PROJECT_LIST_PAGE_MAX],
-      [3, PROJECT_LIST_PAGE_MAX],
-    ]);
+    expect(execProc).toHaveBeenCalledTimes(1);
+    expect(execProc).toHaveBeenCalledWith("usp_Project_ListOptions", { ActorUserId: 41 });
   });
 
   it("list rejects rows that break the contract", async () => {

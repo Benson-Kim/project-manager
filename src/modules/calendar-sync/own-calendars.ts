@@ -1,3 +1,4 @@
+import { registerTodoSavedHook } from "@/lib/todo-sync-hook";
 import { after } from "next/server";
 import { listMyCalendarConnections } from "./repository/calendar-connection";
 import { syncConnection } from "./sync-connection";
@@ -79,3 +80,5 @@ export async function queueOwnCalendarSync(userId: number): Promise<void> {
     }),
   );
 }
+
+registerTodoSavedHook(queueOwnCalendarSync);

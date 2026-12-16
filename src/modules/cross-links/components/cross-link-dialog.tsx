@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
-import { messages } from "@/lib/messages";
+import { crossLinks } from "@/lib/messages/admin";
+import { actions } from "@/lib/messages/common";
 import { MAX_LINK_NOTE_LEN, MAX_LINK_TITLE_LEN, type StickyColor } from "../schemas/location";
 import { createCrossLinkInput } from "../schemas/cross-link";
 import { StickyColorPicker } from "./sticky-color-picker";
@@ -73,21 +74,17 @@ function CrossLinkForm({
       const msg = titleCheck.error.issues[0]?.message ?? "";
       setLocalError(
         msg.includes("HTML")
-          ? messages.crossLinks.plainTextError
+          ? crossLinks.plainTextError
           : msg.includes("Required")
-            ? messages.crossLinks.requiredError
-            : messages.crossLinks.tooLongError,
+            ? crossLinks.requiredError
+            : crossLinks.tooLongError,
       );
       return;
     }
     const noteCheck = createCrossLinkInput.shape.noteText.safeParse(noteText);
     if (!noteCheck.success) {
       const msg = noteCheck.error.issues[0]?.message ?? "";
-      setLocalError(
-        msg.includes("HTML")
-          ? messages.crossLinks.plainTextError
-          : messages.crossLinks.tooLongError,
-      );
+      setLocalError(msg.includes("HTML") ? crossLinks.plainTextError : crossLinks.tooLongError);
       return;
     }
     await onSubmit({
@@ -101,18 +98,18 @@ function CrossLinkForm({
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-1.5 rounded-md border border-line bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
         <div className="truncate">
-          <span className="font-medium text-ink">{messages.crossLinks.dialogLinkFromLabel}: </span>
+          <span className="font-medium text-ink">{crossLinks.dialogLinkFromLabel}: </span>
           <span>{fromLabel}</span>
         </div>
         <div className="truncate">
-          <span className="font-medium text-ink">{messages.crossLinks.dialogLinkToLabel}: </span>
+          <span className="font-medium text-ink">{crossLinks.dialogLinkToLabel}: </span>
           <span>{toLabel}</span>
         </div>
       </div>
 
       <div className="space-y-1.5">
         <label htmlFor={titleId} className="block text-xs font-medium text-ink">
-          {messages.crossLinks.dialogLinkTitleLabel}
+          {crossLinks.dialogLinkTitleLabel}
         </label>
         <input
           id={titleId}
@@ -121,7 +118,7 @@ function CrossLinkForm({
           value={linkTitle}
           disabled={pending}
           autoFocus
-          placeholder={messages.crossLinks.dialogLinkTitlePlaceholder}
+          placeholder={crossLinks.dialogLinkTitlePlaceholder}
           onChange={(e) => {
             setLinkTitle(e.target.value);
             if (localError) setLocalError(null);
@@ -132,7 +129,7 @@ function CrossLinkForm({
 
       <div className="space-y-1.5">
         <label htmlFor={noteId} className="block text-xs font-medium text-ink">
-          {messages.crossLinks.dialogLinkNoteLabel}
+          {crossLinks.dialogLinkNoteLabel}
         </label>
         <textarea
           id={noteId}
@@ -140,7 +137,7 @@ function CrossLinkForm({
           maxLength={MAX_LINK_NOTE_LEN}
           value={noteText}
           disabled={pending}
-          placeholder={messages.crossLinks.dialogLinkNotePlaceholder}
+          placeholder={crossLinks.dialogLinkNotePlaceholder}
           onChange={(e) => {
             setNoteText(e.target.value);
             if (localError) setLocalError(null);
@@ -160,14 +157,14 @@ function CrossLinkForm({
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         {mode === "edit" && onRequestDelete ? (
           <Button type="button" variant="destructive" onClick={onRequestDelete} disabled={pending}>
-            {messages.crossLinks.deleteAction}
+            {crossLinks.deleteAction}
           </Button>
         ) : (
           <span />
         )}
         <DialogActions onCancel={onCancel}>
           <Button type="submit" pending={pending}>
-            {messages.actions.save}
+            {actions.save}
           </Button>
         </DialogActions>
       </div>
@@ -193,11 +190,7 @@ export function CrossLinkDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={
-        mode === "create"
-          ? messages.crossLinks.dialogCreateLinkTitle
-          : messages.crossLinks.dialogEditLinkTitle
-      }
+      title={mode === "create" ? crossLinks.dialogCreateLinkTitle : crossLinks.dialogEditLinkTitle}
     >
       {open ? (
         <CrossLinkForm

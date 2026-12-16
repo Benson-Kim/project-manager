@@ -14,14 +14,20 @@ import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  confirmDelete as confirmDeleteMessages,
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+} from "@/lib/messages/common";
+import { projects as projectsMessages } from "@/lib/messages/projects";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { toDateInput } from "@/lib/format";
 import { Panel } from "@/components/ui/panel";
 import { createProjectAction, deleteProjectAction, updateProjectAction } from "../actions";
 import type { ProjectRow } from "../schemas/project";
 import { projectFormSchema, updateProjectFormSchema } from "../schemas/project-form";
-import { PROGRESS_ROLLUP_MODES } from "@/modules/key-deliverables/schemas/wbs";
-import { WORKING_DAYS_MODES } from "@/modules/key-deliverables/schemas/work-calendar";
+import { PROGRESS_ROLLUP_MODES, WORKING_DAYS_MODES } from "@/lib/deliverable-modes";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { notifySaved } from "@/lib/cross-window";
 import { PersonPicker } from "@/modules/people/components/person-picker";
@@ -127,7 +133,7 @@ export function ProjectForm({
     event.preventDefault();
     const formElement = event.currentTarget;
     if (!form.validate(formElement)) {
-      setSummary(messages.errors.VALIDATION);
+      setSummary(errorsMessages.VALIDATION);
       return;
     }
     setSummary(null);
@@ -142,9 +148,9 @@ export function ProjectForm({
         notifySaved();
         toast({
           variant: "success",
-          title: project ? messages.feedback.saved : messages.feedback.created,
+          title: project ? feedbackMessages.saved : feedbackMessages.created,
         });
-        announce(project ? messages.feedback.saved : messages.feedback.created);
+        announce(project ? feedbackMessages.saved : feedbackMessages.created);
         if (project) router.refresh();
         else router.push(`/projects/${result.data.ProjectId}`);
       } else {
@@ -166,8 +172,8 @@ export function ProjectForm({
       if (result.ok) {
         clean();
         notifySaved();
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
+        toast({ variant: "success", title: feedbackMessages.deleted });
+        announce(feedbackMessages.deleted);
         router.push("/projects");
       } else {
         setSummary(result.error.message);
@@ -200,7 +206,7 @@ export function ProjectForm({
       {conflict ? (
         <div>
           <Button type="button" variant="secondary" onClick={reload}>
-            {messages.projects.reload}
+            {projectsMessages.reload}
           </Button>
         </div>
       ) : null}
@@ -220,12 +226,12 @@ export function ProjectForm({
 
       <fieldset disabled={!canEdit} className="flex flex-col gap-6">
         <Panel id="charter-heading" title="Project Identity">
-          <Field label={messages.projects.name} name="projectName" errors={form.errors.projectName}>
+          <Field label={projectsMessages.name} name="projectName" errors={form.errors.projectName}>
             <Input name="projectName" defaultValue={project?.ProjectName ?? ""} />
           </Field>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
-              label={messages.projects.manager}
+              label={projectsMessages.manager}
               name="projectManager"
               errors={form.errors.projectManager}
             >
@@ -239,7 +245,7 @@ export function ProjectForm({
               />
             </Field>
             <Field
-              label={messages.projects.businessAnalyst}
+              label={projectsMessages.businessAnalyst}
               name="businessAnalyst"
               errors={form.errors.businessAnalyst}
             >
@@ -253,7 +259,7 @@ export function ProjectForm({
               />
             </Field>
             <Field
-              label={messages.projects.sponsor}
+              label={projectsMessages.sponsor}
               name="projectSponsor"
               errors={form.errors.projectSponsor}
             >
@@ -267,37 +273,37 @@ export function ProjectForm({
               />
             </Field>
             <Field
-              label={messages.projects.dateOfProject}
+              label={projectsMessages.dateOfProject}
               name="dateOfProject"
               errors={form.errors.dateOfProject}
             >
               <DatePicker name="dateOfProject" defaultValue={toDateInput(project?.DateOfProject)} />
             </Field>
           </div>
-          <Field label={messages.projects.mandate} name="mandate" errors={form.errors.mandate}>
+          <Field label={projectsMessages.mandate} name="mandate" errors={form.errors.mandate}>
             <RichTextEditor name="mandate" defaultValue={project?.Mandate} />
           </Field>
           <Field
-            label={messages.projects.problemStatement}
+            label={projectsMessages.problemStatement}
             name="problemStatement"
             errors={form.errors.problemStatement}
           >
             <RichTextEditor name="problemStatement" defaultValue={project?.ProblemStatement} />
           </Field>
-          <Field label={messages.projects.currentState} name="currentState">
+          <Field label={projectsMessages.currentState} name="currentState">
             <RichTextEditor name="currentState" defaultValue={project?.CurrentState} />
           </Field>
-          <Field label={messages.projects.futureState} name="futureState">
+          <Field label={projectsMessages.futureState} name="futureState">
             <RichTextEditor name="futureState" defaultValue={project?.FutureState} />
           </Field>
-          <Field label={messages.projects.userImpact} name="userImpact">
+          <Field label={projectsMessages.userImpact} name="userImpact">
             <RichTextEditor name="userImpact" defaultValue={project?.UserImpact} />
           </Field>
         </Panel>
 
         <Panel
           id="business-case-heading"
-          title={messages.projects.businessCaseSection}
+          title={projectsMessages.businessCaseSection}
           testId="project-business-case"
           collapsible
           defaultOpen={hasBusinessCase}
@@ -306,7 +312,7 @@ export function ProjectForm({
               the whole row, would reach the same proc and read as "no objectives". */}
           <input type="hidden" name="objectiveAlignmentSet" value="on" />
           <Field
-            label={messages.projects.objectiveAlignment}
+            label={projectsMessages.objectiveAlignment}
             name="objectiveAlignment[]"
             errors={form.errors["objectiveAlignment[]"]}
           >
@@ -315,20 +321,16 @@ export function ProjectForm({
               name="objectiveAlignment[]"
               defaultValue={project?.ObjectiveAlignment ?? []}
               disabled={!canEdit}
-              removeLabel={messages.projects.removeObjective}
-              emptyPlaceholder={messages.projects.objectiveAlignmentEmpty}
+              removeLabel={projectsMessages.removeObjective}
+              emptyPlaceholder={projectsMessages.objectiveAlignmentEmpty}
               onChange={() => setIsDirty(true)}
             />
           </Field>
-          <Field
-            label={messages.projects.doNothing}
-            name="doNothing"
-            errors={form.errors.doNothing}
-          >
+          <Field label={projectsMessages.doNothing} name="doNothing" errors={form.errors.doNothing}>
             <RichTextEditor name="doNothing" defaultValue={project?.DoNothing} />
           </Field>
           <Field
-            label={messages.projects.alternativeSolutions}
+            label={projectsMessages.alternativeSolutions}
             name="alternativeSolutions"
             errors={form.errors.alternativeSolutions}
           >
@@ -338,48 +340,48 @@ export function ProjectForm({
             />
           </Field>
           <Field
-            label={messages.projects.expectedBenefits}
+            label={projectsMessages.expectedBenefits}
             name="expectedBenefits"
             errors={form.errors.expectedBenefits}
           >
             <RichTextEditor name="expectedBenefits" defaultValue={project?.ExpectedBenefits} />
           </Field>
           <Field
-            label={messages.projects.successMetrics}
+            label={projectsMessages.successMetrics}
             name="successMetrics"
             errors={form.errors.successMetrics}
           >
             <RichTextEditor name="successMetrics" defaultValue={project?.SuccessMetrics} />
           </Field>
           <Field
-            label={messages.projects.estimatedRoi}
+            label={projectsMessages.estimatedRoi}
             name="estimatedRoi"
             errors={form.errors.estimatedRoi}
           >
             <Input
               name="estimatedRoi"
               defaultValue={project?.EstimatedRoi ?? ""}
-              placeholder={messages.projects.estimatedRoiPlaceholder}
+              placeholder={projectsMessages.estimatedRoiPlaceholder}
             />
           </Field>
         </Panel>
 
         <Panel
           id="project-scope-heading"
-          title={messages.projects.scopeSection}
+          title={projectsMessages.scopeSection}
           testId="project-scope"
           collapsible
           defaultOpen={hasScope}
         >
           <Field
-            label={messages.projects.projectScope}
+            label={projectsMessages.projectScope}
             name="projectScope"
             errors={form.errors.projectScope}
           >
             <RichTextEditor name="projectScope" defaultValue={project?.ProjectScope} />
           </Field>
           <Field
-            label={messages.projects.keyDependencies}
+            label={projectsMessages.keyDependencies}
             name="keyDependencies"
             errors={form.errors.keyDependencies}
           >
@@ -389,10 +391,10 @@ export function ProjectForm({
 
         {milestones}
 
-        <Panel id="schedule-heading" title={messages.projects.scheduleSection}>
+        <Panel id="schedule-heading" title={projectsMessages.scheduleSection}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
-              label={messages.projects.phase}
+              label={projectsMessages.phase}
               name="projectPhase"
               errors={form.errors.projectPhase}
             >
@@ -402,11 +404,11 @@ export function ProjectForm({
                 name="projectPhase"
                 defaultValue={project?.ProjectPhase ?? ""}
               >
-                <option value="">{messages.projects.none}</option>
+                <option value="">{projectsMessages.none}</option>
               </ListSelect>
             </Field>
             <Field
-              label={messages.projects.status}
+              label={projectsMessages.status}
               name="projectStatus"
               errors={form.errors.projectStatus}
             >
@@ -416,21 +418,21 @@ export function ProjectForm({
                 name="projectStatus"
                 defaultValue={project?.ProjectStatus ?? ""}
               >
-                <option value="">{messages.projects.none}</option>
+                <option value="">{projectsMessages.none}</option>
               </ListSelect>
             </Field>
             <Field
-              label={messages.projects.startDate}
+              label={projectsMessages.startDate}
               name="startDate"
               errors={form.errors.startDate}
             >
               <DatePicker name="startDate" defaultValue={toDateInput(project?.StartDate)} />
             </Field>
-            <Field label={messages.projects.endDate} name="endDate" errors={form.errors.endDate}>
+            <Field label={projectsMessages.endDate} name="endDate" errors={form.errors.endDate}>
               <DatePicker name="endDate" defaultValue={toDateInput(project?.EndDate)} />
             </Field>
             <Field
-              label={messages.projects.estimatedCompletion}
+              label={projectsMessages.estimatedCompletion}
               name="estimatedCompletionDate"
               errors={form.errors.estimatedCompletionDate}
             >
@@ -440,7 +442,7 @@ export function ProjectForm({
               />
             </Field>
             <Field
-              label={messages.keyDeliverables.schedule.workingDays}
+              label={keyDeliverablesMessages.schedule.workingDays}
               name="workingDaysMode"
               errors={form.errors.workingDaysMode}
             >
@@ -451,13 +453,13 @@ export function ProjectForm({
               >
                 {WORKING_DAYS_MODES.map((mode) => (
                   <option key={mode} value={mode}>
-                    {messages.keyDeliverables.schedule.workingDaysModes[mode]}
+                    {keyDeliverablesMessages.schedule.workingDaysModes[mode]}
                   </option>
                 ))}
               </Select>
             </Field>
             <Field
-              label={messages.keyDeliverables.schedule.rollupMode}
+              label={keyDeliverablesMessages.schedule.rollupMode}
               name="progressRollupMode"
               errors={form.errors.progressRollupMode}
             >
@@ -468,21 +470,21 @@ export function ProjectForm({
               >
                 {PROGRESS_ROLLUP_MODES.map((mode) => (
                   <option key={mode} value={mode}>
-                    {messages.keyDeliverables.schedule.rollupModes[mode]}
+                    {keyDeliverablesMessages.schedule.rollupModes[mode]}
                   </option>
                 ))}
               </Select>
             </Field>
           </div>
-          <Field label={messages.projects.statusComments} name="projectStatusCom">
+          <Field label={projectsMessages.statusComments} name="projectStatusCom">
             <Textarea name="projectStatusCom" defaultValue={project?.ProjectStatusCom ?? ""} />
           </Field>
         </Panel>
 
-        <Panel id="details-heading" title={messages.projects.detailsSection}>
+        <Panel id="details-heading" title={projectsMessages.detailsSection}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
-              label={messages.projects.priority}
+              label={projectsMessages.priority}
               name="projectPriority"
               errors={form.errors.projectPriority}
             >
@@ -492,11 +494,11 @@ export function ProjectForm({
                 name="projectPriority"
                 defaultValue={project?.ProjectPriority ?? ""}
               >
-                <option value="">{messages.projects.none}</option>
+                <option value="">{projectsMessages.none}</option>
               </ListSelect>
             </Field>
             <Field
-              label={messages.projects.riskLevel}
+              label={projectsMessages.riskLevel}
               name="riskLevel"
               errors={form.errors.riskLevel}
             >
@@ -506,37 +508,37 @@ export function ProjectForm({
                 name="riskLevel"
                 defaultValue={project?.RiskLevel ?? ""}
               >
-                <option value="">{messages.projects.none}</option>
+                <option value="">{projectsMessages.none}</option>
               </ListSelect>
             </Field>
             <Field
-              label={messages.projects.existingBusinessModel}
+              label={projectsMessages.existingBusinessModel}
               name="existBusMod"
               errors={form.errors.existBusMod}
             >
               <Input name="existBusMod" defaultValue={project?.ExistBusMod ?? ""} />
             </Field>
           </div>
-          <Field label={messages.projects.docs} name="projectDocs">
+          <Field label={projectsMessages.docs} name="projectDocs">
             <Textarea name="projectDocs" defaultValue={project?.ProjectDocs ?? ""} />
           </Field>
           <Switch
             name="similarProject"
-            label={messages.projects.similarProject}
+            label={projectsMessages.similarProject}
             defaultChecked={project?.SimilarProject ?? false}
           />
         </Panel>
 
-        <Panel id="financing-heading" title={messages.projects.financingSection}>
+        <Panel id="financing-heading" title={projectsMessages.financingSection}>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Switch name="do" label={messages.projects.flagDo} defaultChecked={project?.DO} />
-            <Switch name="da" label={messages.projects.flagDa} defaultChecked={project?.DA} />
-            <Switch name="das" label={messages.projects.flagDas} defaultChecked={project?.DAS} />
-            <Switch name="a1" label={messages.projects.flagA1} defaultChecked={project?.A1} />
+            <Switch name="do" label={projectsMessages.flagDo} defaultChecked={project?.DO} />
+            <Switch name="da" label={projectsMessages.flagDa} defaultChecked={project?.DA} />
+            <Switch name="das" label={projectsMessages.flagDas} defaultChecked={project?.DAS} />
+            <Switch name="a1" label={projectsMessages.flagA1} defaultChecked={project?.A1} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
-              label={messages.projects.poRequisitionStatus}
+              label={projectsMessages.poRequisitionStatus}
               name="poRequisitionStatus"
               errors={form.errors.poRequisitionStatus}
             >
@@ -546,11 +548,11 @@ export function ProjectForm({
                 name="poRequisitionStatus"
                 defaultValue={project?.PoRequisitionStatus ?? ""}
               >
-                <option value="">{messages.projects.none}</option>
+                <option value="">{projectsMessages.none}</option>
               </ListSelect>
             </Field>
             <Field
-              label={messages.projects.requisitionStatus}
+              label={projectsMessages.requisitionStatus}
               name="requisitionStatus"
               errors={form.errors.requisitionStatus}
             >
@@ -560,20 +562,20 @@ export function ProjectForm({
                 name="requisitionStatus"
                 defaultValue={project?.RequisitionStatus ?? ""}
               >
-                <option value="">{messages.projects.none}</option>
+                <option value="">{projectsMessages.none}</option>
               </ListSelect>
             </Field>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
-              label={messages.projects.financingSource}
+              label={projectsMessages.financingSource}
               name="financingSource"
               errors={form.errors.financingSource}
             >
               <Input name="financingSource" defaultValue={project?.FinancingSource ?? ""} />
             </Field>
             <Field
-              label={messages.projects.financingCost}
+              label={projectsMessages.financingCost}
               name="financingCost"
               errors={form.errors.financingCost}
             >
@@ -584,7 +586,7 @@ export function ProjectForm({
               />
             </Field>
             <Field
-              label={messages.projects.recurrentCost}
+              label={projectsMessages.recurrentCost}
               name="recurrentCost"
               errors={form.errors.recurrentCost}
             >
@@ -597,10 +599,10 @@ export function ProjectForm({
           </div>
           <Switch
             name="purchaseEquipment"
-            label={messages.projects.purchaseEquipment}
+            label={projectsMessages.purchaseEquipment}
             defaultChecked={project?.PurchaseEquipment}
           />
-          <Field label={messages.projects.equipmentNotes} name="equipmentNotes">
+          <Field label={projectsMessages.equipmentNotes} name="equipmentNotes">
             <Textarea name="equipmentNotes" defaultValue={project?.EquipmentNotes ?? ""} />
           </Field>
         </Panel>
@@ -609,11 +611,11 @@ export function ProjectForm({
       <div className="flex flex-wrap items-center gap-2">
         {canEdit ? (
           <Button type="submit" pending={pending} data-testid="project-save">
-            {messages.actions.save}
+            {actionsMessages.save}
           </Button>
         ) : null}
         <Button type="button" variant="secondary" onClick={back}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
         {project && canDelete ? (
           <Button
@@ -622,7 +624,7 @@ export function ProjectForm({
             data-testid="project-delete"
             onClick={() => setConfirmDelete(true)}
           >
-            {messages.actions.delete}
+            {actionsMessages.delete}
           </Button>
         ) : null}
       </div>
@@ -631,9 +633,9 @@ export function ProjectForm({
         <ConfirmDialog
           open={confirmDelete}
           onOpenChange={setConfirmDelete}
-          title={messages.confirmDelete.title(messages.projects.entity, project.ProjectName)}
-          body={messages.confirmDelete.body}
-          confirmLabel={messages.actions.delete}
+          title={confirmDeleteMessages.title(projectsMessages.entity, project.ProjectName)}
+          body={confirmDeleteMessages.body}
+          confirmLabel={actionsMessages.delete}
           onConfirm={onDelete}
           pending={pending}
         />
@@ -644,9 +646,9 @@ export function ProjectForm({
           setShowUnsaved(open);
           if (!open) pendingNavRef.current = null;
         }}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedbackMessages.unsavedChangesTitle}
+        body={feedbackMessages.unsavedChangesBody}
+        confirmLabel={feedbackMessages.discard}
         onConfirm={discardAndNavigate}
       />
     </form>

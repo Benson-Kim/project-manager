@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
@@ -10,7 +11,13 @@ import { SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+} from "@/lib/messages/common";
+import { markup as markupMessages } from "@/lib/messages/diagrams";
+import { notes as notesMessages } from "@/lib/messages/notes";
 import {
   createNoteAction,
   createNoteSectionAction,
@@ -71,7 +78,9 @@ import { draftFromPage } from "../../notebook/template-draft";
 import type { PageTemplate } from "../../notebook/templates";
 import { BlockList } from "./block-list";
 import { ImageDock } from "./image-dock";
-import { ImageEditor } from "./image-editor";
+const ImageEditor = dynamic(() => import("./image-editor").then((m) => m.ImageEditor), {
+  ssr: false,
+});
 import type { PageBlockViews } from "./block-views";
 import { FormatBar } from "./format-bar";
 import {
@@ -89,7 +98,7 @@ import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
 import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
 import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
 
-const M = messages.notes;
+const M = notesMessages;
 
 export interface NotebookWorkspaceProps {
   note: NoteRow;
@@ -319,7 +328,7 @@ export function NotebookWorkspace({
             failed(result.error);
           }
         } catch {
-          failed({ code: "INTERNAL", message: messages.errors.INTERNAL });
+          failed({ code: "INTERNAL", message: errorsMessages.INTERNAL });
         }
       }),
     [failed, router, toast],
@@ -391,11 +400,11 @@ export function NotebookWorkspace({
           setWrittenNote(renamed.data.RowVer);
         }
 
-        toast({ variant: "success", title: messages.feedback.saved });
+        toast({ variant: "success", title: feedbackMessages.saved });
         router.refresh();
         notifySaved();
       } catch {
-        failed({ code: "INTERNAL", message: messages.errors.INTERNAL });
+        failed({ code: "INTERNAL", message: errorsMessages.INTERNAL });
       } finally {
         savingPageRef.current = false;
       }
@@ -760,7 +769,7 @@ export function NotebookWorkspace({
           rowVer: tabRowVer(tab),
         }),
       (updated) => setWrittenTabs((written) => ({ ...written, [sectionId]: updated.RowVer })),
-      messages.feedback.saved,
+      feedbackMessages.saved,
     );
   };
 
@@ -858,7 +867,7 @@ export function NotebookWorkspace({
           setWrittenNote(updated.RowVer);
         }
       },
-      messages.feedback.saved,
+      feedbackMessages.saved,
     );
 
   const removeNotebook = () => {
@@ -870,7 +879,7 @@ export function NotebookWorkspace({
           rowVer: shelfToDelete.RowVer,
         }),
       () => setShelfToDelete(null),
-      messages.feedback.deleted,
+      feedbackMessages.deleted,
     );
   };
 
@@ -878,7 +887,7 @@ export function NotebookWorkspace({
     run(
       () => moveNoteToNotebookAction({ noteId: note.NoteId, notebookId, rowVer: noteRowVer }),
       (updated) => setWrittenNote(updated.RowVer),
-      messages.feedback.saved,
+      feedbackMessages.saved,
     );
 
   const addPage = () =>
@@ -1031,7 +1040,7 @@ export function NotebookWorkspace({
                   rowVer: shelf.RowVer,
                 }),
               undefined,
-              messages.feedback.saved,
+              feedbackMessages.saved,
             )
           }
           onRenameNote={renameTreeNote}
@@ -1271,7 +1280,7 @@ export function NotebookWorkspace({
           body={M.deletePageConfirm(
             pages.find((p) => p.NoteTabId === pageToDelete)?.Title ?? M.page,
           )}
-          confirmLabel={messages.actions.delete}
+          confirmLabel={actionsMessages.delete}
           pending={pending}
           onConfirm={removePage}
         />
@@ -1286,7 +1295,7 @@ export function NotebookWorkspace({
           }}
           title={M.deleteTab}
           body={M.deleteTabConfirm(deletingTab?.Title ?? M.tab, deletingTabPages)}
-          confirmLabel={messages.actions.delete}
+          confirmLabel={actionsMessages.delete}
           pending={pending}
           onConfirm={removeTab}
         />
@@ -1306,7 +1315,7 @@ export function NotebookWorkspace({
           onOpenChange={(open) => !open && setShelfToDelete(null)}
           title={M.deleteNotebook}
           body={M.deleteNotebookConfirm}
-          confirmLabel={messages.actions.delete}
+          confirmLabel={actionsMessages.delete}
           pending={pending}
           onConfirm={removeNotebook}
         />
@@ -1316,7 +1325,7 @@ export function NotebookWorkspace({
           onOpenChange={(open) => !open && setConfirm(null)}
           title={M.deleteNote}
           body={M.deleteNoteConfirm}
-          confirmLabel={messages.actions.delete}
+          confirmLabel={actionsMessages.delete}
           pending={pending}
           onConfirm={removeNote}
         />
@@ -1329,9 +1338,9 @@ export function NotebookWorkspace({
               setLeaving(false);
             }
           }}
-          title={messages.feedback.unsavedChangesTitle}
+          title={feedbackMessages.unsavedChangesTitle}
           body={M.unsavedWork(draft.dirty ? unsavedPageTitle : null, noteTitleDirty)}
-          confirmLabel={messages.feedback.discard}
+          confirmLabel={feedbackMessages.discard}
           onConfirm={() => {
             const resume = resumeNav.current;
             resumeNav.current = null;
@@ -1345,7 +1354,7 @@ export function NotebookWorkspace({
           onOpenChange={(open) => !open && setAfterDiscard(null)}
           title={M.discardTitle}
           body={M.unsavedWork(unsavedPageTitle, false)}
-          confirmLabel={messages.feedback.discard}
+          confirmLabel={feedbackMessages.discard}
           onConfirm={() => {
             const next = afterDiscard;
             setAfterDiscard(null);
@@ -1401,7 +1410,7 @@ export function NotebookWorkspace({
                 markup: edit.markup,
               }));
               purgeRef.current = [...purgeRef.current, ...edit.purge].slice(-50);
-              toast({ variant: "success", title: messages.markup.saved });
+              toast({ variant: "success", title: markupMessages.saved });
             }}
           />
         ) : null}

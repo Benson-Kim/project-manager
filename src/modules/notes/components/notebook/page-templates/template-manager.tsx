@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form/inputs";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { pageTemplates as pageTemplatesMessages } from "@/lib/messages/notes";
 import {
   matchesTemplateSearch,
   type TemplateEntry,
@@ -12,7 +12,7 @@ import {
 } from "../../../notebook/template-library";
 import { GROUP_TITLES } from "./template-chooser";
 
-const M = messages.pageTemplates;
+const M = pageTemplatesMessages;
 
 export interface TemplateManagerActions {
   onNew: () => void;

@@ -234,6 +234,7 @@ const EXEMPT: Record<string, string> = {
   usp_RequirementLinkRule_Set: "app-wide settings, not project data; checks the Admin role itself",
   usp_Project_Create: "any user may create a project; the creator becomes its Manager",
   usp_Project_List: "filters to Admin-or-assigned projects instead of asserting one",
+  usp_Project_ListOptions: "filters to Admin-or-assigned projects instead of asserting one",
   usp_Project_Search: "filters to Admin-or-assigned projects instead of asserting one",
   usp_Search_Global:
     "filters every branch to active projects the actor can read via ufn_AccessLevel_Resolve (plus shared projectless keywords) and p.IsDeleted = 0; enforced by search-sql-guardrails.test.ts",
@@ -486,6 +487,8 @@ const VERB_BY_PROC: Record<string, string> = {
   usp_ProductDescription_ListForTransfer: "read",
   // The product register's tiles read the register.
   usp_ProductDescription_Summary: "read",
+  usp_Financial_ExportProject: "read",
+  usp_ResponsibilityAssignment_SetBatch: "update",
   usp_RequirementLink_Create: "update",
   usp_RequirementLink_Delete: "update",
   usp_Requirement_DeleteImpact: "delete",

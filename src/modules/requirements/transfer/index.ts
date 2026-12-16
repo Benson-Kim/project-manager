@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { execProcSets, execProcTx, type DbTransaction, type ProcParams } from "@/lib/db";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
-import { defineTransfer } from "@/modules/transfer/registry";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
+import { defineTransfer } from "@/lib/transfer/registry";
 import { moscowSchema } from "../schemas/moscow";
 import { requirementTypeSchema } from "../schemas/requirement-types";
 import {

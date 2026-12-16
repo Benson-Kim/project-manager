@@ -16,10 +16,13 @@ import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-select";
 import { VisibilitySelect } from "@/components/ui/form/visibility-select";
+import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { dayInZone, resolveTimeZone } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
+import { visibility as visibilityMessages } from "@/lib/messages/projects";
 import type { VisibilityScope } from "@/lib/visibility";
 import { deleteGovernanceReportAction, startGovernanceReportAction } from "../actions";
 import { expandDocumentNumber } from "../domain/doc-number";
@@ -32,7 +35,7 @@ import {
 } from "../schemas/report";
 import type { PickerOption } from "./picker-option";
 
-const R = messages.governance.reports;
+const R = governanceMessages.reports;
 
 const defaultToday = () => dayInZone(resolveTimeZone());
 
@@ -167,10 +170,12 @@ export function GovernanceReportsHub({
       try {
         await work();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
+
+  useUnsavedChangesGuard(adding);
 
   function startReport() {
     run(async () => {
@@ -337,7 +342,7 @@ export function GovernanceReportsHub({
                 onChange={(e) => set("clientName", e.target.value)}
               />
             </Field>
-            <Field label={messages.visibility.label} name="visibilityScope">
+            <Field label={visibilityMessages.label} name="visibilityScope">
               <VisibilitySelect
                 value={form.visibilityScope}
                 onChange={(value) => set("visibilityScope", value)}
@@ -359,7 +364,7 @@ export function GovernanceReportsHub({
                 variant="secondary"
                 onClick={() => setAdding(false)}
               >
-                {messages.actions.cancel}
+                {actionsMessages.cancel}
               </Button>
               <Button
                 type="button"

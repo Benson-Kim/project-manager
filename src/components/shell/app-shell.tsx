@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Sheet } from "@/components/ui/dialog";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
 import { DueAlarmsHost } from "@/components/ui/alert-bell";
 import { useAlertPoller } from "@/modules/todo-items/components/use-alert-poller";
 import { useAnnouncer } from "../ui/announcer";
@@ -84,7 +84,7 @@ export function AppShell({
             href="#main"
             className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-(--z-toast) focus:rounded-md focus:bg-surface focus:p-3"
           >
-            {messages.app.skipToContent}
+            {app.skipToContent}
           </a>
           {/* useSearchParams requires a Suspense boundary at build time */}
           <Suspense fallback={null}>
@@ -95,7 +95,7 @@ export function AppShell({
           {/* Desktop sidebar */}
           <nav
             id={SIDEBAR_ID}
-            aria-label={messages.app.menu}
+            aria-label={app.menu}
             data-testid="sidebar"
             className="sticky top-0 hidden h-dvh w-60 shrink-0 overflow-x-clip bg-surface-raised p-3 transition-[width] duration-150 motion-reduce:transition-none md:block rail:w-18"
           >
@@ -109,8 +109,8 @@ export function AppShell({
           </nav>
 
           {/* Mobile drawer */}
-          <Sheet open={drawerOpen} onOpenChange={setDrawerOpen} title={messages.app.menu}>
-            <nav aria-label={messages.app.menu} className="-mx-1 min-h-[60dvh]">
+          <Sheet open={drawerOpen} onOpenChange={setDrawerOpen} title={app.menu}>
+            <nav aria-label={app.menu} className="-mx-1 min-h-[60dvh]">
               <SidebarContent
                 canCreateProject={canCreateProject}
                 canCreateDailyActivity={canCreateDailyActivity}
@@ -134,7 +134,7 @@ export function AppShell({
               <header className="sticky top-0 z-(--z-dialog) flex h-14 items-center gap-1 border border-line bg-surface px-2.5 sm:px-4 py-3 rounded-t-md [background-image:linear-gradient(to_bottom,var(--surface-raised),var(--surface))] [:root:fullscreen_&]:hidden [:root[data-canvas-fullscreen]_&]:hidden">
                 <button
                   type="button"
-                  aria-label={messages.app.menu}
+                  aria-label={app.menu}
                   data-testid="open-drawer"
                   className="flex min-h-9 min-w-9 items-center justify-center rounded-md text-ink-muted hover:bg-hover md:hidden"
                   onClick={() => setDrawerOpen(true)}

@@ -62,22 +62,22 @@ export default async function MeetingPage({
   const meetingId = parseProjectId(rawMeetingId);
   if (projectId === null || meetingId === null) notFound();
 
-  const [workspace, roster, access] = await Promise.all([
+  const [workspace, roster, access, project, templates, today] = await Promise.all([
     orNotFound(getMeetingWorkspace(meetingId, session.userId)),
     orNotFound(getMeetingRoster(meetingId, session.userId)),
     getProjectAccessInfo(projectId, session.userId),
+    getProjectById(projectId, session.userId),
+    listPrintTemplates(session.userId, projectId),
+    viewerToday(),
   ]);
   const allows = permissionCheck(access);
   if (!allows("meetings:read")) notFound();
   const meeting = guardProjectScope(workspace.meeting, projectId);
   if (!meeting) notFound();
-  const [taskOptions, project, templates] = await Promise.all([
+  const taskOptions =
     allows("meetings:update") && allows("key-deliverables:read")
-      ? listDeliverableOptions(projectId, session.userId)
-      : [],
-    getProjectById(projectId, session.userId),
-    listPrintTemplates(session.userId, projectId),
-  ]);
+      ? await listDeliverableOptions(projectId, session.userId)
+      : [];
   const meetingViews = Object.fromEntries(
     (["Objective", "Description", "Conclusion"] as const).flatMap((field) => {
       const html = meeting[field];
@@ -160,7 +160,7 @@ export default async function MeetingPage({
                           pointViews={pointViews}
                           sectionViews={sectionViews}
                           roster={roster.entries}
-                          today={await viewerToday()}
+                          today={today}
                           meetingsHref={listHref}
                           canCreate={allows("meetings:create")}
                           canEdit={allows("meetings:update")}

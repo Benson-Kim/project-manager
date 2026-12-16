@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Chevron } from "@/components/ui/chevron";
 import { usePopoverPlacement } from "@/components/ui/popover-placement";
 import { ToolbarHint } from "@/components/ui/rich-text/toolbar-hint";
-import { messages } from "@/lib/messages";
+import { markup as markupMessages } from "@/lib/messages/diagrams";
 import {
   GALLERY,
   GALLERY_GROUPS,
@@ -16,7 +16,7 @@ import {
   type GalleryItem,
 } from "@/lib/markup/shape-catalogue";
 
-const T = messages.markup;
+const T = markupMessages;
 
 /** Little drawings for the tools that sit among the shapes. */
 const TOOL_PATHS: Record<"pen" | "highlight" | "text", string> = {

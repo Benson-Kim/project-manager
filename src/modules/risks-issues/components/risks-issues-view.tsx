@@ -17,7 +17,8 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import type { ListLayout } from "@/lib/list-layout";
 import type { OptionColor } from "@/lib/lookup-lists";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { app as appMessages } from "@/lib/messages/common";
+import { risksIssues as risksIssuesMessages } from "@/lib/messages/projects";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
 import { createRiskIssueAction, updateRiskIssueAction, deleteRiskIssueAction } from "../actions";
@@ -34,16 +35,16 @@ import { RiskIssueToolbar } from "./risk-issue-toolbar";
 
 export type RiskIssueListItem = WithRichViews<RiskIssueListRow, "Description" | "MitigationPlan">;
 type Row = RiskIssueListItem;
-const P = messages.risksIssues.placeholders;
+const P = risksIssuesMessages.placeholders;
 
 /** The record's own words, for a row label or a title; the field holds HTML (ADR-0025). */
 export const riskIssueLabel = (row: { Description: string | null }) =>
-  richTextToPlain(row.Description) || messages.app.untitled;
+  richTextToPlain(row.Description) || appMessages.untitled;
 
 export const riskIssueColumns: DataViewColumn<Row>[] = [
   richTextColumn({
     key: "Description",
-    header: messages.risksIssues.description,
+    header: risksIssuesMessages.description,
     priority: 1,
     field: "description",
     value: (r) => r.Description,
@@ -53,7 +54,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   // A new record is a Risk until someone says otherwise; both labels are locked (migration 049).
   listColumn({
     key: "Category",
-    header: messages.risksIssues.category,
+    header: risksIssuesMessages.category,
     priority: 1,
     field: "category",
     list: "risk-issue.category",
@@ -63,7 +64,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Status",
-    header: messages.risksIssues.status,
+    header: risksIssuesMessages.status,
     priority: 1,
     field: "status",
     list: "risk-issue.status",
@@ -73,7 +74,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Priority",
-    header: messages.risksIssues.priority,
+    header: risksIssuesMessages.priority,
     priority: 2,
     field: "priority",
     list: "risk-issue.priority",
@@ -82,7 +83,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Impact",
-    header: messages.risksIssues.impact,
+    header: risksIssuesMessages.impact,
     priority: 2,
     field: "impact",
     list: "risk-issue.impact",
@@ -91,7 +92,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "Probability",
-    header: messages.risksIssues.probability,
+    header: risksIssuesMessages.probability,
     priority: 3,
     field: "probability",
     list: "risk-issue.probability",
@@ -100,7 +101,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "Owner",
-    header: messages.risksIssues.owner,
+    header: risksIssuesMessages.owner,
     priority: 2,
     field: RISK_ISSUE_OWNER.field,
     value: RISK_ISSUE_OWNER.label,
@@ -109,7 +110,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   }),
   dateColumn({
     key: "DateIdentified",
-    header: messages.risksIssues.dateIdentified,
+    header: risksIssuesMessages.dateIdentified,
     priority: 3,
     field: "dateIdentified",
     value: (r) => r.DateIdentified,
@@ -117,7 +118,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   }),
   dateColumn({
     key: "DueDate",
-    header: messages.risksIssues.dueDate,
+    header: risksIssuesMessages.dueDate,
     priority: 2,
     field: "dueDate",
     value: (r) => r.DueDate,
@@ -125,7 +126,7 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
   }),
   richTextColumn({
     key: "MitigationPlan",
-    header: messages.risksIssues.mitigationPlan,
+    header: risksIssuesMessages.mitigationPlan,
     priority: 3,
     field: "mitigationPlan",
     value: (r) => r.MitigationPlan,
@@ -196,7 +197,7 @@ export function RisksIssuesView({
           <div
             aria-label={
               isClosed(row.Status)
-                ? `${riskIssueLabel(row)}, ${messages.risksIssues.closed}`
+                ? `${riskIssueLabel(row)}, ${risksIssuesMessages.closed}`
                 : riskIssueLabel(row)
             }
             className={[
@@ -230,7 +231,7 @@ export function RisksIssuesView({
           : undefined,
       }}
       renderToolbar={(viewToggle) => <RiskIssueToolbar>{viewToggle}</RiskIssueToolbar>}
-      empty={listEmptyState(filtersActive, messages.risksIssues.emptyBody, newItemAction)}
+      empty={listEmptyState(filtersActive, risksIssuesMessages.emptyBody, newItemAction)}
     />
   );
 }

@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
@@ -63,7 +64,11 @@ export default async function AssumptionsConstraintsPage({
         listAssumptionConstraints(p, session.userId, projectId, filters, size),
       ),
     ),
-    getListPreference(session.userId, "assumptions-constraints").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "assumptions-constraints"),
+      "assumptions.listPref",
+      null,
+    ),
     selectedId && Number.isInteger(selectedId) && selectedId > 0
       ? orNull(getAssumptionConstraintById(selectedId, session.userId))
       : null,

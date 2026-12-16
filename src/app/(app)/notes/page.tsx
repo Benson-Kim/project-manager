@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { auth } from "@/lib/auth/provider";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { flattenSearchParams, initialViewOf, parseListParams } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -33,24 +34,39 @@ export default async function GlobalNotesPage({
   const raw = await searchParams;
   const listParams = parseListParams(raw, NOTE_SORT);
 
-  const projectOptions = await listProjectOptions(session.userId);
-  const projectFilter = parseProjectFilter(flattenSearchParams(raw).project, projectOptions);
+  const flat = flattenSearchParams(raw);
+  const hasProjectFilter = Boolean(flat.project?.trim());
+  const hasNotebookFilter = Boolean(flat.notebook?.trim());
+
+  const [projectOptions, preference, prefetchedNotebooks, prefetchedRows, prefetchedAllows] =
+    await Promise.all([
+      listProjectOptions(session.userId),
+      withNonOutageFallback(getListPreference(session.userId, "notes"), "notes.listPref", null),
+      !hasProjectFilter ? listNotebooks(session.userId, null) : Promise.resolve(null),
+      !hasProjectFilter && !hasNotebookFilter
+        ? listForView(listParams, (p, size) => listNotes(p, session.userId, null, size, {}))
+        : Promise.resolve(null),
+      !hasProjectFilter ? getProjectPermissions(null, session.userId) : Promise.resolve(null),
+    ]);
+  const projectFilter = parseProjectFilter(flat.project, projectOptions);
   const targetProjectId = filteredProjectId(projectFilter);
 
-  const notebooks = await listNotebooks(session.userId, targetProjectId);
-  const notebookFilter = parseNotebookFilter(flattenSearchParams(raw).notebook, notebooks);
+  const notebooks = prefetchedNotebooks ?? (await listNotebooks(session.userId, targetProjectId));
+  const notebookFilter = parseNotebookFilter(flat.notebook, notebooks);
 
-  const [rows, preference, allows] = await Promise.all([
-    listForView(listParams, (p, size) =>
-      listNotes(p, session.userId, targetProjectId, size, {
-        withoutProject: projectFilter.kind === "none",
-        notebookId: notebookFilter.notebookId,
-        withoutNotebook: notebookFilter.withoutNotebook,
-      }),
-    ),
-    getListPreference(session.userId, "notes").catch(() => null),
-    getProjectPermissions(targetProjectId, session.userId),
-  ]);
+  const [rows, allows] =
+    prefetchedRows !== null && prefetchedAllows !== null
+      ? [prefetchedRows, prefetchedAllows]
+      : await Promise.all([
+          listForView(listParams, (p, size) =>
+            listNotes(p, session.userId, targetProjectId, size, {
+              withoutProject: projectFilter.kind === "none",
+              notebookId: notebookFilter.notebookId,
+              withoutNotebook: notebookFilter.withoutNotebook,
+            }),
+          ),
+          prefetchedAllows ?? getProjectPermissions(targetProjectId, session.userId),
+        ]);
 
   const newNote = allows("notes:create") ? (
     <NewNoteButton projectId={targetProjectId} />

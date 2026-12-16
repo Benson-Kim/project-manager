@@ -5,6 +5,7 @@ import { PrintButton } from "@/components/ui/print-button";
 import { PrintPageBar } from "@/components/ui/print-page-bar";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
+import { orNotFound } from "@/lib/row-access";
 import { ReportBlocksView } from "@/modules/governance/components/report-blocks-view";
 import { reportPages } from "@/modules/governance/exports/pdf-report";
 import { buildReportDocument } from "@/modules/governance/exports/report-document";
@@ -36,10 +37,11 @@ export default async function GovernanceReportPrintPage({
   const parsedReportId = parseProjectId(reportId);
   if (projectId === null || parsedReportId === null) notFound();
 
-  const bundle = await getGovernanceReport(parsedReportId, session.userId).catch(() => null);
+  const [bundle, settings] = await Promise.all([
+    orNotFound(getGovernanceReport(parsedReportId, session.userId)),
+    getGovernanceSettings(session.userId),
+  ]);
   if (bundle === null || bundle.report.projectId !== projectId) notFound();
-
-  const settings = await getGovernanceSettings(session.userId);
   const document = buildReportDocument(
     bundle.report,
     settings,

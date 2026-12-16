@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LOOKUP_LABEL_MAX } from "@/lib/lookup-lists";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { BOARD_COLUMN_NAME_MAX, COLUMN_CATEGORIES, WIP_LIMIT_MAX } from "./board-rules";
 
 /**

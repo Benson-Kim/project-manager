@@ -6,7 +6,7 @@ import { StickyScrollbar } from "@/components/ui/data-view/sticky-scrollbar";
 import { TONES } from "@/components/ui/tones";
 import type { OptionColor } from "@/lib/lookup-lists";
 import { formatDate, toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { keyDeliverables } from "@/lib/messages/wbs";
 import type { RequirementOption } from "@/modules/requirements/schemas/requirement";
 import type { SolutionType } from "@/modules/requirements/schemas/requirement-types";
 import {
@@ -61,7 +61,7 @@ import {
   type DropAxis,
 } from "./wbs-diagram-layout";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverables.wbs;
 
 const CHART_VARIABLES = chartVariables();
 
@@ -123,7 +123,7 @@ function boxShape(node: WbsNode, status: OptionColor | null): string {
 }
 
 /** A small button on a box's coloured band, beside its title pill. */
-const HEAD_BUTTON = "flex size-5 shrink-0 cursor-pointer items-center justify-center print:hidden";
+const HEAD_BUTTON = "flex size-6 shrink-0 cursor-pointer items-center justify-center print:hidden";
 
 /** Where the "drops here" line goes: in the gap before or after the box. */
 const DROP_LINE: Record<"row" | "column", Record<"before" | "after", string>> = {
@@ -670,6 +670,7 @@ export function WbsDiagram({
           if (canEdit) on.renameStart(id);
           else on.open(id);
         }}
+        onRenameStart={canEdit ? () => on.renameStart(id) : undefined}
         onContextMenu={(event) => onBoxContextMenu(event, id)}
         onNameClick={(event) => onNameClick(event, id)}
         onStatusClick={(el) => {
@@ -692,7 +693,7 @@ export function WbsDiagram({
         tooltip={
           <BoxTooltip
             id={id}
-            title={`${node.code} ${node.item.name || messages.keyDeliverables.deliverableFallback(id)}`}
+            title={`${node.code} ${node.item.name || keyDeliverables.deliverableFallback(id)}`}
             start={node.start}
             end={node.end}
             milestone={node.item.isMilestone}
@@ -710,7 +711,7 @@ export function WbsDiagram({
               className={`${HEAD_BUTTON} rounded-full border border-line bg-surface text-ink ${
                 id === selectedId || addingRequirement === id
                   ? ""
-                  : "opacity-0 group-hover/box:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                  : "opacity-0 group-hover/box:opacity-100 group-focus-within/box:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
               }`}
             >
               <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3" fill="none">
@@ -733,7 +734,7 @@ export function WbsDiagram({
           details || people ? (
             <BoxMeta
               id={id}
-              name={node.item.name || messages.keyDeliverables.deliverableFallback(id)}
+              name={node.item.name || keyDeliverables.deliverableFallback(id)}
               owners={node.item.assignees.map((a) => a.name)}
               people={people}
               work={details}
@@ -970,6 +971,11 @@ export function WbsDiagram({
                 className="absolute inset-y-0 right-0 flex print:hidden"
                 title={W.chartWidthHint}
                 onDoubleClick={windowWidth}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.defaultPrevented) return;
+                  event.preventDefault();
+                  windowWidth();
+                }}
               >
                 <ResizeHandle
                   label={W.chartWidth}
@@ -979,7 +985,7 @@ export function WbsDiagram({
                   onResize={resizeTo}
                   onCommit={() => onChart((current) => current)}
                   measure={() => contentRef.current?.getBoundingClientRect().width ?? 0}
-                  className="h-full w-2 cursor-col-resize border-r-2 border-line"
+                  className="relative h-full w-2 cursor-col-resize border-r-2 border-line after:absolute after:inset-y-0 after:-inset-x-2 after:content-['']"
                 />
               </div>
             ) : null}
@@ -994,7 +1000,7 @@ export function WbsDiagram({
               }`}
             >
               <span className="mr-1.5 text-xs text-ink-muted tabular-nums">{dragged.code}</span>
-              {dragged.item.name || messages.keyDeliverables.deliverableFallback(dragged.item.id)}
+              {dragged.item.name || keyDeliverables.deliverableFallback(dragged.item.id)}
             </div>
           ) : null}
         </div>
@@ -1019,11 +1025,12 @@ function BranchSwitch({
   row: boolean;
   onSwitch: () => void;
 }) {
-  const name = node.item.name || messages.keyDeliverables.deliverableFallback(node.item.id);
+  const name = node.item.name || keyDeliverables.deliverableFallback(node.item.id);
   return (
     <button
       type="button"
       tabIndex={-1}
+      aria-label={row ? W.listThem(name) : W.spreadThem(name)}
       title={row ? W.listThem(name) : W.spreadThem(name)}
       data-testid={`wbs-branch-${node.item.id}`}
       onClick={(event) => {
@@ -1072,6 +1079,7 @@ function ItemBox({
   onFocus,
   onKeyDown,
   onDoubleClick,
+  onRenameStart,
   onToggle,
   onRename,
   onRenameEnd,
@@ -1106,6 +1114,7 @@ function ItemBox({
   onFocus: () => void;
   onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
   onDoubleClick: () => void;
+  onRenameStart?: () => void;
   onToggle: () => void;
   onRename: (name: string) => void;
   onRenameEnd: (refocus: boolean) => void;
@@ -1133,7 +1142,7 @@ function ItemBox({
 }) {
   const id = node.item.id;
   const parent = node.childIds.length > 0;
-  const name = node.item.name || messages.keyDeliverables.deliverableFallback(id);
+  const name = node.item.name || keyDeliverables.deliverableFallback(id);
   const dated = node.start !== null && node.end !== null;
   // A milestone is one day, so it reads as a date rather than a range (ADR-0046).
   const milestone = node.item.isMilestone;
@@ -1198,7 +1207,7 @@ function ItemBox({
           <span
             aria-hidden="true"
             data-wbs-grip=""
-            className="-my-0.5 -ml-1 flex h-6 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm opacity-45 hover:bg-current/15 print:hidden"
+            className="relative -my-0.5 -ml-1 flex h-6 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm opacity-45 hover:bg-current/15 after:absolute after:inset-y-0 after:-inset-x-1 after:content-[''] print:hidden"
           >
             <svg viewBox="0 0 16 16" className="size-3.5" fill="currentColor">
               <circle cx="6" cy="3.5" r="1.25" />
@@ -1222,7 +1231,7 @@ function ItemBox({
               onToggle();
             }}
             onDoubleClick={(event) => event.stopPropagation()}
-            className="-my-0.5 flex h-6 min-w-5 shrink-0 cursor-pointer items-center justify-center rounded-sm px-0.5 text-xs font-medium tabular-nums hover:bg-current/15 print:hidden"
+            className="-my-0.5 flex h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center rounded-sm px-0.5 text-xs font-medium tabular-nums hover:bg-current/15 print:hidden"
           >
             {collapsed ? (
               W.moreCount(node.childIds.length)
@@ -1275,6 +1284,37 @@ function ItemBox({
             {name}
           </span>
         )}
+        {onRenameStart && !renaming ? (
+          <button
+            type="button"
+            tabIndex={tabbable ? 0 : -1}
+            data-testid={`wbs-rename-${id}`}
+            aria-label={`${W.rename}: ${name}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onRenameStart();
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+            className={`${HEAD_BUTTON} rounded-sm text-ink-muted hover:bg-current/15 hover:text-ink ${
+              selected
+                ? ""
+                : "opacity-0 group-hover/box:opacity-100 group-focus-within/box:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+            }`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              className="size-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M11.5 2.5a1.5 1.5 0 0 1 2.1 2.1L5.2 13l-2.7.5.5-2.7Z" />
+            </svg>
+          </button>
+        ) : null}
         {addRequirement}
         {branch}
         {note}
@@ -1320,7 +1360,7 @@ function ItemBox({
           aria-label={W.changeDates(node.code, spokenDates)}
           onClick={() => setEditingDates(true)}
           onDoubleClick={(event) => event.stopPropagation()}
-          className="-mx-1 cursor-pointer self-start rounded-sm px-1 text-left text-xs font-normal text-ink-muted tabular-nums hover:bg-surface-raised hover:text-ink"
+          className="relative -mx-1 cursor-pointer self-start rounded-sm px-1 text-left text-xs font-normal text-ink-muted tabular-nums hover:bg-surface-raised hover:text-ink after:absolute after:-inset-y-1 after:inset-x-0 after:content-['']"
         >
           {shownDates}
         </button>

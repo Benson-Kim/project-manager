@@ -2,13 +2,13 @@
 
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { createContext, memo, useContext } from "react";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import type { ItemNode } from "../../canvas/board-model";
 import { itemKey, type CanvasGaps } from "../../canvas/gaps";
 import type { CanvasItem } from "../../schemas/canvas";
 import { GapChips, ItemBadge } from "./item-chips";
 
-const M = messages.requirements.canvas;
+const M = requirementsMessages.canvas;
 
 export const BoardContext = createContext<{
   canEdit: boolean;

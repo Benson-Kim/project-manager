@@ -13,6 +13,7 @@ import { messages } from "@/lib/messages";
 import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { logRefusal } from "@/lib/refusal-log";
 import { takeUserSlot } from "@/lib/rate-limit";
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { listCrossLinksForLocation } from "@/modules/cross-links/repository/cross-links";
 import { listPageNotesForLocation } from "@/modules/cross-links/repository/page-notes";
 import { listCrossLinksInput } from "@/modules/cross-links/schemas/cross-link";
@@ -77,37 +78,40 @@ function failure(error: unknown): Response {
 }
 
 export async function GET(request: Request) {
-  try {
-    const session = await auth.getSession();
-    if (!session) {
-      logRefusal("stickies", "unauthenticated");
-      return refuse(401, "UNAUTHENTICATED");
-    }
-    if (!can(session.role, "cross-links:read")) {
-      logRefusal("stickies", "forbidden");
-      return refuse(403, "FORBIDDEN");
-    }
-    const slot = takeUserSlot("reads", session.userId);
-    if (!slot.allowed) {
-      logRefusal("stickies", "rate-limited");
-      return refuse(429, "RATE_LIMITED", retryAfter(slot));
-    }
+  return withRequestContext(request, async () => {
+    try {
+      const session = await auth.getSession();
+      if (!session) {
+        logRefusal("stickies", "unauthenticated");
+        return refuse(401, "UNAUTHENTICATED");
+      }
+      enrichRequestContext({ userId: session.userId });
+      if (!can(session.role, "cross-links:read")) {
+        logRefusal("stickies", "forbidden");
+        return refuse(403, "FORBIDDEN");
+      }
+      const slot = takeUserSlot("reads", session.userId);
+      if (!slot.allowed) {
+        logRefusal("stickies", "rate-limited");
+        return refuse(429, "RATE_LIMITED", retryAfter(slot));
+      }
 
-    const params = new URL(request.url).searchParams;
-    if (KEYS.some((key) => params.getAll(key).length > 1)) return refuse(400, "VALIDATION");
-    const parsed = listCrossLinksInput.safeParse({
-      moduleKey: params.get("moduleKey"),
-      projectId: idOrNull(params.get("projectId")),
-      entityId: idOrNull(params.get("entityId")),
-    });
-    if (!parsed.success) return refuse(400, "VALIDATION");
+      const params = new URL(request.url).searchParams;
+      if (KEYS.some((key) => params.getAll(key).length > 1)) return refuse(400, "VALIDATION");
+      const parsed = listCrossLinksInput.safeParse({
+        moduleKey: params.get("moduleKey"),
+        projectId: idOrNull(params.get("projectId")),
+        entityId: idOrNull(params.get("entityId")),
+      });
+      if (!parsed.success) return refuse(400, "VALIDATION");
 
-    const [links, notes] = await Promise.all([
-      listCrossLinksForLocation(parsed.data, session.userId),
-      listPageNotesForLocation(parsed.data, session.userId),
-    ]);
-    return Response.json({ ok: true, data: { links, notes } }, { headers: NO_STORE });
-  } catch (error) {
-    return failure(error);
-  }
+      const [links, notes] = await Promise.all([
+        listCrossLinksForLocation(parsed.data, session.userId),
+        listPageNotesForLocation(parsed.data, session.userId),
+      ]);
+      return Response.json({ ok: true, data: { links, notes } }, { headers: NO_STORE });
+    } catch (error) {
+      return failure(error);
+    }
+  });
 }

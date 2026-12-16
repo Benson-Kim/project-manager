@@ -5,7 +5,11 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { useAnnouncer } from "@/components/ui/announcer";
 import { copyFileName, type ConflictRecovery } from "@/components/ui/conflict-recovery";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import {
+  app as appMessages,
+  conflictRecovery as conflictRecoveryMessages,
+} from "@/lib/messages/common";
+import { minutesPrint as minutesPrintMessages } from "@/lib/messages/meetings";
 import { createPrintTemplateAction, setMeetingPrintLayoutAction } from "../actions/print-layout";
 import {
   directionKey,
@@ -26,7 +30,7 @@ import {
 } from "../schemas/print-layout";
 import { TEMPLATE_NAME_MAX, type PrintTemplateRow } from "../schemas/print-template";
 
-const P = messages.minutesPrint;
+const P = minutesPrintMessages;
 const SAVE_DELAY_MS = 800;
 
 export type LayoutSaveStatus = "saved" | "unsaved" | "saving" | "failed" | "conflict";
@@ -184,7 +188,7 @@ export function useMinutesLayout({
   const recovery: ConflictRecovery = {
     unsavedCopy: () => ({
       fileName: copyFileName(
-        messages.conflictRecovery.fileName(workspace.meeting.Subject ?? messages.app.untitled),
+        conflictRecoveryMessages.fileName(workspace.meeting.Subject ?? appMessages.untitled),
         "json",
       ),
       type: "application/json",
@@ -193,8 +197,8 @@ export function useMinutesLayout({
     saveAsNew: canEdit
       ? async () => {
           const result = await createPrintTemplateAction({
-            name: messages.conflictRecovery
-              .copyOf(workspace.meeting.Subject ?? messages.app.untitled)
+            name: conflictRecoveryMessages
+              .copyOf(workspace.meeting.Subject ?? appMessages.untitled)
               .slice(0, TEMPLATE_NAME_MAX),
             projectId: null,
             layout: latest.current,

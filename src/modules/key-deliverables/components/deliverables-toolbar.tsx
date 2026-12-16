@@ -3,8 +3,8 @@
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
-import { PackageRequirementsButton } from "@/modules/boards/components/package-requirements";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
+import { PackageRequirementsButton } from "@/components/boards/package-requirements";
 
 /**
  * Deliverables toolbar: search over the requirement text plus status and
@@ -27,15 +27,15 @@ export function DeliverablesToolbar({
       <ListFilter
         list="key-deliverable.status"
         param="status"
-        label={messages.keyDeliverables.status}
-        allLabel={messages.keyDeliverables.allStatuses}
+        label={keyDeliverablesMessages.status}
+        allLabel={keyDeliverablesMessages.allStatuses}
         testId="filter-status"
       />
       <ListFilter
         list="key-deliverable.priority"
         param="priority"
-        label={messages.keyDeliverables.priority}
-        allLabel={messages.keyDeliverables.allPriorities}
+        label={keyDeliverablesMessages.priority}
+        allLabel={keyDeliverablesMessages.allPriorities}
         testId="filter-priority"
       />
       {canPackage ? <PackageRequirementsButton projectId={projectId} /> : null}

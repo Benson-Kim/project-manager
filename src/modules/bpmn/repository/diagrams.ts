@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { execProc } from "@/lib/db";
 import {
   diagramRowSchema,
@@ -14,16 +15,15 @@ import {
 
 /** BPMN diagrams (ADR-0064). Every proc takes its project from the row and checks access itself. */
 
-export async function listDiagrams(
-  projectId: number,
-  actorUserId: number,
-): Promise<DiagramSummary[]> {
-  const rows = await execProc("usp_BpmnDiagram_List", {
-    ProjectId: projectId,
-    ActorUserId: actorUserId,
-  });
-  return rows.map((row) => diagramSummarySchema.parse(row));
-}
+export const listDiagrams = cache(
+  async (projectId: number, actorUserId: number): Promise<DiagramSummary[]> => {
+    const rows = await execProc("usp_BpmnDiagram_List", {
+      ProjectId: projectId,
+      ActorUserId: actorUserId,
+    });
+    return rows.map((row) => diagramSummarySchema.parse(row));
+  },
+);
 
 export async function getDiagram(diagramId: number, actorUserId: number): Promise<DiagramRow> {
   const rows = await execProc("usp_BpmnDiagram_GetById", {

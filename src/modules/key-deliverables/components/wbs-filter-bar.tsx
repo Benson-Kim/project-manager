@@ -1,7 +1,7 @@
 "use client";
 
 import { TONES } from "@/components/ui/tones";
-import { messages } from "@/lib/messages";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { MOSCOW_TONES, TYPE_TONES } from "@/modules/requirements/components/requirement-chips";
 import { moscowLabel } from "@/modules/requirements/schemas/moscow";
 import { typeLabel } from "@/modules/requirements/schemas/requirement-types";
@@ -17,7 +17,7 @@ import {
   type WbsFilter,
 } from "../schemas/wbs-filter";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 const chip =
   "inline-flex min-h-8 min-w-8 cursor-pointer items-center justify-center rounded-md border px-2 text-xs font-semibold";
@@ -53,18 +53,22 @@ export function RequirementChipGroups({
       <div role="group" aria-label={W.filter.types} className="flex flex-wrap gap-1">
         {types.map((type) => {
           const on = !filter.hiddenTypes.has(type);
+          const count = counts?.types.get(type);
+          const label = typeLabel(type);
+          const name = count === undefined ? `${type} ${label}` : `${type} ${label} ${count}`;
           return (
             <button
               key={type}
               type="button"
               aria-pressed={on}
-              title={typeLabel(type)}
+              aria-label={name}
+              title={label}
               data-testid={`${testId}-${type}`}
               onClick={() => onChange(toggleTypeChip(filter, type))}
               className={`${chip} ${chipTone(on, TYPE_TONES[type])}`}
             >
               {type}
-              {tally(counts?.types.get(type))}
+              {tally(count)}
             </button>
           );
         })}

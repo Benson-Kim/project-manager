@@ -14,11 +14,11 @@ import {
   PLAIN_STYLE,
   type ConnectorStyle,
 } from "@/lib/connector-style";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { lookOf, type LinkLook } from "../../canvas/link-layout";
 import type { CanvasLink } from "../../schemas/canvas";
 
-const M = messages.requirements.canvas.lineStyle;
+const M = requirementsMessages.canvas.lineStyle;
 const WEIGHTS = Array.from(
   { length: LINE_WEIGHTS.max - LINE_WEIGHTS.min + 1 },
   (_, i) => i + LINE_WEIGHTS.min,

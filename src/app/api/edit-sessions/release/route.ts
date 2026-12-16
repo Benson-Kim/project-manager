@@ -3,6 +3,7 @@ import { can } from "@/lib/auth/rbac";
 import { isSameOrigin } from "@/lib/files/http";
 import { safeErrorMeta } from "@/lib/log";
 import { takeUserSlot } from "@/lib/rate-limit";
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { releaseEditSession } from "@/modules/edit-sessions/repository/edit-sessions";
 import {
   permissionFor,
@@ -62,20 +63,23 @@ function parseBody(text: string): ReleaseEditSessionInput | null {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!isSameOrigin(request.headers)) return status(403);
-  const session = await auth.getSession();
-  if (!session) return status(401);
-  if (!takeUserSlot("actions", session.userId).allowed) return status(429);
-  const body = await readCapped(request);
-  if (!body.ok) return status(body.status);
-  const input = parseBody(body.text);
-  if (!input) return status(400);
-  if (!can(session.role, permissionFor(input.entityName))) return status(403);
-  try {
-    await releaseEditSession(input, session.userId);
-  } catch (error) {
-    console.error("[edit-sessions] release failed:", { reason: safeErrorMeta(error).message });
-    return status(500);
-  }
-  return status(204);
+  return withRequestContext(request, async () => {
+    if (!isSameOrigin(request.headers)) return status(403);
+    const session = await auth.getSession();
+    if (!session) return status(401);
+    enrichRequestContext({ userId: session.userId });
+    if (!takeUserSlot("actions", session.userId).allowed) return status(429);
+    const body = await readCapped(request);
+    if (!body.ok) return status(body.status);
+    const input = parseBody(body.text);
+    if (!input) return status(400);
+    if (!can(session.role, permissionFor(input.entityName))) return status(403);
+    try {
+      await releaseEditSession(input, session.userId);
+    } catch (error) {
+      console.error("[edit-sessions] release failed:", { reason: safeErrorMeta(error).message });
+      return status(500);
+    }
+    return status(204);
+  });
 }

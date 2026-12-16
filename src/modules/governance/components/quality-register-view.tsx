@@ -11,7 +11,8 @@ import Link from "next/link";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 import {
   approveQualityRecordAction,
   createQualityRecordAction,
@@ -28,8 +29,8 @@ import {
 import type { ProductStatus } from "../schemas/product-description";
 import type { PickerOption } from "./picker-option";
 
-const L = messages.governance.quality;
-const P = messages.governance.products;
+const L = governanceMessages.quality;
+const P = governanceMessages.products;
 
 const dateValue = (value: Date | null) => (value ? formatDate(value) : "");
 
@@ -210,10 +211,10 @@ function QualityForm({
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
         <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       </div>
     </div>
@@ -287,7 +288,7 @@ function ApprovalForm({
           {L.approval.record}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       </div>
     </div>
@@ -361,7 +362,7 @@ export function QualityRegisterView({
       try {
         await work();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -383,6 +384,8 @@ export function QualityRegisterView({
     setRecords((rows) =>
       rows.map((row) => (row.qualityRecordId === saved.qualityRecordId ? saved : row)),
     );
+
+  useUnsavedChangesGuard(adding || editingId !== null || approvingId !== null);
 
   function createRecord(form: QualityFormState) {
     run(async () => {
@@ -628,7 +631,7 @@ export function QualityRegisterView({
         onOpenChange={(open) => (open ? null : setRemoving(null))}
         title={L.deleteRecord}
         body={L.deleteRecordConfirm}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() => removing && removeRecord(removing)}
       />

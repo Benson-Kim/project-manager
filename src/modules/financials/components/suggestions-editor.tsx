@@ -3,10 +3,10 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { SUGGESTION_KINDS, type Suggestion, type SuggestionKind } from "../schemas/documents";
 
-const M = messages.financials.documents;
+const M = financials.documents;
 
 /** A suggestion rule as typed: the amount as people write it. */
 export interface SuggestionDraft {

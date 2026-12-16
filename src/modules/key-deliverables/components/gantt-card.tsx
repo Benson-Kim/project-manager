@@ -5,15 +5,15 @@ import { ProgressBar } from "@/components/ui/progress-bar";
 import { planLine, TONES } from "@/components/ui/tones";
 import { AnchorSlot } from "@/modules/cross-links/components/anchor-slot";
 import { toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { keyDeliverables } from "@/lib/messages/wbs";
 import { canBeMet } from "@/modules/requirements/schemas/requirement-types";
 import { requirementChip, type WbsNode } from "../schemas/wbs";
 import { requirementTally, type GanttDisplay } from "./gantt-layout";
 import { PriorityChip, PrioritySelect } from "./priority-select";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverables.wbs;
 const C = W.card;
-const S = messages.keyDeliverables.schedule;
+const S = keyDeliverables.schedule;
 
 /** Where an item sat in the chosen baseline, against the card's own left edge (migration 131). */
 export interface BaselineGhost {
@@ -48,6 +48,7 @@ export interface GanttCardProps {
   dragging: boolean;
   style?: React.CSSProperties;
   onSelect(): void;
+  onOpen?(): void;
   onToggle(): void;
   onRequirements(): void;
   /** Sets the priority picked from the list; absent for viewers. */
@@ -120,12 +121,13 @@ export function GanttCard({
   dragging,
   style,
   onSelect,
+  onOpen,
   onToggle,
   onRequirements,
   onPriority,
 }: GanttCardProps) {
   const id = node.item.id;
-  const name = node.item.name || messages.keyDeliverables.deliverableFallback(id);
+  const name = node.item.name || keyDeliverables.deliverableFallback(id);
   const { met, total } = requirementTally(node.item.requirements);
   const line = planLine(node.depth, node.item.color);
   return (
@@ -142,7 +144,7 @@ export function GanttCard({
       data-critical={critical ? "true" : undefined}
       data-branch-critical={branch && !critical ? "true" : undefined}
       style={style}
-      className={`relative flex shrink-0 flex-col text-left print:break-inside-avoid print:[print-color-adjust:exact] ${
+      className={`group/card relative flex shrink-0 flex-col text-left print:break-inside-avoid print:[print-color-adjust:exact] ${
         open
           ? `rounded-[10px] bg-surface p-1.5 ${critical ? "border-[3px] border-danger outline-2 outline-offset-1 outline-danger" : `border-2 ${line.border}`}`
           : critical
@@ -167,7 +169,7 @@ export function GanttCard({
           aria-hidden="true"
           data-gantt-resize={id}
           data-testid={`gantt-card-${id}-end`}
-          className={`absolute -right-1.5 z-10 h-[30px] w-3 cursor-ew-resize touch-none print:hidden ${open ? "top-1.5" : "top-0"}`}
+          className={`absolute -right-1.5 z-10 h-[30px] w-3 cursor-ew-resize touch-none after:absolute after:inset-y-0 after:-inset-x-1.5 after:content-[''] print:hidden ${open ? "top-1.5" : "top-0"}`}
         />
       ) : null}
       <div
@@ -190,11 +192,11 @@ export function GanttCard({
               ? `${node.code} ${name}, ${C.criticalPath}`
               : branch
                 ? `${node.code} ${name}, ${S.onBranchPath}`
-                : undefined
+                : `${node.code} ${name}`
           }
           title={name}
           onClick={onSelect}
-          className={`min-w-0 flex-1 truncate text-left text-[13px] font-semibold text-ink focus-visible:outline-2 focus-visible:outline-focus ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
+          className={`min-h-6 min-w-0 flex-1 truncate py-0.5 text-left text-[13px] font-semibold text-ink focus-visible:outline-2 focus-visible:outline-focus ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
         >
           <span className="mr-1.5 text-[10px] font-normal text-ink-muted tabular-nums">
             {node.code}
@@ -202,13 +204,33 @@ export function GanttCard({
           {name}
         </button>
         <AnchorSlot anchorKind="record" anchorKey={`row:${id}`} entityId={id} />
+        {onOpen ? (
+          <button
+            type="button"
+            aria-label={`${W.details}: ${name}`}
+            data-testid={`gantt-card-${id}-open`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen();
+            }}
+            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-ink opacity-0 transition-opacity hover:bg-surface-raised focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-coral group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100 print:hidden"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              className="size-3.5 fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]"
+            >
+              <path d="M6.5 3.5H4a1 1 0 0 0-1 1V12a1 1 0 0 0 1 1h7.5a1 1 0 0 0 1-1V9.5M9.5 3.5h3v3M7 9l5.5-5.5" />
+            </svg>
+          </button>
+        ) : null}
         <button
           type="button"
           aria-label={C.requirementsOf(name, met, total)}
           aria-pressed={listing}
           data-testid={`gantt-card-${id}-requirements`}
           onClick={onRequirements}
-          className={`inline-flex shrink-0 cursor-pointer items-center gap-[3px] rounded-sm border px-[5px] py-0.5 text-[10px] tabular-nums hover:border-ink hover:text-ink focus-visible:outline-2 focus-visible:outline-coral ${listing ? "border-coral text-ink" : "border-line text-ink-muted"}`}
+          className={`inline-flex min-h-6 shrink-0 cursor-pointer items-center gap-[3px] rounded-sm border px-[5px] py-0.5 text-[10px] tabular-nums hover:border-ink hover:text-ink focus-visible:outline-2 focus-visible:outline-coral ${listing ? "border-coral text-ink" : "border-line text-ink-muted"}`}
         >
           <ChecklistIcon />
           {C.requirements(met, total)}
@@ -219,7 +241,7 @@ export function GanttCard({
           aria-label={open ? C.collapse(name) : C.expand(name)}
           data-testid={`gantt-card-${id}-toggle`}
           onClick={onToggle}
-          className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-coral"
+          className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-coral"
         >
           <svg
             aria-hidden="true"
@@ -281,7 +303,7 @@ export function GanttCard({
         <div className="mt-[5px] flex h-6 items-center">
           <AvatarStack
             names={node.item.assignees.map((a) => a.name)}
-            emptyLabel={messages.keyDeliverables.unassigned}
+            emptyLabel={keyDeliverables.unassigned}
             max={4}
             size="sm"
           />
@@ -296,8 +318,7 @@ export function GanttCard({
           {tiles.length > 0 ? (
             tiles.map(({ node: tile }) => {
               const tileCritical = criticalIds?.has(tile.item.id) ?? false;
-              const tileName =
-                tile.item.name || messages.keyDeliverables.deliverableFallback(tile.item.id);
+              const tileName = tile.item.name || keyDeliverables.deliverableFallback(tile.item.id);
               return (
                 <li
                   key={tile.item.id}
@@ -366,7 +387,7 @@ export function GanttMilestone({
   onSelect(): void;
 }) {
   const id = node.item.id;
-  const name = node.item.name || messages.keyDeliverables.deliverableFallback(id);
+  const name = node.item.name || keyDeliverables.deliverableFallback(id);
   const date = node.start ? toDateInput(node.start) : C.noDates;
   return (
     <li

@@ -4,7 +4,6 @@ import { useCallback } from "react";
 import { useDrawingSave } from "@/components/shell/use-drawing-save";
 import { saveWhiteboardAction } from "../actions";
 import { BOARD_JSON_MAX_LENGTH, type BoardScene } from "../model/scene";
-
 export function useWhiteboardSave(
   whiteboardId: number,
   initialRowVer: number,

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ProjectLink } from "@/components/ui/project-link";
-import { messages } from "@/lib/messages";
+import { search } from "@/lib/messages/admin";
 import type { SearchHit } from "../schemas/search";
 import { SearchKindIcon } from "./search-kind-icon";
 
@@ -50,7 +50,7 @@ export function SearchHitList({ hits }: { hits: readonly SearchHit[] }) {
               </ProjectLink>
             ) : (
               <span className="inline-flex items-center rounded-full border border-line bg-surface-raised px-2 py-0.5 text-xs font-medium text-ink-muted">
-                <ProjectLink projectId={null}>{messages.search.noProject}</ProjectLink>
+                <ProjectLink projectId={null}>{search.noProject}</ProjectLink>
               </span>
             )}
           </div>

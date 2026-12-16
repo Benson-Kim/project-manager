@@ -58,7 +58,130 @@ const eslintConfig = defineConfig([
   {
     files: ["src/lib/db.ts"],
     rules: {
-      "no-restricted-imports": "off",
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/electron/*", "**/electron/**"],
+              message:
+                "src/ must not import from electron/ — share runtime-neutral contracts in src/lib/.",
+            },
+            {
+              group: ["@/modules/*", "@/modules/**"],
+              message: "src/lib/ must not import from @/modules/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Enforce unidirectional layering: src/ never imports electron/, src/lib/ (outside explicit
+    // auth bridges) never imports domain modules, and src/components/{shell,ui}/ never imports
+    // domain modules (outside explicit documented shell/data-view bridges).
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    ignores: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/lib/db.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "mssql",
+              message:
+                "Import mssql only in src/lib/db.ts — repositories use execProc (docs/STANDARDS.md §2).",
+            },
+          ],
+          patterns: [
+            {
+              group: ["**/electron/*", "**/electron/**"],
+              message:
+                "src/ must not import from electron/ — share runtime-neutral contracts in src/lib/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/lib/**/*.ts", "src/lib/**/*.tsx"],
+    ignores: [
+      "src/lib/**/*.test.ts",
+      "src/lib/**/*.test.tsx",
+      "src/lib/auth/config.ts",
+      "src/lib/auth/session-stamp.ts",
+      "src/lib/db.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "mssql",
+              message:
+                "Import mssql only in src/lib/db.ts — repositories use execProc (docs/STANDARDS.md §2).",
+            },
+          ],
+          patterns: [
+            {
+              group: ["**/electron/*", "**/electron/**"],
+              message:
+                "src/ must not import from electron/ — share runtime-neutral contracts in src/lib/.",
+            },
+            {
+              group: ["@/modules/*", "@/modules/**"],
+              message:
+                "src/lib/ must not import from @/modules/ — keep shared utilities domain-neutral.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "src/components/shell/**/*.ts",
+      "src/components/shell/**/*.tsx",
+      "src/components/ui/**/*.ts",
+      "src/components/ui/**/*.tsx",
+    ],
+    ignores: [
+      "src/**/*.test.ts",
+      "src/**/*.test.tsx",
+      "src/components/shell/app-shell.tsx",
+      "src/components/shell/header-actions.tsx",
+      "src/components/shell/sign-out-form.tsx",
+      "src/components/ui/attachments/attachments.tsx",
+      "src/components/ui/data-view/data-view.tsx",
+      "src/components/ui/rich-text/mention-overview.tsx",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "mssql",
+              message:
+                "Import mssql only in src/lib/db.ts — repositories use execProc (docs/STANDARDS.md §2).",
+            },
+          ],
+          patterns: [
+            {
+              group: ["**/electron/*", "**/electron/**"],
+              message:
+                "src/ must not import from electron/ — share runtime-neutral contracts in src/lib/.",
+            },
+            {
+              group: ["@/modules/*", "@/modules/**"],
+              message:
+                "src/components/{shell,ui}/ must not import domain modules — keep shared UI primitives domain-neutral.",
+            },
+          ],
+        },
+      ],
     },
   },
   {

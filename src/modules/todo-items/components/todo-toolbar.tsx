@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { MenuButton, MenuLink } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { PROJECT_OR_ACTIVITY } from "../schemas/todo-item";
 
 /**
@@ -17,7 +17,7 @@ export function TodoTypeMenuItems() {
   return (
     <>
       <MenuButton checked={current === ""} testId="filter-type-all" onClick={() => pick("")}>
-        {messages.todoItems.views.linkAny}
+        {todoItemsMessages.views.linkAny}
       </MenuButton>
       {PROJECT_OR_ACTIVITY.map((type) => (
         <MenuButton
@@ -26,7 +26,7 @@ export function TodoTypeMenuItems() {
           testId={`filter-type-${type}`}
           onClick={() => pick(type)}
         >
-          {messages.todoItems.views.linkOption(type)}
+          {todoItemsMessages.views.linkOption(type)}
         </MenuButton>
       ))}
     </>
@@ -42,7 +42,7 @@ export function TodoExportMenuItem() {
   const qs = query.toString();
   return (
     <MenuLink href={`${pathname}/export${qs ? `?${qs}` : ""}`} download testId="todo-export-csv">
-      {messages.todoItems.exportCsv}
+      {todoItemsMessages.exportCsv}
     </MenuLink>
   );
 }

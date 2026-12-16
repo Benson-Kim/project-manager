@@ -1,6 +1,9 @@
 import { formatDate, toDateInput } from "@/lib/format";
 import type { ListChoice, LookupListKey } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import {
+  datasheet as datasheetMessages,
+  projectPicker as projectPickerMessages,
+} from "@/lib/messages/common";
 import { ListBadge } from "../lookup-lists";
 import { ProjectLink } from "../project-link";
 import { formText, richContent, type RichCellView } from "./datasheet";
@@ -216,7 +219,7 @@ export function choiceColumn<Row>(
     const value = formText(spec.value(row));
     return value
       ? (spec.choices.find((choice) => choice.value === value)?.label ?? value)
-      : (spec.emptyLabel ?? messages.datasheet.noValue);
+      : (spec.emptyLabel ?? datasheetMessages.noValue);
   };
   return {
     key: spec.key,
@@ -257,11 +260,11 @@ export function projectColumn<
 }): DataViewColumn<Row> {
   return {
     key: "Project",
-    header: messages.projectPicker.header,
+    header: projectPickerMessages.header,
     priority: spec.priority,
     render: (row) => (
       <ProjectLink projectId={row.ProjectId}>
-        {row.ProjectName ?? messages.projectPicker.none}
+        {row.ProjectName ?? projectPickerMessages.none}
       </ProjectLink>
     ),
     edit: {
@@ -271,9 +274,9 @@ export function projectColumn<
       currentLabel: (row) => row.ProjectName,
       choices: spec.choices,
       clearable: spec.clearable,
-      emptyLabel: messages.projectPicker.none,
+      emptyLabel: projectPickerMessages.none,
       initial: spec.initial,
-      placeholder: messages.projectPicker.placeholder,
+      placeholder: projectPickerMessages.placeholder,
     },
   };
 }

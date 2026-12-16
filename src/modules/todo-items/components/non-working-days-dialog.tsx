@@ -11,7 +11,8 @@ import { Input, Select } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { listPeopleAction } from "@/modules/people/actions";
 import type { Person } from "@/modules/people/schemas/person";
 import { createNonWorkingDaysAction, deleteNonWorkingDayAction } from "../actions/non-working-days";
@@ -32,8 +33,8 @@ import {
   nonWorkingDayKindLabel,
 } from "./non-working-day-mark";
 
-const N = messages.todoItems.nonWorkingDays;
-const WEEKDAYS = messages.todoItems.repeat.weekdays;
+const N = todoItemsMessages.nonWorkingDays;
+const WEEKDAYS = todoItemsMessages.repeat.weekdays;
 
 /**
  * Marking days not worked: a mini month, several days at a time, with what they are chosen once
@@ -199,7 +200,7 @@ function DayPicker({
           onDone();
         } else setSummary(result.error.message);
       } catch {
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errorsMessages.INTERNAL);
       }
     });
   };
@@ -218,7 +219,7 @@ function DayPicker({
           router.refresh();
         } else setSummary(result.error.message);
       } catch {
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errorsMessages.INTERNAL);
       }
     });
   };

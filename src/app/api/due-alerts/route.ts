@@ -1,12 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth/provider";
+import { isDatabaseOutage } from "@/lib/errors";
 import { NO_STORE, retryAfter } from "@/lib/http-replies";
 import { parseLocalWallClock } from "@/lib/local-time";
 import { safeErrorMeta } from "@/lib/log";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { evaluateEscalationsWhenDue } from "@/modules/escalations/evaluate-when-due";
 import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
 
@@ -25,42 +27,48 @@ import { getDueAlerts } from "@/modules/todo-items/repository/todo-items";
  */
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  try {
-    const session = await auth.getSession();
-    if (!session) {
-      logRefusal("due-alerts", "unauthenticated");
-      return NextResponse.json([], { status: 401, headers: NO_STORE });
-    }
+  return withRequestContext(request, async () => {
+    try {
+      const session = await auth.getSession();
+      if (!session) {
+        logRefusal("due-alerts", "unauthenticated");
+        return NextResponse.json([], { status: 401, headers: NO_STORE });
+      }
+      enrichRequestContext({ userId: session.userId });
 
-    const slot = takeUserSlot("reads", session.userId);
-    if (!slot.allowed) {
-      logRefusal("due-alerts", "rate-limited");
-      return NextResponse.json([], {
-        status: 429,
-        headers: retryAfter(slot),
+      const slot = takeUserSlot("reads", session.userId);
+      if (!slot.allowed) {
+        logRefusal("due-alerts", "rate-limited");
+        return NextResponse.json([], {
+          status: 429,
+          headers: retryAfter(slot),
+        });
+      }
+
+      void evaluateEscalationsWhenDue();
+
+      const localNow = parseLocalWallClock(request.nextUrl.searchParams.get("now"));
+      const rows = await getDueAlerts(session.userId, localNow);
+
+      const alerts = rows.map((r) => ({
+        todoAlertId: r.TodoAlertId,
+        todoItemId: r.TodoItemId,
+        title: r.TodoItem ?? app.untitled,
+        rowVer: r.RowVer,
+      }));
+
+      return NextResponse.json(alerts, { headers: NO_STORE });
+    } catch (error) {
+      const meta = safeErrorMeta(error);
+      console.error("[due-alerts] failed:", {
+        reference: randomBytes(4).toString("hex"),
+        reason: meta.message,
+        ...(meta.code ? { code: meta.code } : {}),
       });
+      if (isDatabaseOutage(error)) {
+        return NextResponse.json([], { status: 503, headers: NO_STORE });
+      }
+      return NextResponse.json([], { headers: NO_STORE });
     }
-
-    void evaluateEscalationsWhenDue();
-
-    const localNow = parseLocalWallClock(request.nextUrl.searchParams.get("now"));
-    const rows = await getDueAlerts(session.userId, localNow);
-
-    const alerts = rows.map((r) => ({
-      todoAlertId: r.TodoAlertId,
-      todoItemId: r.TodoItemId,
-      title: r.TodoItem ?? messages.app.untitled,
-      rowVer: r.RowVer,
-    }));
-
-    return NextResponse.json(alerts, { headers: NO_STORE });
-  } catch (error) {
-    const meta = safeErrorMeta(error);
-    console.error("[due-alerts] failed:", {
-      reference: randomBytes(4).toString("hex"),
-      reason: meta.message,
-      ...(meta.code ? { code: meta.code } : {}),
-    });
-    return NextResponse.json([], { headers: NO_STORE });
-  }
+  });
 }

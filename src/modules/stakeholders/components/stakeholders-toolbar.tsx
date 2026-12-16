@@ -4,7 +4,7 @@ import { SearchInput } from "@/components/ui/data-view/search-input";
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { buttonClass } from "@/components/ui/button-styles";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 
 /**
  * Stakeholders toolbar: debounced search, engagement-level filter and CSV export, then the view
@@ -24,8 +24,8 @@ export function StakeholdersToolbar({
       <ListFilter
         list="stakeholder.engagement-level"
         param="engagement"
-        label={messages.stakeholders.engagementLevel}
-        allLabel={messages.stakeholders.allEngagementLevels}
+        label={stakeholdersMessages.engagementLevel}
+        allLabel={stakeholdersMessages.allEngagementLevels}
         testId="filter-engagement"
       />
       <a
@@ -33,7 +33,7 @@ export function StakeholdersToolbar({
         data-testid="stakeholders-export-csv"
         className={`${buttonClass("ghost")} min-h-11 print:hidden`}
       >
-        {messages.stakeholders.exportCsv}
+        {stakeholdersMessages.exportCsv}
       </a>
       {children}
     </Toolbar>

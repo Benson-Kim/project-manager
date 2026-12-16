@@ -3,12 +3,13 @@ import { useEffect, useState } from "react";
 import { Combobox } from "@/components/ui/form/combobox";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { MultiSelect } from "@/components/ui/form/multi-select";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
+import { app as appMessages, errors as errorsMessages } from "@/lib/messages/common";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import { readDeliverableOptionsAction } from "../actions";
 import { BoardField } from "./board-form";
 
-const M = messages.boards;
+const M = boardsMessages;
 const S = M.source;
 
 export type CardSource = "card" | "deliverable";
@@ -76,7 +77,7 @@ export function DeliverablePicker({
       })
       .catch(() => {
         if (!active) return;
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
         setLoading(false);
       });
     return () => {
@@ -114,7 +115,7 @@ export function DeliverablePicker({
           onRemove={(id) => onSelect(selected.filter((item) => item !== id))}
         />
       </BoardField>
-      {loading ? <p>{messages.app.loading}</p> : !options.length ? <p>{S.none}</p> : null}
+      {loading ? <p>{appMessages.loading}</p> : !options.length ? <p>{S.none}</p> : null}
     </>
   );
 }

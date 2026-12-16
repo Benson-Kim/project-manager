@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_ROWS } from "@/modules/transfer/envelope";
+import { MAX_ROWS } from "@/lib/transfer/envelope";
 import { MAX_NOTE_LENGTH } from "../schemas/key-deliverable";
 import { DEPENDENCY_TYPES, LAG_MAX_DAYS, LAG_MIN_DAYS } from "../schemas/wbs-dependencies";
 

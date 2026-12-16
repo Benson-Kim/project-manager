@@ -2,12 +2,11 @@
 
 import { action } from "@/lib/action";
 import { withTransaction } from "@/lib/db";
-import { buildTransferExport } from "@/modules/transfer/export-file";
-import { planTransferImport } from "@/modules/transfer/import-plan";
-import {
-  transferExportInput,
-  transferImportInput,
-} from "@/modules/transfer/schemas/transfer-input";
+import { messages } from "@/lib/messages";
+import { buildModuleTransferExport, planModuleTransferImport } from "@/lib/transfer/service";
+import { transferExportInput, transferImportInput } from "@/lib/transfer/transfer-input";
+import { getProjectById } from "@/modules/projects/repository/projects";
+import { wbsTransfer } from "../transfer";
 
 /**
  * Carrying a project's work breakdown between two copies of the program. Saving a copy is a read,
@@ -20,11 +19,16 @@ export const exportDeliverablesAction = action({
   name: "key-deliverables.export",
   schema: transferExportInput,
   permission: "key-deliverables:read",
-  handler: (input, ctx) =>
-    buildTransferExport("key-deliverables", {
-      projectId: input.projectId,
-      actorUserId: ctx.session.userId,
-    }),
+  handler: async (input, ctx) => {
+    const project = await getProjectById(input.projectId, ctx.session.userId);
+    return buildModuleTransferExport(
+      wbsTransfer,
+      project.ProjectName,
+      messages.transfer.deliverablesFile,
+      { projectId: input.projectId, actorUserId: ctx.session.userId },
+      messages.app.name,
+    );
+  },
 });
 
 export const previewDeliverablesImportAction = action({
@@ -32,7 +36,7 @@ export const previewDeliverablesImportAction = action({
   schema: transferImportInput,
   permission: "key-deliverables:read",
   handler: async (input, ctx) =>
-    (await planTransferImport("key-deliverables", input, ctx.session.userId)).report,
+    (await planModuleTransferImport(wbsTransfer, input, ctx.session.userId)).report,
 });
 
 export const importDeliverablesAction = action({
@@ -41,7 +45,7 @@ export const importDeliverablesAction = action({
   permission: "key-deliverables:create",
   revalidate: ["/projects/[id]/deliverables"],
   handler: async (input, ctx) => {
-    const plan = await planTransferImport("key-deliverables", input, ctx.session.userId);
+    const plan = await planModuleTransferImport(wbsTransfer, input, ctx.session.userId);
     await withTransaction((tx) => plan.apply(tx, input.projectId));
     return plan.report;
   },

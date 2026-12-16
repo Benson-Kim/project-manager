@@ -8,6 +8,7 @@ import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { getFileSession } from "./session";
 
 /**
@@ -37,40 +38,42 @@ const refuse = (status: number, code: AppErrorCode, extraHeaders?: Record<string
 };
 
 export function fileRoute<Context = unknown>(handler: FileHandler<Context>) {
-  return async (request: Request, context: Context): Promise<Response> => {
-    try {
-      const safe = request.method === "GET" || request.method === "HEAD";
-      if (!safe && !isSameOrigin(request.headers)) {
-        logRefusal("files", "cross-origin");
-        return refuse(403, "FORBIDDEN");
+  return (request: Request, context: Context): Promise<Response> =>
+    withRequestContext(request, async () => {
+      try {
+        const safe = request.method === "GET" || request.method === "HEAD";
+        if (!safe && !isSameOrigin(request.headers)) {
+          logRefusal("files", "cross-origin");
+          return refuse(403, "FORBIDDEN");
+        }
+        const session = await getFileSession();
+        if (!session) {
+          logRefusal("files", "unauthenticated");
+          return refuse(401, "UNAUTHENTICATED");
+        }
+        enrichRequestContext({ userId: session.userId });
+        const slot = takeUserSlot(safe ? "downloads" : "uploads", session.userId);
+        if (!slot.allowed) {
+          logRefusal("files", "rate-limited");
+          return refuse(429, "RATE_LIMITED", retryAfter(slot));
+        }
+        if (!safe && (await refuseIfReadOnly())) {
+          logRefusal("files", "licence-inactive");
+          return json(
+            { ok: false, error: { code: "LICENCE_INACTIVE", message: licenceMessages.inactive } },
+            403,
+          );
+        }
+        return await handler(request, session, context);
+      } catch (error) {
+        if (isDatabaseUnavailable(error) || isDatabaseTimeout(error)) {
+          const message = isDatabaseUnavailable(error)
+            ? messages.errors.databaseUnavailable
+            : messages.errors.databaseTimeout;
+          return json({ ok: false, error: { code: "INTERNAL", message } }, 503);
+        }
+        console.error("[files] route failed:", safeErrorMeta(error));
+        return refuse(500, "INTERNAL");
       }
-      const session = await getFileSession();
-      if (!session) {
-        logRefusal("files", "unauthenticated");
-        return refuse(401, "UNAUTHENTICATED");
-      }
-      const slot = takeUserSlot(safe ? "downloads" : "uploads", session.userId);
-      if (!slot.allowed) {
-        logRefusal("files", "rate-limited");
-        return refuse(429, "RATE_LIMITED", retryAfter(slot));
-      }
-      if (!safe && (await refuseIfReadOnly())) {
-        logRefusal("files", "licence-inactive");
-        return json(
-          { ok: false, error: { code: "LICENCE_INACTIVE", message: licenceMessages.inactive } },
-          403,
-        );
-      }
-      return await handler(request, session, context);
-    } catch (error) {
-      if (isDatabaseUnavailable(error) || isDatabaseTimeout(error)) {
-        const message = isDatabaseUnavailable(error)
-          ? messages.errors.databaseUnavailable
-          : messages.errors.databaseTimeout;
-        return json({ ok: false, error: { code: "INTERNAL", message } }, 503);
-      }
-      console.error("[files] route failed:", safeErrorMeta(error));
-      return refuse(500, "INTERNAL");
-    }
-  };
+    });
 }

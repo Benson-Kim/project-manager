@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth/provider";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -70,71 +71,15 @@ export async function TodoScreen({
   const isPlanner = flat.view === "planner";
   const isCalendar = calendarOnly || flat.view === "calendar" || isPlanner;
   const isNew = flat.id === "new";
-  const selectedId = flat.id && !isNew ? parsePositiveInt32(flat.id) : null;
+  const validSelectedId = flat.id && !isNew ? parsePositiveInt32(flat.id) : null;
 
-  // Shared with the layout's project switcher (cached per request).
-  const projectOptions = await listProjectOptions(session.userId);
-  // One "today" for every panel on this page: the viewer's day, not the server's (ADR-0077).
-  const [today, localNow] = await Promise.all([viewerToday(), viewerWallClock()]);
-  const projectFilter = parseProjectFilter(flat.project, projectOptions);
-  const filters: TodoListFilters = {
-    status: flat.status ?? null,
-    priority: flat.priority ?? null,
-    projectOrActivity: flat.projectOrActivity ?? null,
-    withoutProject: projectFilter.kind === "none",
-  };
-
-  const [
-    rows,
-    preference,
-    alerts,
-    selected,
-    lookup,
-    personal,
-    userPreference,
-    calendar,
-    planner,
-    columns,
-    timeOff,
-  ] = await Promise.all([
-    isCalendar
-      ? []
-      : listForView(effectiveParams, (p, size) =>
-          listTodoItems(p, session.userId, filteredProjectId(projectFilter), size, {
-            ...filters,
-            today,
-          }),
-        ),
-    getListPreference(session.userId, "todo-items").catch(() => null),
-    getUpcomingAlertRows(session.userId, localNow).catch(() => []),
-    selectedId !== null ? orNull(getTodoItemById(selectedId, session.userId)) : null,
-    loadLookupLists(TODO_ITEM_LISTS, session),
-    // The new-entry row adds personal, project-less to-dos.
-    getTodoPermissions(null, session.userId),
-    getUserPreference(session.userId).catch(() => null),
-    isCalendar && !isPlanner
-      ? loadTodoCalendar(
-          {
-            month: flat.month,
-            projectId: filteredProjectId(projectFilter),
-            withoutProject: projectFilter.kind === "none",
-          },
-          session.userId,
-          today,
-        )
-      : null,
-    isPlanner
-      ? loadTodoPlanner(
-          {
-            days: flat.days,
-            search: flat.find,
-            projectId: filteredProjectId(projectFilter),
-            withoutProject: projectFilter.kind === "none",
-          },
-          session.userId,
-          today,
-        )
-      : null,
+  // Kick off every independent query in one parallel wave; derived queries attach without floating promises.
+  const projectOptionsPromise = listProjectOptions(session.userId);
+  const todayPromise = viewerToday();
+  const projectFilterPromise = projectOptionsPromise.then((projectOptions) =>
+    parseProjectFilter(flat.project, projectOptions),
+  );
+  const columnsPromise = projectFilterPromise.then((projectFilter) =>
     loadProjectColumns(
       isCalendar ? null : filteredSpace(projectFilter),
       {
@@ -148,18 +93,118 @@ export async function TodoScreen({
       },
       session.userId,
     ),
-    // Everyone's time off, for the "Away" warnings in every view (ADR-0089).
-    listNonWorkingDays(timeOffWindow(today), session.userId).catch(() => []),
+  );
+  const timeOffAndDatedPromise = Promise.all([projectFilterPromise, todayPromise]).then(
+    async ([projectFilter, today]) => {
+      const timeWindow = timeOffWindow(today);
+      const timeOffPromise = withNonOutageFallback(
+        listNonWorkingDays(timeWindow, session.userId),
+        "todo.timeOff",
+        [],
+      );
+      const filters: TodoListFilters = {
+        status: flat.status ?? null,
+        priority: flat.priority ?? null,
+        projectOrActivity: flat.projectOrActivity ?? null,
+        withoutProject: projectFilter.kind === "none",
+      };
+      const [rows, calendar, planner, timeOff] = await Promise.all([
+        isCalendar
+          ? []
+          : listForView(effectiveParams, (p, size) =>
+              listTodoItems(p, session.userId, filteredProjectId(projectFilter), size, {
+                ...filters,
+                today,
+              }),
+            ),
+        isCalendar && !isPlanner
+          ? loadTodoCalendar(
+              {
+                month: flat.month,
+                projectId: filteredProjectId(projectFilter),
+                withoutProject: projectFilter.kind === "none",
+              },
+              session.userId,
+              today,
+              { window: timeWindow, daysPromise: timeOffPromise },
+            )
+          : null,
+        isPlanner
+          ? loadTodoPlanner(
+              {
+                days: flat.days,
+                search: flat.find,
+                projectId: filteredProjectId(projectFilter),
+                withoutProject: projectFilter.kind === "none",
+              },
+              session.userId,
+              today,
+            )
+          : null,
+        // Everyone's time off, for the "Away" warnings in every view (ADR-0089).
+        timeOffPromise,
+      ]);
+      return { rows, calendar, planner, timeOff };
+    },
+  );
+  const selectedPromise =
+    validSelectedId !== null
+      ? orNull(getTodoItemById(validSelectedId, session.userId))
+      : Promise.resolve(null);
+
+  const [
+    projectOptions,
+    ,
+    projectFilter,
+    columns,
+    { rows, calendar, planner, timeOff },
+    preference,
+    alerts,
+    selected,
+    allows,
+    lookup,
+    personal,
+    userPreference,
+    selectedAlertRaw,
+    selectedRecurrenceRaw,
+  ] = await Promise.all([
+    projectOptionsPromise,
+    todayPromise,
+    projectFilterPromise,
+    columnsPromise,
+    timeOffAndDatedPromise,
+    withNonOutageFallback(getListPreference(session.userId, "todo-items"), "todo.listPref", null),
+    viewerWallClock().then((localNow) =>
+      withNonOutageFallback(
+        getUpcomingAlertRows(session.userId, localNow),
+        "todo.upcomingAlerts",
+        [],
+      ),
+    ),
+    selectedPromise,
+    selectedPromise.then((sel) => getTodoPermissions(sel, session.userId)),
+    loadLookupLists(TODO_ITEM_LISTS, session),
+    // The new-entry row adds personal, project-less to-dos.
+    getTodoPermissions(null, session.userId),
+    withNonOutageFallback(getUserPreference(session.userId), "todo.userPref", null),
+    validSelectedId
+      ? withNonOutageFallback(
+          getTodoAlertByTodoItemId(validSelectedId, session.userId),
+          "todo.selectedAlert",
+          null,
+        )
+      : null,
+    validSelectedId
+      ? withNonOutageFallback(
+          getTodoRecurrence(validSelectedId, session.userId),
+          "todo.selectedRecurrence",
+          null,
+        )
+      : null,
   ]);
 
-  // Fetch the alert and the repeat rule only when a specific todo is selected.
-  const [selectedAlert, selectedRecurrence, allows] = await Promise.all([
-    selected
-      ? getTodoAlertByTodoItemId(selected.TodoItemId, session.userId).catch(() => null)
-      : null,
-    selected ? getTodoRecurrence(selected.TodoItemId, session.userId).catch(() => null) : null,
-    getTodoPermissions(selected, session.userId),
-  ]);
+  const selectedAlert = selected ? selectedAlertRaw : null;
+  const selectedRecurrence = selected ? selectedRecurrenceRaw : null;
 
   const totalCount = rows[0]?.TotalCount ?? 0;
   const canCreate = allows("todo-items:create");

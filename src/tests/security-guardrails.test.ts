@@ -263,7 +263,9 @@ describe("session cookie and sign-in gate", () => {
     expect(proxy).toMatch(/api\/files\(\?:\/\|\$\)\|api\/internal\(\?:\/\|\$\)/);
     const routes = APP.filter((p) => /^src\/app\/api\/.+\/route\.ts$/.test(p));
     const unguarded = routes.filter((p) => {
-      if (/^src\/app\/api\/(auth|internal)\//.test(p)) return false;
+      if (/^src\/app\/api\/(auth|internal)\//.test(p) || p === "src/app/api/health/route.ts") {
+        return false;
+      }
       const source = withoutComments(read(p));
       // The calendar feed has no session by design: its secret link is its only key.
       if (p === "src/app/api/calendar-feed/[token]/route.ts") {
@@ -272,6 +274,13 @@ describe("session cookie and sign-in gate", () => {
       return !/auth\.getSession\(\)|requireSession|getSession\(|\bfileRoute\b/.test(source);
     });
     expect(unguarded).toEqual([]);
+  });
+
+  it("keeps the unauthenticated health probe strictly read-only with no user or error leakage", () => {
+    const health = withoutComments(read("src/app/api/health/route.ts"));
+    expect(health).toContain('execProc("usp_Role_List")');
+    expect(health).not.toContain("@/modules/");
+    expect(health).toContain('"no-store"');
   });
 });
 
@@ -327,10 +336,11 @@ describe("cross-window channels", () => {
     expect(storage).toMatch(/if \(!parsed\.success\) return;/);
   });
 
-  it("the save channel carries no data: its listener ignores the payload", () => {
+  it("the save channel carries only validated minimal scope metadata and rejects arbitrary data", () => {
     const channel = withoutComments(read("src/lib/cross-window.ts"));
-    expect(channel).toMatch(/postMessage\("saved"\)/);
-    expect(channel).toMatch(/onOtherWindowSaved\(listener: \(\) => void\)/);
+    expect(channel).toMatch(/saveMessageSchema\.safeParse\(/);
+    expect(channel).toMatch(/\.strict\(\)/);
+    expect(channel).toMatch(/if \(!parsed\.success\) return;/);
   });
 });
 

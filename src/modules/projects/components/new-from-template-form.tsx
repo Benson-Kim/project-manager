@@ -9,7 +9,8 @@ import { DatePicker, Input, Select } from "@/components/ui/form/inputs";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { projectTemplates as projectTemplatesMessages } from "@/lib/messages/projects";
 import { cloneProjectAction } from "../actions";
 import {
   CLONE_INCLUDE_KEYS,
@@ -18,7 +19,7 @@ import {
   type CloneSource,
 } from "../schemas/project-template";
 
-const T = messages.projectTemplates;
+const T = projectTemplatesMessages;
 
 /**
  * "New from template": a source project, a name, a start date and what to copy. Nothing but the
@@ -47,7 +48,7 @@ export function NewFromTemplateForm({
     const parsed = cloneProjectFormSchema.safeParse(Object.fromEntries(new FormData(target)));
     if (!parsed.success) {
       form.validate(target);
-      setSummary(messages.errors.VALIDATION);
+      setSummary(errorsMessages.VALIDATION);
       return;
     }
     setSummary(null);

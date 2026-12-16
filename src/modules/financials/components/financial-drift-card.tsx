@@ -4,14 +4,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Panel } from "@/components/ui/panel";
-import { messages } from "@/lib/messages";
+import { app as appMessages } from "@/lib/messages/common";
+import {
+  financialControl as financialControlMessages,
+  financials as financialsMessages,
+} from "@/lib/messages/financials";
 import { setCharterEstimateAction, syncLinesFromWbsAction } from "../actions";
 import { formatMoney, parseMoney } from "../calc/money";
 import type { Reconciliation } from "../calc/reconciliation";
 import { CHARTER_SOURCES, type CharterSource } from "../schemas/control";
 import { useFinancialAction } from "./use-financial-action";
 
-const D = messages.financialControl.drift;
+const D = financialControlMessages.drift;
 
 function Figure({
   label,
@@ -76,7 +80,7 @@ export function FinancialDriftCard({
         <ErrorSummary message={action.summary} />
         {action.conflict ? (
           <Button variant="secondary" onClick={action.reload}>
-            {messages.financials.reload}
+            {financialsMessages.reload}
           </Button>
         ) : null}
         {r.mixedCurrency ? <p className="text-ink-muted">{D.mixedNote}</p> : null}
@@ -105,7 +109,7 @@ export function FinancialDriftCard({
           <ul className="flex flex-col gap-1" data-testid="drift-financials">
             {r.financials.map((f) => (
               <li key={f.id} className="flex flex-wrap justify-between gap-x-3">
-                <span>{f.title || messages.app.untitled}</span>
+                <span>{f.title || appMessages.untitled}</span>
                 <span className="tabular-nums text-ink-muted">
                   {D.perFinancial(
                     f.authorised === null
@@ -125,7 +129,7 @@ export function FinancialDriftCard({
             data-testid="drift-out-of-sync"
           >
             <span className="text-warning">
-              {D.outOfSync(f.title || messages.app.untitled, f.outOfSyncLines)}
+              {D.outOfSync(f.title || appMessages.untitled, f.outOfSyncLines)}
             </span>
             {canSync ? (
               <Button

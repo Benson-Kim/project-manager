@@ -7,7 +7,9 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Switch } from "@/components/ui/form/inputs";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { settings as settingsMessages } from "@/lib/messages/admin";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 import { applyPrince2PresetsAction, updateGovernanceSettingsAction } from "../actions";
 import {
   DOCUMENT_LINK_BASE_MAX,
@@ -20,7 +22,7 @@ import {
   type GovernanceSettings,
 } from "../schemas/settings";
 
-const L = messages.settings.governance;
+const L = settingsMessages.governance;
 
 /**
  * Settings > Governance, Admin only. Everything a governance document shows about the workspace is
@@ -43,7 +45,7 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
     setNote(null);
     const parsed = updateGovernanceSettingsInput.safeParse(form);
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? messages.errors.VALIDATION);
+      setError(parsed.error.issues[0]?.message ?? errorsMessages.VALIDATION);
       return;
     }
     start(async () => {
@@ -58,7 +60,7 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
           setError(result.error.message);
         }
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -77,7 +79,7 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
           setError(result.error.message);
         }
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -97,8 +99,8 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
               {GOVERNANCE_MODES.map((mode) => (
                 <option key={mode} value={mode}>
                   {mode === "PRINCE2"
-                    ? messages.governance.mode.prince2
-                    : messages.governance.mode.standard}
+                    ? governanceMessages.mode.prince2
+                    : governanceMessages.mode.standard}
                 </option>
               ))}
             </select>

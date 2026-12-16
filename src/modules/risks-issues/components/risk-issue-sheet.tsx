@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
+import type { ConflictRecovery } from "@/components/ui/conflict-recovery";
 import { useFormRecovery } from "@/components/ui/form/use-form-recovery";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
@@ -19,7 +20,14 @@ import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
 import { toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { risksIssues, visibility } from "@/lib/messages/projects";
 import { sheetUndo } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
@@ -36,7 +44,7 @@ import { PersonPicker } from "@/modules/people/components/person-picker";
 
 /** The record's own words, cut to fit a title or a confirmation. */
 function label(item: RiskIssueRow | null, max: number): string {
-  const text = richTextToPlain(item?.Description) || messages.app.untitled;
+  const text = richTextToPlain(item?.Description) || app.untitled;
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
@@ -91,30 +99,51 @@ export function RiskIssueSheet({
   const [pending, startTransition] = useTransition();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const { track, recovery } = useFormRecovery({
-    name: item ? label(item, 60) : messages.risksIssues.newItem,
-    identity: ["riskIssueId", "rowVer", "dateIdentifiedWas", "dueDateWas"],
-    create: createRiskIssueAction,
-    onCreated: () => {
-      setConflict(false);
-      setSummary(null);
-      close();
-    },
-  });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [boardDecisionDirty, setBoardDecisionDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
+  const recordKey = item ? item.RiskIssueId : isNew ? "new" : "closed";
+  const serverKey = item ? `${item.RiskIssueId}:${item.RowVer}` : isNew ? "new" : "closed";
+  const [shownRecordKey, setShownRecordKey] = useState(recordKey);
+  const [shownServerKey, setShownServerKey] = useState(serverKey);
+  const [shownRowVer, setShownRowVer] = useState(item?.RowVer ?? 0);
+  const [formSeq, setFormSeq] = useState(0);
+  const [boardPanelKey, setBoardPanelKey] = useState(0);
   const pendingNavRef = useRef<(() => void) | null>(null);
   const anyDirty = isDirty || boardDecisionDirty;
   const { markClean } = useUnsavedChangesGuard(anyDirty);
+
+  if (shownRecordKey !== recordKey) {
+    setShownRecordKey(recordKey);
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setIsDirty(false);
+    setBoardDecisionDirty(false);
+    setShowUnsaved(false);
+    setSummary(null);
+    setConflict(false);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+    setBoardPanelKey((seq) => seq + 1);
+  } else if (shownServerKey !== serverKey && !anyDirty) {
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setShowUnsaved(false);
+    setSummary(null);
+    setConflict(false);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+  }
 
   useEffect(() => {
     function handleBeforeNavigate(e: Event) {
       if (!anyDirty) return;
       e.preventDefault();
-      const resume = (e as CustomEvent<{ resume: () => void }>).detail.resume;
-      pendingNavRef.current = resume;
+      const detail =
+        e instanceof CustomEvent ? (e.detail as { resume?: unknown } | undefined) : undefined;
+      pendingNavRef.current =
+        typeof detail?.resume === "function" ? (detail.resume as () => void) : null;
       setShowUnsaved(true);
     }
     window.addEventListener("before-navigate", handleBeforeNavigate);
@@ -131,6 +160,36 @@ export function RiskIssueSheet({
     update({ id: null, page: searchParams.get("page") ?? null });
   };
 
+  const reloadAfterConflict = () => {
+    markClean();
+    setIsDirty(false);
+    setBoardDecisionDirty(false);
+    setShowUnsaved(false);
+    setConflict(false);
+    setSummary(null);
+    form.reset();
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setFormSeq((seq) => seq + 1);
+    setBoardPanelKey((seq) => seq + 1);
+    router.refresh();
+  };
+
+  const { track, recovery: baseRecovery } = useFormRecovery({
+    name: item ? label(item, 60) : risksIssues.newItem,
+    identity: ["riskIssueId", "rowVer", "dateIdentifiedWas", "dueDateWas"],
+    create: createRiskIssueAction,
+    onCreated: () => {
+      markClean();
+      setIsDirty(false);
+      setBoardDecisionDirty(false);
+      setConflict(false);
+      setSummary(null);
+      close();
+    },
+  });
+  const recovery: ConflictRecovery = { ...baseRecovery, discard: reloadAfterConflict };
+
   const discardAndNavigate = () => {
     const resume = pendingNavRef.current;
     pendingNavRef.current = null;
@@ -146,8 +205,9 @@ export function RiskIssueSheet({
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formEl = e.currentTarget;
+    track(formEl);
     if (!form.validate(formEl)) {
-      setSummary(messages.errors.summaryTitle);
+      setSummary(errors.summaryTitle);
       return;
     }
     setSummary(null);
@@ -161,9 +221,9 @@ export function RiskIssueSheet({
           if (step) pageHistory.record(step);
           toast({
             variant: "success",
-            title: item ? messages.feedback.saved : messages.feedback.created,
+            title: item ? feedback.saved : feedback.created,
           });
-          announce(item ? messages.feedback.saved : messages.feedback.created);
+          announce(item ? feedback.saved : feedback.created);
           close();
           router.refresh();
           notifySaved();
@@ -176,7 +236,7 @@ export function RiskIssueSheet({
           }
         }
       } catch {
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errors.INTERNAL);
       }
     });
   };
@@ -187,12 +247,12 @@ export function RiskIssueSheet({
       try {
         const result = await deleteRiskIssueAction({
           riskIssueId: item.RiskIssueId,
-          rowVer: item.RowVer,
+          rowVer: shownRowVer,
         });
         setConfirmDelete(false);
         if (result.ok) {
-          toast({ variant: "success", title: messages.feedback.deleted });
-          announce(messages.feedback.deleted);
+          toast({ variant: "success", title: feedback.deleted });
+          announce(feedback.deleted);
           close();
           router.refresh();
           notifySaved();
@@ -202,7 +262,7 @@ export function RiskIssueSheet({
         }
       } catch {
         setConfirmDelete(false);
-        setSummary(messages.errors.INTERNAL);
+        setSummary(errors.INTERNAL);
       }
     });
   };
@@ -219,9 +279,10 @@ export function RiskIssueSheet({
         onOpenChange={(next) => {
           if (!next) requestClose();
         }}
-        title={item ? label(item, 60) : messages.risksIssues.newItem}
+        title={item ? label(item, 60) : risksIssues.newItem}
       >
         <form
+          key={`${recordKey}:${formSeq}`}
           ref={track}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
@@ -237,7 +298,7 @@ export function RiskIssueSheet({
           {item ? (
             <>
               <input type="hidden" name="riskIssueId" value={item.RiskIssueId} />
-              <input type="hidden" name="rowVer" value={item.RowVer} />
+              <input type="hidden" name="rowVer" value={shownRowVer} />
               {/* The stored dates, so an untouched pair keeps passing the order rule. */}
               <input
                 type="hidden"
@@ -254,67 +315,59 @@ export function RiskIssueSheet({
             onChange={() => setIsDirty(true)}
           >
             <Field
-              label={messages.risksIssues.description}
+              label={risksIssues.description}
               name="description"
               errors={form.errors.description}
             >
               <RichTextEditor name="description" defaultValue={item?.Description} />
             </Field>
 
-            <Field
-              label={messages.risksIssues.category}
-              name="category"
-              errors={form.errors.category}
-            >
+            <Field label={risksIssues.category} name="category" errors={form.errors.category}>
               <ListSelect
                 list="risk-issue.category"
                 current={item?.Category}
                 name="category"
                 defaultValue={item ? (item.Category ?? "") : RISK_ISSUE_CATEGORY.risk}
               >
-                <option value="">{messages.risksIssues.categoryNone}</option>
+                <option value="">{risksIssues.categoryNone}</option>
               </ListSelect>
             </Field>
 
-            <Field label={messages.risksIssues.status} name="status" errors={form.errors.status}>
+            <Field label={risksIssues.status} name="status" errors={form.errors.status}>
               <ListSelect
                 list="risk-issue.status"
                 current={item?.Status}
                 name="status"
                 defaultValue={item ? (item.Status ?? "") : RISK_ISSUE_STATUS.open}
               >
-                <option value="">{messages.risksIssues.statusNone}</option>
+                <option value="">{risksIssues.statusNone}</option>
               </ListSelect>
             </Field>
 
-            <Field
-              label={messages.risksIssues.priority}
-              name="priority"
-              errors={form.errors.priority}
-            >
+            <Field label={risksIssues.priority} name="priority" errors={form.errors.priority}>
               <ListSelect
                 list="risk-issue.priority"
                 current={item?.Priority}
                 name="priority"
                 defaultValue={item?.Priority ?? ""}
               >
-                <option value="">{messages.risksIssues.priorityNone}</option>
+                <option value="">{risksIssues.priorityNone}</option>
               </ListSelect>
             </Field>
 
-            <Field label={messages.risksIssues.impact} name="impact" errors={form.errors.impact}>
+            <Field label={risksIssues.impact} name="impact" errors={form.errors.impact}>
               <ListSelect
                 list="risk-issue.impact"
                 current={item?.Impact}
                 name="impact"
                 defaultValue={item?.Impact ?? ""}
               >
-                <option value="">{messages.risksIssues.impactNone}</option>
+                <option value="">{risksIssues.impactNone}</option>
               </ListSelect>
             </Field>
 
             <Field
-              label={messages.risksIssues.probability}
+              label={risksIssues.probability}
               name="probability"
               errors={form.errors.probability}
             >
@@ -324,11 +377,11 @@ export function RiskIssueSheet({
                 name="probability"
                 defaultValue={item?.Probability ?? ""}
               >
-                <option value="">{messages.risksIssues.probabilityNone}</option>
+                <option value="">{risksIssues.probabilityNone}</option>
               </ListSelect>
             </Field>
 
-            <Field label={messages.risksIssues.owner} name="owner" errors={form.errors.owner}>
+            <Field label={risksIssues.owner} name="owner" errors={form.errors.owner}>
               <PersonPicker
                 personIdName="ownerPersonId"
                 textName="owner"
@@ -340,7 +393,7 @@ export function RiskIssueSheet({
             </Field>
 
             <Field
-              label={messages.risksIssues.dateIdentified}
+              label={risksIssues.dateIdentified}
               name="dateIdentified"
               errors={form.errors.dateIdentified}
             >
@@ -351,12 +404,12 @@ export function RiskIssueSheet({
               />
             </Field>
 
-            <Field label={messages.risksIssues.dueDate} name="dueDate" errors={form.errors.dueDate}>
+            <Field label={risksIssues.dueDate} name="dueDate" errors={form.errors.dueDate}>
               <Input type="date" name="dueDate" defaultValue={toDateInput(item?.DueDate)} />
             </Field>
 
             <Field
-              label={messages.visibility.label}
+              label={visibility.label}
               name="visibilityScope"
               errors={form.errors.visibilityScope}
             >
@@ -369,7 +422,7 @@ export function RiskIssueSheet({
             </Field>
 
             <Field
-              label={messages.risksIssues.mitigationPlan}
+              label={risksIssues.mitigationPlan}
               name="mitigationPlan"
               errors={form.errors.mitigationPlan}
             >
@@ -378,7 +431,7 @@ export function RiskIssueSheet({
             {issueControl ? (
               <>
                 <Field
-                  label={messages.risksIssues.issueType}
+                  label={risksIssues.issueType}
                   name="issueType"
                   errors={form.errors.issueType}
                 >
@@ -388,35 +441,27 @@ export function RiskIssueSheet({
                     name="issueType"
                     defaultValue={item?.IssueType ?? ""}
                   >
-                    <option value="">{messages.risksIssues.issueTypeNone}</option>
+                    <option value="">{risksIssues.issueTypeNone}</option>
                   </ListSelect>
                 </Field>
 
-                <Field
-                  label={messages.risksIssues.severity}
-                  name="severity"
-                  errors={form.errors.severity}
-                >
+                <Field label={risksIssues.severity} name="severity" errors={form.errors.severity}>
                   <ListSelect
                     list="risk-issue.severity"
                     current={item?.Severity}
                     name="severity"
                     defaultValue={item?.Severity ?? ""}
                   >
-                    <option value="">{messages.risksIssues.severityNone}</option>
+                    <option value="">{risksIssues.severityNone}</option>
                   </ListSelect>
                 </Field>
 
-                <Field
-                  label={messages.risksIssues.raisedBy}
-                  name="raisedBy"
-                  errors={form.errors.raisedBy}
-                >
+                <Field label={risksIssues.raisedBy} name="raisedBy" errors={form.errors.raisedBy}>
                   <Input name="raisedBy" maxLength={255} defaultValue={item?.RaisedBy ?? ""} />
                 </Field>
 
                 <Field
-                  label={messages.risksIssues.reportAuthor}
+                  label={risksIssues.reportAuthor}
                   name="reportAuthor"
                   errors={form.errors.reportAuthor}
                 >
@@ -428,7 +473,7 @@ export function RiskIssueSheet({
                 </Field>
 
                 <Field
-                  label={messages.risksIssues.affectedDeliverable}
+                  label={risksIssues.affectedDeliverable}
                   name="affectedDeliverableId"
                   errors={form.errors.affectedDeliverableId}
                 >
@@ -438,7 +483,7 @@ export function RiskIssueSheet({
                       item?.AffectedDeliverableId ? String(item.AffectedDeliverableId) : ""
                     }
                   >
-                    <option value="">{messages.risksIssues.affectedDeliverableNone}</option>
+                    <option value="">{risksIssues.affectedDeliverableNone}</option>
                     {deliverables.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.label}
@@ -448,7 +493,7 @@ export function RiskIssueSheet({
                 </Field>
 
                 <Field
-                  label={messages.risksIssues.impactAnalysis}
+                  label={risksIssues.impactAnalysis}
                   name="impactAnalysis"
                   errors={form.errors.impactAnalysis}
                 >
@@ -456,7 +501,7 @@ export function RiskIssueSheet({
                 </Field>
 
                 <Field
-                  label={messages.risksIssues.recommendation}
+                  label={risksIssues.recommendation}
                   name="recommendation"
                   errors={form.errors.recommendation}
                 >
@@ -464,7 +509,7 @@ export function RiskIssueSheet({
                 </Field>
 
                 <Field
-                  label={messages.risksIssues.closureDate}
+                  label={risksIssues.closureDate}
                   name="closureDate"
                   errors={form.errors.closureDate}
                 >
@@ -477,7 +522,7 @@ export function RiskIssueSheet({
 
                 <Switch
                   name="formalReportRequired"
-                  label={messages.risksIssues.formalReportRequired}
+                  label={risksIssues.formalReportRequired}
                   defaultChecked={item?.FormalReportRequired ?? false}
                 />
               </>
@@ -489,11 +534,11 @@ export function RiskIssueSheet({
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (
               <Button type="submit" pending={pending} data-testid="risk-issue-save">
-                {messages.actions.save}
+                {actions.save}
               </Button>
             ) : null}
             <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
+              {actions.cancel}
             </Button>
             {item && canDelete ? (
               <Button
@@ -502,7 +547,7 @@ export function RiskIssueSheet({
                 data-testid="risk-issue-delete"
                 onClick={() => setConfirmDelete(true)}
               >
-                {messages.actions.delete}
+                {actions.delete}
               </Button>
             ) : null}
           </div>
@@ -510,6 +555,7 @@ export function RiskIssueSheet({
 
         {item && issueControl ? (
           <BoardDecisionPanel
+            key={`${item.RiskIssueId}:${boardPanelKey}`}
             item={item}
             decisions={decisions}
             canEdit={canEdit}
@@ -521,9 +567,9 @@ export function RiskIssueSheet({
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title={messages.confirmDelete.title(messages.risksIssues.entity, label(item, 40))}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
+            title={confirmDeleteMessages.title(risksIssues.entity, label(item, 40))}
+            body={confirmDeleteMessages.body}
+            confirmLabel={actions.delete}
             onConfirm={onDelete}
             pending={pending}
           />
@@ -533,9 +579,9 @@ export function RiskIssueSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
         pending={false}
       />

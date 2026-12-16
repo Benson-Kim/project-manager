@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
+import { financialControl, financials } from "@/lib/messages/financials";
 import { buttonClass } from "@/components/ui/button-styles";
-import { messages } from "@/lib/messages";
 import { riskExposure, type RiskRow } from "../../calc/project-analysis";
 import { formatCurrency } from "../../calc/project-format";
 import {
@@ -24,8 +24,8 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.risk;
-const L = messages.financialControl.evm;
+const M = financials.projectMath.risk;
+const L = financialControl.evm;
 
 const SEED: RiskRow[] = [
   { id: 1, label: M.seed[0], probability: "30", impact: "-20000" },

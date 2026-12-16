@@ -13,11 +13,13 @@ describe("database setup", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(read("schema.sql"));
     const migrations = readdirSync(new URL("../migrations/", import.meta.url))
-      .filter((name) => name.endsWith(".sql"))
+      .filter((name: string) => name.endsWith(".sql"))
       .sort();
     for (const name of migrations) db.exec(read(`migrations/${name}`));
 
-    const columns = db.prepare("SELECT name FROM pragma_table_info('licence')").all();
+    const columns = db.prepare("SELECT name FROM pragma_table_info('licence')").all() as Array<{
+      name: string;
+    }>;
     expect(columns.map((column) => column.name)).toContain("used_ms");
     db.close();
   });

@@ -8,15 +8,16 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Menu, MenuButton } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { checklists as checklistMessages } from "@/lib/messages/boards";
+import { actions, confirmDelete } from "@/lib/messages/common";
 import { BoardFromChecklistForm } from "@/modules/boards/components/board-from-checklist-form";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import { firstError } from "@/lib/action-error";
 import { deleteChecklistAction } from "../actions";
 import type { Checklist } from "../schemas/checklist";
 import { ChecklistForm } from "./checklist-form";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.checklists;
+const M = checklistMessages;
 
 type Open = "new" | "rename" | "delete" | "board" | null;
 
@@ -118,9 +119,9 @@ export function ChecklistMenu({
       <ConfirmDialog
         open={open === "delete"}
         onOpenChange={toggle("delete")}
-        title={messages.confirmDelete.title(M.entity, current.Name)}
+        title={confirmDelete.title(M.entity, current.Name)}
         body={M.deletePrompt(current.Name)}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actions.delete}
         onConfirm={remove}
         pending={pending}
       >

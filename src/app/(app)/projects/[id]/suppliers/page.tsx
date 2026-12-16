@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { messages } from "@/lib/messages";
 import { auth } from "@/lib/auth/provider";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
@@ -62,7 +63,11 @@ export default async function SuppliersPage({
         listSuppliers(p, session.userId, projectId, filters, size),
       ),
     ),
-    getListPreference(session.userId, "suppliers").catch(() => null),
+    withNonOutageFallback(
+      getListPreference(session.userId, "suppliers"),
+      "suppliers.listPref",
+      null,
+    ),
     selectedId && Number.isInteger(selectedId) && selectedId > 0
       ? orNull(getSupplierById(selectedId, session.userId))
       : null,

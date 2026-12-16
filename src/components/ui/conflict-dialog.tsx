@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { messages } from "@/lib/messages";
+import { conflictRecovery as M } from "@/lib/messages/common";
 import { useAnnouncer } from "./announcer";
 import { Button } from "./button";
 import type { ButtonSize } from "./button-styles";
@@ -14,8 +14,6 @@ import {
 } from "./conflict-recovery";
 import { Dialog } from "./dialog";
 import { useToast } from "./toast";
-
-const M = messages.conflictRecovery;
 
 const LABELS: Record<ConflictChoice, string> = {
   download: M.download,

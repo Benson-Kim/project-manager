@@ -6,6 +6,7 @@ import {
   ConnectionMode,
   Panel,
   ReactFlow,
+  ReactFlowProvider,
   useReactFlow,
   useStore,
   type Connection,
@@ -20,7 +21,7 @@ import { menuPoint } from "@/components/ui/context-menu";
 import { isEditableTarget } from "@/components/ui/data-view/datasheet";
 import { Select } from "@/components/ui/form/inputs";
 import { HistoryButtons } from "@/components/undo/history-buttons";
-import { messages } from "@/lib/messages";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { FLOW_KINDS, type FlowKind } from "../model/diagram";
 import { straightenFlows, straightenScope } from "../model/straighten";
 import {
@@ -51,7 +52,7 @@ import { PoolNode } from "./pool-node";
 import { ShapeNode } from "./shape-node";
 import type { DiagramEditor } from "./use-diagram-editor";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 
 const nodeTypes = { shape: ShapeNode, pool: PoolNode };
 const edgeTypes = { flow: FlowEdge };
@@ -77,10 +78,20 @@ export interface BoardProps {
   selected: ReadonlySet<string>;
   onSelect: (update: (previous: ReadonlySet<string>) => Set<string>) => void;
   onPlace: (item: PaletteItem, at: Point) => void;
+  screenToFlowRef?: React.RefObject<((point: Point) => Point) | null>;
+}
+
+/** The drawing surface wrapped in ReactFlowProvider behind the dynamic boundary. */
+export function BpmnBoard(props: BoardProps) {
+  return (
+    <ReactFlowProvider>
+      <BpmnBoardInner {...props} />
+    </ReactFlowProvider>
+  );
 }
 
 /** The drawing surface: symbols, pools and connectors, with the zoom and Undo controls. */
-export function BpmnBoard({
+function BpmnBoardInner({
   editor,
   canEdit,
   view,
@@ -88,12 +99,21 @@ export function BpmnBoard({
   selected,
   onSelect,
   onPlace,
+  screenToFlowRef,
 }: BoardProps) {
   const { screenToFlowPosition, fitView, zoomIn, zoomOut } = useReactFlow();
   const zoom = useStore((state) => state.transform[2]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const { diagram, change } = editor;
+
+  useEffect(() => {
+    if (!screenToFlowRef) return;
+    screenToFlowRef.current = screenToFlowPosition;
+    return () => {
+      screenToFlowRef.current = null;
+    };
+  }, [screenToFlowRef, screenToFlowPosition]);
 
   const nodes = useMemo(() => toNodes(diagram, selected), [diagram, selected]);
   const edges = useMemo(() => toEdges(diagram, selected, canEdit), [diagram, selected, canEdit]);

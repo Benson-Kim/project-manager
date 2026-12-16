@@ -7,12 +7,13 @@ import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { captureBaselineAction, deleteBaselineAction, readBaselineAction } from "../actions";
 import { BASELINE_NAME_MAX, type BaselineItem, type BaselineRow } from "../schemas/baseline";
 import { firstError } from "./wbs-queue";
 
-const S = messages.keyDeliverables.schedule;
+const S = keyDeliverablesMessages.schedule;
 
 export interface GanttBaseline {
   baselines: readonly BaselineRow[];
@@ -101,7 +102,7 @@ export function GanttBaselinePicker({
       setName("");
       setError(null);
     } catch {
-      setError(messages.errors.INTERNAL);
+      setError(errorsMessages.INTERNAL);
     } finally {
       setPending(false);
     }
@@ -124,7 +125,7 @@ export function GanttBaselinePicker({
       toast({ variant: "success", title: S.baselineDeleted });
       setDeleting(false);
     } catch {
-      toast({ variant: "error", title: messages.errors.INTERNAL });
+      toast({ variant: "error", title: errorsMessages.INTERNAL });
     } finally {
       setPending(false);
     }
@@ -208,7 +209,7 @@ export function GanttBaselinePicker({
           onOpenChange={setDeleting}
           title={S.deleteBaselineTitle(chosen.Name)}
           body={S.deleteBaselineBody}
-          confirmLabel={messages.actions.delete}
+          confirmLabel={actionsMessages.delete}
           onConfirm={() => void remove()}
           pending={pending}
         />

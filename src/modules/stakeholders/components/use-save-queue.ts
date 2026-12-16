@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ActionResult } from "@/lib/action";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages, feedback as feedbackMessages } from "@/lib/messages/common";
 
 export type SaveError = Extract<ActionResult<unknown>, { ok: false }>["error"];
 
@@ -36,7 +36,7 @@ export function createSaveQueue(listener: SaveQueueListener): SaveQueue {
         try {
           result = await save.send();
         } catch {
-          result = { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
+          result = { ok: false, error: { code: "INTERNAL", message: errorsMessages.INTERNAL } };
         }
         try {
           if (result.ok) {
@@ -78,7 +78,7 @@ export function useSaveQueue(onRefused: (error: SaveError) => void) {
     if (!saving) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = messages.feedback.unsavedChangesBody;
+      event.returnValue = feedbackMessages.unsavedChangesBody;
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);

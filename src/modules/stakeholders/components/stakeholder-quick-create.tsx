@@ -8,7 +8,8 @@ import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 import { createStakeholderAction } from "../actions";
 import { stakeholderOption, typedNameValues } from "../names";
 import type { StakeholderOption } from "../repository/stakeholder-options";
@@ -17,10 +18,10 @@ const FIELDS = ["firstName", "lastName", "roleDescription", "emailAddress"] as c
 type QuickField = (typeof FIELDS)[number];
 
 const LABELS: Record<QuickField, string> = {
-  firstName: messages.stakeholders.firstName,
-  lastName: messages.stakeholders.lastName,
-  roleDescription: messages.stakeholders.roleDescription,
-  emailAddress: messages.stakeholders.emailAddress,
+  firstName: stakeholdersMessages.firstName,
+  lastName: stakeholdersMessages.lastName,
+  roleDescription: stakeholdersMessages.roleDescription,
+  emailAddress: stakeholdersMessages.emailAddress,
 };
 
 /**
@@ -32,7 +33,7 @@ export function useStakeholderQuickCreate(canAdd: boolean) {
   const addNew = useMemo(
     () =>
       canAdd
-        ? { label: messages.stakeholders.picker.addNew, onChoose: (text: string) => setDraft(text) }
+        ? { label: stakeholdersMessages.picker.addNew, onChoose: (text: string) => setDraft(text) }
         : undefined,
     [canAdd],
   );
@@ -74,7 +75,7 @@ export function StakeholderQuickCreate({
         return;
       }
       const option = stakeholderOption(result.data);
-      toast({ variant: "success", title: messages.stakeholders.stakeholderAdded(option.name) });
+      toast({ variant: "success", title: stakeholdersMessages.stakeholderAdded(option.name) });
       router.refresh();
       notifySaved();
       onCreated(option);
@@ -94,13 +95,13 @@ export function StakeholderQuickCreate({
   return (
     <div
       role="group"
-      aria-label={messages.stakeholders.picker.newStakeholder}
+      aria-label={stakeholdersMessages.picker.newStakeholder}
       data-testid="stakeholder-quick-create"
       className="flex flex-col gap-3 rounded-md border border-line bg-surface p-3"
       onKeyDown={onKeyDown}
     >
       <p className="m-0 text-sm font-medium text-ink">
-        {messages.stakeholders.picker.newStakeholder}
+        {stakeholdersMessages.picker.newStakeholder}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {FIELDS.map((field, index) => (
@@ -117,10 +118,10 @@ export function StakeholderQuickCreate({
       </div>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" disabled={pending} onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
         <Button type="button" pending={pending} onClick={save}>
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
       </div>
     </div>

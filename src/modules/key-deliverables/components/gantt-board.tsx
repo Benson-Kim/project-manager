@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState, type RefObject } from "react";
 import { toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { keyDeliverables } from "@/lib/messages/wbs";
 import { addDays, type Wbs, type WbsNode } from "../schemas/wbs";
 import type { BaselineItem } from "../schemas/baseline";
 import { baselineVariance } from "../schemas/baseline";
@@ -37,7 +37,7 @@ import { useGanttDrag, type GanttDragHandlers } from "./use-gantt-drag";
 import { usePrintFit } from "@/components/ui/use-print-fit";
 import { WbsDependencyArrows } from "./wbs-dependency-arrows";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverables.wbs;
 const B = W.board;
 
 /** The column down the left for the group pills. */
@@ -97,11 +97,8 @@ function ghostOf(
     width: box && own !== null ? box.width : 0,
     label:
       base.start && base.end
-        ? messages.keyDeliverables.schedule.baselineBar(
-            toDateInput(base.start),
-            toDateInput(base.end),
-          )
-        : messages.keyDeliverables.schedule.baseline,
+        ? keyDeliverables.schedule.baselineBar(toDateInput(base.start), toDateInput(base.end))
+        : keyDeliverables.schedule.baseline,
     startDays: variance.startDays,
     endDays: variance.endDays,
   };
@@ -113,7 +110,7 @@ function lateOf(schedule: ItemSchedule | undefined): number | undefined {
 }
 
 function nameOf(node: WbsNode): string {
-  return node.item.name || messages.keyDeliverables.deliverableFallback(node.item.id);
+  return node.item.name || keyDeliverables.deliverableFallback(node.item.id);
 }
 
 /** The item a pill, a lane label or a card stands for. */
@@ -255,8 +252,14 @@ export function GanttBoard({
       on.menu(at.id, menuBelow(event.target as HTMLElement));
       return;
     }
-    const node = wbs.nodes.get(at.id);
     const handle = (event.target as HTMLElement).closest("[data-gantt-handle]");
+    if (handle && (event.key === "Enter" || event.key === "F2")) {
+      event.preventDefault();
+      on.select(at.id);
+      on.open(at.id);
+      return;
+    }
+    const node = wbs.nodes.get(at.id);
     const nudge = on.nudge;
     const span = handle && node && nudge ? nudged(node, event, calendar) : null;
     if (!span || !nudge) return;
@@ -379,6 +382,7 @@ export function GanttBoard({
                       dragging={dragger.dragging === id}
                       style={style}
                       onSelect={() => on.select(id)}
+                      onOpen={() => on.open(id)}
                       onToggle={() => toggle(id)}
                       onRequirements={() => on.requirements(id)}
                       onPriority={setPriority ? (priority) => setPriority(id, priority) : undefined}
@@ -499,7 +503,7 @@ export function GanttBoard({
                         aria-hidden="true"
                         className={`size-3 shrink-0 rotate-45 border-2 border-ink ${m.reached ? "bg-ink" : "bg-surface"}`}
                       />
-                      {m.name || messages.keyDeliverables.deliverableFallback(m.id)}
+                      {m.name || keyDeliverables.deliverableFallback(m.id)}
                       <span className="font-normal text-ink-muted tabular-nums">
                         {toDateInput(m.date!)}
                       </span>

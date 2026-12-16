@@ -3,8 +3,8 @@
 import { useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import { firstError } from "@/lib/action-error";
+import { errors as errorsMessages } from "@/lib/messages/common";
 import { setCanvasLinkStyleAction } from "../../actions";
 import { itemKey } from "../../canvas/gaps";
 import { carriesLook, lookOf, withLook, type LinkLook } from "../../canvas/link-layout";
@@ -79,7 +79,7 @@ export function useCanvasLinkStyles(
       }
       toast({ variant: "error", title: firstError(result.error) });
     } catch {
-      toast({ variant: "error", title: messages.errors.INTERNAL });
+      toast({ variant: "error", title: errorsMessages.INTERNAL });
     }
     forget();
     show(keyOf(link), null);

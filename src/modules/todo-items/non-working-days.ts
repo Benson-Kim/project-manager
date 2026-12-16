@@ -127,3 +127,11 @@ export function timeOffWindow(today: string): { from: string; to: string } {
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   return { from: iso(at - 31 * DAY_MS), to: iso(at + 365 * DAY_MS) };
 }
+
+/** True when an outer date window completely covers an inner window. */
+export function windowContains(
+  outer: { from: string; to: string },
+  inner: { from: string; to: string },
+): boolean {
+  return outer.from <= inner.from && outer.to >= inner.to;
+}

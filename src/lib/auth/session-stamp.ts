@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { getUserById } from "@/modules/auth/repository/users";
 import { isAppError } from "../errors";
 import type { Role } from "./types";
@@ -17,7 +18,7 @@ export interface SessionStamp {
   role: Role | undefined;
 }
 
-export async function getSessionStamp(userId: number): Promise<SessionStamp | null> {
+export const getSessionStamp = cache(async (userId: number): Promise<SessionStamp | null> => {
   try {
     const user = await getUserById(userId, userId);
     return {
@@ -31,4 +32,4 @@ export async function getSessionStamp(userId: number): Promise<SessionStamp | nu
     if (isAppError(err) && err.code === "NOT_FOUND") return null;
     throw err;
   }
-}
+});

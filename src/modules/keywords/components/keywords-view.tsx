@@ -16,7 +16,8 @@ import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register"
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { customColumns } from "@/lib/messages/common";
+import { keywords } from "@/lib/messages/projects";
 import { createKeywordAction, updateKeywordAction } from "../actions";
 import {
   clearKeywordColumnLabelAction,
@@ -38,12 +39,12 @@ import { KeywordsToolbar } from "./keywords-toolbar";
 import { KEYWORD_SORT } from "../schemas/keyword";
 
 type Row = KeywordListRow;
-const P = messages.keywords.placeholders;
+const P = keywords.placeholders;
 
 const columns: DataViewColumn<Row>[] = [
   textColumn({
     key: "Keyword",
-    header: messages.keywords.keyword,
+    header: keywords.keyword,
     priority: 1,
     field: "keyword",
     value: (r) => r.Keyword,
@@ -52,7 +53,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "Definition",
-    header: messages.keywords.definition,
+    header: keywords.definition,
     priority: 1,
     field: "definition",
     value: (r) => r.Definition,
@@ -61,7 +62,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   {
     key: "CreatedAtUtc",
-    header: messages.keywords.addedAt,
+    header: keywords.addedAt,
     priority: 3,
     render: (r) => formatDate(r.CreatedAtUtc),
   },
@@ -169,12 +170,12 @@ export function KeywordsView({
             can={canManageColumns}
             builtIns={KEYWORD_BUILT_IN_COLUMNS}
             actions={columnActions}
-            title={messages.customColumns.keywordTitle}
+            title={customColumns.keywordTitle}
           />
           {viewToggle}
         </KeywordsToolbar>
       )}
-      empty={listEmptyState(filtersActive, messages.keywords.emptyBody, newKeywordAction)}
+      empty={listEmptyState(filtersActive, keywords.emptyBody, newKeywordAction)}
     />
   );
 }

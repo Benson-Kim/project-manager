@@ -3,7 +3,7 @@
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { assumptionsConstraints } from "@/lib/messages/projects";
 
 /**
  * Assumptions & constraints toolbar: search + type filter (managed list,
@@ -17,8 +17,8 @@ export function AssumptionConstraintToolbar({ children }: { children?: React.Rea
       <ListFilter
         list="assumption-constraint.type"
         param="type"
-        label={messages.assumptionsConstraints.type}
-        allLabel={messages.assumptionsConstraints.allTypes}
+        label={assumptionsConstraints.type}
+        allLabel={assumptionsConstraints.allTypes}
         testId="filter-type"
       />
       {children}

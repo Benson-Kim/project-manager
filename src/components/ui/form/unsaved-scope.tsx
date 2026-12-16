@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { messages } from "@/lib/messages";
+import { feedback as feedbackMessages } from "@/lib/messages/common";
 import { useUnsavedChangesGuard } from "./use-unsaved-changes-guard";
 
 interface UnsavedScopeValue {
@@ -90,9 +90,9 @@ export function UnsavedChangesScope({ children }: { children: React.ReactNode })
           setAsking(open);
           if (!open) pendingRef.current = null;
         }}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedbackMessages.unsavedChangesTitle}
+        body={feedbackMessages.unsavedChangesBody}
+        confirmLabel={feedbackMessages.discard}
         onConfirm={discard}
       />
     </UnsavedScopeContext.Provider>

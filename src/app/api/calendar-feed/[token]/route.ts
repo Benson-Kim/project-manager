@@ -4,6 +4,7 @@ import { safeErrorMeta } from "@/lib/log";
 import { resolveTrustedIp } from "@/lib/net/client-ip";
 import { takeSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { isRowUnavailable } from "@/lib/row-access";
 import {
   CALENDAR_CONTENT_TYPE,
@@ -46,37 +47,43 @@ function clientKey(request: Request): string {
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
-  const slot = takeSlot(clientKey(request), FEED_READS_PER_MINUTE);
-  if (!slot.allowed) {
-    logRefusal("calendar-feed", "rate-limited");
-    return emptyReply(429, { ...retryAfter(slot), "Cache-Control": NO_STORE });
-  }
-
-  const { token } = await params;
-  try {
-    const owner = await resolveCalendarFeedToken(token);
-    if (!owner) {
-      logRefusal("calendar-feed", "not-found");
-      return notFound();
+  return withRequestContext(request, async () => {
+    const slot = takeSlot(clientKey(request), FEED_READS_PER_MINUTE);
+    if (!slot.allowed) {
+      logRefusal("calendar-feed", "rate-limited");
+      return emptyReply(429, { ...retryAfter(slot), "Cache-Control": NO_STORE });
     }
-    const body = await projectCalendarFile({
-      projectId: owner.projectId,
-      actorUserId: owner.userId,
-      sharedOnly: true,
-      now: new Date(),
-    });
-    return new Response(body, {
-      headers: {
-        "Content-Type": CALENDAR_CONTENT_TYPE,
-        "Content-Disposition": `inline; filename="project-${owner.projectId}.ics"`,
+
+    const { token } = await params;
+    try {
+      const owner = await resolveCalendarFeedToken(token);
+      if (!owner) {
+        logRefusal("calendar-feed", "not-found");
+        return notFound();
+      }
+      enrichRequestContext({ userId: owner.userId });
+      const body = await projectCalendarFile({
+        projectId: owner.projectId,
+        actorUserId: owner.userId,
+        sharedOnly: true,
+        now: new Date(),
+      });
+      return new Response(body, {
+        headers: {
+          "Content-Type": CALENDAR_CONTENT_TYPE,
+          "Content-Disposition": `inline; filename="project-${owner.projectId}.ics"`,
+          "Cache-Control": NO_STORE,
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
+    } catch (err) {
+      if (isRowUnavailable(err)) return notFound();
+      console.error("[calendar-feed] failed:", safeErrorMeta(err));
+      return emptyReply(503, {
+        ...retryAfter({ retryAfterSeconds: 60 }),
         "Cache-Control": NO_STORE,
-        "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
-      },
-    });
-  } catch (err) {
-    if (isRowUnavailable(err)) return notFound();
-    console.error("[calendar-feed] failed:", safeErrorMeta(err));
-    return emptyReply(503, { ...retryAfter({ retryAfterSeconds: 60 }), "Cache-Control": NO_STORE });
-  }
+      });
+    }
+  });
 }

@@ -1,14 +1,15 @@
 "use client";
 
 import { Spinner } from "@/components/ui/spinner";
-import { messages } from "@/lib/messages";
+import { feedback as feedbackMessages } from "@/lib/messages/common";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { GANTT_SCALES, type GanttScale } from "./gantt-scale";
 import { SaveDot } from "@/components/ui/save-dot";
 import { WBS_VIEWS, type WbsView } from "./wbs-diagram-layout";
 import { Segmented } from "./wbs-segmented";
 import { fullscreenLabel } from "@/components/shell/use-fullscreen";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 export interface ToolbarCommand {
   run: () => void;
@@ -209,7 +210,7 @@ export function WbsToolbar(props: WbsToolbarProps) {
       </div>
       <div
         role="toolbar"
-        aria-label={messages.keyDeliverables.ganttTitle}
+        aria-label={keyDeliverablesMessages.ganttTitle}
         className="flex flex-wrap items-center gap-1.5"
       >
         <Command label={W.addItem} command={props.addItem} testId="wbs-add" variant="primary" />
@@ -231,7 +232,7 @@ export function WbsToolbar(props: WbsToolbarProps) {
             {W.notMet(props.unmet)}
           </span>
         ) : null}
-        <SaveDot pending={props.saving} label={messages.feedback.savingState} testId="wbs-saving" />
+        <SaveDot pending={props.saving} label={feedbackMessages.savingState} testId="wbs-saving" />
       </div>
       <p className="text-xs text-ink-muted">{(gantt ? W.hints : W.diagramHints).join(" ")}</p>
     </div>

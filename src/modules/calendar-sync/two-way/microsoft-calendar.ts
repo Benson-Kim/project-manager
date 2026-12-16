@@ -24,7 +24,7 @@ const timeSchema = z.object({ dateTime: z.string() });
 const eventSchema = z.object({
   id: z.string().min(1),
   "@odata.etag": z.string().optional(),
-  "@removed": z.unknown().optional(),
+  "@removed": z.looseObject({ reason: z.string().optional() }).optional(),
   isAllDay: z.boolean().optional(),
   showAs: z.string().optional(),
   start: timeSchema.optional(),

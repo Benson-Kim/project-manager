@@ -4,7 +4,8 @@ import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/form/combobox";
 import type { ActionResult } from "@/lib/action";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
+import { errors as errorsMessages } from "@/lib/messages/common";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import {
   setRequirementMoscowAction,
@@ -25,7 +26,7 @@ import {
 import type { BoardCardDetailRow } from "../schemas/board-card";
 import { BoardField } from "./board-form";
 
-const M = messages.boards;
+const M = boardsMessages;
 const R = M.requirement;
 const D = M.drawer;
 
@@ -81,7 +82,7 @@ export function CardRequirementPanel({
         });
         onCardChange(fresh.data);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -229,7 +230,7 @@ function RequirementPicker({
         else setError(result.error.message);
       })
       .catch(() => {
-        if (active) setError(messages.errors.INTERNAL);
+        if (active) setError(errorsMessages.INTERNAL);
       });
     return () => {
       active = false;

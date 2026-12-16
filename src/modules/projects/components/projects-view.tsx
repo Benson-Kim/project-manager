@@ -14,9 +14,13 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { governance as governanceMessages } from "@/lib/messages/governance";
+import {
+  projectTemplates as projectTemplatesMessages,
+  projects as projectsMessages,
+} from "@/lib/messages/projects";
 import { personCellSaver } from "@/modules/people/schemas/person-ref";
-import { ProjectHealthBadges } from "@/modules/governance/components/project-health-badges";
+import { ProjectHealthBadges } from "@/components/ui/project-health-badges";
 import type { PortfolioProjectRow } from "@/modules/governance/schemas/portfolio";
 
 import { createProjectAction, updateProjectAction } from "../actions";
@@ -55,7 +59,7 @@ function PriorityBadge({ value }: { value: string | null }) {
 }
 
 type Row = ProjectListRow;
-const P = messages.projects.placeholders;
+const P = projectsMessages.placeholders;
 
 /** The project manager's name in the list, or a dash when nobody is named. */
 export function ManagerName({ row }: { row: ProjectRow }) {
@@ -69,7 +73,7 @@ export function ManagerName({ row }: { row: ProjectRow }) {
 
 /** Marks a project new ones can start from. */
 function TemplateMarker({ row }: { row: ProjectRow }) {
-  return row.IsTemplate ? <Badge value={messages.projectTemplates.marker} tone="blue" /> : null;
+  return row.IsTemplate ? <Badge value={projectTemplatesMessages.marker} tone="blue" /> : null;
 }
 
 /** The project manager on a project's card, when anybody is named. */
@@ -85,7 +89,7 @@ const dateCell = (value: Date | null) => (
 export const projectColumns: DataViewColumn<Row>[] = [
   textColumn({
     key: "ProjectName",
-    header: messages.projects.name,
+    header: projectsMessages.name,
     priority: 1,
     field: "projectName",
     value: (r) => r.ProjectName,
@@ -103,7 +107,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "ProjectStatus",
-    header: messages.projects.status,
+    header: projectsMessages.status,
     priority: 1,
     field: "projectStatus",
     list: "project.status",
@@ -113,7 +117,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "ProjectPhase",
-    header: messages.projects.phase,
+    header: projectsMessages.phase,
     priority: 2,
     field: "projectPhase",
     list: "project.phase",
@@ -128,7 +132,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "ProjectPriority",
-    header: messages.projects.priority,
+    header: projectsMessages.priority,
     priority: 2,
     field: "projectPriority",
     list: "project.priority",
@@ -138,7 +142,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "ProjectManager",
-    header: messages.projects.manager,
+    header: projectsMessages.manager,
     priority: 2,
     field: PROJECT_MANAGER.field,
     value: PROJECT_MANAGER.label,
@@ -148,7 +152,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
   }),
   dateColumn({
     key: "StartDate",
-    header: messages.projects.startDate,
+    header: projectsMessages.startDate,
     priority: 3,
     field: "startDate",
     value: (r) => r.StartDate,
@@ -157,7 +161,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
   }),
   dateColumn({
     key: "EndDate",
-    header: messages.projects.endDate,
+    header: projectsMessages.endDate,
     priority: 3,
     field: "endDate",
     value: (r) => r.EndDate,
@@ -166,13 +170,13 @@ export const projectColumns: DataViewColumn<Row>[] = [
   }),
 ];
 
-const H = messages.governance.portfolio;
+const H = governanceMessages.portfolio;
 
 /** The read-only health column the toolbar toggle adds; it never takes a datasheet editor. */
 function healthColumn(health: ReadonlyMap<number, PortfolioProjectRow>): DataViewColumn<Row> {
   return {
     key: "PortfolioHealth",
-    header: messages.projects.healthAndBurn,
+    header: projectsMessages.healthAndBurn,
     priority: 1,
     render: (r) => <ProjectHealthBadges row={health.get(r.ProjectId)} />,
   };
@@ -290,7 +294,7 @@ export function ProjectsView({
           </div>
         </ProjectsToolbar>
       )}
-      empty={listEmptyState(filtersActive, messages.projects.emptyBody, newProjectAction)}
+      empty={listEmptyState(filtersActive, projectsMessages.emptyBody, newProjectAction)}
     />
   );
 }

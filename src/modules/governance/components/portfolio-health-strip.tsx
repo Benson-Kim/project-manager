@@ -6,7 +6,8 @@ import { useId, useMemo, useState } from "react";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { ProjectLink } from "@/components/ui/project-link";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { financialControl as financialControlMessages } from "@/lib/messages/financials";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 
 import type { PortfolioProjectRow } from "../schemas/portfolio";
 import {
@@ -22,8 +23,8 @@ import {
 } from "./portfolio-health";
 import { RagPill } from "./rag-pill";
 
-const M = messages.governance.portfolio;
-const R = messages.governance.rag;
+const M = governanceMessages.portfolio;
+const R = governanceMessages.rag;
 
 /** The viewer's day as a UTC midnight, the way DATE columns arrive from the driver. */
 export function dayOf(isoDay: string): Date {
@@ -79,7 +80,7 @@ export function PortfolioKpiTiles({
         <Tile
           testId="kpi-burn"
           label={M.portfolioBurn}
-          value={messages.financialControl.mixedCurrencies}
+          value={financialControlMessages.mixedCurrencies}
           detail={kpis.byCurrency
             .map((c) => {
               // Several currencies can share a narrow symbol ($), so each total names its code.

@@ -1,10 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { localWallClock } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import { auth as authMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { registerPushSubscriptionAction } from "../actions";
 import { armAlarmSound, playAlarmChime } from "./alarm-sound";
 
@@ -44,15 +46,20 @@ function saveAnnounced(ids: Set<number>): void {
   }
 }
 
-async function fetchDueAlarms(): Promise<DueAlarm[] | null> {
+type FetchDueResult =
+  { status: "ok"; alarms: DueAlarm[] } | { status: "unauthorized" } | { status: "error" };
+
+async function fetchDueAlarms(): Promise<FetchDueResult> {
   try {
     // The browser's wall clock: alert times are the user's local times.
     const response = await fetch(`/api/due-alerts?now=${encodeURIComponent(localWallClock())}`, {
       credentials: "include",
     });
-    return response.ok ? ((await response.json()) as DueAlarm[]) : null;
+    if (response.status === 401) return { status: "unauthorized" };
+    if (!response.ok) return { status: "error" };
+    return { status: "ok", alarms: (await response.json()) as DueAlarm[] };
   } catch {
-    return null;
+    return { status: "error" };
   }
 }
 
@@ -60,7 +67,7 @@ async function fetchDueAlarms(): Promise<DueAlarm[] | null> {
 function notifyDesktop(alarm: DueAlarm, onOpen: () => void): void {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const notification = new Notification(alarm.title, {
-    body: messages.todoItems.alarmBody,
+    body: todoItemsMessages.alarmBody,
     icon: "/favicon.ico",
     tag: `todo-alert-${alarm.todoAlertId}`,
   });
@@ -104,45 +111,69 @@ export function useAlertPoller(): DueAlarm[] {
   const router = useRouter();
   const { toast } = useToast();
   const [due, setDue] = useState<DueAlarm[]>([]);
+  const [authExpired, setAuthExpired] = useState(false);
+  const announcedRef = useRef<Set<number> | null>(null);
+  const mountedRef = useRef(true);
+
+  const poll = useCallback(async () => {
+    const result = await fetchDueAlarms();
+    if (!mountedRef.current) return;
+    if (result.status === "unauthorized") {
+      setAuthExpired(true);
+      toast({
+        variant: "warning",
+        persist: true,
+        title: errorsMessages.UNAUTHENTICATED,
+        action: {
+          label: authMessages.signIn,
+          onAction: () => router.push("/login?reason=expired"),
+        },
+      });
+      return;
+    }
+    if (result.status !== "ok") return;
+    const alarms = result.alarms;
+    setDue(alarms);
+    const announced = (announcedRef.current ??= loadAnnounced());
+    const dueIds = new Set(alarms.map((alarm) => alarm.todoAlertId));
+    for (const id of announced) if (!dueIds.has(id)) announced.delete(id);
+    let fresh = false;
+    for (const alarm of alarms) {
+      if (announced.has(alarm.todoAlertId)) continue;
+      fresh = true;
+      announced.add(alarm.todoAlertId);
+      const open = () => router.push(`/todo?id=${alarm.todoItemId}`);
+      toast({
+        variant: "warning",
+        persist: true,
+        title: todoItemsMessages.alarmDue(alarm.title),
+        action: { label: todoItemsMessages.openAlarm, onAction: open },
+      });
+      notifyDesktop(alarm, open);
+    }
+    saveAnnounced(announced);
+    // One chime per poll that brings new alarms, not one per alarm.
+    if (fresh) playAlarmChime();
+  }, [router, toast]);
 
   useEffect(() => {
-    let cancelled = false;
-    const announced = loadAnnounced();
+    mountedRef.current = true;
     armAlarmSound();
-
-    const poll = async () => {
-      const alarms = await fetchDueAlarms();
-      if (cancelled || !alarms) return;
-      setDue(alarms);
-      const dueIds = new Set(alarms.map((alarm) => alarm.todoAlertId));
-      for (const id of announced) if (!dueIds.has(id)) announced.delete(id);
-      let fresh = false;
-      for (const alarm of alarms) {
-        if (announced.has(alarm.todoAlertId)) continue;
-        fresh = true;
-        announced.add(alarm.todoAlertId);
-        const open = () => router.push(`/todo?id=${alarm.todoItemId}`);
-        toast({
-          variant: "warning",
-          persist: true,
-          title: messages.todoItems.alarmDue(alarm.title),
-          action: { label: messages.todoItems.openAlarm, onAction: open },
-        });
-        notifyDesktop(alarm, open);
-      }
-      saveAnnounced(announced);
-      // One chime per poll that brings new alarms, not one per alarm.
-      if (fresh) playAlarmChime();
-    };
-
-    void poll();
-    const timer = setInterval(() => void poll(), POLL_INTERVAL_MS);
+    const initial = setTimeout(() => {
+      void poll();
+    }, 0);
     void registerPush();
     return () => {
-      cancelled = true;
-      clearInterval(timer);
+      clearTimeout(initial);
+      mountedRef.current = false;
     };
-  }, [router, toast]);
+  }, [poll]);
+
+  useVisibleInterval(poll, POLL_INTERVAL_MS, {
+    enabled: !authExpired,
+    pauseOnOffline: true,
+    runOnResume: true,
+  });
 
   return due;
 }

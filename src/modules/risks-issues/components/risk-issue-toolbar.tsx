@@ -3,7 +3,7 @@
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { risksIssues as risksIssuesMessages } from "@/lib/messages/projects";
 
 /**
  * Risks & issues toolbar: search + category, status, issue type and severity
@@ -20,29 +20,29 @@ export function RiskIssueToolbar({ children }: { children?: React.ReactNode }) {
       <ListFilter
         list="risk-issue.category"
         param="category"
-        label={messages.risksIssues.category}
-        allLabel={messages.risksIssues.allCategories}
+        label={risksIssuesMessages.category}
+        allLabel={risksIssuesMessages.allCategories}
         testId="filter-category"
       />
       <ListFilter
         list="risk-issue.status"
         param="status"
-        label={messages.risksIssues.status}
-        allLabel={messages.risksIssues.allStatuses}
+        label={risksIssuesMessages.status}
+        allLabel={risksIssuesMessages.allStatuses}
         testId="filter-status"
       />
       <ListFilter
         list="risk-issue.issue-type"
         param="issueType"
-        label={messages.risksIssues.issueType}
-        allLabel={messages.risksIssues.allIssueTypes}
+        label={risksIssuesMessages.issueType}
+        allLabel={risksIssuesMessages.allIssueTypes}
         testId="filter-issue-type"
       />
       <ListFilter
         list="risk-issue.severity"
         param="severity"
-        label={messages.risksIssues.severity}
-        allLabel={messages.risksIssues.allSeverities}
+        label={risksIssuesMessages.severity}
+        allLabel={risksIssuesMessages.allSeverities}
         testId="filter-severity"
       />
       {children}

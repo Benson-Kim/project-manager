@@ -2,27 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { messages } from "@/lib/messages";
+import { settings } from "@/lib/messages/admin";
+import { nav } from "@/lib/messages/common";
+import { financials } from "@/lib/messages/financials";
+import { people } from "@/lib/messages/projects";
 
 const adminTabs = [
   {
     href: "/settings/users",
-    label: messages.settings.users.title,
+    label: settings.users.title,
     testId: "users-link",
   },
   {
     href: "/settings/governance",
-    label: messages.settings.governance.title,
+    label: settings.governance.title,
     testId: "governance-link",
   },
   {
     href: "/settings/link-rules",
-    label: messages.settings.linkRules.title,
+    label: settings.linkRules.title,
     testId: "link-rules-link",
   },
   {
     href: "/settings/audit",
-    label: messages.settings.audit.title,
+    label: settings.audit.title,
     testId: "audit-link",
   },
 ];
@@ -32,18 +35,18 @@ export function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
   const tabs = [
     {
       href: "/settings",
-      label: messages.settings.general,
+      label: settings.general,
       testId: "settings-general-link",
     },
     ...(isAdmin ? adminTabs : []),
     {
       href: "/settings/people",
-      label: messages.people.title,
+      label: people.title,
       testId: "people-link",
     },
     {
       href: "/settings/financial-templates",
-      label: messages.financials.templates.title,
+      label: financials.templates.title,
       testId: "financial-templates-link",
     },
   ];
@@ -57,7 +60,7 @@ export function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <nav
-      aria-label={`${messages.nav.settings} tabs`}
+      aria-label={`${nav.settings} tabs`}
       className="mx-auto mb-5 w-full max-w-6xl overflow-x-auto border-b border-line bg-surface px-2 sm:px-4"
     >
       <div className="-mb-px flex min-w-max items-center gap-1 sm:gap-2">

@@ -26,7 +26,8 @@ import { CHECKLIST_KINDS, customCellColumnId } from "@/lib/custom-columns/kinds"
 import { formatDateTime } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { checklists as checklistMessages } from "@/lib/messages/boards";
+import { todoItems } from "@/lib/messages/todos";
 import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeholder-options";
 import {
   addItemsToCalendarAction,
@@ -56,7 +57,7 @@ import { useFocusFirstInvalid } from "@/components/ui/form/use-focus-first-inval
 import { notifySaved } from "@/lib/cross-window";
 
 type Row = WithRichViews<ChecklistItemListRow, "Notes">;
-const M = messages.checklists;
+const M = checklistMessages;
 
 const canEditRow = rowAllows("checklists:update");
 
@@ -245,33 +246,33 @@ export function ChecklistView({
     }),
     dateColumn<Row>({
       key: "StartDate",
-      header: messages.todoItems.startDate,
+      header: todoItems.startDate,
       priority: 3,
       field: "startDate",
       value: (row) => (row.StartDate ? new Date(`${row.StartDate}T00:00:00Z`) : null),
-      placeholder: messages.todoItems.placeholders.startDate,
+      placeholder: todoItems.placeholders.startDate,
       editable: canEditRow,
     }),
     markMissing(
       dateColumn<Row>({
         key: "DueDate",
-        header: messages.todoItems.dueDate,
+        header: todoItems.dueDate,
         priority: 2,
         field: "dueDate",
         value: (row) => (row.DueDate ? new Date(`${row.DueDate}T00:00:00Z`) : null),
-        placeholder: messages.todoItems.placeholders.dueDate,
+        placeholder: todoItems.placeholders.dueDate,
         editable: canEditRow,
       }),
       needsDueDate,
     ),
     listColumn<Row>({
       key: "Priority",
-      header: messages.todoItems.priority,
+      header: todoItems.priority,
       priority: 2,
       field: "priority",
       list: "todo-item.priority",
       value: (row) => row.Priority,
-      placeholder: messages.todoItems.placeholders.priority,
+      placeholder: todoItems.placeholders.priority,
       editable: canEditRow,
     }),
     choiceColumn<Row>({

@@ -8,7 +8,8 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Select } from "@/components/ui/form/inputs";
 import { Panel } from "@/components/ui/panel";
-import { messages } from "@/lib/messages";
+import { actions, feedback } from "@/lib/messages/common";
+import { financials } from "@/lib/messages/financials";
 import {
   copyDocumentsAction,
   deleteDocumentAction,
@@ -27,7 +28,7 @@ import type { SheetDto } from "../schemas/financial";
 import { DocumentDialog } from "./document-dialog";
 import { useFinancialAction } from "./use-financial-action";
 
-const M = messages.financials.documents;
+const M = financials.documents;
 
 /**
  * "Financial documents required?" (ADR-0030, PPTX slide 2): the financial's own
@@ -92,7 +93,7 @@ export function DocumentsPanel({
       <ErrorSummary message={action.summary} />
       {action.conflict ? (
         <Button variant="secondary" onClick={action.reload}>
-          {messages.financials.reload}
+          {financials.reload}
         </Button>
       ) : null}
 
@@ -126,7 +127,7 @@ export function DocumentsPanel({
                         onClick={() => setEditing({ document: d })}
                         aria-label={M.edit(d.name)}
                       >
-                        {messages.actions.edit}
+                        {actions.edit}
                       </Button>
                       <Button
                         variant="ghost"
@@ -272,7 +273,7 @@ export function DocumentsPanel({
           onConfirm={() =>
             action.run(
               () => deleteDocumentAction({ documentId: removing.id, rowVer: removing.rowVer }),
-              { success: messages.feedback.deleted, onSuccess: () => setRemoving(null) },
+              { success: feedback.deleted, onSuccess: () => setRemoving(null) },
             )
           }
         />

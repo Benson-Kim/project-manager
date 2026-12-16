@@ -1,7 +1,7 @@
 "use client";
 import { Input, DatePicker } from "@/components/ui/form/inputs";
 import { toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
 import type { BoardView } from "../schemas/board-view";
 import {
   createBoardPhaseInput,
@@ -13,7 +13,7 @@ import { boardFormSchema } from "../schemas/board-form";
 import { createBoardPhaseAction, updateBoardPhaseAction, deleteBoardPhaseAction } from "../actions";
 import { BoardForm, BoardField } from "./board-form";
 import { BoardConfirm } from "./board-confirm";
-const M = messages.boards;
+const M = boardsMessages;
 export function PhaseDialog({
   board,
   id,

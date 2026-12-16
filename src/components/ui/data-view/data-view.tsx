@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import {
   clampRowHeight,
   moveKey,
@@ -12,7 +12,13 @@ import {
 import { optionColor, type LookupListKey, type OptionColor } from "@/lib/lookup-lists";
 import { selectAllState, toggleAll } from "./selection";
 import { DEFAULT_PAGE_SIZE, totalPages, type SortDir, type ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  datasheet as datasheetMessages,
+  feedback as feedbackMessages,
+  list as listMessages,
+  pageHistory as pageHistoryMessages,
+} from "@/lib/messages/common";
 import { createStep, editStep, recordKey } from "@/lib/undo/steps";
 import { usePageHistory } from "../../undo/page-history";
 import { useAnnouncer } from "../announcer";
@@ -84,6 +90,28 @@ function rowsStillAhead<Row>(
     if (served !== null && written !== null && served < written) ahead.set(id, mine);
   }
   return ahead;
+}
+
+const MOBILE_MEDIA_QUERY = "(max-width: 767px)";
+
+function subscribeMobileViewport(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => undefined;
+  }
+  const media = window.matchMedia(MOBILE_MEDIA_QUERY);
+  media.addEventListener("change", onStoreChange);
+  return () => media.removeEventListener("change", onStoreChange);
+}
+
+function getMobileViewportSnapshot(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(MOBILE_MEDIA_QUERY).matches;
+}
+
+function getMobileViewportServerSnapshot(): boolean {
+  return false;
 }
 
 /**
@@ -162,8 +190,17 @@ export function DataView<Row>({
   // (React-recommended setState-during-render pattern — not an effect).
   const [prevRows, setPrevRows] = useState(rows);
 
+  const isMobileViewport = useSyncExternalStore(
+    subscribeMobileViewport,
+    getMobileViewportSnapshot,
+    getMobileViewportServerSnapshot,
+  );
+  const [explicitView, setExplicitView] = useState<ViewMode | null>(null);
   const urlView = searchParams.get("view");
-  const view: ViewMode = urlView === "grid" || urlView === "list" ? urlView : initialView;
+  const hasUrlView = urlView === "grid" || urlView === "list";
+  const defaultView: ViewMode =
+    isMobileViewport && !printingAll && !explicitView ? "grid" : initialView;
+  const view: ViewMode = hasUrlView ? urlView : (explicitView ?? defaultView);
   // The order the server actually used: the URL's column when this module
   // offers it, else the module's default — the same resolution its page makes
   // before it calls the proc (resolveSort).
@@ -179,7 +216,7 @@ export function DataView<Row>({
   const sheet = view === "list" ? datasheet : undefined;
 
   useEffect(() => {
-    announce(messages.feedback.resultsAnnouncement(rows.length, totalCount));
+    announce(feedbackMessages.resultsAnnouncement(rows.length, totalCount));
     // Announce whenever the visible result set changes.
   }, [announce, rows.length, totalCount]);
 
@@ -196,6 +233,7 @@ export function DataView<Row>({
 
   const setView = useCallback(
     (next: ViewMode) => {
+      setExplicitView(next);
       const apply = () => update({ view: next });
       // View Transitions API for the grid<->list morph (ADR-0007), CSS-free fallback.
       if ("startViewTransition" in document) {
@@ -226,7 +264,7 @@ export function DataView<Row>({
   /** Asks the proc for a new order; the page reloads with it (page 1 again). */
   const sortBy = (column: DataViewColumn<Row>, dir: SortDir) => {
     update({ sort: sortTokenOf(column), dir });
-    announce(messages.list.sortAnnouncement(column.header, dir));
+    announce(listMessages.sortAnnouncement(column.header, dir));
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -294,7 +332,7 @@ export function DataView<Row>({
         }),
       );
     }
-    announce(messages.datasheet.saved(column.header));
+    announce(datasheetMessages.saved(column.header));
     router.refresh();
     notifySaved();
     return written;
@@ -308,7 +346,7 @@ export function DataView<Row>({
       if (undo && result.data && typeof result.data === "object") {
         pageHistory.record(
           createStep({
-            label: messages.pageHistory.newRow,
+            label: pageHistoryMessages.newRow,
             created: result.data,
             keyOf: (created) => recordKey(moduleKey, undo.id(created)),
             book: pageHistory.book,
@@ -317,7 +355,7 @@ export function DataView<Row>({
           }),
         );
       }
-      announce(messages.datasheet.added);
+      announce(datasheetMessages.added);
       router.refresh();
       notifySaved();
     } else {
@@ -341,14 +379,14 @@ export function DataView<Row>({
     savingRef.current = savingRef.current
       .then(() => saveListLayout({ moduleKey, layout: stored }))
       .then((saved) => {
-        if (!saved) toast({ variant: "error", title: messages.datasheet.layoutNotSaved });
+        if (!saved) toast({ variant: "error", title: datasheetMessages.layoutNotSaved });
       })
-      .catch(() => toast({ variant: "error", title: messages.datasheet.layoutNotSaved }));
+      .catch(() => toast({ variant: "error", title: datasheetMessages.layoutNotSaved }));
   };
 
   const applyColumnOrder = (keys: string[]) => {
     saveLayout({ ...layoutRef.current, order: keys });
-    announce(messages.datasheet.columnsArranged);
+    announce(datasheetMessages.columnsArranged);
   };
 
   /** Drops the dragged header onto `target`: the dragged column takes its place. */
@@ -416,8 +454,8 @@ export function DataView<Row>({
     view === "list" ? (
       <button
         type="button"
-        aria-label={messages.datasheet.tableLayout}
-        title={messages.datasheet.tableLayout}
+        aria-label={datasheetMessages.tableLayout}
+        title={datasheetMessages.tableLayout}
         data-testid="table-layout"
         onClick={() => setArranging(true)}
         className="flex size-11 items-center justify-center rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
@@ -440,12 +478,12 @@ export function DataView<Row>({
   const viewModes = (
     <div
       role="group"
-      aria-label={messages.list.viewToggle}
+      aria-label={listMessages.viewToggle}
       className="flex rounded-md border border-line"
     >
       <button
         type="button"
-        aria-label={messages.list.viewList}
+        aria-label={listMessages.viewList}
         aria-pressed={view === "list"}
         data-testid="view-list"
         onClick={() => setView("list")}
@@ -459,7 +497,7 @@ export function DataView<Row>({
       </button>
       <button
         type="button"
-        aria-label={messages.list.viewGrid}
+        aria-label={listMessages.viewGrid}
         aria-pressed={view === "grid"}
         data-testid="view-grid"
         onClick={() => setView("grid")}
@@ -479,15 +517,15 @@ export function DataView<Row>({
   const menuItems = (
     <>
       <MenuButton checked={view === "list"} testId="view-list" onClick={() => setView("list")}>
-        {messages.list.viewList}
+        {listMessages.viewList}
       </MenuButton>
       <MenuButton checked={view === "grid"} testId="view-grid" onClick={() => setView("grid")}>
-        {messages.list.viewGrid}
+        {listMessages.viewGrid}
       </MenuButton>
       <MenuSeparator />
       {view === "list" ? (
         <MenuButton testId="table-layout" onClick={() => setArranging(true)}>
-          {messages.datasheet.tableLayout}
+          {datasheetMessages.tableLayout}
         </MenuButton>
       ) : null}
       {fullscreen ? (
@@ -503,7 +541,7 @@ export function DataView<Row>({
         testId={`${moduleKey}-print`}
         onClick={() => update({ print: "all", page: keptPage })}
       >
-        {messages.list.print}
+        {listMessages.print}
       </MenuButton>
     </>
   );
@@ -526,7 +564,7 @@ export function DataView<Row>({
         </Button>
       ) : null}
       <PrintButton
-        label={messages.list.print}
+        label={listMessages.print}
         testId={`${moduleKey}-print`}
         variant="ghost"
         onPrint={() => update({ print: "all", page: keptPage })}
@@ -552,7 +590,7 @@ export function DataView<Row>({
       ) : (
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-ink-muted" data-testid="result-count">
-            {messages.feedback.resultsAnnouncement(rows.length, totalCount)}
+            {feedbackMessages.resultsAnnouncement(rows.length, totalCount)}
           </p>
           {viewToggle}
         </div>
@@ -561,7 +599,7 @@ export function DataView<Row>({
       {selected.length > 0 && bulkActions ? (
         <div className="flex items-center justify-between gap-2 rounded-md border border-accent bg-accent-soft p-2 print:hidden">
           <p className="text-sm font-medium text-ink">
-            {messages.list.selectedCount(selected.length)}
+            {listMessages.selectedCount(selected.length)}
           </p>
           <div className="flex items-center gap-2">
             {bulkActions(selected, clearSelection)}
@@ -571,7 +609,7 @@ export function DataView<Row>({
                 onClick={toggleAllShown}
                 className="min-h-11 px-3 text-sm font-medium text-ink-muted"
               >
-                {messages.actions.selectAll}
+                {actionsMessages.selectAll}
               </button>
             )}
             <button
@@ -579,14 +617,14 @@ export function DataView<Row>({
               onClick={clearSelection}
               className="min-h-11 px-3 text-sm font-medium text-ink-muted"
             >
-              {messages.actions.clearSelection}
+              {actionsMessages.clearSelection}
             </button>
           </div>
         </div>
       ) : null}
 
       {shownRows.length === 0 && !showTable ? (
-        <EmptyState title={messages.list.zeroResultsTitle} body={messages.list.zeroResultsBody} />
+        <EmptyState title={listMessages.zeroResultsTitle} body={listMessages.zeroResultsBody} />
       ) : (
         <div ref={containerRef} onKeyDown={onKeyDown}>
           {view === "grid" ? (
@@ -714,7 +752,7 @@ export function DataView<Row>({
                           <th
                             className={`w-24 ${headerCellClass} px-3 py-2 text-left font-medium text-ink-muted print:hidden`}
                           >
-                            <span className="sr-only">{messages.datasheet.actions}</span>
+                            <span className="sr-only">{datasheetMessages.actions}</span>
                           </th>
                         ) : null}
                       </tr>
@@ -731,7 +769,7 @@ export function DataView<Row>({
                         const lastRow = index === shownRows.length - 1;
                         const rowHandle = (
                           <ResizeHandle
-                            label={messages.datasheet.resizeRows}
+                            label={datasheetMessages.resizeRows}
                             orientation="horizontal"
                             value={layout?.rowHeight}
                             estimate={rowHeight}
@@ -781,7 +819,7 @@ export function DataView<Row>({
                                   checked={selected.includes(id)}
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={() => toggleSelected(id)}
-                                  className="size-5"
+                                  className="size-6"
                                 />
                                 {rowHandle}
                               </td>
@@ -808,7 +846,7 @@ export function DataView<Row>({
                                   <DatasheetCell
                                     row={row}
                                     editor={col.edit}
-                                    label={messages.datasheet.cellLabel(col.header, rowLabel(row))}
+                                    label={datasheetMessages.cellLabel(col.header, rowLabel(row))}
                                     header={col.header}
                                     onSave={(value) => saveCell(row, col, value)}
                                     onEditList={
@@ -841,7 +879,7 @@ export function DataView<Row>({
                               <td className={`${cellClass} py-1 print:hidden`}>
                                 {onOpen ? (
                                   <IconButton
-                                    label={messages.datasheet.open(rowLabel(row))}
+                                    label={datasheetMessages.open(rowLabel(row))}
                                     onClick={() => onOpen(row)}
                                   >
                                     <path d="M6 3h7v7M13 3L5 11" />
@@ -884,11 +922,11 @@ export function DataView<Row>({
             order,
             rowHeight: height === DEFAULT_ROW_HEIGHT ? undefined : height,
           });
-          announce(messages.datasheet.layoutSaved);
+          announce(datasheetMessages.layoutSaved);
         }}
         onReset={() => {
           saveLayout(null);
-          announce(messages.datasheet.layoutSaved);
+          announce(datasheetMessages.layoutSaved);
         }}
       />
 
@@ -923,11 +961,11 @@ function SelectAllBox({
     <input
       ref={ref}
       type="checkbox"
-      aria-label={messages.actions.selectAll}
+      aria-label={actionsMessages.selectAll}
       checked={state === "all"}
       disabled={disabled}
       onChange={onToggle}
-      className="size-5"
+      className="size-6"
     />
   );
 }
@@ -998,7 +1036,7 @@ function DataRowShell({
         checked={selected}
         onClick={(e) => e.stopPropagation()}
         onChange={onToggleSelect}
-        className="absolute top-3 right-3 z-10 size-5"
+        className="absolute top-3 right-3 z-10 size-6"
       />
     </div>
   );

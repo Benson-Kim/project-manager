@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button-styles";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { addWorkingDays, duration, parseDate, toIsoDate } from "../../calc/project-math";
 import { formatDay, formatDecimal, formatNumber } from "../../calc/project-format";
 import {
@@ -23,7 +23,7 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.duration;
+const M = financials.projectMath.duration;
 const DAY = 86_400_000;
 
 function initialForm(today?: string) {

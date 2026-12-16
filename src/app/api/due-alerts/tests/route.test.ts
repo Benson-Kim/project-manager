@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DatabaseUnavailableError } from "@/lib/errors";
 import { resetRateLimits } from "@/lib/rate-limit";
 
 const mockGetSession = vi.hoisted(() => vi.fn());
@@ -105,6 +106,18 @@ describe("GET /api/due-alerts", () => {
       "[due-alerts] failed:",
       expect.objectContaining({ reason: "db down", reference: expect.any(String) }),
     );
+  });
+
+  it("answers 503 without masking database outages as zero due alerts", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGetDueAlerts.mockRejectedValue(new DatabaseUnavailableError());
+
+    const res = await GET(request());
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual([]);
+    expect(errorSpy).toHaveBeenCalled();
   });
 
   it("answers 429 with Retry-After when the user exceeds the read rate limit", async () => {

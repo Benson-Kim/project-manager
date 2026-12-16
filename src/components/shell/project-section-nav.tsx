@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Chevron } from "@/components/ui/chevron";
-import { messages } from "@/lib/messages";
+import { projects as projectsMessages } from "@/lib/messages/projects";
 import {
   isCurrentSection,
   isGroupActive,
@@ -128,6 +128,26 @@ function openReducer(state: OpenState, action: OpenAction): OpenState {
 // Main nav component
 // ---------------------------------------------------------------------------
 
+export const PANEL_VIEWPORT_MARGIN = 8;
+export const DEFAULT_PANEL_WIDTH = 176;
+
+/**
+ * Clamp a portal dropdown's document `left` coordinate so the panel stays inside
+ * the visible viewport with consistent horizontal margin (e.g. 360px viewports).
+ */
+export function clampPanelLeft(
+  triggerLeft: number,
+  panelWidth: number,
+  viewportWidth: number,
+  scrollX = 0,
+  margin = PANEL_VIEWPORT_MARGIN,
+): number {
+  const effectiveWidth = Math.min(panelWidth, Math.max(0, viewportWidth - margin * 2));
+  const maxViewportLeft = Math.max(margin, viewportWidth - effectiveWidth - margin);
+  const clampedViewportLeft = Math.max(margin, Math.min(triggerLeft, maxViewportLeft));
+  return clampedViewportLeft + scrollX;
+}
+
 /**
  * Project section navigation (ADR-0019, ADR-0065): the client's six group
  * disclosure buttons (Strategy & Financials / Requirements & Deliverables /
@@ -165,6 +185,8 @@ export function ProjectSectionNav({
 
   // One ref per group so we can read the trigger's viewport position.
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // One ref per rendered portal panel so we can measure its width and clamp cleanly.
+  const panelRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const [openState, dispatch] = useReducer(openReducer, {});
 
@@ -179,19 +201,40 @@ export function ProjectSectionNav({
     const updatePositions = () => {
       frame = null;
       const positions: Record<string, { top: number; left: number }> = {};
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+      let needsMeasure = false;
       for (const group of groups) {
         if (openState[group.key]) {
           const el = triggerRefs.current[group.key];
           if (el) {
             const rect = el.getBoundingClientRect();
+            const panelEl = panelRefs.current[group.key];
+            if (!panelEl && group.sections.length > 1) needsMeasure = true;
+            const panelWidth = panelEl?.offsetWidth || DEFAULT_PANEL_WIDTH;
             positions[group.key] = {
               top: rect.bottom + window.scrollY,
-              left: rect.left + window.scrollX,
+              left: clampPanelLeft(rect.left, panelWidth, viewportWidth, window.scrollX),
             };
           }
         }
       }
-      setPanelPositions(positions);
+      setPanelPositions((prev) => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(positions);
+        if (
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every(
+            (key) =>
+              prev[key]?.top === positions[key]?.top && prev[key]?.left === positions[key]?.left,
+          )
+        ) {
+          return prev;
+        }
+        return positions;
+      });
+      if (needsMeasure && frame === null) {
+        frame = window.requestAnimationFrame(updatePositions);
+      }
     };
     const scheduleUpdate = () => {
       if (frame === null) frame = window.requestAnimationFrame(updatePositions);
@@ -228,7 +271,7 @@ export function ProjectSectionNav({
   return (
     <nav
       ref={navRef}
-      aria-label={messages.projects.sectionsNav}
+      aria-label={projectsMessages.sectionsNav}
       data-testid="project-section-nav"
       className="relative -mx-4 border-b border-line"
     >
@@ -271,12 +314,15 @@ export function ProjectSectionNav({
         return createPortal(
           <div
             key={group.key}
+            ref={(el) => {
+              panelRefs.current[group.key] = el;
+            }}
             id={panelId}
             data-section-panel
             role="group"
             aria-label={group.label}
             style={{ position: "absolute", top: pos.top + 4, left: pos.left }}
-            className="z-(--z-dropdown) min-w-44 rounded-lg border border-line bg-surface shadow-lg"
+            className="z-(--z-dropdown) min-w-44 max-w-[calc(100vw-1rem)] overflow-x-auto rounded-lg border border-line bg-surface shadow-lg"
           >
             {sectionRuns(group.sections).map((run) => {
               const links = run.sections.map((section) => {

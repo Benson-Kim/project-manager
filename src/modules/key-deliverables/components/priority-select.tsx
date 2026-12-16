@@ -4,9 +4,9 @@ import { ListSelect } from "@/components/ui/form/list-select";
 import { useLookupLists } from "@/components/ui/lookup-lists";
 import { TONES } from "@/components/ui/tones";
 import { optionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 
-const C = messages.keyDeliverables.wbs.card;
+const C = keyDeliverablesMessages.wbs.card;
 
 export const priorityChip =
   "inline-flex min-h-6 max-w-full shrink-0 cursor-pointer items-center rounded-full border border-line bg-surface px-2 text-xs font-medium text-ink hover:bg-surface-raised focus:border-focus focus:outline-none";
@@ -38,7 +38,7 @@ export function PrioritySelect({
     <ListSelect
       bare
       list="key-deliverable.priority"
-      column={messages.keyDeliverables.priority}
+      column={keyDeliverablesMessages.priority}
       current={value}
       aria-label={C.priorityOf(name)}
       data-testid={testId}

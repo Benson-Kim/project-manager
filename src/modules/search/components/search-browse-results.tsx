@@ -1,6 +1,6 @@
 import { ListPager } from "@/components/ui/data-view/list-pager";
 import { EmptyState } from "@/components/ui/states";
-import { messages } from "@/lib/messages";
+import { search } from "@/lib/messages/admin";
 import {
   SEARCH_KIND_REGISTRY,
   searchBrowsePageCount,
@@ -12,10 +12,7 @@ export function SearchBrowseResults({ browse }: { browse: SearchBrowseResult }) 
   if (browse.total === 0) {
     return (
       <div data-testid="search-browse-empty">
-        <EmptyState
-          title={messages.search.browseEmptyTitle}
-          body={messages.search.browseEmptyBody}
-        />
+        <EmptyState title={search.browseEmptyTitle} body={search.browseEmptyBody} />
       </div>
     );
   }
@@ -29,13 +26,13 @@ export function SearchBrowseResults({ browse }: { browse: SearchBrowseResult }) 
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="search-browse-heading" className="text-base font-semibold text-ink">
-          {messages.search.browseHeading(kindLabel)}
+          {search.browseHeading(kindLabel)}
         </h2>
         <span
           data-testid="search-browse-count"
           className="inline-flex items-center rounded-full border border-line bg-surface-raised px-2 py-0.5 text-xs font-medium text-ink-muted"
         >
-          {messages.search.browseCount(browse.total)}
+          {search.browseCount(browse.total)}
         </span>
       </div>
       <SearchHitList hits={browse.hits} />

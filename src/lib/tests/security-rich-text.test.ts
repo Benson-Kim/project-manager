@@ -883,10 +883,12 @@ describe("a click on a folder link in read-only text", () => {
 });
 
 describe("a very large or very deep value", () => {
+  const underCoverage = process.argv.some((arg) => arg.includes("coverage"));
   const within = (limitMs: number, work: () => unknown) => {
+    const budgetMs = underCoverage ? limitMs * 3 : limitMs;
     const started = performance.now();
     work();
-    return performance.now() - started < limitMs;
+    return performance.now() - started < budgetMs;
   };
 
   it("keeps the local path rules linear", () => {

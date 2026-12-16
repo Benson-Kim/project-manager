@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 
 export const PROJECT_MATH_STATE_MAX_LENGTH = 65536;
 

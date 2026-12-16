@@ -1,4 +1,4 @@
-import { execProc, execProcSets, execProcTx, withTransaction } from "@/lib/db";
+import { execProc, execProcSets } from "@/lib/db";
 import {
   cellRowSchema,
   createdMatrixRowSchema,
@@ -147,19 +147,21 @@ export async function setResponsibilityCells(
   input: SetCellsInput,
   actorUserId: number,
 ): Promise<SetCellResult[]> {
-  const { writes, ...matrix } = setCellsInput.parse(input);
-  return withTransaction(async (tx) => {
-    const results: SetCellResult[] = [];
-    for (const write of writes) {
-      const rows = await execProcTx(
-        tx,
-        "usp_ResponsibilityAssignment_Set",
-        cellParams({ ...matrix, ...write, moveSingle: false }, actorUserId),
-      );
-      results.push(setCellRowSchema.parse(rows[0]));
-    }
-    return results;
+  const { projectId, matrixId, writes } = setCellsInput.parse(input);
+  const payload = writes.map((write) => ({
+    keyDeliverableId: write.row.kind === "WbsItem" ? write.row.keyDeliverableId : null,
+    decisionId: write.row.kind === "Decision" ? write.row.decisionId : null,
+    stakeholderId: write.stakeholderId,
+    roleCode: write.roleCode,
+    expectedRoleCode: write.expectedRoleCode,
+  }));
+  const rows = await execProc("usp_ResponsibilityAssignment_SetBatch", {
+    ProjectId: projectId,
+    ResponsibilityMatrixId: matrixId,
+    WritesJson: JSON.stringify(payload),
+    ActorUserId: actorUserId,
   });
+  return rows.map((row) => setCellRowSchema.parse(row));
 }
 
 function cellParams(p: ReturnType<typeof setCellInput.parse>, actorUserId: number) {

@@ -6,7 +6,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { actions, errors, feedback } from "@/lib/messages/common";
+import { financials } from "@/lib/messages/financials";
 import { createDocumentAction, updateDocumentAction } from "../actions";
 import { documentNameKey, type DocumentDto } from "../schemas/documents";
 import {
@@ -17,7 +18,7 @@ import {
 } from "./suggestions-editor";
 import { useFinancialAction } from "./use-financial-action";
 
-const M = messages.financials.documents;
+const M = financials.documents;
 
 export type RequiredChoice = "" | "yes" | "no";
 
@@ -76,7 +77,7 @@ export function DocumentDialog({
     e.preventDefault();
     if (otherNames.some((other) => documentNameKey(other) === documentNameKey(name))) {
       action.setFieldErrors({ name: [M.nameDuplicate] });
-      action.setSummary(messages.errors.VALIDATION);
+      action.setSummary(errors.VALIDATION);
       return;
     }
     const fields = {
@@ -91,7 +92,7 @@ export function DocumentDialog({
           ? updateDocumentAction({ documentId: document.id, rowVer: document.rowVer, ...fields })
           : createDocumentAction({ financialId, ...fields }),
       {
-        success: document ? messages.feedback.saved : messages.feedback.created,
+        success: document ? feedback.saved : feedback.created,
         onSuccess: () => onOpenChange(false),
       },
     );
@@ -114,7 +115,7 @@ export function DocumentDialog({
         <ErrorSummary message={action.summary} />
         {action.conflict ? (
           <Button variant="secondary" onClick={action.reload}>
-            {messages.financials.reload}
+            {financials.reload}
           </Button>
         ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -141,10 +142,10 @@ export function DocumentDialog({
         />
         <div className="flex justify-end gap-3">
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
-            {messages.actions.cancel}
+            {actions.cancel}
           </Button>
           <Button type="submit" pending={action.pending} data-testid="save-document">
-            {messages.actions.save}
+            {actions.save}
           </Button>
         </div>
       </form>

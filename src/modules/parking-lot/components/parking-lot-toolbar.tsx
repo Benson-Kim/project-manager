@@ -3,7 +3,7 @@
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { parkingLot } from "@/lib/messages/projects";
 
 /**
  * Parking lot toolbar: search + status filter (managed list, migration 031) +
@@ -16,8 +16,8 @@ export function ParkingLotToolbar({ children }: { children?: React.ReactNode }) 
       <ListFilter
         list="parking-lot-item.status"
         param="status"
-        label={messages.parkingLot.status}
-        allLabel={messages.parkingLot.allStatuses}
+        label={parkingLot.status}
+        allLabel={parkingLot.allStatuses}
         testId="filter-status"
       />
       {children}

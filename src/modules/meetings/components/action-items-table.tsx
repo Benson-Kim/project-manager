@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
 import type { WorkspaceActionItem } from "../schemas/meeting";
 import { isOverdue, itemName } from "../schemas/minutes";
 import { ActionLogLinks } from "./action-log-links";
@@ -12,7 +13,7 @@ import { useMinutes } from "./minutes-context";
 import { ActionItemForm } from "./minutes-forms";
 import { ActionDoneBox, ActionStatusCell, OverdueBadge } from "./minutes-tree";
 
-const M = messages.meetings;
+const M = meetingsMessages;
 
 const thStyle = "px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ink-muted";
 const tdStyle = "px-3.5 py-3 align-middle text-sm";
@@ -89,7 +90,7 @@ function ActionItemRow({ action, index }: { action: WorkspaceActionItem; index: 
               <svg className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
                 <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
               </svg>
-              <span>{messages.actions.edit}</span>
+              <span>{actionsMessages.edit}</span>
             </button>
           ) : null}
         </div>

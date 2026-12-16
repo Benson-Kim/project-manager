@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OPTION_COLORS } from "@/lib/lookup-lists";
 import { richTextSchema } from "@/lib/rich-text/schema";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { moscowSchema } from "@/modules/requirements/schemas/moscow";
 import { REQUIREMENT_TYPES } from "@/modules/requirements/schemas/requirement-types";
 import {

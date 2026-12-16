@@ -11,7 +11,7 @@ import { buttonClass } from "@/components/ui/button-styles";
 import { Panel } from "@/components/ui/panel";
 import type { ActionResult } from "@/lib/action";
 import type { OptionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { financialControl, financials } from "@/lib/messages/financials";
 import { createTransactionAction, updateTransactionAction } from "../actions";
 import { SECTIONS, type MonitorFigures, type MonitorStatus } from "../calc/engine";
 import { fiscalYearLabel } from "../calc/fiscal";
@@ -31,8 +31,8 @@ import { newTransactionValues, transactionValues, withTransactionCell } from "./
 import { commitmentChoices, supplierChoices, supplierName } from "./transaction-choices";
 import { TransactionSheet } from "./transaction-sheet";
 
-const M = messages.financials;
-const FC = messages.financialControl;
+const M = financials;
+const FC = financialControl;
 const P = M.placeholders.transaction;
 const transactionId = (t: TransactionDto) => t.id;
 

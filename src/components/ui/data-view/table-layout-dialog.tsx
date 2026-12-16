@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { moveKey, ROW_HEIGHT_MAX, ROW_HEIGHT_MIN, clampRowHeight } from "@/lib/list-layout";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, datasheet as datasheetMessages } from "@/lib/messages/common";
 import { Button } from "../button";
 import { Dialog } from "../dialog";
 import { IconButton } from "./datasheet-cells";
@@ -36,7 +36,7 @@ export function TableLayoutDialog({
   onReset: () => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={messages.datasheet.tableLayout}>
+    <Dialog open={open} onOpenChange={onOpenChange} title={datasheetMessages.tableLayout}>
       {open ? (
         <TableLayoutEditor
           columns={columns}
@@ -76,7 +76,7 @@ function TableLayoutEditor({
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-ink-muted">{messages.datasheet.arrangeHint}</p>
+      <p className="text-sm text-ink-muted">{datasheetMessages.arrangeHint}</p>
       <ol className="flex flex-col gap-2" data-testid="column-order-list">
         {keys.map((key, index) => {
           const header = headers.get(key) ?? key;
@@ -90,14 +90,14 @@ function TableLayoutEditor({
               </span>
               <span className="flex-1 text-sm text-ink">{header}</span>
               <IconButton
-                label={messages.datasheet.moveColumnUp(header)}
+                label={datasheetMessages.moveColumnUp(header)}
                 disabled={index === 0}
                 onClick={() => setKeys((current) => moveKey(current, index, index - 1))}
               >
                 <path d="M4 10l4-4 4 4" />
               </IconButton>
               <IconButton
-                label={messages.datasheet.moveColumnDown(header)}
+                label={datasheetMessages.moveColumnDown(header)}
                 disabled={index === keys.length - 1}
                 onClick={() => setKeys((current) => moveKey(current, index, index + 1))}
               >
@@ -109,7 +109,7 @@ function TableLayoutEditor({
       </ol>
       <div className="flex flex-col gap-1">
         <label htmlFor={heightId} className="text-sm leading-6 text-ink">
-          {messages.datasheet.rowHeight(height)}
+          {datasheetMessages.rowHeight(height)}
         </label>
         <input
           id={heightId}
@@ -124,14 +124,14 @@ function TableLayoutEditor({
       </div>
       <div className="flex flex-wrap justify-between gap-2">
         <Button variant="secondary" onClick={onReset}>
-          {messages.datasheet.resetLayout}
+          {datasheetMessages.resetLayout}
         </Button>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={onCancel}>
-            {messages.actions.cancel}
+            {actionsMessages.cancel}
           </Button>
           <Button onClick={() => onApply({ order: keys, rowHeight: height })}>
-            {messages.actions.save}
+            {actionsMessages.save}
           </Button>
         </div>
       </div>

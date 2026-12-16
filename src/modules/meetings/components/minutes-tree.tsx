@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { previewText } from "@/components/ui/data-view/datasheet";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
+import { decisions as decisionsMessages } from "@/lib/messages/projects";
 import type { ActionStatus, WorkspaceFollowUp } from "../schemas/meeting";
 import {
   actionSiblings,
@@ -26,7 +28,7 @@ import {
   StatusSelect,
 } from "./minutes-forms";
 
-const M = messages.meetings;
+const M = meetingsMessages;
 
 const textButton =
   "inline-flex min-h-11 cursor-pointer items-center justify-center rounded-sm px-3 text-sm font-medium " +
@@ -85,7 +87,7 @@ function ItemControls({
           className={`${textButton} text-ink`}
           onClick={onEdit}
         >
-          {messages.actions.edit}
+          {actionsMessages.edit}
         </button>
       ) : null}
       {movable ? (
@@ -124,7 +126,7 @@ function ItemControls({
             if (!busy) askDelete({ ...remove, name });
           }}
         >
-          {messages.actions.delete}
+          {actionsMessages.delete}
         </button>
       ) : null}
     </div>
@@ -603,11 +605,11 @@ function PointBlock({
           {point.DecisionNumber !== null ? (
             <Link
               href={decisionsHref}
-              aria-label={M.openDecision(messages.decisions.ref(point.DecisionNumber))}
+              aria-label={M.openDecision(decisionsMessages.ref(point.DecisionNumber))}
               className={`${textButton} text-accent tabular-nums`}
               data-testid="point-decision"
             >
-              {messages.decisions.ref(point.DecisionNumber)}
+              {decisionsMessages.ref(point.DecisionNumber)}
             </Link>
           ) : canLogDecision ? (
             <button

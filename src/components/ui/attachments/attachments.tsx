@@ -9,7 +9,7 @@ import { SectionHeading } from "../form/section-heading";
 import { useToast } from "../toast";
 import type { ActionResult } from "@/lib/action";
 import { formatDate, formatFileSize } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { attachments as attachmentsMessages } from "@/lib/messages/projects";
 import {
   addLocationAction,
   removeAttachmentAction,
@@ -93,7 +93,7 @@ export function Attachments({
     announce(title);
   };
   const fail = (name: string, reason: string) =>
-    toast({ variant: "error", title: messages.attachments.errors.failedWith(name, reason) });
+    toast({ variant: "error", title: attachmentsMessages.errors.failedWith(name, reason) });
 
   /** One file at a time: progress stays readable and the quota is checked in order. */
   async function uploadAll(list: File[]) {
@@ -110,7 +110,7 @@ export function Attachments({
       );
       setUploads((u) => u.filter((x) => x.key !== key));
       if (outcome.ok) {
-        confirm(messages.attachments.uploaded(outcome.fileName));
+        confirm(attachmentsMessages.uploaded(outcome.fileName));
         refresh();
         notifySaved();
       } else {
@@ -172,22 +172,22 @@ export function Attachments({
       }}
       onDrop={onDrop}
     >
-      <SectionHeading id={headingId}>{messages.attachments.heading}</SectionHeading>
+      <SectionHeading id={headingId}>{attachmentsMessages.heading}</SectionHeading>
 
       {empty ? (
         <p className="px-4 text-sm text-ink-muted">
-          {canUpload ? messages.attachments.empty : messages.attachments.emptyReadOnly}
+          {canUpload ? attachmentsMessages.empty : attachmentsMessages.emptyReadOnly}
         </p>
       ) : (
         <ul className="flex flex-col px-4" data-testid="attachments-list">
           {uploads.map((u) => (
             <li key={`u${u.key}`} className="flex min-h-11 flex-col justify-center gap-1 py-2">
-              <span className="text-sm text-ink">{messages.attachments.uploading(u.name)}</span>
+              <span className="text-sm text-ink">{attachmentsMessages.uploading(u.name)}</span>
               <progress
                 className="h-2 w-full accent-accent"
                 max={100}
                 value={u.percent}
-                aria-label={messages.attachments.uploading(u.name)}
+                aria-label={attachmentsMessages.uploading(u.name)}
               />
             </li>
           ))}
@@ -200,7 +200,7 @@ export function Attachments({
               canRemove={canRemove}
               onRename={() => setRenaming(file)}
               onRemove={() => setRemoving(file)}
-              onCopied={() => confirm(messages.attachments.copied)}
+              onCopied={() => confirm(attachmentsMessages.copied)}
             />
           ))}
         </ul>
@@ -208,7 +208,7 @@ export function Attachments({
 
       {canAdd && !uploadsEnabled ? (
         <p className="px-4 text-sm text-ink-muted" data-testid="attachments-not-set-up">
-          {messages.attachments.errors.notSetUp}
+          {attachmentsMessages.errors.notSetUp}
         </p>
       ) : null}
 
@@ -234,7 +234,7 @@ export function Attachments({
                 onClick={() => inputRef.current?.click()}
                 data-testid="attachments-add-file"
               >
-                {messages.attachments.addFile}
+                {attachmentsMessages.addFile}
               </Button>
             </>
           ) : null}
@@ -243,11 +243,11 @@ export function Attachments({
             onClick={() => setAddingLocation(true)}
             data-testid="attachments-add-location"
           >
-            {messages.attachments.addLocation}
+            {attachmentsMessages.addLocation}
           </Button>
           {dragging ? (
             <span className="self-center text-sm text-ink-muted">
-              {messages.attachments.dropHere}
+              {attachmentsMessages.dropHere}
             </span>
           ) : null}
         </div>
@@ -267,7 +267,7 @@ export function Attachments({
                 rowVer: target.RowVer,
                 fileName,
               }),
-            messages.attachments.renamed,
+            attachmentsMessages.renamed,
             target.FileName,
           );
           if (r.ok) setRenaming(null);
@@ -282,7 +282,7 @@ export function Attachments({
         onSave={async (fileName, storageLocation) => {
           const r = await run(
             () => addLocationAction({ owner, ownerId, fileName, storageLocation }),
-            messages.attachments.locationAdded,
+            attachmentsMessages.locationAdded,
             fileName,
           );
           if (r.ok) setAddingLocation(false);
@@ -295,9 +295,9 @@ export function Attachments({
         onOpenChange={(open) => {
           if (!open) setRemoving(null);
         }}
-        title={messages.attachments.removeTitle(removing?.FileName ?? "")}
-        body={messages.attachments.removeBody}
-        confirmLabel={messages.attachments.remove}
+        title={attachmentsMessages.removeTitle(removing?.FileName ?? "")}
+        body={attachmentsMessages.removeBody}
+        confirmLabel={attachmentsMessages.remove}
         pending={pending}
         onConfirm={() => {
           const target = removing!;
@@ -308,7 +308,7 @@ export function Attachments({
                 fileAttachmentId: target.FileAttachmentId,
                 rowVer: target.RowVer,
               }),
-            messages.attachments.removed,
+            attachmentsMessages.removed,
             target.FileName,
           ).then(() => setRemoving(null));
         }}
@@ -339,7 +339,7 @@ function AttachmentItem({
   const when = formatDate(file.CreatedAtUtc);
   const details = [
     formatFileSize(file.SizeBytes),
-    file.CreatedByName ? messages.attachments.byOn(file.CreatedByName, when) : when,
+    file.CreatedByName ? attachmentsMessages.byOn(file.CreatedByName, when) : when,
   ].filter(Boolean);
 
   return (
@@ -352,7 +352,7 @@ function AttachmentItem({
           <a
             href={downloadUrl(owner, file.FileAttachmentId)}
             download={file.FileName}
-            aria-label={messages.attachments.download(file.FileName)}
+            aria-label={attachmentsMessages.download(file.FileName)}
             className="inline-flex min-h-11 items-center wrap-anywhere text-sm font-medium text-accent"
           >
             {file.FileName}
@@ -384,30 +384,30 @@ function AttachmentItem({
         {location !== null && href === null ? (
           <Button
             variant="ghost"
-            aria-label={`${messages.attachments.copy} ${location}`}
+            aria-label={`${attachmentsMessages.copy} ${location}`}
             onClick={() => {
               void navigator.clipboard?.writeText(location).then(onCopied, () => undefined);
             }}
           >
-            {messages.attachments.copy}
+            {attachmentsMessages.copy}
           </Button>
         ) : null}
         {canRename ? (
           <Button
             variant="ghost"
-            aria-label={`${messages.attachments.rename} ${file.FileName}`}
+            aria-label={`${attachmentsMessages.rename} ${file.FileName}`}
             onClick={onRename}
           >
-            {messages.attachments.rename}
+            {attachmentsMessages.rename}
           </Button>
         ) : null}
         {canRemove ? (
           <Button
             variant="ghost"
-            aria-label={`${messages.attachments.remove} ${file.FileName}`}
+            aria-label={`${attachmentsMessages.remove} ${file.FileName}`}
             onClick={onRemove}
           >
-            {messages.attachments.remove}
+            {attachmentsMessages.remove}
           </Button>
         ) : null}
       </div>

@@ -4,9 +4,12 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { errors } from "@/lib/messages/common";
+import { stakeholders as S } from "@/lib/messages/projects";
+import { createSerialQueue } from "@/lib/serial-queue";
 import { placeStakeholderAction } from "../actions";
 import {
+  QUADRANTS,
   STAKEHOLDER_DRAG_MIME,
   STANCES,
   isPlaced,
@@ -14,12 +17,18 @@ import {
   summarise,
   toCsv,
   type MatrixStakeholder,
+  type Quadrant,
 } from "../matrix";
+
+const QUADRANT_CENTERS: Record<Quadrant, { power: number; interest: number }> = {
+  satisfied: { power: 75, interest: 25 },
+  manage: { power: 75, interest: 75 },
+  monitor: { power: 25, interest: 25 },
+  informed: { power: 25, interest: 75 },
+};
 import type { StakeholderMatrixRow } from "../schemas/stakeholder";
 import { MatrixGrid } from "./matrix-grid";
 import { notifySaved } from "@/lib/cross-window";
-
-const S = messages.stakeholders;
 
 interface Saved {
   power: number | null;
@@ -73,8 +82,9 @@ export function StakeholderMatrix({
   const [source, setSource] = useState(register);
   const [rows, setRows] = useState(() => register.map(toRow));
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [placingId, setPlacingId] = useState<number | null>(null);
   const saved = useRef(new Map<number, Saved>());
-  const queue = useRef(Promise.resolve());
+  const queue = useRef(createSerialQueue());
 
   if (source !== register) {
     setSource(register);
@@ -118,7 +128,7 @@ export function StakeholderMatrix({
         rowVer: was.rowVer,
       });
     } catch {
-      refuse(id, messages.errors.INTERNAL);
+      refuse(id, errors.INTERNAL);
       return;
     }
     if (result.ok) {
@@ -132,8 +142,7 @@ export function StakeholderMatrix({
 
   function move(id: number, power: number, interest: number) {
     setRows((current) => place(current, id, power, interest));
-    const step = () => save(id, power, interest);
-    queue.current = queue.current.then(step, step).catch(() => undefined);
+    void queue.current.run(() => save(id, power, interest)).catch(() => undefined);
   }
 
   async function copyCsv() {
@@ -141,7 +150,7 @@ export function StakeholderMatrix({
       await navigator.clipboard.writeText(toCsv(rows));
       toast({ variant: "success", title: S.matrix.copied });
     } catch {
-      toast({ variant: "error", title: messages.errors.INTERNAL });
+      toast({ variant: "error", title: errors.INTERNAL });
     }
   }
 
@@ -226,28 +235,78 @@ export function StakeholderMatrix({
               </h2>
               {canEdit ? <p className="mt-1 text-xs text-ink-muted">{S.matrix.placeHint}</p> : null}
               <ul className="mt-1 flex flex-col gap-1">
-                {unplaced.map((row) => (
-                  <li key={row.id}>
-                    <Link
-                      href={sheetHref(row.id)}
-                      scroll={false}
-                      draggable={canEdit}
-                      onDragStart={
-                        canEdit
-                          ? (event) => {
-                              event.dataTransfer.setData(STAKEHOLDER_DRAG_MIME, String(row.id));
-                              event.dataTransfer.effectAllowed = "move";
+                {unplaced.map((row) => {
+                  const isPlacing = placingId === row.id;
+                  const chooserId = `place-quadrants-${row.id}`;
+                  return (
+                    <li key={row.id} className="flex flex-col gap-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Link
+                          href={sheetHref(row.id)}
+                          scroll={false}
+                          draggable={canEdit}
+                          onDragStart={
+                            canEdit
+                              ? (event) => {
+                                  event.dataTransfer.setData(STAKEHOLDER_DRAG_MIME, String(row.id));
+                                  event.dataTransfer.effectAllowed = "move";
+                                }
+                              : undefined
+                          }
+                          className={`inline-flex min-h-6 items-center text-sm text-ink underline-offset-2 hover:underline ${
+                            canEdit ? "cursor-grab" : ""
+                          }`}
+                        >
+                          {row.name}
+                        </Link>
+                        {canEdit ? (
+                          <button
+                            type="button"
+                            data-testid={`place-stakeholder-${row.id}`}
+                            aria-expanded={isPlacing}
+                            aria-controls={chooserId}
+                            aria-label={`Place ${row.name}`}
+                            onClick={() => setPlacingId((cur) => (cur === row.id ? null : row.id))}
+                            className="inline-flex min-h-7 shrink-0 cursor-pointer items-center rounded border border-line bg-surface px-2 text-xs font-medium text-ink hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-focus"
+                          >
+                            Place
+                          </button>
+                        ) : null}
+                      </div>
+                      {canEdit && isPlacing ? (
+                        <div
+                          id={chooserId}
+                          role="group"
+                          aria-label={`${S.matrix.quadrant}: ${row.name}`}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              setPlacingId(null);
                             }
-                          : undefined
-                      }
-                      className={`text-sm text-ink underline-offset-2 hover:underline ${
-                        canEdit ? "cursor-grab" : ""
-                      }`}
-                    >
-                      {row.name}
-                    </Link>
-                  </li>
-                ))}
+                          }}
+                          className="grid grid-cols-2 gap-1 rounded border border-line bg-surface-soft p-1.5"
+                        >
+                          {QUADRANTS.map((quadrant) => {
+                            const center = QUADRANT_CENTERS[quadrant];
+                            return (
+                              <button
+                                key={quadrant}
+                                type="button"
+                                onClick={() => {
+                                  move(row.id, center.power, center.interest);
+                                  setSelectedId(row.id);
+                                  setPlacingId(null);
+                                }}
+                                className="inline-flex min-h-7 cursor-pointer items-center rounded border border-line bg-surface px-2 py-1 text-left text-xs text-ink hover:border-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-focus"
+                              >
+                                {S.matrix.quadrants[quadrant]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : null}

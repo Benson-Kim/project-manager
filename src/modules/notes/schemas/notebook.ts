@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { messages } from "@/lib/messages";
 import { visibilityScopeSchema } from "@/lib/visibility";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 
 /**
  * Notebooks — the shelf a note sits on (ADR-0084). A note without one reads as ungrouped, so

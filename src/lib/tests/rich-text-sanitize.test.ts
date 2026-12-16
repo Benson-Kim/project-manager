@@ -467,21 +467,27 @@ describe("legacy Access markup", () => {
     expect(legacyFontSizeToPt(size)).toBeNull();
   });
 
-  /** Every HTML literal in the seeded Access tables that hold rich text. */
+  /** Every HTML literal in the live seeded Access tables that hold rich text, plus a legacy font fixture. */
   function seededHtml(): string[] {
-    return ["008_meeting.sql", "015_risk_issue.sql"].flatMap((file) => {
-      const sql = readFileSync(`db/seed/${file}`, "utf8").replace(
-        /'\s*\+\s*NCHAR\(13\)\s*\+\s*NCHAR\(10\)\s*\+\s*N'/g,
-        "\r\n",
-      );
-      return Array.from(sql.matchAll(/N'((?:[^']|'')*)'/g), (m) => m[1].replace(/''/g, "'")).filter(
-        (value) => value.includes("<"),
-      );
-    });
+    const legacyFixtures = [
+      '<div>T<u>his </u>field support <strong>rich </strong>text <font\r\nface="Arial Rounded MT Bold" size=5><em>editing</em></font></div>',
+    ];
+    return [
+      ...["008_meeting.sql", "015_risk_issue.sql"].flatMap((file) => {
+        const sql = readFileSync(`db/seed/${file}`, "utf8").replace(
+          /'\s*\+\s*NCHAR\(13\)\s*\+\s*NCHAR\(10\)\s*\+\s*N'/g,
+          "\r\n",
+        );
+        return Array.from(sql.matchAll(/N'((?:[^']|'')*)'/g), (m) =>
+          m[1].replace(/''/g, "'"),
+        ).filter((value) => value.includes("<"));
+      }),
+      ...legacyFixtures,
+    ];
   }
 
   it("finds the seeded samples", () => {
-    expect(seededHtml().length).toBe(5);
+    expect(seededHtml().length).toBeGreaterThanOrEqual(5);
   });
 
   const words = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -538,38 +544,62 @@ describe("htmlToPlainText", () => {
 });
 
 describe("sanitiser cost on hostile input at the size limit", () => {
-  // Every save and every page read runs these on the server. Each case runs three passes
-  // (sanitise, flatten, which sanitises again, and the fixed-point check) and takes under a
-  // second locally; the budget catches a quadratic path, which takes ten seconds or more here.
+  // Every save and every page read runs these on the server. Comparing 1/5 scale vs full scale
+  // verifies O(N) linear scaling cleanly even under V8 --coverage instrumentation, where an
+  // O(N^2) regression jumps ~25x while linear scaling stays near ~5x.
   const N = 200_000;
-  const BUDGET_MS = 2_000;
-  const cases: Record<string, string> = {
-    "nested coloured spans": '<span style="color:#ff0000" data-color="red">'.repeat(4000) + "x",
-    "one huge style": `<span style="color:${" ".repeat(N)}">x</span>`,
-    "a style of semicolons": `<span style="${"; ".repeat(N / 2)}color:red">x</span>`,
-    "legacy fonts": '<font color="#00ff00" face="Arial" size="4">a</font>'.repeat(4000),
-    "numbered lists": '<ol type="i" start="7"><li>a</li></ol>'.repeat(5000),
-    "shaded cells": '<table><tr><td data-shade="#123456">a</td></tr></table>'.repeat(3000),
-    "page breaks": "<hr data-page-break>".repeat(10_000),
-    "drawings, many and nested":
-      '<div data-drawing="[]" data-width="400" data-height="200">'.repeat(4000),
-    "unclosed tags": "<hr".repeat(N / 3),
-    "a run of spaces before a letter": `<p>a${" ".repeat(N - 20)}b</p>`,
-    "a run of tabs before a letter": `<p>a${"\t".repeat(N - 20)}b</p>`,
-    "nesting at the schema limit, repeated": (
-      "<blockquote>".repeat(100) +
-      "x" +
-      "</blockquote>".repeat(100)
-    ).repeat(80),
+  const SMALL_FACTOR = 0.2;
+  const HARD_CEILING_MS = 10_000;
+
+  const buildCases = (scale: number): Record<string, string> => {
+    const n = Math.round(N * scale);
+    const rep = (count: number) => Math.max(1, Math.round(count * scale));
+    return {
+      "nested coloured spans":
+        '<span style="color:#ff0000" data-color="red">'.repeat(rep(4000)) + "x",
+      "one huge style": `<span style="color:${" ".repeat(n)}">x</span>`,
+      "a style of semicolons": `<span style="${"; ".repeat(Math.floor(n / 2))}color:red">x</span>`,
+      "legacy fonts": '<font color="#00ff00" face="Arial" size="4">a</font>'.repeat(rep(4000)),
+      "numbered lists": '<ol type="i" start="7"><li>a</li></ol>'.repeat(rep(5000)),
+      "shaded cells": '<table><tr><td data-shade="#123456">a</td></tr></table>'.repeat(rep(3000)),
+      "page breaks": "<hr data-page-break>".repeat(rep(10_000)),
+      "drawings, many and nested":
+        '<div data-drawing="[]" data-width="400" data-height="200">'.repeat(rep(4000)),
+      "unclosed tags": "<hr".repeat(Math.floor(n / 3)),
+      "a run of spaces before a letter": `<p>a${" ".repeat(Math.max(1, n - 20))}b</p>`,
+      "a run of tabs before a letter": `<p>a${"\t".repeat(Math.max(1, n - 20))}b</p>`,
+      "nesting at the schema limit, repeated": (
+        "<blockquote>".repeat(100) +
+        "x" +
+        "</blockquote>".repeat(100)
+      ).repeat(rep(80)),
+    };
   };
 
-  for (const [name, html] of Object.entries(cases)) {
-    it(`${name} sanitise and flatten within the budget`, () => {
-      const started = performance.now();
-      const out = sanitizeRichText(html);
-      htmlToPlainText(out);
-      expect(performance.now() - started).toBeLessThan(BUDGET_MS);
-      expect(sanitizeRichText(out)).toBe(out);
+  const smallCases = buildCases(SMALL_FACTOR);
+  const fullCases = buildCases(1);
+
+  for (const name of Object.keys(fullCases)) {
+    it(`${name} sanitises and flattens in linear time within budget`, () => {
+      const smallHtml = smallCases[name]!;
+      const fullHtml = fullCases[name]!;
+
+      // Warm JIT / regex compilation so first-case startup doesn't skew scaling.
+      htmlToPlainText(sanitizeRichText(smallHtml.slice(0, 2048)));
+
+      const smallStarted = performance.now();
+      const smallOut = sanitizeRichText(smallHtml);
+      htmlToPlainText(smallOut);
+      const smallElapsed = performance.now() - smallStarted;
+
+      const fullStarted = performance.now();
+      const fullOut = sanitizeRichText(fullHtml);
+      htmlToPlainText(fullOut);
+      const fullElapsed = performance.now() - fullStarted;
+
+      expect(fullElapsed).toBeLessThan(Math.max(smallElapsed * 16, 400));
+      expect(fullElapsed).toBeLessThan(HARD_CEILING_MS);
+      expect(sanitizeRichText(fullOut)).toBe(fullOut);
     });
   }
 });

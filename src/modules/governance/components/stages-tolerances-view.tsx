@@ -9,7 +9,8 @@ import { Input, Select, Textarea } from "@/components/ui/form/inputs";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { governance as governanceMessages } from "@/lib/messages/governance";
 import {
   authorizeStageGateAction,
   createProjectStageAction,
@@ -31,7 +32,7 @@ import {
   type Tolerance,
 } from "../schemas/stage-tolerance";
 
-const L = messages.governance.stages;
+const L = governanceMessages.stages;
 
 export interface DecisionOption {
   id: number;
@@ -196,10 +197,10 @@ function StageForm({
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
         <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
-          {messages.actions.save}
+          {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       </div>
     </div>
@@ -325,7 +326,7 @@ function ToleranceForm({
           {L.tolerance.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       </div>
     </div>
@@ -485,7 +486,7 @@ export function StagesTolerancesView({
       try {
         await work();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -516,6 +517,8 @@ export function StagesTolerancesView({
     manualStatus: form.manualStatus === "" ? null : form.manualStatus,
     statusNotes: form.statusNotes,
   });
+
+  useUnsavedChangesGuard(addingStage || editingStageId !== null || editingToleranceFor !== null);
 
   function createStage(form: StageFormState) {
     run(async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -15,7 +15,8 @@ import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions, confirmDelete as confirmDeleteMessages, feedback } from "@/lib/messages/common";
+import { decisions } from "@/lib/messages/projects";
 import {
   StakeholderMultiSelect,
   StakeholderSelect,
@@ -36,7 +37,7 @@ import {
 } from "../schemas/decision-form";
 import { sheetUndo } from "@/lib/undo/steps";
 
-const M = messages.decisions;
+const M = decisions;
 
 /**
  * Decision detail/edit sheet (ADR-0010 default pattern): URL-synced via ?id=
@@ -76,12 +77,22 @@ export function DecisionSheet({
   const schema = item ? updateDecisionFormSchema : createDecisionFormSchema;
   const form = useZodForm(schema);
 
-  const [consulted, setConsulted] = useState<PickedStakeholder[]>(() =>
-    people
-      .filter((person) => (item?.ConsultedStakeholderIds ?? []).includes(person.stakeholderId))
-      .map((person) => ({ id: person.stakeholderId, name: person.name })),
+  const initialConsulted = useMemo<PickedStakeholder[]>(
+    () =>
+      people
+        .filter((person) => (item?.ConsultedStakeholderIds ?? []).includes(person.stakeholderId))
+        .map((person) => ({ id: person.stakeholderId, name: person.name })),
+    [people, item],
   );
+  const [consulted, setConsulted] = useState<PickedStakeholder[]>(initialConsulted);
+  const [consultedDirty, setConsultedDirty] = useState(false);
   const canAdd = canEdit && canAddStakeholder;
+  const recordKey = item ? item.DecisionId : isNew ? "new" : "closed";
+  const serverKey = item ? `${item.DecisionId}:${item.RowVer}` : isNew ? "new" : "closed";
+  const resetConsulted = useCallback(() => {
+    setConsulted(initialConsulted);
+    setConsultedDirty(false);
+  }, [initialConsulted]);
 
   const {
     pending,
@@ -97,16 +108,23 @@ export function DecisionSheet({
     setShowUnsaved,
     requestClose,
     discardAndNavigate,
+    formKey,
+    shownRowVer,
   } = useSheetFormActions({
     isEdit: item !== null,
     onSuccess: close,
     form,
+    dirty: consultedDirty,
+    onClean: resetConsulted,
+    recordKey,
+    serverKey,
+    rowVer: item?.RowVer ?? 0,
     createAction: createDecisionAction,
     copy: { name: item?.Title ?? M.newItem, identity: ["decisionId", "rowVer"] },
     updateAction: updateDecisionAction,
-    deleteAction: () =>
+    deleteAction: (rowVer: number) =>
       item
-        ? deleteDecisionAction({ decisionId: item.DecisionId, rowVer: item.RowVer })
+        ? deleteDecisionAction({ decisionId: item.DecisionId, rowVer })
         : Promise.resolve({
             ok: false as const,
             error: { code: "NOT_FOUND" as const, message: "" },
@@ -135,6 +153,7 @@ export function DecisionSheet({
         title={item ? M.refWithTitle(item.DecisionNumber, item.Title) : M.newItem}
       >
         <form
+          key={formKey}
           noValidate
           onChange={canEdit ? markDirty : undefined}
           onBlur={canEdit ? form.onBlur : undefined}
@@ -151,7 +170,7 @@ export function DecisionSheet({
           {item ? (
             <>
               <input type="hidden" name="decisionId" value={item.DecisionId} />
-              <input type="hidden" name="rowVer" value={item.RowVer} />
+              <input type="hidden" name="rowVer" value={shownRowVer} />
             </>
           ) : null}
 
@@ -214,10 +233,12 @@ export function DecisionSheet({
                 emptyPlaceholder={M.noStakeholders}
                 onAdd={(option) => {
                   setConsulted((prev) => withPick(prev, option));
+                  setConsultedDirty(true);
                   markDirty();
                 }}
                 onRemove={(id) => {
                   setConsulted((prev) => withoutPick(prev, id));
+                  setConsultedDirty(true);
                   markDirty();
                 }}
               />
@@ -274,11 +295,11 @@ export function DecisionSheet({
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (
               <Button type="submit" pending={pending} data-testid="decision-save">
-                {messages.actions.save}
+                {actions.save}
               </Button>
             ) : null}
             <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
+              {actions.cancel}
             </Button>
             {item && canDelete ? (
               <Button
@@ -287,7 +308,7 @@ export function DecisionSheet({
                 data-testid="decision-delete"
                 onClick={() => setConfirmDelete(true)}
               >
-                {messages.actions.delete}
+                {actions.delete}
               </Button>
             ) : null}
           </div>
@@ -297,10 +318,10 @@ export function DecisionSheet({
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title={messages.confirmDelete.title(M.entity, M.ref(item.DecisionNumber))}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
-            onConfirm={onDelete}
+            title={confirmDeleteMessages.title(M.entity, M.ref(item.DecisionNumber))}
+            body={confirmDeleteMessages.body}
+            confirmLabel={actions.delete}
+            onConfirm={() => onDelete(shownRowVer)}
             pending={pending}
           />
         ) : null}
@@ -308,9 +329,9 @@ export function DecisionSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
         pending={false}
       />

@@ -12,7 +12,8 @@ import { Input, Select, Switch, Textarea } from "@/components/ui/form/inputs";
 import { LabelListEditor } from "@/components/ui/form/label-list-editor";
 import { Panel } from "@/components/ui/panel";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
-import { messages } from "@/lib/messages";
+import { actions, datasheet, errors as errorMessages, feedback } from "@/lib/messages/common";
+import { financials } from "@/lib/messages/financials";
 import { deleteTemplateAction, saveTemplateAction } from "../actions";
 import { formatPercent, parseFraction } from "../calc/money";
 import { SECTION_VALUES } from "../schemas/fields";
@@ -41,7 +42,7 @@ import { useFinancialAction } from "./use-financial-action";
  * schema before sending; the proc checks again.
  */
 
-const M = messages.financials;
+const M = financials;
 const T = M.templates;
 const DOC = M.documents;
 
@@ -326,7 +327,7 @@ export function TemplateEditor({
       for (const issue of parsed.error.issues)
         (errors[issue.path.join(".")] ??= []).push(issue.message);
       action.setFieldErrors(errors);
-      action.setSummary(messages.errors.VALIDATION);
+      action.setSummary(errorMessages.VALIDATION);
       const path = parsed.error.issues[0]?.path ?? [];
       const sectionByField: Record<string, EditorSectionId> = {
         taxProfiles: "tpl-tax",
@@ -360,7 +361,7 @@ export function TemplateEditor({
   const remove = () => {
     if (!template) return;
     action.run(() => deleteTemplateAction({ templateId: template.id, rowVer: template.rowVer }), {
-      success: messages.feedback.deleted,
+      success: feedback.deleted,
       onSuccess: () => {
         setDirty(false);
         setConfirmDelete(false);
@@ -435,7 +436,7 @@ export function TemplateEditor({
             <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
               {dirty ? (
                 <Button variant="secondary" disabled={action.pending} onClick={discard}>
-                  {messages.feedback.discard}
+                  {feedback.discard}
                 </Button>
               ) : null}
               {template ? (
@@ -452,7 +453,7 @@ export function TemplateEditor({
                   >
                     <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" />
                   </svg>
-                  {messages.actions.delete}
+                  {actions.delete}
                 </Button>
               ) : null}
               <Button type="submit" pending={action.pending} data-testid="save-template">
@@ -683,7 +684,7 @@ export function TemplateEditor({
                             {T.defaultBadge}
                           </th>
                           <th scope="col" className="w-16 py-3 pr-5 pl-3 text-right">
-                            <span className="sr-only">{messages.datasheet.actions}</span>
+                            <span className="sr-only">{datasheet.actions}</span>
                           </th>
                         </tr>
                       </thead>
@@ -924,7 +925,7 @@ export function TemplateEditor({
                               change({ lines: state.lines.filter((l) => l.uid !== line.uid) })
                             }
                           >
-                            {messages.actions.delete}
+                            {actions.delete}
                           </Button>
                         </div>
                       </li>
@@ -1138,7 +1139,7 @@ export function TemplateEditor({
           onOpenChange={setConfirmDelete}
           title={T.deleteTemplate(template.name)}
           body={T.deleteBody}
-          confirmLabel={messages.actions.delete}
+          confirmLabel={actions.delete}
           onConfirm={remove}
           pending={action.pending}
         />

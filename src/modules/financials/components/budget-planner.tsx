@@ -10,7 +10,7 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Panel } from "@/components/ui/panel";
 import type { ActionResult } from "@/lib/action";
 import { NO_CURRENCY } from "@/lib/currency/currencies";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { createLineAction, importWbsAction, moveLineAction, updateLineAction } from "../actions";
 import { SECTIONS, type PlanCell, type Section, type Totals } from "../calc/engine";
 import { fiscalYearLabel } from "../calc/fiscal";
@@ -24,7 +24,7 @@ import { LineSheet } from "./line-sheet";
 import { TaxProfilesForm } from "./settings-panel";
 import { useFinancialAction } from "./use-financial-action";
 
-const M = messages.financials;
+const M = financials;
 const P = M.placeholders.line;
 const lineId = (line: LineDto) => line.id;
 

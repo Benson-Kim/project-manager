@@ -589,29 +589,45 @@ describe("key-deliverables repository", () => {
   describe("listDeliverableOptions", () => {
     it("numbers the options by their place in the breakdown", async () => {
       execProc.mockResolvedValue([
-        wbsDbRow({ KeyDeliverableId: 7, SortOrder: 1, KeyRequirement: "Discovery" }),
-        wbsDbRow({
+        {
+          KeyDeliverableId: 7,
+          ParentKeyDeliverableId: null,
+          SortOrder: 1,
+          KeyRequirement: "Discovery",
+        },
+        {
           KeyDeliverableId: 8,
           ParentKeyDeliverableId: 7,
           SortOrder: 1,
           KeyRequirement: "Site survey",
-        }),
-        wbsDbRow({ KeyDeliverableId: 9, SortOrder: 2, KeyRequirement: " Rollout " }),
+        },
+        {
+          KeyDeliverableId: 9,
+          ParentKeyDeliverableId: null,
+          SortOrder: 2,
+          KeyRequirement: " Rollout ",
+        },
       ]);
       expect(await listDeliverableOptions(24, 7)).toEqual([
         { id: 7, label: "1 Discovery" },
         { id: 8, label: "1.1 Site survey" },
         { id: 9, label: "2 Rollout" },
       ]);
+      expect(execProc).toHaveBeenCalledWith("usp_KeyDeliverable_ListOptions", {
+        ProjectId: 24,
+        ActorUserId: 7,
+      });
     });
 
     it("falls back to the number alone for an item without a name", async () => {
-      execProc.mockResolvedValue([wbsDbRow({ KeyRequirement: null })]);
+      execProc.mockResolvedValue([
+        { KeyDeliverableId: 7, ParentKeyDeliverableId: null, SortOrder: 1, KeyRequirement: null },
+      ]);
       expect(await listDeliverableOptions(24, 7)).toEqual([{ id: 7, label: "1" }]);
     });
 
     it("offers nothing for a project without deliverables", async () => {
-      execProc.mockResolvedValue([projectOnlyRow()]);
+      execProc.mockResolvedValue([]);
       expect(await listDeliverableOptions(24, 7)).toEqual([]);
     });
   });

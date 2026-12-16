@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
-import { messages } from "@/lib/messages";
+import { errors, feedback } from "@/lib/messages/common";
 import { notifySaved } from "@/lib/cross-window";
 
 /**
@@ -33,7 +33,7 @@ export function useFinancialAction() {
     <T>(
       call: () => Promise<ActionResult<T>>,
       {
-        success = messages.feedback.saved,
+        success = feedback.saved,
         onSuccess,
       }: { success?: string | ((data: T) => string); onSuccess?: (data: T) => void } = {},
     ) => {
@@ -58,7 +58,7 @@ export function useFinancialAction() {
           setSummary(result.error.message);
           setConflict(result.error.code === "CONFLICT");
         } catch {
-          setSummary(messages.errors.INTERNAL);
+          setSummary(errors.INTERNAL);
         }
       });
     },

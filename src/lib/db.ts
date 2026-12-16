@@ -1,9 +1,5 @@
 import sql from "mssql";
-import {
-  isUnreachable as isSilence,
-  PROBE_TIMEOUT_MS,
-  servedOneRequest,
-} from "../../electron/db-probe";
+import { isUnreachable as isSilence, PROBE_TIMEOUT_MS, servedOneRequest } from "./db-probe";
 import { recoverDatabase } from "./db-recovery";
 import { getEnv } from "./env";
 import {
@@ -13,6 +9,8 @@ import {
   DatabaseUnavailableError,
 } from "./errors";
 import { createThrottledLogger, safeErrorMeta, singleLine } from "./log";
+import { getRequestContext, resolveRequestId } from "./request-context";
+import { logTelemetry, SLOW_QUERY_THRESHOLD_MS } from "./telemetry";
 
 /**
  * Shared connection pool. ALL data access goes through stored procedures —
@@ -21,7 +19,48 @@ import { createThrottledLogger, safeErrorMeta, singleLine } from "./log";
  * see AGENTS.md).
  */
 let pool: Promise<sql.ConnectionPool> | undefined;
+let resolvedPool: sql.ConnectionPool | undefined;
+let activeQueries = 0;
 const dbLogThrottle = createThrottledLogger({ intervalMs: 15_000 });
+
+export interface DbPoolMetrics {
+  configuredMax: number;
+  connected: boolean;
+  connecting: boolean;
+  activeQueries: number;
+  size?: number;
+  available?: number;
+  borrowed?: number;
+  pending?: number;
+}
+
+/** Snapshot of SQL connection pool utilization and active proc count. */
+export function getDbPoolMetrics(): DbPoolMetrics {
+  const connected = Boolean(resolvedPool?.connected);
+  let counts: Partial<Pick<DbPoolMetrics, "size" | "available" | "borrowed" | "pending">> = {};
+  if (resolvedPool) {
+    try {
+      // mssql v12 exposes size/available/borrowed/pending getters directly on ConnectionPool.
+      if (typeof resolvedPool.size === "number") {
+        counts = {
+          size: resolvedPool.size,
+          available: resolvedPool.available,
+          borrowed: resolvedPool.borrowed,
+          pending: resolvedPool.pending,
+        };
+      }
+    } catch {
+      // Pool was closed concurrently between check and getter read.
+    }
+  }
+  return {
+    configuredMax: POOL_MAX,
+    connected,
+    connecting: Boolean(pool && !resolvedPool),
+    activeQueries,
+    ...counts,
+  };
+}
 
 /**
  * How long one statement may run before the app stops waiting for it. The driver's own
@@ -76,7 +115,13 @@ export function getPool(): Promise<sql.ConnectionPool> {
   if (!pool) {
     const creating = new sql.ConnectionPool(config())
       .connect()
-      .then((p) => {
+      .then(async (p) => {
+        if (pool !== creating) {
+          // closePool() or error eviction superseded this connection while it was connecting.
+          await Promise.resolve(p.close?.()).catch(() => undefined);
+          return p;
+        }
+        resolvedPool = p;
         // Idle/broken connection errors must not crash the process, and a poisoned
         // pool must be evicted so the next caller opens a fresh one.
         if (typeof p.on === "function") {
@@ -86,6 +131,7 @@ export function getPool(): Promise<sql.ConnectionPool> {
             }
             if (pool === creating) {
               pool = undefined;
+              resolvedPool = undefined;
               void Promise.resolve(p.close?.()).catch(() => undefined);
             }
           });
@@ -94,7 +140,10 @@ export function getPool(): Promise<sql.ConnectionPool> {
       })
       .catch((err) => {
         // Do NOT cache a rejected promise — allow the next call to retry.
-        if (pool === creating) pool = undefined;
+        if (pool === creating) {
+          pool = undefined;
+          resolvedPool = undefined;
+        }
         throw err;
       });
     pool = creating;
@@ -107,6 +156,7 @@ export async function closePool(): Promise<void> {
   if (pool) {
     const p = pool;
     pool = undefined;
+    resolvedPool = undefined;
     try {
       await (await p).close();
     } catch {
@@ -287,14 +337,33 @@ async function bindAndExecute<T>(
   request: sql.Request,
   procName: string,
   params: ProcParams,
+  inTx = false,
 ): Promise<sql.IProcedureResult<T>> {
   for (const [key, value] of Object.entries(params)) {
     request.input(key, value);
   }
+  const startedAt = performance.now();
+  activeQueries += 1;
   try {
-    return await request.execute<T>(procName);
+    const result = await request.execute<T>(procName);
+    const durationMs = performance.now() - startedAt;
+    if (durationMs >= SLOW_QUERY_THRESHOLD_MS && dbLogThrottle.shouldLog(`slow:${procName}`)) {
+      const fallbackRequestId = getRequestContext()?.requestId
+        ? undefined
+        : await resolveRequestId();
+      logTelemetry("warn", "db.slow_query", {
+        ...(fallbackRequestId ? { requestId: fallbackRequestId } : {}),
+        proc: singleLine(procName),
+        durationMs: Math.round(durationMs),
+        inTx,
+        pool: getDbPoolMetrics(),
+      });
+    }
+    return result;
   } catch (err) {
     return await classifyDbFailure(err, procName);
+  } finally {
+    activeQueries = Math.max(0, activeQueries - 1);
   }
 }
 
@@ -340,7 +409,7 @@ export async function execProcTx<T = unknown>(
   procName: string,
   params: ProcParams = {},
 ): Promise<T[]> {
-  const result = await bindAndExecute<T>(new sql.Request(tx), procName, params);
+  const result = await bindAndExecute<T>(new sql.Request(tx), procName, params, true);
   return (result.recordset ?? []) as T[];
 }
 

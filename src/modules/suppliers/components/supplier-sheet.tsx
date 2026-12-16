@@ -13,7 +13,8 @@ import { StoredDates } from "@/components/ui/form/stored-dates";
 import { useSheetFormActions } from "@/components/ui/form/use-sheet-form-actions";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
-import { messages } from "@/lib/messages";
+import { actions, confirmDelete as confirmDeleteMessages, feedback } from "@/lib/messages/common";
+import { suppliers } from "@/lib/messages/projects";
 import { toDateInput } from "@/lib/format";
 import { createSupplierAction, deleteSupplierAction, updateSupplierAction } from "../actions";
 import type { SupplierRow } from "../schemas/supplier";
@@ -47,6 +48,13 @@ export function SupplierSheet({
 
   const close = () => update({ id: null });
 
+  const recordKey = supplier ? supplier.SupplierId : isNew ? "new" : "closed";
+  const serverKey = supplier
+    ? `${supplier.SupplierId}:${supplier.RowVer}`
+    : isNew
+      ? "new"
+      : "closed";
+
   const {
     pending,
     summary,
@@ -61,13 +69,18 @@ export function SupplierSheet({
     setShowUnsaved,
     requestClose,
     discardAndNavigate,
+    formKey,
+    shownRowVer,
   } = useSheetFormActions({
     isEdit: supplier !== null,
     onSuccess: close,
     form,
+    recordKey,
+    serverKey,
+    rowVer: supplier?.RowVer ?? 0,
     createAction: createSupplierAction,
     copy: {
-      name: supplier?.SupplierName ?? messages.suppliers.newSupplier,
+      name: supplier?.SupplierName ?? suppliers.newSupplier,
       identity: ["supplierId", "rowVer"],
     },
     updateAction: updateSupplierAction,
@@ -84,9 +97,10 @@ export function SupplierSheet({
         onOpenChange={(next) => {
           if (!next) requestClose();
         }}
-        title={supplier ? supplier.SupplierName : messages.suppliers.newSupplier}
+        title={supplier ? supplier.SupplierName : suppliers.newSupplier}
       >
         <form
+          key={formKey}
           noValidate
           onChange={canEdit ? markDirty : undefined}
           onBlur={canEdit ? form.onBlur : undefined}
@@ -100,7 +114,7 @@ export function SupplierSheet({
           {supplier ? (
             <>
               <input type="hidden" name="supplierId" value={supplier.SupplierId} />
-              <input type="hidden" name="rowVer" value={supplier.RowVer} />
+              <input type="hidden" name="rowVer" value={shownRowVer} />
               <StoredDates
                 dates={{
                   contractStartDate: supplier.ContractStartDate,
@@ -113,10 +127,10 @@ export function SupplierSheet({
           <fieldset disabled={!canEdit} className="flex flex-col gap-5">
             <section aria-labelledby="supplier-details-heading" className="flex flex-col gap-4">
               <SectionHeading id="supplier-details-heading">
-                {messages.suppliers.detailsSection}
+                {suppliers.detailsSection}
               </SectionHeading>
               <Field
-                label={messages.suppliers.supplierName}
+                label={suppliers.supplierName}
                 name="supplierName"
                 errors={form.errors.supplierName}
               >
@@ -124,14 +138,14 @@ export function SupplierSheet({
               </Field>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field
-                  label={messages.suppliers.contactPerson}
+                  label={suppliers.contactPerson}
                   name="contactPerson"
                   errors={form.errors.contactPerson}
                 >
                   <Input name="contactPerson" defaultValue={supplier?.ContactPerson ?? ""} />
                 </Field>
                 <Field
-                  label={messages.suppliers.emailAddress}
+                  label={suppliers.emailAddress}
                   name="emailAddress"
                   errors={form.errors.emailAddress}
                 >
@@ -147,11 +161,11 @@ export function SupplierSheet({
 
             <section aria-labelledby="supplier-contract-heading" className="flex flex-col gap-4">
               <SectionHeading id="supplier-contract-heading">
-                {messages.suppliers.contractSection}
+                {suppliers.contractSection}
               </SectionHeading>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field
-                  label={messages.suppliers.contractStartDate}
+                  label={suppliers.contractStartDate}
                   name="contractStartDate"
                   errors={form.errors.contractStartDate}
                 >
@@ -161,7 +175,7 @@ export function SupplierSheet({
                   />
                 </Field>
                 <Field
-                  label={messages.suppliers.contractEndDate}
+                  label={suppliers.contractEndDate}
                   name="contractEndDate"
                   errors={form.errors.contractEndDate}
                 >
@@ -171,45 +185,41 @@ export function SupplierSheet({
                   />
                 </Field>
               </div>
-              <Field label={messages.suppliers.rating} name="rating" errors={form.errors.rating}>
+              <Field label={suppliers.rating} name="rating" errors={form.errors.rating}>
                 <ListSelect
                   list="supplier.rating"
                   current={supplier?.Rating}
                   name="rating"
                   defaultValue={supplier?.Rating ?? ""}
                 >
-                  <option value="">{messages.suppliers.none}</option>
+                  <option value="">{suppliers.none}</option>
                 </ListSelect>
               </Field>
             </section>
 
             <section aria-labelledby="supplier-address-heading" className="flex flex-col gap-4">
               <SectionHeading id="supplier-address-heading">
-                {messages.suppliers.addressSection}
+                {suppliers.addressSection}
               </SectionHeading>
-              <Field label={messages.suppliers.address} name="address" errors={form.errors.address}>
+              <Field label={suppliers.address} name="address" errors={form.errors.address}>
                 <Input name="address" defaultValue={supplier?.Address ?? ""} />
               </Field>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label={messages.suppliers.city} name="city" errors={form.errors.city}>
+                <Field label={suppliers.city} name="city" errors={form.errors.city}>
                   <Input name="city" defaultValue={supplier?.City ?? ""} />
                 </Field>
                 <Field
-                  label={messages.suppliers.provinceOrState}
+                  label={suppliers.provinceOrState}
                   name="provinceOrState"
                   errors={form.errors.provinceOrState}
                 >
                   <Input name="provinceOrState" defaultValue={supplier?.ProvinceOrState ?? ""} />
                 </Field>
-                <Field
-                  label={messages.suppliers.country}
-                  name="country"
-                  errors={form.errors.country}
-                >
+                <Field label={suppliers.country} name="country" errors={form.errors.country}>
                   <Input name="country" defaultValue={supplier?.Country ?? ""} />
                 </Field>
                 <Field
-                  label={messages.suppliers.postalCode}
+                  label={suppliers.postalCode}
                   name="postalCode"
                   errors={form.errors.postalCode}
                 >
@@ -227,11 +237,11 @@ export function SupplierSheet({
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (
               <Button type="submit" pending={pending} data-testid="supplier-save">
-                {messages.actions.save}
+                {actions.save}
               </Button>
             ) : null}
             <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
+              {actions.cancel}
             </Button>
             {supplier && canDelete ? (
               <Button
@@ -240,7 +250,7 @@ export function SupplierSheet({
                 data-testid="supplier-delete"
                 onClick={() => setConfirmDelete(true)}
               >
-                {messages.actions.delete}
+                {actions.delete}
               </Button>
             ) : null}
           </div>
@@ -250,11 +260,11 @@ export function SupplierSheet({
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title={messages.confirmDelete.title(messages.suppliers.entity, supplier.SupplierName)}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
+            title={confirmDeleteMessages.title(suppliers.entity, supplier.SupplierName)}
+            body={confirmDeleteMessages.body}
+            confirmLabel={actions.delete}
             onConfirm={() =>
-              supplier && onDelete({ supplierId: supplier.SupplierId, rowVer: supplier.RowVer })
+              supplier && onDelete({ supplierId: supplier.SupplierId, rowVer: shownRowVer })
             }
             pending={pending}
           />
@@ -263,9 +273,9 @@ export function SupplierSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
         pending={false}
       />

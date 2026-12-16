@@ -1,14 +1,14 @@
 "use client";
 
 import { Menu, MenuButton, MenuCheckbox } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import type { GanttDisplay } from "./gantt-layout";
 import type { GanttDisplaySettings } from "./use-gantt-display";
 import type { ToolbarCommand } from "./wbs-toolbar";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 const B = W.board;
-const S = messages.keyDeliverables.schedule;
+const S = keyDeliverablesMessages.schedule;
 
 const DISPLAY_LABELS: Record<keyof GanttDisplay, string> = {
   progress: B.progress,

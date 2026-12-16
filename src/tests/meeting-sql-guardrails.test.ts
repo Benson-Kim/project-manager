@@ -65,7 +65,7 @@ function escape(text: string): string {
 
 describe("meeting SQL guardrails", () => {
   it("finds every meeting proc", () => {
-    expect(PROCS.size).toBe(50);
+    expect(PROCS.size).toBe(40);
   });
 
   it("labels participants the same way everywhere, guests included", () => {
@@ -77,10 +77,6 @@ describe("meeting SQL guardrails", () => {
         "usp_Meeting_GetParticipants",
         "usp_Meeting_GetRoster",
         "usp_Meeting_GetWorkspace",
-        "usp_MeetingParticipant_Create",
-        "usp_MeetingParticipant_GetById",
-        "usp_MeetingParticipant_List",
-        "usp_MeetingParticipant_Update",
       ].sort(),
     );
     for (const name of labelled) {
@@ -121,8 +117,6 @@ describe("meeting SQL guardrails", () => {
       "usp_MeetingActionFollowUp_Create",
       "usp_MeetingActionFollowUp_Delete",
       "usp_MeetingActionFollowUp_Reorder",
-      "usp_MeetingParticipant_Create",
-      "usp_MeetingParticipant_Update",
       "usp_MeetingParticipant_Delete",
       "usp_MeetingParticipant_Set",
     ];
@@ -131,7 +125,7 @@ describe("meeting SQL guardrails", () => {
 
   it("checks RowVer inside the transaction on every update and delete", () => {
     const writes = [...PROCS.keys()].filter((n) => /_(Update|Delete|SetStatus)$/.test(n));
-    expect(writes).toHaveLength(13);
+    expect(writes).toHaveLength(12);
     for (const name of writes) {
       expect(afterBeginTran(name, "AND CAST(RowVer AS BIGINT) = @RowVer"), name).toBe(true);
     }
@@ -217,7 +211,6 @@ describe("meeting SQL guardrails", () => {
     const check = /\b(FROM|JOIN) app\.Stakeholder AS s WITH \(UPDLOCK, HOLDLOCK\)/;
     for (const name of [
       "usp_MeetingParticipant_Set",
-      "usp_MeetingParticipant_Create",
       "usp_MeetingActionItem_Create",
       "usp_MeetingActionItem_Update",
       "usp_MeetingActionFollowUp_Create",
@@ -239,8 +232,6 @@ describe("meeting SQL guardrails", () => {
       [
         "usp_Meeting_GetWorkspace",
         "usp_MeetingActionItem_Create",
-        "usp_MeetingActionItem_GetById",
-        "usp_MeetingActionItem_List",
         "usp_MeetingActionItem_Update",
       ].sort(),
     );
@@ -278,7 +269,6 @@ describe("meeting SQL guardrails", () => {
       "usp_MeetingActionItem_Update",
       "usp_MeetingActionItem_SetStatus",
       "usp_MeetingActionFollowUp_Update",
-      "usp_MeetingParticipant_Update",
     ]) {
       expect(paramsOf(name), name).not.toMatch(
         /@(MeetingId|AgendaItemId|DiscussionPointId|StakeholderId|ProjectId)\b/,
@@ -370,12 +360,7 @@ describe("meeting SQL guardrails", () => {
       expect(paramsOf(name), name).toMatch(/@Status\s+VARCHAR\(12\)\s+= 'in-progress'/);
     }
     // Every proc that answers an action row answers its status too.
-    for (const name of [
-      "usp_MeetingActionItem_Create",
-      "usp_MeetingActionItem_Update",
-      "usp_MeetingActionItem_GetById",
-      "usp_MeetingActionItem_List",
-    ]) {
+    for (const name of ["usp_MeetingActionItem_Create", "usp_MeetingActionItem_Update"]) {
       expect(sql(name), name).toContain("ai.[Status],");
     }
     expect(sql("usp_Meeting_GetWorkspace")).toContain("ai.[Status],");
@@ -425,12 +410,7 @@ describe("meeting SQL guardrails", () => {
   });
 
   it("answers the reason wherever it answers the status", () => {
-    for (const name of [
-      "usp_MeetingActionItem_Create",
-      "usp_MeetingActionItem_Update",
-      "usp_MeetingActionItem_GetById",
-      "usp_MeetingActionItem_List",
-    ]) {
+    for (const name of ["usp_MeetingActionItem_Create", "usp_MeetingActionItem_Update"]) {
       expect(sql(name), name).toContain("ai.[OnHoldReason],");
     }
     // Both sets of the workspace read: the meeting's own actions and the ones

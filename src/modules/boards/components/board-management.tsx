@@ -11,7 +11,12 @@ import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { rowAllows } from "@/lib/auth/actor-access";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
+import {
+  actions as actionsMessages,
+  feedback as feedbackMessages,
+  lookupLists as lookupListsMessages,
+} from "@/lib/messages/common";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import * as actions from "../actions";
 import { MAX_BOARD_COLUMNS } from "../schemas/board-rules";
@@ -21,7 +26,7 @@ import { ColumnDialog } from "./column-dialog";
 import { PhaseDialog } from "./phase-dialog";
 import { SprintDialog } from "./sprint-dialog";
 
-const M = messages.boards;
+const M = boardsMessages;
 const U = M.ui;
 const ROW_MENU = "min-h-10 min-w-9 rounded-md text-ink-muted hover:bg-surface-sunken";
 
@@ -64,14 +69,14 @@ function Row({
       {move ? (
         <>
           <IconButton
-            label={messages.lookupLists.moveUp(name)}
+            label={lookupListsMessages.moveUp(name)}
             disabled={move.first || move.disabled}
             onClick={() => move.onMove("up")}
           >
             <path d="M4 10l4-4 4 4" />
           </IconButton>
           <IconButton
-            label={messages.lookupLists.moveDown(name)}
+            label={lookupListsMessages.moveDown(name)}
             disabled={move.last || move.disabled}
             onClick={() => move.onMove("down")}
           >
@@ -110,7 +115,7 @@ export function BoardManagement({
     setError(null);
     start(async () => {
       const result = await work();
-      if (result.ok) toast({ variant: "success", title: messages.feedback.saved });
+      if (result.ok) toast({ variant: "success", title: feedbackMessages.saved });
       else setError(result.error.message);
     });
   }
@@ -205,14 +210,14 @@ export function BoardManagement({
                 >
                   {edit ? (
                     <MenuButton onClick={() => setMode({ kind: "column", id: c.BoardColumnId })}>
-                      {messages.actions.edit}
+                      {actionsMessages.edit}
                     </MenuButton>
                   ) : null}
                   {remove && board.columns.length > 1 ? (
                     <MenuButton
                       onClick={() => setMode({ kind: "delete-column", id: c.BoardColumnId })}
                     >
-                      {messages.actions.delete}
+                      {actionsMessages.delete}
                     </MenuButton>
                   ) : null}
                 </Row>
@@ -240,14 +245,14 @@ export function BoardManagement({
                   >
                     {edit ? (
                       <MenuButton onClick={() => setMode({ kind: "phase", id: p.BoardPhaseId })}>
-                        {messages.actions.edit}
+                        {actionsMessages.edit}
                       </MenuButton>
                     ) : null}
                     {remove ? (
                       <MenuButton
                         onClick={() => setMode({ kind: "delete-phase", id: p.BoardPhaseId })}
                       >
-                        {messages.actions.delete}
+                        {actionsMessages.delete}
                       </MenuButton>
                     ) : null}
                   </Row>
@@ -275,7 +280,7 @@ export function BoardManagement({
                   >
                     {edit && s.State !== "completed" ? (
                       <MenuButton onClick={() => setMode({ kind: "sprint", id: s.BoardSprintId })}>
-                        {messages.actions.edit}
+                        {actionsMessages.edit}
                       </MenuButton>
                     ) : null}
                     {edit && s.State === "planned" && board.header.ActiveSprintId === null ? (
@@ -303,7 +308,7 @@ export function BoardManagement({
                       <MenuButton
                         onClick={() => setMode({ kind: "delete-sprint", id: s.BoardSprintId })}
                       >
-                        {messages.actions.delete}
+                        {actionsMessages.delete}
                       </MenuButton>
                     ) : null}
                   </Row>

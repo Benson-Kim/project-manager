@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { execProc } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import {
@@ -37,13 +38,15 @@ const parseItem = (rows: unknown[]): ChecklistItem => checklistItemSchema.parse(
 const parseColumns = (rows: unknown[]): ChecklistColumn[] =>
   rows.map((row) => checklistColumnSchema.parse(row));
 
-export async function listChecklists(projectId: number, actorUserId: number): Promise<Checklist[]> {
-  const rows = await execProc("usp_Checklist_List", {
-    ProjectId: projectId,
-    ActorUserId: actorUserId,
-  });
-  return rows.map((row) => checklistSchema.parse(row));
-}
+export const listChecklists = cache(
+  async (projectId: number, actorUserId: number): Promise<Checklist[]> => {
+    const rows = await execProc("usp_Checklist_List", {
+      ProjectId: projectId,
+      ActorUserId: actorUserId,
+    });
+    return rows.map((row) => checklistSchema.parse(row));
+  },
+);
 
 export async function createChecklist(
   input: CreateChecklistInput,

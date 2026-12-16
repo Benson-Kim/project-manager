@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { z } from "zod";
 import { execProc } from "../db";
 import { parseListLayout, type ListLayout } from "../list-layout";
@@ -16,18 +17,17 @@ export interface ListPreference {
 }
 
 /** Server-side list preference ; cookie fallback lives in the DataView page helper. */
-export async function getListPreference(
-  userId: number,
-  moduleKey: string,
-): Promise<ListPreference | null> {
-  const rows = await execProc("usp_ViewPreference_Get", {
-    UserId: userId,
-    ModuleKey: moduleKey,
-  });
-  if (rows.length === 0) return null;
-  const row = rowSchema.parse(rows[0]);
-  return { viewMode: row.ViewMode, layout: parseListLayout(row.Layout) };
-}
+export const getListPreference = cache(
+  async (userId: number, moduleKey: string): Promise<ListPreference | null> => {
+    const rows = await execProc("usp_ViewPreference_Get", {
+      UserId: userId,
+      ModuleKey: moduleKey,
+    });
+    if (rows.length === 0) return null;
+    const row = rowSchema.parse(rows[0]);
+    return { viewMode: row.ViewMode, layout: parseListLayout(row.Layout) };
+  },
+);
 
 export async function getViewPreference(
   userId: number,

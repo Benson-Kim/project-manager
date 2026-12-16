@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
 import { saveMinutesSectionAction } from "../actions";
 import { MINUTES_SECTION_TITLE_MAX, type MinutesSectionKey } from "../minutes-sections";
 import type { WorkspaceSection } from "../schemas/meeting";
@@ -13,10 +14,10 @@ import { saveMinutesSectionSchema } from "../schemas/meeting-form";
 import { useMinutes } from "./minutes-context";
 import { MinutesForm } from "./minutes-forms";
 
-const M = messages.meetings;
+const M = meetingsMessages;
 
 const textButton =
-  "rounded-md px-2 py-1 text-xs text-ink-muted hover:bg-surface-sunken hover:text-ink print:hidden";
+  "inline-flex min-h-6 items-center rounded-md px-2 py-1 text-xs text-ink-muted hover:bg-surface-sunken hover:text-ink print:hidden";
 
 /** Renames a built-in section, or adds or edits a box a user added. */
 function SectionForm({
@@ -108,6 +109,14 @@ function TitleTrigger({
       data-testid={testId}
       data-focus-key={focusKey}
       aria-describedby={describedBy}
+      onClick={(event) => {
+        if (
+          event.detail === 0 ||
+          (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)
+        ) {
+          onEdit();
+        }
+      }}
       onDoubleClick={onEdit}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " " && event.key !== "F2") return;
@@ -278,7 +287,7 @@ export function CustomSections({ sections }: { sections: WorkspaceSection[] }) {
                     askDelete({ kind: "section", id, rowVer: box.RowVer, name: box.Title })
                   }
                 >
-                  {messages.actions.delete}
+                  {actionsMessages.delete}
                 </button>
               ) : null}
             </div>

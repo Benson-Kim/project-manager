@@ -4,7 +4,8 @@ import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { ProjectFilter } from "@/components/ui/data-view/project-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { list } from "@/lib/messages/common";
+import { dailyActivities } from "@/lib/messages/projects";
 
 /**
  * Daily Activities toolbar: search + project filter (cross-project page only)
@@ -25,20 +26,20 @@ export function DailyActivitiesToolbar({
 }) {
   return (
     <Toolbar>
-      <SearchInput testId="daily-activities-search" placeholder={messages.list.search} />
+      <SearchInput testId="daily-activities-search" placeholder={list.search} />
       {projectFilterOptions ? <ProjectFilter options={projectFilterOptions} /> : null}
       <ListFilter
         list="daily-activity.status"
         param="statusId"
-        label={messages.dailyActivities.activityStatus}
-        allLabel={messages.dailyActivities.allStatuses}
+        label={dailyActivities.activityStatus}
+        allLabel={dailyActivities.allStatuses}
         testId="filter-status"
       />
       <ListFilter
         list="daily-activity.task-type"
         param="taskType"
-        label={messages.dailyActivities.taskType}
-        allLabel={messages.dailyActivities.allTaskTypes}
+        label={dailyActivities.taskType}
+        allLabel={dailyActivities.allTaskTypes}
         testId="filter-task-type"
       />
       {sortNote ? (

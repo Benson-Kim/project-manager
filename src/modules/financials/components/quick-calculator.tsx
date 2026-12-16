@@ -12,7 +12,7 @@ import { z } from "zod";
 import { buttonClass } from "@/components/ui/button-styles";
 import { AnchoredPanel } from "@/components/ui/dialog";
 import { panelPosition, type PanelPosition } from "@/components/ui/data-view/datasheet";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import {
   addToTape,
   evaluateExpression,
@@ -30,7 +30,7 @@ import {
   type TapeEntry,
 } from "../calc/expression";
 
-const M = messages.financials.quickCalculator;
+const M = financials.quickCalculator;
 const SIZE = { minWidth: 336, minBelow: 600 };
 const STORE_KEY = "pm.quickCalculator";
 const TYPED_KEYS = /^[\d.+\-*/^%()!,]$/;

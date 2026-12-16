@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { orNotFound, orNull } from "@/lib/row-access";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
@@ -50,7 +51,7 @@ export default async function KeywordsPage({
     orNotFound(
       listForView(effectiveParams, (p, size) => listKeywords(p, session.userId, projectId, size)),
     ),
-    getListPreference(session.userId, "keywords").catch(() => null),
+    withNonOutageFallback(getListPreference(session.userId, "keywords"), "keywords.listPref", null),
     selectedId && Number.isInteger(selectedId) && selectedId > 0
       ? orNull(getKeywordById(selectedId, session.userId))
       : null,

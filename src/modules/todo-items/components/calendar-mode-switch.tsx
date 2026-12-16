@@ -1,9 +1,9 @@
 "use client";
 
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
-import { messages } from "@/lib/messages";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 
-const P = messages.todoItems.planner;
+const P = todoItemsMessages.planner;
 
 export type CalendarMode = "month" | "planner";
 

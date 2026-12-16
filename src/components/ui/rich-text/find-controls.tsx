@@ -3,10 +3,10 @@
 import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { inputBase } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { richText as richTextMessages } from "@/lib/messages/notes";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "./icons";
 
-const M = messages.richText;
+const M = richTextMessages;
 
 export const findField = `${inputBase} min-w-0 flex-1 py-1`;
 

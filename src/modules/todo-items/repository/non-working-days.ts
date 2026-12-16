@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { execProc } from "@/lib/db";
 import {
   createNonWorkingDaysInput,
@@ -15,18 +16,24 @@ import {
  * access rule: a statutory holiday is app-wide and Admin only, a personal day is its owner's.
  */
 
+const listNonWorkingDaysCached = cache(
+  async (from: string, to: string, actorUserId: number): Promise<NonWorkingDay[]> => {
+    const rows = await execProc("usp_NonWorkingDay_List", {
+      ActorUserId: actorUserId,
+      From: from,
+      To: to,
+    });
+    return rows.map((row) => nonWorkingDayRowSchema.parse(row));
+  },
+);
+
 /** The window's non-working days: every statutory holiday, plus the actor's own days. */
 export async function listNonWorkingDays(
   input: ListNonWorkingDaysInput,
   actorUserId: number,
 ): Promise<NonWorkingDay[]> {
   const { from, to } = listNonWorkingDaysInput.parse(input);
-  const rows = await execProc("usp_NonWorkingDay_List", {
-    ActorUserId: actorUserId,
-    From: from,
-    To: to,
-  });
-  return rows.map((row) => nonWorkingDayRowSchema.parse(row));
+  return listNonWorkingDaysCached(from, to, actorUserId);
 }
 
 /** Marks the picked days; a day already marked in the same scope is left as it is. */

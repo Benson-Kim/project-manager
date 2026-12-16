@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import { firstError } from "@/lib/action-error";
 import {
   allocateRequirementAction,
   createRequirementLinkAction,

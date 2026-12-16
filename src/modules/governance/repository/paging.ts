@@ -8,6 +8,7 @@
 
 /** Stops a wrong or changing `TotalCount` from looping forever. */
 const MAX_PAGES = 50;
+const PAGE_CONCURRENCY = 4;
 
 export async function readAllPages<Row extends { TotalCount?: number }>(
   readPage: (page: number, pageSize: number) => Promise<Row[]>,
@@ -15,10 +16,24 @@ export async function readAllPages<Row extends { TotalCount?: number }>(
 ): Promise<Row[]> {
   const rows = await readPage(1, pageSize);
   const total = rows[0]?.TotalCount ?? rows.length;
-  for (let page = 2; rows.length < total && page <= MAX_PAGES; page += 1) {
-    const next = await readPage(page, pageSize);
-    if (next.length === 0) break;
-    rows.push(...next);
+  if (rows.length >= total || rows.length === 0) return rows;
+
+  // Probe page 2 first so an inconsistent TotalCount stops after 2 calls on empty continuation.
+  const pageTwo = await readPage(2, pageSize);
+  if (pageTwo.length === 0) return rows;
+  rows.push(...pageTwo);
+
+  const lastPage = Math.min(MAX_PAGES, Math.ceil(total / pageSize));
+  for (let start = 3; start <= lastPage && rows.length < total; start += PAGE_CONCURRENCY) {
+    const batchPages: number[] = [];
+    for (let offset = 0; offset < PAGE_CONCURRENCY && start + offset <= lastPage; offset += 1) {
+      batchPages.push(start + offset);
+    }
+    const batch = await Promise.all(batchPages.map((page) => readPage(page, pageSize)));
+    for (const next of batch) {
+      if (next.length === 0) return rows;
+      rows.push(...next);
+    }
   }
   return rows;
 }

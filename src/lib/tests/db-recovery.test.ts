@@ -1,21 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const service = vi.hoisted(() => ({
-  isListening: vi.fn<(host: string, port: number) => Promise<boolean>>(),
-  getServiceState: vi.fn<(instance: string) => Promise<string>>(),
-  startService: vi.fn<(instance: string) => Promise<boolean>>(),
-}));
-vi.mock("../../../electron/sql-service", () => service);
-
 import { createWebDatabaseRecovery, RETRY_AFTER_FAILURE_MS } from "../db-recovery";
+import type { ServiceState } from "../db-recovery-engine";
+import type { SqlServiceAdapter } from "../windows-sql-service";
 
 const target = { instance: "SQLEXPRESS", host: "localhost", port: 1433 };
 
-function setup(probe: () => Promise<void>) {
+function makeService() {
+  return {
+    isListening: vi.fn<SqlServiceAdapter["isListening"]>(),
+    getServiceState: vi.fn<SqlServiceAdapter["getServiceState"]>(),
+    startService: vi.fn<SqlServiceAdapter["startService"]>(),
+  };
+}
+
+function setup(probe: () => Promise<void>, service: ReturnType<typeof makeService>) {
   let clock = 0;
   const recover = createWebDatabaseRecovery(target, {
     probe,
     serves: async () => true,
+    service,
     now: () => clock,
     wait: async (ms) => {
       clock += ms;
@@ -26,12 +29,13 @@ function setup(probe: () => Promise<void>) {
 
 describe("web database recovery", () => {
   beforeEach(() => {
-    vi.resetAllMocks();
+    vi.restoreAllMocks();
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   it("starts a stopped service and waits until the app can log in", async () => {
+    const service = makeService();
     service.isListening.mockResolvedValue(false);
     service.getServiceState.mockResolvedValue("stopped");
     service.startService.mockResolvedValue(true);
@@ -39,7 +43,7 @@ describe("web database recovery", () => {
       .fn<() => Promise<void>>()
       .mockRejectedValueOnce(new Error("starting"))
       .mockResolvedValue();
-    const { recover } = setup(probe);
+    const { recover } = setup(probe, service);
 
     await expect(recover()).resolves.toBe(true);
     expect(service.startService).toHaveBeenCalledWith("SQLEXPRESS", expect.anything());
@@ -47,8 +51,9 @@ describe("web database recovery", () => {
   });
 
   it("only logs in again when SQL Server is already listening", async () => {
+    const service = makeService();
     service.isListening.mockResolvedValue(true);
-    const { recover } = setup(async () => {});
+    const { recover } = setup(async () => {}, service);
 
     await expect(recover()).resolves.toBe(true);
     expect(service.getServiceState).not.toHaveBeenCalled();
@@ -56,10 +61,11 @@ describe("web database recovery", () => {
   });
 
   it("fails fast after a refused start, then tries again once the pause is over", async () => {
+    const service = makeService();
     service.isListening.mockResolvedValue(false);
     service.getServiceState.mockResolvedValue("stopped");
     service.startService.mockResolvedValue(false);
-    const { recover, advance } = setup(async () => {});
+    const { recover, advance } = setup(async () => {}, service);
 
     await expect(recover()).resolves.toBe(false);
     await expect(recover()).resolves.toBe(false);
@@ -71,16 +77,18 @@ describe("web database recovery", () => {
   });
 
   it("gives up when the login still fails after the wait", async () => {
+    const service = makeService();
     service.isListening.mockResolvedValue(true);
-    const { recover } = setup(() => Promise.reject(new Error("login failed")));
+    const { recover } = setup(() => Promise.reject(new Error("login failed")), service);
 
     await expect(recover()).resolves.toBe(false);
   });
 
   it("never starts a service that is missing or paused", async () => {
+    const service = makeService();
     service.isListening.mockResolvedValue(false);
-    service.getServiceState.mockResolvedValue("paused");
-    const { recover } = setup(async () => {});
+    service.getServiceState.mockResolvedValue("paused" as ServiceState);
+    const { recover } = setup(async () => {}, service);
 
     await expect(recover()).resolves.toBe(false);
     expect(service.startService).not.toHaveBeenCalled();

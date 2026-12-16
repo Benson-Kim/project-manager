@@ -3,7 +3,7 @@
 import { BinIcon } from "@/components/ui/action-icons";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { MenuButton, MenuSeparator } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import {
   crossLinkMenuEntries,
   useCrossLinkMenu,
@@ -13,7 +13,7 @@ import { FLOW_KINDS, type BpmnDiagram, type FlowKind } from "../model/diagram";
 import type { Point } from "../model/edit";
 import type { PaletteItem } from "./palette";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 const C = M.menu;
 
 /** What was right-clicked, where the menu opens on screen, and for the board where that is drawn. */

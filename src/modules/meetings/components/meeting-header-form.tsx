@@ -22,7 +22,16 @@ import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  app as appMessages,
+  confirmDelete as confirmDeleteMessages,
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+  pageHistory as pageHistoryMessages,
+} from "@/lib/messages/common";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
+import { visibility as visibilityMessages } from "@/lib/messages/projects";
 import type { VisibilityScope } from "@/lib/visibility";
 import { formEditStep, recordKey, stepName } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
@@ -40,7 +49,7 @@ import { useEditGate } from "@/modules/edit-sessions/components/edit-presence";
 import { useMinutes } from "./minutes-context";
 import { SectionHeading } from "./minutes-sections";
 
-const M = messages.meetings;
+const M = meetingsMessages;
 
 type Errors = Partial<Record<string, string[]>>;
 type Part = "details" | "notes" | "conclusion";
@@ -59,7 +68,7 @@ const FIELD_LABELS: Record<string, string> = {
   description: M.description,
   conclusion: M.conclusion,
   dateReceived: M.dateReceived,
-  visibilityScope: messages.visibility.label,
+  visibilityScope: visibilityMessages.label,
 };
 
 function computeDuration(startTime?: string | null, endTime?: string | null): string {
@@ -79,7 +88,7 @@ function computeDuration(startTime?: string | null, endTime?: string | null): st
 
 /** A title for a dialog, cut so it fits. */
 function shortTitle(subject: string | null): string {
-  const title = subject ?? messages.app.untitled;
+  const title = subject ?? appMessages.untitled;
   return title.length > 40 ? `${title.slice(0, 37)}…` : title;
 }
 
@@ -163,7 +172,7 @@ export function MeetingFormScope({
       form.reset();
     } else if (!conflict) {
       setConflict(true);
-      setSummary({ part: "details", message: messages.errors.CONFLICT });
+      setSummary({ part: "details", message: errorsMessages.CONFLICT });
     }
   }
 
@@ -204,7 +213,7 @@ export function MeetingFormScope({
             ? [`${FIELD_LABELS[name]}: ${issue.message}`]
             : [];
         });
-    return elsewhere.length > 0 ? elsewhere.join(" ") : messages.errors.summaryTitle;
+    return elsewhere.length > 0 ? elsewhere.join(" ") : errorsMessages.summaryTitle;
   };
 
   const save = (part: Part, element: HTMLFormElement) => {
@@ -220,7 +229,7 @@ export function MeetingFormScope({
         const result = await updateMeetingAction(data);
         if (result.ok) {
           const step = formEditStep({
-            label: messages.pageHistory.changesTo(stepName(result.data.Subject)),
+            label: pageHistoryMessages.changesTo(stepName(result.data.Subject)),
             key: recordKey("meetings", currentMeeting.MeetingId),
             before: currentMeeting,
             saved: result.data,
@@ -233,8 +242,8 @@ export function MeetingFormScope({
           setShownKey(meetingFormKey(result.data));
           markClean();
           setIsDirty(false);
-          toast({ variant: "success", title: messages.feedback.saved });
-          announce(messages.feedback.saved);
+          toast({ variant: "success", title: feedbackMessages.saved });
+          announce(feedbackMessages.saved);
           router.refresh();
           notifySaved();
         } else if (!expired(result.error.code)) {
@@ -243,7 +252,7 @@ export function MeetingFormScope({
           if (result.error.code === "CONFLICT") setConflict(true);
         }
       } catch {
-        setSummary({ part, message: messages.errors.INTERNAL });
+        setSummary({ part, message: errorsMessages.INTERNAL });
       }
     });
   };
@@ -259,8 +268,8 @@ export function MeetingFormScope({
         if (result.ok) {
           forgetAll();
           setIsDirty(false);
-          toast({ variant: "success", title: messages.feedback.deleted });
-          announce(messages.feedback.deleted);
+          toast({ variant: "success", title: feedbackMessages.deleted });
+          announce(feedbackMessages.deleted);
           router.push(listHref);
         } else if (!expired(result.error.code)) {
           setSummary({ part: "details", message: result.error.message });
@@ -268,7 +277,7 @@ export function MeetingFormScope({
         }
       } catch {
         settled();
-        setSummary({ part: "details", message: messages.errors.INTERNAL });
+        setSummary({ part: "details", message: errorsMessages.INTERNAL });
       }
     });
 
@@ -376,7 +385,7 @@ function MeetingPartForm({
 
         {!canEdit ? (
           <p id={readOnlyId} className="sr-only">
-            {messages.app.readOnly}
+            {appMessages.readOnly}
           </p>
         ) : null}
         <fieldset
@@ -394,7 +403,7 @@ function MeetingPartForm({
               pending={pending}
               data-testid={part === "details" ? "meeting-save" : "meeting-notes-save"}
             >
-              {messages.actions.save}
+              {actionsMessages.save}
             </Button>
           ) : null}
           {exit ? (
@@ -403,7 +412,7 @@ function MeetingPartForm({
               variant="secondary"
               onClick={() => meetingForm.leave(() => router.push(exit.listHref))}
             >
-              {messages.actions.cancel}
+              {actionsMessages.cancel}
             </Button>
           ) : null}
           {exit?.canDelete ? (
@@ -413,7 +422,7 @@ function MeetingPartForm({
               data-testid="meeting-delete"
               onClick={() => setConfirmDelete(true)}
             >
-              {messages.actions.delete}
+              {actionsMessages.delete}
             </Button>
           ) : null}
         </div>
@@ -423,9 +432,9 @@ function MeetingPartForm({
         <ConfirmDialog
           open={confirmDelete}
           onOpenChange={setConfirmDelete}
-          title={messages.confirmDelete.title(M.entity, shortTitle(meeting.Subject))}
-          body={messages.confirmDelete.body}
-          confirmLabel={messages.actions.delete}
+          title={confirmDeleteMessages.title(M.entity, shortTitle(meeting.Subject))}
+          body={confirmDeleteMessages.body}
+          confirmLabel={actionsMessages.delete}
           onConfirm={() => meetingForm.remove(exit.listHref, () => setConfirmDelete(false))}
           pending={pending}
         />
@@ -586,7 +595,7 @@ function MeetingHeaderFields({ values, errors }: { values: FormValues; errors: E
       </div>
 
       <Field
-        label={messages.visibility.label}
+        label={visibilityMessages.label}
         name="visibilityScope"
         errors={errors.visibilityScope}
       >

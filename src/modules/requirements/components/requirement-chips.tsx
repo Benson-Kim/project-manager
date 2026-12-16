@@ -1,7 +1,7 @@
 "use client";
 
 import type { OptionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { TONES } from "@/components/ui/tones";
 import { MOSCOW, moscowLabel, type MoSCoW } from "../schemas/moscow";
 import { typeLabel, type RequirementType } from "../schemas/requirement-types";
@@ -60,7 +60,7 @@ export function MoscowBadge({ code }: { code: MoSCoW }) {
 export function MoscowButtons({
   value,
   onChange,
-  label = messages.requirements.moscowTitle,
+  label = requirementsMessages.moscowTitle,
   disabled = false,
 }: {
   value: MoSCoW | null;

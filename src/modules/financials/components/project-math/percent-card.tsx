@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { messages } from "@/lib/messages";
+import { financials } from "@/lib/messages/financials";
 import { percentChange, percentOf, shareOfTotal } from "../../calc/project-math";
 import { formatDecimal, formatNumber, formatSignedPercent } from "../../calc/project-format";
 import {
@@ -20,7 +20,7 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.percent;
+const M = financials.projectMath.percent;
 
 function signedNumber(value: number | null) {
   if (value === null) return "—";

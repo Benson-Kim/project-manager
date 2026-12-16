@@ -3,7 +3,7 @@
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { Toolbar } from "@/components/ui/toolbar";
-import { messages } from "@/lib/messages";
+import { decisions } from "@/lib/messages/projects";
 
 /**
  * Decision log toolbar: search + status and impacted-area filters (managed
@@ -17,15 +17,15 @@ export function DecisionToolbar({ children }: { children?: React.ReactNode }) {
       <ListFilter
         list="decision.status"
         param="status"
-        label={messages.decisions.status}
-        allLabel={messages.decisions.allStatuses}
+        label={decisions.status}
+        allLabel={decisions.allStatuses}
         testId="filter-status"
       />
       <ListFilter
         list="decision.impacted-area"
         param="area"
-        label={messages.decisions.impactedAreas}
-        allLabel={messages.decisions.allAreas}
+        label={decisions.impactedAreas}
+        allLabel={decisions.allAreas}
         testId="filter-area"
       />
       {children}

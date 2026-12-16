@@ -7,6 +7,7 @@ import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-
 import { listForView } from "@/lib/list-print";
 import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
 import { getPortfolioSummary } from "@/modules/governance/repository/portfolio-health";
 import { ProjectsView } from "@/modules/projects/components/projects-view";
@@ -50,7 +51,7 @@ export default async function ProjectsPage({
 
   const [rows, preference, lookup, portfolioHealth] = await Promise.all([
     listForView(params, (p, size) => listProjects(p, session.userId, filters, size)),
-    getListPreference(session.userId, "projects").catch(() => null),
+    withNonOutageFallback(getListPreference(session.userId, "projects"), "projects.listPref", null),
     loadLookupLists(PROJECT_LISTS, session),
     // The health toggle is extra; the list still works when the summary cannot load.
     getPortfolioSummary(session.userId).catch((err: unknown) => {

@@ -25,6 +25,7 @@ import {
   deleteFinancial,
   deleteLine,
   deleteTransaction,
+  exportProjectSheets,
   getFinancialSheet,
   listFinancials,
   moveLine,
@@ -123,6 +124,41 @@ describe("financials repository", () => {
     expect(sheet.lines).toHaveLength(5);
     expect(execProcSets).toHaveBeenCalledWith("usp_Financial_GetSheet", {
       FinancialId: 4,
+      ActorUserId: 7,
+    });
+  });
+
+  it("exports every financial of a project in one usp_Financial_ExportProject call", async () => {
+    const sets = workbookSheetSets();
+    const finId = 4;
+    const withFinId = (rows: unknown[]) =>
+      rows.map((r) => ({ ...(r as Record<string, unknown>), FinancialId: finId }));
+    execProcSets.mockResolvedValue([
+      sets[0],
+      withFinId(sets[1]!),
+      withFinId(sets[2]!),
+      withFinId(sets[3]!),
+      withFinId(sets[4]!),
+      withFinId(sets[5]!),
+      [
+        {
+          SupplierId: 9,
+          SupplierName: "Acme Corp",
+          ContractStartDate: "2023-01-01",
+          ContractEndDate: "2024-12-31",
+          IsDeleted: false,
+        },
+      ],
+    ]);
+    const sheets = await exportProjectSheets(2, 7);
+    expect(sheets).toHaveLength(1);
+    expect(sheets[0]!.financial.id).toBe(4);
+    expect(sheets[0]!.lines).toHaveLength(5);
+    expect(sheets[0]!.documents).toHaveLength(3);
+    expect(sheets[0]!.suppliers).toHaveLength(1);
+    expect(sheets[0]!.suppliers[0]!.name).toBe("Acme Corp");
+    expect(execProcSets).toHaveBeenCalledWith("usp_Financial_ExportProject", {
+      ProjectId: 2,
       ActorUserId: 7,
     });
   });

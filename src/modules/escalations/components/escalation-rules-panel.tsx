@@ -7,7 +7,7 @@ import { Input, Switch } from "@/components/ui/form/inputs";
 import { Panel } from "@/components/ui/panel";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { escalations as escalationsMessages } from "@/lib/messages/projects";
 import { upsertEscalationRuleAction } from "../actions";
 import {
   ESCALATION_DAYS_MAX,
@@ -20,7 +20,7 @@ import {
   type EscalationRule,
 } from "../schemas/escalation";
 
-const E = messages.escalations;
+const E = escalationsMessages;
 
 function RuleRow({
   rule,

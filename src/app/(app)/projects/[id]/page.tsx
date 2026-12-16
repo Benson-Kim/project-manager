@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth/provider";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { listParamsSchema } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
@@ -53,53 +54,79 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const projectId = parseProjectId(id);
   if (projectId === null) notFound();
 
-  const [project, assignees, allows, titles, lists, health] = await Promise.all([
-    orNotFound(getProjectCached(projectId, session.userId)),
-    orNotFound(listProjectAssignees(projectId, session.userId)),
-    getProjectPermissions(projectId, session.userId),
-    // Team titles are a managed list (migration 021, ADR-0024).
-    loadLookupLists(["project-assignee.title"], session),
-    loadLookupLists(PROJECT_LISTS, session),
-    // The banner is a summary over other sections; without it the charter still works.
-    getProjectHealthSummary(projectId, session.userId).catch(() => null),
-  ]);
+  const [project, assignees, allows, combinedLists, health, today, escalationRules] =
+    await Promise.all([
+      orNotFound(getProjectCached(projectId, session.userId)),
+      orNotFound(listProjectAssignees(projectId, session.userId)),
+      getProjectPermissions(projectId, session.userId),
+      // Team titles (migration 021, ADR-0024) and charter lookup lists share one round-trip.
+      loadLookupLists(["project-assignee.title", ...PROJECT_LISTS], session),
+      // The banner is a summary over other sections; without it the charter still works.
+      withNonOutageFallback(
+        getProjectHealthSummary(projectId, session.userId),
+        "project.healthSummary",
+        null,
+      ),
+      viewerToday(),
+      // Escalation settings are a side panel; without them the charter still works.
+      withNonOutageFallback(
+        listEscalationRules(projectId, session.userId),
+        "project.escalationRules",
+        null,
+      ),
+    ]);
 
   const canEdit = allows("projects:update");
   const canAudit = allows("projects:audit");
-  const wbs = allows("key-deliverables:read") ? await getWbs(projectId, session.userId) : null;
-  const milestones = wbs ? milestoneStrip(buildWbs(wbs.items), new Date()) : null;
   const canDelete = allows("projects:delete");
-  // Like the banner, a summary over the financials: the charter works without it.
-  const reconciliation = allows("financials:read")
-    ? await getReconciliation(projectId, session.userId).catch(() => null)
-    : null;
-
-  // The governance cards read what the project already holds; a Standard project loads none of it.
   const isPrince2 = project.GovernanceMode === "PRINCE2";
-  const [objectives, financials] = isPrince2
-    ? await Promise.all([
-        allows("objectives:read")
-          ? listObjectives(listParamsSchema.parse({}), session.userId, projectId, 1)
-          : [],
-        allows("financials:read")
-          ? listFinancials(listParamsSchema.parse({}), session.userId, projectId, 1)
-          : [],
-      ])
-    : [[], []];
 
-  // People to add, permission overrides, and role presets are only needed by managers editing the team.
-  const [users, stakeholders, overrides, templates, directory] = canEdit
-    ? await Promise.all([
-        listUserOptions(session.userId),
-        listAssigneeOptions(projectId, session.userId).catch(() => []),
-        listProjectPermissions(projectId, session.userId),
-        listPermissionTemplates(session.userId).catch(() => []),
-        listPeople({}, session.userId).catch(() => []),
-      ])
-    : [[], [], {}, [], []];
-  const today = await viewerToday();
-  // Escalation settings are a side panel; without them the charter still works.
-  const escalationRules = await listEscalationRules(projectId, session.userId).catch(() => null);
+  const [
+    wbs,
+    reconciliation,
+    objectives,
+    financials,
+    users,
+    stakeholders,
+    overrides,
+    templates,
+    directory,
+  ] = await Promise.all([
+    allows("key-deliverables:read") ? getWbs(projectId, session.userId) : Promise.resolve(null),
+    allows("financials:read")
+      ? withNonOutageFallback(
+          getReconciliation(projectId, session.userId),
+          "project.reconciliation",
+          null,
+        )
+      : Promise.resolve(null),
+    isPrince2 && allows("objectives:read")
+      ? listObjectives(listParamsSchema.parse({}), session.userId, projectId, 1)
+      : Promise.resolve([]),
+    isPrince2 && allows("financials:read")
+      ? listFinancials(listParamsSchema.parse({}), session.userId, projectId, 1)
+      : Promise.resolve([]),
+    canEdit ? listUserOptions(session.userId) : Promise.resolve([]),
+    canEdit
+      ? withNonOutageFallback(
+          listAssigneeOptions(projectId, session.userId),
+          "project.assigneeOptions",
+          [],
+        )
+      : Promise.resolve([]),
+    canEdit ? listProjectPermissions(projectId, session.userId) : Promise.resolve({}),
+    canEdit
+      ? withNonOutageFallback(
+          listPermissionTemplates(session.userId),
+          "project.permissionTemplates",
+          [],
+        )
+      : Promise.resolve([]),
+    canEdit
+      ? withNonOutageFallback(listPeople({}, session.userId), "project.peopleDirectory", [])
+      : Promise.resolve([]),
+  ]);
+  const milestones = wbs ? milestoneStrip(buildWbs(wbs.items), new Date()) : null;
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 sm:px-6">
@@ -147,7 +174,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               />
             </div>
           ) : null}
-          <LookupListsScope {...lists}>
+          <LookupListsScope {...combinedLists}>
             <ProjectForm
               project={project}
               canEdit={canEdit}
@@ -171,7 +198,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               />
             </div>
           ) : null}
-          <LookupListsScope {...titles}>
+          <LookupListsScope {...combinedLists}>
             <AssigneesEditor
               projectId={projectId}
               initial={assignees}

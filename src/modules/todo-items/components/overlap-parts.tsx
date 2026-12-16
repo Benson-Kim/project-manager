@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { messages } from "@/lib/messages";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 
-const P = messages.todoItems.planner;
+const P = todoItemsMessages.planner;
 
 /** The small "1/3" mark on a block that shares its time; decorative, the block's name says it. */
 export function OverlapBadge({ badge }: { badge: string | null }) {

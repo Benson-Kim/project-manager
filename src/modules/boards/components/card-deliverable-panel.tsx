@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import type { ActionResult } from "@/lib/action";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
+import { errors as errorsMessages } from "@/lib/messages/common";
 import {
   removeRequirementAction,
   updateRequirementAction,
@@ -25,7 +26,7 @@ import { tallyPercent } from "../schemas/board-kanban";
 import { BoardConfirm } from "./board-confirm";
 import { CriteriaEditor } from "./criteria-editor";
 
-const D = messages.boards.drawer;
+const D = boardsMessages.drawer;
 
 function tallies(rows: readonly CardDeliverableRequirement[]) {
   const must = rows.filter((r) => r.MoSCoW === "M");
@@ -84,7 +85,7 @@ export function CardDeliverablePanel({
         else setError(result.error.message);
         await reread();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -227,7 +228,7 @@ export function CardDeliverablePanel({
           save={async (input) => {
             const result = await removeRequirementAction(input);
             if (result.ok) onChanged();
-            reread().catch(() => setError(messages.errors.INTERNAL));
+            reread().catch(() => setError(errorsMessages.INTERNAL));
             return result;
           }}
           close={() => setRemoving(null)}

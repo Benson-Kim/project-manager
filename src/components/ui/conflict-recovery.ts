@@ -1,6 +1,6 @@
 import type { ActionResult } from "@/lib/action";
 import { sanitizeFileName } from "@/lib/file-names";
-import { messages } from "@/lib/messages";
+import { errors as errorsMessages } from "@/lib/messages/common";
 
 /**
  * What a user can do when someone else saved first: keep what they typed as a file, save it as a
@@ -37,7 +37,7 @@ export async function trySaveAsNew(
   try {
     return await save();
   } catch {
-    return { ok: false, message: messages.errors.INTERNAL };
+    return { ok: false, message: errorsMessages.INTERNAL };
   }
 }
 

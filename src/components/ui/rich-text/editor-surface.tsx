@@ -4,21 +4,30 @@ import { Extension, getMarkRange } from "@tiptap/core";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { uploadUrl } from "@/components/ui/attachments/upload-file";
 import { useToast } from "@/components/ui/toast";
 import { extensionOf } from "@/lib/file-names";
-import { messages } from "@/lib/messages";
 import {
   IMAGE_EXTENSIONS,
   IMAGE_MIME_TYPES,
   MAX_UPLOAD_BYTES,
   NOTE_MAX_UPLOAD_BYTES,
   uploadLimitLabel,
-} from "@/modules/file-storage/schemas/attachment";
+} from "@/lib/attachment-limits";
+import { errors as errorsMessages } from "@/lib/messages/common";
+import { richText as richTextMessages } from "@/lib/messages/notes";
+import { attachments as attachmentsMessages } from "@/lib/messages/projects";
 import { dropsImages, prefersClipboardHtml } from "./clipboard-images";
-import { EditorToolbar } from "./editor-toolbar";
+
+const EditorToolbar = dynamic(() => import("./editor-toolbar").then((mod) => mod.EditorToolbar), {
+  ssr: false,
+  loading: () => (
+    <div aria-hidden="true" className="h-9 border-b border-line bg-surface-sunken/40" />
+  ),
+});
 import {
   MentionSuggestion,
   setMentionPeople,
@@ -150,15 +159,15 @@ async function postImageFile(
       body: file,
     });
     const parsed = uploadResponseSchema.safeParse(await res.json().catch(() => null));
-    if (!parsed.success) return { ok: false, message: messages.errors.INTERNAL };
+    if (!parsed.success) return { ok: false, message: errorsMessages.INTERNAL };
     if (parsed.data.ok) {
       return res.ok
         ? { ok: true, id: parsed.data.data.FileAttachmentId }
-        : { ok: false, message: messages.errors.INTERNAL };
+        : { ok: false, message: errorsMessages.INTERNAL };
     }
     return { ok: false, message: parsed.data.error.message };
   } catch {
-    return { ok: false, message: messages.errors.INTERNAL };
+    return { ok: false, message: errorsMessages.INTERNAL };
   }
 }
 
@@ -283,7 +292,7 @@ export function EditorSurface({
 
   const noticeDroppedImages = useCallback((html: string) => {
     if (dropsImages(html)) {
-      toastRef.current({ variant: "info", title: messages.richText.externalImageDropped });
+      toastRef.current({ variant: "info", title: richTextMessages.externalImageDropped });
     }
   }, []);
 
@@ -292,7 +301,7 @@ export function EditorSurface({
       const target = imageUploadRef.current;
       if (!target || !editable || files.length === 0) return false;
       if (target.ownerId === null) {
-        toastRef.current({ variant: "info", title: messages.richText.saveEntryFirst });
+        toastRef.current({ variant: "info", title: richTextMessages.saveEntryFirst });
         return true;
       }
       const ownerId = target.ownerId;
@@ -300,17 +309,17 @@ export function EditorSurface({
       for (const file of files) {
         const fileName = imageFileName(file);
         if (!fileName) {
-          toastRef.current({ variant: "error", title: messages.attachments.errors.imagesOnly });
+          toastRef.current({ variant: "error", title: attachmentsMessages.errors.imagesOnly });
           continue;
         }
         if (file.size === 0) {
-          toastRef.current({ variant: "error", title: messages.attachments.errors.empty });
+          toastRef.current({ variant: "error", title: attachmentsMessages.errors.empty });
           continue;
         }
         if (file.size > maxBytes) {
           toastRef.current({
             variant: "error",
-            title: messages.attachments.errors.tooLargeAt(uploadLimitLabel(maxBytes)),
+            title: attachmentsMessages.errors.tooLargeAt(uploadLimitLabel(maxBytes)),
           });
           continue;
         }
@@ -320,7 +329,7 @@ export function EditorSurface({
             type: "add",
             id,
             pos,
-            label: messages.richText.uploadingImage,
+            label: richTextMessages.uploadingImage,
           } satisfies PlaceholderMeta),
         );
         void postImageFile(file, fileName, target.owner, ownerId).then((outcome) => {

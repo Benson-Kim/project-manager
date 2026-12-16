@@ -9,15 +9,19 @@ import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Select } from "@/components/ui/form/inputs";
 import { Menu, MenuButton } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import {
+  actions as actionsMessages,
+  confirmDelete as confirmDeleteMessages,
+} from "@/lib/messages/common";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
+import { firstError } from "@/lib/action-error";
 import { deleteCanvasAction } from "../../actions";
 import { defaultWbsFor, type WbsFilter, wbsFilterParam } from "../../canvas/canvas-filter";
 import type { CanvasSummary } from "../../schemas/canvas";
 import { CanvasForm, type WbsOption } from "./create-canvas-form";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.requirements.canvas;
+const M = requirementsMessages.canvas;
 
 type Open = "new" | "edit" | "delete" | null;
 
@@ -157,9 +161,9 @@ export function CanvasPicker({
           <ConfirmDialog
             open={open === "delete"}
             onOpenChange={toggle("delete")}
-            title={messages.confirmDelete.title(M.entity, current.Name)}
+            title={confirmDeleteMessages.title(M.entity, current.Name)}
             body={M.deleteBody}
-            confirmLabel={messages.actions.delete}
+            confirmLabel={actionsMessages.delete}
             onConfirm={() => remove(current)}
             pending={pending}
           >

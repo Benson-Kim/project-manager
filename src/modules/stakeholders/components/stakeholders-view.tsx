@@ -11,7 +11,7 @@ import { listEmptyState } from "@/components/ui/states";
 import { rowAllows } from "@/lib/auth/actor-access";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 
 import {
   createStakeholderAction,
@@ -29,12 +29,12 @@ export function fullName(row: { FirstName: string; LastName: string | null }): s
 }
 
 type Row = StakeholderListRow;
-const P = messages.stakeholders.placeholders;
+const P = stakeholdersMessages.placeholders;
 
 const columns: DataViewColumn<Row>[] = [
   textColumn({
     key: "FirstName",
-    header: messages.stakeholders.firstName,
+    header: stakeholdersMessages.firstName,
     priority: 1,
     field: "firstName",
     value: (r) => r.FirstName,
@@ -43,7 +43,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "LastName",
-    header: messages.stakeholders.lastName,
+    header: stakeholdersMessages.lastName,
     priority: 1,
     field: "lastName",
     value: (r) => r.LastName,
@@ -52,7 +52,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "ProjectRole",
-    header: messages.stakeholders.projectRole,
+    header: stakeholdersMessages.projectRole,
     priority: 1,
     field: "projectRole",
     value: (r) => r.ProjectRole,
@@ -62,7 +62,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "EngagementLevel",
-    header: messages.stakeholders.engagementLevel,
+    header: stakeholdersMessages.engagementLevel,
     priority: 2,
     field: "engagementLevel",
     list: "stakeholder.engagement-level",
@@ -71,7 +71,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "CommunicationPreference",
-    header: messages.stakeholders.communicationPreference,
+    header: stakeholdersMessages.communicationPreference,
     priority: 3,
     field: "communicationPreference",
     list: "stakeholder.communication-preference",
@@ -81,7 +81,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "CommunicationPurpose",
-    header: messages.stakeholders.communicationPurpose,
+    header: stakeholdersMessages.communicationPurpose,
     priority: 3,
     field: "communicationPurpose",
     list: "stakeholder.communication-purpose",
@@ -90,7 +90,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   listColumn({
     key: "CommunicationFrequency",
-    header: messages.stakeholders.communicationFrequency,
+    header: stakeholdersMessages.communicationFrequency,
     priority: 3,
     field: "communicationFrequency",
     list: "stakeholder.communication-frequency",
@@ -99,7 +99,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "DepartmentOrganization",
-    header: messages.stakeholders.departmentOrganization,
+    header: stakeholdersMessages.departmentOrganization,
     priority: 2,
     field: "departmentOrganization",
     value: (r) => r.DepartmentOrganization,
@@ -108,7 +108,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "EmailAddress",
-    header: messages.stakeholders.emailAddress,
+    header: stakeholdersMessages.emailAddress,
     priority: 3,
     field: "emailAddress",
     value: (r) => r.EmailAddress,
@@ -117,7 +117,7 @@ const columns: DataViewColumn<Row>[] = [
   }),
   textColumn({
     key: "PhoneNumber",
-    header: messages.stakeholders.phoneNumber,
+    header: stakeholdersMessages.phoneNumber,
     priority: 3,
     field: "phoneNumber",
     value: (r) => r.PhoneNumber,
@@ -205,7 +205,7 @@ export function StakeholdersView({
             }
           : undefined,
       }}
-      empty={listEmptyState(filtersActive, messages.stakeholders.emptyBody, newStakeholderAction)}
+      empty={listEmptyState(filtersActive, stakeholdersMessages.emptyBody, newStakeholderAction)}
     />
   );
 }

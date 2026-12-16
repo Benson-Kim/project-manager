@@ -4,7 +4,7 @@ import { Input, Textarea, DatePicker } from "@/components/ui/form/inputs";
 import { Combobox } from "@/components/ui/form/combobox";
 import { Field } from "@/components/ui/form/field";
 import { toDateInput } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
 import type { BoardView } from "../schemas/board-view";
 import {
   createBoardSprintInput,
@@ -22,7 +22,7 @@ import {
 } from "../actions";
 import { BoardForm, BoardField } from "./board-form";
 import { BoardConfirm } from "./board-confirm";
-const M = messages.boards;
+const M = boardsMessages;
 export function SprintDialog({
   board,
   id,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
 
 /*
  * navigator.onLine as an external store: the server snapshot is "online" and
@@ -56,7 +56,7 @@ export function OfflineBanner() {
         offline ? "bg-warning-soft text-ink" : "bg-success-soft text-ink"
       }`}
     >
-      {offline ? messages.app.offline : messages.app.online}
+      {offline ? app.offline : app.online}
     </div>
   );
 }

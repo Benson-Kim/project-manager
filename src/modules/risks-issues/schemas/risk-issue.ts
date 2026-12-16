@@ -3,7 +3,7 @@ import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { listValue, type LookupListKey } from "@/lib/lookup-lists";
 import { visibilityScopeSchema } from "@/lib/visibility";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 
 /**
  * RiskIssue — zod contracts (module #14, ADR-0050). The row schema mirrors the

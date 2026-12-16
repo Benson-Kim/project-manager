@@ -11,12 +11,16 @@ import { useToast } from "@/components/ui/toast";
 import { rowAllows } from "@/lib/auth/actor-access";
 import { notifySaved } from "@/lib/cross-window";
 import { localWallClock } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  confirmDelete as confirmDeleteMessages,
+} from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { deleteTodoItemAction, updateTodoItemAction } from "../actions";
 import type { TodoItemListRow } from "../schemas/todo-item";
 import { todoItemFormValues } from "../schemas/todo-item-form";
 
-const M = messages.todoItems.bulk;
+const M = todoItemsMessages.bulk;
 const canEdit = rowAllows("todo-items:update");
 const canDelete = rowAllows("todo-items:delete");
 
@@ -131,9 +135,9 @@ export function TodoBulkActions({
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={messages.confirmDelete.bulkTitle(deletable.length, M.entity(deletable.length))}
-        body={messages.confirmDelete.body}
-        confirmLabel={messages.actions.delete}
+        title={confirmDeleteMessages.bulkTitle(deletable.length, M.entity(deletable.length))}
+        body={confirmDeleteMessages.body}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() =>
           runAll(deletable, (row) =>

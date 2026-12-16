@@ -2,7 +2,7 @@ import { z } from "zod";
 import { registerCellsSchema } from "./register-columns";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { moscowSchema } from "./moscow";
 import { linkStatusSchema } from "./requirement-link";
 import { requirementTypeSchema, type RequirementType } from "./requirement-types";

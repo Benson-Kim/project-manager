@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button-styles";
 import { currencySymbol } from "@/lib/currency/currencies";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { financialControl, financials } from "@/lib/messages/financials";
 import { earnedValue } from "../../calc/project-math";
 import { formatCurrency, formatDecimal } from "../../calc/project-format";
 import type { EvmSnapshotDto } from "../../schemas/control";
@@ -24,8 +24,8 @@ import {
   useStartValues,
 } from "./card-ui";
 
-const M = messages.financials.projectMath.earnedValue;
-const L = messages.financialControl.evm;
+const M = financials.projectMath.earnedValue;
+const L = financialControl.evm;
 
 type Mode = "live" | "manual";
 

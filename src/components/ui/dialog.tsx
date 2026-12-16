@@ -3,7 +3,7 @@
 import * as RadixDialog from "@radix-ui/react-dialog";
 import { isToastInteraction } from "./toast";
 import { useCallback, useRef } from "react";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
 import { Button } from "./button";
 import type { ButtonSize } from "./button-styles";
 
@@ -64,7 +64,7 @@ function keepOpenForToasts(event: CustomEvent<{ originalEvent: Event }>) {
 function CloseButton({ inspector = false }: { inspector?: boolean }) {
   return (
     <RadixDialog.Close
-      aria-label={messages.actions.close}
+      aria-label={actionsMessages.close}
       className={
         inspector
           ? "absolute top-3 right-5 flex size-7 items-center justify-center rounded-lg text-ink-muted hover:bg-hover"
@@ -122,7 +122,7 @@ export function DialogActions({
     <div className="mt-4 flex flex-wrap justify-end gap-2">
       {onCancel ? (
         <Button type="button" variant="secondary" size={size} onClick={onCancel}>
-          {messages.actions.cancel}
+          {actionsMessages.cancel}
         </Button>
       ) : null}
       {children}

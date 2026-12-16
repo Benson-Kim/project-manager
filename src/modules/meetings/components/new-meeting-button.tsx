@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
 import { createMeetingDraftAction } from "../actions";
 
 /**
@@ -30,7 +30,7 @@ export function NewMeetingButton({ projectId }: { projectId: number }) {
 
   return (
     <Button pending={pending} onClick={create} data-testid="new-meeting">
-      {messages.meetings.newMeeting}
+      {meetingsMessages.newMeeting}
     </Button>
   );
 }

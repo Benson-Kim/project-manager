@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
+import type { ConflictRecovery } from "@/components/ui/conflict-recovery";
 import { useFormRecovery } from "@/components/ui/form/use-form-recovery";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
@@ -17,7 +18,14 @@ import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes
 import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { parkingLot } from "@/lib/messages/projects";
 import { sheetUndo } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import { PARKING_LOT_STATUS, type ParkingLotItemRow } from "../schemas/parking-lot-item";
@@ -73,21 +81,37 @@ export function ParkingLotItemSheet({
   const [pending, startTransition] = useTransition();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const { track, recovery } = useFormRecovery({
-    name: item?.ParkingLotItem ?? messages.parkingLot.newItem,
-    identity: ["parkingLotItemId", "rowVer"],
-    create: createParkingLotItemAction,
-    onCreated: () => {
-      setConflict(false);
-      setSummary(null);
-      close();
-    },
-  });
+  const recordKey = item ? item.ParkingLotItemId : isNew ? "new" : "closed";
+  const serverKey = item ? `${item.ParkingLotItemId}:${item.RowVer}` : isNew ? "new" : "closed";
+  const [shownRecordKey, setShownRecordKey] = useState(recordKey);
+  const [shownServerKey, setShownServerKey] = useState(serverKey);
+  const [shownRowVer, setShownRowVer] = useState(item?.RowVer ?? 0);
+  const [formSeq, setFormSeq] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const pendingNavRef = useRef<(() => void) | null>(null);
   const { markClean } = useUnsavedChangesGuard(isDirty);
+
+  if (shownRecordKey !== recordKey) {
+    setShownRecordKey(recordKey);
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setIsDirty(false);
+    setShowUnsaved(false);
+    setSummary(null);
+    setConflict(false);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+  } else if (shownServerKey !== serverKey && !isDirty) {
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setShowUnsaved(false);
+    setSummary(null);
+    setConflict(false);
+    form.reset();
+    setFormSeq((seq) => seq + 1);
+  }
 
   useEffect(() => {
     function handleBeforeNavigate(e: Event) {
@@ -114,6 +138,32 @@ export function ParkingLotItemSheet({
     update({ id: null, ...(currentPage ? { page: currentPage } : {}) });
   };
 
+  const reloadAfterConflict = () => {
+    markClean();
+    setIsDirty(false);
+    setShowUnsaved(false);
+    setConflict(false);
+    setSummary(null);
+    form.reset();
+    setShownServerKey(serverKey);
+    setShownRowVer(item?.RowVer ?? 0);
+    setFormSeq((seq) => seq + 1);
+    router.refresh();
+  };
+
+  const { track, recovery: baseRecovery } = useFormRecovery({
+    name: item?.ParkingLotItem ?? parkingLot.newItem,
+    identity: ["parkingLotItemId", "rowVer"],
+    create: createParkingLotItemAction,
+    onCreated: () => {
+      markClean();
+      setConflict(false);
+      setSummary(null);
+      close();
+    },
+  });
+  const recovery: ConflictRecovery = { ...baseRecovery, discard: reloadAfterConflict };
+
   const discardAndNavigate = () => {
     const resume = pendingNavRef.current;
     pendingNavRef.current = null;
@@ -132,36 +182,41 @@ export function ParkingLotItemSheet({
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formEl = e.currentTarget;
+    track(formEl);
     if (!form.validate(formEl)) {
-      setSummary(messages.errors.summaryTitle);
+      setSummary(errors.summaryTitle);
       return;
     }
     setSummary(null);
     setConflict(false);
     const data = new FormData(formEl);
     startTransition(async () => {
-      const result = item
-        ? await updateParkingLotItemAction(data)
-        : await createParkingLotItemAction(data);
-      if (result.ok) {
-        const step = undoStep(result.data, data, pageHistory.book);
-        if (step) pageHistory.record(step);
-        toast({
-          variant: "success",
-          title: item ? messages.feedback.saved : messages.feedback.created,
-        });
-        announce(item ? messages.feedback.saved : messages.feedback.created);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        if (result.error.code === "UNAUTHENTICATED") {
-          router.push(`/login?reason=expired`);
-          return;
+      try {
+        const result = item
+          ? await updateParkingLotItemAction(data)
+          : await createParkingLotItemAction(data);
+        if (result.ok) {
+          const step = undoStep(result.data, data, pageHistory.book);
+          if (step) pageHistory.record(step);
+          toast({
+            variant: "success",
+            title: item ? feedback.saved : feedback.created,
+          });
+          announce(item ? feedback.saved : feedback.created);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          if (result.error.code === "UNAUTHENTICATED") {
+            router.push(`/login?reason=expired`);
+            return;
+          }
+          form.applyResult(result);
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setConflict(true);
         }
-        form.applyResult(result);
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setConflict(true);
+      } catch {
+        setSummary(errors.INTERNAL);
       }
     });
   };
@@ -169,24 +224,29 @@ export function ParkingLotItemSheet({
   const onDelete = () => {
     if (!item) return;
     startTransition(async () => {
-      const result = await deleteParkingLotItemAction({
-        parkingLotItemId: item.ParkingLotItemId,
-        rowVer: item.RowVer,
-      });
-      setConfirmDelete(false);
-      if (result.ok) {
-        toast({ variant: "success", title: messages.feedback.deleted });
-        announce(messages.feedback.deleted);
-        close();
-        router.refresh();
-        notifySaved();
-      } else {
-        if (result.error.code === "UNAUTHENTICATED") {
-          router.push(`/login?reason=expired`);
-          return;
+      try {
+        const result = await deleteParkingLotItemAction({
+          parkingLotItemId: item.ParkingLotItemId,
+          rowVer: shownRowVer,
+        });
+        setConfirmDelete(false);
+        if (result.ok) {
+          toast({ variant: "success", title: feedback.deleted });
+          announce(feedback.deleted);
+          close();
+          router.refresh();
+          notifySaved();
+        } else {
+          if (result.error.code === "UNAUTHENTICATED") {
+            router.push(`/login?reason=expired`);
+            return;
+          }
+          setSummary(result.error.message);
+          if (result.error.code === "CONFLICT") setConflict(true);
         }
-        setSummary(result.error.message);
-        if (result.error.code === "CONFLICT") setConflict(true);
+      } catch {
+        setConfirmDelete(false);
+        setSummary(errors.INTERNAL);
       }
     });
   };
@@ -194,10 +254,10 @@ export function ParkingLotItemSheet({
   const open = isNew || item !== null;
 
   const sheetTitle = item
-    ? (item.ParkingLotItem ?? messages.app.untitled).length > 60
-      ? (item.ParkingLotItem ?? messages.app.untitled).slice(0, 57) + "…"
-      : (item.ParkingLotItem ?? messages.app.untitled)
-    : messages.parkingLot.newItem;
+    ? (item.ParkingLotItem ?? app.untitled).length > 60
+      ? (item.ParkingLotItem ?? app.untitled).slice(0, 57) + "…"
+      : (item.ParkingLotItem ?? app.untitled)
+    : parkingLot.newItem;
 
   return (
     <>
@@ -209,6 +269,7 @@ export function ParkingLotItemSheet({
         title={sheetTitle}
       >
         <form
+          key={`${recordKey}:${formSeq}`}
           ref={track}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
@@ -224,13 +285,13 @@ export function ParkingLotItemSheet({
           {item ? (
             <>
               <input type="hidden" name="parkingLotItemId" value={item.ParkingLotItemId} />
-              <input type="hidden" name="rowVer" value={item.RowVer} />
+              <input type="hidden" name="rowVer" value={shownRowVer} />
             </>
           ) : null}
 
           {!canEdit ? (
             <p id="read-only-desc" className="sr-only">
-              {messages.app.readOnly}
+              {app.readOnly}
             </p>
           ) : null}
           <fieldset
@@ -240,7 +301,7 @@ export function ParkingLotItemSheet({
             onChange={() => setIsDirty(true)}
           >
             <Field
-              label={messages.parkingLot.item}
+              label={parkingLot.item}
               name="parkingLotItem"
               errors={form.errors.parkingLotItem}
             >
@@ -248,7 +309,7 @@ export function ParkingLotItemSheet({
             </Field>
 
             <Field
-              label={messages.parkingLot.participant}
+              label={parkingLot.participant}
               name="stakeholderId"
               errors={form.errors.stakeholderId}
             >
@@ -261,18 +322,18 @@ export function ParkingLotItemSheet({
             </Field>
 
             <Field
-              label={messages.parkingLot.followUpActions}
+              label={parkingLot.followUpActions}
               name="followUpActions"
               errors={form.errors.followUpActions}
             >
               <RichTextEditor name="followUpActions" defaultValue={item?.FollowUpActions} />
             </Field>
 
-            <Field label={messages.parkingLot.owner} name="owner" errors={form.errors.owner}>
+            <Field label={parkingLot.owner} name="owner" errors={form.errors.owner}>
               <Input name="owner" defaultValue={item?.Owner ?? ""} />
             </Field>
 
-            <Field label={messages.parkingLot.status} name="status" errors={form.errors.status}>
+            <Field label={parkingLot.status} name="status" errors={form.errors.status}>
               <ListSelect
                 list="parking-lot-item.status"
                 current={item?.Status}
@@ -285,11 +346,11 @@ export function ParkingLotItemSheet({
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">
             {canEdit ? (
               <Button type="submit" pending={pending} data-testid="parking-lot-save">
-                {messages.actions.save}
+                {actions.save}
               </Button>
             ) : null}
             <Button type="button" variant="secondary" onClick={requestClose}>
-              {messages.actions.cancel}
+              {actions.cancel}
             </Button>
             {item && canDelete ? (
               <Button
@@ -298,7 +359,7 @@ export function ParkingLotItemSheet({
                 data-testid="parking-lot-delete"
                 onClick={() => setConfirmDelete(true)}
               >
-                {messages.actions.delete}
+                {actions.delete}
               </Button>
             ) : null}
           </div>
@@ -308,14 +369,14 @@ export function ParkingLotItemSheet({
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title={messages.confirmDelete.title(
-              messages.parkingLot.entity,
-              (item.ParkingLotItem ?? messages.app.untitled).length > 40
-                ? (item.ParkingLotItem ?? messages.app.untitled).slice(0, 37) + "…"
-                : (item.ParkingLotItem ?? messages.app.untitled),
+            title={confirmDeleteMessages.title(
+              parkingLot.entity,
+              (item.ParkingLotItem ?? app.untitled).length > 40
+                ? (item.ParkingLotItem ?? app.untitled).slice(0, 37) + "…"
+                : (item.ParkingLotItem ?? app.untitled),
             )}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
+            body={confirmDeleteMessages.body}
+            confirmLabel={actions.delete}
             onConfirm={onDelete}
             pending={pending}
           />
@@ -325,9 +386,9 @@ export function ParkingLotItemSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={setShowUnsaved}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
         pending={false}
       />

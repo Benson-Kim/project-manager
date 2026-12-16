@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@/lib/messages";
+import { list as listMessages } from "@/lib/messages/common";
 import { useListUrlState } from "./use-list-url-state";
 
 const PAGE_BUTTON =
@@ -20,7 +20,7 @@ export function ListPager({
   if (pages <= 1) return null;
   return (
     <nav
-      aria-label={messages.list.page(page, pages)}
+      aria-label={listMessages.page(page, pages)}
       className={`flex items-center justify-between ${className}`}
     >
       <button
@@ -29,16 +29,16 @@ export function ListPager({
         onClick={() => update({ page: String(page - 1) }, { push: true })}
         className={PAGE_BUTTON}
       >
-        {messages.list.previousPage}
+        {listMessages.previousPage}
       </button>
-      <p className="text-sm text-ink-muted">{messages.list.page(page, pages)}</p>
+      <p className="text-sm text-ink-muted">{listMessages.page(page, pages)}</p>
       <button
         type="button"
         disabled={page >= pages}
         onClick={() => update({ page: String(page + 1) }, { push: true })}
         className={PAGE_BUTTON}
       >
-        {messages.list.nextPage}
+        {listMessages.nextPage}
       </button>
     </nav>
   );

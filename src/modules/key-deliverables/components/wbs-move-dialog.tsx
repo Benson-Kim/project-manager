@@ -6,17 +6,18 @@ import { Dialog } from "@/components/ui/dialog";
 import { Combobox } from "@/components/ui/form/combobox";
 import { Field } from "@/components/ui/form/field";
 import { Select } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages } from "@/lib/messages/common";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { descendantIds, fitsUnder, type Placement, type Wbs } from "../schemas/wbs";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 /** The Combobox value for the project itself: the item becomes a top-level item. */
 const TOP = "top";
 
 function itemLabel(wbs: Wbs, id: number): string {
   const node = wbs.nodes.get(id)!;
-  return `${node.code} ${node.item.name || messages.keyDeliverables.deliverableFallback(id)}`;
+  return `${node.code} ${node.item.name || keyDeliverablesMessages.deliverableFallback(id)}`;
 }
 
 /**
@@ -61,7 +62,7 @@ export function WbsMoveDialog({
       onOpenChange={(open) => !open && onClose()}
       title={W.moveTitle(
         node.code,
-        node.item.name || messages.keyDeliverables.deliverableFallback(id),
+        node.item.name || keyDeliverablesMessages.deliverableFallback(id),
       )}
     >
       <form
@@ -100,7 +101,7 @@ export function WbsMoveDialog({
         </Field>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            {messages.actions.cancel}
+            {actionsMessages.cancel}
           </Button>
           <Button type="submit" disabled={unchanged} data-testid="wbs-move-submit">
             {W.move}

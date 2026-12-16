@@ -10,7 +10,11 @@ import { Input, Select, Switch } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  confirmDelete as confirmDeleteMessages,
+} from "@/lib/messages/common";
+import { minutesPrint as minutesPrintMessages } from "@/lib/messages/meetings";
 import {
   createPrintTemplateAction,
   deletePrintTemplateAction,
@@ -20,7 +24,7 @@ import {
 import { layoutSummary, parseLayoutJson, type MinutesLayout } from "../schemas/print-layout";
 import { TEMPLATE_NAME_MAX, type PrintTemplateRow } from "../schemas/print-template";
 
-const P = messages.minutesPrint;
+const P = minutesPrintMessages;
 
 /** A template's paper, page direction and typeface, as the picker lists it. */
 export function templateDetails(template: Pick<PrintTemplateRow, "LayoutJson">): string | null {
@@ -275,9 +279,9 @@ export function MinutesPrintTemplates({
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={selected ? messages.confirmDelete.title(P.templateEntity, selected.Name) : ""}
-        body={messages.confirmDelete.body}
-        confirmLabel={messages.actions.delete}
+        title={selected ? confirmDeleteMessages.title(P.templateEntity, selected.Name) : ""}
+        body={confirmDeleteMessages.body}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() => {
           if (!selected) return;

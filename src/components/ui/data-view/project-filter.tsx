@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@/lib/messages";
+import { projectPicker as projectPickerMessages } from "@/lib/messages/common";
 import { Select } from "../form/inputs";
 import { useListUrlState } from "./use-list-url-state";
 
@@ -23,7 +23,7 @@ export function ProjectFilter({
   const { searchParams, update } = useListUrlState();
   return (
     <label>
-      <span className="sr-only">{messages.projectPicker.filter}</span>
+      <span className="sr-only">{projectPickerMessages.filter}</span>
       <Select
         name="project"
         data-testid={testId}
@@ -31,8 +31,8 @@ export function ProjectFilter({
         onChange={(e) => update({ project: e.target.value || null, page: null })}
         className={className}
       >
-        <option value="">{messages.projectPicker.all}</option>
-        <option value="none">{messages.projectPicker.none}</option>
+        <option value="">{projectPickerMessages.all}</option>
+        <option value="none">{projectPickerMessages.none}</option>
         {options.map((option) => (
           <option key={option.id} value={option.id}>
             {option.name}

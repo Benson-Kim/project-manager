@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { messages } from "@/lib/messages";
+import { app as appMessages, auth as authMessages } from "@/lib/messages/common";
+import {
+  dailyActivities as dailyActivitiesMessages,
+  projects as projectsMessages,
+} from "@/lib/messages/projects";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { navItems, settingsNavItem } from "./nav-items";
 import { LogoMark, SidebarIcon } from "./shell-icons";
 import { SignOutForm } from "./sign-out-form";
@@ -21,16 +26,16 @@ function getCreateAction(
 ) {
   if (pathname === "/daily-activities" || pathname.startsWith("/daily-activities/")) {
     return permissions.canCreateDailyActivity
-      ? { href: "/daily-activities?id=new", label: messages.dailyActivities.newActivity }
+      ? { href: "/daily-activities?id=new", label: dailyActivitiesMessages.newActivity }
       : null;
   }
   if (pathname === "/todo" || pathname.startsWith("/todo/")) {
     return permissions.canCreateTodo
-      ? { href: "/todo?id=new", label: messages.todoItems.newTodoItem }
+      ? { href: "/todo?id=new", label: todoItemsMessages.newTodoItem }
       : null;
   }
   return permissions.canCreateProject
-    ? { href: "/projects/new", label: messages.projects.newProject }
+    ? { href: "/projects/new", label: projectsMessages.newProject }
     : null;
 }
 
@@ -94,11 +99,11 @@ export function SidebarContent({
         <Link
           href="/"
           onClick={onNavigate}
-          title={titleOf(messages.app.name)}
+          title={titleOf(appMessages.name)}
           className={`flex flex-1 items-center gap-2 px-3 py-4 ${rail ? "rail:flex-none" : ""}`}
         >
           <LogoMark />
-          <span className={`text-sm font-semibold text-ink ${label}`}>{messages.app.name}</span>
+          <span className={`text-sm font-semibold text-ink ${label}`}>{appMessages.name}</span>
         </Link>
         {rail ? (
           <SidebarToggle
@@ -155,11 +160,11 @@ export function SidebarContent({
           <SignOutForm>
             <button
               type="submit"
-              title={titleOf(messages.auth.signOut)}
+              title={titleOf(authMessages.signOut)}
               className={`flex w-full items-center gap-3 rounded-xl p-3 text-left text-base leading-6 font-medium text-ink-muted transition-colors duration-(--duration-fast) hover:bg-hover hover:text-ink ${centred}`}
             >
               <SidebarIcon name="logout" />
-              <span className={label}>{messages.auth.signOut}</span>
+              <span className={label}>{authMessages.signOut}</span>
             </button>
           </SignOutForm>
         </li>

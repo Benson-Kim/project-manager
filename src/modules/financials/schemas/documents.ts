@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { messages } from "@/lib/messages";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { attachmentRowSchema, type AttachmentRow } from "@/modules/file-storage/schemas/attachment";
 import { budgetAmountText, optionalText, storedAmountText } from "./fields";
 

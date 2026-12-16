@@ -8,7 +8,8 @@ import {
   type LookupLists,
 } from "@/lib/lookup-lists";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { datasheet } from "@/lib/messages/common";
+import { createSerialQueue, type SerialQueue } from "@/lib/serial-queue";
 
 /**
  * Datasheet mode of the DataView: in list
@@ -123,27 +124,25 @@ export function addUndo<Created extends object>(
 export function rowSaveQueue<Row>() {
   const turns = new Map<
     string | number,
-    { queue: Promise<unknown>; pending: number; latest: Row | null }
+    { serial: SerialQueue; pending: number; latest: Row | null }
   >();
   return (
     id: string | number,
     row: Row,
     write: (row: Row) => Promise<Row | null>,
   ): Promise<boolean> => {
-    const turn = turns.get(id) ?? { queue: Promise.resolve(), pending: 0, latest: null };
+    const turn = turns.get(id) ?? { serial: createSerialQueue(), pending: 0, latest: null };
     turns.set(id, turn);
     turn.pending++;
-    const run = turn.queue
-      .then(() => write(turn.latest ?? row))
-      .then((written) => {
+    return turn.serial
+      .run(async () => {
+        const written = await write(turn.latest ?? row);
         if (written) turn.latest = written;
         return written !== null;
       })
       .finally(() => {
         if (--turn.pending === 0) turns.delete(id);
       });
-    turn.queue = run.catch(() => undefined);
-    return run;
   };
 }
 
@@ -259,7 +258,7 @@ export function failureMessage(
 ): string {
   const first = Object.values(error.fieldErrors ?? {}).find((list) => list.length > 0);
   if (first) return first[0];
-  if (column && error.code === "VALIDATION") return messages.datasheet.notSaved(column);
+  if (column && error.code === "VALIDATION") return datasheet.notSaved(column);
   return error.message;
 }
 

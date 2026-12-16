@@ -36,25 +36,38 @@ BEGIN
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Viewer', @Permission = N'notes:read', @AllowProjectless = 1;
 
-    SELECT c.NotePageCommentId,
-           c.NoteTabId,
-           c.Body,
-           c.QuoteText,
-           c.StatusKey,
-           c.CreatedAtUtc,
-           u.DisplayName AS CreatedByName,
-           CAST(c.RowVer AS BIGINT) AS RowVer,
-           (SELECT r.NotePageCommentReplyId, r.Body, r.CreatedAtUtc,
-                   ru.DisplayName AS CreatedByName
-            FROM app.NotePageCommentReply AS r
-            LEFT JOIN auth.[User] AS ru ON ru.UserId = r.CreatedBy
-            WHERE r.NotePageCommentId = c.NotePageCommentId AND r.IsDeleted = 0
-            ORDER BY r.NotePageCommentReplyId
-            FOR JSON PATH) AS RepliesJson
-    FROM app.NotePageComment AS c
-    JOIN app.NoteTab AS t ON t.NoteTabId = c.NoteTabId AND t.IsDeleted = 0
-    LEFT JOIN auth.[User] AS u ON u.UserId = c.CreatedBy
-    WHERE t.NoteId = @NoteId AND c.IsDeleted = 0
-    ORDER BY c.NotePageCommentId;
+    SELECT recent.NotePageCommentId,
+           recent.NoteTabId,
+           recent.Body,
+           recent.QuoteText,
+           recent.StatusKey,
+           recent.CreatedAtUtc,
+           recent.CreatedByName,
+           recent.RowVer,
+           recent.RepliesJson
+    FROM (
+        SELECT TOP (500)
+               c.NotePageCommentId,
+               c.NoteTabId,
+               c.Body,
+               c.QuoteText,
+               c.StatusKey,
+               c.CreatedAtUtc,
+               u.DisplayName AS CreatedByName,
+               CAST(c.RowVer AS BIGINT) AS RowVer,
+               (SELECT r.NotePageCommentReplyId, r.Body, r.CreatedAtUtc,
+                       ru.DisplayName AS CreatedByName
+                FROM app.NotePageCommentReply AS r
+                LEFT JOIN auth.[User] AS ru ON ru.UserId = r.CreatedBy
+                WHERE r.NotePageCommentId = c.NotePageCommentId AND r.IsDeleted = 0
+                ORDER BY r.NotePageCommentReplyId
+                FOR JSON PATH) AS RepliesJson
+        FROM app.NotePageComment AS c
+        JOIN app.NoteTab AS t ON t.NoteTabId = c.NoteTabId AND t.IsDeleted = 0
+        LEFT JOIN auth.[User] AS u ON u.UserId = c.CreatedBy
+        WHERE t.NoteId = @NoteId AND c.IsDeleted = 0
+        ORDER BY c.NotePageCommentId DESC
+    ) AS recent
+    ORDER BY recent.NotePageCommentId ASC;
 END;
 GO

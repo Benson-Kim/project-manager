@@ -4,13 +4,13 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
-import { messages } from "@/lib/messages";
+import { people as peopleMessages } from "@/lib/messages/projects";
 import type { Person } from "../schemas/person";
 import { MergePersonDialog } from "./merge-person-dialog";
 import { OffboardWizard } from "./offboard-wizard";
 import { PersonFormDialog } from "./person-form-dialog";
 
-const P = messages.people;
+const P = peopleMessages;
 
 type Open =
   | { kind: "add" }

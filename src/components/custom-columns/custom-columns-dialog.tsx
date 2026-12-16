@@ -18,7 +18,11 @@ import {
   CHOICE_LABEL_MAX,
   REGISTER_KINDS,
 } from "@/lib/custom-columns/kinds";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  customColumns as customColumnsMessages,
+} from "@/lib/messages/common";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import {
   MAX_REGISTER_COLUMNS,
   type BuiltInColumn,
@@ -27,8 +31,8 @@ import {
 } from "@/lib/custom-columns/register";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.requirements.columns;
-const C = messages.customColumns;
+const M = requirementsMessages.columns;
+const C = customColumnsMessages;
 type RegisterKind = (typeof REGISTER_KINDS)[number];
 
 type ColumnAction = (input: unknown) => Promise<ActionResult<unknown>>;
@@ -544,7 +548,7 @@ export function CustomColumnsButton({
         onOpenChange={(isOpen) => !isOpen && setDeleting(null)}
         title={C.deleteColumn}
         body={deleting ? M.deletePrompt(deleting.Name) : ""}
-        confirmLabel={messages.actions.delete}
+        confirmLabel={actionsMessages.delete}
         pending={pending}
         onConfirm={() => {
           const column = deleting;

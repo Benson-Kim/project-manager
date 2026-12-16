@@ -1,11 +1,11 @@
 "use client";
 
 import { PLACEHOLDER_CHIP } from "@/components/ui/rich-text/placeholder-chip";
-import { messages } from "@/lib/messages";
+import { pageTemplates as pageTemplatesMessages } from "@/lib/messages/notes";
 import { placeholderToken } from "@/lib/rich-text/placeholders";
 import { PAGE_PLACEHOLDERS } from "../../../notebook/placeholders";
 
-const M = messages.pageTemplates;
+const M = pageTemplatesMessages;
 
 /**
  * The placeholders a template may hold, one button each. A button puts its token where the person

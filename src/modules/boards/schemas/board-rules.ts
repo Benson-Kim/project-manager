@@ -1,5 +1,6 @@
 import type { ListSort } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { MAX_CARDS_PER_PACKAGE } from "@/lib/boards/package-schema";
 
 /**
  * Pure board rules (ADR-0038), shared by the contracts, the views and the
@@ -52,7 +53,7 @@ export const CARDS_PER_LIST = 50;
 export const CARDS_PER_LIST_MAX = 200;
 
 /** How many requirements one packaging call may add (Part 9). */
-export const MAX_CARDS_PER_PACKAGE = 200;
+export { MAX_CARDS_PER_PACKAGE };
 
 /**
  * The gap the card procs leave between neighbouring ranks, so a move can land

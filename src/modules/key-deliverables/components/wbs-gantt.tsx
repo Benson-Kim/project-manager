@@ -13,7 +13,12 @@ import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { formatDate, toDateInput } from "@/lib/format";
 import type { OptionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import {
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+  list as listMessages,
+} from "@/lib/messages/common";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import {
   addWbsItemAction,
   deleteWbsItemAction,
@@ -136,7 +141,7 @@ import { RequirementOwnersContext } from "./wbs-requirement-more";
 import { StickyScrollbar } from "@/components/ui/data-view/sticky-scrollbar";
 import { notifySaved } from "@/lib/cross-window";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 /** Why a link was refused, as the editor words it; the proc refuses the same four (ADR-0046). */
 const LINK_REFUSALS: Record<LinkRefusal, string> = {
@@ -270,7 +275,7 @@ export function WbsGantt({
     if (!saving) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = messages.feedback.unsavedChangesBody;
+      event.returnValue = feedbackMessages.unsavedChangesBody;
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
@@ -492,7 +497,7 @@ export function WbsGantt({
         try {
           result = await op.send(confirmedRef.current.items);
         } catch {
-          result = { ok: false, error: { code: "INTERNAL", message: messages.errors.INTERNAL } };
+          result = { ok: false, error: { code: "INTERNAL", message: errorsMessages.INTERNAL } };
         }
         try {
           if (result?.ok) {
@@ -614,9 +619,9 @@ export function WbsGantt({
     if (dayDiff(start, end) < 0) {
       toast({
         variant: "error",
-        title: messages.errors.dateOrder(
-          messages.keyDeliverables.deadline,
-          messages.keyDeliverables.startDate,
+        title: errorsMessages.dateOrder(
+          keyDeliverablesMessages.deadline,
+          keyDeliverablesMessages.startDate,
         ),
       });
       return;
@@ -627,9 +632,9 @@ export function WbsGantt({
         variant: "error",
         title:
           clash === "item"
-            ? messages.errors.dateOrder(
-                messages.keyDeliverables.deadline,
-                messages.keyDeliverables.requestedDate,
+            ? errorsMessages.dateOrder(
+                keyDeliverablesMessages.deadline,
+                keyDeliverablesMessages.requestedDate,
               )
             : clash === "subItem"
               ? W.subItemBeforeRequested
@@ -1332,7 +1337,7 @@ export function WbsGantt({
 
         {items.length === 0 ? (
           <EmptyState
-            title={messages.list.emptyTitle}
+            title={listMessages.emptyTitle}
             body={W.emptyBody}
             action={
               canCreate ? (
@@ -1504,7 +1509,7 @@ export function WbsGantt({
             confirmNode
               ? W.deleteTitle(
                   confirmNode.item.name ||
-                    messages.keyDeliverables.deliverableFallback(confirmNode.item.id),
+                    keyDeliverablesMessages.deliverableFallback(confirmNode.item.id),
                   descendantIds(wbs, confirmNode.item.id).length,
                 )
               : ""
@@ -1525,7 +1530,7 @@ export function WbsGantt({
             milestoneNode
               ? W.milestoneTitle(
                   milestoneNode.item.name ||
-                    messages.keyDeliverables.deliverableFallback(milestoneNode.item.id),
+                    keyDeliverablesMessages.deliverableFallback(milestoneNode.item.id),
                 )
               : ""
           }
@@ -1550,7 +1555,7 @@ export function WbsGantt({
           onOpenChange={(open) => {
             if (!open) (closeDetailsFormRef.current ?? closeDetails)();
           }}
-          title={messages.keyDeliverables.editTitle}
+          title={keyDeliverablesMessages.editTitle}
         >
           {openDeliverable ? (
             <DeliverableForm

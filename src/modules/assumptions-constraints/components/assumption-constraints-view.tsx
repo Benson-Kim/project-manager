@@ -9,7 +9,8 @@ import { listEmptyState } from "@/components/ui/states";
 import { rowAllows } from "@/lib/auth/actor-access";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { messages } from "@/lib/messages";
+import { app } from "@/lib/messages/common";
+import { assumptionsConstraints } from "@/lib/messages/projects";
 import {
   createAssumptionConstraintAction,
   updateAssumptionConstraintAction,
@@ -24,36 +25,34 @@ import { AssumptionConstraintToolbar } from "./assumption-constraint-toolbar";
 import { ASSUMPTION_CONSTRAINT_SORT } from "../schemas/assumption-constraint";
 
 type Row = AssumptionConstraintListRow;
-const P = messages.assumptionsConstraints.placeholders;
+const P = assumptionsConstraints.placeholders;
 
 const columns: DataViewColumn<Row>[] = [
   textColumn({
     key: "Description",
-    header: messages.assumptionsConstraints.description,
+    header: assumptionsConstraints.description,
     priority: 1,
     field: "description",
     value: (r) => r.Description,
     placeholder: P.description,
     maxLength: 4000,
-    render: (r) => <span>{r.Description ?? messages.app.untitled}</span>,
+    render: (r) => <span>{r.Description ?? app.untitled}</span>,
   }),
   listColumn({
     key: "Type",
-    header: messages.assumptionsConstraints.type,
+    header: assumptionsConstraints.type,
     priority: 2,
     field: "type",
     list: "assumption-constraint.type",
     value: (r) => r.Type,
     placeholder: P.type,
     render: (r) => (
-      <span className="text-sm text-ink-muted">
-        {r.Type ?? messages.assumptionsConstraints.typeNone}
-      </span>
+      <span className="text-sm text-ink-muted">{r.Type ?? assumptionsConstraints.typeNone}</span>
     ),
   }),
   listColumn({
     key: "Impact",
-    header: messages.assumptionsConstraints.impact,
+    header: assumptionsConstraints.impact,
     priority: 2,
     field: "impact",
     list: "assumption-constraint.impact",
@@ -64,7 +63,7 @@ const columns: DataViewColumn<Row>[] = [
   // add options past Yes and No, rename the ones they added and colour the rows by the value.
   listColumn({
     key: "Validated",
-    header: messages.assumptionsConstraints.validated,
+    header: assumptionsConstraints.validated,
     priority: 3,
     field: "validated",
     list: "assumption-constraint.validated",
@@ -72,7 +71,7 @@ const columns: DataViewColumn<Row>[] = [
     placeholder: P.validated,
     render: (r) => (
       <span className="text-sm text-ink-muted">
-        {r.Validated ?? messages.assumptionsConstraints.validatedNone}
+        {r.Validated ?? assumptionsConstraints.validatedNone}
       </span>
     ),
   }),
@@ -124,7 +123,7 @@ export function AssumptionConstraintsView({
       initialView={initialView}
       initialLayout={layout}
       getRowId={(row) => row.AssumptionConstraintId}
-      getRowLabel={(row) => row.Description ?? messages.app.untitled}
+      getRowLabel={(row) => row.Description ?? app.untitled}
       filtersActive={filtersActive}
       onOpen={(row) =>
         update({
@@ -135,12 +134,12 @@ export function AssumptionConstraintsView({
       renderCard={(row) => (
         <div className="flex flex-col gap-1.5">
           <p className="line-clamp-2 text-sm font-semibold text-ink">
-            {row.Description ?? messages.app.untitled}
+            {row.Description ?? app.untitled}
           </p>
           {row.Type ? <span className="text-xs text-ink-muted">{row.Type}</span> : null}
           {row.Validated ? (
             <span className="text-xs text-ink-muted">
-              {`${messages.assumptionsConstraints.validated}: ${row.Validated}`}
+              {`${assumptionsConstraints.validated}: ${row.Validated}`}
             </span>
           ) : null}
         </div>
@@ -169,11 +168,7 @@ export function AssumptionConstraintsView({
       renderToolbar={(viewToggle) => (
         <AssumptionConstraintToolbar>{viewToggle}</AssumptionConstraintToolbar>
       )}
-      empty={listEmptyState(
-        filtersActive,
-        messages.assumptionsConstraints.emptyBody,
-        newItemAction,
-      )}
+      empty={listEmptyState(filtersActive, assumptionsConstraints.emptyBody, newItemAction)}
     />
   );
 }

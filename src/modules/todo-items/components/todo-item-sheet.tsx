@@ -20,7 +20,15 @@ import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { useToast } from "@/components/ui/toast";
 import { toDateInput } from "@/lib/format";
 import { localWallClock } from "@/lib/local-time";
-import { messages } from "@/lib/messages";
+import {
+  actions,
+  app,
+  confirmDelete as confirmDeleteMessages,
+  datasheet,
+  errors,
+  feedback,
+} from "@/lib/messages/common";
+import { todoItems } from "@/lib/messages/todos";
 import {
   createTodoItemAction,
   createTodoAlertAction,
@@ -59,7 +67,7 @@ import { compactLabel } from "./compact-label";
 import { occupiedDay, TimeOffBadge } from "./time-off";
 import { notifySaved } from "@/lib/cross-window";
 
-const RT = messages.todoItems.reminderTab;
+const RT = todoItems.reminderTab;
 
 /**
  * To-do item detail/edit sheet: URL-synced via
@@ -385,7 +393,7 @@ export function TodoItemSheet({
     event.preventDefault();
     const formElement = event.currentTarget;
     if (!form.validate(formElement)) {
-      setItemSummary(messages.errors.VALIDATION);
+      setItemSummary(errors.VALIDATION);
       return;
     }
     setItemSummary(null);
@@ -401,9 +409,9 @@ export function TodoItemSheet({
           recordSave(result.data, formData);
           toast({
             variant: "success",
-            title: todoItem ? messages.feedback.saved : messages.feedback.created,
+            title: todoItem ? feedback.saved : feedback.created,
           });
-          announce(todoItem ? messages.feedback.saved : messages.feedback.created);
+          announce(todoItem ? feedback.saved : feedback.created);
           close();
           router.refresh();
           notifySaved();
@@ -413,7 +421,7 @@ export function TodoItemSheet({
           if (result.error.code === "CONFLICT") setItemConflict(true);
         }
       } catch {
-        setItemSummary(messages.errors.INTERNAL);
+        setItemSummary(errors.INTERNAL);
       }
     });
   };
@@ -423,7 +431,7 @@ export function TodoItemSheet({
     if (!todoItem) return;
     const formElement = event.currentTarget;
     if (!alertForm.validate(formElement)) {
-      setAlertSummary(messages.errors.VALIDATION);
+      setAlertSummary(errors.VALIDATION);
       return;
     }
     setAlertSummary(null);
@@ -436,8 +444,8 @@ export function TodoItemSheet({
           : await createTodoAlertAction(formData);
         if (result.ok) {
           clearAlertDirty();
-          toast({ variant: "success", title: messages.feedback.saved });
-          announce(messages.feedback.saved);
+          toast({ variant: "success", title: feedback.saved });
+          announce(feedback.saved);
           router.refresh();
           notifySaved();
         } else {
@@ -446,7 +454,7 @@ export function TodoItemSheet({
           if (result.error.code === "CONFLICT") setAlertConflict(true);
         }
       } catch {
-        setAlertSummary(messages.errors.INTERNAL);
+        setAlertSummary(errors.INTERNAL);
       }
     });
   };
@@ -462,8 +470,8 @@ export function TodoItemSheet({
         setConfirmRemoveAlert(false);
         if (result.ok) {
           clearAlertDirty();
-          toast({ variant: "success", title: messages.feedback.deleted });
-          announce(messages.feedback.deleted);
+          toast({ variant: "success", title: feedback.deleted });
+          announce(feedback.deleted);
           router.refresh();
           notifySaved();
         } else {
@@ -472,7 +480,7 @@ export function TodoItemSheet({
         }
       } catch {
         setConfirmRemoveAlert(false);
-        setAlertSummary(messages.errors.INTERNAL);
+        setAlertSummary(errors.INTERNAL);
       }
     });
   };
@@ -488,15 +496,15 @@ export function TodoItemSheet({
           localNow: localWallClock(),
         });
         if (result.ok) {
-          toast({ variant: "success", title: messages.todoItems.snoozed });
-          announce(messages.todoItems.snoozed);
+          toast({ variant: "success", title: todoItems.snoozed });
+          announce(todoItems.snoozed);
           router.refresh();
           notifySaved();
         } else {
           setAlertSummary(result.error.message);
         }
       } catch {
-        setAlertSummary(messages.errors.INTERNAL);
+        setAlertSummary(errors.INTERNAL);
       }
     });
   };
@@ -510,15 +518,15 @@ export function TodoItemSheet({
           rowVer: shownAlertRowVer,
         });
         if (result.ok) {
-          toast({ variant: "success", title: messages.todoItems.dismissed });
-          announce(messages.todoItems.dismissed);
+          toast({ variant: "success", title: todoItems.dismissed });
+          announce(todoItems.dismissed);
           router.refresh();
           notifySaved();
         } else {
           setAlertSummary(result.error.message);
         }
       } catch {
-        setAlertSummary(messages.errors.INTERNAL);
+        setAlertSummary(errors.INTERNAL);
       }
     });
   };
@@ -533,8 +541,8 @@ export function TodoItemSheet({
         });
         setConfirmDelete(false);
         if (result.ok) {
-          toast({ variant: "success", title: messages.feedback.deleted });
-          announce(messages.feedback.deleted);
+          toast({ variant: "success", title: feedback.deleted });
+          announce(feedback.deleted);
           close();
           router.refresh();
           notifySaved();
@@ -544,7 +552,7 @@ export function TodoItemSheet({
         }
       } catch {
         setConfirmDelete(false);
-        setItemSummary(messages.errors.INTERNAL);
+        setItemSummary(errors.INTERNAL);
       }
     });
   };
@@ -565,7 +573,7 @@ export function TodoItemSheet({
   const addSnoozePreset = () => {
     const minutes = snoozeMinutesOf(newSnoozeInput);
     if (minutes === null) {
-      setSnoozeInputError(messages.todoItems.snoozePresetInvalid);
+      setSnoozeInputError(todoItems.snoozePresetInvalid);
       return;
     }
     const label = snoozeLabel(minutes);
@@ -587,13 +595,13 @@ export function TodoItemSheet({
           if (!next) requestClose();
         }}
         inspector
-        title={todoItem ? (todoItem.TodoItem ?? messages.app.untitled) : "New To-do Item"}
+        title={todoItem ? (todoItem.TodoItem ?? app.untitled) : "New To-do Item"}
       >
         {todoItem ? (
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line pr-4">
             <div
               role="tablist"
-              aria-label={messages.todoItems.drawerTabs}
+              aria-label={todoItems.drawerTabs}
               data-testid="todo-drawer-tabs"
               className="flex items-center gap-4 px-5 pt-2.5 text-xs font-medium"
               onKeyDown={(event) => {
@@ -613,15 +621,12 @@ export function TodoItemSheet({
             >
               {(
                 [
-                  ["details", messages.todoItems.detailsTab],
+                  ["details", todoItems.detailsTab],
                   [
                     "reminder",
-                    `${messages.todoItems.reminder}${todoAlert && !todoAlert.IsDismissed ? " • On" : ""}`,
+                    `${todoItems.reminder}${todoAlert && !todoAlert.IsDismissed ? " • On" : ""}`,
                   ],
-                  [
-                    "recurrence",
-                    `${messages.todoItems.repeat.section}${todoRecurrence ? " 🔁" : ""}`,
-                  ],
+                  ["recurrence", `${todoItems.repeat.section}${todoRecurrence ? " 🔁" : ""}`],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -654,7 +659,7 @@ export function TodoItemSheet({
                 className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-ink-muted transition-colors hover:bg-hover hover:text-accent print:hidden"
               >
                 <CalendarAddIcon />
-                {messages.todoItems.addToCalendar}
+                {todoItems.addToCalendar}
               </a>
             ) : null}
           </div>
@@ -677,7 +682,7 @@ export function TodoItemSheet({
               {itemConflict ? (
                 <div>
                   <Button type="button" variant="secondary" onClick={reloadItem}>
-                    {messages.todoItems.reload}
+                    {todoItems.reload}
                   </Button>
                 </div>
               ) : null}
@@ -712,7 +717,7 @@ export function TodoItemSheet({
               <fieldset disabled={!canEdit} className="space-y-4 text-xs">
                 <section className="space-y-4">
                   <Field
-                    label={messages.todoItems.todoItem}
+                    label={todoItems.todoItem}
                     name="todoItem"
                     errors={form.errors.todoItem}
                     labelClassName="text-[11px] font-semibold text-ink-muted"
@@ -727,7 +732,7 @@ export function TodoItemSheet({
                   <div className="grid grid-cols-2 gap-3">
                     {projectOptions.length > 0 ? (
                       <Field
-                        label={messages.todoItems.project}
+                        label={todoItems.project}
                         name="projectId"
                         labelClassName={compactLabel}
                       >
@@ -747,7 +752,7 @@ export function TodoItemSheet({
                       </Field>
                     ) : (
                       <Field
-                        label={messages.todoItems.project}
+                        label={todoItems.project}
                         name="projectId"
                         labelClassName={compactLabel}
                       >
@@ -760,11 +765,7 @@ export function TodoItemSheet({
                         />
                       </Field>
                     )}
-                    <Field
-                      label={messages.todoItems.todoType}
-                      name="todoType"
-                      labelClassName={compactLabel}
-                    >
+                    <Field label={todoItems.todoType} name="todoType" labelClassName={compactLabel}>
                       <ListSelect
                         list="todo-item.type"
                         current={todoItem?.TodoType}
@@ -772,14 +773,10 @@ export function TodoItemSheet({
                         defaultValue={todoItem?.TodoType ?? ""}
                         className="text-xs"
                       >
-                        <option value="">{messages.datasheet.noValue}</option>
+                        <option value="">{datasheet.noValue}</option>
                       </ListSelect>
                     </Field>
-                    <Field
-                      label={messages.todoItems.status}
-                      name="status"
-                      labelClassName={compactLabel}
-                    >
+                    <Field label={todoItems.status} name="status" labelClassName={compactLabel}>
                       <ListSelect
                         list="todo-item.status"
                         current={todoItem?.Status}
@@ -787,14 +784,10 @@ export function TodoItemSheet({
                         defaultValue={todoItem?.Status ?? ""}
                         className="text-xs"
                       >
-                        <option value="">{messages.todoItems.allStatuses}</option>
+                        <option value="">{todoItems.allStatuses}</option>
                       </ListSelect>
                     </Field>
-                    <Field
-                      label={messages.todoItems.priority}
-                      name="priority"
-                      labelClassName={compactLabel}
-                    >
+                    <Field label={todoItems.priority} name="priority" labelClassName={compactLabel}>
                       <ListSelect
                         list="todo-item.priority"
                         current={todoItem?.Priority}
@@ -802,11 +795,11 @@ export function TodoItemSheet({
                         defaultValue={todoItem?.Priority ?? ""}
                         className="text-xs"
                       >
-                        <option value="">{messages.todoItems.allPriorities}</option>
+                        <option value="">{todoItems.allPriorities}</option>
                       </ListSelect>
                     </Field>
                     <Field
-                      label={messages.todoItems.startDate}
+                      label={todoItems.startDate}
                       name="startDate"
                       errors={form.errors.startDate}
                       labelClassName={compactLabel}
@@ -818,7 +811,7 @@ export function TodoItemSheet({
                       />
                     </Field>
                     <Field
-                      label={messages.todoItems.dueDate}
+                      label={todoItems.dueDate}
                       name="dueDate"
                       errors={form.errors.dueDate}
                       labelClassName={compactLabel}
@@ -831,11 +824,7 @@ export function TodoItemSheet({
                     </Field>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <Field
-                      label={messages.todoItems.assignee}
-                      name="assignee"
-                      labelClassName={compactLabel}
-                    >
+                    <Field label={todoItems.assignee} name="assignee" labelClassName={compactLabel}>
                       <PersonPicker
                         personIdName="assigneePersonId"
                         textName="assignee"
@@ -848,7 +837,7 @@ export function TodoItemSheet({
                       />
                     </Field>
                     <Field
-                      label={messages.todoItems.effort}
+                      label={todoItems.effort}
                       name="effortHours"
                       labelClassName={compactLabel}
                     >
@@ -892,7 +881,7 @@ export function TodoItemSheet({
                   ) : null}
                   {activityOptions.length > 0 ? (
                     <Field
-                      label={messages.todoItems.linkedActivity}
+                      label={todoItems.linkedActivity}
                       name="dailyActivityId"
                       labelClassName={compactLabel}
                     >
@@ -907,7 +896,7 @@ export function TodoItemSheet({
                       />
                     </Field>
                   ) : null}
-                  <Field label={messages.todoItems.notes} name="notes">
+                  <Field label={todoItems.notes} name="notes">
                     <RichTextEditor name="notes" defaultValue={todoItem?.Notes} />
                   </Field>
                 </section>
@@ -967,7 +956,7 @@ export function TodoItemSheet({
                       data-testid="dismiss-alert"
                       onClick={onDismiss}
                     >
-                      {messages.todoItems.dismiss}
+                      {todoItems.dismiss}
                     </Button>
                   </div>
                 ) : null}
@@ -986,7 +975,7 @@ export function TodoItemSheet({
                     {alertConflict ? (
                       <div>
                         <Button type="button" variant="secondary" onClick={reloadAlert}>
-                          {messages.todoItems.reload}
+                          {todoItems.reload}
                         </Button>
                       </div>
                     ) : null}
@@ -1113,7 +1102,7 @@ export function TodoItemSheet({
                           </label>
                           <div className="grid grid-cols-2 gap-2 pl-5">
                             <Field
-                              label={messages.todoItems.alertDay}
+                              label={todoItems.alertDay}
                               name="alertDay"
                               errors={alertForm.errors.alertDay}
                               labelClassName="sr-only"
@@ -1129,7 +1118,7 @@ export function TodoItemSheet({
                               />
                             </Field>
                             <Field
-                              label={messages.todoItems.alertTime}
+                              label={todoItems.alertTime}
                               name="alertTime"
                               errors={alertForm.errors.alertTime}
                               labelClassName="sr-only"
@@ -1230,7 +1219,7 @@ export function TodoItemSheet({
                             </div>
                             <div className="w-28">
                               <Field
-                                label={messages.todoItems.maxSnoozeCount}
+                                label={todoItems.maxSnoozeCount}
                                 name="maxSnoozeCount"
                                 errors={alertForm.errors.maxSnoozeCount}
                                 labelClassName={compactLabel}
@@ -1264,7 +1253,7 @@ export function TodoItemSheet({
                       data-testid="todo-alert-remove"
                       onClick={() => setConfirmRemoveAlert(true)}
                     >
-                      {messages.todoItems.removeAlert}
+                      {todoItems.removeAlert}
                     </Button>
                   </div>
                 ) : null}
@@ -1299,7 +1288,7 @@ export function TodoItemSheet({
                   data-testid="todo-item-delete"
                   onClick={() => setConfirmDelete(true)}
                 >
-                  {messages.actions.delete}
+                  {actions.delete}
                 </Button>
               ) : null}
             </div>
@@ -1311,7 +1300,7 @@ export function TodoItemSheet({
                 className="px-3.5 py-2 text-xs"
                 onClick={requestClose}
               >
-                {messages.actions.cancel}
+                {actions.cancel}
               </Button>
               {canEdit ? (
                 <Button
@@ -1340,7 +1329,7 @@ export function TodoItemSheet({
                         : "todo-repeat-form"
                   }
                 >
-                  {messages.todoItems.saveChanges}
+                  {todoItems.saveChanges}
                 </Button>
               ) : null}
             </div>
@@ -1351,12 +1340,9 @@ export function TodoItemSheet({
           <ConfirmDialog
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
-            title={messages.confirmDelete.title(
-              messages.todoItems.entity,
-              todoItem.TodoItem ?? messages.app.untitled,
-            )}
-            body={messages.confirmDelete.body}
-            confirmLabel={messages.actions.delete}
+            title={confirmDeleteMessages.title(todoItems.entity, todoItem.TodoItem ?? app.untitled)}
+            body={confirmDeleteMessages.body}
+            confirmLabel={actions.delete}
             onConfirm={onDelete}
             pending={itemPending}
           />
@@ -1365,9 +1351,9 @@ export function TodoItemSheet({
           <ConfirmDialog
             open={confirmRemoveAlert}
             onOpenChange={setConfirmRemoveAlert}
-            title={messages.todoItems.removeAlertTitle}
-            body={messages.todoItems.removeAlertBody}
-            confirmLabel={messages.todoItems.removeAlert}
+            title={todoItems.removeAlertTitle}
+            body={todoItems.removeAlertBody}
+            confirmLabel={todoItems.removeAlert}
             onConfirm={onRemoveAlert}
             pending={alertPending}
           />
@@ -1376,9 +1362,9 @@ export function TodoItemSheet({
       <ConfirmDialog
         open={showUnsaved}
         onOpenChange={onUnsavedOpenChange}
-        title={messages.feedback.unsavedChangesTitle}
-        body={messages.feedback.unsavedChangesBody}
-        confirmLabel={messages.feedback.discard}
+        title={feedback.unsavedChangesTitle}
+        body={feedback.unsavedChangesBody}
+        confirmLabel={feedback.discard}
         onConfirm={discardAndNavigate}
       />
     </>

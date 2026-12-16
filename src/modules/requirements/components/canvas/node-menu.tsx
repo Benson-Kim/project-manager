@@ -2,12 +2,13 @@
 
 import { ContextMenu } from "@/components/ui/context-menu";
 import { MenuButton, MenuSeparator } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { crossLinks as crossLinksMessages } from "@/lib/messages/admin";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { useCrossLinkMenu } from "@/modules/cross-links/components/context-menu-bridge";
 import { isSameEndpoint } from "@/modules/cross-links/schemas/location";
 import type { CanvasItem } from "../../schemas/canvas";
 
-const M = messages.requirements.canvas;
+const M = requirementsMessages.canvas;
 
 /**
  * A card's right-click menu. A requirement opens in the inspector and any card can be focused by
@@ -98,7 +99,7 @@ export function NodeMenu({
               cl.startCrossLink(clEndpoint);
             }}
           >
-            {messages.crossLinks.addCrossLinkMenu}
+            {crossLinksMessages.addCrossLinkMenu}
           </MenuButton>
           {canCompleteLink && cl.pendingSource ? (
             <MenuButton
@@ -108,7 +109,7 @@ export function NodeMenu({
                 cl.completeCrossLink(clEndpoint);
               }}
             >
-              {messages.crossLinks.completeCrossLinkWithMenu(cl.pendingSource.label.slice(0, 40))}
+              {crossLinksMessages.completeCrossLinkWithMenu(cl.pendingSource.label.slice(0, 40))}
             </MenuButton>
           ) : null}
           <MenuButton
@@ -118,7 +119,7 @@ export function NodeMenu({
               cl.openAddPageNote(clEndpoint);
             }}
           >
-            {messages.crossLinks.addPageNoteMenu}
+            {crossLinksMessages.addPageNoteMenu}
           </MenuButton>
         </>
       ) : null}

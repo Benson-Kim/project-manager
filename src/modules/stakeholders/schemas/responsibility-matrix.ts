@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import {
   RESPONSIBILITY_FRAMEWORK_CODES,
   type ResponsibilityFramework,
@@ -108,7 +108,7 @@ export const setCellsInput = matrixInput.extend({
       }),
     )
     .min(1)
-    .max(50),
+    .max(250),
 });
 
 export type SetCellInput = z.input<typeof setCellInput>;

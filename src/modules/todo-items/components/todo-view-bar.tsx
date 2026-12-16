@@ -6,9 +6,10 @@ import { ProjectFilter } from "@/components/ui/data-view/project-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { Menu } from "@/components/ui/menu";
-import { messages } from "@/lib/messages";
+import { app as appMessages, list as listMessages } from "@/lib/messages/common";
+import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 
-const V = messages.todoItems.views;
+const V = todoItemsMessages.views;
 
 export type TodoViewKind = "list" | "board" | "calendar";
 
@@ -48,7 +49,7 @@ export function TodoViewBar({
   return (
     <div
       role="toolbar"
-      aria-label={messages.app.filterAndSearch}
+      aria-label={appMessages.filterAndSearch}
       data-testid="todo-view-bar"
       className="sticky top-14 z-(--z-nav) -mx-4 flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap rounded-t-xl border-b border-line bg-surface px-4 py-2.5 print:hidden [:root:fullscreen_&]:top-0 [:root[data-canvas-fullscreen]_&]:top-0"
     >
@@ -56,7 +57,7 @@ export function TodoViewBar({
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-nowrap">
         <SearchInput
           testId="todo-search"
-          placeholder={messages.list.search}
+          placeholder={listMessages.search}
           compact
           className="w-full min-w-0 sm:w-auto sm:min-w-28 sm:max-w-56 sm:flex-1"
         />
@@ -66,16 +67,16 @@ export function TodoViewBar({
         <ListFilter
           list="todo-item.status"
           param="status"
-          label={messages.todoItems.status}
-          allLabel={messages.todoItems.allStatuses}
+          label={todoItemsMessages.status}
+          allLabel={todoItemsMessages.allStatuses}
           testId="filter-status"
           className={barSelectClass}
         />
         <ListFilter
           list="todo-item.priority"
           param="priority"
-          label={messages.todoItems.priority}
-          allLabel={messages.todoItems.allPriorities}
+          label={todoItemsMessages.priority}
+          allLabel={todoItemsMessages.allPriorities}
           testId="filter-priority"
           className={barSelectClass}
         />

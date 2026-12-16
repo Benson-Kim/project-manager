@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef } from "react";
-import { messages } from "@/lib/messages";
+import { feedback } from "@/lib/messages/common";
 import { guardedHref, leavesPage } from "./unsaved-guard";
 
 /**
@@ -62,7 +62,7 @@ export function useUnsavedChangesGuard(isDirty?: boolean) {
     if (!dirtyRef.current) return;
     e.preventDefault();
     // Legacy support: Chrome requires returnValue to be set.
-    e.returnValue = messages.feedback.unsavedChangesBody;
+    e.returnValue = feedback.unsavedChangesBody;
   }, []);
 
   useEffect(() => {

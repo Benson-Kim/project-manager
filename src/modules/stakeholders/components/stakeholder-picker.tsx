@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { IconButton } from "@/components/ui/data-view/datasheet-cells";
 import { Combobox, type ComboboxOption } from "@/components/ui/form/combobox";
-import { messages } from "@/lib/messages";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 import type { StakeholderOption } from "../repository/stakeholder-options";
 import { namesAPick, unpickedOptions, type PickedStakeholder } from "../stakeholder-picks";
 import { StakeholderQuickCreate, useStakeholderQuickCreate } from "./stakeholder-quick-create";
@@ -69,14 +69,13 @@ export function StakeholderMultiSelect({
       canAdd || namesAPick(selected, text) ? null : (
         <div data-testid="stakeholder-no-match" className="flex flex-wrap items-center gap-x-3">
           <span>
-            {messages.stakeholders.notAStakeholder(text)}{" "}
-            {messages.stakeholders.addStakeholderFirst}
+            {stakeholdersMessages.notAStakeholder(text)} {stakeholdersMessages.addStakeholderFirst}
           </span>
           <Link
             href={`/projects/${projectId}/stakeholders`}
             className="inline-flex min-h-11 items-center font-medium text-accent"
           >
-            {messages.stakeholders.viewStakeholders}
+            {stakeholdersMessages.viewStakeholders}
           </Link>
         </div>
       ),
@@ -105,7 +104,7 @@ export function StakeholderMultiSelect({
         <Combobox
           options={choices}
           placeholder={
-            options.length === 0 ? emptyPlaceholder : messages.stakeholders.picker.placeholder
+            options.length === 0 ? emptyPlaceholder : stakeholdersMessages.picker.placeholder
           }
           autoFocus={autoFocus}
           noMatch={noMatch}

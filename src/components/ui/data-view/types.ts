@@ -2,7 +2,7 @@ import type { ViewPreferenceModule } from "@/lib/view-preference-modules";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ListSort, ViewMode } from "@/lib/list-params";
 import type { OptionColor } from "@/lib/lookup-lists";
-import { messages } from "@/lib/messages";
+import { list as listMessages } from "@/lib/messages/common";
 import type { CellEditor, DatasheetConfig } from "./datasheet";
 
 /**
@@ -111,5 +111,5 @@ export function rowSelectionLabel<Row>(
   row: Row,
   getRowLabel?: (row: Row) => string,
 ): string | null {
-  return getRowLabel ? messages.list.selectRow(getRowLabel(row)) : null;
+  return getRowLabel ? listMessages.selectRow(getRowLabel(row)) : null;
 }

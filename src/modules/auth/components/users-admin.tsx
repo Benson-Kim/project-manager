@@ -11,7 +11,12 @@ import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
 import { ROLES, type Role } from "@/lib/auth/types";
-import { messages } from "@/lib/messages";
+import { settings as settingsMessages } from "@/lib/messages/admin";
+import {
+  actions as actionsMessages,
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+} from "@/lib/messages/common";
 import {
   createUserAction,
   deactivateUserAction,
@@ -25,7 +30,7 @@ import {
   adminUpdateUserInput,
 } from "../schemas/user";
 
-const U = messages.settings.users;
+const U = settingsMessages.users;
 
 /** One row of Settings > Users, as the page passes it down. */
 export interface AdminUser {
@@ -74,7 +79,7 @@ function useSave() {
           setError(result.error.message);
         }
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   }
@@ -129,7 +134,7 @@ function FormDialog({
         </fieldset>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" disabled={pending} onClick={close}>
-            {messages.actions.cancel}
+            {actionsMessages.cancel}
           </Button>
           <Button type="submit" pending={pending}>
             {submitLabel}
@@ -301,7 +306,7 @@ export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean
         );
         if (result.ok) close();
       } catch {
-        toast({ variant: "error", title: messages.errors.INTERNAL });
+        toast({ variant: "error", title: errorsMessages.INTERNAL });
       }
     });
 
@@ -365,7 +370,7 @@ export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean
       {open === "edit" ? (
         <FormDialog
           title={U.edit}
-          submitLabel={messages.actions.save}
+          submitLabel={actionsMessages.save}
           pending={save.pending}
           error={save.error}
           close={close}
@@ -374,7 +379,7 @@ export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean
               adminUpdateUserInput,
               { ...values, ...fixed },
               updateUserAction,
-              messages.feedback.saved,
+              feedbackMessages.saved,
               close,
             )
           }

@@ -3,7 +3,10 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { messages } from "@/lib/messages";
+import {
+  notes as notesMessages,
+  pageTemplates as pageTemplatesMessages,
+} from "@/lib/messages/notes";
 import type {
   TemplateEntry,
   TemplateGroup,
@@ -12,7 +15,7 @@ import type {
 } from "../../../notebook/template-library";
 import type { PageTemplate } from "../../../notebook/templates";
 
-const M = messages.pageTemplates;
+const M = pageTemplatesMessages;
 
 export const GROUP_TITLES: Record<TemplateSource, string> = {
   own: M.mine,
@@ -49,7 +52,7 @@ export function TemplateChooser({
   onManage: () => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={messages.notes.templates} wide>
+    <Dialog open={open} onOpenChange={onOpenChange} title={notesMessages.templates} wide>
       <div
         className="max-h-[65vh] space-y-5 overflow-y-auto pr-1"
         data-testid="page-template-chooser"

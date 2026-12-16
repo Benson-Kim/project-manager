@@ -65,9 +65,8 @@ export const includeField = (key: CloneIncludeKey) => `include.${key}`;
 
 /** The form's flat FormData strings, shaped into the action's input (a checkbox sends "on"). */
 export const cloneProjectFormSchema = z.preprocess((raw) => {
-  const record = z.record(z.string(), z.unknown()).safeParse(raw);
-  if (!record.success) return raw;
-  const values = record.data;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  const values = raw as Record<string, unknown>;
   const source = typeof values.sourceProjectId === "string" ? values.sourceProjectId : "";
   return {
     sourceProjectId: source === "" ? undefined : Number(source),

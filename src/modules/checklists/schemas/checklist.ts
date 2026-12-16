@@ -9,7 +9,7 @@ import {
 } from "@/lib/custom-columns/kinds";
 import type { ListSort } from "@/lib/list-params";
 import { RICH_TEXT_FIELD_MAX, richTextSchema } from "@/lib/rich-text/schema";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 
 /** Checklists (ADR-0066): rows are read and written through the procs only. */
 

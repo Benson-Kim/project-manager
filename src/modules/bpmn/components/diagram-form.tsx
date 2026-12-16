@@ -6,14 +6,15 @@ import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
-import { messages } from "@/lib/messages";
-import { firstError } from "@/modules/key-deliverables/components/wbs-queue";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
+import { firstError } from "@/lib/action-error";
 import { createDiagramAction, renameDiagramAction } from "../actions";
 import { DIAGRAM_NAME_MAX } from "../model/diagram";
 import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { notifySaved } from "@/lib/cross-window";
 
-const M = messages.bpmn;
+const M = bpmnMessages;
 
 /** Names a new diagram, or with `rename`, renames the open one between the editor's saves. */
 export function DiagramForm({
@@ -53,7 +54,7 @@ export function DiagramForm({
         onDone?.();
         router.push(`?diagram=${result.data.BpmnDiagramId}`);
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };
@@ -75,7 +76,7 @@ export function DiagramForm({
       </Field>
       <DialogActions onCancel={onDone}>
         <Button type="submit" pending={pending} data-testid="bpmn-diagram-save">
-          {rename ? messages.actions.save : M.create}
+          {rename ? actionsMessages.save : M.create}
         </Button>
       </DialogActions>
     </form>

@@ -5,7 +5,10 @@ const service = vi.hoisted(() => ({
   getServiceState: vi.fn<(instance: string) => Promise<string>>(),
   startService: vi.fn<(instance: string) => Promise<boolean>>(),
 }));
-vi.mock("../../../electron/sql-service", () => service);
+vi.mock("../windows-sql-service", () => ({
+  ...service,
+  defaultWindowsSqlServiceAdapter: service,
+}));
 
 /**
  * Enough of the driver to run `bindAndExecute` for real. The arms under test decide what
@@ -88,7 +91,7 @@ vi.mock("mssql", () => {
   return { default: sql, ...sql };
 });
 
-import { PROBE_TIMEOUT_MS } from "../../../electron/db-probe";
+import { PROBE_TIMEOUT_MS } from "../db-probe";
 import { closePool, execProc } from "../db";
 import { DatabaseTimeoutError, DatabaseUnavailableError } from "../errors";
 

@@ -4,7 +4,10 @@ import { useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import {
+  conflictRecovery as conflictRecoveryMessages,
+  errors as errorsMessages,
+} from "@/lib/messages/common";
 import {
   copyFileName,
   formValues,
@@ -13,7 +16,7 @@ import {
   type ConflictRecovery,
 } from "../conflict-recovery";
 
-const M = messages.conflictRecovery;
+const M = conflictRecoveryMessages;
 
 export interface FormRecoveryOptions {
   /** The record's name, for the downloaded file. */
@@ -45,7 +48,7 @@ export function useFormRecovery({ name, identity, create, onCreated }: FormRecov
     }),
     saveAsNew: create
       ? async () => {
-          if (!form.current) return { ok: false, message: messages.errors.INTERNAL };
+          if (!form.current) return { ok: false, message: errorsMessages.INTERNAL };
           const result = await create(withoutIdentity(new FormData(form.current), identity));
           if (!result.ok) return { ok: false, message: result.error.message };
           onCreated?.();

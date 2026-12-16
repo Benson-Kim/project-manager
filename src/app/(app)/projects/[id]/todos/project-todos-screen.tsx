@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { todoColumns } from "@/modules/todo-items/repository/columns";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
+import { withNonOutageFallback } from "@/lib/fallback";
 import { flattenSearchParams, parseListParams, initialViewOf } from "@/lib/list-params";
 import { listForView } from "@/lib/list-print";
 import { messages } from "@/lib/messages";
@@ -34,7 +35,7 @@ import { TODO_ITEM_LISTS, TODO_ITEM_SORT } from "@/modules/todo-items/schemas/to
 import { TimeOffProvider } from "@/modules/todo-items/components/time-off";
 import { timeOffWindow } from "@/modules/todo-items/non-working-days";
 import { listNonWorkingDays } from "@/modules/todo-items/repository/non-working-days";
-import { getProjectById } from "@/modules/projects/repository/projects";
+import { getProjectCached } from "../get-project";
 
 /**
  * A project's to-dos: the list or the calendar (?view=calendar) on the To-do section, the calendar
@@ -61,72 +62,110 @@ export async function ProjectTodosScreen({
   const isPlanner = flat.view === "planner";
   const isCalendar = calendarOnly || flat.view === "calendar" || isPlanner;
   const isNew = flat.id === "new";
-  const selectedId = !isNew && flat.id ? Number(flat.id) : null;
+  const parsedSelected = !isNew && flat.id ? Number(flat.id) : null;
+  const validSelectedId =
+    parsedSelected !== null && Number.isInteger(parsedSelected) && parsedSelected > 0
+      ? parsedSelected
+      : null;
 
   const filters: TodoListFilters = {
     status: flat.status ?? null,
     priority: flat.priority ?? null,
     projectOrActivity: flat.projectOrActivity ?? null,
   };
-  // One "today" for every panel on this page: the viewer's day, not the server's (ADR-0077).
-  const today = await viewerToday();
+  // One "today" for every panel on this page: run viewerToday() concurrently with all independent queries.
+  const todayPromise = viewerToday();
+  const datedPromise = todayPromise.then(async (today) => {
+    const timeWindow = timeOffWindow(today);
+    const timeOffPromise = withNonOutageFallback(
+      listNonWorkingDays(timeWindow, session.userId),
+      "projectTodos.timeOff",
+      [],
+    );
+    const [rows, calendar, planner, timeOff] = await Promise.all([
+      isCalendar
+        ? []
+        : orNotFound(
+            listForView(effectiveParams, (p, size) =>
+              listTodoItems(p, session.userId, projectId, size, { ...filters, today }),
+            ),
+          ),
+      isCalendar && !isPlanner
+        ? orNotFound(
+            loadTodoCalendar({ month: flat.month, projectId }, session.userId, today, {
+              window: timeWindow,
+              daysPromise: timeOffPromise,
+            }),
+          )
+        : null,
+      isPlanner
+        ? orNotFound(
+            loadTodoPlanner(
+              { days: flat.days, projectId, search: flat.find },
+              session.userId,
+              today,
+            ),
+          )
+        : null,
+      // Everyone's time off, for the "Away" warnings in every view (ADR-0089).
+      timeOffPromise,
+    ]);
+    return { rows, calendar, planner, timeOff };
+  });
 
   const [
-    rows,
+    { rows, calendar, planner, timeOff },
     preference,
     activityOptions,
     selectedRaw,
     allows,
     lookup,
     userPreference,
-    calendar,
-    planner,
     labels,
     addedColumns,
     project,
-    timeOff,
+    selectedAlertRaw,
+    selectedRecurrenceRaw,
   ] = await Promise.all([
-    isCalendar
-      ? []
-      : orNotFound(
-          listForView(effectiveParams, (p, size) =>
-            listTodoItems(p, session.userId, projectId, size, { ...filters, today }),
-          ),
-        ),
-    getListPreference(session.userId, "todo-items").catch(() => null),
-    listDailyActivityOptions(projectId, session.userId).catch(() => []),
-    selectedId && Number.isInteger(selectedId) && selectedId > 0
-      ? orNull(getTodoItemById(selectedId, session.userId))
-      : null,
+    datedPromise,
+    withNonOutageFallback(
+      getListPreference(session.userId, "todo-items"),
+      "projectTodos.listPref",
+      null,
+    ),
+    withNonOutageFallback(
+      listDailyActivityOptions(projectId, session.userId),
+      "projectTodos.activityOptions",
+      [],
+    ),
+    validSelectedId ? orNull(getTodoItemById(validSelectedId, session.userId)) : null,
     getProjectPermissions(projectId, session.userId),
     loadLookupLists(TODO_ITEM_LISTS, session),
-    getUserPreference(session.userId).catch(() => null),
-    isCalendar && !isPlanner
-      ? orNotFound(loadTodoCalendar({ month: flat.month, projectId }, session.userId, today))
-      : null,
-    isPlanner
-      ? orNotFound(
-          loadTodoPlanner({ days: flat.days, projectId, search: flat.find }, session.userId, today),
-        )
-      : null,
+    withNonOutageFallback(getUserPreference(session.userId), "projectTodos.userPref", null),
     isCalendar ? [] : orNotFound(todoColumns.listLabels(projectId, session.userId)),
     isCalendar ? [] : orNotFound(todoColumns.listColumns(projectId, session.userId)),
-    orNotFound(getProjectById(projectId, session.userId)),
-    // Everyone's time off, for the "Away" warnings in every view (ADR-0089).
-    listNonWorkingDays(timeOffWindow(today), session.userId).catch(() => []),
+    orNotFound(getProjectCached(projectId, session.userId)),
+    validSelectedId
+      ? withNonOutageFallback(
+          getTodoAlertByTodoItemId(validSelectedId, session.userId),
+          "projectTodos.selectedAlert",
+          null,
+        )
+      : null,
+    validSelectedId
+      ? withNonOutageFallback(
+          getTodoRecurrence(validSelectedId, session.userId),
+          "projectTodos.selectedRecurrence",
+          null,
+        )
+      : null,
   ]);
   if (!allows("todo-items:read")) notFound();
 
   // A deep link to a todo from another project is treated as not found.
   const selected = guardProjectScope(selectedRaw, projectId);
-
-  // Fetch the alert and the repeat rule only when a specific todo is selected.
-  const [selectedAlert, selectedRecurrence] = selected
-    ? await Promise.all([
-        getTodoAlertByTodoItemId(selected.TodoItemId, session.userId).catch(() => null),
-        getTodoRecurrence(selected.TodoItemId, session.userId).catch(() => null),
-      ])
-    : [null, null];
+  const selectedAlert = selected ? selectedAlertRaw : null;
+  const selectedRecurrence = selected ? selectedRecurrenceRaw : null;
 
   const totalCount = rows[0]?.TotalCount ?? 0;
   const canCreate = allows("todo-items:create");

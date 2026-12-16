@@ -1,9 +1,11 @@
 import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
 import { auth } from "@/lib/auth/provider";
+import { isDatabaseOutage } from "@/lib/errors";
 import { emptyReply, retryAfter } from "@/lib/http-replies";
 import { safeErrorMeta } from "@/lib/log";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { logRefusal } from "@/lib/refusal-log";
+import { enrichRequestContext, withRequestContext } from "@/lib/request-context";
 import { isRowUnavailable } from "@/lib/row-access";
 import {
   CALENDAR_CONTENT_TYPE,
@@ -24,41 +26,45 @@ function status(code: number, extra: Record<string, string> = {}): Response {
   return emptyReply(code, { ...extra, "Cache-Control": NO_STORE });
 }
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth.getSession();
-  if (!session) {
-    logRefusal("calendar-file", "unauthenticated");
-    return status(401);
-  }
-  const slot = takeUserSlot("exports", session.userId);
-  if (!slot.allowed) {
-    logRefusal("calendar-file", "rate-limited");
-    return status(429, retryAfter(slot));
-  }
-  const { id } = await params;
-  const projectId = parseProjectId(id);
-  if (projectId === null) return status(404);
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  return withRequestContext(request, async () => {
+    try {
+      const session = await auth.getSession();
+      if (!session) {
+        logRefusal("calendar-file", "unauthenticated");
+        return status(401);
+      }
+      enrichRequestContext({ userId: session.userId });
+      const slot = takeUserSlot("exports", session.userId);
+      if (!slot.allowed) {
+        logRefusal("calendar-file", "rate-limited");
+        return status(429, retryAfter(slot));
+      }
+      const { id } = await params;
+      const projectId = parseProjectId(id);
+      if (projectId === null) return status(404);
 
-  try {
-    const allows = await getProjectPermissions(projectId, session.userId);
-    if (!allows("projects:read")) return status(404);
-    const body = await projectCalendarFile({
-      projectId,
-      actorUserId: session.userId,
-      sharedOnly: false,
-      now: new Date(),
-    });
-    return new Response(body, {
-      headers: {
-        "Content-Type": CALENDAR_CONTENT_TYPE,
-        "Content-Disposition": `attachment; filename="project-${projectId}.ics"`,
-        "Cache-Control": NO_STORE,
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
-  } catch (err) {
-    if (isRowUnavailable(err)) return status(404);
-    console.error("[calendar-file] failed:", safeErrorMeta(err));
-    return status(500);
-  }
+      const allows = await getProjectPermissions(projectId, session.userId);
+      if (!allows("projects:read")) return status(404);
+      const body = await projectCalendarFile({
+        projectId,
+        actorUserId: session.userId,
+        sharedOnly: false,
+        now: new Date(),
+      });
+      return new Response(body, {
+        headers: {
+          "Content-Type": CALENDAR_CONTENT_TYPE,
+          "Content-Disposition": `attachment; filename="project-${projectId}.ics"`,
+          "Cache-Control": NO_STORE,
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    } catch (err) {
+      if (isRowUnavailable(err)) return status(404);
+      console.error("[calendar-file] failed:", safeErrorMeta(err));
+      if (isDatabaseOutage(err)) return status(503);
+      return status(500);
+    }
+  });
 }

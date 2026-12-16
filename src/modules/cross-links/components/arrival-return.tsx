@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { messages } from "@/lib/messages";
+import { crossLinks } from "@/lib/messages/admin";
+import { actions } from "@/lib/messages/common";
 
 /**
  * The way back. Following a cross-link leaves the page it came from behind, so the screen it
@@ -25,15 +26,15 @@ export function ArrivalReturn({
       <Link
         href={arrivalReturn.returnHref}
         data-testid="cross-link-return-link"
-        className="hover:underline"
+        className="inline-flex min-h-6 items-center hover:underline"
       >
-        ← {messages.crossLinks.returnToPair(arrivalReturn.returnLabel)}
+        ← {crossLinks.returnToPair(arrivalReturn.returnLabel)}
       </Link>
       <button
         type="button"
-        aria-label={messages.actions.close}
+        aria-label={actions.close}
         onClick={onDismiss}
-        className="rounded-full px-1 text-[11px] hover:bg-hover"
+        className="relative inline-flex size-6 items-center justify-center rounded-full text-[11px] hover:bg-hover after:absolute after:-inset-1 after:content-['']"
       >
         ×
       </button>

@@ -1,11 +1,11 @@
 "use client";
 
-import { messages } from "@/lib/messages";
+import { downloads as downloadsMessages } from "@/lib/messages/common";
 import { buttonClass, type ButtonSize, type ButtonVariant } from "./button-styles";
 import { Chevron } from "./chevron";
 import { Menu, MenuLink } from "./menu";
 
-const M = messages.downloads;
+const M = downloadsMessages;
 
 /** The arrow into a tray that marks every download. */
 export function DownloadIcon({ className = "size-4 shrink-0" }: { className?: string }) {

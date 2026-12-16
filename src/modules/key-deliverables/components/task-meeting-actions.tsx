@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatDate } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { app as appMessages } from "@/lib/messages/common";
+import { meetings as meetingsMessages } from "@/lib/messages/meetings";
 import { readTaskMeetingActionsAction } from "../actions";
 import type { TaskMeetingAction } from "../repository/task-meeting-actions";
 
-const M = messages.meetings;
+const M = meetingsMessages;
 
 /**
  * The meeting action items that point at this WBS task, each opening its
@@ -46,7 +47,7 @@ export function TaskMeetingActions({
               {row.Action || M.action}
             </Link>
             <span className="text-xs text-ink-muted wrap-anywhere">
-              {[row.MeetingSubject ?? messages.app.untitled, formatDate(row.MeetingDate)]
+              {[row.MeetingSubject ?? appMessages.untitled, formatDate(row.MeetingDate)]
                 .filter(Boolean)
                 .join(" · ")}
             </span>

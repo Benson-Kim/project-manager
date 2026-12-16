@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { messages } from "@/lib/messages";
-import { buildLocationHref, type CrossLinkModuleKey } from "@/modules/cross-links/schemas/location";
+import { buildLocationHref, type CrossLinkModuleKey } from "@/lib/cross-links/location";
+import {
+  SEARCH_DEFAULT_TOP_PER_KIND,
+  SEARCH_MAX_LENGTH,
+  SEARCH_MAX_TOP_PER_KIND,
+  SEARCH_MIN_LENGTH,
+} from "@/lib/search-constants";
 
 /** Kinds read from the search index (app.SearchDocument), in the order their groups show. */
 export const INDEXED_SEARCH_KINDS = [
@@ -30,10 +36,12 @@ export const SEARCH_KINDS = [
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 export type IndexedSearchKind = (typeof INDEXED_SEARCH_KINDS)[number];
 
-export const SEARCH_MIN_LENGTH = 2;
-export const SEARCH_MAX_LENGTH = 100;
-export const SEARCH_DEFAULT_TOP_PER_KIND = 25;
-export const SEARCH_MAX_TOP_PER_KIND = 25;
+export {
+  SEARCH_DEFAULT_TOP_PER_KIND,
+  SEARCH_MAX_LENGTH,
+  SEARCH_MAX_TOP_PER_KIND,
+  SEARCH_MIN_LENGTH,
+};
 
 export interface SearchKindMeta {
   readonly kind: SearchKind;

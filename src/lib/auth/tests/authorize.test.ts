@@ -45,7 +45,7 @@ import {
   recordIpLoginAttempt,
   recordLoginAttempt,
 } from "@/modules/auth/repository/users";
-import { AppError } from "@/lib/errors";
+import { AppError, DatabaseTimeoutError, DatabaseUnavailableError } from "@/lib/errors";
 import { getEnv } from "@/lib/env";
 import { resetRateLimits } from "@/lib/rate-limit";
 import {
@@ -153,6 +153,20 @@ describe("authorizeCredentials (issue #4 required cases)", () => {
     storedIdleTimeout = () => Promise.reject(new Error("db down"));
     const result = await authorizeCredentials(credentials, proxyRequest);
     expect(result?.appToken.idleTimeoutMinutes).toBe(480);
+  });
+
+  it("propagates database outages when reading user preferences during sign-in (AUD-ARCH-H2)", async () => {
+    mockGetUser.mockResolvedValue(user);
+    mockVerify.mockResolvedValue(true);
+    storedIdleTimeout = () => Promise.reject(new DatabaseUnavailableError());
+    await expect(authorizeCredentials(credentials, proxyRequest)).rejects.toBeInstanceOf(
+      DatabaseUnavailableError,
+    );
+
+    storedIdleTimeout = () => Promise.reject(new DatabaseTimeoutError());
+    await expect(authorizeCredentials(credentials, proxyRequest)).rejects.toBeInstanceOf(
+      DatabaseTimeoutError,
+    );
   });
 
   it("success: returns the app token and records a successful attempt", async () => {

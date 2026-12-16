@@ -8,12 +8,12 @@ import { Dialog, Sheet } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime, formatFileSize } from "@/lib/format";
 import { notifySaved } from "@/lib/cross-window";
-import { messages } from "@/lib/messages";
+import { recycleBin as recycleBinMessages } from "@/lib/messages/projects";
 import { humanize } from "@/modules/audit/model";
 import { listRecycleBinAction, restoreRecycleBinAction } from "../actions";
 import type { RecycleBinItem } from "../schemas/recycle-bin";
 
-const M = messages.recycleBin;
+const M = recycleBinMessages;
 
 function itemKey(item: Pick<RecycleBinItem, "EntityName" | "EntityId">): string {
   return `${item.EntityName}:${item.EntityId}`;

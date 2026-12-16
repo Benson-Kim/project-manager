@@ -1,10 +1,10 @@
 "use client";
 
 import { NotePopover } from "@/components/ui/note-popover";
-import { messages } from "@/lib/messages";
+import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { MAX_NOTE_LENGTH } from "../schemas/key-deliverable";
 
-const W = messages.keyDeliverables.wbs;
+const W = keyDeliverablesMessages.wbs;
 
 /** React events bubble through the note's portal: a press or key in it must not drag, rename or
  *  open the menu of the box around it. */

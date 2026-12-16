@@ -4,7 +4,11 @@ import { z } from "zod";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import {
+  actions as actionsMessages,
+  errors as errorsMessages,
+  feedback as feedbackMessages,
+} from "@/lib/messages/common";
 import type { ActionResult } from "@/lib/action";
 import { notifySaved } from "@/lib/cross-window";
 
@@ -12,7 +16,7 @@ import { notifySaved } from "@/lib/cross-window";
 export function BoardConfirm<T extends z.ZodType>({
   title,
   body,
-  confirmLabel = messages.actions.delete,
+  confirmLabel = actionsMessages.delete,
   schema,
   input,
   save,
@@ -45,7 +49,7 @@ export function BoardConfirm<T extends z.ZodType>({
         if (pending) return;
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
-          setError(parsed.error.issues[0]?.message ?? messages.errors.VALIDATION);
+          setError(parsed.error.issues[0]?.message ?? errorsMessages.VALIDATION);
           return;
         }
         setError(null);
@@ -54,11 +58,11 @@ export function BoardConfirm<T extends z.ZodType>({
             const result = await save(parsed.data);
             if (result.ok) {
               notifySaved();
-              toast({ variant: "success", title: messages.feedback.saved });
+              toast({ variant: "success", title: feedbackMessages.saved });
               close();
             } else setError(result.error.message);
           } catch {
-            setError(messages.errors.INTERNAL);
+            setError(errorsMessages.INTERNAL);
           }
         });
       }}

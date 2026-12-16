@@ -88,3 +88,8 @@ export class DatabaseTimeoutError extends AppError {
 export function isDatabaseTimeout(err: unknown): err is DatabaseTimeoutError {
   return err instanceof DatabaseTimeoutError;
 }
+
+/** True when an operation failed because SQL Server was unreachable or timed out. */
+export function isDatabaseOutage(err: unknown): boolean {
+  return isDatabaseUnavailable(err) || isDatabaseTimeout(err);
+}

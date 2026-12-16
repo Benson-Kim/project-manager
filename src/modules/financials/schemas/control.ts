@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rowVerSchema } from "@/modules/projects/schemas/project";
+import { rowVerSchema } from "@/lib/schemas/row-ver";
 import { centsFromDb, centsToDecimal } from "../calc/money";
 import { sectionSchema } from "./fields";
 

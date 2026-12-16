@@ -11,7 +11,8 @@ import { PasswordInput } from "@/components/ui/form/password-input";
 import { useToast } from "@/components/ui/toast";
 import { notifySaved } from "@/lib/cross-window";
 import { formatDateTime } from "@/lib/format";
-import { messages } from "@/lib/messages";
+import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import { calendarSync as calendarSyncMessages } from "@/lib/messages/projects";
 import {
   connectIcloudAction,
   deleteCalendarConnectionAction,
@@ -22,7 +23,7 @@ import type { CalendarConnectionSummary } from "../repository/calendar-connectio
 import { CALENDAR_PROVIDERS, type CalendarProvider } from "../two-way/providers";
 import { type ConnectNotice, syncNotice } from "./sync-notice";
 
-const M = messages.calendarSync.twoWay;
+const M = calendarSyncMessages.twoWay;
 
 type Props = {
   connections: CalendarConnectionSummary[];
@@ -64,7 +65,7 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
       try {
         await work();
       } catch {
-        setError(messages.errors.INTERNAL);
+        setError(errorsMessages.INTERNAL);
       }
     });
   };
@@ -211,7 +212,7 @@ export function CalendarSyncSetting({ connections, ready, notice = null }: Props
           <p className="text-ink-muted">{M.appPasswordHint}</p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setIcloudOpen(false)}>
-              {messages.actions.cancel}
+              {actionsMessages.cancel}
             </Button>
             <Button type="submit" pending={pending}>
               {M.connect(M.providers.icloud)}

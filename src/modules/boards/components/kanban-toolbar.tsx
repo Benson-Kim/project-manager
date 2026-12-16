@@ -2,7 +2,8 @@
 import { Button } from "@/components/ui/button";
 import { useLookupLists } from "@/components/ui/lookup-lists";
 import { useToast } from "@/components/ui/toast";
-import { messages } from "@/lib/messages";
+import { boards as boardsMessages } from "@/lib/messages/boards";
+import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { MOSCOW } from "@/modules/requirements/schemas/moscow";
 import {
   ALL,
@@ -13,7 +14,7 @@ import {
   type KanbanStats,
 } from "../schemas/board-kanban";
 
-const K = messages.boards.kanban;
+const K = boardsMessages.kanban;
 const select =
   "min-h-8 rounded-md border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus";
 
@@ -121,7 +122,7 @@ export function KanbanFilterBar({
         <option value={ALL}>{K.allMoscow}</option>
         {MOSCOW.map((code) => (
           <option key={code} value={code}>
-            {K.contains(messages.requirements.moscow[code])}
+            {K.contains(requirementsMessages.moscow[code])}
           </option>
         ))}
       </select>

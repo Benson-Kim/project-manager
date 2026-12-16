@@ -1,4 +1,4 @@
-import { ReportBuilder, type TransferReport } from "@/modules/transfer/report";
+import { ReportBuilder, type TransferReport } from "@/lib/transfer/report";
 import type { WbsDependencyEntry, WbsEntry } from "./payload";
 
 export interface LocalWbs {
