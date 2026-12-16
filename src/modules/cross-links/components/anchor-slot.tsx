@@ -70,6 +70,8 @@ export function AnchorSlot({
   return (
     <span
       data-cl-slot-key={anchorKey}
+      data-cl-entity-id={wanted.entityId ?? undefined}
+      data-cl-sub-entity-id={wanted.subEntityId ?? undefined}
       className={
         empty
           ? "hidden"
