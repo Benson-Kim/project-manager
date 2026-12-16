@@ -1,8 +1,10 @@
-import type { CrossLinkItem } from "../schemas/cross-link";
+import type { CrossLinkItem, CrossLinkSide } from "../schemas/cross-link";
 
 const RETURN_HOP_KEY = "pm:cross-link-return:v1";
 
 const ARRIVAL_KEY = "pm:cross-link-arrival:v1";
+/** Told to this window when a link is followed: its other end can be on the screen already shown. */
+export const CROSS_LINK_FOLLOWED = "pm:cross-link-followed";
 const ARRIVAL_TTL_MS = 60_000;
 
 /**
@@ -26,6 +28,7 @@ export function rememberCrossLinkReturnHop(link: CrossLinkItem) {
       ARRIVAL_KEY,
       JSON.stringify({
         crossLinkId: link.crossLinkId,
+        side: link.side === "A" ? "B" : "A",
         targetPath: to.href.split("#")[0]?.split("?")[0],
         savedAtMs: Date.now(),
       }),
@@ -33,16 +36,24 @@ export function rememberCrossLinkReturnHop(link: CrossLinkItem) {
   } catch {
     // Ignore storage issues.
   }
+  window.dispatchEvent?.(new Event(CROSS_LINK_FOLLOWED));
+}
+
+export interface CrossLinkArrival {
+  crossLinkId: number;
+  /** The end it was followed to. */
+  side: CrossLinkSide;
 }
 
 /** The link just followed to this screen, once: the next visit is an ordinary one. */
-export function consumeCrossLinkArrival(currentPathname: string): number | null {
+export function consumeCrossLinkArrival(currentPathname: string): CrossLinkArrival | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.sessionStorage.getItem(ARRIVAL_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       crossLinkId?: unknown;
+      side?: unknown;
       targetPath?: unknown;
       savedAtMs?: unknown;
     };
@@ -52,11 +63,12 @@ export function consumeCrossLinkArrival(currentPathname: string): number | null 
       typeof parsed.crossLinkId !== "number" ||
       !Number.isInteger(parsed.crossLinkId) ||
       parsed.crossLinkId <= 0 ||
+      (parsed.side !== "A" && parsed.side !== "B") ||
       typeof parsed.savedAtMs !== "number" ||
       Date.now() - parsed.savedAtMs > ARRIVAL_TTL_MS
     )
       return null;
-    return parsed.crossLinkId;
+    return { crossLinkId: parsed.crossLinkId, side: parsed.side };
   } catch {
     return null;
   }

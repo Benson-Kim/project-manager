@@ -31,6 +31,8 @@ import {
 } from "../actions";
 import {
   DAY_MINUTES,
+  addDays,
+  daySpan,
   edgeGrabbed,
   gripHeight,
   HOUR_PX,
@@ -54,7 +56,7 @@ import {
 import { matchesTodoFilters } from "../calendar";
 import { crowdedGroups, overlapBlockView } from "../overlaps";
 import type { TodoPlannerData } from "../queries/load-todo-planner";
-import { slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
+import { runsOvernight, slotProblem, slotProblemMessage } from "../schemas/todo-schedule";
 import type { PlannerBlock as PlannerEntry } from "../planner";
 import { CalendarModeSwitch } from "./calendar-mode-switch";
 import { NonWorkingDaysButton } from "./non-working-days-button";
@@ -104,6 +106,8 @@ interface Pending {
 interface Gesture {
   entry: PlannerEntry;
   mode: "move" | "resize";
+  /** The day column pressed: an overnight block's second part is a day after its start. */
+  day: string;
   x: number;
   y: number;
   moved: boolean;
@@ -129,13 +133,11 @@ function draftOf(entry: PlannerEntry): Edit {
   };
 }
 
-/** Where a draft sits on the grid, so a slot being typed shows in the day it belongs to. */
-function draftSpan(draft: Draft): { top: number; bottom: number } | null {
+/** The slot a draft stands for, so one being typed shows on the day or days it covers. */
+function draftSlot(draft: Draft): Slot | null {
   if (!TIME.test(draft.start) || !TIME.test(draft.end)) return null;
-  const slot = typedSlot(draft.day, draft.start, draft.end);
-  const top = toMinutes(slot.start, draft.day);
-  const bottom = toMinutes(slot.end, draft.day);
-  return bottom > top ? { top, bottom } : null;
+  const { start, end } = typedSlot(draft.day, draft.start, draft.end);
+  return end > start ? { start, end } : null;
 }
 
 function readDraft(draft: Draft, startWas?: string): { slot: Slot } | { problem: string } {
@@ -186,6 +188,8 @@ function SlotFields({
   onChange: (draft: Draft) => void;
 }) {
   const dayId = useId();
+  const slot = draftSlot(draft);
+  const overnight = slot && runsOvernight(slot) ? slot : null;
   const time = (key: "start" | "end") => (
     <label className={labelClass}>
       {P[key]}
@@ -220,6 +224,11 @@ function SlotFields({
       </div>
       {time("start")}
       {time("end")}
+      {overnight ? (
+        <p role="status" data-testid="planner-overnight" className="w-full text-xs text-ink-muted">
+          {P.endsNextDay(overnight.end.slice(11, 16), overnight.end.slice(0, 10))}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -332,7 +341,7 @@ export function TodoPlanner({
     // The bar's search, status and priority, as the list, board and month apply them.
     .filter((entry) => matchesTodoFilters(entry, filters));
   const selected = shown.find((entry) => entry.todoItemId === selectedId) ?? null;
-  const drawn = newEntry ? draftSpan(newEntry) : null;
+  const drawn = newEntry ? draftSlot(newEntry) : null;
   const editable = (entry: PlannerEntry) =>
     !entry.occursAt && canEdit && canInProject(entry.actorAccess, "todo-items:update");
   const deletable = (entry: PlannerEntry) =>
@@ -562,26 +571,40 @@ export function TodoPlanner({
     const delta = pxToMinutes(e.clientY - g.y);
     return g.mode === "resize"
       ? resizeSlot(g.entry, toMinutes(g.entry.end, day) + delta)
-      : moveSlot(g.entry, dayAt(e.clientX, day), toMinutes(g.entry.start, day) + delta);
+      : moveSlot(
+          g.entry,
+          addDays(day, days.indexOf(dayAt(e.clientX, g.day)) - days.indexOf(g.day)),
+          toMinutes(g.entry.start, day) + delta,
+        );
   }
 
-  function onPointerDown(e: PointerEvent<HTMLElement>, entry: PlannerEntry, mode: Gesture["mode"]) {
+  function onPointerDown(
+    e: PointerEvent<HTMLElement>,
+    entry: PlannerEntry,
+    mode: Gesture["mode"],
+    day: string,
+  ) {
     if (e.button !== 0) return;
     e.stopPropagation();
     if (!editable(entry)) {
       openFrom(e, entry);
       return;
     }
-    beginGesture(e, entry, mode);
+    beginGesture(e, entry, mode, day);
   }
 
   const gestureStopRef = useRef<(() => void) | null>(null);
   useEffect(() => () => gestureStopRef.current?.(), []);
 
-  function beginGesture(e: PointerEvent<HTMLElement>, entry: PlannerEntry, mode: Gesture["mode"]) {
+  function beginGesture(
+    e: PointerEvent<HTMLElement>,
+    entry: PlannerEntry,
+    mode: Gesture["mode"],
+    day: string,
+  ) {
     gestureStopRef.current?.();
     e.currentTarget.setPointerCapture(e.pointerId);
-    gesture.current = { entry, mode, x: e.clientX, y: e.clientY, moved: false };
+    gesture.current = { entry, mode, day, x: e.clientX, y: e.clientY, moved: false };
     const move = (ev: Pointer) => live.current?.move(ev);
     const up = (ev: Pointer) => {
       stop();
@@ -641,7 +664,7 @@ export function TodoPlanner({
     const column = e.currentTarget.getBoundingClientRect();
     const grabbed = edgeGrabbed(shown, day, pxToMinutes(e.clientY - column.top));
     if (grabbed && editable(grabbed)) {
-      beginGesture(e, grabbed, "resize");
+      beginGesture(e, grabbed, "resize", day);
       return;
     }
     if (!canAdd) return;
@@ -1038,147 +1061,150 @@ export function TodoPlanner({
                     </span>
                   ))}
                 </div>
-                {days.map((day, index) => (
-                  <div
-                    key={day}
-                    ref={(column) => {
-                      columns.current[index] = column;
-                    }}
-                    data-testid={`planner-day-${day}`}
-                    className={`relative border-l border-line ${canAdd ? "cursor-cell" : ""}`}
-                    onPointerDown={(e) => onSweepStart(e, day)}
-                    onPointerMove={(e) => onSweepMove(e, day)}
-                    onPointerUp={() => onSweepEnd(day)}
-                    onPointerCancel={() => setSweep(null)}
-                    onDragOver={onDragOver}
-                    onDrop={(e) => onDrop(e, day)}
-                  >
-                    {sweep?.day === day ? (
-                      <div
-                        aria-hidden
-                        data-testid="planner-sweep"
-                        className="pointer-events-none absolute inset-x-1 z-10 rounded-md border border-accent bg-accent-soft/70"
-                        style={{
-                          top: minutesToPx(Math.min(sweep.from, sweep.to)),
-                          height: minutesToPx(Math.abs(sweep.to - sweep.from) + SLOT_MINUTES),
-                        }}
-                      />
-                    ) : null}
-                    {newEntry?.day === day && drawn ? (
-                      <div
-                        aria-hidden
-                        data-testid="planner-pending"
-                        className="pointer-events-none absolute inset-x-1 z-10 overflow-hidden rounded-md border border-dashed border-accent bg-accent-soft/70 px-1.5 py-0.5 text-xs text-accent-strong"
-                        style={{
-                          top: minutesToPx(drawn.top),
-                          height: Math.max(minutesToPx(drawn.bottom - drawn.top), 16),
-                        }}
-                      >
-                        <span className="block truncate font-medium">
-                          {newEntry.title.trim() || P.newEntry}
-                        </span>
-                        <span className="block tabular-nums">
-                          {newEntry.start}-{newEntry.end}
-                        </span>
-                      </div>
-                    ) : null}
-                    {QUARTERS.map((quarter) => (
-                      <div
-                        key={quarter}
-                        aria-hidden
-                        className={`pointer-events-none absolute inset-x-0 border-t ${
-                          quarter % 4 === 0 ? "border-line" : "border-dashed border-line/40"
-                        }`}
-                        style={{ top: (quarter * HOUR_PX) / 4 }}
-                      />
-                    ))}
-                    {layoutDay(shown, day).map((placed) => {
-                      const { entry, top, bottom, column } = placed;
-                      const view = overlapBlockView(placed, entry.title);
-                      if (!view.shown) return null;
-                      const count = view.columns;
-                      return (
+                {days.map((day, index) => {
+                  const drawnSpan = drawn ? daySpan(drawn, day) : null;
+                  return (
+                    <div
+                      key={day}
+                      ref={(column) => {
+                        columns.current[index] = column;
+                      }}
+                      data-testid={`planner-day-${day}`}
+                      className={`relative border-l border-line ${canAdd ? "cursor-cell" : ""}`}
+                      onPointerDown={(e) => onSweepStart(e, day)}
+                      onPointerMove={(e) => onSweepMove(e, day)}
+                      onPointerUp={() => onSweepEnd(day)}
+                      onPointerCancel={() => setSweep(null)}
+                      onDragOver={onDragOver}
+                      onDrop={(e) => onDrop(e, day)}
+                    >
+                      {sweep?.day === day ? (
                         <div
-                          key={
-                            entry.occursAt
-                              ? `${entry.todoItemId}@${entry.occursAt}`
-                              : entry.todoItemId
-                          }
-                          role="button"
-                          tabIndex={0}
-                          aria-pressed={selectedId === entry.todoItemId}
-                          aria-label={view.label}
-                          title={view.label}
-                          data-testid="planner-entry"
-                          data-todo-id={entry.todoItemId}
-                          data-status={entry.status ?? ""}
-                          data-held={waiting(entry) ? "true" : undefined}
-                          data-overlap={view.badge ?? undefined}
-                          className={`absolute ${editable(entry) ? "cursor-grab" : "cursor-pointer"} touch-none select-none overflow-hidden rounded-md border px-1.5 py-0.5 text-xs ${view.tone ?? statusClass(entry.status)} ${
-                            waiting(entry) ? "border-dashed" : ""
-                          } ${selectedId === entry.todoItemId ? "ring-2 ring-accent" : ""}`}
+                          aria-hidden
+                          data-testid="planner-sweep"
+                          className="pointer-events-none absolute inset-x-1 z-10 rounded-md border border-accent bg-accent-soft/70"
                           style={{
-                            top: minutesToPx(top),
-                            height: Math.max(minutesToPx(bottom - top), 16),
-                            left: `calc(${(column / count) * 100}% + 2px)`,
-                            width: `calc(${100 / count}% - 4px)`,
+                            top: minutesToPx(Math.min(sweep.from, sweep.to)),
+                            height: minutesToPx(Math.abs(sweep.to - sweep.from) + SLOT_MINUTES),
                           }}
-                          onPointerDown={(e) => onPointerDown(e, entry, "move")}
-                          onPointerCancel={cancelGesture}
-                          onDoubleClick={(e) => openFrom(e, entry)}
-                          onKeyDown={(e) => {
-                            if (e.key !== "Enter" && e.key !== " ") return;
-                            e.preventDefault();
-                            select(entry);
+                        />
+                      ) : null}
+                      {newEntry && drawnSpan ? (
+                        <div
+                          aria-hidden
+                          data-testid="planner-pending"
+                          className="pointer-events-none absolute inset-x-1 z-10 overflow-hidden rounded-md border border-dashed border-accent bg-accent-soft/70 px-1.5 py-0.5 text-xs text-accent-strong"
+                          style={{
+                            top: minutesToPx(drawnSpan.top),
+                            height: Math.max(minutesToPx(drawnSpan.bottom - drawnSpan.top), 16),
                           }}
                         >
-                          <OverlapBadge badge={view.badge} />
-                          {view.narrow ? (
-                            <span className="block truncate tabular-nums">
-                              {entry.start.slice(11, 16)}
-                            </span>
-                          ) : (
-                            <>
-                              <span className="block truncate font-medium">{entry.title}</span>
-                              <TimeOffBadge
-                                personId={entry.assigneePersonId}
-                                day={entry.start.slice(0, 10)}
-                                className="text-[0.65rem]"
-                              />
-                              <span className="block tabular-nums">{slotTimes(entry)}</span>
-                            </>
-                          )}
-                          {editable(entry) ? (
-                            <span
-                              aria-hidden
-                              title={P.resize}
-                              data-testid="planner-entry-resize"
-                              className="absolute inset-x-0 bottom-0 cursor-ns-resize rounded-b-md hover:bg-ink/15"
-                              style={{
-                                height: gripHeight(Math.max(minutesToPx(bottom - top), 16)),
-                              }}
-                              onPointerDown={(e) => onPointerDown(e, entry, "resize")}
-                            />
-                          ) : null}
+                          <span className="block truncate font-medium">
+                            {newEntry.title.trim() || P.newEntry}
+                          </span>
+                          <span className="block tabular-nums">
+                            {newEntry.start}-{newEntry.end}
+                          </span>
                         </div>
-                      );
-                    })}
-                    {crowdedGroups(layoutDay(shown, day)).map((group) => (
-                      <OverlapMoreChip
-                        key={group.group}
-                        hidden={group.hidden}
-                        style={{ top: minutesToPx(group.top) }}
-                        items={group.entries.map(({ entry }) => ({
-                          key: entry.occursAt
-                            ? `${entry.todoItemId}@${entry.occursAt}`
-                            : String(entry.todoItemId),
-                          label: `${entry.title} ${slotTimes(entry)}`,
-                          onSelect: () => select(entry),
-                        }))}
-                      />
-                    ))}
-                  </div>
-                ))}
+                      ) : null}
+                      {QUARTERS.map((quarter) => (
+                        <div
+                          key={quarter}
+                          aria-hidden
+                          className={`pointer-events-none absolute inset-x-0 border-t ${
+                            quarter % 4 === 0 ? "border-line" : "border-dashed border-line/40"
+                          }`}
+                          style={{ top: (quarter * HOUR_PX) / 4 }}
+                        />
+                      ))}
+                      {layoutDay(shown, day).map((placed) => {
+                        const { entry, top, bottom, column, ends } = placed;
+                        const view = overlapBlockView(placed, entry.title);
+                        if (!view.shown) return null;
+                        const count = view.columns;
+                        return (
+                          <div
+                            key={
+                              entry.occursAt
+                                ? `${entry.todoItemId}@${entry.occursAt}`
+                                : entry.todoItemId
+                            }
+                            role="button"
+                            tabIndex={0}
+                            aria-pressed={selectedId === entry.todoItemId}
+                            aria-label={view.label}
+                            title={view.label}
+                            data-testid="planner-entry"
+                            data-todo-id={entry.todoItemId}
+                            data-status={entry.status ?? ""}
+                            data-held={waiting(entry) ? "true" : undefined}
+                            data-overlap={view.badge ?? undefined}
+                            className={`absolute ${editable(entry) ? "cursor-grab" : "cursor-pointer"} touch-none select-none overflow-hidden rounded-md border px-1.5 py-0.5 text-xs ${view.tone ?? statusClass(entry.status)} ${
+                              waiting(entry) ? "border-dashed" : ""
+                            } ${selectedId === entry.todoItemId ? "ring-2 ring-accent" : ""}`}
+                            style={{
+                              top: minutesToPx(top),
+                              height: Math.max(minutesToPx(bottom - top), 16),
+                              left: `calc(${(column / count) * 100}% + 2px)`,
+                              width: `calc(${100 / count}% - 4px)`,
+                            }}
+                            onPointerDown={(e) => onPointerDown(e, entry, "move", day)}
+                            onPointerCancel={cancelGesture}
+                            onDoubleClick={(e) => openFrom(e, entry)}
+                            onKeyDown={(e) => {
+                              if (e.key !== "Enter" && e.key !== " ") return;
+                              e.preventDefault();
+                              select(entry);
+                            }}
+                          >
+                            <OverlapBadge badge={view.badge} />
+                            {view.narrow ? (
+                              <span className="block truncate tabular-nums">
+                                {entry.start.slice(11, 16)}
+                              </span>
+                            ) : (
+                              <>
+                                <span className="block truncate font-medium">{entry.title}</span>
+                                <TimeOffBadge
+                                  personId={entry.assigneePersonId}
+                                  day={day}
+                                  className="text-[0.65rem]"
+                                />
+                                <span className="block tabular-nums">{slotTimes(entry)}</span>
+                              </>
+                            )}
+                            {editable(entry) && ends ? (
+                              <span
+                                aria-hidden
+                                title={P.resize}
+                                data-testid="planner-entry-resize"
+                                className="absolute inset-x-0 bottom-0 cursor-ns-resize rounded-b-md hover:bg-ink/15"
+                                style={{
+                                  height: gripHeight(Math.max(minutesToPx(bottom - top), 16)),
+                                }}
+                                onPointerDown={(e) => onPointerDown(e, entry, "resize", day)}
+                              />
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                      {crowdedGroups(layoutDay(shown, day)).map((group) => (
+                        <OverlapMoreChip
+                          key={group.group}
+                          hidden={group.hidden}
+                          style={{ top: minutesToPx(group.top) }}
+                          items={group.entries.map(({ entry }) => ({
+                            key: entry.occursAt
+                              ? `${entry.todoItemId}@${entry.occursAt}`
+                              : String(entry.todoItemId),
+                            label: `${entry.title} ${slotTimes(entry)}`,
+                            onSelect: () => select(entry),
+                          }))}
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

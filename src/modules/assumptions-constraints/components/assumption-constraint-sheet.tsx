@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
@@ -241,35 +242,36 @@ export function AssumptionConstraintSheet({
               <Textarea name="description" rows={4} defaultValue={item?.Description ?? ""} />
             </Field>
 
-            <Field
-              label={messages.assumptionsConstraints.type}
-              name="type"
-              errors={form.errors.type}
-            >
-              <ListSelect
-                list="assumption-constraint.type"
-                current={item?.Type}
+            <div className={FIELD_PAIR}>
+              <Field
+                label={messages.assumptionsConstraints.type}
                 name="type"
-                defaultValue={item?.Type ?? ""}
+                errors={form.errors.type}
               >
-                <option value="">{messages.assumptionsConstraints.typeNone}</option>
-              </ListSelect>
-            </Field>
-
-            <Field
-              label={messages.assumptionsConstraints.impact}
-              name="impact"
-              errors={form.errors.impact}
-            >
-              <ListSelect
-                list="assumption-constraint.impact"
-                current={item?.Impact}
+                <ListSelect
+                  list="assumption-constraint.type"
+                  current={item?.Type}
+                  name="type"
+                  defaultValue={item?.Type ?? ""}
+                >
+                  <option value="">{messages.assumptionsConstraints.typeNone}</option>
+                </ListSelect>
+              </Field>
+              <Field
+                label={messages.assumptionsConstraints.impact}
                 name="impact"
-                defaultValue={item?.Impact ?? ""}
+                errors={form.errors.impact}
               >
-                <option value="">{messages.assumptionsConstraints.impactNone}</option>
-              </ListSelect>
-            </Field>
+                <ListSelect
+                  list="assumption-constraint.impact"
+                  current={item?.Impact}
+                  name="impact"
+                  defaultValue={item?.Impact ?? ""}
+                >
+                  <option value="">{messages.assumptionsConstraints.impactNone}</option>
+                </ListSelect>
+              </Field>
+            </div>
 
             <Field
               label={messages.assumptionsConstraints.validated}

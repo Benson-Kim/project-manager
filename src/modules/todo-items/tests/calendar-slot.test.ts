@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   defaultCalendarForm,
   findOverlaps,
+  formFromSlot,
   slotFromForm,
   slotsOverlap,
 } from "../schemas/calendar-slot";
@@ -54,6 +55,15 @@ describe("slotFromForm", () => {
     expect(slotFromForm({ day: "2026-11-25", startTime: "23:00", endTime: "00:00" }).end).toBe(
       "2026-11-26T00:00",
     );
+  });
+});
+
+describe("an overnight booking", () => {
+  it("ends the next day, and opens again on the same times", () => {
+    const form = { day: "2026-11-25", startTime: "23:45", endTime: "01:00" };
+    const booked = slotFromForm(form);
+    expect(booked).toEqual({ start: "2026-11-25T23:45", end: "2026-11-26T01:00" });
+    expect(formFromSlot(booked)).toEqual(form);
   });
 });
 

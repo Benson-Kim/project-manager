@@ -1,8 +1,11 @@
 import type { CalendarEntry } from "./calendar";
 import { isCalendarDay } from "@/lib/day-input";
 import type { PlannerEntry } from "./schemas/todo-schedule";
+import { messages } from "@/lib/messages";
 import {
   nextMidnight,
+  runsOvernight,
+  slotEnd,
   slotProblem,
   type SlotClock,
   type SlotProblem,
@@ -68,7 +71,8 @@ export function toMinutes(value: string, day: string): number {
 }
 
 export function fromMinutes(day: string, minutes: number): string {
-  if (minutes >= DAY_MINUTES) return nextMidnight(`${day}T00:00`);
+  if (minutes >= DAY_MINUTES)
+    return fromMinutes(nextMidnight(`${day}T00:00`).slice(0, 10), minutes - DAY_MINUTES);
   const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
   const mm = String(minutes % 60).padStart(2, "0");
   return `${day}T${hh}:${mm}`;
@@ -88,22 +92,31 @@ function slotLength(slot: Slot): number {
   );
 }
 
-/** Moves a slot to `day` at the snapped start, keeping its length and ending by midnight. */
+/**
+ * Moves a slot to `day` at the snapped start, keeping its length. One that ended by midnight still
+ * does; one that runs overnight may go on doing so.
+ */
 export function moveSlot(slot: Slot, day: string, startMinutes: number): Slot {
   const length = slotLength(slot);
-  const start = clamp(snapMinutes(startMinutes), 0, DAY_MINUTES - length);
+  const latest = runsOvernight(slot) ? DAY_MINUTES - SLOT_MINUTES : DAY_MINUTES - length;
+  const start = clamp(snapMinutes(startMinutes), 0, latest);
   return { start: fromMinutes(day, start), end: fromMinutes(day, start + length) };
 }
 
-/** Moves a slot's end to the snapped minute, at least one slot after its start and by midnight. */
+/**
+ * Moves a slot's end to the snapped minute, at least one slot after its start: by midnight, or
+ * within a day of the start for a slot that already runs overnight.
+ */
 export function resizeSlot(slot: Slot, endMinutes: number): Slot {
   const day = slot.start.slice(0, 10);
   const start = toMinutes(slot.start, day);
-  const end = clamp(Math.max(snapMinutes(endMinutes), start + SLOT_MINUTES), 0, DAY_MINUTES);
+  const latest = runsOvernight(slot) ? start + DAY_MINUTES - SLOT_MINUTES : DAY_MINUTES;
+  const snapped = Math.round(endMinutes / SLOT_MINUTES) * SLOT_MINUTES;
+  const end = clamp(Math.max(snapped, start + SLOT_MINUTES), 0, latest);
   return { start: slot.start, end: fromMinutes(day, end) };
 }
 
-/** A slot typed as day + "HH:MM" times; an end of 00:00 means midnight at the end of that day. */
+/** A slot typed as day + "HH:MM" times; an end the start has passed is the next day's (`slotEnd`). */
 export function typedSlot(
   day: string,
   start: string,
@@ -111,12 +124,32 @@ export function typedSlot(
   clock?: SlotClock,
 ): Slot & { problem: SlotProblem | null } {
   const from = `${day}T${start}`;
-  const to = end === "00:00" ? nextMidnight(from) : `${day}T${end}`;
+  const to = slotEnd(from, end);
   return { start: from, end: to, problem: slotProblem(from, to, clock) };
 }
 
+/** A slot's end time as shown, saying so when it falls on the next day. */
+export function slotEndText(slot: Slot): string {
+  const time = slot.end.slice(11, 16);
+  return runsOvernight(slot) ? messages.todoItems.planner.nextDay(time) : time;
+}
+
 export function slotTimes(slot: Slot): string {
-  return `${slot.start.slice(11, 16)}-${slot.end.slice(11, 16)}`;
+  return `${slot.start.slice(11, 16)}-${slotEndText(slot)}`;
+}
+
+/** The part of a slot that falls on `day`, in minutes from its 00:00; null when none does. */
+export function daySpan(slot: Slot, day: string): { top: number; bottom: number } | null {
+  if (slot.start >= nextMidnight(`${day}T00:00`) || slot.end <= `${day}T00:00`) return null;
+  return {
+    top: Math.max(toMinutes(slot.start, day), 0),
+    bottom: Math.min(toMinutes(slot.end, day), DAY_MINUTES),
+  };
+}
+
+/** True on the day a slot ends, where its bottom edge is; midnight closes the day before it. */
+function endsOn(slot: Slot, day: string): boolean {
+  return slot.end > `${day}T00:00` && slot.end <= nextMidnight(`${day}T00:00`);
 }
 
 export function slotText(slot: Slot): string {
@@ -133,24 +166,23 @@ export interface PlacedEntry<T> {
   group: number;
   /** How many other entries share some of its time. */
   overlaps: number;
+  /** The entry's end is on this day, so its bottom edge here is the one to drag. */
+  ends: boolean;
 }
 
 /**
- * The day's entries with their minutes and side-by-side columns where they overlap. Overlaps are
- * allowed everywhere; this only decides where each block sits so every one stays visible.
+ * The day's entries with their minutes and side-by-side columns where they overlap. An entry that
+ * runs past midnight has a part on each of its days. Overlaps are allowed everywhere; this only decides where each block sits so every one stays visible.
  */
 export function layoutDay<T extends Slot>(entries: readonly T[], day: string): PlacedEntry<T>[] {
   const placed: PlacedEntry<T>[] = entries
-    .filter((entry) => entry.start.slice(0, 10) === day)
-    .map((entry) => ({
-      entry,
-      top: toMinutes(entry.start, day),
-      bottom: toMinutes(entry.end, day),
-      column: 0,
-      columns: 1,
-      group: 0,
-      overlaps: 0,
-    }))
+    .flatMap((entry) => {
+      const span = daySpan(entry, day);
+      if (!span) return [];
+      return [
+        { entry, ...span, column: 0, columns: 1, group: 0, overlaps: 0, ends: endsOn(entry, day) },
+      ];
+    })
     .sort((a, b) => a.top - b.top || b.bottom - a.bottom);
 
   let group: typeof placed = [];
@@ -211,7 +243,7 @@ export function edgeGrabbed<T extends Slot>(
 ): T | undefined {
   const reach = pxToMinutes(GRAB_PX);
   return entries
-    .filter((entry) => entry.start.slice(0, 10) === day)
+    .filter((entry) => endsOn(entry, day))
     .map((entry) => ({ entry, past: minutes - toMinutes(entry.end, day) }))
     .filter(({ past }) => past >= 0 && past <= reach)
     .sort((a, b) => a.past - b.past)[0]?.entry;

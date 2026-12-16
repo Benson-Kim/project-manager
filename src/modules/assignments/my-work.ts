@@ -20,7 +20,7 @@ export function myWorkGroupOf(dueDate: string | null, today: string): MyWorkGrou
 
 const byDueThenName = (a: Assignment, b: Assignment) =>
   (a.dueDate ?? "").localeCompare(b.dueDate ?? "") ||
-  a.projectName.localeCompare(b.projectName) ||
+  (a.projectName ?? "").localeCompare(b.projectName ?? "") ||
   a.workTitle.localeCompare(b.workTitle) ||
   a.assignmentId - b.assignmentId;
 

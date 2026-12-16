@@ -88,6 +88,14 @@ run(async () => {
   const full = await cal(PM);
   ok(full.some((i) => i.ItemKind === "milestone" && i.Title === `${stamp} milestone`), "the calendar lists a milestone");
   ok(full.some((i) => i.Title === `${stamp} hidden`), "and an Internal item to its manager");
+  const late = await one("usp_Meeting_Create", {
+    ProjectId: P1, Subject: `${stamp} late meeting`, StartDate: d(4), StartTime: "23:45:00", EndTime: "01:00:00", ActorUserId: PM,
+  });
+  for (const [day, shown] of [[4, true], [5, true], [6, false]])
+    ok((await exec("usp_ProjectCalendar_List", { ActorUserId: PM, ProjectId: P1, From: d(day), To: d(day), Kinds: "meeting", SharedOnly: 0 }))[0]
+      .some((i) => i.ItemId === late.MeetingId) === shown, `a meeting past midnight is ${shown ? "" : "not "}listed on day ${day}`);
+  await expectCode(50004, "a meeting cannot end at its start time", () =>
+    exec("usp_Meeting_Create", { ProjectId: P1, Subject: `${stamp} no length`, StartTime: "10:00:00", EndTime: "10:00:00", ActorUserId: PM }));
   const sharedOnly = await cal(PM, 1);
   ok(!sharedOnly.some((i) => i.VisibilityScope === "Internal"), "a shared-only feed drops every Internal item");
   ok(!sharedOnly.some((i) => i.ItemKind === "absence"), "and every absence");
@@ -99,20 +107,28 @@ run(async () => {
 
   // ---- feed links --------------------------------------------------------------------------------
   const hash = hashOf();
-  const link = await one("usp_CalendarFeedToken_Create", { ActorUserId: VIEWER, ProjectId: P1, TokenHash: hash, Label: "phone" });
+  const link = await one("usp_ProjectCalendarFeed_Create", { ActorUserId: VIEWER, ProjectId: P1, TokenHash: hash, Label: "phone", TimeZone: "Asia/Kolkata" });
   ok(link && link.TokenHash === undefined, "a new link never answers its hash");
-  const resolved = await one("usp_CalendarFeedToken_Resolve", { TokenHash: hash });
-  ok(resolved && resolved.UserId === VIEWER && resolved.ProjectId === P1, "a link resolves to its reader and project");
+  const resolved = await one("usp_ProjectCalendarFeed_Resolve", { TokenHash: hash });
+  ok(resolved && resolved.UserId === VIEWER && resolved.ProjectId === P1 && resolved.TimeZone === "Asia/Kolkata",
+    "a link resolves to its reader, project and time zone");
+  const lastUse = async () => (await exec("usp_ProjectCalendarFeed_List", { ActorUserId: VIEWER, ProjectId: P1 }))[0]
+    .find((l) => l.CalendarFeedTokenId === link.CalendarFeedTokenId).LastUsedAtUtc;
+  const firstUse = await lastUse();
+  await one("usp_ProjectCalendarFeed_Resolve", { TokenHash: hash });
+  ok(firstUse && (await lastUse()).getTime() === firstUse.getTime(), "a link read again at once writes nothing");
+  await expectCode(50004, "a link's time zone with stray characters is refused", () =>
+    exec("usp_ProjectCalendarFeed_Create", { ActorUserId: VIEWER, ProjectId: P1, TokenHash: hashOf(), Label: null, TimeZone: "UTC;" }));
   await expectCode(50005, "a hash already in use is refused", () =>
-    exec("usp_CalendarFeedToken_Create", { ActorUserId: VIEWER, ProjectId: P1, TokenHash: hash, Label: null }));
+    exec("usp_ProjectCalendarFeed_Create", { ActorUserId: VIEWER, ProjectId: P1, TokenHash: hash, Label: null }));
   await expectCode(50003, "someone else's link cannot be revoked", () =>
-    exec("usp_CalendarFeedToken_Revoke", { ActorUserId: PM, CalendarFeedTokenId: link.CalendarFeedTokenId }));
-  await exec("usp_CalendarFeedToken_Revoke", { ActorUserId: VIEWER, CalendarFeedTokenId: link.CalendarFeedTokenId });
-  ok(!(await exec("usp_CalendarFeedToken_Resolve", { TokenHash: hash }))[0]?.length, "a revoked link resolves to nothing");
+    exec("usp_ProjectCalendarFeed_Revoke", { ActorUserId: PM, CalendarFeedTokenId: link.CalendarFeedTokenId }));
+  await exec("usp_ProjectCalendarFeed_Revoke", { ActorUserId: VIEWER, CalendarFeedTokenId: link.CalendarFeedTokenId });
+  ok(!(await exec("usp_ProjectCalendarFeed_Resolve", { TokenHash: hash }))[0]?.length, "a revoked link resolves to nothing");
   for (let i = 0; i < 10; i++)
-    await exec("usp_CalendarFeedToken_Create", { ActorUserId: CONTRIB, ProjectId: P1, TokenHash: hashOf(), Label: null }).catch(() => {});
+    await exec("usp_ProjectCalendarFeed_Create", { ActorUserId: CONTRIB, ProjectId: P1, TokenHash: hashOf(), Label: null }).catch(() => {});
   await expectCode(50004, "an eleventh live link is refused", () =>
-    exec("usp_CalendarFeedToken_Create", { ActorUserId: CONTRIB, ProjectId: P1, TokenHash: hashOf(), Label: null }));
+    exec("usp_ProjectCalendarFeed_Create", { ActorUserId: CONTRIB, ProjectId: P1, TokenHash: hashOf(), Label: null }));
 
   // ---- escalations -------------------------------------------------------------------------------
   await expectCode(50003, "a contributor cannot change escalations", () =>
@@ -301,8 +317,8 @@ run(async () => {
   };
   const apply = (actor, changes) =>
     exec("usp_CalendarEventLink_Apply", { ActorUserId: actor, CalendarConnectionId: connId, Changes: JSON.stringify(changes) });
-  const links = async (actor = PM) =>
-    (await exec("usp_CalendarEventLink_List", { ActorUserId: actor, CalendarConnectionId: connId }))[0];
+  const links = async (actor = PM, from = null) =>
+    (await exec("usp_CalendarEventLink_List", { ActorUserId: actor, CalendarConnectionId: connId, WindowFrom: from }))[0];
   await expectCode(50003, "another user cannot write the event links", () => apply(CONTRIB, [eventLink]));
   await expectCode(50003, "or read them", () => links(CONTRIB));
   await expectCode(50004, "a link without its full pushed hash is refused", () => apply(PM, [{ ...eventLink, pushedHash: "abc" }]));
@@ -328,10 +344,141 @@ run(async () => {
     "removing one occurrence's link keeps the other, at its own time");
   await apply(PM, [{ todoItemId: synced.TodoItemId, occursAt: "2026-12-14T10:00:00", remove: true }]);
   await apply(PM, [eventLink]);
+
+  // ---- an overdue to-do's event stays, and links of past occurrences do not pile up ----
+  const overdueOf = async (from) => (await links(PM, from)).find((l) => l.ExternalEventId === eventLink.externalEventId).OverdueDay;
+  ok((await overdueOf(d(3))) === null && (await overdueOf(d(4))).toISOString().slice(0, 10) === d(3), "an open to-do from before the window is overdue");
+  const [[done]] = await exec("usp_TodoItem_Create", { TodoItem: `${stamp} done`, DueDate: d(3), Status: "Completed", ActorUserId: PM });
+  await apply(PM, [{ ...eventLink, todoItemId: done.TodoItemId, externalEventId: `${stamp}-done` }]);
+  ok((await links(PM, d(4))).find((l) => l.ExternalEventId === `${stamp}-done`).OverdueDay === null, "a completed one is not");
+  await apply(PM, [at("09"), at("10")]);
+  await record(PM, await forSync(PM), { LinksBefore: "2026-12-14" });
+  ok((await links()).length === 4, "links from the window's first day on are kept");
+  await record(PM, await forSync(PM), { Status: "reconnect", LinksBefore: "2026-12-15" });
+  ok((await links()).length === 4, "a sync that failed drops none");
+  await record(PM, await forSync(PM), { LinksBefore: "2026-12-15" });
+  ok((await links()).every((l) => l.OccursAt === null) && (await links()).length === 2, "older occurrences are dropped and one-offs kept");
+
+  // ---- a calendar made during a sync is kept at once ----
+  const beforeNew = await forSync(PM);
+  const useCalendar = (actor, row, id = `${stamp}-made`) =>
+    one("usp_CalendarConnection_SetCalendar", { ActorUserId: actor, CalendarConnectionId: connId, RowVer: row.RowVer, CalendarId: id });
+  await expectCode(50003, "another user cannot change the calendar a sync writes to", () => useCalendar(CONTRIB, beforeNew));
+  await expectCode(50004, "a sync cannot drop its calendar", () => useCalendar(PM, beforeNew, " "));
+  const { RowVer: newRowVer } = await useCalendar(PM, beforeNew);
+  const afterNew = await forSync(PM);
+  ok(afterNew.CalendarId === `${stamp}-made` && afterNew.SyncToken === null && afterNew.RowVer.equals(newRowVer) && (await links()).length === 0,
+    "a new calendar starts with no links and no cursor, and the sync can go on");
+  await expectCode(50002, "a stale sync cannot change it", () => useCalendar(PM, beforeNew));
+
   const resaved = await saveConnection(PM);
   const read4 = await forSync(PM);
   ok(resaved.CalendarConnectionId === connId && read4.Status === "active" && read4.SyncToken === null && (await links()).length === 0,
     "signing in again reuses the calendar and starts its links afresh");
+
+  // ---- a calendar that keeps failing goes behind the others in the background run ----
+  const other = await saveConnection(CONTRIB);
+  const attempt = (actor, row, extra = {}) =>
+    exec("usp_CalendarConnection_RecordAttempt", { ActorUserId: actor, CalendarConnectionId: connId, RowVer: row.RowVer, ...extra });
+  await expectCode(50003, "another user cannot note a try", () => attempt(CONTRIB, read4));
+  const rotated = crypto.randomBytes(48);
+  await attempt(PM, read4, { EncryptedRefreshToken: rotated });
+  const tried = await forSync(PM);
+  ok(tried.EncryptedRefreshToken.equals(rotated) && tried.Status === "active" && tried.LastSyncUtc === null,
+    "a failed try keeps the rotated sign-in and does not count as a sync");
+  await expectCode(50002, "a try from a stale read is dropped", () => attempt(PM, read4));
+  const order = (await active()).map((c) => c.CalendarConnectionId);
+  ok(order.indexOf(other.CalendarConnectionId) < order.indexOf(connId), "a calendar that failed waits behind one not yet tried");
+  await exec("usp_CalendarConnection_Delete", { ActorUserId: CONTRIB, CalendarConnectionId: other.CalendarConnectionId });
+
+  // ---- three failures in a row show as failing; the calendar is still tried, and one success clears it ----
+  const myConnection = async () => (await myCalendars(PM)).find((c) => c.CalendarConnectionId === connId);
+  const fail = async () => attempt(PM, await forSync(PM), { LastError: "unreachable" });
+  await fail();
+  await fail();
+  await attempt(PM, await forSync(PM));
+  ok((await myConnection()).Status === "active", "two failures and a try that is not one leave a calendar active");
+  await fail();
+  const failing = await myConnection();
+  ok(failing.Status === "error" && failing.LastError === "unreachable", "a third failure in a row shows as failing");
+  ok((await active()).some((c) => c.CalendarConnectionId === connId), "a failing calendar is still tried in the background");
+  await record(PM, await forSync(PM));
+  const cleared = await myConnection();
+  ok(cleared.Status === "active" && cleared.LastError === null, "one sync that works clears it");
+  await fail();
+  await fail();
+  ok((await myConnection()).Status === "active", "and the count starts again");
+  await record(PM, await forSync(PM), { Status: "reconnect", LastError: "signed out" });
+  await fail();
+  const refused = await myConnection();
+  ok(refused.Status === "reconnect" && refused.LastError === "signed out", "a failure never hides that the owner has to connect again");
+  await saveConnection(PM);
+  await fail();
+  ok((await myConnection()).Status === "active", "connecting again starts the count afresh");
+
+  // ---- calendar links: one live link per person, and none outlives the password or the account ----
+  const hexHash = () => hashOf().toString("hex");
+  const makeLink = (actor, hash) => one("usp_CalendarFeed_Create", { ActorUserId: actor, TokenHash: hash });
+  const opens = async (hash) => (await one("usp_CalendarFeed_Resolve", { TokenHash: hash }))?.UserId;
+  const opensProject = async (hash) => (await one("usp_ProjectCalendarFeed_Resolve", { TokenHash: hash }))?.UserId;
+  const userRole = (await exec("usp_Role_List", {}))[0].find((r) => r.Name === "User");
+  const account = await one("usp_User_Create", {
+    Username: `${stamp}-links`, PasswordHash: "placeholder-not-a-hash", DisplayName: `${stamp} links`,
+    RoleId: userRole.RoleId, ActorUserId: ADMIN,
+  });
+  const who = account.UserId;
+  await members(P1, [
+    { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+    { role: "Team member", personName: "links", userId: who, accessLevel: "Viewer" },
+  ]);
+  const setPassword = () =>
+    exec("usp_User_SetPassword", { UserId: who, PasswordHash: "placeholder-not-a-hash", ActorUserId: who });
+  let answered = true;
+  for (let round = 0; round < 10; round += 1) {
+    const calls = [0, 1, 2].flatMap(() => [makeLink(who, hexHash()), setPassword()]);
+    answered &&= (await Promise.allSettled(calls)).every((call) => call.status === "fulfilled");
+  }
+  ok(answered, "links and password changes made at the same moment wait for each other");
+  const together = Array.from({ length: 6 }, hexHash);
+  await Promise.all(together.map((hash) => makeLink(who, hash)));
+  const live = [];
+  for (const hash of together) if ((await opens(hash)) === who) live.push(hash);
+  ok(live.length === 1, "of links made at the same moment exactly one opens");
+  const both = async () => {
+    const mine = hexHash();
+    const team = hashOf();
+    await makeLink(who, mine);
+    await one("usp_ProjectCalendarFeed_Create", { ActorUserId: who, ProjectId: P1, TokenHash: team, Label: null });
+    ok((await opens(mine)) === who && (await opensProject(team)) === who, "new links open");
+    return { mine, team };
+  };
+  const ownLinkAudit = async () => (await exec("usp_Audit_List", { ActorUserId: ADMIN, Search: `${stamp}-links`, PageSize: 100 }))[0]
+    .filter((r) => r.EntityName === "app.CalendarFeedToken");
+  const ownLink = await ownLinkAudit();
+  ok(ownLink.some((r) => r.Action === "Create") && ownLink.some((r) => r.Action === "Revoke"), "a person's own link is audited when made and when replaced");
+  const closed = async ({ mine, team }) => !(await opens(mine)) && !(await opensProject(team));
+
+  const beforeSignOut = await both();
+  await exec("usp_User_BumpSessionVersion", { UserId: who, ActorUserId: who });
+  ok((await opens(beforeSignOut.mine)) === who && (await opensProject(beforeSignOut.team)) === who, "signing out keeps the links");
+  await setPassword();
+  ok(await closed(beforeSignOut), "a new password turns both kinds of link off");
+  const beforeLeaving = await both();
+  const { RowVer: userRowVer } = await one("usp_User_GetById", { UserId: who, ActorUserId: ADMIN });
+  await exec("usp_User_Deactivate", { UserId: who, RowVer: userRowVer, ActorUserId: ADMIN });
+  const setActive = async (isActive) => {
+    const row = await one("usp_User_GetById", { UserId: who, ActorUserId: ADMIN });
+    await exec("usp_User_Update", {
+      UserId: who, DisplayName: row.DisplayName, Email: row.Email, RoleId: row.RoleId, IsActive: isActive,
+      MustChangePassword: 0, RowVer: row.RowVer, ActorUserId: ADMIN,
+    });
+  };
+  await setActive(1);
+  ok(await closed(beforeLeaving), "and reactivating an account does not bring its links back");
+  const beforeSwitchOff = await both();
+  await setActive(0);
+  await setActive(1);
+  ok(await closed(beforeSwitchOff), "nor when it was switched off in the account form");
 
   await apply(PM, [eventLink]);
   await expectCode(50003, "another user cannot disconnect the calendar", () =>

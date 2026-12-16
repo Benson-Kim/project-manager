@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   clampRowHeight,
   moveKey,
@@ -11,7 +11,13 @@ import {
 } from "@/lib/list-layout";
 import { optionColor, type LookupListKey, type OptionColor } from "@/lib/lookup-lists";
 import { selectAllState, toggleAll } from "./selection";
-import { DEFAULT_PAGE_SIZE, totalPages, type SortDir, type ViewMode } from "@/lib/list-params";
+import {
+  DEFAULT_PAGE_SIZE,
+  resolveSort,
+  totalPages,
+  type SortDir,
+  type ViewMode,
+} from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { createStep, editStep, recordKey } from "@/lib/undo/steps";
 import { usePageHistory } from "../../undo/page-history";
@@ -21,7 +27,7 @@ import { EmptyState } from "../states";
 import { useToast } from "../toast";
 import { AnchorSlot } from "@/modules/cross-links/components/anchor-slot";
 import { TONES } from "../tones";
-import { TableLayoutDialog } from "./table-layout-dialog";
+import { TableLayoutDialog, type TableLayoutProps } from "./table-layout-dialog";
 import {
   CELL_WIDTH,
   cellWidthKind,
@@ -29,7 +35,7 @@ import {
   failureMessage,
   isEditableTarget,
   keepsOnOneLine,
-  RICH_TEXT_CLIP,
+  RICH_TEXT_BODY,
   rowSaveQueue,
 } from "./datasheet";
 import {
@@ -86,6 +92,13 @@ function rowsStillAhead<Row>(
   return ahead;
 }
 
+function ColumnSettingsDialog({
+  render,
+  ...dialog
+}: TableLayoutProps & { render: (dialog: TableLayoutProps) => ReactNode }) {
+  return render(dialog);
+}
+
 /**
  * The ONE list component (ADR-0006): grid/list toggle (persisted per user per
  * module + URL-synced), server-side paging, selection + bulk bar, roving
@@ -123,6 +136,7 @@ export function DataView<Row>({
   empty,
   filtersActive = false,
   fullscreen = false,
+  columnSettings,
 }: DataViewProps<Row>) {
   const router = useRouter();
   const { searchParams, update } = useListUrlState();
@@ -167,12 +181,10 @@ export function DataView<Row>({
   // The order the server actually used: the URL's column when this module
   // offers it, else the module's default — the same resolution its page makes
   // before it calls the proc (resolveSort).
-  const urlSort = searchParams.get("sort");
-  const urlDir = searchParams.get("dir");
-  const currentSort = {
-    sort: (urlSort && sort?.columns.includes(urlSort) ? urlSort : sort?.default) ?? undefined,
-    dir: (urlDir === "asc" || urlDir === "desc" ? urlDir : (sort?.defaultDir ?? "asc")) as SortDir,
-  };
+  const currentSort = resolveSort(sort, {
+    sort: searchParams.get("sort"),
+    dir: searchParams.get("dir"),
+  });
   const pages = totalPages(totalCount, pageSize);
   const hasQuery =
     Boolean(searchParams.get("q")) || Boolean(searchParams.get("filter")) || filtersActive;
@@ -412,30 +424,58 @@ export function DataView<Row>({
 
   const rowLabel = (row: Row) => (getRowLabel ? getRowLabel(row) : String(getRowId(row)));
 
-  const arrangeButton =
-    view === "list" ? (
-      <button
-        type="button"
-        aria-label={messages.datasheet.tableLayout}
-        title={messages.datasheet.tableLayout}
-        data-testid="table-layout"
-        onClick={() => setArranging(true)}
-        className="flex size-11 items-center justify-center rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
+  const layoutDialog: TableLayoutProps = {
+    columns: shownColumns,
+    rowHeight,
+    open: arranging,
+    onOpenChange: setArranging,
+    onApply: ({ order, rowHeight: height }) => {
+      saveLayout({
+        ...layoutRef.current,
+        order,
+        rowHeight: height === DEFAULT_ROW_HEIGHT ? undefined : height,
+      });
+      announce(messages.datasheet.layoutSaved);
+    },
+    onReset: () => {
+      saveLayout(null);
+      announce(messages.datasheet.layoutSaved);
+    },
+  };
+
+  const arrangeButton = columnSettings ? (
+    <Button
+      type="button"
+      variant="secondary"
+      className="min-h-11"
+      data-testid="table-layout"
+      onClick={() => setArranging(true)}
+    >
+      {columnSettings.label}
+    </Button>
+  ) : view === "list" ? (
+    <button
+      type="button"
+      aria-label={messages.datasheet.tableLayout}
+      title={messages.datasheet.tableLayout}
+      data-testid="table-layout"
+      onClick={() => setArranging(true)}
+      className="flex size-11 items-center justify-center rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
+    >
+      <svg
+        viewBox="0 0 16 16"
+        className="size-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
       >
-        <svg
-          viewBox="0 0 16 16"
-          className="size-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
-        >
-          <rect x="1.5" y="2" width="3.5" height="12" rx="0.75" />
-          <rect x="6.25" y="2" width="3.5" height="12" rx="0.75" />
-          <path d="M12 5l2 2-2 2M14 7h-2.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-    ) : null;
+        <rect x="1.5" y="2" width="3.5" height="12" rx="0.75" />
+        <rect x="6.25" y="2" width="3.5" height="12" rx="0.75" />
+        <path d="M12 5l2 2-2 2M14 7h-2.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  ) : null;
 
   const viewModes = (
     <div
@@ -485,9 +525,9 @@ export function DataView<Row>({
         {messages.list.viewGrid}
       </MenuButton>
       <MenuSeparator />
-      {view === "list" ? (
+      {view === "list" || columnSettings ? (
         <MenuButton testId="table-layout" onClick={() => setArranging(true)}>
-          {messages.datasheet.tableLayout}
+          {columnSettings?.label ?? messages.datasheet.tableLayout}
         </MenuButton>
       ) : null}
       {fullscreen ? (
@@ -827,8 +867,7 @@ export function DataView<Row>({
                                   className={`relative ${cellClass} ${keepsOnOneLine(rendered) ? "whitespace-nowrap" : `whitespace-pre-line ${style ? "wrap-anywhere" : "wrap-break-word"}`} ${priorityClass[col.priority]}`}
                                 >
                                   {col.edit?.kind === "rich" ? (
-                                    // Rich text keeps to the row height, as in the editable cell.
-                                    <div className={RICH_TEXT_CLIP}>{rendered}</div>
+                                    <div className={RICH_TEXT_BODY}>{rendered}</div>
                                   ) : (
                                     rendered
                                   )}
@@ -873,24 +912,11 @@ export function DataView<Row>({
 
       {printingAll ? null : <ListPager page={page} pages={pages} />}
 
-      <TableLayoutDialog
-        columns={shownColumns}
-        rowHeight={rowHeight}
-        open={arranging}
-        onOpenChange={setArranging}
-        onApply={({ order, rowHeight: height }) => {
-          saveLayout({
-            ...layoutRef.current,
-            order,
-            rowHeight: height === DEFAULT_ROW_HEIGHT ? undefined : height,
-          });
-          announce(messages.datasheet.layoutSaved);
-        }}
-        onReset={() => {
-          saveLayout(null);
-          announce(messages.datasheet.layoutSaved);
-        }}
-      />
+      {columnSettings ? (
+        <ColumnSettingsDialog render={columnSettings.render} {...layoutDialog} />
+      ) : (
+        <TableLayoutDialog {...layoutDialog} />
+      )}
 
       {editingList ? (
         <ListEditorDialog

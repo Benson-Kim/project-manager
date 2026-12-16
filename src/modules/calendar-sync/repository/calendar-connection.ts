@@ -3,6 +3,7 @@ import { execProc } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { isValidTimeZone } from "@/lib/local-time";
 import type { EventLink } from "../two-way/sync-plan";
+import type { IcsWhen } from "../ics";
 import type { LinkChange } from "../two-way/sync-run";
 import { CALENDAR_PROVIDERS, type CalendarProvider } from "../two-way/sync-config";
 
@@ -68,6 +69,9 @@ const linkSchema = z
     ExternalEventId: z.string(),
     ETag: z.string().nullable(),
     PushedHash: z.string(),
+    OverdueDay: z.date().nullable(),
+    OverdueStart: z.date().nullable(),
+    OverdueEnd: z.date().nullable(),
   })
   .transform((r): EventLink => ({
     todoItemId: r.TodoItemId,
@@ -75,6 +79,7 @@ const linkSchema = z
     externalEventId: r.ExternalEventId,
     etag: r.ETag,
     pushedHash: r.PushedHash,
+    overdue: overdueWhen(r),
   }));
 
 function checkedZone(timeZone: string): string {
@@ -144,13 +149,28 @@ export async function listActiveConnections(
   return rows.map((r) => ({ calendarConnectionId: r.CalendarConnectionId, userId: r.UserId }));
 }
 
+function overdueWhen(row: {
+  OverdueDay: Date | null;
+  OverdueStart: Date | null;
+  OverdueEnd: Date | null;
+}): IcsWhen | null {
+  if (row.OverdueStart && row.OverdueEnd) {
+    const minute = (value: Date) => value.toISOString().slice(0, 16);
+    return { kind: "time", start: minute(row.OverdueStart), end: minute(row.OverdueEnd) };
+  }
+  return row.OverdueDay ? { kind: "day", day: row.OverdueDay.toISOString().slice(0, 10) } : null;
+}
+
+/** Every link of one connection; `overdue` is when an open one-off from before `windowFrom` is. */
 export async function listEventLinks(
   actorUserId: number,
   calendarConnectionId: number,
+  windowFrom: string,
 ): Promise<EventLink[]> {
   const rows = await execProc("usp_CalendarEventLink_List", {
     ActorUserId: actorUserId,
     CalendarConnectionId: calendarConnectionId,
+    WindowFrom: windowFrom,
   });
   return rows.map((row) => linkSchema.parse(row));
 }
@@ -168,6 +188,39 @@ export async function applyLinkChanges(
   });
 }
 
+/** Keeps the app calendar a sync just made, dropping the old one's links; answers the new row version. */
+export async function setConnectionCalendar(
+  actorUserId: number,
+  connection: Pick<ConnectionForSync, "calendarConnectionId" | "rowVer">,
+  calendarId: string,
+): Promise<Buffer> {
+  const [row] = await execProc("usp_CalendarConnection_SetCalendar", {
+    ActorUserId: actorUserId,
+    CalendarConnectionId: connection.calendarConnectionId,
+    RowVer: connection.rowVer,
+    CalendarId: calendarId,
+  });
+  return z.object({ RowVer: z.instanceof(Buffer) }).parse(row).RowVer;
+}
+
+/**
+ * A sync that did not finish: moves the connection behind the others, keeping any rotated grant.
+ * `failure` counts towards showing the connection as failing; null when the release, not the sync, is why.
+ */
+export async function recordSyncAttempt(
+  actorUserId: number,
+  connection: Pick<ConnectionForSync, "calendarConnectionId" | "rowVer">,
+  attempt: { failure: string | null; sealedRefreshToken: Buffer | null },
+): Promise<void> {
+  await execProc("usp_CalendarConnection_RecordAttempt", {
+    ActorUserId: actorUserId,
+    CalendarConnectionId: connection.calendarConnectionId,
+    RowVer: connection.rowVer,
+    EncryptedRefreshToken: attempt.sealedRefreshToken,
+    LastError: attempt.failure,
+  });
+}
+
 /** The result of one sync; a stale rowVer means another sync of the account finished first. */
 export async function recordSync(
   actorUserId: number,
@@ -179,6 +232,8 @@ export async function recordSync(
     lastError?: string | null;
     sealedRefreshToken?: Buffer | null;
     timeZone?: string | null;
+    /** Links of occurrences before this day are dropped: their events stay, as history. */
+    linksBefore?: string | null;
   },
 ): Promise<void> {
   await execProc("usp_CalendarConnection_RecordSync", {
@@ -191,5 +246,6 @@ export async function recordSync(
     EncryptedRefreshToken: result.sealedRefreshToken ?? null,
     TimeZone: result.timeZone ? checkedZone(result.timeZone) : null,
     CalendarId: result.calendarId,
+    LinksBefore: result.linksBefore ?? null,
   });
 }

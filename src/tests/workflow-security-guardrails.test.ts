@@ -63,12 +63,14 @@ describe("desktop release workflow", () => {
     }
   });
 
-  it("builds the app in a step without secrets and only packages it in the signing step", () => {
+  it("builds the app in a step without signing secrets and only packages it in the signing step", () => {
     const steps = workflow.split(/\n\s+- name: /);
     const stage = steps.find((s) => s.startsWith("Stage the app"));
     const pack = steps.find((s) => s.startsWith("Build installer"));
     expect(stage).toContain("build.mjs --stage-only");
-    expect(stage).not.toContain("secrets.");
+    expect([...stage!.matchAll(/secrets\.(\w+)/g)].map(([, name]) => name)).toEqual([
+      "PM_CALENDAR_GOOGLE_CLIENT_SECRET",
+    ]);
     expect(pack).toContain("build.mjs --package-only");
     expect(pack).not.toMatch(/npm (run|ci)/);
     expect(steps.indexOf(stage!)).toBeLessThan(steps.indexOf(pack!));
@@ -82,6 +84,24 @@ describe("desktop release workflow", () => {
     const signingCalls = build.match(/signing: true/g) ?? [];
     expect(signingCalls).toHaveLength(1);
     expect(build.slice(build.indexOf("electronBuilderCli"))).toMatch(/\{ signing: true \}/);
+  });
+});
+
+describe("calendar clients in the desktop release", () => {
+  const build = read("scripts/desktop/build.mjs");
+
+  it("are passed from the release settings into the bundle and on to the server", () => {
+    const workflow = read(".github/workflows/desktop-release.yml");
+    for (const name of ["PM_CALENDAR_GOOGLE_CLIENT_ID", "PM_CALENDAR_MICROSOFT_CLIENT_ID"])
+      expect(workflow).toContain(`${name}: \${{ vars.${name} }}`);
+    expect(build).toContain("__CALENDAR_CLIENTS__: JSON.stringify(calendar)");
+    expect(read("electron/main.ts")).toContain("...CALENDAR_CLIENTS");
+  });
+
+  it("drops the Google secret before the build starts another program", () => {
+    const dropped = build.indexOf("delete process.env.PM_CALENDAR_GOOGLE_CLIENT_SECRET");
+    expect(dropped).toBeGreaterThan(build.indexOf("calendarClients(process.env)"));
+    expect(dropped).toBeLessThan(build.indexOf("const run ="));
   });
 });
 

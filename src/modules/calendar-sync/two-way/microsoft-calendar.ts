@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { IcsWhen } from "../ics";
+import { type IcsWhen, nextDay } from "../ics";
 import {
   CALENDAR_NAME,
   CalendarError,
@@ -11,13 +11,15 @@ import {
   calendarFetch,
   calendarJson,
   ignoreMissing,
-  nextDay,
+  isGone,
   utcInstant,
 } from "./calendar-port";
 import type { FetchLike } from "./oauth-client";
 
 const GRAPH_ORIGIN = "https://graph.microsoft.com";
 const API = `${GRAPH_ORIGIN}/v1.0`;
+/** Our own name for an event, kept on it: Graph gives every event an id of its own choosing. */
+const EVENT_KEY = "String {7c0f1e0a-5f0c-4b0e-9d3a-2f5a8f6b1c47} Name ModulusEventKey";
 const UTC_ONLY = { prefer: 'outlook.timezone="UTC"' };
 
 const timeSchema = z.object({ dateTime: z.string() });
@@ -26,7 +28,6 @@ const eventSchema = z.object({
   "@odata.etag": z.string().optional(),
   "@removed": z.unknown().optional(),
   isAllDay: z.boolean().optional(),
-  showAs: z.string().optional(),
   start: timeSchema.optional(),
   end: timeSchema.optional(),
 });
@@ -77,7 +78,7 @@ function eventBody(event: OutboundEvent) {
     body: { contentType: "text", content: event.description },
     isAllDay: day !== null,
     isReminderOn: false,
-    showAs: event.out ? "oof" : "busy",
+    showAs: "busy",
     start: day
       ? { dateTime: `${day}T00:00:00`, timeZone: "UTC" }
       : at((event.when as { start: string }).start),
@@ -87,9 +88,38 @@ function eventBody(event: OutboundEvent) {
   };
 }
 
+function changeOf(item: z.infer<typeof eventSchema>): RemoteChange {
+  const when = item["@removed"] === undefined ? whenOf(item) : null;
+  return when
+    ? { id: item.id, removed: false, etag: item["@odata.etag"] ?? null, when }
+    : { id: item.id, removed: true };
+}
+
 export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): CalendarPort {
   const call = (url: string, request: CalendarRequest) =>
     calendarFetch(fetchImpl, accessToken, url, request);
+
+  async function saved(url: string, request: CalendarRequest) {
+    const event = parse(eventSchema, await calendarJson(await call(url, request)));
+    return { id: event.id, etag: event["@odata.etag"] ?? null };
+  }
+
+  const update = (eventId: string, etag: string | null, event: OutboundEvent) =>
+    saved(`${API}/me/events/${encodeURIComponent(eventId)}`, {
+      method: "PATCH",
+      body: eventBody(event),
+      headers: etag ? { "if-match": etag } : undefined,
+    });
+
+  async function madeEarlier(calendarId: string, key: string): Promise<string | null> {
+    const query = new URLSearchParams({
+      $filter: `singleValueExtendedProperties/Any(ep: ep/id eq '${EVENT_KEY}' and ep/value eq '${key}')`,
+      $top: "1",
+    });
+    const url = `${API}/me/calendars/${encodeURIComponent(calendarId)}/events?${query}`;
+    const page = parse(pageSchema, await calendarJson(await call(url, { method: "GET" })));
+    return page.value[0]?.id ?? null;
+  }
 
   async function readPages(firstUrl: string, onPage: (page: z.infer<typeof pageSchema>) => void) {
     let url = firstUrl;
@@ -136,34 +166,38 @@ export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): Ca
         : `${API}/me/calendars/${encodeURIComponent(calendarId)}/calendarView/delta?${query}`;
       const changes: RemoteChange[] = [];
       const deltaLink = await readPages(first, (page) => {
-        for (const item of page.value) {
-          const when = item["@removed"] === undefined ? whenOf(item) : null;
-          changes.push(
-            when
-              ? { id: item.id, removed: false, etag: item["@odata.etag"] ?? null, when }
-              : { id: item.id, removed: true },
-          );
-        }
+        changes.push(...page.value.map(changeOf));
       });
       if (!deltaLink)
         throw new CalendarError("unavailable", "The calendar did not finish its list of changes.");
-      return { changes, cursor: `${window.from}|${deltaLink}` };
+      return { changes, cursor: `${window.from}|${deltaLink}`, full: !sameWindow };
     },
 
-    async saveEvent(calendarId, existing, event) {
-      const response = existing
-        ? await call(`${API}/me/events/${encodeURIComponent(existing.id)}`, {
-            method: "PATCH",
-            body: eventBody(event),
-            headers: existing.etag ? { "if-match": existing.etag } : undefined,
-          })
-        : await call(`${API}/me/calendars/${encodeURIComponent(calendarId)}/events`, {
-            method: "POST",
-            body: eventBody(event),
-          });
-      const saved = parse(eventSchema, await calendarJson(response));
-      return { id: saved.id, etag: saved["@odata.etag"] ?? null };
+    async readEvent(_calendarId, eventId) {
+      const url = `${API}/me/events/${encodeURIComponent(eventId)}`;
+      try {
+        const response = await call(url, { method: "GET", headers: UTC_ONLY });
+        const item = parse(eventSchema, await calendarJson(response));
+        return whenOf(item) ? changeOf(item) : null;
+      } catch (error) {
+        if (error instanceof CalendarError && isGone(error)) return { id: eventId, removed: true };
+        throw error;
+      }
     },
+
+    async createEvent(calendarId, event, { key, mayExist }) {
+      const earlier = mayExist ? await madeEarlier(calendarId, key) : null;
+      if (earlier) return update(earlier, null, event);
+      return saved(`${API}/me/calendars/${encodeURIComponent(calendarId)}/events`, {
+        method: "POST",
+        body: {
+          ...eventBody(event),
+          singleValueExtendedProperties: [{ id: EVENT_KEY, value: key }],
+        },
+      });
+    },
+
+    updateEvent: (_calendarId, existing, event) => update(existing.id, existing.etag, event),
 
     async deleteEvent(_calendarId, existing) {
       await ignoreMissing(
@@ -172,23 +206,6 @@ export function microsoftCalendar(fetchImpl: FetchLike, accessToken: string): Ca
           headers: existing.etag ? { "if-match": existing.etag } : undefined,
         }),
       );
-    },
-
-    async busyBlocks(window) {
-      const query = new URLSearchParams({
-        startDateTime: `${window.from}T00:00:00Z`,
-        endDateTime: `${nextDay(window.to)}T00:00:00Z`,
-        $select: "start,end,showAs,isAllDay",
-        $top: "200",
-      });
-      const blocks: { start: string; end: string }[] = [];
-      await readPages(`${API}/me/calendar/calendarView?${query}`, (page) => {
-        for (const item of page.value) {
-          if (item.showAs === "free" || !item.start || !item.end) continue;
-          blocks.push({ start: graphTime(item.start.dateTime), end: graphTime(item.end.dateTime) });
-        }
-      });
-      return blocks;
     },
   };
 }

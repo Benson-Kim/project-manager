@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Combobox } from "@/components/ui/form/combobox";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
-import { MultiSelect } from "@/components/ui/form/multi-select";
+import { canInProject } from "@/lib/auth/rbac";
+import { DeliverableMultiSelect } from "@/modules/key-deliverables/components/deliverable-combobox";
+import { ProjectCombobox } from "@/modules/projects/components/project-combobox";
 import { messages } from "@/lib/messages";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import { readDeliverableOptionsAction } from "../actions";
@@ -64,6 +65,9 @@ export function DeliverablePicker({
   const [options, setOptions] = useState<Option[]>([]);
   const [loading, setLoading] = useState(Boolean(project));
   const [error, setError] = useState<string | null>(null);
+  // Outside a project's pages: whoever just created the project manages it.
+  const source = projects.find((p) => p.id === project);
+  const canAdd = project > 0 && (!source || canInProject(source.access, "key-deliverables:create"));
   useEffect(() => {
     if (!project) return;
     let active = true;
@@ -88,10 +92,10 @@ export function DeliverablePicker({
       <ErrorSummary message={error} />
       {boardProjectId === null ? (
         <BoardField name="sourceProject" label={M.project}>
-          <Combobox
+          <ProjectCombobox
             name="sourceProject"
+            projects={projects}
             defaultValue={String(project || "")}
-            options={projects.map((p) => ({ value: String(p.id), label: p.name }))}
             onSelect={(option) => {
               setLoading(Boolean(option));
               setError(null);
@@ -103,14 +107,20 @@ export function DeliverablePicker({
         </BoardField>
       ) : null}
       <BoardField name="keyDeliverableIds" label={S.deliverables}>
-        <MultiSelect
+        <DeliverableMultiSelect
+          key={project}
+          projectId={project}
+          canAdd={boardProjectId === null ? canAdd : undefined}
           options={options}
           selected={options.filter((o) => selected.includes(o.id))}
           disabled={loading}
           inputName="selectedDeliverables"
           emptyPlaceholder={S.none}
           removeLabel={M.ui.removeRequirement}
-          onAdd={(option) => onSelect([...selected, option.id])}
+          onAdd={(option) => {
+            setOptions((all) => (all.some((o) => o.id === option.id) ? all : [...all, option]));
+            onSelect([...selected, option.id]);
+          }}
           onRemove={(id) => onSelect(selected.filter((item) => item !== id))}
         />
       </BoardField>

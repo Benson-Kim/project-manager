@@ -43,8 +43,9 @@ describe("an option picker closes its panel when it commits a choice", () => {
     expect(source(path)).toContain("onFocus={() => setOpen(true)}");
   });
 
-  it("the multi-select takes the panel out of the tree when it is closed", () => {
-    expect(source(MULTI)).toContain("hidden={!open || filtered.length === 0}");
+  it("the multi-select takes the panel out of the tree when it is closed or has nothing to list", () => {
+    expect(source(MULTI)).toContain("const listed = open && itemCount > 0;");
+    expect(source(MULTI)).toContain("hidden={!listed}");
   });
 
   it("the combobox takes the panel out of the tree when it is closed or has nothing to list", () => {

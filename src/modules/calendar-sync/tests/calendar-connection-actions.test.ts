@@ -53,6 +53,7 @@ import {
   startCalendarConnectAction,
   syncCalendarConnectionAction,
 } from "../actions/connections";
+import { resetRateLimits } from "@/lib/rate-limit";
 import { calendarSyncRuntime } from "../sync-runtime";
 import { CalendarError } from "../two-way/calendar-port";
 import { openPending, PENDING_COOKIE } from "../two-way/pending-authorization";
@@ -78,6 +79,7 @@ function stored(provider: "google" | "icloud", plain: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetRateLimits();
   licence.readOnly = false;
   configure();
   icloudCalendar.mockReturnValue({ ensureCalendar });
@@ -179,6 +181,16 @@ describe("calendar connection actions", () => {
 
     expect(result).toMatchObject({ ok: true, data: { outcome: "refused" } });
     expect(repo.saveCalendarConnection).not.toHaveBeenCalled();
+  });
+
+  it("stops trying Apple IDs after five in a minute", async () => {
+    ensureCalendar.mockRejectedValue(new CalendarError("rejected", "401"));
+    const attempt = () =>
+      connectIcloudAction({ appleId: "pat@example.com", appPassword: appPassword() });
+    for (let i = 0; i < 5; i += 1) await attempt();
+
+    expect(await attempt()).toMatchObject({ ok: false, error: { code: "RATE_LIMITED" } });
+    expect(ensureCalendar).toHaveBeenCalledTimes(5);
   });
 
   it("says iCloud is not set up when no token key is configured", async () => {

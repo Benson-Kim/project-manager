@@ -51,6 +51,21 @@ requirement's version and bumps it, as any other cell edit does. Renames and add
 `requirements:delete` (Manager); per-person overrides apply. Every write audits; a rename records the
 old and the new name.
 
+### 5. Names one person reuses everywhere (amended 2026-12-16, migration 153)
+
+The client wants to rename columns of the daily activity and to-do lists whether or not an entry
+belongs to a project, and to reuse the names elsewhere. So:
+
+- the list of every project has the Columns tool too. It is no one space, so nothing can be added
+  there, and its names are the viewer's own;
+- closing the dialog after a rename asks whether to use the names everywhere. Yes keeps the whole set
+  for that person in `app.UserColumnName`: every project, projects made later and entries with no
+  project show it, to them only. No leaves the rename where it was made;
+- a space's own name and a person's reused name may both exist for a column; the one given last shows.
+  A reused name equal to another column's in that space is left out there;
+- reading the list is enough to keep names of one's own, and they are a preference, so they are not
+  audited. Renaming inside a project still needs its update right and still shows to everyone there.
+
 ## Consequences
 
 - The register's "Columns" dialog renames any column, adds, renames, moves and deletes added columns,

@@ -343,15 +343,33 @@ describe("note and link SQL: one module allowlist everywhere", () => {
       readFileSync("db/procs/cross-link/ufn_CrossLink_ResolveEndpoint.sql", "utf8"),
     );
     for (const key of CROSS_LINK_MODULES) expect(resolver, key).toContain(`N'${key}'`);
-    const gates = resolver.match(/WHERE\s+@ModuleKey\s*(=|IN)/g) ?? [];
-    expect(gates.length).toBe((resolver.match(/UNION ALL/g) ?? []).length + 1);
+    const gated =
+      resolver.match(
+        /IF\s+@ModuleKey\s*(?:=\s*N'[^']+'|IN\s*\([^)]*\))\s+INSERT\s+INTO\s+@Place\b/g,
+      ) ?? [];
+    expect(gated.length).toBeGreaterThan(0);
+    expect(gated.length).toBe((resolver.match(/INSERT\s+INTO\s+@Place\b/g) ?? []).length);
+  });
+
+  it("the resolver stays out of its callers' plans, so a list compiles before the app stops waiting", () => {
+    const resolver = stripComments(
+      readFileSync("db/procs/cross-link/ufn_CrossLink_ResolveEndpoint.sql", "utf8"),
+    );
+    expect(resolver).toMatch(/RETURNS\s+@Place\s+TABLE\s*\(/);
+    expect(resolver).not.toMatch(/RETURNS\s+TABLE\b|UNION ALL/);
+    const drop = resolver.search(
+      /IF\s+OBJECT_ID\(N'dbo\.ufn_CrossLink_ResolveEndpoint',\s*N'IF'\)\s+IS\s+NOT\s+NULL\s+DROP\s+FUNCTION/,
+    );
+    expect(drop).toBeGreaterThan(-1);
+    expect(drop).toBeLessThan(resolver.indexOf("CREATE OR ALTER FUNCTION"));
   });
 
   it("every project-bound resolver branch refuses a soft-deleted project", () => {
     const resolver = stripComments(
       readFileSync("db/procs/cross-link/ufn_CrossLink_ResolveEndpoint.sql", "utf8"),
     );
-    const branches = resolver.split(/UNION ALL/);
+    const branches = resolver.split(/INSERT\s+INTO\s+@Place\b/).slice(1);
+    expect(branches.length).toBeGreaterThan(0);
     for (const b of branches) {
       if (/FROM\s+dbo\.ufn_AccessLevel_Resolve\(@ActorRole,\s*@ActorUserId,\s*NULL,\s*1\)/.test(b))
         continue;

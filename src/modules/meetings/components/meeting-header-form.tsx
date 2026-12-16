@@ -30,6 +30,7 @@ import { PANEL_BODY, PANEL_SHELL } from "@/components/ui/panel-styles";
 import { deleteMeetingAction, updateMeetingAction } from "../actions";
 import { sectionTitle, type MinutesSectionKey } from "../minutes-sections";
 import type { MeetingFormat, MeetingRow } from "../schemas/meeting";
+import { endsNextDay } from "../schemas/meeting-display";
 import {
   meetingFormKey,
   meetingFormValues,
@@ -68,7 +69,8 @@ function computeDuration(startTime?: string | null, endTime?: string | null): st
   const [eh, em] = endTime.split(":").map(Number);
   if (Number.isNaN(sh) || Number.isNaN(sm) || Number.isNaN(eh) || Number.isNaN(em)) return "—";
   let m = eh * 60 + em - (sh * 60 + sm);
-  if (m <= 0) return "—";
+  if (m === 0) return "—";
+  if (m < 0) m += 24 * 60;
   const h = Math.floor(m / 60);
   m %= 60;
   let r = "";
@@ -489,6 +491,11 @@ function MeetingHeaderFields({ values, errors }: { values: FormValues; errors: E
           <div className="min-h-9 flex items-center text-sm font-medium text-ink">{duration}</div>
         </div>
       </div>
+      {endsNextDay(startTime, endTime) ? (
+        <p role="status" className="text-sm text-ink-muted" data-testid="meeting-ends-next-day">
+          {M.endsNextDay(endTime)}
+        </p>
+      ) : null}
 
       {/* Meeting Format together on the same line with Location and/or Meeting Link */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end">

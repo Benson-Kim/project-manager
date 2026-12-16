@@ -5,6 +5,7 @@ import { MenuButton, MenuSeparator } from "@/components/ui/menu";
 import { messages } from "@/lib/messages";
 import { useCrossLinkMenu } from "@/modules/cross-links/components/context-menu-bridge";
 import { isSameEndpoint } from "@/modules/cross-links/schemas/location";
+import { canvasAnchorKey } from "../../canvas/gaps";
 import type { CanvasItem } from "../../schemas/canvas";
 
 const M = messages.requirements.canvas;
@@ -45,7 +46,7 @@ export function NodeMenu({
           ...cl.location,
           subEntityId: isRequirement ? item.ItemId : null,
           anchorKind: "subrecord" as const,
-          anchorKey: `${isRequirement ? "requirement" : "wbs"}:${item.ItemId}`,
+          anchorKey: canvasAnchorKey(item),
           label: item.Ref.slice(0, 120),
         }
       : null;

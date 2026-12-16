@@ -3,11 +3,10 @@ import { execProc } from "@/tests/db-mock";
 
 vi.mock("@/lib/db", () => import("@/tests/db-mock"));
 
+import { hashFeedToken, isFeedTokenShape } from "../feed-token";
 import {
   createCalendarFeed,
   getCalendarFeed,
-  hashFeedToken,
-  isFeedTokenShape,
   resolveCalendarFeed,
   revokeCalendarFeed,
 } from "../repository/calendar-feed";
@@ -17,21 +16,19 @@ const row = {
   LastUsedAtUtc: null,
 };
 
+const hexHash = (token: string) => hashFeedToken(token).toString("hex");
+
 describe("calendar feed repository", () => {
   beforeEach(() => execProc.mockReset());
 
-  it("hashes a token as 64 hex characters", () => {
-    expect(hashFeedToken("abc")).toMatch(/^[0-9a-f]{64}$/);
-    expect(hashFeedToken("abc")).not.toBe(hashFeedToken("abd"));
-  });
-
   it("creates a link: a 43-character token, and only its hash goes to the database", async () => {
     execProc.mockResolvedValue([row]);
-    const { token, feed } = await createCalendarFeed(7);
+    const { token, feed } = await createCalendarFeed(7, "Africa/Nairobi");
     expect(isFeedTokenShape(token)).toBe(true);
     expect(execProc).toHaveBeenCalledWith("usp_CalendarFeed_Create", {
       ActorUserId: 7,
-      TokenHash: hashFeedToken(token),
+      TokenHash: hexHash(token),
+      TimeZone: "Africa/Nairobi",
     });
     expect(JSON.stringify(execProc.mock.calls)).not.toContain(token);
     expect(feed).toEqual({ createdAt: "2026-12-11T08:00:00.000Z", lastUsedAt: null });
@@ -39,8 +36,8 @@ describe("calendar feed repository", () => {
 
   it("gives a new token each time", async () => {
     execProc.mockResolvedValue([row]);
-    const a = await createCalendarFeed(7);
-    const b = await createCalendarFeed(7);
+    const a = await createCalendarFeed(7, "UTC");
+    const b = await createCalendarFeed(7, "UTC");
     expect(a.token).not.toBe(b.token);
   });
 
@@ -61,10 +58,10 @@ describe("calendar feed repository", () => {
 
   it("resolves a token by its hash", async () => {
     const token = "A".repeat(43);
-    execProc.mockResolvedValue([{ UserId: 7 }]);
-    expect(await resolveCalendarFeed(token)).toBe(7);
+    execProc.mockResolvedValue([{ UserId: 7, TimeZone: "Africa/Nairobi" }]);
+    expect(await resolveCalendarFeed(token)).toEqual({ userId: 7, timeZone: "Africa/Nairobi" });
     expect(execProc).toHaveBeenCalledWith("usp_CalendarFeed_Resolve", {
-      TokenHash: hashFeedToken(token),
+      TokenHash: hexHash(token),
     });
   });
 

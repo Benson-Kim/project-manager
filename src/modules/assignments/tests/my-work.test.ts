@@ -55,10 +55,11 @@ describe("groupMyWork", () => {
         work(2, "2026-12-12", { projectName: "Clinic", workTitle: "A" }),
         work(3, "2026-12-15", { projectName: "Bridge", workTitle: "A" }),
         work(4, "2026-12-15", { projectName: "Avenue", workTitle: "Z" }),
+        work(5, "2026-12-15", { projectId: null, projectName: null, workTitle: "Y" }),
       ],
       TODAY,
     );
-    expect(groups[0]?.items.map((i) => i.assignmentId)).toEqual([2, 4, 3, 1]);
+    expect(groups[0]?.items.map((i) => i.assignmentId)).toEqual([2, 5, 4, 3, 1]);
   });
 
   it("returns nothing for no work", () => {

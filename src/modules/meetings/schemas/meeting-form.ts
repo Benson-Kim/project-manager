@@ -85,22 +85,22 @@ const headerFields = {
   visibilityScope: visibilityScopeSchema.optional(),
 };
 
-/** The end time must come after the start time (the issue sits on endTime). */
-function timesInOrder(
+/** An end earlier than the start is the next day's; only equal times are refused (on endTime). */
+function timesDiffer(
   value: { startTime: string | null; endTime: string | null },
   ctx: z.RefinementCtx,
 ) {
   const { startTime, endTime } = value;
   if (!startTime || !endTime || !TIME.test(startTime) || !TIME.test(endTime)) return;
-  if (endTime <= startTime) {
-    ctx.addIssue({ code: "custom", path: ["endTime"], message: M.endAfterStart });
+  if (endTime === startTime) {
+    ctx.addIssue({ code: "custom", path: ["endTime"], message: M.endIsStart });
   }
 }
 
 /** A meeting with its header filled in (the datasheet's new row). */
 export const meetingFormSchema = z
   .object({ projectId: id, ...headerFields })
-  .superRefine(timesInOrder);
+  .superRefine(timesDiffer);
 export type MeetingFormValues = z.output<typeof meetingFormSchema>;
 
 /**
@@ -109,7 +109,7 @@ export type MeetingFormValues = z.output<typeof meetingFormSchema>;
  */
 export const updateMeetingFormSchema = z
   .object({ ...headerFields, meetingId: id, rowVer: rowVerSchema })
-  .superRefine(timesInOrder);
+  .superRefine(timesDiffer);
 export type UpdateMeetingFormValues = z.output<typeof updateMeetingFormSchema>;
 
 /** "New meeting": an empty draft the workspace then fills in (checklist row 53). */

@@ -1,18 +1,20 @@
--- usp_CalendarFeedToken_Create — keep a new calendar subscription link for the actor (ADR-0091).
+-- usp_ProjectCalendarFeed_Create — keep a new calendar subscription link for the actor (ADR-0091).
 -- The caller makes the link's secret and passes only its SHA-256 hash (@TokenHash, 32 bytes); the
 -- secret itself never reaches the database.
 -- Access: Viewer on the project (the feed shows what the actor may read there).
 -- At most 10 live links per user: the user row is locked while they are counted, so two saves
 --   at once cannot both pass the count.
--- Answers with the new link's row (as usp_CalendarFeedToken_List). Audited without the hash.
+-- @TimeZone is the maker's own zone: the link is read with nobody signed in.
+-- Answers with the new link's row (as usp_ProjectCalendarFeed_List). Audited without the hash.
 -- THROW 50004 VALIDATION (bad hash, long label, limit reached), 50005 DUPLICATE (hash in use).
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_CalendarFeedToken_Create
+CREATE OR ALTER PROCEDURE dbo.usp_ProjectCalendarFeed_Create
     @ActorUserId INT,
     @ProjectId   INT,
     @TokenHash   BINARY(32),
-    @Label       NVARCHAR(100) = NULL
+    @Label       NVARCHAR(100) = NULL,
+    @TimeZone    NVARCHAR(64) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -20,6 +22,8 @@ BEGIN
 
     IF @TokenHash IS NULL OR DATALENGTH(@TokenHash) <> 32
         THROW 50004, N'VALIDATION:The link could not be made', 1;
+    IF @TimeZone IS NOT NULL AND (LEN(@TimeZone) = 0 OR @TimeZone LIKE N'%[^-A-Za-z0-9_+/]%')
+        THROW 50004, N'VALIDATION:The time zone is not recognised', 1;
     SET @Label = NULLIF(LTRIM(RTRIM(@Label)), N'');
 
     BEGIN TRAN;
@@ -46,8 +50,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM app.ProjectCalendarFeedToken WITH (UPDLOCK, HOLDLOCK) WHERE TokenHash = @TokenHash)
         THROW 50005, N'DUPLICATE:The link could not be made. Try again', 1;
 
-    INSERT INTO app.ProjectCalendarFeedToken (UserId, ProjectId, TokenHash, Label)
-    VALUES (@ActorUserId, @ProjectId, @TokenHash, @Label);
+    INSERT INTO app.ProjectCalendarFeedToken (UserId, ProjectId, TokenHash, Label, TimeZone)
+    VALUES (@ActorUserId, @ProjectId, @TokenHash, @Label, @TimeZone);
     DECLARE @Id INT = SCOPE_IDENTITY();
 
     INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)

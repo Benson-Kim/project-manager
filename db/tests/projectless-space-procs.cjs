@@ -134,6 +134,63 @@ run(async () => {
   );
   ok((await labels(P)).length === before, "the project's own names are untouched");
 
+  // --- names one person reuses everywhere (migration 153) ------------------
+  const LIST = "TodoItem";
+  const saveNames = (names, everywhere, actor = PM) =>
+    exec("usp_UserColumnName_Save", {
+      ListName: LIST,
+      Everywhere: everywhere,
+      NamesJson: JSON.stringify(names),
+      BuiltInJson: TODO_BUILT_IN,
+      ActorUserId: actor,
+    });
+  const todoNames = async (projectId, actor = PM) =>
+    (await exec("usp_TodoItemLabel_List", { ProjectId: projectId, ActorUserId: actor }))[0];
+  const ownNames = async (actor = PM) =>
+    (await exec("usp_UserColumnName_List", { ListName: LIST, ActorUserId: actor }))[0];
+  const named = (rows, key) => rows.find((r) => r.ColumnKey === key);
+  const renameTodo = async (projectId, key, label, rowVer) =>
+    (
+      await exec("usp_TodoItemLabel_Set", {
+        ProjectId: projectId,
+        ColumnKey: key,
+        Label: label,
+        RowVer: rowVer,
+        BuiltInJson: TODO_BUILT_IN,
+        ActorUserId: PM,
+      })
+    )[0][0];
+  const older = await project(`names-older-${stamp}`);
+  const olderName = await renameTodo(older, "Assignee", `Team name ${stamp}`, null);
+
+  await saveNames([{ key: "Assignee", label: `List ${stamp}` }], false);
+  ok(named(await ownNames(), "Assignee").Label === `List ${stamp}`, "the list of every project keeps its names");
+  ok(!named(await todoNames(P), "Assignee"), "and they do not reach a project");
+
+  await saveNames([{ key: "Assignee", label: ` Owner ${stamp} ` }], true);
+  ok(named(await ownNames(), "Assignee").Label === `Owner ${stamp}`, "names reused everywhere reach the list of every project");
+  ok(named(await todoNames(P), "Assignee").Label === `Owner ${stamp}`, "and a project with no name of its own");
+  const sharedNow = named(await todoNames(null), "Assignee");
+  ok(sharedNow.Label === `Owner ${stamp}` && sharedNow.Mine === true, "and entries with no project");
+  ok(named(await todoNames(older), "Assignee").Label === `Owner ${stamp}`, "and a project named before");
+  ok(named(await todoNames(await project(`names-later-${stamp}`)), "Assignee").Label === `Owner ${stamp}`, "and a project made later");
+  ok(!named(await todoNames(P, CONTRIB), "Assignee"), "nobody else sees them");
+  ok(!(await ownNames(CONTRIB)).some((r) => r.Label === `Owner ${stamp}`), "nor in their own list");
+
+  await renameTodo(older, "Assignee", `Newer ${stamp}`, olderName.RowVer);
+  ok(named(await todoNames(older), "Assignee").Label === `Newer ${stamp}`, "a project renamed afterwards shows its new name");
+  ok(named(await todoNames(P), "Assignee").Label === `Owner ${stamp}`, "and the others keep the reused one");
+
+  await expectCode(50005, "two columns with one name", () =>
+    saveNames([{ key: "Assignee", label: "to-do ITEM" }], true),
+  );
+  await expectCode(50004, "a column the list does not have", () =>
+    saveNames([{ key: "Nope", label: "x" }], true),
+  );
+  await expectCode(50004, "an empty name", () => saveNames([{ key: "Assignee", label: " " }], true));
+  await saveNames([], true);
+  ok((await ownNames()).length === 0 && !named(await todoNames(P), "Assignee"), "an empty set is the default names again");
+
   // --- added columns and their cells: the key holds across spaces ---------
   const sharedColumn = await addColumn(null, `Follow up ${stamp}`);
   const projectColumn = await addColumn(P, `Follow up ${stamp}`);

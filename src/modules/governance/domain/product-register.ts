@@ -56,6 +56,24 @@ export function productCatalog(wbs: Wbs): ProductCatalog {
 }
 
 /**
+ * The plan with products just added from the sheet, which the page has not read yet. One added
+ * where there was no work package is its own, as a top-level item with nothing under it is.
+ */
+export function withAddedProducts(
+  catalog: ProductCatalog,
+  added: readonly ProductChoice[],
+): ProductCatalog {
+  const known = new Set(catalog.products.map((product) => product.id));
+  const fresh = added.filter((product) => !known.has(product.id));
+  if (fresh.length === 0) return catalog;
+  const own = fresh.filter((product) => product.workPackageId === product.id);
+  return {
+    workPackages: [...catalog.workPackages, ...own.map(({ id, label }) => ({ id, label }))],
+    products: [...catalog.products, ...fresh],
+  };
+}
+
+/**
  * The products the sheet offers under one work package: those with no description yet, and the
  * one being edited, which keeps its place even though it is described.
  */

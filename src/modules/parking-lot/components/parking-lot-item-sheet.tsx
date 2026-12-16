@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
+import { FIELD_PAIR } from "@/components/ui/form/field-row";
 import { Input, Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
@@ -269,18 +270,19 @@ export function ParkingLotItemSheet({
               <RichTextEditor name="followUpActions" defaultValue={item?.FollowUpActions} />
             </Field>
 
-            <Field label={messages.parkingLot.owner} name="owner" errors={form.errors.owner}>
-              <Input name="owner" defaultValue={item?.Owner ?? ""} />
-            </Field>
-
-            <Field label={messages.parkingLot.status} name="status" errors={form.errors.status}>
-              <ListSelect
-                list="parking-lot-item.status"
-                current={item?.Status}
-                name="status"
-                defaultValue={item?.Status ?? PARKING_LOT_STATUS.active}
-              ></ListSelect>
-            </Field>
+            <div className={FIELD_PAIR}>
+              <Field label={messages.parkingLot.owner} name="owner" errors={form.errors.owner}>
+                <Input name="owner" defaultValue={item?.Owner ?? ""} />
+              </Field>
+              <Field label={messages.parkingLot.status} name="status" errors={form.errors.status}>
+                <ListSelect
+                  list="parking-lot-item.status"
+                  current={item?.Status}
+                  name="status"
+                  defaultValue={item?.Status ?? PARKING_LOT_STATUS.active}
+                ></ListSelect>
+              </Field>
+            </div>
           </fieldset>
 
           <div className="flex flex-wrap items-center gap-2 px-4 py-2">

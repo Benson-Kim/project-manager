@@ -39,7 +39,10 @@ const spaceSchema = idSchema.nullable();
 export const columnLabelSchema = z.object({
   ColumnKey: z.string(),
   Label: z.string(),
-  RowVer: rowVerSchema,
+  /** The version of the name this space gave the column; null when the space gave it none. */
+  RowVer: rowVerSchema.nullable(),
+  /** The viewer reuses a name of their own for this column everywhere (migration 153). */
+  Mine: z.boolean().optional(),
 });
 export type ColumnLabel = z.infer<typeof columnLabelSchema>;
 
@@ -138,6 +141,34 @@ export const labelInputsFor = <const T extends readonly BuiltInColumn[]>(
       .refine(space.check, { message: space.message, path: [...space.path] }),
   };
 };
+
+/**
+ * A person's own names for a list's columns, the whole set at once: a column left out has its
+ * default name. `everywhere` reuses them in every project, in later ones and on the records that
+ * belong to none; without it they name the list of every project only (migration 153).
+ */
+export const ownNamesInputFor = <const T extends readonly BuiltInColumn[]>(builtIns: T) => {
+  const keys = builtIns.map((c) => c.key) as [T[number]["key"], ...T[number]["key"][]];
+  return z.strictObject({
+    everywhere: z.boolean(),
+    names: z
+      .array(z.strictObject({ columnKey: z.enum(keys), label: columnNameSchema }))
+      .max(builtIns.length),
+  });
+};
+export type OwnNamesInput = z.infer<ReturnType<typeof ownNamesInputFor>>;
+
+/** The names a list shows, without the columns that read as they do by default. */
+export function renamedColumns(
+  builtIns: readonly BuiltInColumn[],
+  nameOf: (key: string) => string | undefined,
+): { columnKey: string; label: string }[] {
+  return builtIns.flatMap(({ key, name }) => {
+    const label = nameOf(key) ?? name;
+    return label === name ? [] : [{ columnKey: key, label }];
+  });
+}
+
 type LabelInputs = ReturnType<typeof labelInputsFor>;
 export type SetLabelInput = z.infer<LabelInputs["set"]>;
 export type ClearLabelInput = z.infer<LabelInputs["clear"]>;

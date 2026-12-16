@@ -13,7 +13,7 @@ export type ProviderClient = { clientId: string; clientSecret: string | null };
 export type CalendarSyncConfig = {
   tokenKey: Buffer | null;
   clients: Record<OAuthProvider, ProviderClient | null>;
-  redirectUri: string | null;
+  redirectUris: Record<OAuthProvider, string | null>;
   /** The desktop app: its key belongs to this computer's Windows user, so another PC's tokens cannot be opened here. */
   keyPerComputer: boolean;
 };
@@ -31,8 +31,7 @@ function loopbackPort(env: EnvSource): number | null {
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
 }
 
-function redirectUri(env: EnvSource, port: number | null): string | null {
-  if (port !== null) return `http://127.0.0.1:${port}/callback`;
+function serverRedirectUri(env: EnvSource): string | null {
   const base = env.AUTH_URL?.trim();
   if (!base) return null;
   try {
@@ -43,12 +42,27 @@ function redirectUri(env: EnvSource, port: number | null): string | null {
   }
 }
 
+/**
+ * The desktop's port can change between runs. Google takes any port on 127.0.0.1; Microsoft ignores
+ * the port only on the name localhost.
+ */
+function redirectUris(env: EnvSource, port: number | null): CalendarSyncConfig["redirectUris"] {
+  if (port !== null) {
+    return {
+      google: `http://127.0.0.1:${port}/callback`,
+      microsoft: `http://localhost:${port}/callback`,
+    };
+  }
+  const uri = serverRedirectUri(env);
+  return { google: uri, microsoft: uri };
+}
+
 export function readCalendarSyncConfig(env: EnvSource = process.env): CalendarSyncConfig {
   const port = loopbackPort(env);
   return {
     tokenKey: parseTokenKey(env.CALENDAR_TOKEN_KEY),
     clients: { google: client(env, "GOOGLE"), microsoft: client(env, "MICROSOFT") },
-    redirectUri: redirectUri(env, port),
+    redirectUris: redirectUris(env, port),
     keyPerComputer: port !== null,
   };
 }
@@ -56,5 +70,5 @@ export function readCalendarSyncConfig(env: EnvSource = process.env): CalendarSy
 export function providerReady(config: CalendarSyncConfig, provider: CalendarProvider): boolean {
   if (!config.tokenKey) return false;
   if (provider === "icloud") return true;
-  return config.clients[provider] !== null && config.redirectUri !== null;
+  return config.clients[provider] !== null && config.redirectUris[provider] !== null;
 }

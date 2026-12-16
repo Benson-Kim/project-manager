@@ -1,562 +1,395 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { menuItemClass } from "@/components/ui/menu";
 import { buttonClass } from "@/components/ui/button-styles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { failureMessage } from "@/components/ui/data-view/datasheet";
+import {
+  RowHeightField,
+  type ColumnSettings,
+  type TableLayoutProps,
+} from "@/components/ui/data-view/table-layout-dialog";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
-import { Field } from "@/components/ui/form/field";
-import { Input, Select, Textarea } from "@/components/ui/form/inputs";
+import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
-import {
-  COLUMN_KIND_SPECS,
-  COLUMN_NAME_MAX,
-  CHOICE_LABEL_MAX,
-  REGISTER_KINDS,
-} from "@/lib/custom-columns/kinds";
+import { notifySaved } from "@/lib/cross-window";
+import { customCellField } from "@/lib/custom-columns/kinds";
+import { MAX_REGISTER_COLUMNS, type RegisterColumn } from "@/lib/custom-columns/register";
+import { moveKey, orderColumns } from "@/lib/list-layout";
 import { messages } from "@/lib/messages";
 import {
-  MAX_REGISTER_COLUMNS,
-  type BuiltInColumn,
-  type ColumnLabel,
-  type RegisterColumn,
-} from "@/lib/custom-columns/register";
-import { notifySaved } from "@/lib/cross-window";
+  NO_DRAFTS,
+  columnSteps,
+  hasBlankName,
+  moveAddedColumns,
+  namesAfter,
+  renamedBuiltIns,
+  type ColumnDrafts,
+  type ColumnsNow,
+  type CustomColumnActionSet,
+} from "./column-drafts";
+import { AddedColumnDetails, ColumnRow, NewColumnFields } from "./column-settings-rows";
+
+export type { CustomColumnActionSet } from "./column-drafts";
 
 const M = messages.requirements.columns;
 const C = messages.customColumns;
-type RegisterKind = (typeof REGISTER_KINDS)[number];
 
-type ColumnAction = (input: unknown) => Promise<ActionResult<unknown>>;
+type OwnNames = ReturnType<typeof namesAfter>;
 
-/** The server actions one screen's column dialog calls: each screen binds its own entity. */
-export type CustomColumnActionSet = Record<
-  | "setLabel"
-  | "clearLabel"
-  | "createColumn"
-  | "renameColumn"
-  | "moveColumn"
-  | "setColumnKind"
-  | "deleteColumn"
-  | "createChoice"
-  | "renameChoice"
-  | "deleteChoice",
-  ColumnAction
->;
-
-const lines = (text: string) =>
-  text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-/** One name box with its own Save: what a rename of any column looks like here. */
-function NameRow({
-  label,
-  name,
-  testId,
-  pending,
-  onSave,
-  children,
-}: {
-  label: string;
-  name: string;
-  testId: string;
-  pending: boolean;
-  onSave: (name: string) => void;
-  children?: React.ReactNode;
-}) {
-  const [value, setValue] = useState(name);
-  const [prev, setPrev] = useState(name);
-  if (prev !== name) {
-    setPrev(name);
-    setValue(name);
-  }
-  return (
-    <form
-      className="flex flex-wrap items-center gap-1"
-      data-testid={testId}
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSave(value);
-      }}
-    >
-      <Input
-        aria-label={label}
-        className="min-w-0 flex-1"
-        value={value}
-        maxLength={COLUMN_NAME_MAX}
-        required
-        data-testid={`${testId}-name`}
-        onChange={(event) => setValue(event.target.value)}
-      />
-      <button
-        type="submit"
-        className={buttonClass("secondary", "compact")}
-        disabled={pending || value.trim() === name}
-        data-testid={`${testId}-save`}
-      >
-        {C.save}
-      </button>
-      {children}
-    </form>
-  );
+interface CustomColumnsProps extends Omit<ColumnsNow, "everyProject"> {
+  /** The list of every project: no one space, so it has the viewer's own names and no added columns. */
+  everyProject?: boolean;
+  can: { create: boolean; update: boolean; delete: boolean };
+  actions: CustomColumnActionSet;
+  title?: string;
 }
 
 /**
- * A screen's columns for one project: rename any built-in column (only its heading changes) or give
- * it its default name back; add up to five columns of your own, rename, move, change what one holds
- * while it is empty, edit a choice list's choices, or delete one with its values, which an
- * administrator can restore. Used by the requirements register, daily activities and to-do lists.
- * It shows to anyone who may add, change or delete a column, and to no one else.
+ * A list's one dialog for its columns: their order, their names, the added ones and the row
+ * height. Someone who may not change the columns gets the plain "Table layout" instead.
  */
-export function CustomColumnsButton({
-  projectId,
-  labels,
-  columns,
-  can,
-  builtIns,
-  actions,
-  title = M.title,
-  asMenuItem = false,
-}: {
-  /** The space these columns belong to; null is the shared space of the records with no project. */
-  projectId: number | null;
-  labels: readonly ColumnLabel[];
-  columns: readonly RegisterColumn[];
-  can: { create: boolean; update: boolean; delete: boolean };
-  builtIns: readonly BuiltInColumn[];
-  actions: CustomColumnActionSet;
-  title?: string;
-  /** Opened from a ⋯ menu (Menu keeps its panel mounted, so the dialog outlives the menu). */
-  asMenuItem?: boolean;
-}) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<RegisterColumn | null>(null);
-  const [pending, startTransition] = useTransition();
-  const [newName, setNewName] = useState("");
-  const [newKind, setNewKind] = useState<RegisterKind>("text");
-  const [newChoices, setNewChoices] = useState("");
-  const [kindDraft, setKindDraft] = useState<
-    Record<number, { kind: RegisterKind; choices: string }>
-  >({});
-  const [choiceDraft, setChoiceDraft] = useState<Record<number, string>>({});
+export function customColumnSettings(props: CustomColumnsProps): ColumnSettings | undefined {
+  const { can } = props;
+  if (!can.create && !can.update && !can.delete) return undefined;
+  return {
+    label: M.open,
+    render: (layout) => <CustomColumnsDialog {...props} layout={layout} />,
+  };
+}
 
-  const run = (act: () => Promise<ActionResult<unknown>>, after?: () => void) =>
+/**
+ * Order, names and added columns in one list, saved together. The order is the viewer's own; a
+ * built-in column's name changes only its heading; up to five columns can be added, and one is
+ * deleted with its values, which an administrator can restore. Where a person can reuse names
+ * (`saveOwnNames`), saving a rename asks whether to use the names everywhere, also when the dialog
+ * was closed before the save was done.
+ */
+function CustomColumnsDialog({
+  layout,
+  title = M.title,
+  ...props
+}: CustomColumnsProps & { layout: TableLayoutProps }) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [asking, setAsking] = useState<OwnNames | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const { saveOwnNames } = props.actions;
+
+  const reuseEverywhere = () => {
+    if (!saveOwnNames || !asking) return;
     startTransition(async () => {
       setError(null);
-      const result = await act();
+      const result = await saveOwnNames({ everywhere: true, names: asking });
       if (!result.ok) return setError(failureMessage(result.error));
-      after?.();
+      setAsking(null);
+      toast({ variant: "success", title: C.everywhere.done });
       router.refresh();
       notifySaved();
     });
-
-  const labelOf = (key: string) => labels.find((label) => label.ColumnKey === key);
-
-  if (!can.create && !can.update && !can.delete) return null;
+  };
 
   return (
     <>
-      <button
-        type="button"
-        role={asMenuItem ? "menuitem" : undefined}
-        tabIndex={asMenuItem ? -1 : undefined}
-        className={asMenuItem ? menuItemClass : buttonClass("secondary")}
-        data-testid="register-columns"
-        onClick={() => {
-          setError(null);
-          setOpen(true);
-        }}
-      >
-        {M.open}
-      </button>
       <Dialog
-        open={open}
-        onOpenChange={setOpen}
+        open={layout.open}
+        onOpenChange={layout.onOpenChange}
         title={title}
-        description={projectId === null ? M.hintShared : M.hint}
+        description={
+          props.everyProject ? C.everywhere.hint : props.projectId === null ? M.hintShared : M.hint
+        }
         wide
       >
-        <div
-          className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto"
-          data-testid="register-columns-dialog"
-        >
-          <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-ink">{M.builtIn}</h3>
-            {builtIns.map((column) => {
-              const label = labelOf(column.key);
-              const name = label?.Label ?? column.name;
-              return (
-                <div key={column.key} className="flex flex-col gap-0.5">
-                  <NameRow
-                    label={M.rename(name)}
-                    name={name}
-                    testId={`register-label-${column.key}`}
-                    pending={pending || !can.update}
-                    onSave={(value) =>
-                      run(() =>
-                        actions.setLabel({
-                          projectId,
-                          columnKey: column.key,
-                          label: value,
-                          rowVer: label?.RowVer ?? null,
-                        }),
-                      )
-                    }
-                  >
-                    {label && can.update ? (
-                      <button
-                        type="button"
-                        className={buttonClass("ghost", "compact")}
-                        disabled={pending}
-                        aria-label={M.resetLabel(name)}
-                        data-testid={`register-label-${column.key}-reset`}
-                        onClick={() =>
-                          run(() =>
-                            actions.clearLabel({
-                              projectId,
-                              columnKey: column.key,
-                              rowVer: label.RowVer,
-                            }),
-                          )
-                        }
-                      >
-                        {M.reset}
-                      </button>
-                    ) : null}
-                  </NameRow>
-                  {label ? (
-                    <span className="text-xs text-ink-muted">{M.defaultName(column.name)}</span>
-                  ) : null}
-                </div>
-              );
-            })}
-          </section>
-
-          <section className="flex flex-col gap-3">
-            <h3 className="text-sm font-semibold text-ink">{M.added}</h3>
-            {columns.length === 0 ? <p className="text-sm text-ink-muted">{C.noColumns}</p> : null}
-            {columns.map((column, index) => {
-              const draft = kindDraft[column.ColumnId] ?? {
-                kind: column.Kind,
-                choices: "",
-              };
-              return (
-                <div
-                  key={column.ColumnId}
-                  className="flex flex-col gap-1 rounded-md border border-line p-2"
-                  data-testid="register-column"
-                >
-                  <NameRow
-                    label={M.rename(column.Name)}
-                    name={column.Name}
-                    testId={`register-column-${column.ColumnId}`}
-                    pending={pending || !can.update}
-                    onSave={(value) =>
-                      run(() =>
-                        actions.renameColumn({
-                          columnId: column.ColumnId,
-                          name: value,
-                          rowVer: column.RowVer,
-                        }),
-                      )
-                    }
-                  >
-                    <button
-                      type="button"
-                      className={buttonClass("ghost", "compact")}
-                      aria-label={`${C.moveLeft}: ${column.Name}`}
-                      disabled={pending || !can.update || index === 0}
-                      onClick={() =>
-                        run(() =>
-                          actions.moveColumn({
-                            columnId: column.ColumnId,
-                            direction: -1,
-                            rowVer: column.RowVer,
-                          }),
-                        )
-                      }
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      className={buttonClass("ghost", "compact")}
-                      aria-label={`${C.moveRight}: ${column.Name}`}
-                      disabled={pending || !can.update || index === columns.length - 1}
-                      onClick={() =>
-                        run(() =>
-                          actions.moveColumn({
-                            columnId: column.ColumnId,
-                            direction: 1,
-                            rowVer: column.RowVer,
-                          }),
-                        )
-                      }
-                    >
-                      →
-                    </button>
-                    {can.delete ? (
-                      <button
-                        type="button"
-                        className={buttonClass("danger", "compact")}
-                        aria-label={`${C.deleteColumn}: ${column.Name}`}
-                        disabled={pending}
-                        data-testid="register-column-delete"
-                        onClick={() => setDeleting(column)}
-                      >
-                        ×
-                      </button>
-                    ) : null}
-                  </NameRow>
-
-                  {column.HasValues ? (
-                    <p className="text-xs text-ink-muted">
-                      {COLUMN_KIND_SPECS[column.Kind].label}. {M.kindLocked}
-                    </p>
-                  ) : can.update ? (
-                    <div className="flex flex-wrap items-end gap-1">
-                      <Select
-                        aria-label={`${M.changeKind}: ${column.Name}`}
-                        value={draft.kind}
-                        data-testid="register-column-kind"
-                        onChange={(event) =>
-                          setKindDraft({
-                            ...kindDraft,
-                            [column.ColumnId]: {
-                              ...draft,
-                              kind: event.target.value as RegisterKind,
-                            },
-                          })
-                        }
-                      >
-                        {REGISTER_KINDS.map((kind) => (
-                          <option key={kind} value={kind}>
-                            {COLUMN_KIND_SPECS[kind].label}
-                          </option>
-                        ))}
-                      </Select>
-                      {draft.kind === "choice" && column.Kind !== "choice" ? (
-                        <Textarea
-                          aria-label={M.choices}
-                          rows={2}
-                          placeholder={M.choicesHint}
-                          value={draft.choices}
-                          onChange={(event) =>
-                            setKindDraft({
-                              ...kindDraft,
-                              [column.ColumnId]: {
-                                ...draft,
-                                choices: event.target.value,
-                              },
-                            })
-                          }
-                        />
-                      ) : null}
-                      <button
-                        type="button"
-                        className={buttonClass("secondary", "compact")}
-                        disabled={pending || draft.kind === column.Kind}
-                        onClick={() =>
-                          run(() =>
-                            actions.setColumnKind({
-                              columnId: column.ColumnId,
-                              kind: draft.kind,
-                              choices: draft.kind === "choice" ? lines(draft.choices) : undefined,
-                              rowVer: column.RowVer,
-                            }),
-                          )
-                        }
-                      >
-                        {M.changeKind}
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-ink-muted">{COLUMN_KIND_SPECS[column.Kind].label}</p>
-                  )}
-
-                  {column.Kind === "choice" ? (
-                    <div className="flex flex-col gap-1 pl-2" data-testid="register-choices">
-                      {column.Options.map((option) => (
-                        <NameRow
-                          key={option.id}
-                          label={M.renameChoice(option.label)}
-                          name={option.label}
-                          testId={`register-choice-${option.id}`}
-                          pending={pending || !can.update}
-                          onSave={(value) =>
-                            run(() =>
-                              actions.renameChoice({
-                                optionId: option.id,
-                                label: value,
-                                rowVer: option.rowVer,
-                              }),
-                            )
-                          }
-                        >
-                          {can.delete ? (
-                            <button
-                              type="button"
-                              className={buttonClass("ghost", "compact")}
-                              aria-label={M.deleteChoice(option.label)}
-                              disabled={pending}
-                              onClick={() =>
-                                run(() =>
-                                  actions.deleteChoice({
-                                    optionId: option.id,
-                                    rowVer: option.rowVer,
-                                  }),
-                                )
-                              }
-                            >
-                              ×
-                            </button>
-                          ) : null}
-                        </NameRow>
-                      ))}
-                      {can.create ? (
-                        <form
-                          className="flex items-center gap-1"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            const label = (choiceDraft[column.ColumnId] ?? "").trim();
-                            if (!label) return;
-                            run(
-                              () => actions.createChoice({ columnId: column.ColumnId, label }),
-                              () =>
-                                setChoiceDraft({
-                                  ...choiceDraft,
-                                  [column.ColumnId]: "",
-                                }),
-                            );
-                          }}
-                        >
-                          <Input
-                            aria-label={M.newChoice(column.Name)}
-                            className="min-w-0 flex-1"
-                            maxLength={CHOICE_LABEL_MAX}
-                            value={choiceDraft[column.ColumnId] ?? ""}
-                            data-testid="register-choice-new"
-                            onChange={(event) =>
-                              setChoiceDraft({
-                                ...choiceDraft,
-                                [column.ColumnId]: event.target.value,
-                              })
-                            }
-                          />
-                          <button
-                            type="submit"
-                            className={buttonClass("secondary", "compact")}
-                            disabled={pending}
-                          >
-                            {M.addChoice}
-                          </button>
-                        </form>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </section>
-
-          {can.create ? (
-            columns.length >= MAX_REGISTER_COLUMNS ? (
-              <p className="text-sm text-ink-muted">{M.limit(MAX_REGISTER_COLUMNS)}</p>
-            ) : (
-              <form
-                className="flex flex-col gap-2 border-t border-line pt-3"
-                data-testid="register-column-add"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  run(
-                    () =>
-                      actions.createColumn({
-                        projectId,
-                        name: newName,
-                        kind: newKind,
-                        choices: newKind === "choice" ? lines(newChoices) : undefined,
-                      }),
-                    () => {
-                      setNewName("");
-                      setNewChoices("");
-                    },
-                  );
-                }}
-              >
-                <h3 className="text-sm font-semibold text-ink">{C.addColumnTitle}</h3>
-                <Field label={C.columnName} name="name">
-                  <Input
-                    name="name"
-                    value={newName}
-                    maxLength={COLUMN_NAME_MAX}
-                    required
-                    data-testid="register-column-add-name"
-                    onChange={(event) => setNewName(event.target.value)}
-                  />
-                </Field>
-                <Field label={C.columnKind} name="kind">
-                  <Select
-                    name="kind"
-                    value={newKind}
-                    data-testid="register-column-add-kind"
-                    onChange={(event) => setNewKind(event.target.value as RegisterKind)}
-                  >
-                    {REGISTER_KINDS.map((kind) => (
-                      <option key={kind} value={kind}>
-                        {COLUMN_KIND_SPECS[kind].label}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                {newKind === "choice" ? (
-                  <Field label={M.choices} name="choices">
-                    <Textarea
-                      name="choices"
-                      rows={3}
-                      placeholder={M.choicesHint}
-                      value={newChoices}
-                      data-testid="register-column-add-choices"
-                      onChange={(event) => setNewChoices(event.target.value)}
-                    />
-                  </Field>
-                ) : null}
-                <DialogActions>
-                  <Button type="submit" pending={pending} data-testid="register-column-add-save">
-                    {C.add}
-                  </Button>
-                </DialogActions>
-              </form>
-            )
-          ) : null}
+        {layout.open ? (
+          <ColumnsEditor
+            {...props}
+            layout={layout}
+            onRenamed={(names) => {
+              setError(null);
+              if (saveOwnNames) setAsking(names);
+            }}
+          />
+        ) : null}
+      </Dialog>
+      <Dialog
+        open={asking !== null && !layout.open}
+        onOpenChange={(open) => !open && setAsking(null)}
+        title={C.everywhere.title}
+        description={C.everywhere.body}
+      >
+        <div data-testid="register-names-question">
+          <p className="text-sm text-ink-muted">{C.everywhere.later}</p>
           <ErrorSummary message={error} />
+          <DialogActions>
+            <Button variant="secondary" disabled={pending} onClick={() => setAsking(null)}>
+              {C.everywhere.no}
+            </Button>
+            <Button
+              pending={pending}
+              data-testid="register-names-question-yes"
+              onClick={reuseEverywhere}
+            >
+              {C.everywhere.yes}
+            </Button>
+          </DialogActions>
         </div>
       </Dialog>
+    </>
+  );
+}
+
+function ColumnsEditor({
+  layout,
+  everyProject = false,
+  can,
+  actions,
+  onRenamed,
+  ...space
+}: CustomColumnsProps & {
+  layout: TableLayoutProps;
+  /** Built-in names were saved: every name the list now has that is not a default one. */
+  onRenamed: (names: OwnNames) => void;
+}) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const now: ColumnsNow = { ...space, everyProject };
+  const { builtIns, columns } = now;
+  const { saveOwnNames } = actions;
+  const [drafts, setDrafts] = useState<ColumnDrafts>(NO_DRAFTS);
+  const [order, setOrder] = useState(() => layout.columns.map((column) => column.key));
+  const [height, setHeight] = useState(layout.rowHeight);
+  const [everywhere, setEverywhere] = useState(false);
+  const [deleting, setDeleting] = useState<RegisterColumn | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const nextId = useRef(0);
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  const inTable = orderColumns(layout.columns, order);
+  const keys = inTable.map((column) => column.key);
+  const elsewhere = builtIns.filter((column) => !keys.includes(column.key));
+  const ordered = keys.some((key, index) => layout.columns[index]?.key !== key);
+  const addedBy = new Map(columns.map((column) => [customCellField(column.ColumnId), column]));
+  const renamed = renamedBuiltIns(now, drafts);
+  const names = namesAfter(now, drafts);
+  const canAdd = can.create && !everyProject;
+
+  const fail = (message: string) => {
+    if (shown.current) setError(message);
+    else toast({ variant: "error", title: message });
+  };
+  const refresh = () => {
+    router.refresh();
+    notifySaved();
+  };
+
+  const save = () =>
+    startTransition(async () => {
+      setError(null);
+      if (hasBlankName(drafts)) return setError(C.nameRequired);
+      let named = false;
+      const asksFor = () => {
+        if (named && !everywhere) onRenamed(names);
+      };
+      const stop = (result: ActionResult<unknown>) => {
+        if (result.ok) return false;
+        refresh();
+        fail(failureMessage(result.error));
+        asksFor();
+        return true;
+      };
+      let current = now;
+      if (ordered && can.update && columns.length > 1) {
+        const ids = keys.flatMap((key) => addedBy.get(key)?.ColumnId ?? []);
+        const moved = await moveAddedColumns(columns, ids, actions.moveColumn);
+        if (stop(moved)) return;
+        if (moved.ok) current = { ...now, columns: moved.data };
+      }
+      const steps = columnSteps(current, drafts, actions);
+      for (const [index, step] of steps.entries()) {
+        if (stop(await step.run())) return;
+        setDrafts(step.saved);
+        if (renamed.length > 0 && index === (everyProject ? 0 : renamed.length - 1)) named = true;
+      }
+      if (everywhere && saveOwnNames) {
+        if (stop(await saveOwnNames({ everywhere: true, names }))) return;
+        toast({ variant: "success", title: C.everywhere.done });
+      }
+      if (ordered || height !== layout.rowHeight)
+        layout.onApply({ order: keys, rowHeight: height });
+      if (steps.length > 0 || everywhere || ordered) refresh();
+      asksFor();
+      layout.onOpenChange(false);
+    });
+
+  const rename = (key: string) => (name: string) =>
+    setDrafts((all) => ({ ...all, names: { ...all.names, [key]: name } }));
+
+  const row = (column: { key: string; header: string }, index: number | null) => {
+    const builtIn = builtIns.find((each) => each.key === column.key);
+    const added = addedBy.get(column.key);
+    return (
+      <ColumnRow
+        key={column.key}
+        place={index === null ? null : index + 1}
+        header={column.header}
+        name={builtIn || added ? (drafts.names[column.key] ?? column.header) : null}
+        defaultName={builtIn?.name}
+        testId={builtIn ? `register-label-${column.key}` : added ? "register-column" : undefined}
+        move={
+          index === null
+            ? null
+            : {
+                first: index === 0,
+                last: index === keys.length - 1,
+                onUp: () => setOrder(moveKey(keys, index, index - 1)),
+                onDown: () => setOrder(moveKey(keys, index, index + 1)),
+              }
+        }
+        canRename={can.update}
+        onRename={rename(column.key)}
+        onDelete={added && can.delete ? () => setDeleting(added) : undefined}
+      >
+        {added ? (
+          <AddedColumnDetails column={added} drafts={drafts} can={can} change={setDrafts} />
+        ) : null}
+      </ColumnRow>
+    );
+  };
+
+  return (
+    <>
+      <form
+        className="flex max-h-[70vh] flex-col gap-3"
+        data-testid="register-columns-dialog"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <p className="text-sm text-ink-muted">
+          {messages.datasheet.arrangeHint}
+          {can.update && columns.length > 1 ? ` ${M.sharedOrder}` : ""}
+        </p>
+        <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 py-0.5">
+          <ol className="flex flex-col gap-2" data-testid="column-order-list">
+            {inTable.map((column, index) => row(column, index))}
+            {elsewhere.map((column) =>
+              row(
+                {
+                  key: column.key,
+                  header:
+                    now.labels.find((label) => label.ColumnKey === column.key)?.Label ??
+                    column.name,
+                },
+                null,
+              ),
+            )}
+            {drafts.newColumns.map((column) => (
+              <NewColumnFields
+                key={column.id}
+                column={column}
+                onChange={(next) =>
+                  setDrafts((all) => ({
+                    ...all,
+                    newColumns: all.newColumns.map((each) => (each.id === next.id ? next : each)),
+                  }))
+                }
+                onRemove={() =>
+                  setDrafts((all) => ({
+                    ...all,
+                    newColumns: all.newColumns.filter((each) => each.id !== column.id),
+                  }))
+                }
+              />
+            ))}
+          </ol>
+          {!canAdd ? null : columns.length + drafts.newColumns.length >= MAX_REGISTER_COLUMNS ? (
+            <p className="text-sm text-ink-muted">{M.limit(MAX_REGISTER_COLUMNS)}</p>
+          ) : (
+            <button
+              type="button"
+              className={`${buttonClass("secondary", "compact")} self-start`}
+              data-testid="register-column-add"
+              onClick={() => {
+                const id = ++nextId.current;
+                setDrafts((all) => ({
+                  ...all,
+                  newColumns: [...all.newColumns, { id, name: "", kind: "text", choices: "" }],
+                }));
+              }}
+            >
+              {C.addColumn}
+            </button>
+          )}
+          {saveOwnNames && renamed.length === 0 && names.length > 0 ? (
+            <label className="flex min-h-10 items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                className="size-4 accent-(--accent)"
+                checked={everywhere}
+                data-testid="register-names-everywhere"
+                onChange={(event) => setEverywhere(event.target.checked)}
+              />
+              {C.everywhere.action}
+            </label>
+          ) : null}
+          <RowHeightField height={height} onChange={setHeight} />
+        </div>
+        <ErrorSummary message={error} />
+        <div className="flex flex-wrap justify-between gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending}
+            onClick={() => {
+              layout.onReset();
+              layout.onOpenChange(false);
+            }}
+          >
+            {messages.datasheet.resetLayout}
+          </Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" onClick={() => layout.onOpenChange(false)}>
+              {messages.actions.cancel}
+            </Button>
+            <Button type="submit" pending={pending} data-testid="register-columns-save">
+              {messages.actions.save}
+            </Button>
+          </div>
+        </div>
+      </form>
       <ConfirmDialog
         open={deleting !== null}
-        onOpenChange={(isOpen) => !isOpen && setDeleting(null)}
+        onOpenChange={(open) => !open && setDeleting(null)}
         title={C.deleteColumn}
         body={deleting ? M.deletePrompt(deleting.Name) : ""}
         confirmLabel={messages.actions.delete}
         pending={pending}
         onConfirm={() => {
           const column = deleting;
-          if (column)
-            run(
-              () =>
-                actions.deleteColumn({
-                  columnId: column.ColumnId,
-                  rowVer: column.RowVer,
-                }),
-              () => setDeleting(null),
-            );
+          if (!column) return;
+          startTransition(async () => {
+            setError(null);
+            const result = await actions.deleteColumn({
+              columnId: column.ColumnId,
+              rowVer: column.RowVer,
+            });
+            setDeleting(null);
+            if (!result.ok) return fail(failureMessage(result.error));
+            refresh();
+          });
         }}
       />
     </>

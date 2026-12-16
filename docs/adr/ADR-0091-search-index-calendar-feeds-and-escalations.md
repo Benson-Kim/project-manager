@@ -48,7 +48,7 @@ each is a new way to leak a record to someone who may not open it.
    visibility; absence comes from the team capacity rule (ADR-0090), so it is a name and a date only.
 
 5. **Calendar feeds by hashed link.** A subscription link carries a random secret; only its SHA-256
-   hash is stored (`app.CalendarFeedToken`). The link resolves only while it is not revoked, its user
+   hash is stored (`app.ProjectCalendarFeedToken`). The link resolves only while it is not revoked, its user
    is active and still reads the project, checked again on every fetch. A link is its maker's to list
    and revoke, at most ten live per person. A feed meant to leave the team is read with
    `@SharedOnly = 1`, which drops every Internal item and every absence.
@@ -75,6 +75,9 @@ each is a new way to leak a record to someone who may not open it.
 - Saves of the indexed kinds do slightly more work; cascades resync one project.
 - Access rules stay in the functions every other read uses, so a change there reaches search,
   calendar and alerts at once.
-- A calendar app polling a feed stamps the link's last use without an audit row.
+- A calendar app polling a feed stamps the link's last use, at most every five minutes, without an
+  audit row.
+- A link's times mean the zone of the person who made it, and it is answered the same way as a person's
+  own link (ADR-0086, section 5).
 - Deleting a record does not delete its new-style attachments; they stay counted and come back when
   the record is restored.

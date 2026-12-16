@@ -3,10 +3,12 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ActionResult } from "@/lib/action";
 import { clampWidth, COLUMN_WIDTH_MIN, RESIZE_STEP } from "@/lib/list-layout";
-import { optionColor, type LookupListKey } from "@/lib/lookup-lists";
+import { optionColor, type ListChoice, type LookupListKey } from "@/lib/lookup-lists";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { useFocusFirstInvalid } from "../form/use-focus-first-invalid";
+import { withAdded } from "../form/adding-combobox";
+import { OwnEvents } from "../form/own-events";
 import { EDIT_LIST, useLookupLists } from "../lookup-lists";
 import { TONES } from "../tones";
 import {
@@ -134,6 +136,8 @@ function CellControl<Row>({
   onCommitRich,
 }: CellControlProps<Row>) {
   const { lists } = useLookupLists();
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<readonly ListChoice[]>([]);
   const onKeyDown = (
     e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
   ) => {
@@ -176,6 +180,7 @@ function CellControl<Row>({
   if (editor.kind === "select") {
     // A coloured value tints its cell (migration 020).
     const tone = editor.list ? optionColor(lists[editor.list], value) : null;
+    const offered = withAdded(choices, added);
     const toneClass = tone ? `${TONES[tone].fill} font-medium` : "";
     return (
       <>
@@ -185,6 +190,10 @@ function CellControl<Row>({
           onChange={(e) => {
             if (e.target.value === EDIT_LIST) {
               onEditList?.();
+              return;
+            }
+            if (e.target.value === ADD_NEW) {
+              setAdding(true);
               return;
             }
             onChange(e.target.value);
@@ -198,17 +207,32 @@ function CellControl<Row>({
               {placeholder ?? editor.emptyLabel ?? messages.datasheet.noValue}
             </option>
           )}
-          {choices.map((choice) => (
+          {offered.map((choice) => (
             <option key={choice.value} value={choice.value}>
               {choice.label}
             </option>
           ))}
+          {editor.addNew ? <option value={ADD_NEW}>{`+ ${editor.addNew.label}`}</option> : null}
           {onEditList ? <option value={EDIT_LIST}>{messages.lookupLists.editInline}</option> : null}
         </select>
         <PrintValue
-          text={choices.find((choice) => choice.value === value)?.label ?? ""}
+          text={offered.find((choice) => choice.value === value)?.label ?? ""}
           className={toneClass}
         />
+        {adding && editor.addNew ? (
+          <OwnEvents>
+            {editor.addNew.dialog({
+              name: "",
+              onClose: () => setAdding(false),
+              onCreated: (option) => {
+                setAdded((all) => [...all, option]);
+                setAdding(false);
+                onChange(option.value);
+                if (commitSelect) onEnter(option.value);
+              },
+            })}
+          </OwnEvents>
+        ) : null}
       </>
     );
   }
@@ -255,6 +279,9 @@ function CellControl<Row>({
     </>
   );
 }
+
+/** The select choice that opens the dialog adding what is not listed yet. */
+const ADD_NEW = "__add-new__";
 
 /** An editable data cell: saves on Enter, on blur, or when a select changes; Esc restores. */
 export function DatasheetCell<Row>({

@@ -1,17 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { execProc } from "@/lib/db";
+import { hashFeedToken, isFeedTokenShape, newFeedToken } from "../feed-token";
 
 /**
- * Private calendar subscription links (ADR-0086 §2.1) — stored procedures only. The token is 32
- * random bytes, base64url; the database keeps only its SHA-256, so a stolen backup opens nothing.
+ * A person's private calendar subscription link (ADR-0086 §2.1) — stored procedures only. This
+ * table keeps the token's hash as hex text.
  */
-
-/** 32 bytes as base64url, no padding. */
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
-
-export const hashFeedToken = (token: string) => createHash("sha256").update(token).digest("hex");
-export const isFeedTokenShape = (token: string) => TOKEN_SHAPE.test(token);
 
 const feedRowSchema = z
   .object({ CreatedAtUtc: z.date(), LastUsedAtUtc: z.date().nullable() })
@@ -30,11 +24,13 @@ export async function getCalendarFeed(actorUserId: number): Promise<CalendarFeed
 /** A new link for the signed-in person, replacing any old one. The token is returned only here. */
 export async function createCalendarFeed(
   actorUserId: number,
+  timeZone: string,
 ): Promise<{ token: string; feed: CalendarFeed }> {
-  const token = randomBytes(32).toString("base64url");
+  const { token, hash } = newFeedToken();
   const [row] = await execProc("usp_CalendarFeed_Create", {
     ActorUserId: actorUserId,
-    TokenHash: hashFeedToken(token),
+    TokenHash: hash.toString("hex"),
+    TimeZone: timeZone,
   });
   return { token, feed: feedRowSchema.parse(row) };
 }
@@ -43,11 +39,16 @@ export async function revokeCalendarFeed(actorUserId: number): Promise<void> {
   await execProc("usp_CalendarFeed_Revoke", { ActorUserId: actorUserId });
 }
 
-/** Whose calendar a link's token opens: an active user's id, or null. */
-export async function resolveCalendarFeed(token: string): Promise<number | null> {
+/** Whose calendar a link's token opens, and whose clock its times mean; null for no active link. */
+export async function resolveCalendarFeed(
+  token: string,
+): Promise<{ userId: number; timeZone: string | null } | null> {
   if (!isFeedTokenShape(token)) return null;
-  const [row] = await execProc<{ UserId: number }>("usp_CalendarFeed_Resolve", {
-    TokenHash: hashFeedToken(token),
-  });
-  return row?.UserId ?? null;
+  const [row] = await execProc<{ UserId: number; TimeZone: string | null }>(
+    "usp_CalendarFeed_Resolve",
+    {
+      TokenHash: hashFeedToken(token).toString("hex"),
+    },
+  );
+  return row ? { userId: row.UserId, timeZone: row.TimeZone } : null;
 }

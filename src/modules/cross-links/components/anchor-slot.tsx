@@ -4,6 +4,7 @@ import { useState } from "react";
 import { messages } from "@/lib/messages";
 import type { CrossLinkItem } from "../schemas/cross-link";
 import { rowAnchorIdentity, type CrossLinkAnchorKind } from "../schemas/location";
+import { crossLinkKey } from "./board-stickies";
 import { useCrossLinkMenu } from "./context-menu-bridge";
 import { InlineLinkNote } from "./link-note";
 import { StickyMark, STICKY_MARK_TRIGGER } from "./sticky-mark";
@@ -47,7 +48,7 @@ export function AnchorSlot({
     : { entityId, subEntityId };
 
   const matchingLinks = ctx.links.filter((link) => {
-    if (link.here.anchorKey !== anchorKey) return false;
+    if (ctx.rowOfLink.get(crossLinkKey(link)) !== anchorKey) return false;
     if (wanted.entityId !== null && link.here.entityId !== wanted.entityId) return false;
     if (wanted.subEntityId !== null && link.here.subEntityId !== wanted.subEntityId) return false;
     return true;

@@ -49,11 +49,12 @@ export interface NextServerOptions {
   desktopToken?: string;
   /** Per-launch 256-bit secret enabling idle orphan-file sweeps via /api/internal/files/sweep. */
   sweepToken?: string;
-  /** Calendar sync: the sealed token key, the loopback port and the release's client IDs. */
+  /** Calendar sync: the sealed token key, the loopback port and the release's sign-in clients. */
   calendar?: {
     tokenKey: string | null;
     loopbackPort: number;
     googleClientId?: string;
+    googleClientSecret?: string;
     microsoftClientId?: string;
   };
   /** Optional resource-integrity gate verified before every server start/restart. */
@@ -130,7 +131,8 @@ export function nextServerEnv(
     UPLOADS_DIR: opts.uploadsDir ?? "",
     // Desktop on Windows scans uploads via Microsoft Defender; non-Windows dev shells have no MpCmdRun.
     AV_MODE: process.platform === "win32" ? "defender" : "disabled",
-    AV_ALLOW_UNSCANNED: process.platform === "win32" ? "" : "true",
+    // Defender cannot scan on a PC protected by another antivirus, which then checks files itself.
+    AV_ALLOW_UNSCANNED: "true",
     // Empty in the web edition, where the backup status page is not offered.
     BACKUP_STATUS_FILE: opts.backupStatusFiles?.machine ?? opts.backupStatusFiles?.user ?? "",
     BACKUP_STATUS_USER_FILE: opts.backupStatusFiles?.user ?? "",
@@ -138,6 +140,7 @@ export function nextServerEnv(
     CALENDAR_TOKEN_KEY: opts.calendar?.tokenKey ?? "",
     CALENDAR_LOOPBACK_PORT: opts.calendar ? String(opts.calendar.loopbackPort) : "",
     CALENDAR_GOOGLE_CLIENT_ID: opts.calendar?.googleClientId ?? "",
+    CALENDAR_GOOGLE_CLIENT_SECRET: opts.calendar?.googleClientSecret ?? "",
     CALENDAR_MICROSOFT_CLIENT_ID: opts.calendar?.microsoftClientId ?? "",
     TRUSTED_PROXY_COUNT: "0",
     NEXT_TELEMETRY_DISABLED: "1",

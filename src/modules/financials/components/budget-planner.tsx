@@ -106,12 +106,15 @@ export function BudgetPlanner({
   canCreate,
   canEdit,
   canDelete,
+  canAddSupplier = false,
   canEditTax = false,
 }: {
   sheet: SheetDto;
   canCreate: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  /** The viewer may add a supplier while picking one (suppliers:create). */
+  canAddSupplier?: boolean;
   /** financial-tax-invoices:update: the tax column's "Edit list…" edits the tax profiles. */
   canEditTax?: boolean;
 }) {
@@ -405,6 +408,7 @@ export function BudgetPlanner({
           onOpenChange={(open) => !open && setOpenId(null)}
           canEdit={canEdit}
           canDelete={canDelete}
+          canAddSupplier={canAddSupplier}
           inUse={withTransactions.has(opened.id)}
         />
       ) : null}

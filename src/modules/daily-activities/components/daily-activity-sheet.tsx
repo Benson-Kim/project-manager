@@ -1,5 +1,6 @@
 "use client";
 
+import { DeliverableCombobox } from "@/modules/key-deliverables/components/deliverable-combobox";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Attachments } from "@/components/ui/attachments/attachments";
@@ -42,7 +43,13 @@ import { PersonPicker } from "@/modules/people/components/person-picker";
 
 const T = messages.financialControl.time;
 
-/** A link select; a saved link missing from the options (hidden or since deleted) stays as is. */
+/** The choices, with a saved link they no longer hold (hidden or since deleted) kept as it is. */
+const withCurrent = (options: readonly LinkOption[], current: number | null): LinkOption[] =>
+  current === null || options.some((o) => o.value === String(current))
+    ? [...options]
+    : [{ value: String(current), label: `#${current}` }, ...options];
+
+/** A link select over those choices. */
 function LinkSelect({
   name,
   options,
@@ -52,12 +59,10 @@ function LinkSelect({
   options: readonly LinkOption[];
   current: number | null;
 }) {
-  const known = current === null || options.some((o) => o.value === String(current));
   return (
     <Select name={name} defaultValue={current === null ? "" : String(current)}>
       <option value="">{T.noLink}</option>
-      {known ? null : <option value={String(current)}>{`#${current}`}</option>}
-      {options.map((o) => (
+      {withCurrent(options, current).map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
         </option>
@@ -375,10 +380,17 @@ export function DailyActivitySheet({
                     name="keyDeliverableId"
                     errors={form.errors.keyDeliverableId}
                   >
-                    <LinkSelect
+                    <DeliverableCombobox
+                      key={linkOptions.keyDeliverables.length > 0 ? "loaded" : "loading"}
+                      projectId={activity?.ProjectId ?? projectId ?? 0}
                       name="keyDeliverableId"
-                      options={linkOptions.keyDeliverables}
-                      current={activity?.KeyDeliverableId ?? null}
+                      options={withCurrent(
+                        linkOptions.keyDeliverables,
+                        activity?.KeyDeliverableId ?? null,
+                      )}
+                      defaultValue={String(activity?.KeyDeliverableId ?? "")}
+                      emptyLabel={T.noLink}
+                      onSelect={canEdit ? markDirty : undefined}
                     />
                   </Field>
                   <Field label={T.boardCard} name="boardCardId" errors={form.errors.boardCardId}>

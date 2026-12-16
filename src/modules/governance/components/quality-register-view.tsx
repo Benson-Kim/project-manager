@@ -1,5 +1,6 @@
 "use client";
 
+import { DeliverableCombobox } from "@/modules/key-deliverables/components/deliverable-combobox";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -106,6 +107,7 @@ const qualityFormOf = (record: QualityRecord): QualityFormState => ({
 });
 
 function QualityForm({
+  projectId,
   initial,
   deliverables,
   stages,
@@ -115,6 +117,7 @@ function QualityForm({
   onCancel,
   onSubmit,
 }: {
+  projectId: number;
   initial: QualityFormState;
   deliverables: PickerOption[];
   stages: PickerOption[];
@@ -131,16 +134,13 @@ function QualityForm({
   return (
     <div className="mt-4 grid gap-4 sm:grid-cols-2">
       <Field label={L.product} name="keyDeliverableId">
-        <Select
-          value={form.keyDeliverableId}
-          onChange={(e) => set("keyDeliverableId", e.target.value)}
-        >
-          {deliverables.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+        <DeliverableCombobox
+          projectId={projectId}
+          name="keyDeliverableId"
+          defaultValue={form.keyDeliverableId}
+          options={deliverables.map((d) => ({ value: String(d.id), label: d.label }))}
+          onSelect={(option) => set("keyDeliverableId", option?.value ?? "")}
+        />
       </Field>
       <Field label={L.stage} name="stageId">
         <OptionSelect
@@ -475,6 +475,7 @@ export function QualityRegisterView({
         <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
           <h3 className="text-sm font-semibold tracking-tight text-ink">{L.newRecord}</h3>
           <QualityForm
+            projectId={projectId}
             initial={emptyQualityForm(deliverables)}
             deliverables={deliverables}
             stages={stages}
@@ -540,6 +541,7 @@ export function QualityRegisterView({
 
           {editingId === record.qualityRecordId ? (
             <QualityForm
+              projectId={projectId}
               initial={qualityFormOf(record)}
               deliverables={deliverables}
               stages={stages}

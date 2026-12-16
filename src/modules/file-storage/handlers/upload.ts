@@ -216,7 +216,7 @@ export async function handleUpload(
       logRefusal("files", scan.unavailable ? "scan-unavailable" : "malware-detected");
       console.warn(`[files.upload] scan refused a file: ${singleLine(scan.reason)}`);
       return scan.unavailable
-        ? fail(503, "INTERNAL", messages.attachments.errors.refused)
+        ? fail(503, "INTERNAL", messages.attachments.errors.notChecked)
         : fail(422, "VALIDATION", messages.attachments.errors.refused);
     }
 

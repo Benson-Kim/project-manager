@@ -144,7 +144,8 @@ export interface ManagedColumn extends CustomColumnDef {
 }
 
 /**
- * "Columns": rename each added column, move it left or right, or delete it with its values. The
+ * "Columns": rename the added columns with one Save, move one left or right, or delete it with its
+ * values. The
  * delete states its consequence first; the owner decides who may delete.
  */
 export function ColumnsButton({
@@ -175,6 +176,18 @@ export function ColumnsButton({
     });
 
   const nameOf = (column: ManagedColumn) => names[column.id] ?? column.name;
+  const renamed = columns.filter((column) => nameOf(column).trim() !== column.name);
+
+  const save = () =>
+    startTransition(async () => {
+      setError(null);
+      if (renamed.some((column) => nameOf(column).trim() === "")) return setError(M.nameRequired);
+      for (const column of renamed) {
+        const result = await onRename(column, nameOf(column));
+        if (!result.ok) return setError(failureMessage(result.error));
+      }
+      setOpen(false);
+    });
 
   return (
     <>
@@ -191,72 +204,75 @@ export function ColumnsButton({
         {M.columns}
       </button>
       <Dialog open={open} onOpenChange={setOpen} title={M.columnsTitle} description={M.columnsHint}>
-        <div className="flex flex-col gap-2" data-testid="columns-dialog">
-          {columns.length === 0 ? <p className="text-sm text-ink-muted">{M.noColumns}</p> : null}
-          {columns.map((column, index) => (
-            <form
-              key={column.id}
-              className="flex items-center gap-1"
-              data-testid="columns-dialog-row"
-              onSubmit={(event) => {
-                event.preventDefault();
-                run(() => onRename(column, nameOf(column)));
-              }}
-            >
-              <Input
-                aria-label={M.columnName}
-                className="min-w-0 flex-1"
-                value={nameOf(column)}
-                maxLength={COLUMN_NAME_MAX}
-                required
-                data-testid="columns-dialog-name"
-                onChange={(event) => setNames({ ...names, [column.id]: event.target.value })}
-              />
-              <span className="w-24 shrink-0 truncate text-xs text-ink-muted">
-                {COLUMN_KIND_SPECS[column.kind].label}
-              </span>
-              <button
-                type="submit"
-                className={buttonClass("secondary", "compact")}
-                disabled={pending || nameOf(column).trim() === column.name}
-                data-testid="columns-dialog-save"
+        <form
+          className="flex max-h-[70vh] flex-col gap-2"
+          data-testid="columns-dialog"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <div className="-mx-1 flex min-h-0 flex-col gap-2 overflow-y-auto px-1 py-0.5">
+            {columns.length === 0 ? <p className="text-sm text-ink-muted">{M.noColumns}</p> : null}
+            {columns.map((column, index) => (
+              <div
+                key={column.id}
+                className="flex items-center gap-1"
+                data-testid="columns-dialog-row"
               >
-                {M.save}
-              </button>
-              <button
-                type="button"
-                className={buttonClass("ghost", "compact")}
-                aria-label={`${M.moveLeft}: ${column.name}`}
-                disabled={pending || index === 0}
-                onClick={() => run(() => onMove(column, -1))}
-              >
-                ←
-              </button>
-              <button
-                type="button"
-                className={buttonClass("ghost", "compact")}
-                aria-label={`${M.moveRight}: ${column.name}`}
-                disabled={pending || index === columns.length - 1}
-                onClick={() => run(() => onMove(column, 1))}
-              >
-                →
-              </button>
-              {canDelete ? (
+                <Input
+                  aria-label={M.columnName}
+                  className="min-w-0 flex-1"
+                  value={nameOf(column)}
+                  maxLength={COLUMN_NAME_MAX}
+                  required
+                  data-testid="columns-dialog-name"
+                  onChange={(event) => setNames({ ...names, [column.id]: event.target.value })}
+                />
+                <span className="w-24 shrink-0 truncate text-xs text-ink-muted">
+                  {COLUMN_KIND_SPECS[column.kind].label}
+                </span>
                 <button
                   type="button"
-                  className={buttonClass("danger", "compact")}
-                  aria-label={`${M.deleteColumn}: ${column.name}`}
-                  disabled={pending}
-                  data-testid="columns-dialog-delete"
-                  onClick={() => setDeleting(column)}
+                  className={buttonClass("ghost", "compact")}
+                  aria-label={`${M.moveLeft}: ${column.name}`}
+                  disabled={pending || index === 0}
+                  onClick={() => run(() => onMove(column, -1))}
                 >
-                  ×
+                  ←
                 </button>
-              ) : null}
-            </form>
-          ))}
+                <button
+                  type="button"
+                  className={buttonClass("ghost", "compact")}
+                  aria-label={`${M.moveRight}: ${column.name}`}
+                  disabled={pending || index === columns.length - 1}
+                  onClick={() => run(() => onMove(column, 1))}
+                >
+                  →
+                </button>
+                {canDelete ? (
+                  <button
+                    type="button"
+                    className={buttonClass("danger", "compact")}
+                    aria-label={`${M.deleteColumn}: ${column.name}`}
+                    disabled={pending}
+                    data-testid="columns-dialog-delete"
+                    onClick={() => setDeleting(column)}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
           <ErrorSummary message={error} />
-        </div>
+          <DialogActions onCancel={() => setOpen(false)}>
+            <Button type="submit" pending={pending} data-testid="columns-dialog-save">
+              {M.save}
+            </Button>
+          </DialogActions>
+        </form>
       </Dialog>
       <ConfirmDialog
         open={deleting !== null}

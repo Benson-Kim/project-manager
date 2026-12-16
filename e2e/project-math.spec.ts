@@ -160,12 +160,15 @@ test("a picked currency shows its symbol on the figures", async ({ page }) => {
   await expect(page.getByTestId("cost-total")).toHaveText(/^−?£/);
 });
 
-test("the cards never scroll the page sideways at 360 px", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto(URL);
-  await expect(card(page, EV.name)).toBeVisible();
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
-});
+for (const width of [320, 360])
+  test(`the cards never scroll the page sideways at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(URL);
+    await expect(card(page, EV.name)).toBeVisible();
+    // The currencies arrive with hydration, and the longest name decides how wide their box asks to be.
+    await expect(page.getByRole("option", { name: /^AFN/ })).toBeAttached();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });

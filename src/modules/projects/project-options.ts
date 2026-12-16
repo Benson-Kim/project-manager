@@ -88,11 +88,14 @@ export function filteredProjectId(filter: ProjectFilter): number | null {
 }
 
 /**
- * The one space a `?project=` filter narrows the list to — a project, or the shared space of the
- * records that belong to none — or null when it shows every project at once. The list's own column
- * names and added columns belong to a space, so this is what decides whose columns it shows.
+ * Whose column names and added columns a `?project=` filter makes the list show: a project's, the
+ * shared space's for the records that belong to none, or, when it shows every project at once, the
+ * viewer's own names (`everyProject`).
  */
-export function filteredSpace(filter: ProjectFilter): { projectId: number | null } | null {
-  if (filter.kind === "all") return null;
+export function filteredSpace(filter: ProjectFilter): {
+  projectId: number | null;
+  everyProject?: boolean;
+} {
+  if (filter.kind === "all") return { projectId: null, everyProject: true };
   return { projectId: filter.kind === "project" ? filter.projectId : null };
 }

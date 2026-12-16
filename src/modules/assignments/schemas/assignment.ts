@@ -14,8 +14,8 @@ const isoDay = z
 export const assignmentRowSchema = z
   .object({
     AssignmentId: z.number().int().positive(),
-    ProjectId: z.number().int().positive(),
-    ProjectName: z.string(),
+    ProjectId: z.number().int().positive().nullable(),
+    ProjectName: z.string().nullable(),
     EntityName: z.string(),
     EntityId: z.number().int().positive(),
     WorkTitle: z.string(),
@@ -82,13 +82,23 @@ const SEGMENT: Record<AssignedEntity, { segment: string; param: string | null }>
   ResponsibilityAssignment: { segment: "responsibility", param: null },
 };
 
+/** The pages of the registers that also hold work outside any project. */
+const PROJECTLESS_PATH: Partial<Record<AssignedEntity, string>> = {
+  TodoItem: "/todo",
+  DailyActivity: "/daily-activities",
+  BoardCard: "/boards",
+};
+
 /** Where a piece of work lives: the record itself where its section opens one from the address. */
 export function assignmentHref(
   assignment: Pick<Assignment, "projectId" | "entityName" | "entityId">,
 ): string {
   const entity = assignedEntity(assignment.entityName);
-  const base = `/projects/${assignment.projectId}`;
-  if (!entity) return base;
+  const { projectId, entityId } = assignment;
+  const home = projectId === null ? "/" : `/projects/${projectId}`;
+  if (!entity) return home;
   const { segment, param } = SEGMENT[entity];
-  return param ? `${base}/${segment}?${param}=${assignment.entityId}` : `${base}/${segment}`;
+  const path = projectId === null ? PROJECTLESS_PATH[entity] : `${home}/${segment}`;
+  if (!path) return home;
+  return param ? `${path}?${param}=${entityId}` : path;
 }

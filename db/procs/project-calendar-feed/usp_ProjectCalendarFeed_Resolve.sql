@@ -1,12 +1,13 @@
--- usp_CalendarFeedToken_Resolve — who a calendar subscription link reads as (ADR-0091). Called by
+-- usp_ProjectCalendarFeed_Resolve — who a calendar subscription link reads as (ADR-0091). Called by
 -- the feed endpoint with the SHA-256 hash of the secret in the link; the secret never reaches SQL.
--- Answers UserId, ProjectId only while the link is not revoked, its user is active, its project is
+-- Answers UserId, ProjectId and the zone its times mean only while the link is not revoked, its user is active, its project is
 -- live and the user can still read the project; otherwise no row. Every check runs again on every
 -- fetch, so taking someone off a project or turning their account off stops their feed at once.
--- A link that resolves has LastUsedAtUtc stamped (no audit row: a calendar app polls it often).
+-- A link that resolves has LastUsedAtUtc stamped, at most every 5 minutes (no audit row: a calendar
+-- app polls it often).
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_CalendarFeedToken_Resolve
+CREATE OR ALTER PROCEDURE dbo.usp_ProjectCalendarFeed_Resolve
     @TokenHash BINARY(32)
 AS
 BEGIN
@@ -16,10 +17,10 @@ BEGIN
     IF @TokenHash IS NULL OR DATALENGTH(@TokenHash) <> 32
         RETURN;
 
-    DECLARE @Found TABLE (CalendarFeedTokenId INT NOT NULL, UserId INT NOT NULL, ProjectId INT NOT NULL);
+    DECLARE @Found TABLE (CalendarFeedTokenId INT NOT NULL, UserId INT NOT NULL, ProjectId INT NOT NULL, TimeZone NVARCHAR(64) NULL);
 
-    INSERT INTO @Found (CalendarFeedTokenId, UserId, ProjectId)
-    SELECT t.CalendarFeedTokenId, t.UserId, t.ProjectId
+    INSERT INTO @Found (CalendarFeedTokenId, UserId, ProjectId, TimeZone)
+    SELECT t.CalendarFeedTokenId, t.UserId, t.ProjectId, t.TimeZone
     FROM app.ProjectCalendarFeedToken AS t
     JOIN auth.[User] AS u ON u.UserId = t.UserId AND u.IsActive = 1 AND u.IsDeleted = 0
     JOIN auth.Role AS r ON r.RoleId = u.RoleId
@@ -35,8 +36,9 @@ BEGIN
     UPDATE t
     SET LastUsedAtUtc = SYSUTCDATETIME()
     FROM app.ProjectCalendarFeedToken AS t
-    JOIN @Found AS f ON f.CalendarFeedTokenId = t.CalendarFeedTokenId;
+    JOIN @Found AS f ON f.CalendarFeedTokenId = t.CalendarFeedTokenId
+    WHERE t.LastUsedAtUtc IS NULL OR t.LastUsedAtUtc < DATEADD(MINUTE, -5, SYSUTCDATETIME());
 
-    SELECT UserId, ProjectId FROM @Found;
+    SELECT UserId, ProjectId, TimeZone FROM @Found;
 END;
 GO

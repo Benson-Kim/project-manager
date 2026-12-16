@@ -51,7 +51,9 @@ test("a product is described, listed, counted and approved", async ({ page }) =>
   await page.getByTestId("new-product").click();
   const sheet = page.getByRole("dialog", { name: L.newItem });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByTestId("product-deliverable")).toContainText(product);
+  await expect(sheet.getByRole("combobox", { name: L.product, exact: true })).toHaveValue(
+    `1 ${product}`,
+  );
   await expect(sheet.getByTestId("product-target-date")).toHaveValue("2027-03-31");
   await sheet.getByTestId("product-type").selectOption("Management");
   const owner = sheet.getByTestId("person-picker").first().getByRole("combobox");
@@ -76,8 +78,26 @@ test("a product is described, listed, counted and approved", async ({ page }) =>
   await page.getByTestId("new-product").click();
   const again = page.getByRole("dialog", { name: L.newItem });
   await expect(again.getByTestId("product-nothing-to-describe")).toHaveText(L.allDescribed);
+
+  // One the plan does not have yet is added from the box, and picked with its own date.
+  const second = `E2E second product ${stamp}`;
+  const box = again.getByRole("combobox", { name: L.product, exact: true });
+  await box.fill(second);
+  await again.getByTestId("combobox-add-new").filter({ visible: true }).click();
+  const adding = page.getByTestId("deliverable-quick-form");
+  await expect(adding.getByLabel(messages.keyDeliverables.deliverable)).toHaveValue(second);
+  await adding.getByLabel(messages.keyDeliverables.deadline).fill("2027-04-30");
+  await adding.getByTestId("deliverable-quick-save").click();
+  await expect(adding).toBeHidden({ timeout: 15_000 });
+  await expect(box).toHaveValue(second);
+  await expect(again.getByTestId("product-target-date")).toHaveValue("2027-04-30");
   await again.getByRole("button", { name: messages.actions.cancel }).click();
-  await expect(again).toBeHidden();
+  // The picked product is an unsaved change, so leaving asks first.
+  await page
+    .getByRole("dialog", { name: messages.feedback.unsavedChangesTitle })
+    .getByRole("button", { name: messages.feedback.discard })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // The product is named as the plan numbers it: "1 E2E product …".
   await row.getByRole("button", { name: L.edit(`1 ${product}`), exact: true }).click();

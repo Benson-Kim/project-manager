@@ -3,6 +3,7 @@ import { buildWbs, type WbsItem } from "@/modules/key-deliverables/schemas/wbs";
 import { messages } from "@/lib/messages";
 import {
   productCatalog,
+  withAddedProducts,
   productChoices,
   productTiles,
   workPackagesWithChoices,
@@ -221,6 +222,18 @@ describe("the plan as the register reads it", () => {
     expect(productChoices(catalog, 1, described, null).map((p) => p.id)).toEqual([12, 121]);
     expect(productChoices(catalog, 1, described, 11).map((p) => p.id)).toEqual([11, 12, 121]);
     expect(productChoices(catalog, null, new Set(), null)).toHaveLength(4);
+  });
+
+  it("offers a product added from the sheet until the plan itself holds it", () => {
+    const catalog = productCatalog(plan());
+    const added = [
+      { id: 13, label: "Tests", workPackageId: 1, plannedDate: "2027-02-01" },
+      { id: 3, label: "Handover", workPackageId: 3, plannedDate: null },
+    ];
+    const merged = withAddedProducts(catalog, added);
+    expect(productChoices(merged, 1, new Set([11, 12, 121]), null)).toEqual([added[0]]);
+    expect(merged.workPackages.at(-1)).toEqual({ id: 3, label: "Handover" });
+    expect(withAddedProducts(merged, added)).toBe(merged);
   });
 
   it("offers only the work packages that still have a product to describe", () => {

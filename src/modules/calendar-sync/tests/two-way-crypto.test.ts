@@ -124,19 +124,29 @@ describe("calendar sync configuration", () => {
     expect(providerReady(keyOnly, "icloud")).toBe(true);
   });
 
-  it("uses the loopback address on the desktop and the server address otherwise", () => {
+  it("uses each provider's loopback address on the desktop and the server address otherwise", () => {
     const desktop = readCalendarSyncConfig({
       CALENDAR_TOKEN_KEY: key,
       CALENDAR_LOOPBACK_PORT: "41234",
       CALENDAR_MICROSOFT_CLIENT_ID: "client-a",
     });
-    expect(desktop.redirectUri).toBe("http://127.0.0.1:41234/callback");
+    expect(desktop.redirectUris).toEqual({
+      google: "http://127.0.0.1:41234/callback",
+      microsoft: "http://localhost:41234/callback",
+    });
     expect(providerReady(desktop, "microsoft")).toBe(true);
     expect(desktop.clients.microsoft).toEqual({ clientId: "client-a", clientSecret: null });
 
     const server = readCalendarSyncConfig({ AUTH_URL: "https://pm.example.org/app" });
-    expect(server.redirectUri).toBe("https://pm.example.org/api/calendar-sync/callback");
-    expect(readCalendarSyncConfig({ AUTH_URL: "http://pm.example.org" }).redirectUri).toBeNull();
-    expect(readCalendarSyncConfig({ CALENDAR_LOOPBACK_PORT: "70000" }).redirectUri).toBeNull();
+    const callback = "https://pm.example.org/api/calendar-sync/callback";
+    expect(server.redirectUris).toEqual({ google: callback, microsoft: callback });
+    const local = readCalendarSyncConfig({ AUTH_URL: "http://localhost:3000" });
+    const localCallback = "http://localhost:3000/api/calendar-sync/callback";
+    expect(local.redirectUris).toEqual({ google: localCallback, microsoft: localCallback });
+    const none = { google: null, microsoft: null };
+    expect(readCalendarSyncConfig({ AUTH_URL: "http://pm.example.org" }).redirectUris).toEqual(
+      none,
+    );
+    expect(readCalendarSyncConfig({ CALENDAR_LOOPBACK_PORT: "70000" }).redirectUris).toEqual(none);
   });
 });

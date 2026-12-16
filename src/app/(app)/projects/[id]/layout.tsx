@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProjectSectionNav } from "@/components/shell/project-section-nav";
 import { allowedModulesMap } from "@/components/shell/project-sections";
+import { AddDeliverableRight } from "@/components/ui/form/add-rights";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
@@ -46,7 +47,9 @@ export default async function ProjectWorkspaceLayout({
         />
       </div>
       <div data-print-bare className="flex flex-col flex-1 py-6 sm:py-8">
-        {children}
+        <AddDeliverableRight projectId={projectId} allowed={allows("key-deliverables:create")}>
+          {children}
+        </AddDeliverableRight>
       </div>
     </div>
   );

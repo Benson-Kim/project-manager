@@ -299,14 +299,16 @@ export const scheduleTodoItemAction = action({
   },
 });
 
-/** Every other to-do on the user's planner booked across this slot (slots never pass midnight). */
+/** Every other to-do on the user's planner booked across this slot (one may run on past midnight). */
 export const findScheduleOverlapsAction = action({
   name: "todo-items.findScheduleOverlaps",
   schema: scheduleOverlapsInput,
   permission: "todo-items:read",
   handler: async (input, ctx) => {
-    const day = input.start.slice(0, 10);
-    const entries = await listTodoSchedule({ from: day, to: day }, ctx.session.userId);
+    const entries = await listTodoSchedule(
+      { from: input.start.slice(0, 10), to: input.end.slice(0, 10) },
+      ctx.session.userId,
+    );
     const overlaps = findOverlaps(input, entries, input.todoItemId);
     return {
       overlaps: overlaps.map(({ title, start, end }) => ({ title, start, end })),

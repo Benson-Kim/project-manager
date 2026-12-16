@@ -6,6 +6,7 @@ import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
+import { AddingCombobox, type AddNew } from "@/components/ui/form/adding-combobox";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { useToast } from "@/components/ui/toast";
@@ -13,6 +14,7 @@ import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 import { listPeopleAction } from "@/modules/people/actions";
+import { PersonFormDialog } from "@/modules/people/components/person-form-dialog";
 import type { Person } from "@/modules/people/schemas/person";
 import { createNonWorkingDaysAction, deleteNonWorkingDayAction } from "../actions/non-working-days";
 import { monthGrid } from "../calendar";
@@ -33,6 +35,19 @@ import {
 } from "./non-working-day-mark";
 
 const N = messages.todoItems.nonWorkingDays;
+const ADD_PERSON: AddNew = {
+  label: messages.people.picker.addPerson,
+  dialog: ({ name, onCreated, onClose }) => (
+    <PersonFormDialog
+      person={null}
+      canEditAll
+      canSetRate
+      initialName={name}
+      onCreated={(p) => onCreated({ value: String(p.personId), label: p.displayName })}
+      onClose={onClose}
+    />
+  ),
+};
 const WEEKDAYS = messages.todoItems.repeat.weekdays;
 
 /**
@@ -94,8 +109,9 @@ function DayPicker({
   const [kind, setKind] = useState<NonWorkingDayKind>("vacation");
   const [icon, setIcon] = useState<NonWorkingDayIcon>(DEFAULT_NON_WORKING_DAY_ICON.vacation);
   const [note, setNote] = useState("");
-  // ADR-0089: whose days these are — the viewer's own ("me"), or a person's time off.
-  const [who, setWho] = useState<"me" | number>("me");
+  // ADR-0089: whose days these are — the viewer's own ("me"), or a person's time off; null while
+  // the box names nobody, when nothing can be saved.
+  const [who, setWho] = useState<"me" | number | null>("me");
   const [people, setPeople] = useState<readonly Person[]>([]);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -123,7 +139,7 @@ function DayPicker({
         who === "me"
           ? days
           : days
-              .filter((d) => d.scope === "holiday" || d.personId === who)
+              .filter((d) => d.scope === "holiday" || (who !== null && d.personId === who))
               .map((d) => (d.scope === "person" ? { ...d, scope: "own" as const } : d)),
         grid.window,
       ),
@@ -347,23 +363,21 @@ function DayPicker({
 
       {kind !== "holiday" ? (
         <Field label={N.whoLabel} name="nonWorkingWho">
-          <Select
-            value={String(who)}
-            disabled={pending}
-            data-testid="non-working-who"
-            onChange={(event) => {
-              const value = event.target.value;
-              setWho(value === "me" ? "me" : Number(value));
+          <AddingCombobox
+            name="nonWorkingWho"
+            defaultValue={String(who ?? "")}
+            options={[
+              { value: "me", label: N.me },
+              ...people.map((p) => ({ value: String(p.personId), label: p.displayName })),
+            ]}
+            onSelect={(option) => {
+              setWho(!option ? null : option.value === "me" ? "me" : Number(option.value));
               setPicked([]);
             }}
-          >
-            <option value="me">{N.me}</option>
-            {people.map((person) => (
-              <option key={person.personId} value={person.personId}>
-                {person.displayName}
-              </option>
-            ))}
-          </Select>
+            // A person just added is on no project yet, and only an administrator may set time
+            // off for someone on none of their projects (ADR-0090).
+            add={canSetHoliday ? ADD_PERSON : undefined}
+          />
         </Field>
       ) : null}
       {kind !== "holiday" && people.length === 0 ? (
@@ -419,7 +433,12 @@ function DayPicker({
         <Button
           type="button"
           onClick={save}
-          disabled={pending || picked.length === 0 || picked.length > MAX_NON_WORKING_DAYS_PER_SAVE}
+          disabled={
+            pending ||
+            who === null ||
+            picked.length === 0 ||
+            picked.length > MAX_NON_WORKING_DAYS_PER_SAVE
+          }
           data-testid="non-working-save"
         >
           {N.save}

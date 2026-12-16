@@ -1162,6 +1162,7 @@ function ItemBox({
     <div
       role="treeitem"
       data-wbs-box={id}
+      data-cl-place={`row:${id}`}
       data-wbs-drop={id}
       data-wbs-axis={axis}
       data-testid={`wbs-box-${id}`}

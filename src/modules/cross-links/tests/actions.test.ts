@@ -243,6 +243,31 @@ describe("cross-links server actions, repository parameter whitelists, and licen
     });
   });
 
+  it("keeps how far a note was dragged from its words, on the end it was dragged at", async () => {
+    mockExecProc.mockResolvedValue([
+      { ...SAMPLE_LINK_ROW, EndBQuote: "the archive folder", EndBWordsX: -30, EndBWordsY: 45 },
+    ]);
+    const moved = await updateCrossLinkAction({
+      crossLinkId: 11,
+      linkTitle: "Follow-up",
+      noteText: null,
+      color: "sky",
+      side: "B",
+      posX: 50,
+      posY: 60,
+      fromWords: { x: -30, y: 45 },
+      rowVer: 3,
+    });
+    expect(mockExecProc).toHaveBeenCalledWith(
+      "usp_CrossLink_Update",
+      expect.objectContaining({ Side: "B", PosX: 50, PosY: 60, WordsX: -30, WordsY: 45 }),
+    );
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expect(moved.data.endB.fromWords).toEqual({ x: -30, y: 45 });
+    expect(moved.data.endA.fromWords).toBeNull();
+  });
+
   it("hides one end of a link, and refuses to hide without saying which end", async () => {
     mockExecProc.mockResolvedValue([SAMPLE_LINK_ROW]);
     const hidden = await updateCrossLinkAction({

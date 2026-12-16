@@ -12,7 +12,7 @@ import { messages } from "@/lib/messages";
 import { DIAGRAM_LIMITS, poolHeight, type BpmnLane, type BpmnPool } from "../model/diagram";
 import { LANE_HEADER, laneRects, POOL_HEADER } from "../model/edit";
 import { InlineText, useBoard } from "./board-context";
-import { POOL_DRAG_HANDLE } from "./board-model";
+import { boardAnchorKey, POOL_DRAG_HANDLE } from "./board-model";
 
 const M = messages.bpmn;
 
@@ -81,6 +81,7 @@ export function PoolNode({ data, selected }: NodeProps<PoolFlowNode>) {
       />
       <div
         data-testid="bpmn-pool-header"
+        data-cl-place={boardAnchorKey("pool", pool.id)}
         title={pool.name}
         className={`${HEADER} left-0`}
         style={{ width: POOL_HEADER, pointerEvents: "auto" }}

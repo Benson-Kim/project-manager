@@ -1,5 +1,6 @@
 import { AppError } from "@/lib/errors";
 import { dayInZone, isValidTimeZone } from "@/lib/local-time";
+import { messages } from "@/lib/messages";
 import { publicOrigin } from "./feed-origin";
 import { loadTodoEvents } from "./load-todo-events";
 import {
@@ -8,6 +9,8 @@ import {
   getConnectionForSync,
   listEventLinks,
   recordSync,
+  recordSyncAttempt,
+  setConnectionCalendar,
 } from "./repository/calendar-connection";
 import { feedWindow } from "./todo-events";
 import { CalendarError, type CalendarPort } from "./two-way/calendar-port";
@@ -21,7 +24,8 @@ import { runSync } from "./two-way/sync-run";
 import { createTodoMover } from "./two-way/todo-mover";
 import { SealedValueError, type TokenCipher } from "./two-way/token-crypto";
 
-export const RECONNECT_MESSAGE = "Connect the calendar again.";
+export const RECONNECT_MESSAGE = messages.calendarSync.twoWay.reconnect;
+export const UNEXPECTED_FAILURE = "The sync stopped unexpectedly.";
 
 export type SyncDeps = {
   config: CalendarSyncConfig;
@@ -62,8 +66,11 @@ async function syncOnce(
   calendarConnectionId: number,
   deps: SyncDeps,
 ): Promise<SyncResult> {
-  const connection = await getConnectionForSync(actorUserId, calendarConnectionId);
-  if (!providerReady(deps.config, connection.provider)) return { state: "not-set-up" };
+  let connection = await getConnectionForSync(actorUserId, calendarConnectionId);
+  if (!providerReady(deps.config, connection.provider)) {
+    await recordAttemptQuietly(actorUserId, connection, null);
+    return { state: "not-set-up" };
+  }
   const zone =
     deps.reportedZone && isValidTimeZone(deps.reportedZone)
       ? deps.reportedZone
@@ -76,6 +83,7 @@ async function syncOnce(
     if (err instanceof SealedValueError && deps.config.keyPerComputer)
       return { state: "elsewhere" };
     if (needsReconnect(err)) return markReconnect(actorUserId, connection);
+    await recordAttemptQuietly(actorUserId, connection, failureText(err));
     throw err;
   }
 
@@ -91,10 +99,17 @@ async function syncOnce(
         today,
         origin: publicOrigin(),
       }),
-      listEventLinks(actorUserId, calendarConnectionId),
+      listEventLinks(actorUserId, calendarConnectionId, window.from),
     ]);
     const outcome = await runSync({
       port: opened.port,
+      store: {
+        setCalendar: async (calendarId) => {
+          const rowVer = await setConnectionCalendar(actorUserId, connection, calendarId);
+          connection = { ...connection, calendarId, cursor: null, rowVer };
+        },
+        saveLinks: (changes) => applyLinkChanges(actorUserId, calendarConnectionId, changes),
+      },
       calendarId: connection.calendarId,
       cursor: connection.cursor,
       links,
@@ -103,7 +118,9 @@ async function syncOnce(
       window,
       mover: createTodoMover({ actorUserId, timeZone: zone, wanted, now: deps.now }),
     });
-    await applyLinkChanges(actorUserId, calendarConnectionId, outcome.linkChanges);
+    // The account was just read, so a refusal here is about one event, not a reason to reconnect.
+    if (outcome.stoppedBy && !outcome.progressed)
+      throw new CalendarError("unavailable", outcome.stoppedBy.message);
     await recordQuietly(actorUserId, connection, {
       status: "active",
       cursor: outcome.cursor,
@@ -111,18 +128,17 @@ async function syncOnce(
       lastError: null,
       sealedRefreshToken: sealRotated(connection, deps, opened.rotatedToken),
       timeZone: zone === connection.timeZone ? null : zone,
+      linksBefore: outcome.stoppedBy ? null : window.from,
     });
-    return { state: outcome.incomplete ? "partial" : "synced", movedBack: outcome.movedBack };
+    return { state: outcome.stoppedBy ? "partial" : "synced", movedBack: outcome.movedBack };
   } catch (err) {
     if (needsReconnect(err)) return markReconnect(actorUserId, connection);
-    if (opened.rotatedToken) {
-      await recordQuietly(actorUserId, connection, {
-        status: connection.status,
-        cursor: connection.cursor,
-        calendarId: connection.calendarId,
-        sealedRefreshToken: sealRotated(connection, deps, opened.rotatedToken),
-      }).catch(() => undefined);
-    }
+    await recordAttemptQuietly(
+      actorUserId,
+      connection,
+      failureText(err),
+      sealRotated(connection, deps, opened.rotatedToken),
+    );
     throw err;
   }
 }
@@ -161,6 +177,13 @@ function needsReconnect(err: unknown): boolean {
   return false;
 }
 
+/** Our own errors carry fixed text; any other may quote a provider or the database. */
+function failureText(err: unknown): string {
+  return err instanceof OAuthError || err instanceof CalendarError
+    ? err.message
+    : UNEXPECTED_FAILURE;
+}
+
 function sealRotated(
   connection: ConnectionForSync,
   deps: SyncDeps,
@@ -184,6 +207,18 @@ async function markReconnect(
     lastError: RECONNECT_MESSAGE,
   });
   return { state: "reconnect" };
+}
+
+/** Never hides why the sync itself stopped: an attempt that cannot be noted is let go. */
+async function recordAttemptQuietly(
+  actorUserId: number,
+  connection: ConnectionForSync,
+  failure: string | null,
+  sealedRefreshToken: Buffer | null = null,
+): Promise<void> {
+  await recordSyncAttempt(actorUserId, connection, { failure, sealedRefreshToken }).catch(
+    () => undefined,
+  );
 }
 
 /** A stale row version means another sync of the account finished first; its result stands. */

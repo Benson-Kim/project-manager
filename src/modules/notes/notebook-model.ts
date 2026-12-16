@@ -1,3 +1,4 @@
+import { withoutSpace } from "@/modules/cross-links/schemas/passage";
 import type { NoteSectionRow, NoteTabRow } from "./schemas/note";
 
 export interface PageGroup {
@@ -39,6 +40,13 @@ export function firstPageWith(groups: PageGroup[], find: string): NoteTabRow | n
     }
   }
   return null;
+}
+
+/** Every page in reading order with its words run together, as a link's passage is matched. */
+export function pagesAsWords(groups: PageGroup[]): { page: NoteTabRow; words: string }[] {
+  return groups.flatMap((group) =>
+    group.pages.map((page) => ({ page, words: withoutSpace(pageText(page.Content)) })),
+  );
 }
 
 /** The order with the entries for ids a and b swapped; every other entry keeps its place. */

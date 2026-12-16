@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  CustomColumnsButton,
+  customColumnSettings,
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
@@ -207,20 +207,16 @@ export function SuppliersView({
           ? { add: (values) => createSupplierAction({ ...values, projectId: String(projectId) }) }
           : undefined,
       }}
-      renderToolbar={(viewToggle) => (
-        <SuppliersToolbar>
-          <CustomColumnsButton
-            projectId={projectId}
-            labels={labels}
-            columns={addedColumns}
-            can={canManageColumns}
-            builtIns={SUPPLIER_BUILT_IN_COLUMNS}
-            actions={columnActions}
-            title={messages.customColumns.supplierTitle}
-          />
-          {viewToggle}
-        </SuppliersToolbar>
-      )}
+      columnSettings={customColumnSettings({
+        projectId: projectId,
+        labels: labels,
+        columns: addedColumns,
+        can: canManageColumns,
+        builtIns: SUPPLIER_BUILT_IN_COLUMNS,
+        actions: columnActions,
+        title: messages.customColumns.supplierTitle,
+      })}
+      renderToolbar={(viewToggle) => <SuppliersToolbar>{viewToggle}</SuppliersToolbar>}
       empty={listEmptyState(filtersActive, messages.suppliers.emptyBody, newSupplierAction)}
     />
   );

@@ -1,11 +1,11 @@
--- usp_CalendarFeedToken_Revoke — turn off one of the actor's calendar subscription links (ADR-0091).
+-- usp_ProjectCalendarFeed_Revoke — turn off one of the actor's calendar subscription links (ADR-0091).
 -- The row stays, stamped RevokedAtUtc, and the link never resolves again. Revoking a link that is
 -- already off changes nothing. Works even after the actor lost access to the project, so an old
 -- link can always be turned off.
 -- Access: own links only. THROW 50001 NOT_FOUND, 50003 FORBIDDEN_ROW (someone else's link).
 USE ProjectManager;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_CalendarFeedToken_Revoke
+CREATE OR ALTER PROCEDURE dbo.usp_ProjectCalendarFeed_Revoke
     @ActorUserId         INT,
     @CalendarFeedTokenId INT
 AS
