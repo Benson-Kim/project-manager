@@ -40,7 +40,7 @@ import {
   type BackupKind,
   type BackupResult,
 } from "./backup";
-import { copyReminder, knownCopyOverdue, reminderDue } from "./backup-reminder";
+import { copyReminder, dueAgain, knownCopyOverdue, reminderDue } from "./backup-reminder";
 import {
   BACKUP_STATUS_FILE_NAME,
   readLatestBackupStatus,
@@ -179,6 +179,7 @@ const calendarSignIn = calendarCallbackListener({
 });
 let databaseRecovery: DatabaseRecovery | null = null;
 let databaseRequest: Promise<boolean> | undefined;
+let repairOffered = false;
 const showPrintPreview = createPrintPreview({
   ...tempPdfFiles(app.getPath("temp")),
   openWindow: (options) => new BrowserWindow({ ...options, icon: paths.icon }),
@@ -503,6 +504,16 @@ function createMainWindow(url: string): BrowserWindow {
   return win;
 }
 
+/** On screen: not minimized, and not closed to the tray. */
+function mainWindowOpen(): boolean {
+  return !!mainWindow && mainWindow.isVisible() && !mainWindow.isMinimized();
+}
+
+/** Someone is working in Modulus now, so a question does not land on top of other work. */
+function attended(): boolean {
+  return BrowserWindow.getFocusedWindow() !== null;
+}
+
 function showMain(): void {
   if (!mainWindow) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -558,9 +569,19 @@ const LICENCE_NEEDS_ACTION: ReadonlySet<LicenceStatus> = new Set([
 
 function onLicenceStatus(status: LicenceStatus): void {
   setTrayLicensed(status !== "unlicensed" && status !== "off");
-  if (!LICENCE_NEEDS_ACTION.has(status)) return;
-  if (licencePrompt === "live") openLicenceWindow();
+  if (!LICENCE_NEEDS_ACTION.has(status)) {
+    if (licencePrompt === "due" && mainWindow) licencePrompt = "live";
+    return;
+  }
+  if (licencePrompt === "live" && mainWindowOpen()) openLicenceWindow();
   else licencePrompt = "due";
+}
+
+/** A licence reminder that came up while Modulus was in the tray waits for it to be opened. */
+function openDueLicencePrompt(): void {
+  if (licencePrompt !== "due") return;
+  licencePrompt = "live";
+  openLicenceWindow();
 }
 
 type MessageType = "info" | "warning" | "error";
@@ -667,8 +688,11 @@ function configureDatabaseRecovery(cfg: MachineConfig): DatabaseRecovery {
     serves: () => servesRequests(cfg.sql),
     repairService: async () => {
       const copy = messages.desktopDatabase;
-      if (!local) return false;
-      const { response } = await dialog.showMessageBox({
+      // Closed to the tray while the connection was being checked: nobody is waiting for this.
+      const parent = BrowserWindow.getFocusedWindow() ?? (mainWindowOpen() ? mainWindow : null);
+      if (!local || !parent) return false;
+      repairOffered = true;
+      const { response } = await dialog.showMessageBox(parent, {
         type: "warning",
         title: copy.title,
         message: copy.repairNeeded,
@@ -1081,6 +1105,24 @@ async function runBackup(kind: BackupKind): Promise<BackupResult> {
   return backups.run(() => backupAndRecord(kind, cfg));
 }
 
+let backupProblemAt: Date | null = null;
+
+/**
+ * A failed automatic backup is retried every hour but brought up once a day: in a window when
+ * someone is using Modulus, otherwise as a Windows notification rather than a window of its own.
+ */
+async function backupProblem(
+  title: string,
+  text: string,
+  showInWindow: () => Promise<void>,
+): Promise<void> {
+  const now = new Date();
+  if (!dueAgain(backupProblemAt, now)) return;
+  backupProblemAt = now;
+  if (attended()) await showInWindow();
+  else showTrayNotice(title, text);
+}
+
 async function backupIfDue(): Promise<void> {
   // Not while quitting: a backup started now would hold up an update's restart.
   if (!config || quitting || backups.current()) return;
@@ -1088,22 +1130,26 @@ async function backupIfDue(): Promise<void> {
     const last = await latestBackup(config.backupDir, config.sql.database);
     if (last && Date.now() - last.time.getTime() < BACKUP_INTERVAL_MS) return;
     const result = await runBackup("daily");
-    if (result.copyError) {
-      await message(
-        "warning",
-        "Backup copy failed",
-        "Today's backup was saved on this PC, but copying it to your backup folder failed.",
-        `${settings.get().backupCopyDir}\n\n${result.copyError}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
+    const { copyError } = result;
+    if (copyError) {
+      const title = "Backup copy failed";
+      const text =
+        "Today's backup was saved on this PC, but copying it to your backup folder failed.";
+      await backupProblem(title, text, () =>
+        message(
+          "warning",
+          title,
+          text,
+          `${settings.get().backupCopyDir}\n\n${copyError}\n\nUse the tray menu → "Choose backup copy folder…" to pick another location.`,
+        ),
       );
     }
   } catch (err) {
     log.error("[backup] scheduled backup failed", err);
-    await messageAbout(
-      log.file,
-      "error",
-      "Backup failed",
-      "The automatic backup failed.",
-      `${errorMessage(err)}\n\nLog: ${log.file}`,
+    const title = "Backup failed";
+    const text = "The automatic backup failed.";
+    await backupProblem(title, text, () =>
+      messageAbout(log.file, "error", title, text, `${errorMessage(err)}\n\nLog: ${log.file}`),
     );
   }
 }
@@ -1690,8 +1736,10 @@ async function bootstrap(): Promise<void> {
       app.getVersion(),
     );
     void explainRefusedCopyFolder().catch((err) => log.error("[backup] refused copy folder", err));
-    if (licencePrompt === "due") openLicenceWindow();
-    licencePrompt = "live";
+    if (licencePrompt === "due") openDueLicencePrompt();
+    else licencePrompt = "live";
+    mainWindow.on("show", openDueLicencePrompt);
+    mainWindow.on("restore", openDueLicencePrompt);
     const updater = setupAutoUpdater(log, settings, {
       getWindow: () => mainWindow,
       showWindow: showMain,
@@ -1741,10 +1789,12 @@ async function bootstrap(): Promise<void> {
       ensureReady: () => databaseRecovery?.ensureReady() ?? Promise.resolve(false),
       onRecovered: () =>
         showTrayNotice(messages.desktopDatabase.restored, messages.desktopDatabase.continue),
-      onDown: () =>
-        void ensureRuntimeDatabase().catch((err) =>
-          log.error("[database] repair offer failed", err),
-        ),
+      attended,
+      onDown: async () => {
+        repairOffered = false;
+        await ensureRuntimeDatabase();
+        return repairOffered;
+      },
       log,
     });
     // Not during a backup or restore: a restore takes the database offline on purpose.

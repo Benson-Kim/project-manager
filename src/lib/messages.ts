@@ -4237,6 +4237,8 @@ export const messages = {
       downloadWord: "Download Word",
       downloadPdf: "Download PDF",
       printView: "Print view",
+      print: "Print",
+      backToReport: "Back to the report",
       newPageBefore: "Start on a new page",
       deleteReport: "Delete report",
       deleteReportConfirm: "Delete this draft? Its document number is released with it.",

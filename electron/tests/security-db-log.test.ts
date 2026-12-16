@@ -177,10 +177,11 @@ describe("the probe's own connection", () => {
 
   it("a probe that never answers must not wedge the watchdog for the rest of the session", async () => {
     vi.useFakeTimers();
-    const onDown = vi.fn();
+    const onDown = vi.fn(async () => true);
     const watchdog = createDbWatchdog({
       reachable: () => new Promise<boolean>(() => undefined),
       ensureReady: async () => false,
+      attended: () => true,
       onRecovered: () => undefined,
       onDown,
       log: { file: "", info: vi.fn(), warn: vi.fn(), error: vi.fn() },

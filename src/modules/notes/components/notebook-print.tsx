@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { PrintButton } from "@/components/ui/print-button";
+import { PrintPageBar } from "@/components/ui/print-page-bar";
 import { messages } from "@/lib/messages";
 import { noteHref } from "../note-links";
 import { groupPages } from "../notebook-model";
@@ -44,16 +44,13 @@ export function NotebookPrint({ workspace }: { workspace: NoteWorkspace }) {
       className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 text-ink sm:px-6 print:max-w-none print:p-0"
     >
       <style>{PRINT_CSS}</style>
-      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Link
-          href={noteHref(note)}
-          data-testid="note-print-back"
-          className="inline-flex min-h-11 items-center text-sm font-medium text-accent"
-        >
-          {M.backToNotebook}
-        </Link>
+      <PrintPageBar
+        backHref={noteHref(note)}
+        backLabel={M.backToNotebook}
+        backTestId="note-print-back"
+      >
         <PrintButton label={M.printNow} testId="note-print" />
-      </div>
+      </PrintPageBar>
 
       <article className="flex flex-col gap-8" data-testid="printed-note">
         <h1 className="text-3xl font-semibold wrap-anywhere">{note.Title ?? M.untitled}</h1>

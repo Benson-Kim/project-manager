@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PrintOrientation } from "@/components/ui/print-orientation";
+import { PrintPageBar } from "@/components/ui/print-page-bar";
 import { messages } from "@/lib/messages";
 import type { MeetingWorkspace } from "../schemas/meeting";
 import { printPageName } from "../schemas/print-layout";
@@ -71,13 +71,7 @@ export function MinutesPrintView({
       style={{ page: printPageName(layout) }}
       className="mx-auto flex w-full flex-col gap-4 px-4 py-6 text-ink sm:px-6 print:block print:max-w-none print:p-0"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Link
-          href={backHref}
-          className="inline-flex min-h-11 items-center text-sm font-medium text-accent"
-        >
-          {M.backToMeeting}
-        </Link>
+      <PrintPageBar backHref={backHref} backLabel={M.backToMeeting}>
         <div className="flex flex-wrap items-center gap-2" data-testid="print-toolbar">
           <PrintOrientation
             value={layout.page.orientation}
@@ -108,7 +102,7 @@ export function MinutesPrintView({
           </Button>
           <PrintMinutesButton />
         </div>
-      </div>
+      </PrintPageBar>
       {state.directionRemembered ? (
         <p className="text-sm text-ink-muted print:hidden" data-testid="print-direction-remembered">
           {P.directionRemembered}

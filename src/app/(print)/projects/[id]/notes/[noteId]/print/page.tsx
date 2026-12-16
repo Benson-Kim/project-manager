@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { parseProjectId } from "@/app/(app)/projects/[id]/project-id";
+import { PrintPageBusy } from "@/components/ui/print-page-bar";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { guardProjectScope } from "@/lib/project-page-helpers";
 import { takeUserSlot } from "@/lib/rate-limit";
 import { orNotFound } from "@/lib/row-access";
 import { NotebookPrint } from "@/modules/notes/components/notebook-print";
+import { noteHref } from "@/modules/notes/note-links";
 import { getNoteWorkspace } from "@/modules/notes/repository/notes";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 
@@ -46,9 +48,8 @@ export default async function ProjectNotePrintPage({ params }: { params: Params 
   const { id, noteId } = await params;
   const workspace = await load(id, noteId);
   if (!workspace) {
-    return (
-      <p className="py-8 text-center text-sm text-ink-muted">{messages.errors.RATE_LIMITED}</p>
-    );
+    const note = { ProjectId: parseProjectId(id), NoteId: Number(noteId) };
+    return <PrintPageBusy backHref={noteHref(note)} backLabel={messages.notes.backToNotebook} />;
   }
   return <NotebookPrint workspace={workspace} />;
 }
