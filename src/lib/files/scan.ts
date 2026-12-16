@@ -15,9 +15,13 @@ import { getAvEnv, type AvEnv } from "@/lib/env";
  *  - `defender`: invokes Microsoft Defender `MpCmdRun.exe -Scan -ScanType 3` (Windows Desktop)
  *  - `disabled`: allowed in non-production or when `AV_ALLOW_UNSCANNED=true`; fails closed in prod
  *
+ * `AV_ALLOW_UNSCANNED=true` also keeps a file whose scan could not run. A file
+ * found to hold malware is refused whatever the setting.
+ *
  * Server only.
  */
-export type ScanResult = { clean: true } | { clean: false; reason: string; unavailable?: boolean };
+export type ScanResult =
+  { clean: true; unscanned?: true } | { clean: false; reason: string; unavailable?: boolean };
 
 export interface ScanDeps {
   env?: Partial<AvEnv>;
@@ -35,6 +39,12 @@ const DEFAULT_DEFENDER_PATH = path.win32.join(
   "Windows Defender",
   "MpCmdRun.exe",
 );
+
+/**
+ * MpCmdRun answers 2 for malware and also for "error in scanning", which is what
+ * it gives on a PC protected by another antivirus. Only the error prints this.
+ */
+const DEFENDER_SCAN_ERROR = /\bFailed with hr = (0x[0-9a-f]{8})/i;
 
 const CHUNK_SIZE = 64 * 1024;
 
@@ -219,13 +229,17 @@ async function scanWithClamd(
   });
 }
 
+async function isRegularFile(filePath: string): Promise<boolean> {
+  const st = await lstat(filePath).catch(() => null);
+  return st !== null && st.isFile() && !st.isSymbolicLink();
+}
+
 async function scanWithDefender(
   filePath: string,
   env: AvEnv,
   execFn: NonNullable<ScanDeps["execDefender"]>,
 ): Promise<ScanResult> {
-  const st = await lstat(filePath).catch(() => null);
-  if (!st || st.isSymbolicLink() || !st.isFile()) {
+  if (!(await isRegularFile(filePath))) {
     return { clean: false, reason: "scan-unavailable", unavailable: true };
   }
   const exePath = env.DEFENDER_MPCMDRUN_PATH ?? DEFAULT_DEFENDER_PATH;
@@ -235,8 +249,13 @@ async function scanWithDefender(
   const args = ["-Scan", "-ScanType", "3", "-File", filePath, "-DisableRemediation"];
   const outcome = await execFn(exePath, args, env.AV_TIMEOUT_MS);
   if (outcome.exitCode === 0) return { clean: true };
-  if (outcome.exitCode === 2) return { clean: false, reason: "malware-detected" };
-  return { clean: false, reason: "scan-unavailable", unavailable: true };
+  const error = DEFENDER_SCAN_ERROR.exec(`${outcome.stdout}\n${outcome.stderr}`)?.[1];
+  if (outcome.exitCode === 2 && !error) return { clean: false, reason: "malware-detected" };
+  return {
+    clean: false,
+    reason: error ? `scan-unavailable (${error})` : "scan-unavailable",
+    unavailable: true,
+  };
 }
 
 export async function scanFile(filePath: string, deps: ScanDeps = {}): Promise<ScanResult> {
@@ -271,7 +290,13 @@ export async function scanFile(filePath: string, deps: ScanDeps = {}): Promise<S
         )
       : await scanWithDefender(filePath, env, deps.execDefender ?? defaultExecDefender);
 
-  if (!result.clean && !result.unavailable && env.AV_QUARANTINE_DIR) {
+  if (result.clean) return result;
+  if (result.unavailable) {
+    if (!env.AV_ALLOW_UNSCANNED || !(await isRegularFile(filePath))) return result;
+    console.warn(`[files.scan] kept a file without a virus check: ${result.reason}`);
+    return { clean: true, unscanned: true };
+  }
+  if (env.AV_QUARANTINE_DIR) {
     await quarantineFile(filePath, env.AV_QUARANTINE_DIR).catch(() => undefined);
   }
   return result;
