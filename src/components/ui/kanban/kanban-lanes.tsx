@@ -33,7 +33,7 @@ export const kanbanReveal =
   "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100";
 
 export function kanbanCardClass(dragging: boolean): string {
-  return `group/card relative flex flex-col gap-1.5 rounded-xl border bg-surface p-3 transition-colors ${
+  return `group/card relative flex flex-col gap-1.5 rounded-xl border bg-surface py-3 pr-3 pl-7 transition-colors ${
     dragging ? DRAG_SOURCE : "border-line hover:border-coral focus-within:border-coral"
   }`;
 }
