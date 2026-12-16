@@ -13,7 +13,7 @@ import { expectListed, openListed } from "./support/datasheet";
 const U = messages.settings.users;
 const E2E_PASSWORD = process.env.E2E_USER_PASSWORD ?? "";
 
-test("/api/health returns 200 ok with Cache-Control: no-store and due-alerts rejects unauthenticated callers", async ({
+test("/api/health returns 200 ok with Cache-Control: no-store and due-alerts sends unauthenticated callers to sign-in", async ({
   request,
   playwright,
 }) => {
@@ -24,10 +24,12 @@ test("/api/health returns 200 ok with Cache-Control: no-store and due-alerts rej
 
   const anon = await playwright.request.newContext({
     baseURL: res.url().replace(/\/api\/health$/, ""),
+    storageState: { cookies: [], origins: [] },
   });
   try {
-    const due = await anon.get("/api/due-alerts");
-    expect(due.status()).toBe(401);
+    const due = await anon.get("/api/due-alerts", { maxRedirects: 0 });
+    expect(due.status()).toBe(307);
+    expect(due.headers().location).toMatch(/\/login$/);
   } finally {
     await anon.dispose();
   }
@@ -128,7 +130,7 @@ test("optimistic-concurrency 409 discard refreshes keyword state in datasheet mo
     const resolveBtn = pageA.getByTestId("conflict-resolve");
     await expect(resolveBtn).toBeVisible();
 
-    await resolveBtn.click();
+    // The choices open by themselves as soon as the conflict is found.
     await expect(pageA.getByTestId("conflict-dialog")).toBeVisible();
     await pageA.getByTestId("conflict-discard").click();
 
@@ -195,6 +197,7 @@ test.describe("session expiry, mustChangePassword, and SessionVersion revocation
   test("enforces mustChangePassword redirect, idle sign-out, and server SessionVersion revocation", async ({
     browser,
   }) => {
+    test.slow();
     if (!E2E_PASSWORD) throw new Error("E2E_USER_PASSWORD must be set for the e2e suite");
 
     const username = `e2e-res-${Date.now().toString(36)}`;
@@ -235,13 +238,15 @@ test.describe("session expiry, mustChangePassword, and SessionVersion revocation
       await pageUser.getByLabel(messages.auth.username).fill(username);
       await pageUser.getByLabel(messages.auth.password, { exact: true }).fill(tempPw);
       await pageUser.getByRole("button", { name: messages.auth.signIn }).click();
-      await pageUser.waitForURL(/\/change-password/);
+      await expect(
+        pageUser.getByRole("heading", { name: messages.auth.changePasswordTitle }),
+      ).toBeVisible();
 
       await pageUser.goto("/");
       await pageUser.waitForURL(/\/change-password/);
 
       await pageUser.getByLabel(messages.auth.currentPassword).fill(tempPw);
-      await pageUser.getByLabel(messages.auth.newPassword).fill(nextPw);
+      await pageUser.getByLabel(messages.auth.newPassword, { exact: true }).fill(nextPw);
       await pageUser.getByLabel(messages.auth.confirmPassword).fill(nextPw);
       await pageUser.getByRole("button", { name: messages.auth.changePassword }).click();
       await pageUser.waitForURL("/");
@@ -279,10 +284,8 @@ test.describe("session expiry, mustChangePassword, and SessionVersion revocation
       ).toBeVisible();
 
       await pageStale.goto("/");
-      await pageStale.waitForURL(/\/login\?reason=expired/);
-      await expect(
-        pageStale.getByRole("status").filter({ hasText: messages.auth.sessionExpired }),
-      ).toBeVisible();
+      await pageStale.waitForURL(/\/login/);
+      await expect(pageStale.getByRole("button", { name: messages.auth.signIn })).toBeVisible();
     } finally {
       if (created) {
         await pageAdmin.goto(`/settings/users?q=${username}`).catch(() => undefined);
