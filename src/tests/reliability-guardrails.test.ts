@@ -42,7 +42,7 @@ describe("reliability static guardrails", () => {
     }
   });
 
-  it("caps built daily-activity todo titles at 255 chars and defines idempotent unique index", () => {
+  it("caps built daily-activity todo titles at 255 chars and defines idempotent reliability indexes and lease table", () => {
     const buildProc = stripSqlComments(
       readFileSync("db/procs/todo-item/usp_Todo_BuildFromDailyActivity.sql", "utf8"),
     );
@@ -50,7 +50,8 @@ describe("reliability static guardrails", () => {
     expect(buildProc).toMatch(/WITH\s*\(\s*UPDLOCK\s*,\s*HOLDLOCK\s*\)/i);
 
     const mig150 = readFileSync("db/migrations/150_reliability_fixes.sql", "utf8");
-    expect(mig150).toContain("UQ_TodoItem_DailyActivity");
+    expect(mig150).toContain("IX_BoardCard_KeyDeliverable");
+    expect(mig150).toContain("app.PushDispatchLease");
     expect(mig150).toContain("IF NOT EXISTS");
   });
 
