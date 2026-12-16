@@ -148,7 +148,7 @@ export function CustomColumnsButton({
   const router = useRouter();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
-  const [asking, setAsking] = useState(false);
+  const [askWhenNamed, setAskWhenNamed] = useState(false);
   // The names given since the dialog opened, which the page may not have sent back yet.
   const [given, setGiven] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -176,6 +176,8 @@ export function CustomColumnsButton({
   const nameOf = (key: string) => given[key] ?? labelOf(key)?.Label;
   const { saveOwnNames } = actions;
   const names = renamedColumns(builtIns, nameOf);
+  // A rename still being saved when the dialog closes is asked about once it is saved.
+  const asking = askWhenNamed && Object.keys(given).length > 0;
 
   const rename = (column: BuiltInColumn, value: string) => {
     const label = labelOf(column.key);
@@ -211,7 +213,7 @@ export function CustomColumnsButton({
 
   const close = () => {
     setOpen(false);
-    if (saveOwnNames && Object.keys(given).length > 0) setAsking(true);
+    if (saveOwnNames) setAskWhenNamed(true);
   };
 
   const reuseEverywhere = () => {
@@ -220,7 +222,7 @@ export function CustomColumnsButton({
       () => saveOwnNames({ everywhere: true, names }),
       () => {
         setGiven({});
-        setAsking(false);
+        setAskWhenNamed(false);
         toast({ variant: "success", title: C.everywhere.done });
       },
     );
@@ -239,6 +241,7 @@ export function CustomColumnsButton({
         onClick={() => {
           setError(null);
           setGiven({});
+          setAskWhenNamed(false);
           setOpen(true);
         }}
       >
@@ -602,7 +605,7 @@ export function CustomColumnsButton({
       </Dialog>
       <Dialog
         open={asking}
-        onOpenChange={setAsking}
+        onOpenChange={setAskWhenNamed}
         title={C.everywhere.title}
         description={C.everywhere.body}
       >
@@ -610,7 +613,7 @@ export function CustomColumnsButton({
           <p className="text-sm text-ink-muted">{C.everywhere.later}</p>
           <ErrorSummary message={error} />
           <DialogActions>
-            <Button variant="secondary" disabled={pending} onClick={() => setAsking(false)}>
+            <Button variant="secondary" disabled={pending} onClick={() => setAskWhenNamed(false)}>
               {C.everywhere.no}
             </Button>
             <Button

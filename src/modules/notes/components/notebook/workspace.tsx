@@ -243,7 +243,7 @@ export function NotebookWorkspace({
         else turn();
       },
     };
-  }, [sections, tabs, shownPageId, draft.dirty]);
+  }, [sections, tabs, shownPageId, draft.dirty, setAfterDiscard]);
   useEffect(() => {
     setPassagePages?.(passagePages);
     return () => setPassagePages?.(null);
