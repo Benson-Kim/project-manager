@@ -12,6 +12,7 @@ function deps(granted: Permission[]) {
   return {
     columns: {
       listLabels: vi.fn(async () => []),
+      listOwnLabels: vi.fn(async () => []),
       listColumns: vi.fn(async () => []),
     },
     permissions: vi.fn(async () => (p: Permission) => granted.includes(p)),
@@ -20,12 +21,26 @@ function deps(granted: Permission[]) {
 }
 
 describe("loadProjectColumns", () => {
-  it("loads nothing when no single project is picked", async () => {
+  it("loads nothing for a view with no columns", async () => {
     const d = deps([]);
     expect(await loadProjectColumns(null, d, 7)).toBeNull();
     expect(d.columns.listLabels).not.toHaveBeenCalled();
     expect(d.columns.listColumns).not.toHaveBeenCalled();
     expect(d.permissions).not.toHaveBeenCalled();
+  });
+
+  it("gives the list of every project the viewer's own names, and no added columns", async () => {
+    const d = deps([]);
+    const space = { projectId: null, everyProject: true };
+    const result = await loadProjectColumns(space, d, 7);
+    expect(d.columns.listOwnLabels).toHaveBeenCalledWith(7);
+    expect(d.columns.listLabels).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      columnSpace: space,
+      labels: [],
+      addedColumns: [],
+      canManageColumns: { create: false, update: true, delete: false },
+    });
   });
 
   it("loads the picked project's columns as the signed-in user", async () => {

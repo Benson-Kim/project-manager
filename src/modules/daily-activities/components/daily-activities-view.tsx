@@ -21,6 +21,7 @@ import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { ProjectLink } from "@/components/ui/project-link";
 import { EmptyState } from "@/components/ui/states";
 import { rowAllows } from "@/lib/auth/actor-access";
+import type { ListSpace } from "@/lib/custom-columns/project-columns";
 import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
@@ -41,6 +42,7 @@ import {
   renameActivityChoiceAction,
   renameActivityColumnAction,
   setActivityCellAction,
+  saveActivityOwnNamesAction,
   setActivityColumnKindAction,
   setActivityColumnLabelAction,
 } from "../actions/columns";
@@ -62,6 +64,7 @@ const columnActions: CustomColumnActionSet = {
   clearLabel: clearActivityColumnLabelAction,
   createColumn: createActivityColumnAction,
   renameColumn: renameActivityColumnAction,
+  saveOwnNames: saveActivityOwnNamesAction,
   moveColumn: moveActivityColumnAction,
   setColumnKind: setActivityColumnKindAction,
   deleteColumn: deleteActivityColumnAction,
@@ -231,8 +234,8 @@ export function DailyActivitiesView({
   projectFilterOptions?: readonly { id: number; name: string }[];
   canCreate: boolean;
   newActivityAction?: React.ReactNode;
-  /** Whose columns the toolbar manages, when the list is narrowed to one space. */
-  columnSpace?: { projectId: number | null };
+  /** Whose column names and added columns the list shows and the Columns tool changes. */
+  columnSpace?: ListSpace;
   labels?: readonly ColumnLabel[];
   addedColumns?: readonly RegisterColumn[];
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
@@ -301,6 +304,7 @@ export function DailyActivitiesView({
           {columnSpace ? (
             <CustomColumnsButton
               projectId={columnSpace.projectId}
+              everyProject={columnSpace.everyProject}
               labels={labels}
               columns={addedColumns}
               can={canManageColumns}

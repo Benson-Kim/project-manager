@@ -59,8 +59,8 @@ async function fillAndReload(page: Page, row: string, value: string) {
   });
 }
 
-// Columns belong to a project, so the main-menu page shows them (and the Columns button) only
-// when its project filter picks that one project.
+// Added columns belong to a project, so the main-menu page shows them only when its project filter
+// picks that one project. The list of every project still renames its built-in columns.
 async function expectOnMainMenu(
   page: Page,
   path: string,
@@ -74,11 +74,91 @@ async function expectOnMainMenu(
 
   await page.goto(`${path}?view=list`);
   await expect(page.getByTestId("data-view-table")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("register-columns")).toHaveCount(0);
   await expect(header(page, COLUMN)).toHaveCount(0);
+  await (await tool(page, "register-columns")).click();
+  await expect(page.getByTestId("register-columns-dialog")).toBeVisible();
+  await expect(page.getByTestId("register-column-add")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+}
+
+/** Renames a built-in column in the open list, closes the dialog and answers the question. */
+async function renameColumn(
+  page: Page,
+  {
+    title,
+    key,
+    name,
+    everywhere,
+  }: { title: string; key: string; name: string; everywhere: boolean },
+) {
+  await (await tool(page, "register-columns")).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await dialog.getByTestId(`register-label-${key}-name`).fill(name);
+  await dialog.getByTestId(`register-label-${key}-save`).click();
+  await expect(dialog.getByTestId(`register-label-${key}-reset`)).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  const E = messages.customColumns.everywhere;
+  const question = page.getByRole("dialog", { name: E.title });
+  await question.getByRole("button", { name: everywhere ? E.yes : E.no, exact: true }).click();
+  await expect(question).toBeHidden({ timeout: 30_000 });
 }
 
 test.describe("project custom columns", () => {
+  for (const list of [
+    {
+      name: "daily activities",
+      main: "/daily-activities",
+      inProject: "daily-activities",
+      title: messages.customColumns.activityTitle,
+      key: "Requester",
+    },
+    {
+      name: "to-dos",
+      main: "/todo",
+      inProject: "todos",
+      title: messages.customColumns.todoTitle,
+      key: "Priority",
+    },
+  ])
+    test(`${list.name}: a column renamed outside a project can be reused everywhere`, async ({
+      page,
+    }) => {
+      const stamp = Date.now();
+      const here = `Here ${stamp}`;
+      const everywhere = `Everywhere ${stamp}`;
+      const inProject = `/projects/${await createProject(page)}/${list.inProject}?view=list`;
+
+      await page.goto(`${list.main}?view=list`);
+      await renameColumn(page, { ...list, name: here, everywhere: false });
+      await expect(header(page, here)).toBeVisible({ timeout: 30_000 });
+      await page.goto(inProject);
+      await expect(page.getByTestId("data-view-table")).toBeVisible({ timeout: 30_000 });
+      await expect(header(page, here)).toHaveCount(0);
+
+      await page.goto(`${list.main}?view=list`);
+      await renameColumn(page, { ...list, name: everywhere, everywhere: true });
+      for (const url of [
+        inProject,
+        `${list.main}?view=list&project=none`,
+        `/projects/${await createProject(page)}/${list.inProject}?view=list`,
+      ]) {
+        await page.goto(url);
+        await expect(header(page, everywhere)).toBeVisible({ timeout: 30_000 });
+      }
+
+      // Back to the default names, so no other test meets these ones.
+      await page.goto(`${list.main}?view=list`);
+      await (await tool(page, "register-columns")).click();
+      await page.getByTestId(`register-label-${list.key}-reset`).click();
+      await expect(page.getByTestId(`register-label-${list.key}-reset`)).toHaveCount(0, {
+        timeout: 30_000,
+      });
+      await page.keyboard.press("Escape");
+      const question = page.getByRole("dialog", { name: messages.customColumns.everywhere.title });
+      await question.getByTestId("register-names-question-yes").click();
+      await expect(question).toBeHidden({ timeout: 30_000 });
+    });
+
   test("a column added to daily activities keeps its value across a reload", async ({ page }) => {
     const projectId = await createProject(page);
     const task = `E2E activity ${Date.now()}`;

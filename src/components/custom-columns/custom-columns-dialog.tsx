@@ -11,6 +11,7 @@ import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
+import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import {
   COLUMN_KIND_SPECS,
@@ -24,6 +25,7 @@ import {
   type BuiltInColumn,
   type ColumnLabel,
   type RegisterColumn,
+  renamedColumns,
 } from "@/lib/custom-columns/register";
 import { notifySaved } from "@/lib/cross-window";
 
@@ -46,7 +48,10 @@ export type CustomColumnActionSet = Record<
   | "renameChoice"
   | "deleteChoice",
   ColumnAction
->;
+> & {
+  /** The lists whose names a person can reuse in every project (daily activities, to-dos). */
+  saveOwnNames?: ColumnAction;
+};
 
 const lines = (text: string) =>
   text
@@ -113,9 +118,12 @@ function NameRow({
  * while it is empty, edit a choice list's choices, or delete one with its values, which an
  * administrator can restore. Used by the requirements register, daily activities and to-do lists.
  * It shows to anyone who may add, change or delete a column, and to no one else.
+ * Where a person can reuse names (`saveOwnNames`), closing it after a rename asks whether to use
+ * the names everywhere; on the list of every project a rename is their own from the start.
  */
 export function CustomColumnsButton({
   projectId,
+  everyProject = false,
   labels,
   columns,
   can,
@@ -126,6 +134,8 @@ export function CustomColumnsButton({
 }: {
   /** The space these columns belong to; null is the shared space of the records with no project. */
   projectId: number | null;
+  /** The list of every project: no one space, so it has the viewer's own names and no added columns. */
+  everyProject?: boolean;
   labels: readonly ColumnLabel[];
   columns: readonly RegisterColumn[];
   can: { create: boolean; update: boolean; delete: boolean };
@@ -136,7 +146,11 @@ export function CustomColumnsButton({
   asMenuItem?: boolean;
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  // The names given since the dialog opened, which the page may not have sent back yet.
+  const [given, setGiven] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<RegisterColumn | null>(null);
   const [pending, startTransition] = useTransition();
@@ -159,6 +173,58 @@ export function CustomColumnsButton({
     });
 
   const labelOf = (key: string) => labels.find((label) => label.ColumnKey === key);
+  const nameOf = (key: string) => given[key] ?? labelOf(key)?.Label;
+  const { saveOwnNames } = actions;
+  const names = renamedColumns(builtIns, nameOf);
+
+  const rename = (column: BuiltInColumn, value: string) => {
+    const label = labelOf(column.key);
+    const name = value.trim();
+    run(
+      () =>
+        everyProject && saveOwnNames
+          ? saveOwnNames({
+              everywhere: false,
+              names: renamedColumns(builtIns, (key) => (key === column.key ? name : nameOf(key))),
+            })
+          : actions.setLabel({
+              projectId,
+              columnKey: column.key,
+              label: name,
+              rowVer: label?.RowVer ?? null,
+            }),
+      () => setGiven((now) => ({ ...now, [column.key]: name })),
+    );
+  };
+
+  // Clearing the space's name would show the person's reused one again, so over that one the
+  // default is given as a name of its own.
+  const reset = (column: BuiltInColumn) => {
+    const label = labelOf(column.key);
+    if (everyProject || label?.Mine || !label || label.RowVer === null)
+      return rename(column, column.name);
+    run(
+      () => actions.clearLabel({ projectId, columnKey: column.key, rowVer: label.RowVer }),
+      () => setGiven((now) => ({ ...now, [column.key]: column.name })),
+    );
+  };
+
+  const close = () => {
+    setOpen(false);
+    if (saveOwnNames && Object.keys(given).length > 0) setAsking(true);
+  };
+
+  const reuseEverywhere = () => {
+    if (!saveOwnNames) return;
+    run(
+      () => saveOwnNames({ everywhere: true, names }),
+      () => {
+        setGiven({});
+        setAsking(false);
+        toast({ variant: "success", title: C.everywhere.done });
+      },
+    );
+  };
 
   if (!can.create && !can.update && !can.delete) return null;
 
@@ -172,6 +238,7 @@ export function CustomColumnsButton({
         data-testid="register-columns"
         onClick={() => {
           setError(null);
+          setGiven({});
           setOpen(true);
         }}
       >
@@ -179,9 +246,9 @@ export function CustomColumnsButton({
       </button>
       <Dialog
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={(isOpen) => (isOpen ? setOpen(true) : close())}
         title={title}
-        description={projectId === null ? M.hintShared : M.hint}
+        description={everyProject ? C.everywhere.hint : projectId === null ? M.hintShared : M.hint}
         wide
       >
         <div
@@ -191,8 +258,8 @@ export function CustomColumnsButton({
           <section className="flex flex-col gap-2">
             <h3 className="text-sm font-semibold text-ink">{M.builtIn}</h3>
             {builtIns.map((column) => {
-              const label = labelOf(column.key);
-              const name = label?.Label ?? column.name;
+              const name = labelOf(column.key)?.Label ?? column.name;
+              const renamed = name !== column.name;
               return (
                 <div key={column.key} className="flex flex-col gap-0.5">
                   <NameRow
@@ -200,47 +267,41 @@ export function CustomColumnsButton({
                     name={name}
                     testId={`register-label-${column.key}`}
                     pending={pending || !can.update}
-                    onSave={(value) =>
-                      run(() =>
-                        actions.setLabel({
-                          projectId,
-                          columnKey: column.key,
-                          label: value,
-                          rowVer: label?.RowVer ?? null,
-                        }),
-                      )
-                    }
+                    onSave={(value) => rename(column, value)}
                   >
-                    {label && can.update ? (
+                    {renamed && can.update ? (
                       <button
                         type="button"
                         className={buttonClass("ghost", "compact")}
                         disabled={pending}
                         aria-label={M.resetLabel(name)}
                         data-testid={`register-label-${column.key}-reset`}
-                        onClick={() =>
-                          run(() =>
-                            actions.clearLabel({
-                              projectId,
-                              columnKey: column.key,
-                              rowVer: label.RowVer,
-                            }),
-                          )
-                        }
+                        onClick={() => reset(column)}
                       >
                         {M.reset}
                       </button>
                     ) : null}
                   </NameRow>
-                  {label ? (
+                  {renamed ? (
                     <span className="text-xs text-ink-muted">{M.defaultName(column.name)}</span>
                   ) : null}
                 </div>
               );
             })}
+            {saveOwnNames && names.length > 0 ? (
+              <button
+                type="button"
+                className={`${buttonClass("secondary", "compact")} self-start`}
+                disabled={pending}
+                data-testid="register-names-everywhere"
+                onClick={reuseEverywhere}
+              >
+                {C.everywhere.action}
+              </button>
+            ) : null}
           </section>
 
-          <section className="flex flex-col gap-3">
+          <section className={everyProject ? "hidden" : "flex flex-col gap-3"}>
             <h3 className="text-sm font-semibold text-ink">{M.added}</h3>
             {columns.length === 0 ? <p className="text-sm text-ink-muted">{C.noColumns}</p> : null}
             {columns.map((column, index) => {
@@ -537,6 +598,29 @@ export function CustomColumnsButton({
             )
           ) : null}
           <ErrorSummary message={error} />
+        </div>
+      </Dialog>
+      <Dialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={C.everywhere.title}
+        description={C.everywhere.body}
+      >
+        <div data-testid="register-names-question">
+          <p className="text-sm text-ink-muted">{C.everywhere.later}</p>
+          <ErrorSummary message={error} />
+          <DialogActions>
+            <Button variant="secondary" disabled={pending} onClick={() => setAsking(false)}>
+              {C.everywhere.no}
+            </Button>
+            <Button
+              pending={pending}
+              data-testid="register-names-question-yes"
+              onClick={reuseEverywhere}
+            >
+              {C.everywhere.yes}
+            </Button>
+          </DialogActions>
         </div>
       </Dialog>
       <ConfirmDialog

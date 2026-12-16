@@ -3034,6 +3034,16 @@ export const messages = {
     todoTitle: "To-do columns",
     supplierTitle: "Supplier columns",
     keywordTitle: "Keyword columns",
+    everywhere: {
+      hint: "Rename this list's columns for yourself. A new name changes the heading, never the data.",
+      title: "Use these names everywhere?",
+      body: "In every project, new ones too, and on entries with no project. Only you will see it.",
+      later: "You can still rename one project's columns later.",
+      yes: "Use everywhere",
+      no: "Only here",
+      action: "Use these names everywhere",
+      done: "These names are now used everywhere",
+    },
     kinds: {
       date: "Date picker",
       text: "Text field",

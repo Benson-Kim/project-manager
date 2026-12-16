@@ -58,8 +58,9 @@ BEGIN
 
     IF EXISTS (SELECT 1 FROM @Readable WHERE [Module] = N'todo-items')
     BEGIN
-        INSERT INTO app.TodoItemLabel (ProjectId, ColumnKey, Label, CreatedBy)
-        SELECT @NewProjectId, l.ColumnKey, l.Label, @ActorUserId
+        -- The copy keeps when each name was given, which decides it against a person's reused names.
+        INSERT INTO app.TodoItemLabel (ProjectId, ColumnKey, Label, CreatedAtUtc, CreatedBy)
+        SELECT @NewProjectId, l.ColumnKey, l.Label, COALESCE(l.UpdatedAtUtc, l.CreatedAtUtc), @ActorUserId
         FROM app.TodoItemLabel AS l
         WHERE l.ProjectId = @SourceProjectId;
 
@@ -83,8 +84,9 @@ BEGIN
 
     IF EXISTS (SELECT 1 FROM @Readable WHERE [Module] = N'daily-activities')
     BEGIN
-        INSERT INTO app.DailyActivityLabel (ProjectId, ColumnKey, Label, CreatedBy)
-        SELECT @NewProjectId, l.ColumnKey, l.Label, @ActorUserId
+        -- The copy keeps when each name was given, which decides it against a person's reused names.
+        INSERT INTO app.DailyActivityLabel (ProjectId, ColumnKey, Label, CreatedAtUtc, CreatedBy)
+        SELECT @NewProjectId, l.ColumnKey, l.Label, COALESCE(l.UpdatedAtUtc, l.CreatedAtUtc), @ActorUserId
         FROM app.DailyActivityLabel AS l
         WHERE l.ProjectId = @SourceProjectId;
 

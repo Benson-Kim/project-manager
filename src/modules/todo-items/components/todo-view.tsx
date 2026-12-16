@@ -22,6 +22,7 @@ import { ProjectLink } from "@/components/ui/project-link";
 import { EmptyState } from "@/components/ui/states";
 import { localWallClock } from "@/lib/local-time";
 import { rowAllows } from "@/lib/auth/actor-access";
+import type { ListSpace } from "@/lib/custom-columns/project-columns";
 import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register";
 import type { ListLayout } from "@/lib/list-layout";
 import type { OptionColor } from "@/lib/lookup-lists";
@@ -58,6 +59,7 @@ import {
   renameTodoChoiceAction,
   renameTodoColumnAction,
   setTodoCellAction,
+  saveTodoOwnNamesAction,
   setTodoColumnKindAction,
   setTodoColumnLabelAction,
 } from "../actions/columns";
@@ -80,6 +82,7 @@ const columnActions: CustomColumnActionSet = {
   clearLabel: clearTodoColumnLabelAction,
   createColumn: createTodoColumnAction,
   renameColumn: renameTodoColumnAction,
+  saveOwnNames: saveTodoOwnNamesAction,
   moveColumn: moveTodoColumnAction,
   setColumnKind: setTodoColumnKindAction,
   deleteColumn: deleteTodoColumnAction,
@@ -394,8 +397,8 @@ export function TodoView({
   filtersActive: boolean;
   /** The project's page this list is on; null on /todo. */
   projectId: number | null;
-  /** Whose columns the toolbar manages, when the list is narrowed to one space. */
-  columnSpace?: { projectId: number | null };
+  /** Whose column names and added columns the list shows and the Columns tool changes. */
+  columnSpace?: ListSpace;
   /** /todo: the Project column (where a to-do may go, and the new-entry row's project). */
   projects?: ProjectPicker;
   /** /todo: the toolbar's project filter. */
@@ -406,7 +409,7 @@ export function TodoView({
   dueSoonDays?: number;
   newTodoAction?: React.ReactNode;
   emptyBody?: string;
-  /** The project page's renamed headings and added columns; /todo has none. */
+  /** The renamed headings and added columns of `columnSpace`. */
   labels?: readonly ColumnLabel[];
   addedColumns?: readonly RegisterColumn[];
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
@@ -453,6 +456,7 @@ export function TodoView({
                 <CustomColumnsButton
                   asMenuItem
                   projectId={columnSpace.projectId}
+                  everyProject={columnSpace.everyProject}
                   labels={labels}
                   columns={addedColumns}
                   can={canManageColumns}

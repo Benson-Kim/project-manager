@@ -12,6 +12,7 @@ const columns = customColumnActions({
 
 export const setActivityColumnLabelAction = columns.setLabel;
 export const clearActivityColumnLabelAction = columns.clearLabel;
+export const saveActivityOwnNamesAction = columns.saveOwnNames;
 export const createActivityColumnAction = columns.createColumn;
 export const renameActivityColumnAction = columns.renameColumn;
 export const moveActivityColumnAction = columns.moveColumn;

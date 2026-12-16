@@ -3,6 +3,7 @@ import type { ColumnLabel, RegisterColumn } from "./register";
 
 type ColumnSource = {
   listLabels(projectId: number | null, actorUserId: number): Promise<ColumnLabel[]>;
+  listOwnLabels(actorUserId: number): Promise<ColumnLabel[]>;
   listColumns(projectId: number | null, actorUserId: number): Promise<RegisterColumn[]>;
 };
 
@@ -12,17 +13,18 @@ type ProjectPermissions = (
 ) => Promise<(permission: Permission) => boolean>;
 
 /**
- * The one space a cross-project list is narrowed to: a project, or the shared space of the records
- * that belong to none (projectId null). Null is no one space — the list shows them all, and a column
- * added or renamed there would belong to no space in particular, so none is offered.
+ * Whose columns a list shows: one project's, or the shared space's for the records that belong to
+ * none (projectId null). `everyProject` is the list of them all: it is no one space, so no column
+ * can be added there, and the names it shows are the viewer's own (migration 153).
  */
-export type ColumnSpace = { projectId: number | null } | null;
+export type ListSpace = { projectId: number | null; everyProject?: boolean };
+/** Null when the view has no columns at all (a calendar). */
+export type ColumnSpace = ListSpace | null;
 
 export type ColumnRights = { create: Permission; update: Permission; delete: Permission };
 
 export type ProjectColumns = {
-  /** Whose columns these are; a null projectId is the shared space. */
-  columnSpace: { projectId: number | null };
+  columnSpace: ListSpace;
   labels: ColumnLabel[];
   addedColumns: RegisterColumn[];
   canManageColumns: { create: boolean; update: boolean; delete: boolean };
@@ -35,6 +37,13 @@ export async function loadProjectColumns(
 ): Promise<ProjectColumns | null> {
   if (space === null) return null;
   const { projectId } = space;
+  if (space.everyProject)
+    return {
+      columnSpace: space,
+      labels: await deps.columns.listOwnLabels(actorUserId),
+      addedColumns: [],
+      canManageColumns: { create: false, update: true, delete: false },
+    };
   const [allows, labels, addedColumns] = await Promise.all([
     deps.permissions(projectId, actorUserId),
     deps.columns.listLabels(projectId, actorUserId),
