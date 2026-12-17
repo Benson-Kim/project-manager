@@ -775,6 +775,7 @@ export const risksIssues = {
   boardDecisionHint: "Record what the board decided, separately from the issue itself.",
   decision: "Decision",
   decisionNone: "No decision recorded",
+  decisionRequired: "Choose a decision, or clear the summary, date and approver",
   decisionSummary: "Decision summary",
   decisionDate: "Decision date",
   approvedBy: "Approved by",
