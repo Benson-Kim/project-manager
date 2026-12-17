@@ -27,11 +27,26 @@ describe("to-do alarms while the app is hidden", () => {
     timer.dispose();
   });
 
+  it("keeps ticking with no network when asked to", () => {
+    const tick = vi.fn();
+    const timer = createVisibleIntervalController(
+      tick,
+      1_000,
+      { pauseWhenHidden: false, pauseOnOffline: false },
+      { isVisible: () => false, isOnline: () => false },
+    );
+    timer.sync();
+    vi.advanceTimersByTime(3_000);
+    expect(tick).toHaveBeenCalledTimes(3);
+    timer.dispose();
+  });
+
   it("is what the alarm poller asks for", () => {
     const source = readFileSync(
       resolve(process.cwd(), "src/modules/todo-items/components/use-alert-poller.ts"),
       "utf8",
     );
     expect(source).toMatch(/useVisibleInterval\(poll,[\s\S]*?pauseWhenHidden: false/);
+    expect(source).toMatch(/useVisibleInterval\(poll,[\s\S]*?pauseOnOffline: false/);
   });
 });

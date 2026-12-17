@@ -35,7 +35,8 @@ Facts that shape the design:
    ("subscribe from URL"). Read-only; those services refresh it on their own schedule (Google can
    take up to a day). The token is 32 random bytes, stored only as a SHA-256 hash, shown once, and
    revocable; the feed answers with the to-dos that user may see, as `usp_TodoItem_List` decides.
-   The desktop edition does not offer it, since nothing outside the PC can fetch it.
+   The desktop edition does not offer it, since nothing outside the PC can fetch it. A project's own
+   link it does offer, to calendar apps on the same PC (ADR-0091, amendment 2026-12-17).
 3. **Connected account** (both editions): "Connect Google" / "Connect Outlook" / "Connect iCloud"
    in Settings. This is the two-way sync, described below.
 

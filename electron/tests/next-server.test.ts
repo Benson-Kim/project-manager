@@ -207,8 +207,10 @@ describe("NextServer (utilityProcess adapter)", () => {
       log: silentLog,
     });
 
+    expect(server.runningUrl).toBeNull();
     const url = await server.start();
     expect(url).toBe("http://127.0.0.1:49152");
+    expect(server.runningUrl).toBe(url);
     expect(verifiedCount).toBe(1);
     expect(capturedOpts?.stdio).toEqual(["ignore", "pipe", "pipe"]);
     expect((capturedOpts?.env as Record<string, string>).PM_DESKTOP_TOKEN).toBe("tok-256");
@@ -216,6 +218,7 @@ describe("NextServer (utilityProcess adapter)", () => {
 
     await server.stopAndWait();
     expect(fakeProc.killed).toBe(true);
+    expect(server.runningUrl).toBeNull();
   });
 
   it("refuses startup when child process exits before reporting a port", async () => {

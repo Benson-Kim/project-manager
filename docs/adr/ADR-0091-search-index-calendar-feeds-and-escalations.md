@@ -81,3 +81,20 @@ each is a new way to leak a record to someone who may not open it.
   own link (ADR-0086, section 5).
 - Deleting a record does not delete its new-style attachments; they stay counted and come back when
   the record is restored.
+
+## Amendment 2026-12-17: project calendar links on the desktop edition
+
+Asked for by the USER after 1.0.36, which had stopped offering them there. The links 1.0.35 made could
+never be read: the app's server takes a new port at each start and refuses every request without the
+per-launch token (ADR-0032).
+
+- The Electron main process listens on `127.0.0.1:47614` while the app runs, also in the tray. The
+  port is fixed, so a link keeps working after a restart.
+- It passes on a `GET` or `HEAD` of `/api/calendar-feed/<43-character secret>` and nothing else: no
+  query, cookie or other header of the caller's, and only under the host name `127.0.0.1:47614`, so a
+  web page cannot reach it through a name of its own. The link's secret is still checked by the app's
+  server on every read, and revoking works as before.
+- Only calendar apps on the same PC can read such a link. Phones and online calendars cannot, and the
+  panel says so; two-way calendar sync (ADR-0086) is the way to reach those.
+- When another program, or Modulus opened by a second Windows user, holds the port, the app offers no
+  link for that run and says so. It does not move to another port, which would break links in use.

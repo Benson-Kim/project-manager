@@ -1373,6 +1373,14 @@ test("WBS requirement More: MoSCoW, criteria, estimate and owner save and come b
   const add = page.getByLabel(W.newRequirementFor(""), { exact: false });
   await expect(add).toBeFocused({ timeout: 15_000 });
   await add.fill(text);
+  // A press just beside a MoSCoW button keeps the form, its text and the caret.
+  const must = page
+    .getByTestId(`wbs-quick-add-${id}`)
+    .getByRole("button", { name: R.moscow.M, exact: true });
+  const spot = (await must.boundingBox())!;
+  await page.mouse.click(spot.x + spot.width + 2, spot.y + spot.height / 2);
+  await expect(add).toBeFocused();
+  await expect(add).toHaveValue(text);
   await add.press("Enter");
   await add.press("Escape");
   const row = page.getByTestId(`wbs-reqs-${id}`).locator("li").filter({ hasText: text });

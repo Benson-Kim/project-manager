@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
 import { notifySaved } from "@/lib/cross-window";
 import { projectCalendar as projectCalendarMessages } from "@/lib/messages/projects";
+import type { ProjectLinkAddress } from "@/modules/calendar-sync/feed-origin";
 import { createCalendarFeedTokenAction, revokeCalendarFeedTokenAction } from "../actions";
 import { FEED_LABEL_MAX, type FeedToken } from "../schemas/project-calendar";
 
@@ -30,14 +31,14 @@ export function FeedTokenPanel({
   projectId,
   tokens,
   totalLive,
-  available,
+  reach,
 }: {
   projectId: number;
   tokens: readonly FeedToken[];
   /** Every live link the viewer has, on any project, against the limit. */
   totalLive: number;
-  /** Whether another calendar app could reach a link made here. */
-  available: boolean;
+  /** Which calendars can read a link made here; null when no link can be made. */
+  reach: ProjectLinkAddress["reach"] | null;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -46,6 +47,7 @@ export function FeedTokenPanel({
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<FeedToken | null>(null);
   const [pending, startTransition] = useTransition();
+  const available = reach !== null;
   const atLimit = totalLive >= FEED_LIMIT;
 
   function create(event: React.FormEvent) {
@@ -84,7 +86,9 @@ export function FeedTokenPanel({
       defaultOpen={false}
       testId="calendar-links"
     >
-      <p className="text-sm text-ink-muted">{available ? F.intro : F.unavailable}</p>
+      <p className="text-sm text-ink-muted">
+        {available ? `${F.intro[reach]} ${F.neverShared}` : F.unavailable}
+      </p>
       {available ? (
         <form onSubmit={create} className="mt-3 flex flex-wrap items-end gap-2">
           <div className="min-w-48 flex-1">

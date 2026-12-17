@@ -255,10 +255,12 @@ export function AddRequirementField({
         add();
         on.openAdd(null);
       }}
-      // A chip pressed with the pointer leaves the caret in the text, ready for the next one.
+      // A press on a chip, or just beside one, leaves the caret in the text: a near miss must not
+      // close the form and add the requirement without its MoSCoW, nor drag the box it sits in.
       onMouseDown={(event) => {
-        if ((event.target as HTMLElement).closest("button")) event.preventDefault();
+        if (!(event.target as HTMLElement).closest("input, select")) event.preventDefault();
       }}
+      onPointerDown={(event) => event.stopPropagation()}
     >
       <input
         autoFocus
