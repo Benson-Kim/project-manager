@@ -237,6 +237,20 @@ test("calendar — one day of a daily series is marked done; the series stays li
     await page.getByTestId("todo-view-list").click();
     await expect(page.getByTestId("todo-calendar")).toHaveCount(0);
     await expect(page.getByTestId("todo-view-list")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("data-view-table")).toBeVisible();
+
+    // The switch names the look on screen, whichever control chose it, and keeps it on return.
+    await page.getByTestId("todo-view-grid").click();
+    await expect(page.getByTestId("data-view-grid")).toBeVisible();
+    await expect(page.getByTestId("todo-view-grid")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("todo-view-list")).toHaveAttribute("aria-pressed", "false");
+    await page.goto("/projects/2/todos");
+    await expect(page.getByTestId("todo-view-grid")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("todo-more").click();
+    await page.getByTestId("view-list").click();
+    await expect(page.getByTestId("data-view-table")).toBeVisible();
+    await expect(page.getByTestId("todo-view-list")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("todo-view-grid")).toHaveAttribute("aria-pressed", "false");
     await page.goto(listed);
     await expectListed(page, title);
 

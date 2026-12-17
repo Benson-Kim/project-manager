@@ -81,9 +81,13 @@ export interface DataViewProps<Row> {
   /**
    * The module's own toolbar. `viewToggle` is the row of table tools; `menuItems` is the same
    * tools as items for a ⋯ menu (Arrange columns, Table / Cards, Full screen, Print), for a
-   * toolbar that keeps them out of sight.
+   * toolbar that keeps them out of sight. `view` is how the rows are shown now.
    */
-  renderToolbar?: (viewToggle: React.ReactNode, menuItems: React.ReactNode) => React.ReactNode;
+  renderToolbar?: (
+    viewToggle: React.ReactNode,
+    menuItems: React.ReactNode,
+    view: ViewMode,
+  ) => React.ReactNode;
   /** Rendered when there is no data at all (no search/filter active). */
   empty: React.ReactNode;
   /**

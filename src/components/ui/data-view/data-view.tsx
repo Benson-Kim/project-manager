@@ -634,7 +634,7 @@ export function DataView<Row>({
       }
     >
       {renderToolbar ? (
-        renderToolbar(viewToggle, menuItems)
+        renderToolbar(viewToggle, menuItems, view)
       ) : (
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-ink-muted" data-testid="result-count">

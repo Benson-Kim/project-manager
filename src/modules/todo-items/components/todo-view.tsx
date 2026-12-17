@@ -430,7 +430,8 @@ export function TodoView({
   addedColumns?: readonly RegisterColumn[];
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
 }) {
-  const { update } = useListUrlState();
+  const { searchParams, update } = useListUrlState();
+  const asked = searchParams.get("view");
   const pickable = useAddingProjects(projects);
   const columns = useMemo(
     () => buildColumns(rows, canReorder, pickable, dueSoonDays),
@@ -475,9 +476,9 @@ export function TodoView({
             })
           : undefined
       }
-      renderToolbar={(_viewToggle, tableItems) => (
+      renderToolbar={(_viewToggle, tableItems, view) => (
         <TodoViewBar
-          view="list"
+          view={view}
           projectFilterOptions={projectFilterOptions}
           more={
             <>
@@ -553,7 +554,7 @@ export function TodoView({
         // DataView shows this instead of its toolbar: keep the bar, so the views stay a click away.
         <div className="flex flex-col gap-3">
           <TodoViewBar
-            view="list"
+            view={asked === "grid" || asked === "list" ? asked : initialView}
             projectFilterOptions={projectFilterOptions}
             more={
               <>

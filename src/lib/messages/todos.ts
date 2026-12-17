@@ -6,6 +6,7 @@ export const todoItems = {
   views: {
     label: "View",
     list: "List",
+    grid: "Grid",
     board: "Board",
     calendar: "Calendar",
     more: "More",
