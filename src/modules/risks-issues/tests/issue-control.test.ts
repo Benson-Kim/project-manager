@@ -4,6 +4,8 @@ import {
   linkRiskIssueDecisionInput,
   riskIssueRowSchema,
 } from "../schemas/risk-issue";
+import { risksIssues } from "@/lib/messages/projects";
+import { shownBoardDecision } from "../schemas/board-decision-form";
 import { riskIssueFormValues } from "../schemas/risk-issue-form";
 
 /**
@@ -136,6 +138,68 @@ describe("recording the board's decision", () => {
     expect(parsed.decisionSummary).toBeNull();
     expect(parsed.decisionDate).toBeNull();
     expect(parsed.approvedBy).toBeNull();
+  });
+
+  it.each([
+    ["summary", { decisionSummary: "Approved" }],
+    ["date", { decisionDate: "2026-01-20" }],
+    ["approver", { approvedBy: "D. Chair" }],
+  ])("refuses a %s typed without a decision", (_name, typed) => {
+    const parsed = linkRiskIssueDecisionInput.safeParse({
+      riskIssueId: "7",
+      decisionId: "",
+      decisionSummary: "",
+      decisionDate: "",
+      approvedBy: "",
+      rowVer: "42",
+      ...typed,
+    });
+    expect(parsed.error?.issues).toMatchObject([
+      { path: ["decisionId"], message: risksIssues.decisionRequired },
+    ]);
+  });
+});
+
+describe("what the board decision form shows", () => {
+  const saved = riskIssueRowSchema.parse(row);
+  const entered = {
+    decisionId: "4",
+    decisionSummary: "Approved with a reduced scope",
+    decisionDate: "2026-01-20",
+    approvedBy: "D. Chair",
+  };
+  const empty = { decisionId: "", decisionSummary: "", decisionDate: "", approvedBy: "" };
+
+  it("shows what was entered while a decision is chosen", () => {
+    expect(shownBoardDecision(entered, saved)).toEqual(entered);
+  });
+
+  it("empties the saved fields when the saved decision is taken off, and that can be saved", () => {
+    const shown = shownBoardDecision({ ...entered, decisionId: "" }, saved);
+    expect(shown).toEqual(empty);
+    expect(
+      linkRiskIssueDecisionInput.safeParse({ riskIssueId: "7", rowVer: "42", ...shown }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ["summary", { decisionSummary: "Edited" }],
+    ["date", { decisionDate: "2026-01-21" }],
+    ["approver", { approvedBy: "E. Deputy" }],
+  ])("keeps an edited %s on screen when the decision is taken off", (_name, edit) => {
+    const edited = { ...entered, ...edit, decisionId: "" };
+    expect(shownBoardDecision(edited, saved)).toEqual(edited);
+  });
+
+  it("keeps text typed on a record that never had a decision", () => {
+    const typed = { ...empty, decisionSummary: "Approved" };
+    const unsaved = {
+      DecisionId: null,
+      DecisionSummary: null,
+      DecisionDate: null,
+      ApprovedBy: null,
+    };
+    expect(shownBoardDecision(typed, unsaved)).toEqual(typed);
   });
 });
 

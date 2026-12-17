@@ -286,7 +286,7 @@ export function RiskIssueSheet({
         title={item ? label(item, 60) : risksIssues.newItem}
       >
         <form
-          key={`${recordKey}:${formSeq}`}
+          key={`record:${recordKey}:${formSeq}`}
           ref={track}
           noValidate
           onBlur={canEdit ? form.onBlur : undefined}
@@ -578,7 +578,7 @@ export function RiskIssueSheet({
 
         {item && issueControl ? (
           <BoardDecisionPanel
-            key={`${item.RiskIssueId}:${boardPanelKey}`}
+            key={`board-decision:${item.RiskIssueId}:${boardPanelKey}`}
             item={item}
             decisions={decisions}
             canEdit={canEdit}

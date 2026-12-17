@@ -8,19 +8,22 @@ import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select, Textarea } from "@/components/ui/form/inputs";
 import { SectionHeading } from "@/components/ui/form/section-heading";
+import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { useToast } from "@/components/ui/toast";
 import { toDateInput } from "@/lib/format";
 import { errors } from "@/lib/messages/common";
 import { risksIssues } from "@/lib/messages/projects";
 import { notifySaved } from "@/lib/cross-window";
 import { linkRiskIssueDecisionAction } from "../actions";
-import type { RiskIssueRow } from "../schemas/risk-issue";
+import { shownBoardDecision } from "../schemas/board-decision-form";
+import { linkRiskIssueDecisionInput, type RiskIssueRow } from "../schemas/risk-issue";
 
 /**
  * What the board decided on one issue — its own form and its own action
  * (usp_RiskIssue_LinkDecision), kept apart from the record's own fields: saving
  * the issue never restates the decision, and recording the decision never
- * rewrites the issue. Choosing no decision clears the three fields with it.
+ * rewrites the issue. Choosing no decision clears the three fields with it, and
+ * text typed without a decision is refused rather than dropped.
  */
 export function BoardDecisionPanel({
   item,
@@ -36,6 +39,7 @@ export function BoardDecisionPanel({
   const router = useRouter();
   const { toast } = useToast();
   const { announce } = useAnnouncer();
+  const form = useZodForm(linkRiskIssueDecisionInput);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -62,6 +66,7 @@ export function BoardDecisionPanel({
     setIsDirty(false);
     setError(null);
     setConflict(false);
+    form.reset();
     setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
     setDecisionSummary(item.DecisionSummary ?? "");
     setDecisionDate(toDateInput(item.DecisionDate));
@@ -71,6 +76,7 @@ export function BoardDecisionPanel({
     setShownRowVer(item.RowVer);
     setError(null);
     setConflict(false);
+    form.reset();
     setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
     setDecisionSummary(item.DecisionSummary ?? "");
     setDecisionDate(toDateInput(item.DecisionDate));
@@ -87,6 +93,7 @@ export function BoardDecisionPanel({
     onDirtyChange?.(false);
     setError(null);
     setConflict(false);
+    form.reset();
     setFromServerKey(serverKey);
     setShownRowVer(item.RowVer);
     setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
@@ -96,11 +103,18 @@ export function BoardDecisionPanel({
     router.refresh();
   };
 
+  const shown = shownBoardDecision({ decisionId, decisionSummary, decisionDate, approvedBy }, item);
+
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    setError(null);
+    const formEl = e.currentTarget;
     setConflict(false);
+    if (!form.validate(formEl)) {
+      setError(errors.summaryTitle);
+      return;
+    }
+    setError(null);
+    const data = new FormData(formEl);
     startTransition(async () => {
       try {
         const result = await linkRiskIssueDecisionAction(data);
@@ -112,6 +126,7 @@ export function BoardDecisionPanel({
           router.refresh();
           notifySaved();
         } else {
+          form.applyResult(result);
           setError(result.error.message);
           setConflict(result.error.code === "CONFLICT" || result.error.code === "NOT_FOUND");
           announce(result.error.message);
@@ -126,6 +141,7 @@ export function BoardDecisionPanel({
   return (
     <form
       noValidate
+      onBlur={canEdit ? form.onBlur : undefined}
       onSubmit={onSubmit}
       data-testid="board-decision-form"
       className="flex flex-col gap-5"
@@ -150,10 +166,10 @@ export function BoardDecisionPanel({
       <input type="hidden" name="rowVer" value={shownRowVer} />
 
       <fieldset disabled={!canEdit} className="flex flex-col gap-5">
-        <Field label={risksIssues.decision} name="decisionId">
+        <Field label={risksIssues.decision} name="decisionId" errors={form.errors.decisionId}>
           <Select
             name="decisionId"
-            value={decisionId}
+            value={shown.decisionId}
             onChange={(e) => {
               setDecisionId(e.target.value);
               setIsDirty(true);
@@ -168,11 +184,15 @@ export function BoardDecisionPanel({
           </Select>
         </Field>
 
-        <Field label={risksIssues.decisionSummary} name="decisionSummary">
+        <Field
+          label={risksIssues.decisionSummary}
+          name="decisionSummary"
+          errors={form.errors.decisionSummary}
+        >
           <Textarea
             name="decisionSummary"
             rows={3}
-            value={decisionSummary}
+            value={shown.decisionSummary}
             onChange={(e) => {
               setDecisionSummary(e.target.value);
               setIsDirty(true);
@@ -180,11 +200,15 @@ export function BoardDecisionPanel({
           />
         </Field>
 
-        <Field label={risksIssues.decisionDate} name="decisionDate">
+        <Field
+          label={risksIssues.decisionDate}
+          name="decisionDate"
+          errors={form.errors.decisionDate}
+        >
           <Input
             type="date"
             name="decisionDate"
-            value={decisionDate}
+            value={shown.decisionDate}
             onChange={(e) => {
               setDecisionDate(e.target.value);
               setIsDirty(true);
@@ -192,11 +216,11 @@ export function BoardDecisionPanel({
           />
         </Field>
 
-        <Field label={risksIssues.approvedBy} name="approvedBy">
+        <Field label={risksIssues.approvedBy} name="approvedBy" errors={form.errors.approvedBy}>
           <Input
             name="approvedBy"
             maxLength={255}
-            value={approvedBy}
+            value={shown.approvedBy}
             onChange={(e) => {
               setApprovedBy(e.target.value);
               setIsDirty(true);

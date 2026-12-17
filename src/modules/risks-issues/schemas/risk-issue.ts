@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { listValue, type LookupListKey } from "@/lib/lookup-lists";
+import { risksIssues } from "@/lib/messages/projects";
 import { visibilityScopeSchema } from "@/lib/visibility";
 import { rowVerSchema } from "@/lib/schemas/row-ver";
 
@@ -128,22 +129,30 @@ export type DeleteRiskIssueInput = z.input<typeof deleteRiskIssueInput>;
  * Recording what the board decided on an issue. Its own input, because
  * usp_RiskIssue_LinkDecision is its own proc: editing an issue never restates
  * the decision, and recording one never rewrites the issue. Clearing the
- * decision clears the three fields that travel with it.
+ * decision clears the three fields that travel with it, so text sent without a
+ * decision is refused here rather than dropped by the proc.
  */
 const blankToNull = (v: unknown) =>
   v === undefined || (typeof v === "string" && v.trim() === "") ? null : v;
 
-export const linkRiskIssueDecisionInput = z.object({
-  riskIssueId: z.coerce.number().int().positive(),
-  decisionId: z.preprocess(
-    blankToNull,
-    z.coerce.number().int().positive().max(2_147_483_647).nullable(),
-  ),
-  decisionSummary: z.preprocess(blankToNull, z.string().trim().nullable()),
-  decisionDate: z.preprocess(blankToNull, z.coerce.date().nullable()),
-  approvedBy: z.preprocess(blankToNull, z.string().trim().max(255).nullable()),
-  rowVer: rowVerSchema,
-});
+export const linkRiskIssueDecisionInput = z
+  .object({
+    riskIssueId: z.coerce.number().int().positive(),
+    decisionId: z.preprocess(
+      blankToNull,
+      z.coerce.number().int().positive().max(2_147_483_647).nullable(),
+    ),
+    decisionSummary: z.preprocess(blankToNull, z.string().trim().nullable()),
+    decisionDate: z.preprocess(blankToNull, z.coerce.date().nullable()),
+    approvedBy: z.preprocess(blankToNull, z.string().trim().max(255).nullable()),
+    rowVer: rowVerSchema,
+  })
+  .refine(
+    (v) =>
+      v.decisionId !== null ||
+      (v.decisionSummary === null && v.decisionDate === null && v.approvedBy === null),
+    { path: ["decisionId"], message: risksIssues.decisionRequired },
+  );
 
 export type LinkRiskIssueDecisionInput = z.input<typeof linkRiskIssueDecisionInput>;
 

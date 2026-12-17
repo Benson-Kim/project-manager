@@ -28,7 +28,13 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { AppError } from "@/lib/errors";
-import { createRiskIssueAction, deleteRiskIssueAction, updateRiskIssueAction } from "../actions";
+import { risksIssues } from "@/lib/messages/projects";
+import {
+  createRiskIssueAction,
+  deleteRiskIssueAction,
+  linkRiskIssueDecisionAction,
+  updateRiskIssueAction,
+} from "../actions";
 
 function dbRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -69,6 +75,16 @@ function form(extra: Record<string, string> = {}) {
   fd.set("projectId", "2");
   fd.set("description", "<p>The vendor may be late</p>");
   for (const [k, v] of Object.entries(extra)) fd.set(k, v);
+  return fd;
+}
+
+function decisionForm(extra: Record<string, string> = {}) {
+  const fd = new FormData();
+  fd.set("riskIssueId", "1");
+  fd.set("rowVer", "42");
+  for (const name of ["decisionId", "decisionSummary", "decisionDate", "approvedBy"]) {
+    fd.set(name, extra[name] ?? "");
+  }
   return fd;
 }
 
@@ -186,6 +202,57 @@ describe("risks-issues actions", () => {
     const result = await updateRiskIssueAction(form({ riskIssueId: "1", rowVer: "42" }));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("FORBIDDEN_ROW");
+  });
+
+  // ── board decision ────────────────────────────────────────────────────────
+
+  it("a decision is saved with its summary, date and approver", async () => {
+    execProc.mockResolvedValue([dbRow({ DecisionId: 4 })]);
+    const result = await linkRiskIssueDecisionAction(
+      decisionForm({
+        decisionId: "4",
+        decisionSummary: "Approved",
+        decisionDate: "2026-01-20",
+        approvedBy: "D. Chair",
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(execProc).toHaveBeenCalledWith(
+      "usp_RiskIssue_LinkDecision",
+      expect.objectContaining({
+        DecisionId: 4,
+        DecisionSummary: "Approved",
+        DecisionDate: new Date("2026-01-20"),
+        ApprovedBy: "D. Chair",
+      }),
+    );
+  });
+
+  it("text without a decision is refused, and nothing is written", async () => {
+    const result = await linkRiskIssueDecisionAction(
+      decisionForm({ decisionSummary: "Approved", approvedBy: "D. Chair" }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("VALIDATION");
+      expect(result.error.fieldErrors?.decisionId).toEqual([risksIssues.decisionRequired]);
+    }
+    expect(execProc).not.toHaveBeenCalled();
+  });
+
+  it("an empty form clears the decision", async () => {
+    execProc.mockResolvedValue([dbRow()]);
+    const result = await linkRiskIssueDecisionAction(decisionForm());
+    expect(result.ok).toBe(true);
+    expect(execProc).toHaveBeenCalledWith(
+      "usp_RiskIssue_LinkDecision",
+      expect.objectContaining({
+        DecisionId: null,
+        DecisionSummary: null,
+        DecisionDate: null,
+        ApprovedBy: null,
+      }),
+    );
   });
 
   // ── delete ────────────────────────────────────────────────────────────────
