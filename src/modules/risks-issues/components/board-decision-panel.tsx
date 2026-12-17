@@ -15,7 +15,7 @@ import { errors } from "@/lib/messages/common";
 import { risksIssues } from "@/lib/messages/projects";
 import { notifySaved } from "@/lib/cross-window";
 import { linkRiskIssueDecisionAction } from "../actions";
-import { shownBoardDecision } from "../schemas/board-decision-form";
+import { chooseBoardDecision, savedBoardDecision } from "../schemas/board-decision-form";
 import { linkRiskIssueDecisionInput, type RiskIssueRow } from "../schemas/risk-issue";
 
 /**
@@ -43,10 +43,7 @@ export function BoardDecisionPanel({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [decisionId, setDecisionId] = useState(item.DecisionId ? String(item.DecisionId) : "");
-  const [decisionSummary, setDecisionSummary] = useState(item.DecisionSummary ?? "");
-  const [decisionDate, setDecisionDate] = useState(toDateInput(item.DecisionDate));
-  const [approvedBy, setApprovedBy] = useState(item.ApprovedBy ?? "");
+  const [values, setValues] = useState(() => savedBoardDecision(item));
   const [isDirty, setIsDirty] = useState(false);
   const [shownId, setShownId] = useState(item.RiskIssueId);
   const [shownRowVer, setShownRowVer] = useState(item.RowVer);
@@ -67,20 +64,14 @@ export function BoardDecisionPanel({
     setError(null);
     setConflict(false);
     form.reset();
-    setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
-    setDecisionSummary(item.DecisionSummary ?? "");
-    setDecisionDate(toDateInput(item.DecisionDate));
-    setApprovedBy(item.ApprovedBy ?? "");
+    setValues(savedBoardDecision(item));
   } else if (fromServerKey !== serverKey && !isDirty) {
     setFromServerKey(serverKey);
     setShownRowVer(item.RowVer);
     setError(null);
     setConflict(false);
     form.reset();
-    setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
-    setDecisionSummary(item.DecisionSummary ?? "");
-    setDecisionDate(toDateInput(item.DecisionDate));
-    setApprovedBy(item.ApprovedBy ?? "");
+    setValues(savedBoardDecision(item));
   }
 
   useEffect(() => {
@@ -96,14 +87,9 @@ export function BoardDecisionPanel({
     form.reset();
     setFromServerKey(serverKey);
     setShownRowVer(item.RowVer);
-    setDecisionId(item.DecisionId ? String(item.DecisionId) : "");
-    setDecisionSummary(item.DecisionSummary ?? "");
-    setDecisionDate(toDateInput(item.DecisionDate));
-    setApprovedBy(item.ApprovedBy ?? "");
+    setValues(savedBoardDecision(item));
     router.refresh();
   };
-
-  const shown = shownBoardDecision({ decisionId, decisionSummary, decisionDate, approvedBy }, item);
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -169,9 +155,10 @@ export function BoardDecisionPanel({
         <Field label={risksIssues.decision} name="decisionId" errors={form.errors.decisionId}>
           <Select
             name="decisionId"
-            value={shown.decisionId}
+            value={values.decisionId}
             onChange={(e) => {
-              setDecisionId(e.target.value);
+              const decisionId = e.target.value;
+              setValues((prev) => chooseBoardDecision(prev, decisionId, item));
               setIsDirty(true);
             }}
           >
@@ -192,9 +179,10 @@ export function BoardDecisionPanel({
           <Textarea
             name="decisionSummary"
             rows={3}
-            value={shown.decisionSummary}
+            value={values.decisionSummary}
             onChange={(e) => {
-              setDecisionSummary(e.target.value);
+              const decisionSummary = e.target.value;
+              setValues((prev) => ({ ...prev, decisionSummary }));
               setIsDirty(true);
             }}
           />
@@ -208,9 +196,10 @@ export function BoardDecisionPanel({
           <Input
             type="date"
             name="decisionDate"
-            value={shown.decisionDate}
+            value={values.decisionDate}
             onChange={(e) => {
-              setDecisionDate(e.target.value);
+              const decisionDate = e.target.value;
+              setValues((prev) => ({ ...prev, decisionDate }));
               setIsDirty(true);
             }}
           />
@@ -220,9 +209,10 @@ export function BoardDecisionPanel({
           <Input
             name="approvedBy"
             maxLength={255}
-            value={shown.approvedBy}
+            value={values.approvedBy}
             onChange={(e) => {
-              setApprovedBy(e.target.value);
+              const approvedBy = e.target.value;
+              setValues((prev) => ({ ...prev, approvedBy }));
               setIsDirty(true);
             }}
           />
