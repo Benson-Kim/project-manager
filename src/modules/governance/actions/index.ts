@@ -8,6 +8,7 @@ import {
   setProjectGovernanceMode,
   updateGovernanceSettings,
 } from "../repository/governance-settings";
+import { listHealthCauses } from "../repository/portfolio-health";
 import { createLesson, deleteLesson, updateLesson } from "../repository/lessons";
 import {
   createProductDescription,
@@ -34,6 +35,7 @@ import {
   setTolerance,
   updateProjectStage,
 } from "../repository/stages-tolerances";
+import { listHealthCausesInput } from "../schemas/portfolio";
 import { createLessonInput, deleteLessonInput, updateLessonInput } from "../schemas/lesson";
 import {
   createProductDescriptionInput,
@@ -408,4 +410,13 @@ export const deleteGovernanceReportAction = action({
   permission: "governance:delete",
   revalidate: [REPORTS_PAGE],
   handler: (input, ctx) => deleteGovernanceReport(input, ctx.session.userId),
+});
+
+/** What is behind a project's health colour, read when the colour is clicked. */
+export const listHealthCausesAction = action({
+  name: "governance.healthCauses",
+  schema: listHealthCausesInput,
+  permission: "projects:read",
+  licence: "read",
+  handler: (input, ctx) => listHealthCauses(input.projectId, ctx.session.userId),
 });

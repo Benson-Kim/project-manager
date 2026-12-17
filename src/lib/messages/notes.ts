@@ -50,10 +50,10 @@ export const notes = {
   moveTabRight: "Move tab right",
   deleteTab: "Delete tab",
   deleteTabConfirm: (title: string, pages: number) =>
-    `Delete “${title}” and its ${pages === 1 ? "page" : `${pages} pages`}? Their content will be removed.`,
-  lastTab:
-    "A notebook with tabs keeps at least one. Use Remove all tabs to go back to plain pages.",
-  lastPageOfTab: "A tab keeps at least one page.",
+    pages === 0
+      ? `Delete “${title}”? It has no pages.`
+      : `Delete “${title}” and its ${pages === 1 ? "page" : `${pages} pages`}? Their content will be removed.`,
+  emptyTab: "This tab has no pages.",
   removeTabs: "Remove all tabs",
   removeTabsHint:
     "Removes every tab and keeps all pages in one list. To delete one tab, use its ×.",
@@ -157,6 +157,9 @@ export const notes = {
   pair: "⋮⋮ Pair",
   pairHint: "Drag onto another picture to pair them",
   duplicate: "Duplicate",
+  /** A picture on the page, or set into the text with the words round it. */
+  pictureIntoText: "Set into the text",
+  pictureOntoPage: "Place freely on the page",
   deletePicture: "Delete picture",
   markUp: "Mark up",
   downloadPicture: "Download picture",

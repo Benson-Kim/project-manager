@@ -176,6 +176,7 @@ export default async function DailyActivitiesPage({
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
           canCreateTodo={canCreateTodo}
+          inProject
           linkOptions={linkOptions ?? undefined}
         />
       </LookupListsScope>

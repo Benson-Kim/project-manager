@@ -11,6 +11,9 @@ import { formatPageNumber } from "../../notebook/page-model";
 import type { PageBlockViews } from "./block-views";
 import { PrintedBlocks } from "./printed-blocks";
 
+/** The preview sheet's width inside its padding and border, in CSS pixels. */
+const PREVIEW_COLUMN = 638;
+
 const M = notesMessages;
 
 /**
@@ -77,6 +80,9 @@ export function PrintPreview({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto p-6">
+          {pages.length === 0 ? (
+            <p className="text-center text-sm text-slate-500">{section ? M.emptyTab : M.noPages}</p>
+          ) : null}
           {pages.map((page, index) => {
             const layout = parsePageLayout(page.LayoutJson, page.Content);
             const number = formatPageNumber(section?.PageNumberStyle ?? null, index, pages.length, {
@@ -93,7 +99,12 @@ export function PrintPreview({
                     <h2 className="text-xl font-bold">{page.Title ?? M.untitledPage}</h2>
                     <span className="font-mono text-xs text-slate-400">{number}</span>
                   </div>
-                  <PrintedBlocks blocks={layout.blocks} views={views[page.NoteTabId] ?? {}} />
+                  <PrintedBlocks
+                    blocks={layout.blocks}
+                    views={views[page.NoteTabId] ?? {}}
+                    marks={layout.marks}
+                    width={PREVIEW_COLUMN}
+                  />
                 </div>
                 <div className="mt-8 flex justify-between border-t border-slate-200 pt-3 font-sans text-[11px] text-slate-400">
                   <span>{footer}</span>

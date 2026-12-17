@@ -1577,11 +1577,14 @@ button:focus-visible {
 [data-pointer-focus] .nb-plain-focus:focus-visible {
   outline: none;
 }
-/* The page body writes straight onto the sheet, so its focus ring stands off
-   the text instead of boxing it in. */
+/* The page body writes straight onto the sheet, and shapes and pictures sit on the same sheet
+   (ADR-0095): the focus ring goes round the whole page, never round the words alone. */
 .nb-page-body:focus-visible {
-  outline-offset: 0.6rem;
-  border-radius: 0.5rem;
+  outline: none;
+}
+.nb-sheet:has(.nb-page-body:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .nb-rich ul {
   list-style-type: disc;

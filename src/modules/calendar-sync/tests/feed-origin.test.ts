@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { publicOrigin } from "../feed-origin";
+import { projectLinkAddress, publicOrigin } from "../feed-origin";
 
 describe("publicOrigin", () => {
   it("is the server edition's address", () => {
@@ -20,5 +20,25 @@ describe("publicOrigin", () => {
   it("is none with no address, or one that does not parse", () => {
     expect(publicOrigin("")).toBeNull();
     expect(publicOrigin("not a url")).toBeNull();
+  });
+});
+
+describe("projectLinkAddress", () => {
+  it("prefers the web edition's own address", () => {
+    expect(
+      projectLinkAddress({ AUTH_URL: "https://pm.example.com", CALENDAR_FEED_PORT: "47614" }),
+    ).toEqual({ origin: "https://pm.example.com", reach: "anywhere" });
+  });
+
+  it("gives the desktop's local address, for this computer only", () => {
+    expect(
+      projectLinkAddress({ AUTH_URL: "http://127.0.0.1:49152", CALENDAR_FEED_PORT: "47614" }),
+    ).toEqual({ origin: "http://127.0.0.1:47614", reach: "this-computer" });
+  });
+
+  it.each([undefined, "", "0", "70000", "abc"])("is null without a usable port (%s)", (port) => {
+    expect(
+      projectLinkAddress({ AUTH_URL: "http://127.0.0.1:49152", CALENDAR_FEED_PORT: port }),
+    ).toBeNull();
   });
 });

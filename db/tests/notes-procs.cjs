@@ -160,10 +160,23 @@ run(async () => {
   });
   ws = await workspace(tabbed.NoteId, PM);
   const cPage = pagesOf(ws).find((t) => t.NoteTabId === lonelyTab.FirstPageId);
-  await expectCode(50004, "the last page of a tab cannot move out", () =>
-    exec("usp_NoteTab_Move", { NoteTabId: cPage.NoteTabId, NoteSectionId: tabA.NoteSectionId, RowVer: cPage.RowVer, ActorUserId: PM }));
-  await expectCode(50004, "the last page of a tab cannot be deleted", () =>
-    exec("usp_NoteTab_Delete", { NoteTabId: cPage.NoteTabId, RowVer: cPage.RowVer, ActorUserId: PM }));
+  // The last page of a tab may move out or be deleted: the tab stays, empty, and takes new pages.
+  await exec("usp_NoteTab_Move", { NoteTabId: cPage.NoteTabId, NoteSectionId: tabA.NoteSectionId, RowVer: cPage.RowVer, ActorUserId: PM });
+  ws = await workspace(tabbed.NoteId, PM);
+  ok(sectionsOf(ws).some((s) => s.NoteSectionId === lonelyTab.NoteSectionId)
+    && !pagesOf(ws).some((t) => t.NoteSectionId === lonelyTab.NoteSectionId),
+    "the last page of a tab moves out and leaves the tab empty");
+  const refill = await one("usp_NoteTab_Create", {
+    NoteId: tabbed.NoteId, Title: "C again", NoteSectionId: lonelyTab.NoteSectionId, ActorUserId: PM,
+  });
+  ok(refill.NoteSectionId === lonelyTab.NoteSectionId, "an empty tab takes a new page");
+  await exec("usp_NoteTab_Delete", { NoteTabId: refill.NoteTabId, RowVer: refill.RowVer, ActorUserId: PM });
+  ws = await workspace(tabbed.NoteId, PM);
+  ok(sectionsOf(ws).length === 3 && !pagesOf(ws).some((t) => t.NoteSectionId === lonelyTab.NoteSectionId),
+    "the last page of a tab is deleted and the tab stays");
+  const lastC = await one("usp_NoteTab_Create", {
+    NoteId: tabbed.NoteId, Title: "C last", NoteSectionId: lonelyTab.NoteSectionId, ActorUserId: PM,
+  });
 
   // Renaming and reordering tabs keep the RowVer check.
   const cRow = sectionsOf(ws).find((s) => s.NoteSectionId === lonelyTab.NoteSectionId);
@@ -190,13 +203,13 @@ run(async () => {
   ws = await workspace(tabbed.NoteId, PM);
   ok(sectionsOf(ws).map((s) => s.Title).join() === "Renamed,B,A", "tabs are reordered");
 
-  // Deleting a tab takes its pages; the last tab stays.
+  // Deleting a tab takes its pages.
   const cNow = sectionsOf(ws).find((s) => s.NoteSectionId === lonelyTab.NoteSectionId);
   await expectCode(50003, "a project Viewer cannot delete a tab", () =>
     exec("usp_NoteSection_Delete", { NoteSectionId: cNow.NoteSectionId, RowVer: cNow.RowVer, ActorUserId: VIEWER }));
   await exec("usp_NoteSection_Delete", { NoteSectionId: cNow.NoteSectionId, RowVer: cNow.RowVer, ActorUserId: PM });
   ws = await workspace(tabbed.NoteId, PM);
-  ok(sectionsOf(ws).length === 2 && !pagesOf(ws).some((t) => t.NoteTabId === cPage.NoteTabId),
+  ok(sectionsOf(ws).length === 2 && !pagesOf(ws).some((t) => t.NoteTabId === lastC.NoteTabId),
     "deleting a tab deletes its pages");
 
   // Remove tabs keeps every page, in the order the tabs showed them.
@@ -214,13 +227,29 @@ run(async () => {
     "removing the tabs keeps the pages without a tab");
   ok(pagesOf(ws).map((t) => t.NoteTabId).join() === shown.join(), "in the order the tabs showed them");
 
-  // The last tab: a notebook with tabs keeps one.
+  // The last tab: it goes with its pages, and the notebook is left with neither.
   const only = await one("usp_NoteSection_Create", {
     NoteId: tabbed.NoteId, Title: "Only", PageTitle: "Page 1", ActorUserId: PM,
   });
-  await expectCode(50004, "a notebook keeps at least one tab", () =>
-    exec("usp_NoteSection_Delete", { NoteSectionId: only.NoteSectionId, RowVer: only.RowVer, ActorUserId: PM }));
+  await exec("usp_NoteSection_Delete", { NoteSectionId: only.NoteSectionId, RowVer: only.RowVer, ActorUserId: PM });
   ws = await workspace(tabbed.NoteId, PM);
+  ok(sectionsOf(ws).length === 0 && pagesOf(ws).length === 0, "the last tab goes with its pages");
+
+  // A page written since is in no tab; bringing the tab back takes it in, so every page is shown.
+  const loose = await one("usp_NoteTab_Create", { NoteId: tabbed.NoteId, Title: "Since", ActorUserId: PM });
+  await exec("usp_RecycleBin_Restore", {
+    ProjectId: tabbed.ProjectId, EntityName: "app.NoteSection", EntityId: only.NoteSectionId, ActorUserId: PM,
+  });
+  ws = await workspace(tabbed.NoteId, PM);
+  ok(sectionsOf(ws).length === 1 && pagesOf(ws).every((t) => t.NoteSectionId === only.NoteSectionId)
+    && pagesOf(ws).some((t) => t.NoteTabId === loose.NoteTabId),
+    "a restored tab takes the pages that were in none");
+
+  // The last page of all.
+  for (const t of pagesOf(ws))
+    await exec("usp_NoteTab_Delete", { NoteTabId: t.NoteTabId, RowVer: t.RowVer, ActorUserId: PM });
+  ws = await workspace(tabbed.NoteId, PM);
+  ok(pagesOf(ws).length === 0, "the last page of a notebook is deleted");
   await exec("usp_Note_Delete", { NoteId: tabbed.NoteId, RowVer: ws.RowVer, ActorUserId: PM });
   await expectCode(50001, "a tabbed notebook is deleted with its tabs", () => workspace(tabbed.NoteId, PM));
 });

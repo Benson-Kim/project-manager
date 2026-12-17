@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-31
 - **Supersedes:** nothing. Amends ADR-0035 (a notebook's pages may now be grouped into tabs).
+- **Amended by:** ADR-0095 (2026-12-17): the last page of a tab and the last tab may be deleted.
 - **Migrations:** 052_note_sections.sql
 
 ## Context
@@ -24,8 +25,8 @@ database.
    only sit in a tab of its own notebook. NULL means the notebook has no tabs.
 2. **The rules that span rows are kept by the procedures under the notebook's row lock:**
    - a notebook with tabs has every live page in a live tab;
-   - a tab keeps at least one page: the last page of a tab cannot be deleted or moved out;
-   - a notebook with tabs keeps at least one tab.
+   - ~~a tab keeps at least one page; a notebook with tabs keeps at least one tab~~ (withdrawn
+     2026-12-17 by ADR-0095: a tab may be empty, and the last tab and the last page may go).
 
    Page order stays note-wide, so the page reorder is unchanged; a tab shows its pages in that
    order.

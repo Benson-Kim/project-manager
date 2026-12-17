@@ -1,6 +1,6 @@
 -- usp_NoteSection_Delete — soft-delete a tab and every page in it (ADR-0053); RowVer-guarded
 -- (CONFLICT 50002 when stale); audits in-transaction, under the note's row lock. A note's only
--- tab is refused (VALIDATION 50004): deleting it would leave a note with tabs and no tab;
+-- tab may go (ADR-0053, amended 2026-12-17): the note is then without tabs and without pages.
 -- usp_NoteSection_Ungroup removes the tabs and keeps the pages.
 -- Access: Manager on the note's project, or a per-person grant (notes:delete, ADR-0024).
 -- Entity app.NoteSection (tabs of pages). Module: notes (#14).
@@ -52,10 +52,6 @@ BEGIN
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'notes:delete', @AllowProjectless = 1;
-
-    IF NOT EXISTS (SELECT 1 FROM app.NoteSection
-                   WHERE NoteId = @NoteId AND IsDeleted = 0 AND NoteSectionId <> @NoteSectionId)
-        THROW 50004, N'VALIDATION:A note keeps at least one tab', 1;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT s.NoteSectionId, s.[NoteId], s.[Title], s.[SortOrder],

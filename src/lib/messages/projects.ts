@@ -253,6 +253,9 @@ export const dailyActivities = {
   noStatus: "No status",
   buildTodo: "Create to-do from this activity",
   todoCreated: "To-do created",
+  hasTodo: "This activity already has a to-do.",
+  hasTodoOthers: "Another user already has a to-do for this activity.",
+  openTodo: "Open to-do",
 } as const;
 
 /** Attachments on any record (ADR-0026, src/components/ui/attachments). */
@@ -985,7 +988,12 @@ export const projectCalendar = {
   unavailable: "The project calendar could not be loaded.",
   feeds: {
     heading: "Calendar links",
-    intro: "Subscribe from another calendar app. Internal items and who is away are never shared.",
+    intro: {
+      anywhere: "Subscribe from another calendar app.",
+      "this-computer":
+        "For calendar apps on this computer while Modulus runs, not phones or online calendars.",
+    },
+    neverShared: "Internal items and who is away are never shared.",
     unavailable:
       "Calendar links are not available on this computer. Use “Download calendar file” instead.",
     label: "Name (optional)",

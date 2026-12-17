@@ -192,6 +192,7 @@ export default async function GlobalDailyActivitiesPage({
             projectId={selected?.ProjectId ?? null}
             canEdit={isNew ? canCreate : canEdit}
             canDelete={canDelete}
+            canCreateTodo={allows("todo-items:create")}
           />
         </AddDeliverableRight>
       </LookupListsScope>

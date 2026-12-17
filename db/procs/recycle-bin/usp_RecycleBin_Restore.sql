@@ -1236,6 +1236,21 @@ BEGIN
                     FROM app.NoteTab WHERE NoteTabId = t.Id FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
             FROM @NsTabs AS t;
         END;
+
+        -- Pages written since the note's last tab went are in no tab; in a note with tabs such a
+        -- page would not be shown, so they join this one (as usp_NoteSection_Create takes them).
+        DECLARE @NsLoose TABLE (Id INT PRIMARY KEY, DisplayName NVARCHAR(255) NULL);
+        UPDATE app.NoteTab
+        SET NoteSectionId = @EntityId, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+        OUTPUT inserted.NoteTabId, LEFT(LTRIM(RTRIM(inserted.Title)), 255) INTO @NsLoose
+        WHERE NoteId = @NsNoteId AND NoteSectionId IS NULL AND IsDeleted = 0;
+
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
+        SELECT @ActorUserId, N'Move', N'app.NoteTab', CAST(t.Id AS NVARCHAR(64)),
+               @ProjectId, COALESCE(NULLIF(t.DisplayName, N''), N'Page #' + CAST(t.Id AS NVARCHAR(16))),
+               (SELECT NoteTabId, NoteId, NoteSectionId, SortOrder
+                FROM app.NoteTab WHERE NoteTabId = t.Id FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+        FROM @NsLoose AS t;
     END
 
     -- ---------------------------------------------------------------------
@@ -1259,9 +1274,15 @@ BEGIN
         IF @NtNoteDel = 1 OR @NtSecDel = 1
             THROW 50004, N'VALIDATION:Restore parent note and section first before restoring this page', 1;
 
-        UPDATE app.NoteTab
-        SET IsDeleted = 0, DeletedAtUtc = NULL, DeletedBy = NULL, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
-        WHERE NoteTabId = @EntityId AND IsDeleted = 1;
+        -- A page deleted before the note had tabs goes in its first tab, or it would not be shown.
+        UPDATE nt
+        SET IsDeleted = 0, DeletedAtUtc = NULL, DeletedBy = NULL, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId,
+            NoteSectionId = COALESCE(nt.NoteSectionId,
+                (SELECT TOP (1) ns.NoteSectionId FROM app.NoteSection AS ns
+                 WHERE ns.NoteId = nt.NoteId AND ns.IsDeleted = 0
+                 ORDER BY ns.SortOrder, ns.NoteSectionId))
+        FROM app.NoteTab AS nt
+        WHERE nt.NoteTabId = @EntityId AND nt.IsDeleted = 1;
 
         INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
         VALUES (@ActorUserId, N'Restore', N'app.NoteTab', CAST(@EntityId AS NVARCHAR(64)), @ProjectId, @DisplayName,

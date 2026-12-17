@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Locator } from "@playwright/test";
 import { messages } from "../src/lib/messages";
+import { markup } from "../src/lib/messages/diagrams";
+import { closeAlarmToast } from "./support/alarms";
 import { caretAt } from "./support/editor";
 
 /**
@@ -429,7 +431,7 @@ test("groups pages into tabs, moves a page between them, renames, reorders and r
   await expect(page.getByTestId("note-page-title")).toHaveValue(M.firstPageTitle);
   await openPages(page);
   await expect(pages(page)).toHaveText([new RegExp(M.firstPageTitle)]);
-  await expect(page.getByTestId("note-page-delete")).toBeDisabled();
+  await expect(page.getByTestId("note-page-delete")).toBeEnabled();
   await page.keyboard.press("Escape");
   await savePage(page, "Three");
 
@@ -446,8 +448,9 @@ test("groups pages into tabs, moves a page between them, renames, reorders and r
   await tabs(page).nth(0).click();
   await openPages(page);
   await expect(pages(page)).toHaveText([/One/]);
-  await expect(page.getByTestId("note-page-move-to-tab")).toBeDisabled();
-  await expect(page.getByTestId("note-page-delete")).toBeDisabled();
+  // A tab's last page may move out or be deleted too.
+  await expect(page.getByTestId("note-page-move-to-tab")).toBeEnabled();
+  await expect(page.getByTestId("note-page-delete")).toBeEnabled();
   await page.keyboard.press("Escape");
 
   await tabs(page).nth(1).dblclick();
@@ -890,4 +893,233 @@ test("a pasted picture can be resized with the keyboard and keeps its size on re
   const reloaded = editor(page).locator('img[src^="/api/files/"][src$="owner=note"]').first();
   await expect(reloaded).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => widthOf(reloaded)).toBe(resized);
+});
+
+/** The shapes, lines and pictures on the page itself, as drawn. */
+const marks = (page: Page) =>
+  page.getByTestId("page-canvas").locator('div[aria-hidden="true"] > svg > *');
+
+async function drawMark(page: Page, item: string, from: [number, number], to: [number, number]) {
+  await page.getByTestId("rich-text-shapes").click();
+  const gallery = page.getByTestId("shape-gallery");
+  await gallery.locator(`button[data-gallery-item="${item}"]`).first().click();
+  const body = (await page.locator(".nb-page-body").first().boundingBox())!;
+  const at = ([x, y]: [number, number]) => [body.x + x, body.y + y] as const;
+  await page.mouse.move(...at(from));
+  await page.mouse.down();
+  await page.mouse.move(...at([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]), { steps: 4 });
+  await page.mouse.move(...at(to), { steps: 4 });
+  await page.mouse.up();
+}
+
+test("shapes, an arrow and a picture sit on the page itself, and are linked, turned and grouped", async ({
+  page,
+}) => {
+  await newNotebook(page);
+  await closeAlarmToast(page);
+  await rename(page, `Canvas ${Date.now()}`);
+  await editor(page).click();
+  await page.keyboard.type("Who approves what");
+
+  await drawMark(page, "shape:oval", [20, 60], [120, 120]);
+  await expect(marks(page)).toHaveCount(1);
+  await drawMark(page, "shape:rect", [300, 60], [420, 120]);
+  await expect(marks(page)).toHaveCount(2);
+  // No box of its own in the text: one page, one canvas.
+  await expect(page.locator(".nb-page-body [data-drawing]")).toHaveCount(0);
+
+  // The words take the pointer again as soon as the shape is placed.
+  await editor(page).getByText("Who approves what").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" here");
+  await expect(editor(page)).toContainText("Who approves what here");
+
+  const toolbar = page.getByTestId("page-canvas-toolbar");
+  const edge = async (index: number) => {
+    const box = (await marks(page).nth(index).boundingBox())!;
+    return [box.x + box.width / 2, box.y + 1] as const;
+  };
+  const pickBoth = async () => {
+    await page.mouse.click(...(await edge(0)));
+    await page.keyboard.down("Shift");
+    await page.mouse.click(...(await edge(1)));
+    await page.keyboard.up("Shift");
+  };
+  const D = markup.arrange;
+  await pickBoth();
+  await toolbar.getByRole("button", { name: D.title }).click();
+  await page.getByRole("menuitem", { name: D.join.elbow }).click();
+  // The line and its head.
+  await expect(marks(page)).toHaveCount(4);
+
+  await pickBoth();
+  await page.keyboard.press("Control+g");
+  await page.keyboard.press("Alt+]");
+  await expect(page.getByTestId("page-canvas").locator('g[transform^="rotate(15"]')).toHaveCount(2);
+
+  await page.keyboard.press("Escape");
+  const picture = await addPicture(page);
+  await savePage(page, "Drawn on");
+
+  await page.reload();
+  await expect(marks(page)).toHaveCount(5, { timeout: 15_000 });
+  await page.goto(`${page.url()}/print`);
+  await expect(page.getByTestId("page-marks").locator("image")).toHaveCount(1);
+
+  // A picture can go into the text, where the words go round it.
+  await page.goBack();
+  await expect(picture).toHaveCount(1, { timeout: 15_000 });
+  await picture.scrollIntoViewIfNeeded();
+  await picture.click({ button: "right", force: true });
+  await page.getByTestId("page-picture-into-text").click();
+  await expect(picture).toHaveCount(0);
+  await expect(page.locator(".nb-frame img")).toHaveCount(1);
+});
+
+/** Puts a picture on the page from its file, through the Insert menu. */
+async function addPicture(page: Page) {
+  await page.getByTestId("note-insert").click();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await page
+    .locator('input[type="file"][accept*=".png"]')
+    .first()
+    .setInputFiles({ name: "plan.png", mimeType: "image/png", buffer: png });
+  const picture = page.getByTestId("page-canvas").locator("image");
+  await expect(picture).toHaveCount(1, { timeout: 15_000 });
+  return picture;
+}
+
+test("a picture cut from one page and pasted on another keeps a file of its own", async ({
+  page,
+}) => {
+  await newNotebook(page);
+  await closeAlarmToast(page);
+  await rename(page, `Moved picture ${Date.now()}`);
+  await savePage(page, "First");
+  await addPage(page, 2);
+  await selectPage(page, 0);
+  await expect(page.getByTestId("note-page-title")).toHaveValue("First");
+
+  const picture = await addPicture(page);
+  const first = (await picture.getAttribute("href"))!;
+  await save(page);
+  await picture.click({ force: true });
+  await page.keyboard.press("Control+x");
+  await expect(picture).toHaveCount(0);
+  // Nothing on the notebook shows the file now, so saving takes it away.
+  await save(page);
+  await expect.poll(async () => (await page.request.get(first)).status()).toBe(404);
+
+  await selectPage(page, 1);
+  await expect(page.getByTestId("note-page-title")).not.toHaveValue("First");
+  await drawMark(page, "shape:oval", [20, 60], [120, 120]);
+  await page.keyboard.press("Control+v");
+  await expect(picture).toHaveCount(1, { timeout: 15_000 });
+  await save(page);
+  const second = (await picture.getAttribute("href"))!;
+  expect(second).not.toBe(first);
+  expect((await page.request.get(second)).status()).toBe(200);
+});
+
+test("a picture stays in the text when the page has no room left for it", async ({ page }) => {
+  await newNotebook(page);
+  await closeAlarmToast(page);
+  const picture = await addPicture(page);
+  await picture.click({ button: "right", force: true });
+  await page.getByTestId("page-picture-into-text").click();
+  const inText = page.locator(".nb-frame img");
+  await expect(inText).toHaveCount(1);
+  // The Insert menu stays open for another; it would lie over the picture's own bar.
+  await page.getByTestId("note-insert").click();
+  await expect(page.locator('input[type="file"][accept*=".png"]')).toHaveCount(0);
+
+  await drawMark(page, "shape:oval", [20, 60], [60, 90]);
+  for (let count = 2; count <= 25; count++) {
+    await page.keyboard.press("Control+d");
+    await expect(marks(page)).toHaveCount(count);
+  }
+  for (const count of [50, 100, 200]) {
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+d");
+    await expect(marks(page)).toHaveCount(count);
+  }
+  await page.getByTestId("page-canvas-done").click();
+
+  await inText.click({ force: true });
+  await page.getByTestId("picture-onto-page").click();
+  await expect(page.getByTestId("toast-error")).toContainText(markup.full(200));
+  await expect(inText).toHaveCount(1);
+  await expect(marks(page)).toHaveCount(200);
+});
+
+test("a click in a shape's text moves the caret, and a reader's page is as long as its shapes", async ({
+  page,
+  browser,
+}) => {
+  await newNotebook(page);
+  await closeAlarmToast(page);
+  await rename(page, `Shape words ${Date.now()}`);
+  await drawMark(page, "shape:rect", [100, 60], [400, 160]);
+  await page.keyboard.press("Enter");
+  const words = page.getByTestId("markup-shape-text");
+  await words.fill("Approve");
+  await words.click();
+  await expect(words).toBeFocused();
+  await expect(words).toHaveValue("Approve");
+  await page.keyboard.press("End");
+  await page.keyboard.type("d");
+  await page.keyboard.press("Enter");
+  await expect(words).toHaveCount(0);
+  await expect(page.getByTestId("page-canvas")).toContainText("Approved");
+
+  // Moved down past the foot of an empty page: the arrow keys go further with Shift.
+  const body = page.locator(".nb-sheet").first();
+  const height = async (of: Locator) => (await of.boundingBox())!.height;
+  const before = await height(body);
+  for (let i = 0; i < 40; i++) await page.keyboard.press("Shift+ArrowDown");
+  await expect.poll(() => height(body)).toBeGreaterThan(before + 400);
+  await save(page);
+
+  const viewer = await browser.newContext({ storageState: "e2e/.auth/viewer.json" });
+  const reader = await viewer.newPage();
+  await reader.goto(page.url());
+  const drawn = reader.getByTestId("page-marks").locator("text").first();
+  await expect(drawn).toBeVisible({ timeout: 15_000 });
+  const past = async () => {
+    const sheet = (await reader.locator(".nb-sheet").first().boundingBox())!;
+    const mark = (await drawn.boundingBox())!;
+    return mark.y + mark.height - (sheet.y + sheet.height);
+  };
+  await expect.poll(past).toBeLessThan(0);
+  await viewer.close();
+});
+
+test("the last page of a tab and the last tab can go, and an empty note takes a new page", async ({
+  page,
+}) => {
+  await newNotebook(page);
+  await rename(page, `Emptied ${Date.now()}`);
+  await page.getByTestId("note-add-tab").click();
+  await expect(tabs(page)).toHaveCount(1);
+
+  const confirm = () =>
+    page.getByRole("dialog").getByRole("button", { name: messages.actions.delete }).click();
+  await openPages(page);
+  await page.getByTestId("note-page-delete").click();
+  await confirm();
+  await expect(page.getByTestId("note-no-pages")).toContainText(M.emptyTab);
+  await expect(tabs(page)).toHaveCount(1);
+  expect(await axeClean(page)).toEqual([]);
+
+  await page.getByTestId("note-tab-delete").click();
+  await confirm();
+  await expect(tabs(page)).toHaveCount(0);
+  await expect(page.getByTestId("note-no-pages")).toContainText(M.noPages);
+
+  await page.reload();
+  await page.getByTestId("note-empty-add-page").click();
+  await expect(editor(page)).toBeVisible({ timeout: 15_000 });
 });

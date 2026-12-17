@@ -8,8 +8,10 @@ import {
 } from "@/lib/messages/common";
 import { dailyActivities } from "@/lib/messages/projects";
 import { useCallback, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-styles";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
@@ -52,6 +54,7 @@ export function DailyActivitySheet({
   canEdit,
   canDelete,
   canCreateTodo,
+  inProject = false,
   linkOptions = NO_LINK_OPTIONS,
 }: {
   activity: DailyActivityRow | null;
@@ -64,6 +67,8 @@ export function DailyActivitySheet({
   canEdit: boolean;
   canDelete: boolean;
   canCreateTodo?: boolean;
+  /** On a project's own page, where projectId is the page's and not only the activity's. */
+  inProject?: boolean;
   /** What this project's time can be logged against; empty on the cross-project page. */
   linkOptions?: DailyActivityLinkOptions;
 }) {
@@ -140,9 +145,17 @@ export function DailyActivitySheet({
         notifySaved();
       } else {
         setBuildSummary(result.error.message);
+        // Somebody may have made it meanwhile: show theirs instead of the button.
+        if (result.error.code === "DUPLICATE") router.refresh();
       }
     });
   };
+
+  // The to-do opens beside where the reader is: the project's list, or the list across projects.
+  const todoHref = (todoItemId: number) =>
+    inProject && activity?.TodoProjectId === projectId
+      ? `/projects/${projectId}/todos?id=${todoItemId}`
+      : `/todo?id=${todoItemId}`;
 
   const open = isNew || activity !== null;
   const title = activity
@@ -220,23 +233,48 @@ export function DailyActivitySheet({
           </div>
         </form>
 
-        {/* ── Build to-do section (req 13.1) — shown when viewing an existing activity and canCreateTodo ── */}
-        {activity && canCreateTodo ? (
-          <div className="flex flex-col gap-2 border-t border-line pt-4 px-4">
-            {buildSummary ? (
-              <p className="text-sm text-red-600" role="alert">
+        {/* Build to-do section (req 13.1): one to-do per activity, so once there is one it is opened here. */}
+        {activity && (activity.HasTodo || canCreateTodo) ? (
+          <div className="flex flex-col gap-2 border-t border-line px-4 pt-4">
+            {buildSummary && !activity.HasTodo ? (
+              <p className="text-sm text-danger" role="alert">
                 {buildSummary}
               </p>
             ) : null}
-            <Button
-              type="button"
-              variant="secondary"
-              pending={buildPending}
-              data-testid="build-todo-from-activity"
-              onClick={onBuildTodo}
-            >
-              {dailyActivities.buildTodo}
-            </Button>
+            {activity.HasTodo ? (
+              <p
+                className="flex items-center gap-2 text-sm text-ink-muted"
+                data-testid="activity-has-todo"
+              >
+                <svg
+                  aria-hidden
+                  viewBox="0 0 16 16"
+                  className="size-4 shrink-0 fill-none stroke-current stroke-2 text-success"
+                >
+                  <path d="M3 8.5l3.5 3.5L13 5" />
+                </svg>
+                {activity.TodoItemId ? dailyActivities.hasTodo : dailyActivities.hasTodoOthers}
+              </p>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                pending={buildPending}
+                data-testid="build-todo-from-activity"
+                onClick={onBuildTodo}
+              >
+                {dailyActivities.buildTodo}
+              </Button>
+            )}
+            {activity.TodoItemId ? (
+              <Link
+                href={todoHref(activity.TodoItemId)}
+                data-testid="open-activity-todo"
+                className={buttonClass("secondary")}
+              >
+                {dailyActivities.openTodo}
+              </Link>
+            ) : null}
           </div>
         ) : null}
 

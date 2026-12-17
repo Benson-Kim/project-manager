@@ -2,7 +2,12 @@ import { z } from "zod";
 import { isAllowedImageSrc } from "@/lib/rich-text/images";
 import { richTextSchema } from "@/lib/rich-text/schema";
 import { readStickyColor } from "@/lib/sticky/palette";
-import { imageMarkupSchema } from "@/lib/markup/schema";
+import {
+  imageMarkupSchema,
+  MARKUP_SHAPES_MAX,
+  pageMarkSchema,
+  type MarkupShape,
+} from "@/lib/markup/schema";
 
 // The marks themselves are shared with drawings in text (ADR-0088): one schema for both.
 export {
@@ -26,7 +31,8 @@ export {
 /**
  * The page layout document (ADR-0084). A page is an ordered list of blocks: a flow block
  * (rich text with an optional picture set into it) or a bento block (two pictures paired
- * side by side). Pictures carry their own placement and optics; sticky notes float over the
+ * side by side), under one canvas of shapes and pictures placed freely on the page (ADR-0095).
+ * Pictures in the text carry their own placement and optics; sticky notes float over the
  * sheet. The whole document is stored as JSON on app.NoteTab.LayoutJson, alongside the page's
  * plain HTML in Content, which search and print keep using.
  *
@@ -172,9 +178,21 @@ export const pageLayoutSchema = z.object({
   fontSize: z.enum(PAGE_FONT_SIZES).catch("15px"),
   blocks: z.array(pageBlockSchema).max(PAGE_BLOCKS_MAX),
   stickyNotes: z.array(stickyNoteSchema).max(PAGE_STICKY_MAX),
+  /** Shapes, lines and pictures on the page itself; left out when there are none. */
+  marks: z.array(pageMarkSchema).max(MARKUP_SHAPES_MAX).optional(),
 });
 
 export type PageLayout = z.infer<typeof pageLayoutSchema>;
+
+/** The stored marks that read, any others left out, so one bad mark never costs the page. */
+export function readPageMarks(raw: unknown): MarkupShape[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const marks = raw.slice(0, MARKUP_SHAPES_MAX).flatMap((item) => {
+    const parsed = pageMarkSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
+  return marks.length > 0 ? marks : undefined;
+}
 
 /**
  * A page of plain words: one flow block, whose id is fixed so that reading the same page twice —

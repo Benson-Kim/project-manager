@@ -172,8 +172,8 @@ export function useAlertPoller(): DueAlarm[] {
   useVisibleInterval(poll, POLL_INTERVAL_MS, {
     enabled: !authExpired,
     pauseWhenHidden: false,
-    pauseOnOffline: true,
-    runOnResume: true,
+    // The desktop app's server is on this PC, so alarms are still answered without a network.
+    pauseOnOffline: false,
   });
 
   return due;

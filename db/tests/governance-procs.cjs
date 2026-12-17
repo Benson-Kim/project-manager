@@ -279,4 +279,54 @@ run(async () => {
   money = await health(P4, PM);
   ok(money.MixedCurrency === true && money.CurrencyCode === null && money.AuthorisedBudget === null && money.BurnPct === null,
     "two currencies: no added budget and no burn");
+
+  // ---- what is behind the colour agrees with the colour ---------------------------------------
+  const causes = async (projectId, actor) =>
+    (await exec("usp_Project_HealthCauses", { ProjectId: projectId, ActorUserId: actor, Today: "2026-12-10" }))[0];
+  const P6 = await project(`${stamp}-p6`);
+  await members(P6, [
+    { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+    { role: "Team member", personName: "v", userId: VIEWER, accessLevel: "Viewer" },
+    { role: "Stakeholder", personName: "c", userId: CONTRIB, accessLevel: "Contributor", isExternal: true },
+  ]);
+  ok((await health(P6, PM)).ComputedHealthRag === "Green" && (await causes(P6, PM)).length === 0,
+    "a green project has no causes");
+  const openRisk = await risk(P6, `${stamp} open`);
+  await risk(P6, `${stamp} inside`, { VisibilityScope: "Internal" });
+  await risk(P6, `${stamp} closed`, { Status: "Closed" });
+  await risk(P6, `${stamp} low`, { Priority: "Low" });
+  let why = await causes(P6, PM);
+  let h6 = await health(P6, PM);
+  ok(h6.ComputedHealthRag === "Amber" && why.length === h6.OpenHighRisksCount && why.length === 2
+    && why.every((c) => c.Cause === "high-risk" && c.Rag === "Amber" && c.CauseCount === 2),
+    "the high risks listed are the ones counted");
+  ok((await causes(P6, CONTRIB)).map((c) => c.RecordId).join() === String(openRisk.RiskIssueId),
+    "an external member is not told of an Internal risk");
+  const red = await draft(P6, PM, { OverallRag: "Red" });
+  await finalize(red, PM);
+  why = await causes(P6, PM);
+  h6 = await health(P6, PM);
+  ok(h6.ComputedHealthRag === "Red" && why[0].Cause === "report-red" && why[0].RecordId === red.ReportId,
+    "a red report comes first, with the report behind it");
+  await exec("usp_ProjectPermission_Set", {
+    ProjectId: P6, UserId: VIEWER,
+    OverridesJson: JSON.stringify([{ module: "risks-issues", verb: "read", allowed: false }]),
+    ActorUserId: PM,
+  });
+  ok(!(await causes(P6, VIEWER)).some((c) => c.Cause === "high-risk"), "a risks read-deny hides the risks");
+  const overdue = await one("usp_KeyDeliverable_Create", {
+    ProjectId: P6, KeyRequirement: "Late design", Budget: "1500.00", Deadline: "2026-12-01", ActorUserId: PM,
+  });
+  await one("usp_KeyDeliverable_Create", {
+    ProjectId: P6, KeyRequirement: "Due later", Deadline: "2026-12-31", ActorUserId: PM,
+  });
+  await setCurrency(await one("usp_Financial_Create", { ProjectId: P6, Title: "A", FirstFiscalYear: 2026, ActorUserId: PM }), "CAD");
+  why = await causes(P6, PM);
+  h6 = await health(P6, PM);
+  ok(why.filter((c) => c.Cause === "overdue-item").map((c) => c.RecordId).join() === String(overdue.KeyDeliverableId)
+    && h6.OverdueDeliverablesCount === 1, "the overdue item listed is the one counted");
+  const drift = why.find((c) => c.Cause === "budget-drift");
+  ok(h6.HasBudgetDrift === true && Number(drift.AuthorisedBudget) === 1000 && Number(drift.WbsTotalBudget) === 1500
+    && drift.RecordId !== null, "budgets that differ come with their figures and the financial");
+  await expectCode(50003, "a non-member reads no causes", () => causes(P2, VIEWER));
 });

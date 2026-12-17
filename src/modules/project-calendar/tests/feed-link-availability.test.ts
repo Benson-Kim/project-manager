@@ -68,6 +68,18 @@ describe("making a project calendar link", () => {
     },
   );
 
+  it("gives the desktop's fixed local address while that is open", async () => {
+    vi.stubEnv("AUTH_URL", "http://127.0.0.1:49152");
+    vi.stubEnv("CALENDAR_FEED_PORT", "47614");
+    const result = await createCalendarFeedTokenAction({ projectId: 9 });
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:47614\/api\/calendar-feed\/[\w-]{43}$/),
+      },
+    });
+  });
+
   it("can still be turned off there", async () => {
     vi.stubEnv("AUTH_URL", "http://127.0.0.1:49152");
     const result = await revokeCalendarFeedTokenAction({ calendarFeedTokenId: 12 });
@@ -77,32 +89,39 @@ describe("making a project calendar link", () => {
 });
 
 describe("the calendar links panel", () => {
-  const render = (available: boolean, tokens: FeedToken[] = []) =>
+  const render = (reach: "anywhere" | "this-computer" | null, tokens: FeedToken[] = []) =>
     renderToStaticMarkup(
       createElement(FeedTokenPanel, {
         projectId: 9,
         tokens,
         totalLive: tokens.length,
-        available,
+        reach,
       }),
     );
 
   it("offers to make a link where one can be read", () => {
-    const html = render(true);
+    const html = render("anywhere");
     expect(html).toContain("calendar-link-create");
     expect(html).toContain(F.none);
     expect(html).not.toContain(F.unavailable);
   });
 
+  it("says who can read a link made on the desktop", () => {
+    const html = render("this-computer");
+    expect(html).toContain("calendar-link-create");
+    expect(html).toContain(F.intro["this-computer"]);
+    expect(html).not.toContain(F.intro.anywhere);
+  });
+
   it("says links are not available, with nothing to fill in, where none can", () => {
-    const html = render(false);
+    const html = render(null);
     expect(html).toContain(F.unavailable);
     expect(html).not.toContain("calendar-link-create");
     expect(html).not.toContain(F.none);
   });
 
   it("keeps the links already made, each with its way to turn it off", () => {
-    const html = render(false, [link]);
+    const html = render(null, [link]);
     expect(html).toContain("Phone");
     expect(html).toContain(F.revokeLabel("Phone"));
   });

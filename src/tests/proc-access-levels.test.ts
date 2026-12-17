@@ -519,6 +519,7 @@ const VERB_BY_PROC: Record<string, string> = {
   usp_Project_SetGovernanceMode: "manage",
   // Viewer on the charter; each metric block is gated by ufn_Permission_CanRead inside.
   usp_Project_HealthSummary: "read",
+  usp_Project_HealthCauses: "read",
   // Capturing a baseline makes a new snapshot of the plan.
   usp_ProjectBaseline_Capture: "create",
   // Budget control (migration 132): syncing rewrites linked lines' amounts; the reconciliation

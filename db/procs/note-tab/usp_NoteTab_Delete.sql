@@ -1,6 +1,6 @@
 -- usp_NoteTab_Delete — soft-delete one page, with rowversion concurrency + in-transaction audit.
--- The last page of a tab is refused (VALIDATION 50004, under the note's lock): a tab keeps at
--- least one page (ADR-0053); delete the tab instead.
+-- The last page of a tab, or of the note, may go too (ADR-0053, amended 2026-12-17): an empty tab
+-- keeps its place and takes new pages.
 -- Access: Manager on the notebook's project, or a per-person grant (notes:delete, ADR-0024).
 -- Entity app.NoteTab (titled pages per checklist rows 17-20). Module: notes (#14).
 USE ProjectManager;
@@ -51,12 +51,6 @@ BEGIN
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Manager', @Permission = N'notes:delete', @AllowProjectless = 1;
-
-    DECLARE @Section INT = (SELECT NoteSectionId FROM app.NoteTab WHERE NoteTabId = @NoteTabId);
-    IF @Section IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM app.NoteTab
-                       WHERE NoteSectionId = @Section AND IsDeleted = 0 AND NoteTabId <> @NoteTabId)
-        THROW 50004, N'VALIDATION:A tab keeps at least one page', 1;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT NoteTabId, [NoteId], NoteSectionId, [Title], [Content], [SortOrder]

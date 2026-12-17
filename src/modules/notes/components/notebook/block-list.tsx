@@ -1,8 +1,9 @@
 "use client";
 
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { notes } from "@/lib/messages/notes";
+import { imageStyle } from "../../notebook/page-model";
 import type { BentoBlock, PageBlock, PageImage } from "../../schemas/page-layout";
 import type { BlockViews } from "./block-views";
 import { ImageFrame, type ResizeHandle } from "./image-frame";
@@ -53,38 +54,6 @@ export function BlockList(props: BlockListProps) {
       )}
     </>
   );
-}
-
-function imageStyle(image: PageImage): { style: CSSProperties; spacing: string } {
-  if (image.align === "float-left") {
-    return {
-      style: {
-        width: `${Math.min(image.widthPct, 72)}%`,
-        float: "left",
-        marginRight: `${image.wrapMargin}px`,
-        marginBottom: "14px",
-      },
-      spacing: "",
-    };
-  }
-  if (image.align === "float-right") {
-    return {
-      style: {
-        width: `${Math.min(image.widthPct, 72)}%`,
-        float: "right",
-        marginLeft: `${image.wrapMargin}px`,
-        marginBottom: "14px",
-      },
-      spacing: "",
-    };
-  }
-  if (image.align === "breakout") {
-    return { style: { width: "114%", marginLeft: "-7%" }, spacing: "my-6" };
-  }
-  return {
-    style: { width: `${image.widthPct}%`, marginLeft: "auto", marginRight: "auto" },
-    spacing: "my-4",
-  };
 }
 
 function FlowSection({

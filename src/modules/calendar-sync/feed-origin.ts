@@ -18,3 +18,24 @@ export function publicOrigin(authUrl: string | undefined = process.env.AUTH_URL)
   if (LOOPBACK.has(host) || host.endsWith(".localhost")) return null;
   return url.origin;
 }
+
+export interface ProjectLinkAddress {
+  origin: string;
+  /** Who can read a link made here: any calendar, or only the calendar apps on this PC. */
+  reach: "anywhere" | "this-computer";
+}
+
+/**
+ * The address a project's calendar link is made with. Besides the web edition's own, the desktop
+ * edition has a fixed local one that answers only these links (electron/calendar-feed.ts), and
+ * gives its port here while it is open. Null when there is neither.
+ */
+export function projectLinkAddress(
+  env: Record<string, string | undefined> = process.env,
+): ProjectLinkAddress | null {
+  const origin = publicOrigin(env.AUTH_URL);
+  if (origin !== null) return { origin, reach: "anywhere" };
+  const port = Number(env.CALENDAR_FEED_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) return null;
+  return { origin: `http://127.0.0.1:${port}`, reach: "this-computer" };
+}

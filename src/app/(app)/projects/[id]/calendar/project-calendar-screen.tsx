@@ -6,7 +6,7 @@ import { flattenSearchParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
 import { viewerToday } from "@/lib/viewer-day";
-import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
+import { projectLinkAddress } from "@/modules/calendar-sync/feed-origin";
 import { FeedTokenPanel } from "@/modules/project-calendar/components/feed-token-panel";
 import { ProjectCalendarView } from "@/modules/project-calendar/components/project-calendar-view";
 import {
@@ -136,7 +136,7 @@ export async function ProjectCalendarScreen({
           projectId={projectId}
           tokens={ownTokens.filter((token) => token.projectId === projectId)}
           totalLive={ownTokens.length}
-          available={publicOrigin() !== null}
+          reach={projectLinkAddress()?.reach ?? null}
         />
       </div>
     </div>

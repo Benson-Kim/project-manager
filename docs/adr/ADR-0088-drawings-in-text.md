@@ -1,6 +1,7 @@
 # ADR-0088: Drawings in Text
 
 - Status: Accepted (client approval, 2026-12-11)
+- Amended by: ADR-0095 (2026-12-17): shapes and pictures in notes sit on one page-wide canvas
 - Date: 2026-12-11
 - Modules: `components/ui` (rich text, markup), `lib/markup`, `lib/rich-text`, `notes`
 - Builds on: ADR-0025 (rich text), ADR-0042 (toolbar names on hover), ADR-0087 (picture markup)

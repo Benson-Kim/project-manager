@@ -54,6 +54,10 @@ export const dailyActivityRowSchema = z.object({
   IsBillable: z.boolean(),
   /** The hourly rate when the time was logged, so a later rate change leaves it alone. */
   HourlyRateSnapshot: z.number().nullable(),
+  /** A to-do is linked to it, and the one the reader may open; only usp_DailyActivity_GetById says. */
+  HasTodo: z.boolean().optional(),
+  TodoItemId: z.number().int().nullish(),
+  TodoProjectId: z.number().int().nullish(),
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,

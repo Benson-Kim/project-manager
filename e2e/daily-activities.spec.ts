@@ -94,26 +94,37 @@ test("the sorted column says so to screen readers, with no note in the toolbar",
   await expect(page.getByText(/^Sorted by .* first$/)).toHaveCount(0);
 });
 
-test("build to-do from daily activity — creates a to-do linked to the activity", async ({
+test("an activity's to-do is made on either list, then shown as there and opened", async ({
   page,
 }) => {
-  // A seeded project-2 activity with no linked to-do: id=11 "Assign all objects" (db/seed/023).
-  // e2e-pm can only open project 2's activities (ADR-0021); id=5 is on project 1.
-  await page.goto("/projects/2/daily-activities?id=11");
-  const form = page.getByTestId("daily-activity-form");
-  await expect(form).toBeVisible();
-  await closeAlarmToast(page);
-  const buildBtn = page.getByTestId("build-todo-from-activity");
-  if (await buildBtn.isVisible()) {
-    await buildBtn.click();
-    await expect(
-      page
-        .getByTestId("toast-success")
-        .filter({ hasText: messages.dailyActivities.todoCreated })
-        .first(),
-    ).toBeVisible({ timeout: 15_000 });
+  test.slow();
+  const M = messages.dailyActivities;
+  for (const [list, opened] of [
+    ["/projects/2/daily-activities", /\/projects\/2\/todos\?id=\d+/],
+    ["/daily-activities", /\/todo\?id=\d+/],
+  ] as const) {
+    const task = `E2E activity to-do ${Date.now()}`;
+    await page.goto(`${list}?id=new`);
+    const form = page.getByTestId("daily-activity-form");
+    await closeAlarmToast(page);
+    await form.getByLabel(M.task, { exact: true }).fill(task);
+    await page.getByTestId("daily-activity-save").click();
+    await expect(form).toHaveCount(0, { timeout: 15_000 });
+
+    await page.goto(`${list}?q=${encodeURIComponent(task)}`);
+    await openListed(page, task);
+    await expect(page.getByTestId("activity-has-todo")).toHaveCount(0);
+    await page.getByTestId("build-todo-from-activity").click();
+    await expect(page.getByTestId("activity-has-todo")).toHaveText(M.hasTodo, { timeout: 15_000 });
+    await expect(page.getByTestId("build-todo-from-activity")).toHaveCount(0);
+
+    await page.getByTestId("open-activity-todo").click();
+    await page.waitForURL(opened);
+    await expect(page.getByRole("dialog").getByLabel(messages.todoItems.todoItem)).toHaveValue(
+      task,
+      { timeout: 15_000 },
+    );
   }
-  // If the button is not visible (no canCreateTodo permission in this e2e context), skip assertion.
 });
 
 test("axe scan on the daily activities list has no serious or critical violations", async ({

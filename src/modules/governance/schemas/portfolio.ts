@@ -111,3 +111,36 @@ export const projectHealthSummarySchema = z.object({
 });
 
 export type ProjectHealthSummary = z.infer<typeof projectHealthSummarySchema>;
+
+/** What can turn a project red or amber, in the order the list shows them. */
+export const HEALTH_CAUSES = [
+  "overdue-milestone",
+  "over-budget",
+  "report-red",
+  "overdue-item",
+  "high-burn",
+  "high-risk",
+  "budget-drift",
+  "report-amber",
+] as const;
+export type HealthCauseKind = (typeof HEALTH_CAUSES)[number];
+
+/** One record behind a project's health colour, as usp_Project_HealthCauses returns it. */
+export const healthCauseSchema = z.object({
+  Cause: z.enum(HEALTH_CAUSES),
+  Rag: healthRag,
+  /** How many records share the cause; only the first 50 are sent. */
+  CauseCount: z.coerce.number().int().positive(),
+  RecordId: id.nullable(),
+  RecordTitle: nullableString,
+  RecordDate: nullableDate,
+  BurnPct: nullableNumber,
+  ActualSpent: nullableNumber,
+  AuthorisedBudget: nullableNumber,
+  CharterEstimateBudget: nullableNumber,
+  WbsTotalBudget: nullableNumber,
+  CurrencyCode: nullableString,
+});
+export type HealthCause = z.infer<typeof healthCauseSchema>;
+
+export const listHealthCausesInput = z.object({ projectId: id });

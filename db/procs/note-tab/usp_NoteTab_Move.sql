@@ -2,8 +2,8 @@
 -- (CONFLICT 50002 when stale); audits in-transaction, under the note's row lock; returns the row.
 -- Page SortOrder is note-wide, so the page takes the note's next SortOrder.
 -- Access: Contributor on the note's project, or a per-person grant (notes:update, ADR-0024).
--- VALIDATION 50004: the target is not a live tab of the page's note, the page is already there,
--- or it is the last page of its tab (a tab keeps at least one page).
+-- VALIDATION 50004: the target is not a live tab of the page's note, or the page is already there.
+-- The last page of a tab may move out, leaving the tab empty (ADR-0053, amended 2026-12-17).
 -- Entity app.NoteTab (titled pages per checklist rows 17-20). Module: notes (#14).
 USE ProjectManager;
 GO
@@ -62,10 +62,6 @@ BEGIN
     DECLARE @From INT = (SELECT NoteSectionId FROM app.NoteTab WHERE NoteTabId = @NoteTabId);
     IF @From IS NULL OR @From = @NoteSectionId
         THROW 50004, N'VALIDATION:Pick another tab', 1;
-
-    IF NOT EXISTS (SELECT 1 FROM app.NoteTab
-                   WHERE NoteSectionId = @From AND IsDeleted = 0 AND NoteTabId <> @NoteTabId)
-        THROW 50004, N'VALIDATION:A tab keeps at least one page', 1;
 
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT NoteTabId, [NoteId], NoteSectionId, [SortOrder]

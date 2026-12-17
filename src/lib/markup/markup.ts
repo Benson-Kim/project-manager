@@ -7,6 +7,15 @@ import {
   type MarkupSite,
 } from "./schema";
 import {
+  crossings,
+  cutPath,
+  distances,
+  hopsAt,
+  insideRect,
+  pointAlong,
+  type LineCut,
+} from "./line-cuts";
+import {
   isShapeId,
   lineAngles,
   lineCourse,
@@ -56,15 +65,46 @@ export const EXPORT_MAX_SIDE = 2560;
 export interface Size {
   width: number;
   height: number;
+  /** The side strokes and words are sized by, when not the longest: a page that grows keeps them. */
+  unit?: number;
 }
 
 type Line = Extract<MarkupShape, { kind: "line" }>;
 type ShapeMark = Extract<MarkupShape, { kind: "shape" }>;
-type BoxMark = Extract<MarkupShape, { kind: "shape" | "redact" }>;
+type ImageMark = Extract<MarkupShape, { kind: "image" }>;
+type BoxMark = Extract<MarkupShape, { kind: "shape" | "redact" | "image" }>;
 type Point = [number, number];
 
 const isBox = (shape: MarkupShape): shape is BoxMark =>
-  shape.kind === "shape" || shape.kind === "redact";
+  shape.kind === "shape" || shape.kind === "redact" || shape.kind === "image";
+
+/** The marks a line's end may be held to. */
+export const isJoinable = (shape: MarkupShape): shape is ShapeMark | ImageMark =>
+  shape.kind === "shape" || shape.kind === "image";
+
+/** A surface of equal sides, for marks whose turn does not depend on its proportions. */
+const SQUARE: Size = { width: 1, height: 1 };
+
+/** A mark's turn in degrees; a line, a stroke, a step and a redaction carry none. */
+export const angleOf = (shape: MarkupShape): number =>
+  "angle" in shape && shape.angle ? shape.angle : 0;
+
+/** Degrees brought within a full turn, the way a mark keeps them; none when upright. */
+export function cleanAngle(degrees: number): number | undefined {
+  const turn = Math.round((((degrees % 360) + 360) % 360) * 10) / 10;
+  return turn === 0 || turn === 360 ? undefined : turn;
+}
+
+/** A point turned about another, clockwise as seen on screen. */
+export function turnPoint([x, y]: Point, [cx, cy]: Point, degrees: number): Point {
+  if (degrees === 0) return [x, y];
+  const a = (degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(a), Math.sin(a)];
+  return [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos];
+}
+
+/** About how wide a character of the words is, as a share of the font size (600 weight). */
+export const CHAR_WIDTH = 0.58;
 
 /** The picture's size once turned: a quarter turn swaps width and height. */
 export function turnedSize(natural: Size, rotation: ImageMarkup["rotation"]): Size {
@@ -84,7 +124,7 @@ export function exportSize(turned: Size, maxSide = EXPORT_MAX_SIDE): Size {
 
 /** One step of stroke, in pixels, for a picture drawn at `out`. */
 export function strokeUnit(out: Size): number {
-  return Math.max(1.5, Math.max(out.width, out.height) / 400);
+  return Math.max(1.5, (out.unit ?? Math.max(out.width, out.height)) / 400);
 }
 
 /** A mark's line width in pixels: thin, medium or thick. */
@@ -105,6 +145,11 @@ export function stepRadius(shape: Pick<MarkupShape, "width">, out: Size): number
 /** An arrowhead's length in pixels. */
 export function headSize(shape: Pick<MarkupShape, "width">, out: Size): number {
   return strokeWidth(shape, out) * 4 + strokeUnit(out) * 3;
+}
+
+/** What a step of the whole surface is on each axis of one that keeps its own unit. */
+export function perUnit(out: Size | null): { x: number; y: number } {
+  return out?.unit ? { x: out.unit / out.width, y: out.unit / out.height } : { x: 1, y: 1 };
 }
 
 /** A box from two corners in any order. */
@@ -132,7 +177,7 @@ export function shapeDef(id: string): ShapeDef {
 
 // ── Turning ──────────────────────────────────────────────────────────────────────────────
 
-function mapPoints(shape: MarkupShape, f: (p: Point) => Point): MarkupShape {
+export function mapPoints(shape: MarkupShape, f: (p: Point) => Point): MarkupShape {
   switch (shape.kind) {
     case "line": {
       const [x1, y1] = f([shape.x1, shape.y1]);
@@ -140,6 +185,7 @@ function mapPoints(shape: MarkupShape, f: (p: Point) => Point): MarkupShape {
       return { ...shape, x1, y1, x2, y2 };
     }
     case "shape":
+    case "image":
     case "redact": {
       const [ax, ay] = f([shape.x, shape.y]);
       const [bx, by] = f([shape.x + shape.w, shape.y + shape.h]);
@@ -163,9 +209,14 @@ function mapPoints(shape: MarkupShape, f: (p: Point) => Point): MarkupShape {
 
 /**
  * A quarter turn clockwise (or back), carrying the marks with the picture. A shape keeps its own
- * outline upright: only where it sits, and the box it fills, turn.
+ * outline as it is: only where it sits, and the box it fills, turn. `turned` is the surface's size
+ * afterwards.
  */
-export function rotateMarkup(markup: ImageMarkup, clockwise: boolean): ImageMarkup {
+export function rotateMarkup(
+  markup: ImageMarkup,
+  clockwise: boolean,
+  turned: Size = SQUARE,
+): ImageMarkup {
   const turn = (clockwise ? 90 : 270) as 90 | 270;
   const rotation = ((markup.rotation + turn) % 360) as ImageMarkup["rotation"];
   const f = clockwise ? ([x, y]: Point): Point => [1 - y, x] : ([x, y]: Point): Point => [y, 1 - x];
@@ -175,7 +226,10 @@ export function rotateMarkup(markup: ImageMarkup, clockwise: boolean): ImageMark
   return {
     ...markup,
     rotation,
-    shapes: reconnect(markup.shapes.map((s) => turnSites(mapPoints(s, f), sides))),
+    shapes: reconnect(
+      markup.shapes.map((s) => turnSites(mapPoints(s, f), sides)),
+      turned,
+    ),
   };
 }
 
@@ -186,18 +240,25 @@ function turnSites(shape: MarkupShape, sides: Record<MarkupSite, MarkupSite>): M
   return { ...shape, from: turn(shape.from), to: turn(shape.to) };
 }
 
+/** A turned mark leans the other way in a mirror. */
+const mirrored = (shape: MarkupShape): MarkupShape =>
+  angleOf(shape) ? ({ ...shape, angle: cleanAngle(-angleOf(shape)) } as MarkupShape) : shape;
+
 /** A mirror left to right, carrying the marks with it (text stays readable: only its place moves). */
-export function flipMarkup(markup: ImageMarkup): ImageMarkup {
+export function flipMarkup(markup: ImageMarkup, out: Size = SQUARE): ImageMarkup {
   return {
     ...markup,
     flipX: !markup.flipX,
     shapes: reconnect(
       markup.shapes.map((s) =>
-        turnSites(
-          mapPoints(s, ([x, y]) => [1 - x, y]),
-          { n: "n", e: "w", s: "s", w: "e" },
-        ),
+        turnSites(mirrored(mapPoints(s, ([x, y]) => [1 - x, y])), {
+          n: "n",
+          e: "w",
+          s: "s",
+          w: "e",
+        }),
       ),
+      out,
     ),
   };
 }
@@ -223,32 +284,131 @@ export function moveShape(shape: MarkupShape, dx: number, dy: number): MarkupSha
 
 /** Which way a line's ends run: up and down where held to a shape's top or bottom. */
 export function lineAxes(shape: Line): LineAxes {
-  const axis = (end: Line["from"]) => (end && (end.site === "n" || end.site === "s") ? "v" : "h");
+  const axis = (end: Line["from"]) => {
+    const side = end?.faces ?? end?.site;
+    return side === "n" || side === "s" ? "v" : "h";
+  };
   return { start: axis(shape.from), end: axis(shape.to) };
 }
 
-/** A line's course as points in pixels (a curve sampled), for finding it under the pointer. */
-export function linePoints(shape: Line, out: Size): Point[] {
-  const x1 = shape.x1 * out.width;
-  const y1 = shape.y1 * out.height;
-  const x2 = shape.x2 * out.width;
-  const y2 = shape.y2 * out.height;
-  if (shape.route === "straight")
+/** A course between two points as points in pixels, a curve sampled in `steps`. */
+function coursePoints(
+  [x1, y1]: Point,
+  [x2, y2]: Point,
+  route: LineRoute,
+  axes: LineAxes,
+  steps: number,
+): Point[] {
+  if (route === "straight")
     return [
       [x1, y1],
       [x2, y2],
     ];
-  const course = lineCourse(x1, y1, x2, y2, shape.route, lineAxes(shape));
-  if (shape.route === "elbow") return [[x1, y1], ...course, [x2, y2]];
+  const course = lineCourse(x1, y1, x2, y2, route, axes);
+  if (route === "elbow") return [[x1, y1], ...course, [x2, y2]];
   const [[ax, ay], [bx, by]] = course as [Point, Point];
-  return Array.from({ length: 25 }, (_, i): Point => {
-    const t = i / 24;
+  return Array.from({ length: steps + 1 }, (_, i): Point => {
+    const t = i / steps;
     const u = 1 - t;
     return [
       u * u * u * x1 + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * x2,
       u * u * u * y1 + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * y2,
     ];
   });
+}
+
+/** A line's course as points in pixels (a curve sampled), for finding it under the pointer. */
+export function linePoints(shape: Line, out: Size): Point[] {
+  return coursePoints(
+    [shape.x1 * out.width, shape.y1 * out.height],
+    [shape.x2 * out.width, shape.y2 * out.height],
+    shape.route,
+    lineAxes(shape),
+    24,
+  );
+}
+
+/** Where a line's words go: their rows, centred halfway along it, and the box they take. */
+export function lineWords(shape: Line, out: Size) {
+  const points = linePoints(shape, out);
+  const along = distances(points);
+  const length = along.at(-1) ?? 0;
+  const [x, y] = pointAlong(points, along, length / 2);
+  const size = textSize(shape, out);
+  const wide = (s: string) => s.length * size * CHAR_WIDTH;
+  const text = shape.text?.trim() ?? "";
+  const rows = text ? wrapLines(text, Math.max(size * 10, length * 0.6), wide) : [];
+  const w = Math.max(0, ...rows.map(wide)) + size * 0.8;
+  const h = rows.length * size * 1.25 + size * 0.2;
+  return { x, y, size, rows, box: { x: x - w / 2, y: y - h / 2, w, h } };
+}
+
+/** What draws a line: its path, and each head's point and direction. */
+export interface LineDrawing {
+  d: string;
+  heads: { x: number; y: number; angle: number }[];
+  head: number;
+}
+
+/**
+ * A line as it is drawn among `all` the marks: its path along its route, broken where its words
+ * sit and hopping over the lines it crosses when it has a jump. Of two lines that both hop, the
+ * one in front does. An end with a head stops short of the point, so the head stays sharp.
+ */
+export function lineDrawing(shape: Line, out: Size, all: readonly MarkupShape[] = []): LineDrawing {
+  const tipStart: Point = [shape.x1 * out.width, shape.y1 * out.height];
+  const tipEnd: Point = [shape.x2 * out.width, shape.y2 * out.height];
+  const axes = lineAxes(shape);
+  const angles = lineAngles(...tipStart, ...tipEnd, shape.route, axes);
+  const head = headSize(shape, out);
+  const trim =
+    Math.hypot(tipEnd[0] - tipStart[0], tipEnd[1] - tipStart[1]) > head * 1.5 ? head * 0.6 : 0;
+  const back = ([x, y]: Point, angle: number): Point => [
+    r2(x - Math.cos(angle) * trim),
+    r2(y - Math.sin(angle) * trim),
+  ];
+  const start: Point = shape.heads === "both" ? back(tipStart, angles.start) : tipStart;
+  const end: Point = shape.heads === "none" ? tipEnd : back(tipEnd, angles.end);
+  const heads = [
+    ...(shape.heads === "none" ? [] : [{ x: tipEnd[0], y: tipEnd[1], angle: angles.end }]),
+    ...(shape.heads === "both" ? [{ x: tipStart[0], y: tipStart[1], angle: angles.start }] : []),
+  ];
+  const points = coursePoints(start, end, shape.route, axes, 48);
+  const reach = strokeWidth(shape, out) * 1.5 + strokeUnit(out) * 4;
+  const cuts = lineCuts(shape, points, out, all, reach, head);
+  const d =
+    cuts.length > 0
+      ? cutPath(points, cuts, reach)
+      : linePath(r2(start[0]), r2(start[1]), r2(end[0]), r2(end[1]), shape.route, axes);
+  return { d, heads, head };
+}
+
+function lineCuts(
+  shape: Line,
+  points: Point[],
+  out: Size,
+  all: readonly MarkupShape[],
+  reach: number,
+  head: number,
+): LineCut[] {
+  const words = shape.text?.trim() ? insideRect(points, lineWords(shape, out).box) : [];
+  const gaps = words.map((span): LineCut => ({ ...span, style: "gap" }));
+  if (!shape.jump) return gaps;
+  const mine = all.findIndex((s) => s.id === shape.id);
+  const length = distances(points).at(-1) ?? 0;
+  // Near its own ends a hop would run into the head, or the shape the line is held to.
+  const from = reach + (shape.heads === "both" ? head : 0);
+  const to = length - reach - (shape.heads === "none" ? 0 : head * 0.4);
+  const at = all
+    .flatMap((other, i) =>
+      other.kind !== "line" || other.id === shape.id || (other.jump && i > mine)
+        ? []
+        : crossings(points, linePoints(other, out)),
+    )
+    .filter((s) => s > from && s < to)
+    .filter((s) => !gaps.some((gap) => s + reach > gap.from && s - reach < gap.to))
+    .sort((a, b) => a - b);
+  return [...gaps, ...hopsAt(at, reach, shape.jump)];
 }
 
 // ── Finding a mark under the pointer ────────────────────────────────────────────────────────
@@ -271,7 +431,10 @@ function nearPolyline(points: readonly Point[], px: number, py: number, reach: n
   return false;
 }
 
-/** The box a mark covers, in pixels on a picture drawn at `out` (text is estimated). */
+/**
+ * The box a mark covers before it is turned, in pixels on a picture drawn at `out` (text is
+ * estimated).
+ */
 export function shapeBounds(shape: MarkupShape, out: Size) {
   const W = out.width;
   const H = out.height;
@@ -279,6 +442,7 @@ export function shapeBounds(shape: MarkupShape, out: Size) {
     case "line":
       return boxFrom(shape.x1 * W, shape.y1 * H, shape.x2 * W, shape.y2 * H);
     case "shape":
+    case "image":
     case "redact":
       return { x: shape.x * W, y: shape.y * H, w: shape.w * W, h: shape.h * H };
     case "pen": {
@@ -295,6 +459,12 @@ export function shapeBounds(shape: MarkupShape, out: Size) {
       return { x: shape.x * W - r, y: shape.y * H - r, w: r * 2, h: r * 2 };
     }
   }
+}
+
+/** The middle of a mark's box, in pixels: what it turns about. */
+export function middleOf(shape: MarkupShape, out: Size): Point {
+  const b = shapeBounds(shape, out);
+  return [b.x + b.w / 2, b.y + b.h / 2];
 }
 
 /** A shape's outline (and its detail lines) as paths in pixels; null where Path2D is missing. */
@@ -325,13 +495,20 @@ export function shapePaths(
  */
 export function hitsShape(
   shape: MarkupShape,
-  px: number,
-  py: number,
+  x: number,
+  y: number,
   out: Size,
   ctx?: CanvasRenderingContext2D | null,
 ): boolean {
+  // Where the point is as the mark sees it, so a turned one is tried as if it were upright.
+  const [px, py] = turnPoint([x, y], middleOf(shape, out), -angleOf(shape));
   const tolerance = Math.max(6, strokeWidth(shape, out) * 1.5);
-  if (shape.kind === "line") return nearPolyline(linePoints(shape, out), px, py, tolerance);
+  if (shape.kind === "line") {
+    const { box, rows } = lineWords(shape, out);
+    const onWords =
+      rows.length > 0 && px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h;
+    return onWords || nearPolyline(linePoints(shape, out), px, py, tolerance);
+  }
   if (shape.kind === "pen") {
     const points: Point[] = [];
     for (let i = 0; i + 1 < shape.points.length; i += 2)
@@ -406,7 +583,8 @@ export function handlesOf(
   const b = shapeBounds(shape, out);
   const [l, c, rt] = [b.x - pad, b.x + b.w / 2, b.x + b.w + pad];
   const [t, m, bt] = [b.y - pad, b.y + b.h / 2, b.y + b.h + pad];
-  return [
+  const middle = middleOf(shape, out);
+  const corners: { id: Handle; x: number; y: number }[] = [
     { id: "nw", x: l, y: t },
     { id: "n", x: c, y: t },
     { id: "ne", x: rt, y: t },
@@ -416,6 +594,10 @@ export function handlesOf(
     { id: "sw", x: l, y: bt },
     { id: "w", x: l, y: m },
   ];
+  return corners.map((h) => {
+    const [x, y] = turnPoint([h.x, h.y], middle, angleOf(shape));
+    return { id: h.id, x, y };
+  });
 }
 
 /** The handle under the point, within `reach` pixels. */
@@ -434,13 +616,16 @@ export function handleAt(
 
 /**
  * A handle dragged to (fx, fy), as fractions of the picture: a line's end follows it; a box's
- * corner or edge moves, and a box dragged inside out turns the right way round again.
+ * corner or edge moves, and a box dragged inside out turns the right way round again. A turned box
+ * keeps its far side where it is on a surface drawn at `out`; a picture's corner keeps its
+ * proportions.
  */
 export function dragHandle(
   shape: MarkupShape,
   handle: Handle,
   fx: number,
   fy: number,
+  out: Size = SQUARE,
 ): MarkupShape {
   if (shape.kind === "line") {
     if (handle === "start") return { ...shape, x1: fx, y1: fy };
@@ -448,13 +633,62 @@ export function dragHandle(
     return shape;
   }
   if (!isBox(shape) || handle === "start" || handle === "end") return shape;
+  if (angleOf(shape) || shape.kind === "image") return dragTurned(shape, handle, fx, fy, out);
   let [left, top, right, bottom] = [shape.x, shape.y, shape.x + shape.w, shape.y + shape.h];
   if (handle.includes("w")) left = fx;
   if (handle.includes("e")) right = fx;
   if (handle.includes("n")) top = fy;
   if (handle.includes("s")) bottom = fy;
   const box = boxFrom(left, top, right, bottom);
-  return { ...shape, ...box, w: Math.max(box.w, MIN_SPAN), h: Math.max(box.h, MIN_SPAN) };
+  const least = perUnit(out);
+  return {
+    ...shape,
+    ...box,
+    w: Math.max(box.w, MIN_SPAN * least.x),
+    h: Math.max(box.h, MIN_SPAN * least.y),
+  };
+}
+
+function dragTurned(
+  shape: BoxMark,
+  handle: Handle,
+  fx: number,
+  fy: number,
+  out: Size,
+): MarkupShape {
+  const turn = angleOf(shape);
+  const b = shapeBounds(shape, out);
+  const middle = middleOf(shape, out);
+  const [px, py] = turnPoint([fx * out.width, fy * out.height], middle, -turn);
+  let [left, top, right, bottom] = [b.x, b.y, b.x + b.w, b.y + b.h];
+  if (handle.includes("w")) left = px;
+  if (handle.includes("e")) right = px;
+  if (handle.includes("n")) top = py;
+  if (handle.includes("s")) bottom = py;
+  const least = MIN_SPAN * (out.unit ?? Math.max(out.width, out.height));
+  if (shape.kind === "image" && handle.length === 2) {
+    const scale = Math.max(
+      Math.abs(right - left) / Math.max(b.w, 1e-6),
+      Math.abs(bottom - top) / Math.max(b.h, 1e-6),
+      least / Math.max(Math.min(b.w, b.h), 1e-6),
+    );
+    if (handle.includes("w")) left = right - b.w * scale;
+    else right = left + b.w * scale;
+    if (handle.includes("n")) top = bottom - b.h * scale;
+    else bottom = top + b.h * scale;
+  }
+  const box = boxFrom(left, top, right, bottom);
+  const w = Math.max(box.w, least);
+  const h = Math.max(box.h, least);
+  // The box grows about a new middle, which the turn then carries round the old one.
+  const [cx, cy] = turnPoint([box.x + box.w / 2, box.y + box.h / 2], middle, turn);
+  return {
+    ...shape,
+    x: (cx - w / 2) / out.width,
+    y: (cy - h / 2) / out.height,
+    w: w / out.width,
+    h: h / out.height,
+  };
 }
 
 // ── Connection points ──────────────────────────────────────────────────────────────────────
@@ -507,20 +741,38 @@ export function shapeSites(id: string): Record<MarkupSite, Point> {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** A shape's connection point, as fractions of the picture. */
-export function sitePoint(shape: ShapeMark, site: MarkupSite): { x: number; y: number } {
-  const [u, v] = shapeSites(shape.shape)[site];
-  return { x: shape.x + (u / 100) * shape.w, y: shape.y + (v / 100) * shape.h };
+/** A shape's (or a picture's) connection point, as fractions of a surface drawn at `out`. */
+export function sitePoint(
+  shape: ShapeMark | ImageMark,
+  site: MarkupSite,
+  out: Size = SQUARE,
+): { x: number; y: number } {
+  const [u, v] = shape.kind === "image" ? SIDE_MIDDLES[site] : shapeSites(shape.shape)[site];
+  const at = { x: shape.x + (u / 100) * shape.w, y: shape.y + (v / 100) * shape.h };
+  if (!angleOf(shape)) return at;
+  const [x, y] = turnPoint(
+    [at.x * out.width, at.y * out.height],
+    middleOf(shape, out),
+    angleOf(shape),
+  );
+  return { x: x / out.width, y: y / out.height };
 }
 
-/** Every connection point of a shape, in pixels on a picture drawn at `out`. */
+/** The side a connection point faces once its shape is turned, to the nearest quarter. */
+export function siteFacing(shape: MarkupShape, site: MarkupSite): MarkupSite {
+  const quarters = Math.round(angleOf(shape) / 90);
+  const at = MARKUP_SITES.indexOf(site) + quarters;
+  return MARKUP_SITES[((at % 4) + 4) % 4]!;
+}
+
+/** Every connection point of a shape or a picture, in pixels on a surface drawn at `out`. */
 export function sitesOf(
   shape: MarkupShape,
   out: Size,
 ): { site: MarkupSite; x: number; y: number }[] {
-  if (shape.kind !== "shape") return [];
+  if (!isJoinable(shape)) return [];
   return MARKUP_SITES.map((site) => {
-    const p = sitePoint(shape, site);
+    const p = sitePoint(shape, site, out);
     return { site, x: p.x * out.width, y: p.y * out.height };
   });
 }
@@ -548,13 +800,19 @@ export function siteNear(
 
 /**
  * Lines held to shapes put back on their connection points, after the shapes moved, were resized,
- * changed or turned. A line whose shape is gone keeps where it was and lets go of it.
+ * changed or turned, on a surface drawn at `out`. A line whose shape is gone keeps where it was and
+ * lets go of it.
  */
-export function reconnect(shapes: readonly MarkupShape[]): MarkupShape[] {
+export function reconnect(shapes: readonly MarkupShape[], out: Size = SQUARE): MarkupShape[] {
   const byId = new Map(shapes.map((s) => [s.id, s]));
   const held = (end: Line["from"]) => {
     const target = end ? byId.get(end.id) : undefined;
-    return end && target?.kind === "shape" ? { end, at: sitePoint(target, end.site) } : null;
+    if (!end || !target || !isJoinable(target)) return null;
+    const faces = siteFacing(target, end.site);
+    return {
+      end: { id: end.id, site: end.site, ...(faces === end.site ? {} : { faces }) },
+      at: sitePoint(target, end.site, out),
+    };
   };
   return shapes.map((shape) => {
     if (shape.kind !== "line" || (!shape.from && !shape.to)) return shape;
@@ -681,28 +939,28 @@ function drawHead(
   ctx.fill();
 }
 
-/** A line along its route; an end with a head stops short of the point so the head stays sharp. */
-function drawLine(ctx: CanvasRenderingContext2D, shape: Line, out: Size) {
-  const tipStart: Point = [shape.x1 * out.width, shape.y1 * out.height];
-  const tipEnd: Point = [shape.x2 * out.width, shape.y2 * out.height];
-  let [x1, y1] = tipStart;
-  let [x2, y2] = tipEnd;
-  const axes = lineAxes(shape);
-  const angles = lineAngles(x1, y1, x2, y2, shape.route, axes);
-  const head = headSize(shape, out);
-  const trim = Math.hypot(x2 - x1, y2 - y1) > head * 1.5 ? head * 0.6 : 0;
-  if (shape.heads !== "none") {
-    x2 -= Math.cos(angles.end) * trim;
-    y2 -= Math.sin(angles.end) * trim;
-  }
-  if (shape.heads === "both") {
-    x1 -= Math.cos(angles.start) * trim;
-    y1 -= Math.sin(angles.start) * trim;
-  }
-  if (typeof Path2D !== "undefined")
-    ctx.stroke(new Path2D(linePath(x1, y1, x2, y2, shape.route, axes)));
-  if (shape.heads !== "none") drawHead(ctx, tipEnd[0], tipEnd[1], angles.end, head);
-  if (shape.heads === "both") drawHead(ctx, tipStart[0], tipStart[1], angles.start, head);
+/** A line among the other marks, with its heads and its words. */
+function drawLine(
+  ctx: CanvasRenderingContext2D,
+  shape: Line,
+  out: Size,
+  all: readonly MarkupShape[],
+) {
+  const { d, heads, head } = lineDrawing(shape, out, all);
+  if (typeof Path2D !== "undefined") ctx.stroke(new Path2D(d));
+  for (const at of heads) drawHead(ctx, at.x, at.y, at.angle, head);
+  const { x, y, size, rows } = lineWords(shape, out);
+  if (rows.length === 0) return;
+  ctx.font = `600 ${size}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = size / 4;
+  ctx.strokeStyle = ON_HEX[shape.colour];
+  const top = y - ((rows.length - 1) * size * 1.25) / 2;
+  rows.forEach((row, i) => {
+    ctx.strokeText(row, x, top + i * size * 1.25);
+    ctx.fillText(row, x, top + i * size * 1.25);
+  });
 }
 
 /** Words wrapped to `maxWidth`, keeping the lines someone typed. */
@@ -761,8 +1019,13 @@ function drawGalleryShape(ctx: CanvasRenderingContext2D, shape: ShapeMark, out: 
   ctx.restore();
 }
 
-/** One mark (not a redaction) on a picture drawn at `out`. */
-export function drawShape(ctx: CanvasRenderingContext2D, shape: MarkupShape, out: Size) {
+/** One mark (not a redaction or a picture) on a picture drawn at `out`, among `all` its marks. */
+export function drawShape(
+  ctx: CanvasRenderingContext2D,
+  shape: MarkupShape,
+  out: Size,
+  all: readonly MarkupShape[] = [],
+) {
   const W = out.width;
   const H = out.height;
   const colour = MARKUP_HEX[shape.colour];
@@ -773,9 +1036,15 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: MarkupShape, out
   ctx.lineWidth = line;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  if (angleOf(shape)) {
+    const [cx, cy] = middleOf(shape, out);
+    ctx.translate(cx, cy);
+    ctx.rotate((angleOf(shape) * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+  }
   switch (shape.kind) {
     case "line":
-      drawLine(ctx, shape, out);
+      drawLine(ctx, shape, out, all);
       break;
     case "shape":
       drawGalleryShape(ctx, shape, out);
@@ -821,7 +1090,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: MarkupShape, out
       ctx.fillText(String(shape.n), shape.x * W, shape.y * H + r * 0.06);
       break;
     }
+    // A redaction is laid on the picture first; a drawing's pictures are in its SVG.
     case "redact":
+    case "image":
       break;
   }
   ctx.restore();
@@ -841,7 +1112,8 @@ export function drawPicture(
   ctx.clearRect(0, 0, out.width, out.height);
   drawBase(ctx, source, natural, markup, out);
   for (const shape of markup.shapes) if (shape.kind === "redact") drawRedaction(ctx, shape, out);
-  for (const shape of markup.shapes) if (shape.kind !== "redact") drawShape(ctx, shape, out);
+  for (const shape of markup.shapes)
+    if (shape.kind !== "redact") drawShape(ctx, shape, out, markup.shapes);
 }
 
 /** Whether the markup hides part of the picture for good (its original is then not kept). */
@@ -976,7 +1248,9 @@ export function duplicateShape(
   shape: MarkupShape,
   id: string,
   shapes: readonly MarkupShape[],
+  dx = 0.03,
+  dy = 0.03,
 ): MarkupShape {
-  const moved = moveShape({ ...shape, id }, 0.03, 0.03);
+  const moved = moveShape({ ...shape, id }, dx, dy);
   return moved.kind === "step" ? { ...moved, n: nextStep(shapes) } : moved;
 }

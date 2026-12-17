@@ -64,6 +64,14 @@ describe("daily-activities repository", () => {
     expect(params.ActorUserId).toBe(7);
   });
 
+  it("get says whether the activity has a to-do, and which one the reader may open", async () => {
+    execProc.mockResolvedValue([dbRow({ HasTodo: true, TodoItemId: 41, TodoProjectId: 3 })]);
+    expect(await getDailyActivityById(10, 7)).toMatchObject({ HasTodo: true, TodoItemId: 41 });
+    // Someone else's to-do: known to be there, not one the reader can open.
+    execProc.mockResolvedValue([dbRow({ HasTodo: true, TodoItemId: null, TodoProjectId: null })]);
+    expect(await getDailyActivityById(10, 7)).toMatchObject({ HasTodo: true, TodoItemId: null });
+  });
+
   it("create forwards optional fields as null when absent", async () => {
     execProc.mockResolvedValue([dbRow({ Task: null, Requester: null })]);
     await createDailyActivity({ projectId: 3 }, 7);

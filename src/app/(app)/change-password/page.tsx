@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
-import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
+import { projectLinkAddress } from "@/modules/calendar-sync/feed-origin";
 import { ChangePasswordForm } from "./change-password-form";
 
 export const metadata: Metadata = {
@@ -23,7 +23,7 @@ export default async function ChangePasswordPage() {
       <div className="flex flex-col gap-2">
         <h1 className="text-xl font-semibold text-ink">{messages.auth.changePasswordTitle}</h1>
         <p className="text-sm text-ink-muted">{messages.auth.changePasswordIntro}</p>
-        {publicOrigin() !== null ? (
+        {projectLinkAddress() !== null ? (
           <p className="text-sm text-ink-muted">{messages.auth.changePasswordLinks}</p>
         ) : null}
       </div>

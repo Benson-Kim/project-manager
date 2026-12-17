@@ -218,4 +218,26 @@ run(async () => {
   await expectCode(50001, "a project's to-do in the shared space's column", () =>
     setCell(owned.TodoItemId, sharedColumn.TodoItemColumnId, "no", owned.RowVer),
   );
+
+  // --- an activity's to-do: the sheet shows it is there, and opens it only for its reader -------
+  const [[activity]] = await exec("usp_DailyActivity_Create", {
+    ProjectId: null, Task: `activity ${stamp}`, ActorUserId: CONTRIB,
+  });
+  const read = async (actor) =>
+    (await exec("usp_DailyActivity_GetById", {
+      DailyActivityId: activity.DailyActivityId, ActorUserId: actor,
+    }))[0][0];
+  const untouched = await read(CONTRIB);
+  ok(untouched.HasTodo === false && untouched.TodoItemId === null, "a new activity has no to-do");
+  const [[made]] = await exec("usp_Todo_BuildFromDailyActivity", {
+    DailyActivityId: activity.DailyActivityId, ActorUserId: CONTRIB,
+  });
+  const mine = await read(CONTRIB);
+  ok(mine.HasTodo === true && mine.TodoItemId === made.TodoItemId, "its maker is given the to-do to open");
+  const theirs = await read(PM);
+  ok(theirs.HasTodo === true && theirs.TodoItemId === null, "someone else learns only that there is one");
+  await exec("usp_TodoItem_Delete", {
+    TodoItemId: made.TodoItemId, RowVer: made.RowVer, ActorUserId: CONTRIB,
+  });
+  ok((await read(CONTRIB)).HasTodo === false, "once it is deleted another can be made");
 });

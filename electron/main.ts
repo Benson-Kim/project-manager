@@ -17,6 +17,7 @@ import {
   type WebContents,
 } from "electron";
 import { CALENDAR_CLIENTS } from "./calendar-clients";
+import { startCalendarFeed, type CalendarFeedServer } from "./calendar-feed";
 import {
   calendarCallbackListener,
   type CalendarCallbackListener,
@@ -171,6 +172,7 @@ const grammar = new GrammarChecker({
 
 let config: MachineConfig | null = null;
 let server: NextServer | null = null;
+let calendarFeed: CalendarFeedServer | null = null;
 let calendarSignIn: CalendarCallbackListener | null = null;
 const listenForCalendarSignIn = (port: number): CalendarCallbackListener =>
   calendarCallbackListener({
@@ -1808,6 +1810,12 @@ async function bootstrap(): Promise<void> {
     const calendarPort = await pickCalendarPort();
     calendarSignIn?.close();
     calendarSignIn = listenForCalendarSignIn(calendarPort);
+    calendarFeed?.close();
+    calendarFeed = await startCalendarFeed({
+      desktopToken,
+      serverUrl: () => server?.runningUrl ?? null,
+      onError: (err) => log.warn(`[calendar-feed] links are off: ${describeError(err)}`),
+    });
     server = new NextServer({
       standaloneDir: paths.standaloneDir,
       db: cfg.sqlWeb ?? cfg.sql,
@@ -1823,6 +1831,7 @@ async function bootstrap(): Promise<void> {
           safeStorage,
         ),
         loopbackPort: calendarPort,
+        feedPort: calendarFeed?.port,
         ...CALENDAR_CLIENTS,
       },
       verifyIntegrity: async () => {

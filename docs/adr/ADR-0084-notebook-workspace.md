@@ -1,6 +1,7 @@
 # ADR-0084: The Notebook Workspace
 
 - Status: Accepted
+- Amended by: ADR-0095 (2026-12-17): shapes and pictures in notes sit on one page-wide canvas
 - Date: 2026-12-05
 - Modules: `notes`, `rich-text`, `shell`
 - Builds on: ADR-0016, ADR-0021, ADR-0023, ADR-0024, ADR-0025, ADR-0033, ADR-0035, ADR-0053, ADR-0074, ADR-0078

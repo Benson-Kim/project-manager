@@ -53,6 +53,8 @@ export interface NextServerOptions {
   calendar?: {
     tokenKey: string | null;
     loopbackPort: number;
+    /** Where calendar apps on this PC read project links; absent when the port is taken. */
+    feedPort?: number;
     googleClientId?: string;
     googleClientSecret?: string;
     microsoftClientId?: string;
@@ -139,6 +141,7 @@ export function nextServerEnv(
     FILES_SWEEP_TOKEN: opts.sweepToken ?? "",
     CALENDAR_TOKEN_KEY: opts.calendar?.tokenKey ?? "",
     CALENDAR_LOOPBACK_PORT: opts.calendar ? String(opts.calendar.loopbackPort) : "",
+    CALENDAR_FEED_PORT: opts.calendar?.feedPort ? String(opts.calendar.feedPort) : "",
     CALENDAR_GOOGLE_CLIENT_ID: opts.calendar?.googleClientId ?? "",
     CALENDAR_GOOGLE_CLIENT_SECRET: opts.calendar?.googleClientSecret ?? "",
     CALENDAR_MICROSOFT_CLIENT_ID: opts.calendar?.microsoftClientId ?? "",
@@ -178,6 +181,11 @@ export class NextServer {
 
   get url(): string {
     return `http://127.0.0.1:${this.port}`;
+  }
+
+  /** The address while the server runs; null while it starts, restarts or has stopped. */
+  get runningUrl(): string | null {
+    return this.proc && this.port > 0 ? this.url : null;
   }
 
   async start(): Promise<string> {
