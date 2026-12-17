@@ -175,6 +175,7 @@ function DrawingView({ node, editor, getPos, selected }: ReactNodeViewProps) {
     // The marks are the SVG under the surface; the canvas only shows the selection over them.
     paint: (ctx, _shown, out) => ctx.clearRect(0, 0, out.width, out.height),
     picture: false,
+    storePicture: page?.storePicture,
     defaultTool: "select",
     defaultColour: "blue",
   });

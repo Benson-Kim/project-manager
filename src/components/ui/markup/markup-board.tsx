@@ -13,6 +13,7 @@ import { useAnnouncer } from "@/components/ui/announcer";
 import { buttonClass } from "@/components/ui/button-styles";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { Menu, MenuButton, MenuSeparator } from "@/components/ui/menu";
+import { useToast } from "@/components/ui/toast";
 import { ToolbarHint } from "@/components/ui/rich-text/toolbar-hint";
 import {
   ALIGNMENTS,
@@ -316,7 +317,26 @@ interface Clip {
   marks: MarkupShape[];
   /** The surface they were copied from, so they keep their size on another. */
   from: Size;
+  /**
+   * Their pictures' files, by address, read when they were copied: a file belongs to the record
+   * it was put on, and goes once nothing there shows it, so another page needs a copy of its own.
+   */
+  files: ReadonlyMap<string, Promise<Blob | null>>;
 }
+
+const readPicture = (src: string): Promise<Blob | null> =>
+  fetch(src)
+    .then((response) => (response.ok ? response.blob() : null))
+    .catch(() => null);
+
+const clipOf = (marks: MarkupShape[], from: Size): Clip => ({
+  marks,
+  from,
+  files: new Map(
+    marks.flatMap((s) => (s.kind === "image" ? [[s.src, readPicture(s.src)] as const] : [])),
+  ),
+});
+
 let clipboardMark: Clip | null = null;
 const clipboardListeners = new Set<() => void>();
 function setClipboardMark(clip: Clip | null) {
@@ -347,6 +367,10 @@ export function useRecentShapes(): [string[], (key: string) => void] {
   return [recent, remember];
 }
 
+export type StorePicture = (
+  file: Blob,
+) => Promise<{ ok: true; src: string } | { ok: false; message: string }>;
+
 export interface MarkupBoardOptions {
   /** The marks as they stand; positions are fractions of the surface. */
   markup: ImageMarkup;
@@ -372,6 +396,8 @@ export interface MarkupBoardOptions {
   oneShot?: boolean;
   /** Where a mark placed by a key goes, as fractions; the middle when left out. */
   centre?: () => { x: number; y: number };
+  /** Puts a pasted picture's file where this surface keeps its own; without it none is pasted. */
+  storePicture?: StorePicture;
   onPickTool?: (tool: MarkupTool) => void;
   onPlaced?: () => void;
 }
@@ -382,6 +408,7 @@ export type MarkupBoard = ReturnType<typeof useMarkupBoard>;
 export function useMarkupBoard(options: MarkupBoardOptions) {
   const { markup, display, picture } = options;
   const { announce } = useAnnouncer();
+  const { toast } = useToast();
   const [tool, setTool] = useState<MarkupTool>(options.defaultTool);
   const [shapeItem, setShapeItem] = useState<GalleryItem>(DEFAULT_SHAPE);
   const [lineItem, setLineItem] = useState<GalleryItem>(DEFAULT_LINE);
@@ -691,9 +718,16 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     if (all.length > 1) announce(T.picked(all.length));
   };
 
+  /** Whether this many more marks fit; says so when they do not. */
+  const hasRoom = (count: number) => {
+    if (markup.shapes.length + count <= MARKUP_SHAPES_MAX) return true;
+    toast({ variant: "error", title: T.full(MARKUP_SHAPES_MAX) });
+    return false;
+  };
+
   /** Adds a mark and selects it, so its handles and the arrow keys work on it straight away. */
   const addMark = (shape: MarkupShape, select = true) => {
-    if (markup.shapes.length >= MARKUP_SHAPES_MAX) return;
+    if (!hasRoom(1)) return;
     commit({ ...markup, shapes: [...markup.shapes, shape] });
     setSelectedId(select ? shape.id : null);
     announce(T.markAdded(kindName(shape)));
@@ -703,12 +737,13 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     }
   };
 
-  /** Adds marks together, picked, as far as there is room for them all. */
-  const addMarks = (marks: readonly MarkupShape[]) => {
-    if (marks.length === 0 || markup.shapes.length + marks.length > MARKUP_SHAPES_MAX) return;
+  /** Adds marks together, picked: all of them, or none when there is no room. */
+  const addMarks = (marks: readonly MarkupShape[]): boolean => {
+    if (marks.length === 0 || !hasRoom(marks.length)) return false;
     commit({ ...markup, shapes: [...markup.shapes, ...marks] });
     setSelectedIds(marks.map((s) => s.id));
     announce(marks.length === 1 ? T.markAdded(kindName(marks[0]!)) : T.picked(marks.length));
+    return true;
   };
 
   const removeSelected = () => {
@@ -723,23 +758,17 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
 
   const copySelected = () => {
     if (chosen.length === 0 || !display) return;
-    setClipboardMark({ marks: chosen, from: display });
+    setClipboardMark(clipOf(chosen, display));
     announce(T.copied);
   };
   const cutSelected = () => {
     if (chosen.length === 0 || !display) return;
-    setClipboardMark({ marks: chosen, from: display });
+    setClipboardMark(clipOf(chosen, display));
     removeSelected();
   };
-  /** A copy of the copied marks, a step down and right of the last one, so pastes fan out. */
-  const paste = () => {
-    if (!clipboard || !display) return;
-    // A redaction only means something on a picture, and a picture on a page or in a drawing.
-    const marks = clipboard.marks.filter((s) =>
-      picture ? s.kind !== "image" : s.kind !== "redact",
-    );
-    if (marks.length === 0) return;
-    const { from } = clipboard;
+  /** Puts a copy of the clip's marks here, a step on from the last one, so pastes fan out. */
+  const place = ({ marks, from, files }: Clip) => {
+    if (marks.length === 0 || !display) return;
     const sized =
       from.width === display.width && from.height === display.height
         ? marks
@@ -756,8 +785,59 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
         at.y - (box.y + box.h / 2) / display.height,
       );
     }
-    setClipboardMark({ marks: copies, from: display });
-    addMarks(copies);
+    if (addMarks(copies)) setClipboardMark({ marks: copies, from: display, files });
+  };
+  // A picture's file is stored before it is placed; by then the marks may have changed, or the
+  // page been left, so the paste goes through the board as it is at that moment.
+  const placeNow = useRef<typeof place | null>(null);
+  useEffect(() => {
+    placeNow.current = place;
+    return () => {
+      placeNow.current = null;
+    };
+  });
+
+  /** The clip with a file of this surface's own for each picture it does not show already. */
+  const withOwnPictures = async (clip: Clip, missing: readonly string[]): Promise<Clip> => {
+    const stored = new Map<string, string>();
+    const files = new Map(clip.files);
+    let problem: string | null = null;
+    await Promise.all(
+      missing.map(async (src) => {
+        const file = options.storePicture ? await clip.files.get(src) : null;
+        const result = file ? await options.storePicture?.(file) : null;
+        if (result?.ok) {
+          stored.set(src, result.src);
+          files.set(result.src, Promise.resolve(file ?? null));
+        } else problem = result?.message ?? T.pictureNotPasted;
+      }),
+    );
+    if (problem) toast({ variant: "error", title: problem });
+    return {
+      ...clip,
+      files,
+      marks: clip.marks.flatMap((s) => {
+        if (s.kind !== "image" || !missing.includes(s.src)) return [s];
+        const src = stored.get(s.src);
+        return src ? [{ ...s, src }] : [];
+      }),
+    };
+  };
+
+  const paste = () => {
+    if (!clipboard || !display) return;
+    // A redaction only means something on a picture, and a picture on a page or in a drawing.
+    const marks = clipboard.marks.filter((s) =>
+      picture ? s.kind !== "image" : s.kind !== "redact",
+    );
+    if (marks.length === 0 || !hasRoom(marks.length)) return;
+    const clip = { ...clipboard, marks };
+    const here = new Set(markup.shapes.flatMap((s) => (s.kind === "image" ? [s.src] : [])));
+    const missing = [
+      ...new Set(marks.flatMap((s) => (s.kind === "image" && !here.has(s.src) ? [s.src] : []))),
+    ];
+    if (missing.length === 0) place(clip);
+    else void withOwnPictures(clip, missing).then((own) => placeNow.current?.(own));
   };
 
   const orderSelected = (order: MarkOrder) => {
@@ -1038,7 +1118,7 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
       });
       return;
     }
-    if (markup.shapes.length >= MARKUP_SHAPES_MAX) return;
+    if (!hasRoom(1)) return;
     setSelectedId(null);
     if (tool === "text") {
       // The press must not go on to focus the surface: that would take focus from the new text
@@ -2052,6 +2132,7 @@ export function MarkupSurface({
         <input
           autoFocus
           aria-label={T.textLabel}
+          data-markup-typing=""
           data-testid="markup-text"
           maxLength={MARKUP_TEXT_MAX}
           value={typing.text}
@@ -2075,6 +2156,7 @@ export function MarkupSurface({
         <input
           autoFocus
           aria-label={T.arrange.lineText}
+          data-markup-typing=""
           data-testid="markup-line-words"
           maxLength={MARKUP_TEXT_MAX}
           value={typing.text}
@@ -2095,6 +2177,7 @@ export function MarkupSurface({
         <textarea
           autoFocus
           aria-label={T.shapeText}
+          data-markup-typing=""
           data-testid="markup-shape-text"
           maxLength={MARKUP_SHAPE_TEXT_MAX}
           value={typing.text}

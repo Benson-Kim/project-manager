@@ -15,6 +15,12 @@ import {
 
 export type UploadedImage = { ok: true; src: string } | { ok: false; message: string };
 
+/** A name for a picture that has only its bytes, with the ending its type goes by. */
+export const pictureFileName = (type: string): string => {
+  const ending = /^image\/([a-z0-9]+)/.exec(type)?.[1] ?? "png";
+  return `picture.${ending === "jpeg" ? "jpg" : ending}`;
+};
+
 export async function uploadNoteImage(
   noteId: number,
   fileName: string,

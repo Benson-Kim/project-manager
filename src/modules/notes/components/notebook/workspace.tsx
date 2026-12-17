@@ -89,9 +89,9 @@ import { PageMarks } from "@/components/ui/markup/page-marks";
 import { PAGE_COLUMN } from "@/lib/markup/page-marks";
 import type { MarkupShape } from "@/lib/markup/schema";
 import type { GalleryItem } from "@/lib/markup/shape-catalogue";
-import { uploadNoteImage } from "../../notebook/upload-image";
+import { pictureFileName, uploadNoteImage } from "../../notebook/upload-image";
 import { BlockList } from "./block-list";
-import { PageCanvas, type PageCanvasHandle } from "./page-canvas";
+import { PageCanvas, useRoomForMarks, type PageCanvasHandle } from "./page-canvas";
 import { ImageDock } from "./image-dock";
 const ImageEditor = dynamic(() => import("./image-editor").then((m) => m.ImageEditor), {
   ssr: false,
@@ -1097,6 +1097,11 @@ export function NotebookWorkspace({
       }),
     [note.NoteId, toast],
   );
+  const storePicture = useCallback(
+    (file: Blob) => uploadNoteImage(note.NoteId, pictureFileName(file.type), file),
+    [note.NoteId],
+  );
+  useRoomForMarks(bodyRef, draft.layout.marks ?? NO_MARKS);
   const pageCanvas = useMemo(
     () =>
       canUpdate
@@ -1104,9 +1109,10 @@ export function NotebookWorkspace({
             pick: (item: GalleryItem) => canvasRef.current?.pick(item),
             lift: (marks: readonly MarkupShape[], at: DOMRect) =>
               canvasRef.current?.lift(marks, at) ?? false,
+            storePicture,
           }
         : null,
-    [canUpdate],
+    [canUpdate, storePicture],
   );
 
   return (
@@ -1329,6 +1335,7 @@ export function NotebookWorkspace({
                       onChange={changeMarks}
                       onPictureIntoText={pictureIntoText}
                       onPasteFile={pastePicture}
+                      storePicture={storePicture}
                       sheetRef={sheetRef}
                       bodyRef={bodyRef}
                     />
@@ -1610,8 +1617,8 @@ export function NotebookWorkspace({
                 const { id, src, title } = selected.image;
                 const frame = document.getElementById(`nb-frame-${id}`);
                 const at = (frame?.querySelector("img") ?? frame)?.getBoundingClientRect();
-                if (!at) return;
-                canvasRef.current?.addPicture(src, title, at);
+                // It leaves the text only once it is on the page, which may have no room for it.
+                if (!at || !canvasRef.current?.addPictureAt(src, title, at)) return;
                 changeLayout((layout) => ({
                   ...layout,
                   blocks: layout.blocks.map((b) =>

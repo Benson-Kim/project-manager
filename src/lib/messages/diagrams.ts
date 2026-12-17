@@ -425,6 +425,8 @@ export const markup = {
   },
   picked: (count: number) => (count === 1 ? "1 item selected" : `${count} items selected`),
   copied: "Mark copied",
+  full: (max: number) => `There is room for ${max} shapes and pictures. Remove some to add more.`,
+  pictureNotPasted: "The picture could not be pasted here. Add it from its file instead.",
   connected: (kind: string) => `Connected to ${kind}`,
   /** Said when the keyboard moves through the marks, adds one or takes one away. */
   markOf: (kind: string, index: number, total: number) => `${kind}, mark ${index} of ${total}`,

@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 import type { MarkupShape } from "@/lib/markup/schema";
 import type { GalleryItem } from "@/lib/markup/shape-catalogue";
+import type { StorePicture } from "./markup-board";
 
 /**
  * A page that is one canvas (ADR-0095): the text's Shapes button puts a shape on the page rather
@@ -13,6 +14,8 @@ export interface PageCanvasTarget {
   pick: (item: GalleryItem) => void;
   /** A drawing's marks put on the page where they are now; `at` is its box on screen. */
   lift: (marks: readonly MarkupShape[], at: DOMRect) => boolean;
+  /** Stores the file of a picture pasted into one of the page's drawings. */
+  storePicture: StorePicture;
 }
 
 export const PageCanvasContext = createContext<PageCanvasTarget | null>(null);

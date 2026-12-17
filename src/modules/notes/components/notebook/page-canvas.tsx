@@ -20,6 +20,7 @@ import {
   MarkupSurface,
   MarkupTools,
   useMarkupBoard,
+  type StorePicture,
 } from "@/components/ui/markup/markup-board";
 import type { PageCanvasTarget } from "@/components/ui/markup/page-canvas-context";
 import { SvgTree } from "@/components/ui/markup/svg-tree";
@@ -28,12 +29,7 @@ import { copyMarks } from "@/lib/markup/arrange";
 import { drawingSvg, drawingWords } from "@/lib/markup/drawing";
 import { mapPoints, type Size } from "@/lib/markup/markup";
 import { marksBottom, PAGE_COLUMN } from "@/lib/markup/page-marks";
-import {
-  MARKUP_SHAPES_MAX,
-  PAGE_CANVAS_UNIT,
-  type ImageMarkup,
-  type MarkupShape,
-} from "@/lib/markup/schema";
+import { PAGE_CANVAS_UNIT, type ImageMarkup, type MarkupShape } from "@/lib/markup/schema";
 import { markup as T } from "@/lib/messages/diagrams";
 import { notes as M } from "@/lib/messages/notes";
 
@@ -53,9 +49,11 @@ interface Geometry {
   scale: number;
 }
 
-export interface PageCanvasHandle extends PageCanvasTarget {
-  /** A stored picture, under the writing unless `at` (a box on screen) says where. */
-  addPicture: (src: string, alt: string, at?: DOMRect) => void;
+export interface PageCanvasHandle extends Pick<PageCanvasTarget, "pick" | "lift"> {
+  /** A stored picture, under the writing. */
+  addPicture: (src: string, alt: string) => void;
+  /** A stored picture where it is now (a box on screen); false when it could not be placed. */
+  addPictureAt: (src: string, alt: string, at: DOMRect) => boolean;
 }
 
 const HISTORY_MAX = 100;
@@ -84,9 +82,36 @@ const naturalSize = (src: string): Promise<Size> =>
     image.src = src;
   });
 
-/** The page's own controls over the marks: a press on one is never for a mark under it. */
+/** The page's own controls and text boxes: a press on one is never for a mark under it. */
 const overControls = (target: EventTarget | null) =>
-  target instanceof Element && target.closest("[data-page-canvas-controls]") !== null;
+  target instanceof Element &&
+  target.closest("[data-page-canvas-controls], [data-markup-typing]") !== null;
+
+/**
+ * The page is as long as its lowest mark, not only as its words, for a reader as for a writer:
+ * the marks are laid over the writing's box and give it no height of their own.
+ */
+export function useRoomForMarks(
+  bodyRef: RefObject<HTMLElement | null>,
+  marks: readonly MarkupShape[],
+) {
+  const bottom = marksBottom(marks);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body || bottom === 0) return;
+    const fit = () => {
+      const scale = body.getBoundingClientRect().width / PAGE_COLUMN;
+      body.style.minHeight = `${Math.ceil(bottom * scale) + ROOM}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(body);
+    return () => {
+      observer.disconnect();
+      body.style.minHeight = "";
+    };
+  }, [bodyRef, bottom]);
+}
 
 export const PageCanvas = memo(function PageCanvas({
   ref,
@@ -94,6 +119,7 @@ export const PageCanvas = memo(function PageCanvas({
   onChange,
   onPictureIntoText,
   onPasteFile,
+  storePicture,
   sheetRef,
   bodyRef,
 }: {
@@ -103,6 +129,7 @@ export const PageCanvas = memo(function PageCanvas({
   /** A picture taken off the page and set into the text, where the words go round it. */
   onPictureIntoText: (mark: Extract<MarkupShape, { kind: "image" }>) => void;
   onPasteFile: (file: File) => void;
+  storePicture: StorePicture;
   sheetRef: RefObject<HTMLElement | null>;
   bodyRef: RefObject<HTMLElement | null>;
 }) {
@@ -140,18 +167,6 @@ export const PageCanvas = memo(function PageCanvas({
     observer.observe(body);
     return () => observer.disconnect();
   }, [sheetRef, bodyRef]);
-
-  // The page is as long as its lowest mark, not only as its words. The box is the workspace's,
-  // which gives it no height of its own.
-  const bottom = marksBottom(marks);
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!body || !geometry) return;
-    body.style.minHeight = bottom > 0 ? `${Math.ceil(bottom * geometry.scale) + ROOM}px` : "";
-    return () => {
-      body.style.minHeight = "";
-    };
-  }, [bodyRef, bottom, geometry]);
 
   const unit = PAGE_CANVAS_UNIT * (geometry?.scale ?? 1);
   const onSheet = useCallback(
@@ -220,6 +235,7 @@ export const PageCanvas = memo(function PageCanvas({
     // The marks are the SVG under the surface; the canvas only shows the selection over them.
     paint: (ctx, _shown, out) => ctx.clearRect(0, 0, out.width, out.height),
     picture: false,
+    storePicture,
     defaultTool: "select",
     defaultColour: "blue",
     keepInside: true,
@@ -287,9 +303,9 @@ export const PageCanvas = memo(function PageCanvas({
     };
   }, [sheetRef]);
 
-  const placePicture = (src: string, alt: string, natural: Size, at?: DOMRect) => {
+  const placePicture = (src: string, alt: string, natural: Size, at?: DOMRect): boolean => {
     const body = bodyRef.current;
-    if (!body || !geometry) return;
+    if (!body || !geometry) return false;
     const { scale } = geometry;
     const column = body.getBoundingClientRect();
     let box: { x: number; y: number; w: number; h: number };
@@ -303,11 +319,11 @@ export const PageCanvas = memo(function PageCanvas({
     } else {
       const fit = Math.min(1, (PAGE_COLUMN * 0.6) / natural.width, 520 / natural.height);
       const [w, h] = [Math.max(24, natural.width * fit), Math.max(24, natural.height * fit)];
-      const below = Math.max((writingBottom(body) - column.top) / scale, bottom) + 16;
+      const below = Math.max((writingBottom(body) - column.top) / scale, marksBottom(marks)) + 16;
       box = { x: (PAGE_COLUMN - w) / 2, y: below, w, h };
     }
     const part = (n: number) => n / PAGE_CANVAS_UNIT;
-    board.addMarks(
+    const added = board.addMarks(
       onSheet([
         {
           kind: "image",
@@ -323,7 +339,7 @@ export const PageCanvas = memo(function PageCanvas({
         },
       ]),
     );
-    if (!at)
+    if (added && !at)
       requestAnimationFrame(() => {
         const view = sheetRef.current?.parentElement;
         if (!view) return;
@@ -332,6 +348,7 @@ export const PageCanvas = memo(function PageCanvas({
         if (top + box.h * scale > room.bottom || top < room.top)
           view.scrollTo({ top: view.scrollTop + top - room.top - 80, behavior: "smooth" });
       });
+    return added;
   };
   const place = useRef(placePicture);
   useEffect(() => {
@@ -342,7 +359,7 @@ export const PageCanvas = memo(function PageCanvas({
     pick: (item) => board.pickFromGallery(item, true),
     lift: (list, at) => {
       const body = bodyRef.current;
-      if (!body || !geometry || marks.length + list.length > MARKUP_SHAPES_MAX) return false;
+      if (!body || !geometry) return false;
       const column = body.getBoundingClientRect();
       const placed = list.map((s) =>
         mapPoints(s, ([x, y]) => [
@@ -350,13 +367,10 @@ export const PageCanvas = memo(function PageCanvas({
           (at.top - column.top + y * at.height) / unit,
         ]),
       );
-      board.addMarks(onSheet(copyMarks(placed, markId, marks, 0, 0)));
-      return true;
+      return board.addMarks(onSheet(copyMarks(placed, markId, marks, 0, 0)));
     },
-    addPicture: (src, alt, at) => {
-      if (at) place.current(src, alt, at, at);
-      else void naturalSize(src).then((size) => place.current(src, alt, size));
-    },
+    addPicture: (src, alt) => void naturalSize(src).then((size) => place.current(src, alt, size)),
+    addPictureAt: (src, alt, at) => placePicture(src, alt, at, at),
   }));
 
   const done = () => {
