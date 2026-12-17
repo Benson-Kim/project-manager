@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { isEmptyRichText } from "@/lib/rich-text/schema";
 import {
   newBlockId,
@@ -295,5 +296,38 @@ export function newStickyNote(existing: readonly StickyNote[]): StickyNote {
     x: 540 + offset,
     y: 90 + offset,
     text: "",
+  };
+}
+
+/** Where a picture in the text sits in its column, on screen and on paper. */
+export function imageStyle(image: PageImage): { style: CSSProperties; spacing: string } {
+  if (image.align === "float-left") {
+    return {
+      style: {
+        width: `${Math.min(image.widthPct, 72)}%`,
+        float: "left",
+        marginRight: `${image.wrapMargin}px`,
+        marginBottom: "14px",
+      },
+      spacing: "",
+    };
+  }
+  if (image.align === "float-right") {
+    return {
+      style: {
+        width: `${Math.min(image.widthPct, 72)}%`,
+        float: "right",
+        marginLeft: `${image.wrapMargin}px`,
+        marginBottom: "14px",
+      },
+      spacing: "",
+    };
+  }
+  if (image.align === "breakout") {
+    return { style: { width: "114%", marginLeft: "-7%" }, spacing: "my-6" };
+  }
+  return {
+    style: { width: `${image.widthPct}%`, marginLeft: "auto", marginRight: "auto" },
+    spacing: "my-4",
   };
 }

@@ -2,6 +2,9 @@
 -- Row-level access via dbo.usp_Project_AssertAccess: NOT_FOUND (50001) vs FORBIDDEN_ROW (50003);
 --   Admin bypass; project-less rows are global (allowed).
 -- Returns ActivityStatus, the status option's label (live or retired), with the row.
+-- HasTodo: a live to-do is linked to the activity (usp_Todo_BuildFromDailyActivity then refuses another).
+--   TodoItemId / TodoProjectId: the earliest of those the actor may open by the to-do rule
+--   (dbo.ufn_TodoItem_AccessLevel, ADR-0021); NULL when they all belong to other people.
 -- Entity app.DailyActivity (source: tblDailyActivityList). Module: daily-activities (#19).
 USE ProjectManager;
 GO
@@ -24,6 +27,20 @@ BEGIN
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Viewer', @Permission = N'daily-activities:read', @AllowProjectless = 1;
+
+    DECLARE @ActorRole NVARCHAR(50), @HasTodo BIT = 0, @TodoItemId INT, @TodoProjectId INT;
+    IF EXISTS (SELECT 1 FROM app.TodoItem WHERE DailyActivityId = @DailyActivityId AND IsDeleted = 0)
+    BEGIN
+        SET @HasTodo = 1;
+        EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+        SELECT TOP (1) @TodoItemId = t.TodoItemId, @TodoProjectId = t.ProjectId
+        FROM app.TodoItem AS t
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) AS acc
+        WHERE t.DailyActivityId = @DailyActivityId AND t.IsDeleted = 0 AND acc.AccessLevel IS NOT NULL
+          AND (t.ProjectId IS NULL
+               OR EXISTS (SELECT 1 FROM app.Project AS p WHERE p.ProjectId = t.ProjectId AND p.IsDeleted = 0))
+        ORDER BY t.TodoItemId;
+    END;
 
     SELECT DailyActivityId,
            [ProjectId],
@@ -51,6 +68,9 @@ BEGIN
            FinancialLineId,
            IsBillable,
            HourlyRateSnapshot,
+           @HasTodo AS HasTodo,
+           @TodoItemId AS TodoItemId,
+           @TodoProjectId AS TodoProjectId,
            CreatedAtUtc,
            UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer

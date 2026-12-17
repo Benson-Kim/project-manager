@@ -402,14 +402,11 @@ describe("note SQL guardrails", () => {
     }
   });
 
-  // ADR-0053: a tabbed notebook keeps every page in a tab and every tab holding a page.
-  it("keeps a tab's last page and a notebook's last tab", () => {
-    for (const name of ["usp_NoteTab_Delete", "usp_NoteTab_Move"]) {
-      expect(sql(name), name).toContain("THROW 50004, N'VALIDATION:A tab keeps at least one page'");
+  // ADR-0053 as amended: a tabbed notebook keeps every page in a tab; a tab may be empty.
+  it("lets a tab's last page and a notebook's last tab go, and keeps pages in tabs", () => {
+    for (const name of ["usp_NoteTab_Delete", "usp_NoteTab_Move", "usp_NoteSection_Delete"]) {
+      expect(sql(name), name).not.toContain("keeps at least one");
     }
-    expect(sql("usp_NoteSection_Delete")).toContain(
-      "THROW 50004, N'VALIDATION:A note keeps at least one tab'",
-    );
     for (const name of ["usp_NoteTab_Create", "usp_NoteTab_Move"]) {
       expect(sql(name), name).toContain("THROW 50004, N'VALIDATION:Pick a tab of this note'");
     }

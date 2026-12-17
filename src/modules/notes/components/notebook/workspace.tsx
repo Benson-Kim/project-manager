@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { registerSaveWork } from "@/components/shell/save-work";
+import { buttonClass } from "@/components/ui/button-styles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { SharedToolbarScope } from "@/components/ui/rich-text/shared-toolbar";
@@ -69,6 +70,7 @@ import {
   findImage,
   formatPageNumber,
   mapImage,
+  newImage,
   newFlowBlock,
   newStickyNote,
   pairImages,
@@ -82,7 +84,14 @@ import {
 import { fillTemplate } from "../../notebook/placeholders";
 import { draftFromPage } from "../../notebook/template-draft";
 import type { PageTemplate } from "../../notebook/templates";
+import { PageCanvasContext } from "@/components/ui/markup/page-canvas-context";
+import { PageMarks } from "@/components/ui/markup/page-marks";
+import { PAGE_COLUMN } from "@/lib/markup/page-marks";
+import type { MarkupShape } from "@/lib/markup/schema";
+import type { GalleryItem } from "@/lib/markup/shape-catalogue";
+import { uploadNoteImage } from "../../notebook/upload-image";
 import { BlockList } from "./block-list";
+import { PageCanvas, type PageCanvasHandle } from "./page-canvas";
 import { ImageDock } from "./image-dock";
 const ImageEditor = dynamic(() => import("./image-editor").then((m) => m.ImageEditor), {
   ssr: false,
@@ -136,6 +145,7 @@ export interface NotebookWorkspaceProps {
  * cropped, graded and paired; sticky notes float over the sheet; the reviews drawer holds the
  * comments raised on the page.
  */
+const NO_MARKS: readonly MarkupShape[] = [];
 /** Left behind by a freshly made note, so the note it opens lands with its title ready. */
 const NAME_THE_PAGE = "notes:name-the-page";
 /** Carried on the link that opens a new notebook's first note: the shelf waiting for its name. */
@@ -182,6 +192,8 @@ export function NotebookWorkspace({
     canEdit: mayUpdate,
   });
   const canUpdate = mayUpdate && !presence.viewOnly;
+  /** There is a page to write on: a tab, or the whole note, may have none. */
+  const canWrite = canUpdate && page !== undefined;
   const pageIndex = page ? pages.indexOf(page) : 0;
 
   const { draft, changeLayout, setTitle, setStatus, markSaved } = usePageDraft(page);
@@ -313,6 +325,9 @@ export function NotebookWorkspace({
   const columnRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
+  /** The box the writing is in: what the marks on the page are placed from. */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<PageCanvasHandle>(null);
 
   // A note just made opens with its title selected, so the first thing typed names it.
   useEffect(() => {
@@ -385,7 +400,7 @@ export function NotebookWorkspace({
    * would race, and the older answer would leave the screen holding a stale row version.
    */
   const savePage = () => {
-    if (!page || !canUpdate || savingPageRef.current) return;
+    if (!canUpdate || savingPageRef.current) return;
     savingPageRef.current = true;
     const savedRev = draft.rev;
     const savedNoteRev = noteTitleRevRef.current;
@@ -394,32 +409,35 @@ export function NotebookWorkspace({
     const targetMeta = metadata;
     startTransition(async () => {
       try {
-        const saved = await updateNoteTabAction({
-          noteTabId: page.NoteTabId,
-          title: draft.title.trim() || M.untitledPage,
-          layout: draft.layout,
-          status: draft.status,
-          // The version these words were written from, not whatever has reached the screen since:
-          // a page saved in another window has to be refused here, not written over.
-          rowVer: draft.rowVer,
-        });
-        if (!saved.ok) {
-          failed(saved.error);
-          return;
-        }
-        markSaved(saved.data.RowVer, savedRev);
-        setWrittenPages((written) => ({ ...written, [page.NoteTabId]: saved.data.RowVer }));
-
-        // Now the page is written, files no page points at any more go: an older marked-up copy,
-        // and a redacted picture's original. The server checks every page before removing one.
-        const purge = purgeRef.current;
-        if (purge.length > 0) {
-          purgeRef.current = [];
-          const purged = await purgeNotePicturesAction({
-            noteId: note.NoteId,
-            fileAttachmentIds: purge,
+        // A note with no page still has a title and details to save.
+        if (page) {
+          const saved = await updateNoteTabAction({
+            noteTabId: page.NoteTabId,
+            title: draft.title.trim() || M.untitledPage,
+            layout: draft.layout,
+            status: draft.status,
+            // The version these words were written from, not whatever has reached the screen since:
+            // a page saved in another window has to be refused here, not written over.
+            rowVer: draft.rowVer,
           });
-          if (!purged.ok) purgeRef.current = [...purge, ...purgeRef.current];
+          if (!saved.ok) {
+            failed(saved.error);
+            return;
+          }
+          markSaved(saved.data.RowVer, savedRev);
+          setWrittenPages((written) => ({ ...written, [page.NoteTabId]: saved.data.RowVer }));
+
+          // Now the page is written, files no page points at any more go: an older marked-up copy,
+          // and a redacted picture's original. The server checks every page before removing one.
+          const purge = purgeRef.current;
+          if (purge.length > 0) {
+            purgeRef.current = [];
+            const purged = await purgeNotePicturesAction({
+              noteId: note.NoteId,
+              fileAttachmentIds: purge,
+            });
+            if (!purged.ok) purgeRef.current = [...purge, ...purgeRef.current];
+          }
         }
 
         if (shouldSaveNote) {
@@ -720,12 +738,11 @@ export function NotebookWorkspace({
       .join(" "),
   );
 
-  const pageNumber = formatPageNumber(
-    section?.PageNumberStyle ?? null,
-    pageIndex,
-    Math.max(pages.length, 1),
-    { pageOf: M.pageOf },
-  );
+  const pageNumber = page
+    ? formatPageNumber(section?.PageNumberStyle ?? null, pageIndex, pages.length, {
+        pageOf: M.pageOf,
+      })
+    : "";
 
   const notebook = notebooks.find((n) => n.NotebookId === note.NotebookId) ?? null;
   const openComments = comments.filter((c) => c.StatusKey === "open").length;
@@ -777,7 +794,7 @@ export function NotebookWorkspace({
 
   const removePage = () => {
     const target = pages.find((p) => p.NoteTabId === pageToDelete) ?? page;
-    if (!target || pages.length <= 1) return;
+    if (!target) return;
     const index = pages.indexOf(target);
     run(
       () => deleteNoteTabAction({ noteTabId: target.NoteTabId, rowVer: pageRowVer(target) }),
@@ -1045,508 +1062,603 @@ export function NotebookWorkspace({
     }));
   };
 
-  const insertImage = (image: PageImage) => {
-    changeLayout((layout) => ({
-      ...layout,
-      blocks: [...layout.blocks, newFlowBlock("<p></p>", image)],
-    }));
-    setSelectedImageId(image.id);
-  };
+  /** A picture set into the text, at the end, with room to write under it. */
+  const insertImage = useCallback(
+    (image: PageImage) => {
+      changeLayout((layout) => ({
+        ...layout,
+        blocks: [...layout.blocks, newFlowBlock("<p></p>", image)],
+      }));
+      setSelectedImageId(image.id);
+    },
+    [changeLayout, setSelectedImageId],
+  );
+
+  const changeMarks = useCallback(
+    (marks: MarkupShape[]) =>
+      changeLayout((layout) => ({ ...layout, marks: marks.length > 0 ? marks : undefined })),
+    [changeLayout],
+  );
+  const pictureIntoText = useCallback(
+    (mark: Extract<MarkupShape, { kind: "image" }>) =>
+      insertImage(
+        newImage(
+          { title: mark.alt ?? "", src: mark.src },
+          { widthPct: clampWidth(((mark.w * PAGE_SHEET_WIDTH) / PAGE_COLUMN) * 100) },
+        ),
+      ),
+    [insertImage],
+  );
+  const pastePicture = useCallback(
+    (file: File) =>
+      void uploadNoteImage(note.NoteId, file.name || "picture.png", file).then((result) => {
+        if (result.ok) canvasRef.current?.addPicture(result.src, file.name);
+        else toast({ variant: "error", title: result.message });
+      }),
+    [note.NoteId, toast],
+  );
+  const pageCanvas = useMemo(
+    () =>
+      canUpdate
+        ? {
+            pick: (item: GalleryItem) => canvasRef.current?.pick(item),
+            lift: (marks: readonly MarkupShape[], at: DOMRect) =>
+              canvasRef.current?.lift(marks, at) ?? false,
+          }
+        : null,
+    [canUpdate],
+  );
 
   return (
     <SharedToolbarScope>
-      <div
-        ref={shellRef}
-        className="relative flex h-[max(36rem,calc(100dvh-var(--nb-top,3.5rem)))] min-h-0 w-full flex-col overflow-hidden"
-        onClick={() => {
-          setSelectedImageId(null);
-          setInspectorOpen(false);
-        }}
-      >
-        <WorkspaceHeader
-          notebooks={notebooks}
-          ungrouped={ungrouped}
-          notebook={notebook}
-          note={note}
-          noteTitle={noteTitle}
-          dirty={draft.dirty || noteTitleDirty}
-          saving={pending}
-          openComments={openComments}
-          canCreate={canCreate}
-          canUpdate={canUpdate}
-          canDelete={canDelete}
-          onNewNoteIn={newNoteIn}
-          onRenameNotebook={(shelf, title) =>
-            run(
-              () =>
-                updateNotebookAction({
-                  notebookId: shelf.NotebookId,
-                  title,
-                  rowVer: shelf.RowVer,
-                }),
-              undefined,
-              feedbackMessages.saved,
-            )
-          }
-          onRenameNote={renameTreeNote}
-          onDeleteNotebook={(shelf) => setShelfToDelete(shelf)}
-          onNoteTitle={(value) => {
-            if (value === noteTitle) return;
-            setNoteTitle(value);
-            noteTitleRevRef.current += 1;
-            setNoteTitleDirty(
-              value !== savedNoteBaseline.title ||
-                JSON.stringify(metadata) !== JSON.stringify(savedNoteBaseline.meta),
-            );
+      <PageCanvasContext.Provider value={pageCanvas}>
+        <div
+          ref={shellRef}
+          className="relative flex h-[max(36rem,calc(100dvh-var(--nb-top,3.5rem)))] min-h-0 w-full flex-col overflow-hidden"
+          onClick={() => {
+            setSelectedImageId(null);
+            setInspectorOpen(false);
           }}
-          onSave={savePage}
-          onPrint={() => setPrintOpen(true)}
-          onToggleDrawer={(tab) => setDrawer((current) => (current === tab ? null : tab))}
-          onNewNotebook={() =>
-            run(
-              () =>
-                createNotebookAction({
-                  projectId: note.ProjectId,
-                  title: M.notebookDefaultTitle,
-                }),
-              (created) => newNoteIn(created.NotebookId, true),
-            )
-          }
-          nameNotebookId={nameNotebookId}
-          onNamedNotebook={clearNameNotebook}
-        />
-        <div className="px-3 empty:hidden">
-          <EditPresence session={presence} />
-        </div>
-
-        <FormatBar
-          sections={sections}
-          activeSectionId={section?.NoteSectionId ?? null}
-          onSelectSection={(id) =>
-            guard(() => {
-              setActiveSectionId(id);
-              setActivePageId(null);
-            })
-          }
-          onAddTab={addTab}
-          onRenameTab={renameTab}
-          onDeleteTab={(sectionId) => {
-            setTabToDelete(sectionId);
-            setConfirm("tab");
-          }}
-          onMoveTab={moveTab}
-          onRemoveTabs={() => setConfirm("ungroup")}
-          canCreate={canCreate}
-          canUpdate={canUpdate}
-          layout={draft.layout}
-          onFontFamily={(fontFamily) => changeLayout((l) => ({ ...l, fontFamily }))}
-          onFontSize={(fontSize) => changeLayout((l) => ({ ...l, fontSize }))}
-          pages={pages}
-          pageIndex={pageIndex}
-          pageLabel={pageNumber || M.pageOf(pageIndex + 1, Math.max(pages.length, 1))}
-          pageNumberStyle={(section?.PageNumberStyle ?? "page-x-of-y") as PageNumberStyle}
-          onStepPage={stepPage}
-          onSelectPage={(id) => guard(() => setActivePageId(id))}
-          onAddPage={addPage}
-          onMovePage={movePage}
-          onMovePageToTab={movePageToTab}
-          pagesFull={pagesFull}
-          onDeletePage={(id) => {
-            setPageToDelete(id);
-            setConfirm("page");
-          }}
-          canDelete={canDelete}
-          onPageNumberStyle={setPageNumberStyle}
-          onAddSticky={addSticky}
-          onInsertImage={insertImage}
-          onOpenTemplates={() => setTemplatesView({ kind: "choose" })}
-          onSaveAsTemplate={() =>
-            setTemplatesView({
-              kind: "edit",
-              draft: draftFromPage({ title: draft.title, layout: draft.layout }),
-              back: null,
-            })
-          }
-          onComment={(text) => {
-            setQuote(text);
-            setDrawer("reviews");
-          }}
-          noteId={note.NoteId}
-        />
-
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <div className="nb-scroll relative flex-1 overflow-x-hidden overflow-y-auto px-4 py-8 sm:px-10 sm:py-10 lg:px-16">
-            {guideBox ? <SnapGuides box={guideBox} active={activeSnap} /> : null}
-
-            <article
-              ref={sheetRef}
-              data-sticky-sheet=""
-              className="nb-sheet relative mx-auto flex min-h-[780px] max-w-[820px] flex-col justify-between rounded-2xl border border-slate-200/70 bg-white px-7 py-10 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.08)] transition-colors sm:px-14 sm:py-12 dark:border-slate-800/80 dark:bg-[#111726]"
-            >
-              <div ref={columnRef} className="relative w-full">
-                <div className="nb-dim mb-7 space-y-2.5 border-b border-slate-100 pb-5 dark:border-slate-800/80">
-                  <input
-                    ref={pageTitleRef}
-                    type="text"
-                    value={draft.title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    readOnly={!canUpdate}
-                    placeholder={M.untitledPage}
-                    aria-label={M.pageTitle}
-                    data-testid="note-page-title"
-                    className="nb-plain-focus w-full bg-transparent text-2xl font-bold tracking-tight text-slate-900 placeholder:text-slate-300 focus:outline-none sm:text-[28px] dark:text-white dark:placeholder:text-slate-700"
-                  />
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                    <select
-                      value={draft.status}
-                      onChange={(e) => setStatus(e.target.value as typeof draft.status)}
-                      disabled={!canUpdate}
-                      aria-label={M.pageStatus}
-                      className="nb-plain-focus cursor-pointer appearance-none rounded-full bg-slate-100 px-2 py-0.5 text-center font-medium text-slate-600 focus:outline-none dark:bg-slate-800 dark:text-slate-300"
-                    >
-                      <option value="draft">{M.statusDraft}</option>
-                      <option value="in-review">{M.statusInReview}</option>
-                      <option value="needs-revision">{M.statusNeedsRevision}</option>
-                      <option value="approved">{M.statusApproved}</option>
-                    </select>
-                    <span>·</span>
-                    <span className="tabular-nums">
-                      {M.wordsAndReadTime(words, readingMinutes(words))}
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  className={`space-y-6 ${draft.layout.fontFamily}`}
-                  style={{ fontSize: draft.layout.fontSize }}
-                >
-                  {/* The editors hold their own text, so a page change remounts them. */}
-                  <BlockList
-                    key={page?.NoteTabId ?? 0}
-                    findSeed={page && found?.NoteTabId === page.NoteTabId ? find : undefined}
-                    views={(page && views[page.NoteTabId]) || {}}
-                    blocks={draft.layout.blocks}
-                    noteId={note.NoteId}
-                    selectedImageId={selectedImageId}
-                    beam={beam}
-                    croppingImageId={croppingImageId}
-                    readOnly={!canUpdate}
-                    onBlockHtml={(blockId, html) =>
-                      changeLayout((layout) => ({
-                        ...layout,
-                        blocks: layout.blocks.map((b) =>
-                          b.id === blockId && b.type === "flow" ? { ...b, html } : b,
-                        ),
-                      }))
-                    }
-                    onSelectImage={setSelectedImageId}
-                    onCropImage={(id) => {
-                      setSelectedImageId(id);
-                      setCroppingImageId(id);
-                    }}
-                    onCropDone={() => setCroppingImageId(null)}
-                    onResizeStart={startResize}
-                    onPairDragStart={startPairDrag}
-                    onSplitDragStart={startSplitDrag}
-                    onCaption={(id, caption) => changeImage(id, (image) => ({ ...image, caption }))}
-                    onPan={startPan}
-                    onZoom={zoomImage}
-                    onEqualize={(id) => changeLayout((l) => equalizeBento(l, id))}
-                    onSwap={(id) => changeLayout((l) => swapBento(l, id))}
-                    onUnpair={(id) => changeLayout((l) => unpairBento(l, id))}
-                  />
-                </div>
-              </div>
-
-              <StickyLayer
-                key={page?.NoteTabId ?? 0}
-                notes={draft.layout.stickyNotes}
-                readOnly={!canUpdate}
-                onDragStart={startStickyDrag}
-                onColour={(id, colour) => changeSticky(id, (n) => ({ ...n, colour }))}
-                onText={(id, text) => changeSticky(id, (n) => ({ ...n, text }))}
-                onRemove={removeSticky}
-                onHide={(id, hidden) => changeSticky(id, (n) => ({ ...n, hidden }))}
-              />
-
-              <footer className="nb-dim mt-14 flex items-center justify-between border-t border-slate-100 pt-4 text-[11px] text-slate-400 dark:border-slate-800/80">
-                <span className="truncate">
-                  {notebook ? `${notebook.Title} · ` : ""}
-                  {note.Title ?? M.untitled}
-                </span>
-                {pageNumber ? (
-                  <span className="shrink-0 font-mono tabular-nums">{pageNumber}</span>
-                ) : null}
-              </footer>
-            </article>
+        >
+          <WorkspaceHeader
+            notebooks={notebooks}
+            ungrouped={ungrouped}
+            notebook={notebook}
+            note={note}
+            noteTitle={noteTitle}
+            dirty={draft.dirty || noteTitleDirty}
+            saving={pending}
+            openComments={openComments}
+            canCreate={canCreate}
+            canUpdate={canUpdate}
+            canDelete={canDelete}
+            onNewNoteIn={newNoteIn}
+            onRenameNotebook={(shelf, title) =>
+              run(
+                () =>
+                  updateNotebookAction({
+                    notebookId: shelf.NotebookId,
+                    title,
+                    rowVer: shelf.RowVer,
+                  }),
+                undefined,
+                feedbackMessages.saved,
+              )
+            }
+            onRenameNote={renameTreeNote}
+            onDeleteNotebook={(shelf) => setShelfToDelete(shelf)}
+            onNoteTitle={(value) => {
+              if (value === noteTitle) return;
+              setNoteTitle(value);
+              noteTitleRevRef.current += 1;
+              setNoteTitleDirty(
+                value !== savedNoteBaseline.title ||
+                  JSON.stringify(metadata) !== JSON.stringify(savedNoteBaseline.meta),
+              );
+            }}
+            onSave={savePage}
+            onPrint={() => setPrintOpen(true)}
+            onToggleDrawer={(tab) => setDrawer((current) => (current === tab ? null : tab))}
+            onNewNotebook={() =>
+              run(
+                () =>
+                  createNotebookAction({
+                    projectId: note.ProjectId,
+                    title: M.notebookDefaultTitle,
+                  }),
+                (created) => newNoteIn(created.NotebookId, true),
+              )
+            }
+            nameNotebookId={nameNotebookId}
+            onNamedNotebook={clearNameNotebook}
+          />
+          <div className="px-3 empty:hidden">
+            <EditPresence session={presence} />
           </div>
 
-          {drawer ? (
-            <ReviewsDrawer
-              tab={drawer}
+          <FormatBar
+            sections={sections}
+            activeSectionId={section?.NoteSectionId ?? null}
+            onSelectSection={(id) =>
+              guard(() => {
+                setActiveSectionId(id);
+                setActivePageId(null);
+              })
+            }
+            onAddTab={addTab}
+            onRenameTab={renameTab}
+            onDeleteTab={(sectionId) => {
+              setTabToDelete(sectionId);
+              setConfirm("tab");
+            }}
+            onMoveTab={moveTab}
+            onRemoveTabs={() => setConfirm("ungroup")}
+            canCreate={canCreate}
+            canUpdate={canUpdate}
+            canWrite={canWrite}
+            layout={draft.layout}
+            onFontFamily={(fontFamily) => changeLayout((l) => ({ ...l, fontFamily }))}
+            onFontSize={(fontSize) => changeLayout((l) => ({ ...l, fontSize }))}
+            pages={pages}
+            pageIndex={pageIndex}
+            pageLabel={page ? pageNumber || M.pageOf(pageIndex + 1, pages.length) : M.pageOf(0, 0)}
+            pageNumberStyle={(section?.PageNumberStyle ?? "page-x-of-y") as PageNumberStyle}
+            onStepPage={stepPage}
+            onSelectPage={(id) => guard(() => setActivePageId(id))}
+            onAddPage={addPage}
+            onMovePage={movePage}
+            onMovePageToTab={movePageToTab}
+            pagesFull={pagesFull}
+            onDeletePage={(id) => {
+              setPageToDelete(id);
+              setConfirm("page");
+            }}
+            canDelete={canDelete}
+            onPageNumberStyle={setPageNumberStyle}
+            onAddSticky={addSticky}
+            onInsertImage={(image) => canvasRef.current?.addPicture(image.src, image.title)}
+            onOpenTemplates={() => setTemplatesView({ kind: "choose" })}
+            onSaveAsTemplate={() =>
+              setTemplatesView({
+                kind: "edit",
+                draft: draftFromPage({ title: draft.title, layout: draft.layout }),
+                back: null,
+              })
+            }
+            onComment={(text) => {
+              setQuote(text);
+              setDrawer("reviews");
+            }}
+            noteId={note.NoteId}
+          />
+
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            <div className="nb-scroll relative flex-1 overflow-x-hidden overflow-y-auto px-4 py-8 sm:px-10 sm:py-10 lg:px-16">
+              {guideBox ? <SnapGuides box={guideBox} active={activeSnap} /> : null}
+
+              {page ? (
+                <article
+                  ref={sheetRef}
+                  data-sticky-sheet=""
+                  className="nb-sheet relative mx-auto flex min-h-[780px] max-w-[820px] flex-col justify-between rounded-2xl border border-slate-200/70 bg-white px-7 py-10 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.08)] transition-colors sm:px-14 sm:py-12 dark:border-slate-800/80 dark:bg-[#111726]"
+                >
+                  <div ref={columnRef} className="relative w-full">
+                    <div className="nb-dim mb-7 space-y-2.5 border-b border-slate-100 pb-5 dark:border-slate-800/80">
+                      <input
+                        ref={pageTitleRef}
+                        type="text"
+                        value={draft.title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        readOnly={!canUpdate}
+                        placeholder={M.untitledPage}
+                        aria-label={M.pageTitle}
+                        data-testid="note-page-title"
+                        className="nb-plain-focus w-full bg-transparent text-2xl font-bold tracking-tight text-slate-900 placeholder:text-slate-300 focus:outline-none sm:text-[28px] dark:text-white dark:placeholder:text-slate-700"
+                      />
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                        <select
+                          value={draft.status}
+                          onChange={(e) => setStatus(e.target.value as typeof draft.status)}
+                          disabled={!canUpdate}
+                          aria-label={M.pageStatus}
+                          className="nb-plain-focus cursor-pointer appearance-none rounded-full bg-slate-100 px-2 py-0.5 text-center font-medium text-slate-600 focus:outline-none dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          <option value="draft">{M.statusDraft}</option>
+                          <option value="in-review">{M.statusInReview}</option>
+                          <option value="needs-revision">{M.statusNeedsRevision}</option>
+                          <option value="approved">{M.statusApproved}</option>
+                        </select>
+                        <span>·</span>
+                        <span className="tabular-nums">
+                          {M.wordsAndReadTime(words, readingMinutes(words))}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      ref={bodyRef}
+                      className={`relative space-y-6 ${draft.layout.fontFamily}`}
+                      style={{ fontSize: draft.layout.fontSize }}
+                    >
+                      {/* The editors hold their own text, so a page change remounts them. */}
+                      <BlockList
+                        key={page?.NoteTabId ?? 0}
+                        findSeed={page && found?.NoteTabId === page.NoteTabId ? find : undefined}
+                        views={(page && views[page.NoteTabId]) || {}}
+                        blocks={draft.layout.blocks}
+                        noteId={note.NoteId}
+                        selectedImageId={selectedImageId}
+                        beam={beam}
+                        croppingImageId={croppingImageId}
+                        readOnly={!canUpdate}
+                        onBlockHtml={(blockId, html) =>
+                          changeLayout((layout) => ({
+                            ...layout,
+                            blocks: layout.blocks.map((b) =>
+                              b.id === blockId && b.type === "flow" ? { ...b, html } : b,
+                            ),
+                          }))
+                        }
+                        onSelectImage={setSelectedImageId}
+                        onCropImage={(id) => {
+                          setSelectedImageId(id);
+                          setCroppingImageId(id);
+                        }}
+                        onCropDone={() => setCroppingImageId(null)}
+                        onResizeStart={startResize}
+                        onPairDragStart={startPairDrag}
+                        onSplitDragStart={startSplitDrag}
+                        onCaption={(id, caption) =>
+                          changeImage(id, (image) => ({ ...image, caption }))
+                        }
+                        onPan={startPan}
+                        onZoom={zoomImage}
+                        onEqualize={(id) => changeLayout((l) => equalizeBento(l, id))}
+                        onSwap={(id) => changeLayout((l) => swapBento(l, id))}
+                        onUnpair={(id) => changeLayout((l) => unpairBento(l, id))}
+                      />
+                      {canUpdate ? null : <PageMarks marks={draft.layout.marks ?? NO_MARKS} />}
+                    </div>
+                  </div>
+
+                  {canUpdate ? (
+                    <PageCanvas
+                      key={`canvas-${page?.NoteTabId ?? 0}`}
+                      ref={canvasRef}
+                      marks={draft.layout.marks ?? NO_MARKS}
+                      onChange={changeMarks}
+                      onPictureIntoText={pictureIntoText}
+                      onPasteFile={pastePicture}
+                      sheetRef={sheetRef}
+                      bodyRef={bodyRef}
+                    />
+                  ) : null}
+
+                  <StickyLayer
+                    key={page?.NoteTabId ?? 0}
+                    notes={draft.layout.stickyNotes}
+                    readOnly={!canUpdate}
+                    onDragStart={startStickyDrag}
+                    onColour={(id, colour) => changeSticky(id, (n) => ({ ...n, colour }))}
+                    onText={(id, text) => changeSticky(id, (n) => ({ ...n, text }))}
+                    onRemove={removeSticky}
+                    onHide={(id, hidden) => changeSticky(id, (n) => ({ ...n, hidden }))}
+                  />
+
+                  <footer className="nb-dim mt-14 flex items-center justify-between border-t border-slate-100 pt-4 text-[11px] text-slate-400 dark:border-slate-800/80">
+                    <span className="truncate">
+                      {notebook ? `${notebook.Title} · ` : ""}
+                      {note.Title ?? M.untitled}
+                    </span>
+                    {pageNumber ? (
+                      <span className="shrink-0 font-mono tabular-nums">{pageNumber}</span>
+                    ) : null}
+                  </footer>
+                </article>
+              ) : (
+                <section
+                  data-testid="note-no-pages"
+                  className="mx-auto flex min-h-[420px] max-w-[820px] flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-slate-300 px-7 text-center dark:border-slate-700"
+                >
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    {section ? M.emptyTab : M.noPages}
+                  </p>
+                  {canCreate ? (
+                    <button
+                      type="button"
+                      onClick={addPage}
+                      disabled={pagesFull || pending}
+                      data-testid="note-empty-add-page"
+                      className={buttonClass("primary", "compact")}
+                    >
+                      {M.addPage}
+                    </button>
+                  ) : null}
+                </section>
+              )}
+            </div>
+
+            {drawer ? (
+              <ReviewsDrawer
+                tab={drawer}
+                note={note}
+                notebooks={notebooks}
+                onDeleteNote={() => setConfirm("note")}
+                onMoveToNotebook={moveToNotebook}
+                notebook={notebook}
+                page={page}
+                comments={comments}
+                quote={quote}
+                words={words}
+                canUpdate={canUpdate}
+                canDelete={canDelete}
+                isExternal={isExternal}
+                metadata={metadata}
+                onMetadata={(fields) => {
+                  if (JSON.stringify(fields) === JSON.stringify(metadata)) return;
+                  setMetadata(fields);
+                  noteTitleRevRef.current += 1;
+                  setNoteTitleDirty(
+                    noteTitle !== savedNoteBaseline.title ||
+                      JSON.stringify(fields) !== JSON.stringify(savedNoteBaseline.meta),
+                  );
+                }}
+                onQuote={setQuote}
+                onTab={setDrawer}
+                onClose={() => setDrawer(null)}
+                onRun={(call, onOk) => run(call as never, onOk)}
+              />
+            ) : null}
+          </div>
+
+          <ConfirmDialog
+            open={confirm === "page"}
+            onOpenChange={(open) => {
+              if (!open) {
+                setConfirm(null);
+                setPageToDelete(null);
+              }
+            }}
+            title={M.deletePage}
+            body={M.deletePageConfirm(
+              pages.find((p) => p.NoteTabId === pageToDelete)?.Title ?? M.page,
+            )}
+            confirmLabel={actionsMessages.delete}
+            pending={pending}
+            onConfirm={removePage}
+          />
+
+          <ConfirmDialog
+            open={confirm === "tab"}
+            onOpenChange={(open) => {
+              if (!open) {
+                setConfirm(null);
+                setTabToDelete(null);
+              }
+            }}
+            title={M.deleteTab}
+            body={M.deleteTabConfirm(deletingTab?.Title ?? M.tab, deletingTabPages)}
+            confirmLabel={actionsMessages.delete}
+            pending={pending}
+            onConfirm={removeTab}
+          />
+
+          <ConfirmDialog
+            open={confirm === "ungroup"}
+            onOpenChange={(open) => !open && setConfirm(null)}
+            title={M.removeTabs}
+            body={M.removeTabsConfirm}
+            confirmLabel={M.removeTabs}
+            pending={pending}
+            onConfirm={removeTabs}
+          />
+
+          <ConfirmDialog
+            open={shelfToDelete !== null}
+            onOpenChange={(open) => !open && setShelfToDelete(null)}
+            title={M.deleteNotebook}
+            body={M.deleteNotebookConfirm}
+            confirmLabel={actionsMessages.delete}
+            pending={pending}
+            onConfirm={removeNotebook}
+          />
+
+          <ConfirmDialog
+            open={confirm === "note"}
+            onOpenChange={(open) => !open && setConfirm(null)}
+            title={M.deleteNote}
+            body={M.deleteNoteConfirm}
+            confirmLabel={actionsMessages.delete}
+            pending={pending}
+            onConfirm={removeNote}
+          />
+
+          <ConfirmDialog
+            open={leaving}
+            onOpenChange={(open) => {
+              if (!open) {
+                resumeNav.current = null;
+                setLeaving(false);
+              }
+            }}
+            title={feedbackMessages.unsavedChangesTitle}
+            body={M.unsavedWork(draft.dirty ? unsavedPageTitle : null, noteTitleDirty)}
+            confirmLabel={feedbackMessages.discard}
+            onConfirm={() => {
+              const resume = resumeNav.current;
+              resumeNav.current = null;
+              setLeaving(false);
+              resume?.();
+            }}
+          />
+
+          <ConfirmDialog
+            open={afterDiscard !== null}
+            onOpenChange={(open) => !open && setAfterDiscard(null)}
+            title={M.discardTitle}
+            body={M.unsavedWork(unsavedPageTitle, false)}
+            confirmLabel={feedbackMessages.discard}
+            onConfirm={() => {
+              const next = afterDiscard;
+              setAfterDiscard(null);
+              next?.();
+            }}
+          />
+
+          {hud ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none fixed z-50 rounded-full bg-slate-900/90 px-3 py-1 font-mono text-[11px] tabular-nums text-white shadow-lg"
+              style={{ left: hud.left, top: hud.top }}
+            >
+              {hud.text}
+            </span>
+          ) : null}
+
+          {ghost ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed z-50 w-40 overflow-hidden rounded-xl border border-cyan-400 opacity-90 shadow-2xl"
+              style={{ left: ghost.left, top: ghost.top }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={ghost.src} alt="" className="h-20 w-full object-cover" />
+              <div className="truncate bg-slate-900/90 px-2 py-1 text-[10px] text-white">
+                {M.dropToPair}
+              </div>
+            </div>
+          ) : null}
+
+          {printOpen ? (
+            <PrintPreview
               note={note}
-              notebooks={notebooks}
-              onDeleteNote={() => setConfirm("note")}
-              onMoveToNotebook={moveToNotebook}
               notebook={notebook}
-              page={page}
-              comments={comments}
-              quote={quote}
-              words={words}
-              canUpdate={canUpdate}
-              canDelete={canDelete}
-              isExternal={isExternal}
-              metadata={metadata}
-              onMetadata={(fields) => {
-                if (JSON.stringify(fields) === JSON.stringify(metadata)) return;
-                setMetadata(fields);
-                noteTitleRevRef.current += 1;
-                setNoteTitleDirty(
-                  noteTitle !== savedNoteBaseline.title ||
-                    JSON.stringify(fields) !== JSON.stringify(savedNoteBaseline.meta),
-                );
+              section={section}
+              pages={pages}
+              views={views}
+              onClose={() => setPrintOpen(false)}
+            />
+          ) : null}
+
+          {markingUpImage && canUpdate ? (
+            <ImageEditor
+              image={markingUpImage}
+              noteId={note.NoteId}
+              onClose={() => setMarkingUpId(null)}
+              onSaved={(edit) => {
+                changeImage(markingUpImage.id, (image) => ({
+                  ...image,
+                  src: edit.src,
+                  originalSrc: edit.originalSrc,
+                  markup: edit.markup,
+                }));
+                purgeRef.current = [...purgeRef.current, ...edit.purge].slice(-50);
+                toast({ variant: "success", title: markupMessages.saved });
               }}
-              onQuote={setQuote}
-              onTab={setDrawer}
-              onClose={() => setDrawer(null)}
-              onRun={(call, onOk) => run(call as never, onOk)}
+            />
+          ) : null}
+
+          {selected && dockAt && canUpdate ? (
+            <ImageDock
+              image={selected.image}
+              inBento={selected.inBento}
+              at={dockAt}
+              inspectorOpen={inspectorOpen}
+              onToggleInspector={() => setInspectorOpen((open) => !open)}
+              onAlign={(align) =>
+                changeImage(selected.image.id, (image) => ({
+                  ...image,
+                  align,
+                  widthPct: widthForAlign(align, image.widthPct),
+                }))
+              }
+              onStyle={(key, value) =>
+                changeImage(selected.image.id, (image) => ({ ...image, [key]: value }))
+              }
+              onFilter={(key, value) =>
+                changeImage(selected.image.id, (image) => ({
+                  ...image,
+                  filters: { ...image.filters, [key]: value, preset: "original" },
+                }))
+              }
+              onPreset={(preset, values) =>
+                changeImage(selected.image.id, (image) => ({
+                  ...image,
+                  filters: { ...values, preset },
+                }))
+              }
+              onCrop={() => setCroppingImageId(selected.image.id)}
+              onMarkUp={() => {
+                setInspectorOpen(false);
+                setMarkingUpId(selected.image.id);
+              }}
+              onPair={() => {
+                const other = draft.layout.blocks.find(
+                  (b) => b.type === "flow" && b.image && b.image.id !== selected.image.id,
+                );
+                if (other && other.type === "flow" && other.image) {
+                  changeLayout((layout) =>
+                    pairImages(layout, selected.image.id, other.image!.id, "left"),
+                  );
+                  setSelectedImageId(null);
+                  toast({ variant: "success", title: M.paired });
+                } else {
+                  toast({ variant: "error", title: M.pairHint });
+                }
+              }}
+              onFree={() => {
+                const { id, src, title } = selected.image;
+                const frame = document.getElementById(`nb-frame-${id}`);
+                const at = (frame?.querySelector("img") ?? frame)?.getBoundingClientRect();
+                if (!at) return;
+                canvasRef.current?.addPicture(src, title, at);
+                changeLayout((layout) => ({
+                  ...layout,
+                  blocks: layout.blocks.map((b) =>
+                    b.type === "flow" && b.image?.id === id ? { ...b, image: null } : b,
+                  ),
+                }));
+                setSelectedImageId(null);
+              }}
+              onDuplicate={() => {
+                const copy: PageImage = {
+                  ...selected.image,
+                  id: newBlockId("img"),
+                  align: "center",
+                  widthPct: 75,
+                };
+                insertImage(copy);
+              }}
+              onDelete={() => {
+                changeLayout((layout) => ({
+                  ...layout,
+                  blocks: layout.blocks
+                    .map((b) => {
+                      if (b.type === "flow" && b.image?.id === selected.image.id) {
+                        return { ...b, image: null };
+                      }
+                      if (b.type === "bento") {
+                        const kept = b.images.filter((i) => i.id !== selected.image.id);
+                        return kept.length === b.images.length ? b : { ...b, images: kept };
+                      }
+                      return b;
+                    })
+                    .filter((b) => b.type !== "bento" || b.images.length > 0),
+                }));
+                setSelectedImageId(null);
+              }}
             />
           ) : null}
         </div>
-
-        <ConfirmDialog
-          open={confirm === "page"}
-          onOpenChange={(open) => {
-            if (!open) {
-              setConfirm(null);
-              setPageToDelete(null);
-            }
-          }}
-          title={M.deletePage}
-          body={M.deletePageConfirm(
-            pages.find((p) => p.NoteTabId === pageToDelete)?.Title ?? M.page,
-          )}
-          confirmLabel={actionsMessages.delete}
-          pending={pending}
-          onConfirm={removePage}
+        <PageTemplates
+          view={templatesView}
+          onView={setTemplatesView}
+          setup={templates}
+          projectId={note.ProjectId}
+          notebookName={notebook?.Title ?? null}
+          onApply={applyTemplate}
         />
-
-        <ConfirmDialog
-          open={confirm === "tab"}
-          onOpenChange={(open) => {
-            if (!open) {
-              setConfirm(null);
-              setTabToDelete(null);
-            }
-          }}
-          title={M.deleteTab}
-          body={M.deleteTabConfirm(deletingTab?.Title ?? M.tab, deletingTabPages)}
-          confirmLabel={actionsMessages.delete}
-          pending={pending}
-          onConfirm={removeTab}
-        />
-
-        <ConfirmDialog
-          open={confirm === "ungroup"}
-          onOpenChange={(open) => !open && setConfirm(null)}
-          title={M.removeTabs}
-          body={M.removeTabsConfirm}
-          confirmLabel={M.removeTabs}
-          pending={pending}
-          onConfirm={removeTabs}
-        />
-
-        <ConfirmDialog
-          open={shelfToDelete !== null}
-          onOpenChange={(open) => !open && setShelfToDelete(null)}
-          title={M.deleteNotebook}
-          body={M.deleteNotebookConfirm}
-          confirmLabel={actionsMessages.delete}
-          pending={pending}
-          onConfirm={removeNotebook}
-        />
-
-        <ConfirmDialog
-          open={confirm === "note"}
-          onOpenChange={(open) => !open && setConfirm(null)}
-          title={M.deleteNote}
-          body={M.deleteNoteConfirm}
-          confirmLabel={actionsMessages.delete}
-          pending={pending}
-          onConfirm={removeNote}
-        />
-
-        <ConfirmDialog
-          open={leaving}
-          onOpenChange={(open) => {
-            if (!open) {
-              resumeNav.current = null;
-              setLeaving(false);
-            }
-          }}
-          title={feedbackMessages.unsavedChangesTitle}
-          body={M.unsavedWork(draft.dirty ? unsavedPageTitle : null, noteTitleDirty)}
-          confirmLabel={feedbackMessages.discard}
-          onConfirm={() => {
-            const resume = resumeNav.current;
-            resumeNav.current = null;
-            setLeaving(false);
-            resume?.();
-          }}
-        />
-
-        <ConfirmDialog
-          open={afterDiscard !== null}
-          onOpenChange={(open) => !open && setAfterDiscard(null)}
-          title={M.discardTitle}
-          body={M.unsavedWork(unsavedPageTitle, false)}
-          confirmLabel={feedbackMessages.discard}
-          onConfirm={() => {
-            const next = afterDiscard;
-            setAfterDiscard(null);
-            next?.();
-          }}
-        />
-
-        {hud ? (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none fixed z-50 rounded-full bg-slate-900/90 px-3 py-1 font-mono text-[11px] tabular-nums text-white shadow-lg"
-            style={{ left: hud.left, top: hud.top }}
-          >
-            {hud.text}
-          </span>
-        ) : null}
-
-        {ghost ? (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none fixed z-50 w-40 overflow-hidden rounded-xl border border-cyan-400 opacity-90 shadow-2xl"
-            style={{ left: ghost.left, top: ghost.top }}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={ghost.src} alt="" className="h-20 w-full object-cover" />
-            <div className="truncate bg-slate-900/90 px-2 py-1 text-[10px] text-white">
-              {M.dropToPair}
-            </div>
-          </div>
-        ) : null}
-
-        {printOpen ? (
-          <PrintPreview
-            note={note}
-            notebook={notebook}
-            section={section}
-            pages={pages}
-            views={views}
-            onClose={() => setPrintOpen(false)}
-          />
-        ) : null}
-
-        {markingUpImage && canUpdate ? (
-          <ImageEditor
-            image={markingUpImage}
-            noteId={note.NoteId}
-            onClose={() => setMarkingUpId(null)}
-            onSaved={(edit) => {
-              changeImage(markingUpImage.id, (image) => ({
-                ...image,
-                src: edit.src,
-                originalSrc: edit.originalSrc,
-                markup: edit.markup,
-              }));
-              purgeRef.current = [...purgeRef.current, ...edit.purge].slice(-50);
-              toast({ variant: "success", title: markupMessages.saved });
-            }}
-          />
-        ) : null}
-
-        {selected && dockAt && canUpdate ? (
-          <ImageDock
-            image={selected.image}
-            inBento={selected.inBento}
-            at={dockAt}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={() => setInspectorOpen((open) => !open)}
-            onAlign={(align) =>
-              changeImage(selected.image.id, (image) => ({
-                ...image,
-                align,
-                widthPct: widthForAlign(align, image.widthPct),
-              }))
-            }
-            onStyle={(key, value) =>
-              changeImage(selected.image.id, (image) => ({ ...image, [key]: value }))
-            }
-            onFilter={(key, value) =>
-              changeImage(selected.image.id, (image) => ({
-                ...image,
-                filters: { ...image.filters, [key]: value, preset: "original" },
-              }))
-            }
-            onPreset={(preset, values) =>
-              changeImage(selected.image.id, (image) => ({
-                ...image,
-                filters: { ...values, preset },
-              }))
-            }
-            onCrop={() => setCroppingImageId(selected.image.id)}
-            onMarkUp={() => {
-              setInspectorOpen(false);
-              setMarkingUpId(selected.image.id);
-            }}
-            onPair={() => {
-              const other = draft.layout.blocks.find(
-                (b) => b.type === "flow" && b.image && b.image.id !== selected.image.id,
-              );
-              if (other && other.type === "flow" && other.image) {
-                changeLayout((layout) =>
-                  pairImages(layout, selected.image.id, other.image!.id, "left"),
-                );
-                setSelectedImageId(null);
-                toast({ variant: "success", title: M.paired });
-              } else {
-                toast({ variant: "error", title: M.pairHint });
-              }
-            }}
-            onDuplicate={() => {
-              const copy: PageImage = {
-                ...selected.image,
-                id: newBlockId("img"),
-                align: "center",
-                widthPct: 75,
-              };
-              insertImage(copy);
-            }}
-            onDelete={() => {
-              changeLayout((layout) => ({
-                ...layout,
-                blocks: layout.blocks
-                  .map((b) => {
-                    if (b.type === "flow" && b.image?.id === selected.image.id) {
-                      return { ...b, image: null };
-                    }
-                    if (b.type === "bento") {
-                      const kept = b.images.filter((i) => i.id !== selected.image.id);
-                      return kept.length === b.images.length ? b : { ...b, images: kept };
-                    }
-                    return b;
-                  })
-                  .filter((b) => b.type !== "bento" || b.images.length > 0),
-              }));
-              setSelectedImageId(null);
-            }}
-          />
-        ) : null}
-      </div>
-      <PageTemplates
-        view={templatesView}
-        onView={setTemplatesView}
-        setup={templates}
-        projectId={note.ProjectId}
-        notebookName={notebook?.Title ?? null}
-        onApply={applyTemplate}
-      />
+      </PageCanvasContext.Provider>
     </SharedToolbarScope>
   );
 }

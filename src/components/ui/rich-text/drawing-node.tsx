@@ -43,6 +43,8 @@ import {
   SVG_NAMESPACE,
   type SvgElement,
 } from "@/lib/markup/drawing";
+import { usePageCanvas } from "@/components/ui/markup/page-canvas-context";
+import { SvgTree } from "@/components/ui/markup/svg-tree";
 import type { Size } from "@/lib/markup/markup";
 import type { ImageMarkup, MarkupShape } from "@/lib/markup/schema";
 import type { GalleryItem } from "@/lib/markup/shape-catalogue";
@@ -91,27 +93,6 @@ function columnWidth(surface: HTMLElement): number {
   return room > 0 ? Math.floor(room) : DRAWING_DEFAULT.width;
 }
 
-/** An attribute's name as React takes it on an SVG element: `stroke-width` as `strokeWidth`. */
-const reactName = (name: string) =>
-  name.startsWith("aria-") || name.startsWith("data-")
-    ? name
-    : name.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
-
-/** A drawing's picture as elements (drawingSvg builds it from the checked marks alone). */
-function SvgTree({ node }: { node: SvgElement }) {
-  const Tag = node.tag;
-  const props: Record<string, string> = {};
-  for (const [name, value] of Object.entries(node.attrs))
-    if (name !== "xmlns") props[reactName(name)] = value;
-  return (
-    <Tag {...props}>
-      {node.children.map((child, i) =>
-        typeof child === "string" ? child : <SvgTree key={i} node={child} />,
-      )}
-    </Tag>
-  );
-}
-
 /** The same picture as the text's own output: elements made in the SVG namespace. */
 function svgSpec(node: SvgElement): DOMOutputSpec {
   const attrs = Object.fromEntries(Object.entries(node.attrs).filter(([name]) => name !== "xmlns"));
@@ -126,6 +107,7 @@ function DrawingView({ node, editor, getPos, selected }: ReactNodeViewProps) {
   const shapes = shapesOf(node.attrs);
   const size = sizeOf(node.attrs);
   const { announce } = useAnnouncer();
+  const page = usePageCanvas();
   const [active, setActive] = useState(false);
   const [display, setDisplay] = useState<Size | null>(null);
   /** The size being dragged out with the corner grip, before it is let go. */
@@ -214,6 +196,14 @@ function DrawingView({ node, editor, getPos, selected }: ReactNodeViewProps) {
     if (typeof pos !== "number") return;
     board.setSelectedId(null);
     editor.chain().setNodeSelection(pos).focus().run();
+  };
+
+  /** Its marks put on the page where they are, and the drawing's own box taken away. */
+  const lift = () => {
+    const pos = getPos();
+    const box = frameRef.current?.getBoundingClientRect();
+    if (typeof pos !== "number" || !box || !page?.lift(shapes, box)) return;
+    editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize });
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -310,14 +300,26 @@ function DrawingView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           <MarkupTools
             board={board}
             trailing={
-              <button
-                type="button"
-                data-testid="drawing-done"
-                onClick={leave}
-                className={`${buttonClass("secondary", "mini")} ml-1`}
-              >
-                {T.drawing.done}
-              </button>
+              <>
+                {page ? (
+                  <button
+                    type="button"
+                    data-testid="drawing-lift"
+                    onClick={lift}
+                    className={`${buttonClass("ghost", "mini")} ml-1`}
+                  >
+                    {T.page.lift}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  data-testid="drawing-done"
+                  onClick={leave}
+                  className={`${buttonClass("secondary", "mini")} ml-1`}
+                >
+                  {T.drawing.done}
+                </button>
+              </>
             }
           />
         </div>

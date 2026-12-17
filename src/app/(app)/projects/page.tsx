@@ -9,6 +9,7 @@ import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { withNonOutageFallback } from "@/lib/fallback";
 import { getListPreference } from "@/lib/repositories/view-preference";
+import { HealthCauses } from "@/modules/governance/components/health-causes";
 import { getPortfolioSummary } from "@/modules/governance/repository/portfolio-health";
 import { ProjectsView } from "@/modules/projects/components/projects-view";
 import { listProjects } from "@/modules/projects/repository/projects";
@@ -60,6 +61,22 @@ export default async function ProjectsPage({
     }),
   ]);
 
+  // Made here, since the projects list and the health behind it are modules of their own.
+  const listed = new Set(rows.map((row) => row.ProjectId));
+  const healthPills = Object.fromEntries(
+    (portfolioHealth ?? [])
+      .filter((row) => listed.has(row.ProjectId))
+      .map((row) => [
+        row.ProjectId,
+        <HealthCauses
+          key={row.ProjectId}
+          projectId={row.ProjectId}
+          projectName={row.ProjectName}
+          rag={row.ComputedHealthRag}
+        />,
+      ]),
+  );
+
   const totalCount = rows[0]?.TotalCount ?? 0;
 
   const canCreate = can(session.role, "projects:create");
@@ -83,6 +100,7 @@ export default async function ProjectsPage({
             newProjectAction={canCreate ? newProjectLink : undefined}
             fromTemplateAction={canCreate ? fromTemplateLink : undefined}
             portfolioHealth={portfolioHealth}
+            healthPills={healthPills}
           />
         </div>
       </LookupListsScope>

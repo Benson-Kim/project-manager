@@ -24,7 +24,7 @@ import { nestingExceeds, richTextSchema, RICH_TEXT_NESTING_MAX } from "../rich-t
 const SRC = "/api/files/7?owner=note";
 
 /** The SVG a drawing's picture is made of: only ever inside a drawing. */
-const DRAWING_TAGS = ["svg", "path", "polyline", "circle", "text", "tspan"];
+const DRAWING_TAGS = ["svg", "g", "image", "path", "polyline", "circle", "text", "tspan"];
 
 const ALLOWED_TAGS = new Set([
   "p",
@@ -103,6 +103,8 @@ const ALLOWED_ATTRIBUTES: Record<string, string[]> = {
     "paint-order",
   ],
   tspan: ["x", "y"],
+  g: ["transform"],
+  image: ["href", "x", "y", "width", "height", "preserveAspectRatio"],
 };
 const VOID = new Set(["br", "hr", "img"]);
 
@@ -143,6 +145,8 @@ function expectSafeMarkup(out: string): void {
         );
       }
       if (tag.name === "img") expect(isAllowedImageSrc(tag.attrs.src ?? undefined), out).toBe(true);
+      if (tag.name === "image")
+        expect(isAllowedImageSrc(tag.attrs.href ?? undefined), out).toBe(true);
       if (tag.name === "a" && "href" in tag.attrs) {
         expect(/^(?:https?:\/\/|mailto:)/i.test(tag.attrs.href ?? ""), out).toBe(true);
         expect("data-local-path" in tag.attrs, out).toBe(false);

@@ -1,6 +1,7 @@
 import { execProc } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, toProcListParams, type ListParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
+import { drawingWords } from "@/lib/markup/drawing";
 import { isAllowedImageSrc } from "@/lib/rich-text/images";
 import { htmlToPlainText, sanitizeRichText } from "@/lib/rich-text/sanitize";
 import {
@@ -9,6 +10,7 @@ import {
   PAGE_STICKY_MAX,
   pageBlockSchema,
   pageLayoutSchema,
+  readPageMarks,
   stickyNoteSchema,
   type PageBlock,
   type StickyNote,
@@ -73,6 +75,7 @@ function cleanLayoutJson(json: string | null): string | null {
       fontSize?: unknown;
       blocks?: unknown[];
       stickyNotes?: unknown[];
+      marks?: unknown;
     } | null;
     if (!raw || typeof raw !== "object") return null;
 
@@ -135,6 +138,7 @@ function cleanLayoutJson(json: string | null): string | null {
       fontSize: raw.fontSize,
       blocks,
       stickyNotes,
+      marks: readPageMarks(raw.marks),
     });
     return JSON.stringify(layout);
   } catch {
@@ -268,7 +272,11 @@ export async function updateNoteTab(
     NoteTabId: input.noteTabId,
     Title: input.title,
     Content: content,
-    SearchText: content ? htmlToPlainText(content) || null : null,
+    // The words in the page's shapes are found by search as its writing is.
+    SearchText:
+      [content ? htmlToPlainText(content) : "", drawingWords(input.layout.marks ?? [])]
+        .filter(Boolean)
+        .join("\n") || null,
     LayoutJson: layoutJson,
     StatusKey: input.status,
     RowVer: input.rowVer,

@@ -311,8 +311,8 @@ describe("notes actions", () => {
     });
   });
 
-  it("moveNoteTab surfaces the proc's refusal of a tab's last page", async () => {
-    execProc.mockRejectedValue(new AppError("VALIDATION", "A tab keeps at least one page"));
+  it("moveNoteTab surfaces the proc's refusal", async () => {
+    execProc.mockRejectedValue(new AppError("VALIDATION", "Pick another tab"));
     const result = await moveNoteTabAction({ noteTabId: 9, sectionId: 6, rowVer: 7 });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("VALIDATION");

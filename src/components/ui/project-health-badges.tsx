@@ -29,14 +29,21 @@ function Figure({ label, value }: { label: string; value: string }) {
  * One project's health in a line: RAG, progress, overdue items and burn. A project missing from
  * the summary (it was not readable when it loaded) says so rather than showing zeros.
  */
-export function ProjectHealthBadges({ row }: { row: HealthBadgeRow | undefined }) {
+export function ProjectHealthBadges({
+  row,
+  pill,
+}: {
+  row: HealthBadgeRow | undefined;
+  /** In place of the plain colour: one that opens what is behind it. */
+  pill?: React.ReactNode;
+}) {
   if (!row) return <span className="text-xs text-ink-faint">{M.notTracked}</span>;
   return (
     <span
       className="inline-flex flex-wrap items-center gap-x-3 gap-y-1"
       data-testid="project-health"
     >
-      <RagPill rag={row.ComputedHealthRag ?? null} />
+      {pill ?? <RagPill rag={row.ComputedHealthRag ?? null} />}
       <Figure label={M.progress} value={formatPct(row.WeightedProgressPct)} />
       <Figure
         label={M.overdue}

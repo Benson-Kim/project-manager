@@ -21,7 +21,7 @@ import {
   sortPortfolio,
   type RagFilter,
 } from "./portfolio-health";
-import { RagPill } from "./rag-pill";
+import { HealthCauses } from "./health-causes";
 
 const M = governanceMessages.portfolio;
 const R = governanceMessages.rag;
@@ -185,7 +185,11 @@ export function PortfolioTable({
                 </ProjectLink>
               </th>
               <td className="px-3 py-2">
-                <RagPill rag={projectRag(row)} />
+                <HealthCauses
+                  projectId={row.ProjectId}
+                  projectName={row.ProjectName}
+                  rag={projectRag(row)}
+                />
               </td>
               <td className="px-3 py-2">
                 {row.WeightedProgressPct === null ? (

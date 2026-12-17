@@ -253,6 +253,9 @@ export const dailyActivities = {
   noStatus: "No status",
   buildTodo: "Create to-do from this activity",
   todoCreated: "To-do created",
+  hasTodo: "This activity already has a to-do.",
+  hasTodoOthers: "Another user already has a to-do for this activity.",
+  openTodo: "Open to-do",
 } as const;
 
 /** Attachments on any record (ADR-0026, src/components/ui/attachments). */

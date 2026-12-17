@@ -3,6 +3,7 @@
 import { type Editor, useEditorState } from "@tiptap/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRecentShapes } from "@/components/ui/markup/markup-board";
+import { usePageCanvas } from "@/components/ui/markup/page-canvas-context";
 import { ShapeGallery } from "@/components/ui/markup/shape-gallery";
 import { Menu, MenuButton } from "@/components/ui/menu";
 import {
@@ -522,12 +523,14 @@ function ToolButton({
 
 /**
  * The shape gallery of the picture editor (ADR-0087), to put a shape or a line into the text: into
- * the drawing that is selected, or a new drawing at the cursor (ADR-0088), which then takes the
+ * the drawing that is selected, onto the page of a notebook (ADR-0095), or a new drawing at the
+ * cursor (ADR-0088), which then takes the
  * keys with the new shape selected.
  */
 function ShapesButton({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
   const [recent, remember] = useRecentShapes();
+  const page = usePageCanvas();
   const [current, setCurrent] = useState<GalleryItem>(() => galleryItem("shape:rect")!);
   return (
     <ShapeGallery
@@ -539,7 +542,9 @@ function ShapesButton({ editor }: { editor: Editor }) {
       onPick={(item) => {
         remember(item.key);
         setCurrent(item);
-        editor.chain().focus().insertDrawingShape(item).run();
+        // On a notes page the shape goes on the page itself, not into a drawing of its own.
+        if (page && !editor.isActive("drawing")) page.pick(item);
+        else editor.chain().focus().insertDrawingShape(item).run();
       }}
       className={buttonClass}
       withTools={false}

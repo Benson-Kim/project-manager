@@ -7,38 +7,65 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { buttonClass } from "@/components/ui/button-styles";
 import { ContextMenu } from "@/components/ui/context-menu";
-import { MenuButton, MenuSeparator } from "@/components/ui/menu";
+import { Menu, MenuButton, MenuSeparator } from "@/components/ui/menu";
 import { ToolbarHint } from "@/components/ui/rich-text/toolbar-hint";
 import {
+  ALIGNMENTS,
+  alignMarks,
+  boundsOfAll,
+  copyMarks,
+  GROUP_HANDLES,
+  groupMarks,
+  isOneGroup,
+  joinablePair,
+  joinMarks,
+  moveMarks,
+  reorderMarks,
+  sizeMarks,
+  spaceMarks,
+  turnedBounds,
+  turnMarks,
+  ungroupMarks,
+  unitsOf,
+  withGroups,
+  type Alignment,
+  type GroupHandle,
+} from "@/lib/markup/arrange";
+import { LINE_JUMPS, type LineJump } from "@/lib/markup/line-cuts";
+import {
+  angleOf,
   dragHandle,
   draggedShape,
-  duplicateShape,
   flipMarkup,
   handleAt,
   handlesOf,
+  isJoinable,
+  lineWords,
+  mapPoints,
   MARKUP_HEX,
-  moveShape,
+  middleOf,
   nextStep,
   NUDGE,
   NUDGE_FAR,
+  perUnit,
   placedShape,
   reconnect,
-  reorder,
   resizeShape,
   reverseLine,
   rotateMarkup,
+  scaleMarks,
   shapeAt,
   shapeBounds,
   siteNear,
   sitesOf,
   textSize,
   thinPoints,
+  turnPoint,
   type Handle,
   type MarkOrder,
   type MarkSpec,
@@ -64,6 +91,7 @@ import {
   readRecent,
   withRecent,
   type GalleryItem,
+  type LineRoute,
 } from "@/lib/markup/shape-catalogue";
 import { markup as markupMessages } from "@/lib/messages/diagrams";
 import { ShapeGallery } from "./shape-gallery";
@@ -130,6 +158,10 @@ const SELECTION = "#6366f1";
 const HANDLE_REACH = 8;
 const SITE_REACH = 7;
 const SNAP_REACH = 14;
+/** How far past the frame the turning handle stands. */
+const TURN_REACH = 22;
+/** Shift, the toolbar and the keys turn by this much. */
+const TURN_STEP = 15;
 
 /** Ctrl + arrow keys change where the selected mark sits in the stack; with Shift, to the end. */
 const ORDER_KEYS: Record<string, [MarkOrder, MarkOrder]> = {
@@ -230,9 +262,21 @@ type End = { id: string; site: MarkupSite };
 
 type Gesture =
   | { kind: "draw"; shape: MarkupShape; spec: MarkSpec; x0: number; y0: number; from?: End }
-  | { kind: "move"; id: string; x0: number; y0: number; dx: number; dy: number }
+  /** `pick`: what a press that never moves picks, out of several already picked. */
+  | {
+      kind: "move";
+      ids: string[];
+      x0: number;
+      y0: number;
+      dx: number;
+      dy: number;
+      pick?: string;
+    }
   /** `ox`, `oy`: where on the handle it was caught, so it does not jump to the pointer. */
-  | { kind: "resize"; id: string; handle: Handle; shape: MarkupShape; ox: number; oy: number };
+  | { kind: "resize"; id: string; handle: Handle; shape: MarkupShape; ox: number; oy: number }
+  | { kind: "size"; ids: string[]; handle: GroupHandle; px: number; py: number }
+  | { kind: "turn"; ids: string[]; cx: number; cy: number; start: number; degrees: number }
+  | { kind: "band"; x0: number; y0: number; x1: number; y1: number; kept: string[] };
 
 /** The stacking choices of a mark's menu, with their keys. */
 const ORDER_ITEMS: [MarkOrder, string, string][] = [
@@ -247,7 +291,20 @@ type MenuAt = { x: number; y: number; id: string | null };
 
 type Typing =
   | { mode: "label"; x: number; y: number; id: string | null; text: string }
-  | { mode: "shape"; id: string; text: string };
+  | { mode: "shape"; id: string; text: string }
+  | { mode: "line"; id: string; text: string };
+
+/** What the board reads off a pointer, from the canvas or from the page under it. */
+export interface PointerLike {
+  button: number;
+  clientX: number;
+  clientY: number;
+  pointerId: number;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  preventDefault: () => void;
+}
 
 const DEFAULT_SHAPE = galleryItem("shape:rect")!;
 const DEFAULT_LINE = galleryItem("line:straight-end")!;
@@ -255,10 +312,15 @@ const DEFAULT_LINE = galleryItem("line:straight-end")!;
 // ── The mark clipboard ────────────────────────────────────────────────────────────────────
 // One for the whole page: a shape copied on a picture pastes into a drawing, and back.
 
-let clipboardMark: MarkupShape | null = null;
+interface Clip {
+  marks: MarkupShape[];
+  /** The surface they were copied from, so they keep their size on another. */
+  from: Size;
+}
+let clipboardMark: Clip | null = null;
 const clipboardListeners = new Set<() => void>();
-function setClipboardMark(mark: MarkupShape | null) {
-  clipboardMark = mark;
+function setClipboardMark(clip: Clip | null) {
+  clipboardMark = clip;
   for (const listener of clipboardListeners) listener();
 }
 const subscribeClipboard = (listener: () => void) => {
@@ -304,6 +366,14 @@ export interface MarkupBoardOptions {
   defaultColour: MarkupColour;
   /** Ctrl+S. */
   onSave?: () => void;
+  /** Marks stay within the sides and the top: a page, which grows downwards. */
+  keepInside?: boolean;
+  /** Back to picking once a shape, a line or a label is placed, as office apps do. */
+  oneShot?: boolean;
+  /** Where a mark placed by a key goes, as fractions; the middle when left out. */
+  centre?: () => { x: number; y: number };
+  onPickTool?: (tool: MarkupTool) => void;
+  onPlaced?: () => void;
 }
 
 export type MarkupBoard = ReturnType<typeof useMarkupBoard>;
@@ -322,7 +392,12 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
   const [width, setWidth] = useState<number>(2);
   const [fill, setFill] = useState<MarkupFill>("none");
   const [redactStyle, setRedactStyle] = useState<"solid" | "pixelate">("solid");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [jump, setJump] = useState<LineJump | null>(null);
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  const setSelectedId = useCallback(
+    (id: string | null) => setSelectedIds(id === null ? [] : [id]),
+    [],
+  );
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const [hoverCursor, setHoverCursor] = useState<string | null>(null);
   const [typing, setTyping] = useState<Typing | null>(null);
@@ -341,31 +416,94 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     canvasRef.current = element;
   }, []);
 
-  // The marks on screen: committed ones, with whatever is being drawn, moved or resized.
-  // Lines held to a shape follow it while it is dragged.
-  const shown: MarkupShape[] = (() => {
-    const g = gesture;
-    if (g?.kind === "move")
-      return reconnect(markup.shapes.map((s) => (s.id === g.id ? moveShape(s, g.dx, g.dy) : s)));
-    if (g?.kind === "resize")
-      return reconnect(markup.shapes.map((s) => (s.id === g.id ? g.shape : s)));
-    if (g?.kind === "draw") return [...markup.shapes, g.shape];
-    return markup.shapes;
-  })();
-  // Words being typed into a shape show in the box over it, not twice.
-  const editing = typing?.mode === "shape" ? typing.id : null;
-  const shownMarkup: ImageMarkup = {
-    ...markup,
-    shapes: shown.map((s) => (s.id === editing && s.kind === "shape" ? { ...s, text: "" } : s)),
-  };
-
   const pixelRatio = typeof window === "undefined" ? 1 : Math.min(window.devicePixelRatio || 1, 2);
   const out: Size | null = display
     ? {
         width: Math.round(display.width * pixelRatio),
         height: Math.round(display.height * pixelRatio),
+        ...(display.unit ? { unit: display.unit * pixelRatio } : {}),
       }
     : null;
+
+  /** A step of the surface on each axis: even both ways on a page that grows. */
+  const per = perUnit(out);
+  const put = (shapes: readonly MarkupShape[]) => reconnect(shapes, out ?? undefined);
+
+  /** A move held within the sides and the top of a page. */
+  const inside = (ids: readonly string[], dx: number, dy: number): [number, number] => {
+    if (!options.keepInside || !out) return [dx, dy];
+    const box = boundsOfAll(
+      markup.shapes.filter((s) => ids.includes(s.id)),
+      out,
+    );
+    if (!box) return [dx, dy];
+    const left = box.x / out.width;
+    const right = (box.x + box.w) / out.width;
+    return [
+      box.w >= out.width ? dx : Math.min(Math.max(dx, Math.min(0, -left)), Math.max(0, 1 - right)),
+      Math.max(dy, Math.min(0, -box.y / out.height)),
+    ];
+  };
+
+  // The marks on screen: committed ones, with whatever is being drawn, moved, sized or turned.
+  // Lines held to a shape follow it while it is dragged.
+  const shown: MarkupShape[] = (() => {
+    const g = gesture;
+    if (!out) return markup.shapes;
+    switch (g?.kind) {
+      case "move":
+        return put(moveMarks(markup.shapes, g.ids, ...inside(g.ids, g.dx, g.dy)));
+      case "resize":
+        return put(markup.shapes.map((s) => (s.id === g.id ? g.shape : s)));
+      case "size":
+        return put(sizeMarks(markup.shapes, g.ids, g.handle, g.px, g.py, out));
+      case "turn":
+        return put(turnMarks(markup.shapes, g.ids, g.degrees, out));
+      case "draw":
+        return [...markup.shapes, g.shape];
+      default:
+        return markup.shapes;
+    }
+  })();
+
+  /** The turning handle of the marks picked, in pixels: above them, or below when there is no room. */
+  const turnHandle = (marks: readonly MarkupShape[]) => {
+    const one = marks.length === 1 ? marks[0]! : null;
+    if (!out || marks.length === 0 || one?.kind === "step" || one?.kind === "redact") return null;
+    if (one?.kind === "line") return null;
+    const reach = (HANDLE_PAD + TURN_REACH) * pixelRatio;
+    const box = one ? shapeBounds(one, out) : boundsOfAll(marks, out)!;
+    const middle: [number, number] = [box.x + box.w / 2, box.y + box.h / 2];
+    const turn = one ? angleOf(one) : 0;
+    const above = turnPoint([middle[0], box.y - reach], middle, turn);
+    const fits = above[0] > 4 && above[1] > 4 && above[0] < out.width - 4 && above[1] < out.height;
+    const [x, y] = fits ? above : turnPoint([middle[0], box.y + box.h + reach], middle, turn);
+    const [fx, fy] = turnPoint(
+      [middle[0], fits ? box.y - HANDLE_PAD * pixelRatio : box.y + box.h + HANDLE_PAD * pixelRatio],
+      middle,
+      turn,
+    );
+    return { x, y, fx, fy, cx: middle[0], cy: middle[1] };
+  };
+
+  /** The corner handles round several picked marks. */
+  const groupHandles = (marks: readonly MarkupShape[]) => {
+    const box = out && marks.length > 1 ? boundsOfAll(marks, out) : null;
+    if (!box) return [];
+    const pad = HANDLE_PAD * pixelRatio;
+    return GROUP_HANDLES.map((id) => ({
+      id,
+      x: id.includes("w") ? box.x - pad : box.x + box.w + pad,
+      y: id.includes("n") ? box.y - pad : box.y + box.h + pad,
+    }));
+  };
+
+  // Words being typed into a shape show in the box over it, not twice.
+  const editing = typing?.mode === "shape" || typing?.mode === "line" ? typing.id : null;
+  const shownMarkup: ImageMarkup = {
+    ...markup,
+    shapes: shown.map((s) => (s.id === editing ? ({ ...s, text: "" } as MarkupShape) : s)),
+  };
 
   const paint = options.paint;
   useEffect(() => {
@@ -378,28 +516,77 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     ctx.save();
     ctx.strokeStyle = SELECTION;
     ctx.lineWidth = 1.5 * pixelRatio;
-    const chosen = shown.find((s) => s.id === selectedId);
-    if (chosen) {
-      const pad = chosen.kind === "line" ? 0 : HANDLE_PAD * pixelRatio;
-      if (chosen.kind !== "line") {
-        const b = shapeBounds(chosen, out);
-        ctx.setLineDash([5 * pixelRatio, 4 * pixelRatio]);
-        ctx.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
-        ctx.setLineDash([]);
+    const picked = shown.filter((s) => selectedIds.includes(s.id));
+    const size = 8 * pixelRatio;
+    const square = (x: number, y: number) => {
+      ctx.beginPath();
+      ctx.rect(x - size / 2, y - size / 2, size, size);
+      ctx.fill();
+      ctx.stroke();
+    };
+    const ring = (x: number, y: number) => {
+      ctx.beginPath();
+      ctx.arc(x, y, size / 2 + 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    };
+    ctx.fillStyle = "#ffffff";
+    const frame = [5 * pixelRatio, 4 * pixelRatio];
+    const pad = HANDLE_PAD * pixelRatio;
+    const turning = turnHandle(picked);
+    if (turning) {
+      ctx.beginPath();
+      ctx.moveTo(turning.fx, turning.fy);
+      ctx.lineTo(turning.x, turning.y);
+      ctx.stroke();
+      ring(turning.x, turning.y);
+    }
+    const only = picked.length === 1 ? picked[0]! : null;
+    if (only) {
+      if (only.kind !== "line") {
+        const b = shapeBounds(only, out);
+        const [cx, cy] = middleOf(only, out);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((angleOf(only) * Math.PI) / 180);
+        ctx.setLineDash(frame);
+        ctx.strokeRect(b.x - cx - pad, b.y - cy - pad, b.w + pad * 2, b.h + pad * 2);
+        ctx.restore();
       }
-      const size = 8 * pixelRatio;
-      ctx.fillStyle = "#ffffff";
-      for (const h of handlesOf(chosen, out, pad)) {
-        ctx.beginPath();
-        if (h.id === "start" || h.id === "end") ctx.arc(h.x, h.y, size / 2 + 1, 0, Math.PI * 2);
-        else ctx.rect(h.x - size / 2, h.y - size / 2, size, size);
-        ctx.fill();
-        ctx.stroke();
+      for (const h of handlesOf(only, out, only.kind === "line" ? 0 : pad))
+        if (h.id === "start" || h.id === "end") ring(h.x, h.y);
+        else square(h.x, h.y);
+    } else if (picked.length > 1) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      for (const mark of picked) {
+        const b = turnedBounds(mark, out);
+        ctx.strokeRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4);
       }
+      ctx.restore();
+      const b = boundsOfAll(picked, out)!;
+      ctx.setLineDash(frame);
+      ctx.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
+      ctx.setLineDash([]);
+      for (const h of groupHandles(picked)) square(h.x, h.y);
+    }
+    if (gesture?.kind === "band") {
+      const [x, y] = [
+        Math.min(gesture.x0, gesture.x1) * out.width,
+        Math.min(gesture.y0, gesture.y1) * out.height,
+      ];
+      const w = Math.abs(gesture.x1 - gesture.x0) * out.width;
+      const h = Math.abs(gesture.y1 - gesture.y0) * out.height;
+      ctx.save();
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = SELECTION;
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+      ctx.strokeRect(x, y, w, h);
     }
     // Connection points: on the selected shape, and on the shape a line is being led to.
     const withSites = shown.filter(
-      (s) => s.kind === "shape" && (s.id === selectedId || s.id === sitesFor),
+      (s) => isJoinable(s) && (s.id === only?.id || s.id === sitesFor),
     );
     for (const shape of withSites)
       for (const site of sitesOf(shape, out)) {
@@ -419,8 +606,7 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
   });
 
   /** A change made: handed to the host, with lines held to shapes put back on them. */
-  const commit = (next: ImageMarkup) =>
-    options.onCommit({ ...next, shapes: reconnect(next.shapes) });
+  const commit = (next: ImageMarkup) => options.onCommit({ ...next, shapes: put(next.shapes) });
 
   const undo = () => {
     options.onUndo();
@@ -431,7 +617,11 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     setSelectedId(null);
   };
 
-  const selected = markup.shapes.find((s) => s.id === selectedId) ?? null;
+  const chosen = markup.shapes.filter((s) => selectedIds.includes(s.id));
+  const chosenIds = chosen.map((s) => s.id);
+  /** The one mark picked; null for none or several. */
+  const selected = chosen.length === 1 ? chosen[0]! : null;
+  const selectedId = selected?.id ?? null;
   const look = () => ({ id: markId(), colour, width });
 
   /** What the tool draws next. */
@@ -446,10 +636,10 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
   };
 
   const changeSelected = (change: (shape: MarkupShape) => MarkupShape) => {
-    if (!selected) return;
+    if (chosen.length === 0) return;
     commit({
       ...markup,
-      shapes: markup.shapes.map((s) => (s.id === selected.id ? change(s) : s)),
+      shapes: markup.shapes.map((s) => (chosenIds.includes(s.id) ? change(s) : s)),
     });
   };
 
@@ -466,7 +656,7 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     if (change.width) setWidth(change.width);
     if (change.fill) setFill(change.fill);
     if (change.style) setRedactStyle(change.style);
-    if (!selected) return;
+    if (chosen.length === 0) return;
     const { style, fill: newFill, ...rest } = change;
     changeSelected(
       (s) =>
@@ -481,14 +671,24 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
 
   /** Selects a mark and takes up its look, so the next mark drawn matches. */
   const selectMark = (shape: MarkupShape | null, say = false) => {
-    setSelectedId(shape?.id ?? null);
+    const ids = shape ? withGroups(markup.shapes, [shape.id]) : [];
+    setSelectedIds(ids);
     if (!shape) return;
     setColour(shape.colour);
     setWidth(shape.width);
     if (shape.kind === "redact") setRedactStyle(shape.style);
     if (shape.kind === "shape") setFill(shape.fill);
-    if (say)
+    if (shape.kind === "line") setJump(shape.jump ?? null);
+    if (say && ids.length > 1) announce(T.picked(ids.length));
+    else if (say)
       announce(T.markOf(kindName(shape), markup.shapes.indexOf(shape) + 1, markup.shapes.length));
+  };
+
+  /** Picks several marks, each with its group. */
+  const selectMarks = (ids: readonly string[]) => {
+    const all = withGroups(markup.shapes, ids);
+    setSelectedIds(all);
+    if (all.length > 1) announce(T.picked(all.length));
   };
 
   /** Adds a mark and selects it, so its handles and the arrow keys work on it straight away. */
@@ -497,47 +697,128 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     commit({ ...markup, shapes: [...markup.shapes, shape] });
     setSelectedId(select ? shape.id : null);
     announce(T.markAdded(kindName(shape)));
+    if (options.oneShot && (tool === "shape" || tool === "line" || tool === "text")) {
+      setTool("select");
+      options.onPlaced?.();
+    }
+  };
+
+  /** Adds marks together, picked, as far as there is room for them all. */
+  const addMarks = (marks: readonly MarkupShape[]) => {
+    if (marks.length === 0 || markup.shapes.length + marks.length > MARKUP_SHAPES_MAX) return;
+    commit({ ...markup, shapes: [...markup.shapes, ...marks] });
+    setSelectedIds(marks.map((s) => s.id));
+    announce(marks.length === 1 ? T.markAdded(kindName(marks[0]!)) : T.picked(marks.length));
   };
 
   const removeSelected = () => {
-    if (!selected) return;
-    commit({ ...markup, shapes: markup.shapes.filter((s) => s.id !== selected.id) });
+    if (chosen.length === 0) return;
+    commit({ ...markup, shapes: markup.shapes.filter((s) => !chosenIds.includes(s.id)) });
     setSelectedId(null);
     announce(T.markDeleted);
   };
 
-  const duplicateSelected = () => {
-    if (selected) addMark(duplicateShape(selected, markId(), markup.shapes));
-  };
+  const duplicateSelected = () =>
+    addMarks(copyMarks(chosen, markId, markup.shapes, 0.03 * per.x, 0.03 * per.y));
 
   const copySelected = () => {
-    if (!selected) return;
-    setClipboardMark(selected);
+    if (chosen.length === 0 || !display) return;
+    setClipboardMark({ marks: chosen, from: display });
     announce(T.copied);
   };
   const cutSelected = () => {
-    if (!selected) return;
-    setClipboardMark(selected);
+    if (chosen.length === 0 || !display) return;
+    setClipboardMark({ marks: chosen, from: display });
     removeSelected();
   };
-  /** A copy of the copied mark, a step down and right of the last one, so pastes fan out. */
+  /** A copy of the copied marks, a step down and right of the last one, so pastes fan out. */
   const paste = () => {
-    if (!clipboard) return;
-    // A redaction only means something on a picture.
-    if (clipboard.kind === "redact" && !picture) return;
-    const copy = duplicateShape(clipboard, markId(), markup.shapes);
-    setClipboardMark(copy);
-    addMark(copy);
+    if (!clipboard || !display) return;
+    // A redaction only means something on a picture, and a picture on a page or in a drawing.
+    const marks = clipboard.marks.filter((s) =>
+      picture ? s.kind !== "image" : s.kind !== "redact",
+    );
+    if (marks.length === 0) return;
+    const { from } = clipboard;
+    const sized =
+      from.width === display.width && from.height === display.height
+        ? marks
+        : scaleMarks(marks, from.width / display.width, from.height / display.height);
+    let copies = copyMarks(sized, markId, markup.shapes, 0.03 * per.x, 0.03 * per.y);
+    const box = boundsOfAll(copies, display);
+    if (box && (box.x >= display.width || box.y >= display.height || box.x + box.w <= 0)) {
+      // Copied from further down a bigger surface: put where this one can be seen.
+      const at = options.centre?.() ?? { x: 0.5, y: 0.5 };
+      copies = moveMarks(
+        copies,
+        copies.map((s) => s.id),
+        at.x - (box.x + box.w / 2) / display.width,
+        at.y - (box.y + box.h / 2) / display.height,
+      );
+    }
+    setClipboardMark({ marks: copies, from: display });
+    addMarks(copies);
   };
 
   const orderSelected = (order: MarkOrder) => {
-    if (selected) commit({ ...markup, shapes: reorder(markup.shapes, selected.id, order) });
+    if (chosen.length > 0)
+      commit({ ...markup, shapes: reorderMarks(markup.shapes, chosenIds, order) });
+  };
+
+  // ── Several marks as one ──
+
+  const units = unitsOf(markup.shapes, chosenIds).length;
+  const pair = joinablePair(chosen);
+  const arrange = {
+    /** One mark (or group) alone lines up on the surface's sides. */
+    canAlign: units > 0,
+    canSpace: units > 2,
+    canGroup: chosen.length > 1 && !isOneGroup(chosen),
+    canUngroup: chosen.some((s) => s.group),
+    canJoin: pair !== null,
+    canTurn: chosen.length > 1 || (selected !== null && turnHandle(chosen) !== null),
+    align: (how: Alignment) => {
+      if (out) commit({ ...markup, shapes: alignMarks(markup.shapes, chosenIds, how, out) });
+    },
+    space: (axis: "across" | "down") => {
+      if (out) commit({ ...markup, shapes: spaceMarks(markup.shapes, chosenIds, axis, out) });
+    },
+    group: () => {
+      if (chosen.length < 2) return;
+      commit({ ...markup, shapes: groupMarks(markup.shapes, chosenIds, markId()) });
+      announce(T.arrange.grouped(chosen.length));
+    },
+    ungroup: () => {
+      if (!chosen.some((s) => s.group)) return;
+      commit({ ...markup, shapes: ungroupMarks(markup.shapes, chosenIds) });
+      announce(T.arrange.ungrouped);
+    },
+    turn: (degrees: number) => {
+      if (out && chosen.length > 0)
+        commit({ ...markup, shapes: turnMarks(markup.shapes, chosenIds, degrees, out) });
+    },
+    join: (route: LineRoute) => {
+      if (!pair || !out) return;
+      // From the one picked first to the other.
+      const [a, b] =
+        selectedIds.indexOf(pair[0].id) <= selectedIds.indexOf(pair[1].id)
+          ? pair
+          : [pair[1], pair[0]];
+      const line = joinMarks(a, b, look(), { route, heads: "end" }, out);
+      if (line) addMark({ ...line, ...(jump ? { jump } : {}) } as MarkupShape);
+    },
+  };
+
+  const setLineJump = (next: LineJump | null) => {
+    setJump(next);
+    changeSelected((s) => (s.kind === "line" ? { ...s, jump: next ?? undefined } : s));
   };
 
   const focusCanvas = () => requestAnimationFrame(() => canvasRef.current?.focus());
 
   const pickTool = (next: MarkupTool) => {
     setTool(next);
+    options.onPickTool?.(next);
     if (next === "shape" || next === "line") setLastGallery(next);
     if (next !== "select") setSelectedId(null);
   };
@@ -545,21 +826,22 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
   /**
    * A choice from the gallery. A shape or a line picked while one of its sort is selected changes
    * that mark (a box into a cloud, an arrow into an elbow); otherwise it becomes the tool.
+   * `fresh` always makes it the tool: the choice was to put a new one in.
    */
-  const pickFromGallery = (item: GalleryItem) => {
+  const pickFromGallery = (item: GalleryItem, fresh = false) => {
     rememberRecent(item.key);
     if (item.type === "tool") {
       pickTool(item.tool);
     } else if (item.type === "shape") {
       setShapeItem(item);
       setLastGallery("shape");
-      if (selected?.kind === "shape")
+      if (!fresh && selected?.kind === "shape")
         changeSelected((s) => ({ ...s, shape: item.shape }) as MarkupShape);
       else pickTool("shape");
     } else {
       setLineItem(item);
       setLastGallery("line");
-      if (selected?.kind === "line")
+      if (!fresh && selected?.kind === "line")
         changeSelected((s) => ({ ...s, route: item.route, heads: item.heads }) as MarkupShape);
       else pickTool("line");
     }
@@ -578,11 +860,26 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     if (shape.kind === "shape") setTyping({ mode: "shape", id: shape.id, text: shape.text });
     else if (shape.kind === "text")
       setTyping({ mode: "label", x: shape.x, y: shape.y, id: shape.id, text: shape.text });
+    else if (shape.kind === "line")
+      setTyping({ mode: "line", id: shape.id, text: shape.text ?? "" });
   };
 
   const commitText = () => {
     if (!typing) return;
     setTyping(null);
+    if (typing.mode === "line") {
+      const text = typing.text.trim().slice(0, MARKUP_TEXT_MAX) || undefined;
+      const before = markup.shapes.find((s) => s.id === typing.id);
+      if (before?.kind === "line" && before.text !== text)
+        commit({
+          ...markup,
+          shapes: markup.shapes.map((s) =>
+            s.id === typing.id && s.kind === "line" ? { ...s, text } : s,
+          ),
+        });
+      focusCanvas();
+      return;
+    }
     if (typing.mode === "shape") {
       const text = typing.text.slice(0, MARKUP_SHAPE_TEXT_MAX).trim();
       commit({
@@ -626,12 +923,12 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     const near = snapAt(px, py, other);
     if (near) return near.id;
     const hit = shapeAt(markup.shapes, px, py, out, context());
-    return hit?.kind === "shape" && hit.id !== other ? hit.id : null;
+    return hit && isJoinable(hit) && hit.id !== other ? hit.id : null;
   };
 
   /** A line started from a connection point, in the line style last picked in the gallery. */
   const startLine = (
-    event: ReactPointerEvent<HTMLCanvasElement>,
+    event: PointerLike,
     from: { id: string; site: MarkupSite; x: number; y: number },
   ) => {
     const spec = specFor("line") ?? { kind: "line" as const, route: "straight", heads: "end" };
@@ -639,49 +936,106 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     const at = { x: from.x, y: from.y };
     const end: End = { id: from.id, site: from.site };
     const shape = { ...draggedShape(spec, look(), at, at, out), from: end } as MarkupShape;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    canvasRef.current?.setPointerCapture(event.pointerId);
     setSelectedId(null);
     setGesture({ kind: "draw", shape, spec, x0: from.x, y0: from.y, from: end });
   };
 
-  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+  /** What a press at (px, py) takes hold of on the marks picked, before any other mark. */
+  const gripAt = (px: number, py: number) => {
+    if (!out || chosen.length === 0) return null;
+    const site =
+      selected && isJoinable(selected)
+        ? siteNear([selected], px, py, out, SITE_REACH * pixelRatio)
+        : null;
+    if (site) return { kind: "site" as const, site };
+    const near = (h: { x: number; y: number }) =>
+      Math.hypot(px - h.x, py - h.y) <= HANDLE_REACH * pixelRatio;
+    const turning = turnHandle(chosen);
+    if (turning && near(turning)) return { kind: "turn" as const, turning };
+    if (selected) {
+      const pad = selected.kind === "line" ? 0 : HANDLE_PAD * pixelRatio;
+      const handle = handleAt(selected, px, py, out, HANDLE_REACH * pixelRatio, pad);
+      return handle ? { kind: "resize" as const, handle, mark: selected } : null;
+    }
+    const corner = groupHandles(chosen).find(near);
+    return corner ? { kind: "size" as const, handle: corner.id } : null;
+  };
+
+  /** Whether a press there is for the marks, not for what lies under them. */
+  const claims = (event: { clientX: number; clientY: number }): boolean => {
+    if (!out || !canvasRef.current) return false;
+    const { px, py } = pointAt(event);
+    return gripAt(px, py) !== null || shapeAt(markup.shapes, px, py, out, context()) !== null;
+  };
+
+  /** A pointer kept on a page: within its sides and under its top. */
+  const onSurface = (fx: number, fy: number): [number, number] =>
+    options.keepInside ? [Math.min(1, Math.max(0, fx)), Math.max(0, fy)] : [fx, fy];
+
+  const onPointerDown = (event: PointerLike) => {
     if (!out || event.button !== 0) return;
     if (typing) commitText();
     const { fx, fy, px, py } = pointAt(event);
     // The selected mark comes first, whatever the tool: a connection point leads a line out of
     // it, a handle resizes it.
-    if (selected) {
-      const site =
-        selected.kind === "shape"
-          ? siteNear([selected], px, py, out, SITE_REACH * pixelRatio)
-          : null;
-      if (site) {
-        startLine(event, site);
+    const grip = gripAt(px, py);
+    if (grip) {
+      if (grip.kind === "site") {
+        startLine(event, grip.site);
         return;
       }
-      const pad = selected.kind === "line" ? 0 : HANDLE_PAD * pixelRatio;
-      const handle = handleAt(selected, px, py, out, HANDLE_REACH * pixelRatio, pad);
-      if (handle) {
-        const at = handlesOf(selected, out).find((h) => h.id === handle)!;
-        event.currentTarget.setPointerCapture(event.pointerId);
+      canvasRef.current?.setPointerCapture(event.pointerId);
+      if (grip.kind === "turn") {
+        const { cx, cy } = grip.turning;
+        const start = Math.atan2(py - cy, px - cx);
+        setGesture({ kind: "turn", ids: chosenIds, cx, cy, start, degrees: 0 });
+      } else if (grip.kind === "size") {
+        setGesture({ kind: "size", ids: chosenIds, handle: grip.handle, px, py });
+      } else {
+        const at = handlesOf(grip.mark, out).find((h) => h.id === grip.handle)!;
         setGesture({
           kind: "resize",
-          id: selected.id,
-          handle,
-          shape: selected,
+          id: grip.mark.id,
+          handle: grip.handle,
+          shape: grip.mark,
           ox: fx - at.x / out.width,
           oy: fy - at.y / out.height,
         });
-        return;
       }
+      return;
     }
     if (tool === "select") {
       const hit = shapeAt(markup.shapes, px, py, out, context());
-      selectMark(hit);
-      if (hit) {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        setGesture({ kind: "move", id: hit.id, x0: fx, y0: fy, dx: 0, dy: 0 });
+      const adding = event.shiftKey || event.ctrlKey || event.metaKey;
+      if (hit && adding) {
+        // Shift or Ctrl and a click puts a mark (and its group) in the pick, or takes it out.
+        const its = withGroups(markup.shapes, [hit.id]);
+        const next = chosenIds.includes(hit.id)
+          ? selectedIds.filter((id) => !its.includes(id))
+          : [...selectedIds, ...its];
+        setSelectedIds(next);
+        announce(T.picked(next.length));
+        return;
       }
+      canvasRef.current?.setPointerCapture(event.pointerId);
+      if (!hit) {
+        const kept = adding ? [...chosenIds] : [];
+        setSelectedIds(kept);
+        setGesture({ kind: "band", x0: fx, y0: fy, x1: fx, y1: fy, kept });
+        return;
+      }
+      const among = chosen.length > 1 && chosenIds.includes(hit.id);
+      if (!among) selectMark(hit);
+      setGesture({
+        kind: "move",
+        ids: among ? chosenIds : withGroups(markup.shapes, [hit.id]),
+        x0: fx,
+        y0: fy,
+        dx: 0,
+        dy: 0,
+        pick: among ? hit.id : undefined,
+      });
       return;
     }
     if (markup.shapes.length >= MARKUP_SHAPES_MAX) return;
@@ -708,30 +1062,30 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     const shape: MarkupShape = isDragSpec(spec)
       ? draggedShape(spec, look(), { x: fx, y: fy }, { x: fx, y: fy }, out)
       : { kind: "pen", ...look(), highlight: spec.kind === "highlight", points: [fx, fy] };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    canvasRef.current?.setPointerCapture(event.pointerId);
     setGesture({ kind: "draw", shape, spec, x0: fx, y0: fy });
   };
 
-  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const onPointerMove = (event: PointerLike) => {
     if (!out) return;
-    const { fx, fy, px, py } = pointAt(event);
+    const at = pointAt(event);
+    const { px, py } = at;
+    const [fx, fy] = gesture ? onSurface(at.fx, at.fy) : [at.fx, at.fy];
     if (!gesture) {
       // The pointer says what a press would do: lead a line out of a connection point, resize at
       // a handle, move over a mark; with the line tool, a shape shows where a line can hold.
-      const site =
-        selected?.kind === "shape"
-          ? siteNear([selected], px, py, out, SITE_REACH * pixelRatio)
-          : null;
-      const pad = selected?.kind === "line" ? 0 : HANDLE_PAD * pixelRatio;
-      const handle =
-        selected && !site ? handleAt(selected, px, py, out, HANDLE_REACH * pixelRatio, pad) : null;
-      const next = site
-        ? "cursor-crosshair"
-        : handle
-          ? HANDLE_CURSORS[handle]
-          : tool === "select" && shapeAt(markup.shapes, px, py, out, context())
-            ? "cursor-move"
-            : null;
+      const grip = gripAt(px, py);
+      const site = grip?.kind === "site" ? grip.site : null;
+      const next =
+        grip?.kind === "site"
+          ? "cursor-crosshair"
+          : grip?.kind === "turn"
+            ? "cursor-grab"
+            : grip
+              ? HANDLE_CURSORS[grip.handle]
+              : tool === "select" && shapeAt(markup.shapes, px, py, out, context())
+                ? "cursor-move"
+                : null;
       if (next !== hoverCursor) setHoverCursor(next);
       const showSites = tool === "line" ? shapeForSites(px, py) : null;
       if (showSites !== sitesFor) setSitesFor(showSites);
@@ -740,13 +1094,56 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
       return;
     }
     if (gesture.kind === "move") {
-      setGesture({ ...gesture, dx: fx - gesture.x0, dy: fy - gesture.y0 });
+      // Shift keeps a move level or upright.
+      let [dx, dy] = [at.fx - gesture.x0, at.fy - gesture.y0];
+      if (event.shiftKey) {
+        if (Math.abs(dx) * out.width >= Math.abs(dy) * out.height) dy = 0;
+        else dx = 0;
+      }
+      setGesture({ ...gesture, dx, dy });
+      return;
+    }
+    if (gesture.kind === "band") {
+      setGesture({ ...gesture, x1: fx, y1: fy });
+      const [left, right] = [Math.min(gesture.x0, fx), Math.max(gesture.x0, fx)];
+      const [top, bottom] = [Math.min(gesture.y0, fy), Math.max(gesture.y0, fy)];
+      const caught = markup.shapes.filter((s) => {
+        const b = turnedBounds(s, out);
+        return (
+          b.x >= left * out.width &&
+          b.y >= top * out.height &&
+          b.x + b.w <= right * out.width &&
+          b.y + b.h <= bottom * out.height
+        );
+      });
+      setSelectedIds(withGroups(markup.shapes, [...gesture.kept, ...caught.map((s) => s.id)]));
+      return;
+    }
+    if (gesture.kind === "turn") {
+      const now = Math.atan2(py - gesture.cy, px - gesture.cx);
+      let degrees = ((now - gesture.start) * 180) / Math.PI;
+      const base = selected ? angleOf(selected) : 0;
+      // Upright and level catch the turn; Shift goes by steps.
+      const full = base + degrees;
+      const square = Math.round(full / 90) * 90;
+      if (event.shiftKey) degrees = Math.round(full / TURN_STEP) * TURN_STEP - base;
+      else if (Math.abs(full - square) < 3) degrees = square - base;
+      setGesture({ ...gesture, degrees });
+      return;
+    }
+    if (gesture.kind === "size") {
+      setGesture({ ...gesture, px: fx * out.width, py: fy * out.height });
       return;
     }
     if (gesture.kind === "resize") {
       const original = markup.shapes.find((s) => s.id === gesture.id);
       if (!original) return;
-      let shape = dragHandle(original, gesture.handle, fx - gesture.ox, fy - gesture.oy);
+      let shape = dragHandle(
+        original,
+        gesture.handle,
+        ...onSurface(at.fx - gesture.ox, at.fy - gesture.oy),
+        out,
+      );
       // A line's end dragged onto a connection point holds to it; dragged off, it lets go.
       if (shape.kind === "line" && (gesture.handle === "start" || gesture.handle === "end")) {
         const atStart = gesture.handle === "start";
@@ -783,6 +1180,7 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
       if (shape.kind === "line") {
         shape = {
           ...shape,
+          ...(jump ? { jump } : {}),
           from: gesture.from,
           to: hold ? { id: hold.id, site: hold.site } : undefined,
         };
@@ -799,13 +1197,33 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     setSitesFor(null);
     setSnap(null);
     if (gesture.kind === "move") {
-      if (gesture.dx !== 0 || gesture.dy !== 0)
+      const far = Math.hypot(gesture.dx * display.width, gesture.dy * display.height);
+      if (far >= 2)
         commit({
           ...markup,
-          shapes: markup.shapes.map((s) =>
-            s.id === gesture.id ? moveShape(s, gesture.dx, gesture.dy) : s,
+          shapes: moveMarks(
+            markup.shapes,
+            gesture.ids,
+            ...inside(gesture.ids, gesture.dx, gesture.dy),
           ),
         });
+      else if (gesture.pick) selectMark(markup.shapes.find((s) => s.id === gesture.pick) ?? null);
+      return;
+    }
+    if (gesture.kind === "band") {
+      if (chosen.length > 1) announce(T.picked(chosen.length));
+      return;
+    }
+    if (gesture.kind === "turn") {
+      if (gesture.degrees !== 0)
+        commit({ ...markup, shapes: turnMarks(markup.shapes, gesture.ids, gesture.degrees, out) });
+      return;
+    }
+    if (gesture.kind === "size") {
+      commit({
+        ...markup,
+        shapes: sizeMarks(markup.shapes, gesture.ids, gesture.handle, gesture.px, gesture.py, out),
+      });
       return;
     }
     if (gesture.kind === "resize") {
@@ -831,7 +1249,9 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     if (s.kind === "shape") {
       const w = 120 / display.width;
       const h = 90 / display.height;
-      addMark({ ...s, x: gesture.x0 - w / 2, y: gesture.y0 - h / 2, w, h });
+      let [x, y] = [gesture.x0 - w / 2, gesture.y0 - h / 2];
+      if (options.keepInside) [x, y] = [Math.min(1 - w, Math.max(0, x)), Math.max(0, y)];
+      addMark({ ...s, x, y, w, h });
     }
   };
 
@@ -844,22 +1264,23 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
   };
 
   /** A right-click: the menu for the mark under the pointer, which it selects, or the surface's. */
-  const onContextMenu = (event: React.MouseEvent<HTMLCanvasElement>) => {
+  const onContextMenu = (event: MouseEvent | React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
     if (!out || gesture) return;
     if (typing) commitText();
     const { px, py } = pointAt(event);
     const hit = shapeAt(markup.shapes, px, py, out, context());
-    selectMark(hit);
+    // On one of several picked, the menu is for them all.
+    if (!hit || !chosenIds.includes(hit.id)) selectMark(hit);
     setMenu({ x: event.clientX, y: event.clientY, id: hit?.id ?? null });
   };
 
-  const onDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
+  const onDoubleClick = (event: { clientX: number; clientY: number }) => {
     if (!out) return;
     const { px, py } = pointAt(event);
     const hit = shapeAt(markup.shapes, px, py, out, context());
-    if (hit && (hit.kind === "text" || hit.kind === "shape")) {
+    if (hit && (hit.kind === "text" || hit.kind === "shape" || hit.kind === "line")) {
       selectMark(hit);
       editText(hit);
     }
@@ -881,8 +1302,12 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
       setGesture(null);
       return true;
     }
-    if (selectedId) {
+    if (chosen.length > 0) {
       setSelectedId(null);
+      return true;
+    }
+    if (options.oneShot && tool !== "select") {
+      setTool("select");
       return true;
     }
     return false;
@@ -892,6 +1317,12 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     setSelectedId(null);
     commit(next);
   };
+
+  const turnPicture = (clockwise: boolean) =>
+    turn(
+      rotateMarkup(markup, clockwise, out ? { width: out.height, height: out.width } : undefined),
+    );
+  const flipPicture = () => turn(flipMarkup(markup, out ?? undefined));
 
   const clear = () => {
     setSelectedId(null);
@@ -903,12 +1334,25 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     const canvas = canvasRef.current;
     if (!canvas || !out) return;
     const box = canvas.getBoundingClientRect();
-    const b = selected ? shapeBounds(selected, out) : null;
+    const b = boundsOfAll(chosen, out);
     setMenu({
       x: box.left + (b ? (b.x + b.w / 2) / pixelRatio : box.width / 2),
       y: box.top + (b ? (b.y + b.h / 2) / pixelRatio : box.height / 2),
-      id: selected?.id ?? null,
+      id: chosen[0]?.id ?? null,
     });
+  };
+
+  /** The tool's mark placed by a key: on a tall page, in the middle of what is on screen. */
+  const placedHere = (spec: MarkSpec): MarkupShape => {
+    const mark = placedShape(spec, look(), markup.shapes);
+    const at = options.centre?.();
+    if (!at || !display) return mark;
+    const o = (markup.shapes.length % 6) * 16;
+    const sized = scaleMarks([mark], per.x * 0.6, per.y * 0.6)[0]!;
+    const box = shapeBounds(sized, display);
+    const dx = at.x + (o - box.x - box.w / 2) / display.width;
+    const dy = at.y + (o - box.y - box.h / 2) / display.height;
+    return mapPoints(sized, ([x, y]) => [x + dx, y + dy]);
   };
 
   /**
@@ -917,7 +1361,8 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
    * line, R rectangle, O oval, P pen, H highlight, T text, N step, X redact; colours 1–6, sizes [
    * and ], F flips, Ctrl+[ and Ctrl+] turn (a picture), Ctrl+Z / Ctrl+Y undo and redo, Ctrl+X / C
    * / V cut, copy and paste, Ctrl+D duplicates, Ctrl+up and down (with Shift, to the end)
-   * restack, Ctrl+S saves, Delete removes the selected mark, Shift+F10 opens its menu. On the
+   * restack, Ctrl+A picks every mark, Ctrl+G groups, Ctrl+Shift+G ungroups, Alt+[ and Alt+] turn the
+   * marks picked, Ctrl+S saves, Delete removes the selected mark, Shift+F10 opens its menu. On the
    * surface: Tab and Shift+Tab go through the marks, arrow keys move the selected one (Shift: ten
    * times as far), Alt+arrows resize it, Enter places the tool's mark in the middle, and Enter or
    * F2 on a shape or label types into it.
@@ -943,7 +1388,7 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     }
     if (mod) {
       const order = ORDER_KEYS[key];
-      if (order && selected) {
+      if (order && chosen.length > 0) {
         done();
         orderSelected(order[event.shiftKey ? 1 : 0]);
       } else if (lower === "z") {
@@ -956,22 +1401,35 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
       } else if (lower === "s" && options.onSave) {
         done();
         options.onSave();
-      } else if (lower === "d" && selected) {
+      } else if (lower === "d" && chosen.length > 0) {
         done();
         duplicateSelected();
-      } else if (lower === "c" && selected) {
+      } else if (lower === "c" && chosen.length > 0) {
         done();
         copySelected();
-      } else if (lower === "x" && selected) {
+      } else if (lower === "x" && chosen.length > 0) {
         done();
         cutSelected();
+      } else if (lower === "a" && onCanvas && markup.shapes.length > 0) {
+        done();
+        selectMarks(markup.shapes.map((s) => s.id));
+      } else if (lower === "g" && chosen.length > 0) {
+        done();
+        if (event.shiftKey) arrange.ungroup();
+        else if (arrange.canGroup) arrange.group();
       } else if (lower === "v" && clipboard) {
         done();
         paste();
       } else if (picture && (event.code === "BracketLeft" || event.code === "BracketRight")) {
         done();
-        turn(rotateMarkup(markup, event.code === "BracketRight"));
+        turnPicture(event.code === "BracketRight");
       }
+      return;
+    }
+    if (event.altKey && (event.code === "BracketLeft" || event.code === "BracketRight")) {
+      if (!arrange.canTurn) return;
+      done();
+      arrange.turn(event.code === "BracketRight" ? TURN_STEP : -TURN_STEP);
       return;
     }
 
@@ -982,15 +1440,22 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
       ArrowUp: [0, -step],
       ArrowDown: [0, step],
     };
-    if (key in arrows && selected && onCanvas) {
+    if (key in arrows && chosen.length > 0 && onCanvas) {
       done();
-      const [dx, dy] = arrows[key]!;
-      changeSelected((s) => (event.altKey ? resizeShape(s, dx, dy) : moveShape(s, dx, dy)));
+      const [dx, dy] = [arrows[key]![0] * per.x, arrows[key]![1] * per.y];
+      if (event.altKey) changeSelected((s) => resizeShape(s, dx, dy));
+      else
+        commit({
+          ...markup,
+          shapes: moveMarks(markup.shapes, chosenIds, ...inside(chosenIds, dx, dy)),
+        });
       return;
     }
     if (key === "Tab" && onCanvas && markup.shapes.length > 0) {
       const shapes = markup.shapes;
-      const index = shapes.findIndex((s) => s.id === selectedId);
+      const index = event.shiftKey
+        ? shapes.findIndex((s) => chosenIds.includes(s.id))
+        : shapes.findLastIndex((s) => chosenIds.includes(s.id));
       const next = event.shiftKey ? index - 1 : index + 1;
       // Past either end, Tab leaves the surface for the buttons as usual.
       if (index !== -1 && (next < 0 || next >= shapes.length)) {
@@ -1003,20 +1468,28 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     }
     if ((key === "Enter" || key === "F2") && onCanvas) {
       done();
-      if (selected && (selected.kind === "shape" || selected.kind === "text")) {
+      if (
+        selected &&
+        (selected.kind === "shape" || selected.kind === "text" || selected.kind === "line")
+      ) {
         editText(selected);
       } else if (key === "F2") {
         return;
       } else if (tool === "text") {
-        setTyping({ mode: "label", x: 0.4, y: 0.45, id: null, text: "" });
+        setTyping({
+          mode: "label",
+          ...(options.centre?.() ?? { x: 0.4, y: 0.45 }),
+          id: null,
+          text: "",
+        });
       } else {
         const spec = specFor(tool);
-        if (spec) addMark(placedShape(spec, look(), markup.shapes));
+        if (spec) addMark(placedHere(spec));
         else if (markup.shapes.length === 0) announce(T.noMarks);
       }
       return;
     }
-    if ((key === "Delete" || key === "Backspace") && selected) {
+    if ((key === "Delete" || key === "Backspace") && chosen.length > 0) {
       done();
       removeSelected();
       return;
@@ -1031,7 +1504,7 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
       restyle({ colour: MARKUP_COLOURS[Number(key) - 1]! });
     } else if (lower === "f" && picture) {
       done();
-      turn(flipMarkup(markup));
+      flipPicture();
     } else if (lower === "s") {
       done();
       setGalleryOpen(true);
@@ -1067,6 +1540,7 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     out,
     pixelRatio,
     tool,
+    setTool,
     shapeItem,
     lineItem,
     lastGallery,
@@ -1078,9 +1552,14 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     fill,
     redactStyle,
     selected,
+    chosen,
     selectedId,
     setSelectedId,
     selectMark,
+    arrange,
+    jump,
+    setLineJump,
+    claims,
     gesture,
     setGesture,
     hoverCursor,
@@ -1093,6 +1572,7 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     restyle,
     changeSelected,
     addMark,
+    addMarks,
     removeSelected,
     duplicateSelected,
     copySelected,
@@ -1107,6 +1587,8 @@ export function useMarkupBoard(options: MarkupBoardOptions) {
     undo,
     redo,
     turn,
+    turnPicture,
+    flipPicture,
     clear,
     escape,
     handleKey,
@@ -1140,7 +1622,7 @@ export function MarkupTools({
     tool === "line" || (tool !== "shape" && board.lastGallery === "line")
       ? board.lineItem
       : board.shapeItem;
-  const showFill = tool === "shape" || selected?.kind === "shape";
+  const showFill = tool === "shape" || board.chosen.some((s) => s.kind === "shape");
   const shownFill = selected?.kind === "shape" ? selected.fill : board.fill;
   const showRedactStyle = picture && (tool === "redact" || selected?.kind === "redact");
   const shownRedact = selected?.kind === "redact" ? selected.style : board.redactStyle;
@@ -1257,6 +1739,11 @@ export function MarkupTools({
         </div>
       ) : null}
 
+      {tool === "line" || board.chosen.some((s) => s.kind === "line") ? (
+        <LineMenu board={board} />
+      ) : null}
+      {board.chosen.length > 0 ? <ArrangeMenu board={board} /> : null}
+
       <div className="ml-auto flex items-center gap-0.5">
         <button
           type="button"
@@ -1292,7 +1779,7 @@ export function MarkupTools({
               aria-label={T.rotateLeft}
               aria-keyshortcuts="Control+["
               data-testid="markup-rotate-left"
-              onClick={() => board.turn(rotateMarkup(board.markup, false))}
+              onClick={() => board.turnPicture(false)}
               className={markupIconButton}
             >
               <MarkupIcon>
@@ -1305,7 +1792,7 @@ export function MarkupTools({
               aria-label={T.rotateRight}
               aria-keyshortcuts="Control+]"
               data-testid="markup-rotate-right"
-              onClick={() => board.turn(rotateMarkup(board.markup, true))}
+              onClick={() => board.turnPicture(true)}
               className={markupIconButton}
             >
               <MarkupIcon>
@@ -1317,7 +1804,7 @@ export function MarkupTools({
               type="button"
               aria-label={T.flip}
               aria-keyshortcuts="F"
-              onClick={() => board.turn(flipMarkup(board.markup))}
+              onClick={() => board.flipPicture()}
               className={markupIconButton}
             >
               <MarkupIcon>
@@ -1334,7 +1821,7 @@ export function MarkupTools({
           aria-label={T.duplicate}
           aria-keyshortcuts="Control+D"
           data-testid="markup-duplicate"
-          disabled={!selected}
+          disabled={board.chosen.length === 0}
           onClick={board.duplicateSelected}
           className={markupIconButton}
         >
@@ -1348,7 +1835,7 @@ export function MarkupTools({
           aria-label={T.deleteMark}
           aria-keyshortcuts="Delete"
           data-testid="markup-delete"
-          disabled={!selected}
+          disabled={board.chosen.length === 0}
           onClick={board.removeSelected}
           className={`${markupIconButton} hover:text-danger`}
         >
@@ -1372,6 +1859,136 @@ export function MarkupTools({
   );
 }
 
+/** The kinds of jump, and none. */
+const JUMP_CHOICES = [null, ...LINE_JUMPS] as const;
+
+/** The line picked, or the next one: its words, and how it gets over the lines it crosses. */
+function LineMenu({ board }: { board: MarkupBoard }) {
+  const line = board.selected?.kind === "line" ? board.selected : null;
+  const jump = line ? (line.jump ?? null) : board.jump;
+  return (
+    <Menu
+      label={T.arrange.line}
+      trigger={T.arrange.line}
+      triggerClassName={buttonClass("secondary", "mini")}
+      testId="markup-line-menu"
+      align="start"
+    >
+      {line ? (
+        <>
+          <MenuButton
+            testId="markup-line-text"
+            shortcut={{ label: "F2", keys: "F2" }}
+            onClick={() => requestAnimationFrame(() => board.editText(line))}
+          >
+            {line.text ? T.menu.editText : T.arrange.addText}
+          </MenuButton>
+          <MenuSeparator />
+        </>
+      ) : null}
+      {JUMP_CHOICES.map((j) => (
+        <MenuButton
+          key={j ?? "none"}
+          checked={jump === j}
+          testId={`markup-jump-${j ?? "none"}`}
+          onClick={() => board.setLineJump(j)}
+        >
+          {T.arrange.jumps[j ?? "none"]}
+        </MenuButton>
+      ))}
+    </Menu>
+  );
+}
+
+const JOIN_ROUTES: LineRoute[] = ["straight", "elbow", "curve"];
+const isAcross = (how: Alignment) => how === "left" || how === "centre" || how === "right";
+
+/** Joining, grouping, turning, lining up and spacing, in the toolbar and the right-click menu. */
+function ArrangeItems({ board }: { board: MarkupBoard }) {
+  const { arrange, options } = board;
+  // One mark on a page that grows has no bottom to line up with.
+  const sides = ALIGNMENTS.filter(
+    (how) => arrange.canAlign && (board.chosen.length > 1 || !options.keepInside || isAcross(how)),
+  );
+  return (
+    <>
+      {arrange.canJoin ? (
+        <>
+          {JOIN_ROUTES.map((route) => (
+            <MenuButton
+              key={route}
+              testId={`markup-join-${route}`}
+              onClick={() => arrange.join(route)}
+            >
+              {T.arrange.join[route]}
+            </MenuButton>
+          ))}
+          <MenuSeparator />
+        </>
+      ) : null}
+      {arrange.canGroup ? (
+        <MenuButton
+          testId="markup-group"
+          shortcut={{ label: "Ctrl+G", keys: "Control+G" }}
+          onClick={arrange.group}
+        >
+          {T.arrange.group}
+        </MenuButton>
+      ) : null}
+      {arrange.canUngroup ? (
+        <MenuButton
+          testId="markup-ungroup"
+          shortcut={{ label: "Ctrl+Shift+G", keys: "Control+Shift+G" }}
+          onClick={arrange.ungroup}
+        >
+          {T.arrange.ungroup}
+        </MenuButton>
+      ) : null}
+      {arrange.canTurn ? (
+        <>
+          <MenuButton testId="markup-turn-right" onClick={() => arrange.turn(90)}>
+            {T.arrange.turnRight}
+          </MenuButton>
+          <MenuButton testId="markup-turn-left" onClick={() => arrange.turn(-90)}>
+            {T.arrange.turnLeft}
+          </MenuButton>
+        </>
+      ) : null}
+      {sides.map((how) => (
+        <MenuButton key={how} testId={`markup-align-${how}`} onClick={() => arrange.align(how)}>
+          {T.arrange.align[how]}
+        </MenuButton>
+      ))}
+      {arrange.canSpace ? (
+        <>
+          <MenuButton testId="markup-space-across" onClick={() => arrange.space("across")}>
+            {T.arrange.spaceAcross}
+          </MenuButton>
+          <MenuButton testId="markup-space-down" onClick={() => arrange.space("down")}>
+            {T.arrange.spaceDown}
+          </MenuButton>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function ArrangeMenu({ board }: { board: MarkupBoard }) {
+  const { arrange } = board;
+  if (!arrange.canTurn && !arrange.canAlign && !arrange.canGroup) return null;
+  return (
+    <Menu
+      label={T.arrange.title}
+      trigger={T.arrange.title}
+      triggerClassName={buttonClass("secondary", "mini")}
+      testId="markup-arrange"
+      align="start"
+    >
+      <ArrangeItems board={board} />
+    </Menu>
+  );
+}
+
 /**
  * The surface: the canvas that takes the pointer and the keys (and shows the selection, handles
  * and connection points), with `under` beneath it and the text boxes for words over it.
@@ -1381,11 +1998,14 @@ export function MarkupSurface({
   label,
   under,
   className = "",
+  live = true,
 }: {
   board: MarkupBoard;
   label: string;
   under?: ReactNode;
   className?: string;
+  /** Off, the pointer goes through to what lies under the marks (a page's writing). */
+  live?: boolean;
 }) {
   const { display, out, typing, tool, pixelRatio, attachCanvas } = board;
   // The canvas is the surface's own; the board is told where it is once it is there.
@@ -1395,6 +2015,9 @@ export function MarkupSurface({
   });
   useEffect(() => () => attachCanvas(null), [attachCanvas]);
   if (!display || !out) return null;
+  const typingLine =
+    typing?.mode === "line" ? board.markup.shapes.find((s) => s.id === typing.id) : undefined;
+  const lineAt = typingLine?.kind === "line" ? lineWords(typingLine, display) : null;
   const typingShape =
     typing?.mode === "shape" ? board.markup.shapes.find((s) => s.id === typing.id) : undefined;
   return (
@@ -1405,7 +2028,7 @@ export function MarkupSurface({
       {under}
       <canvas
         ref={canvasRef}
-        tabIndex={0}
+        tabIndex={live || board.markup.shapes.length > 0 ? 0 : -1}
         role="application"
         aria-label={label}
         data-testid="markup-canvas"
@@ -1416,7 +2039,7 @@ export function MarkupSurface({
         onPointerLeave={board.onPointerLeave}
         onDoubleClick={board.onDoubleClick}
         onContextMenu={board.onContextMenu}
-        className={`absolute inset-0 block size-full touch-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+        className={`absolute inset-0 block size-full ${live ? "pointer-events-auto touch-none" : "pointer-events-none"} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
           board.hoverCursor ??
           (tool === "select"
             ? "cursor-default"
@@ -1440,12 +2063,32 @@ export function MarkupSurface({
               board.commitText();
             }
           }}
-          className="absolute h-8 min-w-40 rounded-md border border-accent bg-surface/95 px-2 text-sm shadow-sm outline-none"
+          className="pointer-events-auto absolute h-8 min-w-40 rounded-md border border-accent bg-surface/95 px-2 text-sm shadow-sm outline-none"
           style={{
             left: typing.x * display.width,
             top: typing.y * display.height,
             color: MARKUP_HEX[board.colour === "white" ? "ink" : board.colour],
           }}
+        />
+      ) : null}
+      {typing?.mode === "line" && lineAt ? (
+        <input
+          autoFocus
+          aria-label={T.arrange.lineText}
+          data-testid="markup-line-words"
+          maxLength={MARKUP_TEXT_MAX}
+          value={typing.text}
+          onChange={(e) => board.setTyping({ ...typing, text: e.target.value })}
+          onBlur={board.commitText}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              board.commitText();
+            }
+          }}
+          className="pointer-events-auto absolute h-8 w-44 -translate-x-1/2 -translate-y-1/2 rounded-md border border-accent bg-surface/95 px-2 text-center text-sm shadow-sm outline-none"
+          style={{ left: lineAt.x, top: lineAt.y }}
         />
       ) : null}
       {typing?.mode === "shape" && typingShape?.kind === "shape" ? (
@@ -1465,7 +2108,7 @@ export function MarkupSurface({
               board.commitText();
             }
           }}
-          className="absolute resize-none overflow-hidden rounded-sm border border-dashed border-accent bg-transparent p-1 text-center leading-tight font-semibold outline-none"
+          className="pointer-events-auto absolute resize-none overflow-hidden rounded-sm border border-dashed border-accent bg-transparent p-1 text-center leading-tight font-semibold outline-none"
           style={{
             left: typingShape.x * display.width,
             top: typingShape.y * display.height,
@@ -1477,6 +2120,7 @@ export function MarkupSurface({
                 (textSize(typingShape, out) / pixelRatio) * 0.7,
             ),
             fontSize: textSize(typingShape, out) / pixelRatio,
+            transform: angleOf(typingShape) ? `rotate(${angleOf(typingShape)}deg)` : undefined,
             color:
               typingShape.fill === "solid"
                 ? undefined
@@ -1497,15 +2141,24 @@ export function MarkupMenu({
   board,
   surfaceLabel,
   container,
+  extra,
 }: {
   board: MarkupBoard;
+  /** The host's own choices for a mark. */
+  extra?: (mark: MarkupShape) => ReactNode;
   surfaceLabel: string;
   container?: HTMLElement | null;
 }) {
   const { menu, clipboard } = board;
   if (!menu) return null;
   const menuMark = menu.id ? (board.markup.shapes.find((s) => s.id === menu.id) ?? null) : null;
-  const canPaste = clipboard !== null && (board.options.picture || clipboard.kind !== "redact");
+  const several = board.chosen.length > 1;
+  const menuLabel = (mark: MarkupShape) =>
+    several ? T.picked(board.chosen.length) : T.menu.mark(kindName(mark));
+  const canPaste =
+    clipboard?.marks.some((s) =>
+      board.options.picture ? s.kind !== "image" : s.kind !== "redact",
+    ) ?? false;
   const pasteItem = canPaste ? (
     <MenuButton
       testId="markup-menu-paste"
@@ -1518,13 +2171,14 @@ export function MarkupMenu({
   return (
     <ContextMenu
       at={menu}
-      label={menuMark ? T.menu.mark(kindName(menuMark)) : surfaceLabel}
+      label={menuMark ? menuLabel(menuMark) : surfaceLabel}
       onClose={() => board.setMenu(null)}
       container={container}
     >
       {menuMark ? (
         <>
-          {menuMark.kind === "shape" || menuMark.kind === "text" ? (
+          {!several &&
+          (menuMark.kind === "shape" || menuMark.kind === "text" || menuMark.kind === "line") ? (
             <MenuButton
               testId="markup-menu-edit-text"
               shortcut={{ label: "F2", keys: "F2" }}
@@ -1556,6 +2210,9 @@ export function MarkupMenu({
           >
             {T.menu.duplicate}
           </MenuButton>
+          {several ? null : extra?.(menuMark)}
+          <MenuSeparator />
+          <ArrangeItems board={board} />
           <MenuSeparator />
           {ORDER_ITEMS.map(([order, label, keys]) => (
             <MenuButton
@@ -1568,7 +2225,7 @@ export function MarkupMenu({
             </MenuButton>
           ))}
           <MenuSeparator />
-          {menuMark.kind === "shape" || menuMark.kind === "line" ? (
+          {!several && (menuMark.kind === "shape" || menuMark.kind === "line") ? (
             <MenuButton
               testId="markup-menu-change-shape"
               shortcut={{ label: "S", keys: "S" }}
@@ -1589,8 +2246,19 @@ export function MarkupMenu({
                 </MenuButton>
               ))
             : null}
-          {menuMark.kind === "line" ? (
+          {!several && menuMark.kind === "line" ? (
             <>
+              {JUMP_CHOICES.map((j) => (
+                <MenuButton
+                  key={j ?? "none"}
+                  checked={(menuMark.jump ?? null) === j}
+                  testId={`markup-menu-jump-${j ?? "none"}`}
+                  onClick={() => board.setLineJump(j)}
+                >
+                  {T.arrange.jumps[j ?? "none"]}
+                </MenuButton>
+              ))}
+              <MenuSeparator />
               {LINE_HEADS.map((h) => (
                 <MenuButton
                   key={h}

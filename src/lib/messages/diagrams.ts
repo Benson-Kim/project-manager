@@ -174,6 +174,13 @@ export const markup = {
     resize: "Resize drawing",
     resized: (width: number, height: number) => `Drawing ${width} by ${height}`,
   },
+  /** Shapes and pictures on a notes page itself (ADR-0095). */
+  page: {
+    label: (words: string) =>
+      words ? `On the page: ${words.length > 60 ? `${words.slice(0, 59)}…` : words}` : "Page",
+    surface: "Page",
+    lift: "Move onto the page",
+  },
   title: (name: string) => `Mark up ${name}`,
   untitled: "picture",
   tools: "Tools",
@@ -188,6 +195,7 @@ export const markup = {
     text: "Text",
     step: "Step",
     redact: "Redact",
+    image: "Picture",
   },
   shapes: "Shapes",
   /** The shape gallery's sections and every choice in it, by gallery key. */
@@ -381,6 +389,41 @@ export const markup = {
     colours: "Colour",
     delete: "Delete",
   },
+  /** Several marks handled together, and lines between them (ADR-0095). */
+  arrange: {
+    title: "Arrange",
+    group: "Group",
+    ungroup: "Ungroup",
+    grouped: (count: number) => `${count} items grouped`,
+    ungrouped: "Group taken apart",
+    turnRight: "Turn right 90°",
+    turnLeft: "Turn left 90°",
+    align: {
+      left: "Align left",
+      centre: "Align centre",
+      right: "Align right",
+      top: "Align top",
+      middle: "Align middle",
+      bottom: "Align bottom",
+    },
+    spaceAcross: "Space evenly across",
+    spaceDown: "Space evenly down",
+    join: {
+      straight: "Connect with a straight arrow",
+      elbow: "Connect with a cornered arrow",
+      curve: "Connect with a curved arrow",
+    },
+    line: "Line",
+    addText: "Add text",
+    lineText: "Text on the line",
+    jumps: {
+      none: "No jump over lines",
+      arc: "Arc over lines",
+      gap: "Gap at lines",
+      square: "Square over lines",
+    },
+  },
+  picked: (count: number) => (count === 1 ? "1 item selected" : `${count} items selected`),
   copied: "Mark copied",
   connected: (kind: string) => `Connected to ${kind}`,
   /** Said when the keyboard moves through the marks, adds one or takes one away. */

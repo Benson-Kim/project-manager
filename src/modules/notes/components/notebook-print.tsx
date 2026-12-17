@@ -11,6 +11,9 @@ import { PrintedBlocks } from "./notebook/printed-blocks";
 
 const M = messages.notes;
 
+/** An A4 sheet's width between the margins below, in CSS pixels. */
+const PRINT_COLUMN = 702;
+
 /*
  * Portrait A4 as a named page, so the Gantt keeps its landscape @page. Each tab
  * starts on a new sheet; a heading never ends a sheet. A page's own headings
@@ -54,7 +57,7 @@ export function NotebookPrint({ workspace }: { workspace: NoteWorkspace }) {
 
       <article className="flex flex-col gap-8" data-testid="printed-note">
         <h1 className="text-3xl font-semibold wrap-anywhere">{note.Title ?? M.untitled}</h1>
-        {tabs.length === 0 ? (
+        {tabs.length === 0 && sections.length === 0 ? (
           <p className="text-sm text-ink-muted">{M.noPages}</p>
         ) : (
           groupPages(sections, tabs).map(({ section, pages }) => (
@@ -68,6 +71,9 @@ export function NotebookPrint({ workspace }: { workspace: NoteWorkspace }) {
                 <h2 className="border-b border-line pb-1 text-2xl font-semibold wrap-anywhere">
                   {section.Title}
                 </h2>
+              ) : null}
+              {section && pages.length === 0 ? (
+                <p className="text-sm text-ink-muted">{M.emptyTab}</p>
               ) : null}
               {pages.map((page, index) => {
                 const layout = parsePageLayout(page.LayoutJson, page.Content);
@@ -95,6 +101,8 @@ export function NotebookPrint({ workspace }: { workspace: NoteWorkspace }) {
                     <PrintedBlocks
                       blocks={layout.blocks}
                       views={blockViews([page])[page.NoteTabId] ?? {}}
+                      marks={layout.marks}
+                      width={PRINT_COLUMN}
                     />
                   </section>
                 );

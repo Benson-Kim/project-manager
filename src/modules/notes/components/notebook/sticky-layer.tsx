@@ -31,7 +31,10 @@ export function StickyLayer({
 }) {
   const [opened, setOpened] = useState<readonly string[]>([]);
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 overflow-visible">
+    <div
+      data-page-canvas-controls=""
+      className="pointer-events-none absolute inset-0 z-20 overflow-visible"
+    >
       {notes.map((note) =>
         note.hidden && !opened.includes(note.id) ? (
           <FoldedNote

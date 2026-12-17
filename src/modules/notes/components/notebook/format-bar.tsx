@@ -83,6 +83,8 @@ export interface FormatBarProps {
   onRemoveTabs: () => void;
   canCreate: boolean;
   canUpdate: boolean;
+  /** There is a page open to write on; an empty tab or note has none. */
+  canWrite: boolean;
   canDelete: boolean;
   layout: PageLayout;
   onFontFamily: (family: PageFontFamily) => void;
@@ -197,7 +199,7 @@ function Tabs({
   const [menu, setMenu] = useState<{ sectionId: number; at: { x: number; y: number } } | null>(
     null,
   );
-  const canRemoveOne = canDelete && sections.length > 1;
+  const canRemoveOne = canDelete;
   const menuAt = menu ? sections.findIndex((s) => s.NoteSectionId === menu.sectionId) : -1;
   const menuTab = menuAt >= 0 ? sections[menuAt] : undefined;
 
@@ -429,7 +431,7 @@ function Controls({
   layout,
   onFontFamily,
   onFontSize,
-  canUpdate,
+  canWrite,
   popover,
   onOpen,
   onAddSticky,
@@ -443,7 +445,7 @@ function Controls({
   const shared = useSharedToolbar();
   const [busy, setBusy] = useState(false);
 
-  if (!canUpdate) return <div />;
+  if (!canWrite) return <div />;
 
   const uploadOwn = async (file: File | undefined) => {
     if (!file || busy) return;
@@ -689,7 +691,7 @@ function Pages({
   onClose: () => void;
 }) {
   const activePage = pages[pageIndex];
-  const lastOfTab = activeSectionId !== null && pages.length <= 1;
+  const otherTabs = sections.filter((s) => s.NoteSectionId !== activeSectionId);
   return (
     // ml-auto keeps the page switcher at the right even when the strip wraps onto another row,
     // so its popover opens over the sheet and never off the edge of the column.
@@ -845,8 +847,8 @@ function Pages({
                   onClose();
                   if (activePage) onDeletePage(activePage.NoteTabId);
                 }}
-                disabled={!activePage || lastOfTab || pages.length <= 1}
-                title={lastOfTab ? M.lastPageOfTab : M.deletePage}
+                disabled={!activePage}
+                title={M.deletePage}
                 aria-label={M.deletePage}
                 data-testid="note-page-delete"
                 className={`${TAB_ACTION} hover:text-rose-500`}
@@ -861,7 +863,7 @@ function Pages({
               <span className="text-[11px] text-slate-500">{M.moveToTab}</span>
               <select
                 value=""
-                disabled={lastOfTab}
+                disabled={!activePage || otherTabs.length === 0}
                 onChange={(e) => {
                   const id = Number(e.target.value);
                   onClose();
@@ -872,13 +874,11 @@ function Pages({
                 className="cursor-pointer rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700 focus:outline-none disabled:opacity-40 dark:bg-slate-800 dark:text-slate-200"
               >
                 <option value="">{M.moveToTab}</option>
-                {sections
-                  .filter((s) => s.NoteSectionId !== activeSectionId)
-                  .map((s) => (
-                    <option key={s.NoteSectionId} value={s.NoteSectionId}>
-                      {s.Title}
-                    </option>
-                  ))}
+                {otherTabs.map((s) => (
+                  <option key={s.NoteSectionId} value={s.NoteSectionId}>
+                    {s.Title}
+                  </option>
+                ))}
               </select>
             </div>
           ) : null}

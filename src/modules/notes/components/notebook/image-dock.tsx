@@ -103,6 +103,8 @@ export interface ImageDockProps {
   onCrop: () => void;
   onMarkUp: () => void;
   onPair: () => void;
+  /** Off the text and onto the page, to be put anywhere and grouped with shapes. */
+  onFree: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }
@@ -125,6 +127,7 @@ export function ImageDock({
   onCrop,
   onMarkUp,
   onPair,
+  onFree,
   onDuplicate,
   onDelete,
 }: ImageDockProps) {
@@ -212,6 +215,16 @@ export function ImageDock({
               className="min-h-7 rounded-xl px-2 py-1.5 font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-600/20"
             >
               {M.pair.replace("⋮⋮ ", "")}
+            </button>
+          )}
+          {inBento ? null : (
+            <button
+              type="button"
+              onClick={onFree}
+              data-testid="picture-onto-page"
+              className="min-h-7 rounded-xl px-2 py-1.5 whitespace-nowrap text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              {M.pictureOntoPage}
             </button>
           )}
         </div>

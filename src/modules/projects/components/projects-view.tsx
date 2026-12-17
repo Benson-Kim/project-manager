@@ -172,13 +172,20 @@ export const projectColumns: DataViewColumn<Row>[] = [
 
 const H = governanceMessages.portfolio;
 
+/** Each project's health colour, made by the page: it opens what is behind it. */
+type HealthPills = Readonly<Record<number, React.ReactNode>>;
+const NO_PILLS: HealthPills = {};
+
 /** The read-only health column the toolbar toggle adds; it never takes a datasheet editor. */
-function healthColumn(health: ReadonlyMap<number, PortfolioProjectRow>): DataViewColumn<Row> {
+function healthColumn(
+  health: ReadonlyMap<number, PortfolioProjectRow>,
+  pills: HealthPills,
+): DataViewColumn<Row> {
   return {
     key: "PortfolioHealth",
     header: projectsMessages.healthAndBurn,
     priority: 1,
-    render: (r) => <ProjectHealthBadges row={health.get(r.ProjectId)} />,
+    render: (r) => <ProjectHealthBadges row={health.get(r.ProjectId)} pill={pills[r.ProjectId]} />,
   };
 }
 
@@ -220,12 +227,14 @@ export function ProjectsView({
   newProjectAction,
   fromTemplateAction,
   portfolioHealth,
+  healthPills = NO_PILLS,
 }: {
   rows: ProjectListRow[];
   /** Shown in the toolbar to people who may create a project. */
   fromTemplateAction?: React.ReactNode;
   /** Health per readable project; null or omitted hides the toggle (the summary did not load). */
   portfolioHealth?: readonly PortfolioProjectRow[] | null;
+  healthPills?: HealthPills;
   /** Shows the datasheet's new-entry row. */
   canCreate: boolean;
   totalCount: number;
@@ -246,9 +255,9 @@ export function ProjectsView({
   const shownColumns = useMemo(
     () =>
       healthOn
-        ? [projectColumns[0]!, healthColumn(health), ...projectColumns.slice(1)]
+        ? [projectColumns[0]!, healthColumn(health, healthPills), ...projectColumns.slice(1)]
         : projectColumns,
-    [healthOn, health],
+    [healthOn, health, healthPills],
   );
 
   return (
@@ -273,7 +282,12 @@ export function ProjectsView({
           </div>
           <ManagerLine row={row} />
           {dateRange(row) ? <p className="text-xs text-ink-muted">{dateRange(row)}</p> : null}
-          {healthOn ? <ProjectHealthBadges row={health.get(row.ProjectId)} /> : null}
+          {healthOn ? (
+            <ProjectHealthBadges
+              row={health.get(row.ProjectId)}
+              pill={healthPills[row.ProjectId]}
+            />
+          ) : null}
         </div>
       )}
       columns={shownColumns}

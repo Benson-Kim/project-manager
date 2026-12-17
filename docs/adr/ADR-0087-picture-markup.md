@@ -1,6 +1,7 @@
 # ADR-0087: Picture Markup in Notes
 
 - Status: Accepted
+- Amended by: ADR-0095 (2026-12-17): shapes and pictures in notes sit on one page-wide canvas
 - Date: 2026-12-11 (amended the same day: connection points, the right-click menu, names on
   hover)
 - Modules: `notes`, `file-storage`

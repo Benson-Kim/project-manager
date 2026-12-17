@@ -33,6 +33,22 @@ test("the dashboard shows the to-do calendar and adds a to-do on a day", async (
   ).toBeVisible();
 });
 
+test("a project's health colour lists its causes, and a cause opens its record", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await closeAlarmToast(page);
+  const list = page.getByTestId("portfolio-watchlist");
+  // Project 2 of the seeds has an open high risk.
+  const row = list.getByRole("row").filter({ has: page.locator('a[href="/projects/2"]') });
+  await row.getByTestId("health-causes-open").click();
+  const risk = page.getByTestId("cause-high-risk").getByTestId("health-cause").first();
+  await expect(risk).toBeVisible({ timeout: 15_000 });
+  await risk.click();
+  await page.waitForURL(/\/projects\/2\/risks-issues\?id=\d+/);
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("PWA manifest is served", async ({ request }) => {
   const res = await request.get("/manifest.webmanifest");
   expect(res.ok()).toBeTruthy();

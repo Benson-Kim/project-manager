@@ -1,10 +1,13 @@
 import {
+  angleOf,
   boxFrom,
+  CHAR_WIDTH,
   fillColour,
-  lineAxes,
+  lineDrawing,
+  lineWords,
   MARKUP_HEX,
+  middleOf,
   ON_HEX,
-  headSize,
   scaleMarks,
   shapeDef,
   stepRadius,
@@ -14,7 +17,7 @@ import {
   type Size,
 } from "./markup";
 import { MARKUP_SHAPES_MAX, markupShapeSchema, type MarkupShape } from "./schema";
-import { lineAngles, linePath, type GalleryItem } from "./shape-catalogue";
+import type { GalleryItem } from "./shape-catalogue";
 
 /**
  * A drawing in text (ADR-0088): the gallery's shapes, lines, pen strokes, labels and steps on a
@@ -58,7 +61,7 @@ export function parseDrawing(json: string | null | undefined): MarkupShape[] | n
 }
 
 /** A stored size: whole pixels within the bounds, or null. */
-export function drawingSide(value: string | number | null | undefined, axis: keyof Size) {
+export function drawingSide(value: string | number | null | undefined, axis: "width" | "height") {
   const n = typeof value === "number" ? value : Number(String(value ?? "").trim());
   if (!Number.isFinite(n) || String(value ?? "").trim() === "") return null;
   return Math.round(Math.min(DRAWING_MAX[axis], Math.max(DRAWING_MIN[axis], n)));
@@ -84,7 +87,7 @@ export function resizeDrawing(
         ? [s.x1, s.y1, s.x2, s.y2]
         : s.kind === "pen"
           ? s.points
-          : s.kind === "shape" || s.kind === "redact"
+          : s.kind === "shape" || s.kind === "redact" || s.kind === "image"
             ? [s.x, s.y, s.w, s.h]
             : [s.x, s.y];
     if (!values.every(inside)) return null;
@@ -144,8 +147,6 @@ export function placeInDrawing(
 }
 
 const FONT = "ui-sans-serif, system-ui, sans-serif";
-/** About how wide a character of the words is, as a share of the font size (600 weight). */
-const CHAR_WIDTH = 0.58;
 
 const n = (value: number) => String(Math.round(value * 100) / 100);
 
@@ -155,7 +156,7 @@ const n = (value: number) => String(Math.round(value * 100) / 100);
  * and the text's copy builds it in the document: never markup parsed from a string.
  */
 export interface SvgElement {
-  tag: "svg" | "path" | "polyline" | "circle" | "text" | "tspan";
+  tag: "svg" | "g" | "path" | "polyline" | "circle" | "text" | "tspan" | "image";
   attrs: Record<string, string>;
   children: (SvgElement | string)[];
 }
@@ -180,33 +181,55 @@ function head(x: number, y: number, angle: number, size: number, colour: string)
   });
 }
 
-function lineSvg(shape: Extract<MarkupShape, { kind: "line" }>, out: Size): SvgElement[] {
+/** Words on lines of their own, centred at (x, y). */
+function rowsSvg(
+  rows: readonly string[],
+  x: number,
+  y: number,
+  size: number,
+  look: Record<string, string | number | undefined>,
+): SvgElement {
+  const top = y - ((rows.length - 1) * size * 1.25) / 2;
+  return el(
+    "text",
+    {
+      "text-anchor": "middle",
+      "dominant-baseline": "central",
+      "font-size": size,
+      "font-weight": 600,
+      ...look,
+    },
+    rows.map((row, i) => el("tspan", { x, y: top + i * size * 1.25 }, [row])),
+  );
+}
+
+function lineSvg(
+  shape: Extract<MarkupShape, { kind: "line" }>,
+  out: Size,
+  all: readonly MarkupShape[],
+): SvgElement[] {
   const colour = MARKUP_HEX[shape.colour];
-  const tipStart = [shape.x1 * out.width, shape.y1 * out.height] as const;
-  const tipEnd = [shape.x2 * out.width, shape.y2 * out.height] as const;
-  let [x1, y1] = tipStart;
-  let [x2, y2] = tipEnd;
-  const axes = lineAxes(shape);
-  const angles = lineAngles(x1, y1, x2, y2, shape.route, axes);
-  const size = headSize(shape, out);
-  // An end with a head stops short of the point, so the head stays sharp (as on a picture).
-  const trim = Math.hypot(x2 - x1, y2 - y1) > size * 1.5 ? size * 0.6 : 0;
-  if (shape.heads !== "none") {
-    x2 -= Math.cos(angles.end) * trim;
-    y2 -= Math.sin(angles.end) * trim;
-  }
-  if (shape.heads === "both") {
-    x1 -= Math.cos(angles.start) * trim;
-    y1 -= Math.sin(angles.start) * trim;
-  }
-  const d = linePath(+n(x1), +n(y1), +n(x2), +n(y2), shape.route, axes);
-  const parts = [
-    el("path", { d, fill: "none", stroke: colour, "stroke-width": strokeWidth(shape, out) }),
+  const drawn = lineDrawing(shape, out, all);
+  const words = lineWords(shape, out);
+  return [
+    el("path", {
+      d: drawn.d,
+      fill: "none",
+      stroke: colour,
+      "stroke-width": strokeWidth(shape, out),
+    }),
+    ...drawn.heads.map((at) => head(at.x, at.y, at.angle, drawn.head, colour)),
+    ...(words.rows.length > 0
+      ? [
+          rowsSvg(words.rows, words.x, words.y, words.size, {
+            fill: colour,
+            stroke: ON_HEX[shape.colour],
+            "stroke-width": words.size / 4,
+            "paint-order": "stroke",
+          }),
+        ]
+      : []),
   ];
-  if (shape.heads !== "none") parts.push(head(tipEnd[0], tipEnd[1], angles.end, size, colour));
-  if (shape.heads === "both")
-    parts.push(head(tipStart[0], tipStart[1], angles.start, size, colour));
-  return parts;
 }
 
 /** How many numbers each path command takes. */
@@ -293,19 +316,9 @@ function shapeSvg(shape: Extract<MarkupShape, { kind: "shape" }>, out: Size): Sv
   if (!words) return parts;
   const size = textSize(shape, out);
   const lines = wrapLines(words, Math.max(size, w * 0.76), (s) => s.length * size * CHAR_WIDTH);
-  const lineHeight = size * 1.25;
-  const top = h / 2 - ((lines.length - 1) * lineHeight) / 2;
-  const text = el(
-    "text",
-    {
-      "text-anchor": "middle",
-      "dominant-baseline": "central",
-      "font-size": size,
-      "font-weight": 600,
-      fill: shape.fill === "solid" ? ON_HEX[shape.colour] : colour,
-    },
-    lines.map((line, i) => el("tspan", { x: w / 2, y: top + i * lineHeight }, [line])),
-  );
+  const text = rowsSvg(lines, w / 2, h / 2, size, {
+    fill: shape.fill === "solid" ? ON_HEX[shape.colour] : colour,
+  });
   // Its own viewport keeps the words inside the shape's box.
   parts.push(
     el("svg", { x, y, width: Math.max(1, w), height: Math.max(1, h), overflow: "hidden" }, [text]),
@@ -313,13 +326,22 @@ function shapeSvg(shape: Extract<MarkupShape, { kind: "shape" }>, out: Size): Sv
   return parts;
 }
 
-function markSvg(shape: MarkupShape, out: Size): SvgElement[] {
+/** One mark's elements, turned about its middle when it is turned. */
+function markSvg(shape: MarkupShape, out: Size, all: readonly MarkupShape[]): SvgElement[] {
+  const parts = uprightSvg(shape, out, all);
+  const turn = angleOf(shape);
+  if (!turn) return parts;
+  const [cx, cy] = middleOf(shape, out);
+  return [el("g", { transform: `rotate(${n(turn)} ${n(cx)} ${n(cy)})` }, parts)];
+}
+
+function uprightSvg(shape: MarkupShape, out: Size, all: readonly MarkupShape[]): SvgElement[] {
   const colour = MARKUP_HEX[shape.colour];
   const W = out.width;
   const H = out.height;
   switch (shape.kind) {
     case "line":
-      return lineSvg(shape, out);
+      return lineSvg(shape, out, all);
     case "shape":
       return shapeSvg(shape, out);
     case "pen": {
@@ -390,6 +412,18 @@ function markSvg(shape: MarkupShape, out: Size): SvgElement[] {
         ),
       ];
     }
+    case "image":
+      // Only ever one of the app's own stored pictures: the schema takes no other address.
+      return [
+        el("image", {
+          href: shape.src,
+          x: shape.x * W,
+          y: shape.y * H,
+          width: shape.w * W,
+          height: shape.h * H,
+          preserveAspectRatio: "none",
+        }),
+      ];
     case "redact":
       return [];
   }
@@ -402,7 +436,12 @@ export const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
  * the gallery's own outlines, so it carries nothing anyone typed but the words, as text. It
  * scales with the column it sits in, keeping its proportions.
  */
-export function drawingSvg(shapes: readonly MarkupShape[], size: Size, label: string): SvgElement {
+export function drawingSvg(
+  shapes: readonly MarkupShape[],
+  size: Size,
+  label: string,
+  overflow: "hidden" | "visible" = "hidden",
+): SvgElement {
   return el(
     "svg",
     {
@@ -412,12 +451,12 @@ export function drawingSvg(shapes: readonly MarkupShape[], size: Size, label: st
       height: size.height,
       role: "img",
       "aria-label": label,
-      overflow: "hidden",
+      overflow,
       "font-family": FONT,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
     },
-    shapes.flatMap((shape) => markSvg(shape, size)),
+    shapes.flatMap((shape) => markSvg(shape, size, shapes)),
   );
 }
 
@@ -437,7 +476,12 @@ export function svgMarkup(node: SvgElement | string): string {
 /** The words of a drawing, for its accessible name: what its shapes and labels say. */
 export function drawingWords(shapes: readonly MarkupShape[]): string {
   return shapes
-    .map((s) => (s.kind === "shape" || s.kind === "text" ? s.text.trim() : ""))
+    .map((s) => {
+      if (s.kind === "image") return s.alt?.trim() ?? "";
+      return s.kind === "shape" || s.kind === "text" || s.kind === "line"
+        ? (s.text?.trim() ?? "")
+        : "";
+    })
     .filter(Boolean)
     .join(", ");
 }
