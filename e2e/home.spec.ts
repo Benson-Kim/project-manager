@@ -49,6 +49,25 @@ test("a project's health colour lists its causes, and a cause opens its record",
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
+test("health causes that cannot be read say so, and Try again reads them", async ({ page }) => {
+  await page.goto("/");
+  await closeAlarmToast(page);
+  const row = page
+    .getByTestId("portfolio-watchlist")
+    .getByRole("row")
+    .filter({ has: page.locator('a[href="/projects/2"]') });
+  // Every action fails while the server is away; the page's own background ones are caught too.
+  await page.route("**/*", (route) =>
+    route.request().headers()["next-action"] ? route.abort() : route.fallback(),
+  );
+  await row.getByTestId("health-causes-open").click();
+  const causes = page.getByTestId("health-causes");
+  await expect(causes.getByRole("alert")).toBeVisible();
+  await page.unroute("**/*");
+  await causes.getByRole("button", { name: "Try again" }).click();
+  await expect(causes.getByTestId("cause-high-risk")).toBeVisible({ timeout: 15_000 });
+});
+
 test("PWA manifest is served", async ({ request }) => {
   const res = await request.get("/manifest.webmanifest");
   expect(res.ok()).toBeTruthy();

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
+import { ErrorState } from "@/components/ui/states";
 import { formatDate } from "@/lib/format";
+import { errors as errorsMessages } from "@/lib/messages/common";
 import { governance } from "@/lib/messages/governance";
 import { projectOverviewHref } from "@/lib/project-links";
 import { listHealthCausesAction } from "../actions";
@@ -13,6 +15,8 @@ import { RagPill } from "./rag-pill";
 import { governanceReportHref } from "./report-links";
 
 const M = governance.causes;
+/** A busy database can take half a minute to answer; past this the wait says so. */
+const SLOW_AFTER_MS = 5_000;
 
 interface CauseLink {
   href: string;
@@ -93,7 +97,15 @@ export function HealthCauses({
   const [open, setOpen] = useState(false);
   const [causes, setCauses] = useState<HealthCause[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
   const asked = useRef(0);
+  const reading = open && causes === null && error === null;
+
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [reading]);
 
   if (!rag) return <RagPill rag={null} />;
 
@@ -102,10 +114,17 @@ export function HealthCauses({
     setOpen(true);
     setCauses(null);
     setError(null);
-    const result = await listHealthCausesAction({ projectId });
-    if (turn !== asked.current) return;
-    if (result.ok) setCauses(result.data);
-    else setError(result.error.message);
+    setSlow(false);
+    try {
+      const result = await listHealthCausesAction({ projectId });
+      if (turn !== asked.current) return;
+      if (result.ok) setCauses(result.data);
+      else setError(result.error.message);
+    } catch {
+      // The request never got an answer (the app's server restarting): without this the dialog
+      // would say it is reading for good.
+      if (turn === asked.current) setError(errorsMessages.INTERNAL);
+    }
   };
 
   const groups = HEALTH_CAUSES.map((kind) => ({
@@ -134,12 +153,10 @@ export function HealthCauses({
       <Dialog open={open} onOpenChange={setOpen} title={M.title(projectName)}>
         <div data-testid="health-causes" className="flex flex-col gap-4 whitespace-normal">
           {error ? (
-            <p role="alert" className="text-sm text-danger">
-              {error}
-            </p>
+            <ErrorState title={error} onRetry={() => void show()} />
           ) : causes === null ? (
             <p role="status" className="text-sm text-ink-muted">
-              {M.loading}
+              {slow ? M.slow : M.loading}
             </p>
           ) : groups.length === 0 ? (
             <p className="text-sm text-ink-muted">{M.none}</p>
