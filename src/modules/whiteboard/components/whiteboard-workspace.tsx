@@ -149,7 +149,6 @@ export function WhiteboardWorkspace({
   const toolButton = (testId: string, label: string, onClick: () => void) => (
     <Button
       type="button"
-      size="compact"
       variant="secondary"
       data-testid={testId}
       disabled={!board}
@@ -206,7 +205,6 @@ export function WhiteboardWorkspace({
           <ConflictRecoveryButton
             conflict={saver.status === "conflict"}
             recovery={recovery}
-            size="compact"
             testId="whiteboard-reload"
           />
           {toolButton("whiteboard-back-to-content", M.backToContent, () =>
@@ -215,7 +213,6 @@ export function WhiteboardWorkspace({
           {toolButton("whiteboard-print", M.print, () => void printing.print())}
           <Button
             type="button"
-            size="compact"
             variant="secondary"
             aria-pressed={fullscreen.active}
             data-testid="whiteboard-fullscreen"
@@ -226,7 +223,6 @@ export function WhiteboardWorkspace({
           {canEdit ? (
             <Button
               type="button"
-              size="compact"
               variant="secondary"
               data-testid="whiteboard-save-now"
               onClick={() => void saver.saveNow(board?.flush() ?? undefined)}

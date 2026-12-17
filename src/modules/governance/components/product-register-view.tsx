@@ -135,7 +135,7 @@ export function ProductRegisterView({
 
       <section
         aria-label={L.tiles.label}
-        className="grid gap-4 rounded-2xl border border-line bg-surface-raised p-5 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid gap-4 rounded-xl border border-line bg-surface-raised p-pad sm:grid-cols-2 lg:grid-cols-4"
       >
         {tiles.map((tile) => (
           <div key={tile.key} data-testid={`product-tile-${tile.key}`} className="flex flex-col">

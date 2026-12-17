@@ -91,7 +91,7 @@ export async function FinancialView({
 
   if (chosen === null) {
     return (
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 pb-8 sm:px-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 pb-8">
         <PageHeader
           title={M.title}
           action={
@@ -124,7 +124,7 @@ export async function FinancialView({
                   <li key={row.FinancialId}>
                     <Link
                       href={financialTabHref(projectId, tab, row.FinancialId)}
-                      className="flex min-h-11 flex-col gap-1 rounded-md border border-line bg-surface px-4 py-3 hover:bg-surface-raised sm:flex-row sm:items-center sm:gap-4"
+                      className="flex min-h-control flex-col gap-1 rounded-md border border-line bg-surface px-4 py-3 hover:bg-surface-raised sm:flex-row sm:items-center sm:gap-4"
                     >
                       <span className="font-medium text-ink">
                         {row.Title || messages.app.untitled}
@@ -181,7 +181,7 @@ export async function FinancialView({
     tab === "budget" ? await getReconciliation(projectId, session.userId).catch(() => null) : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-8 sm:px-6">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 pb-8">
       <PageHeader
         title={f.title || messages.app.untitled}
         action={

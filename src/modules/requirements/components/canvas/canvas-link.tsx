@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import Link from "next/link";
 import { messages } from "@/lib/messages";
 
@@ -7,7 +8,7 @@ export function CanvasLink({ projectId }: { projectId: number }) {
     <Link
       href={`/projects/${projectId}/deliverables/canvas`}
       data-testid="canvas-link"
-      className="inline-flex min-h-10 items-center rounded-md border border-line px-6 text-sm font-medium text-ink"
+      className={buttonClass("secondary")}
     >
       {messages.requirements.canvas.link}
     </Link>

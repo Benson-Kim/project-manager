@@ -96,9 +96,9 @@ export function GovernanceModeCard({
   return (
     <section
       data-testid="governance-mode-card"
-      className="rounded-2xl border border-line bg-surface p-5 shadow-sm"
+      className="rounded-xl border border-line bg-surface p-pad shadow-sm"
     >
-      <h2 className="text-sm font-semibold tracking-tight text-ink">{L.mode.label}</h2>
+      <h2 className="text-heading font-semibold tracking-tight text-ink">{L.mode.label}</h2>
       <p className="mt-1 text-xs text-ink-muted">{L.mode.help}</p>
       <ErrorSummary message={error} />
       <div className="mt-4 flex flex-col gap-4">

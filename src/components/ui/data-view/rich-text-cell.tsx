@@ -160,7 +160,7 @@ export function RichTextCell({
           event.preventDefault();
           open(event.shiftKey ? "zoom" : "panel");
         }}
-        className="flex min-h-(--row-h) w-full cursor-text items-center px-3 py-2 text-left text-sm text-inherit hover:bg-surface-sunken focus:bg-surface focus:text-ink data-invalid:bg-danger-soft print:min-h-0"
+        className="flex min-h-(--row-h) w-full cursor-text items-center px-2.5 py-1 text-left print:px-3 print:py-2 text-sm text-inherit hover:bg-surface-sunken focus:bg-surface focus:text-ink data-invalid:bg-danger-soft print:min-h-0"
       >
         {preview ? (
           // Inert: links in the text are not separate stops inside the cell's button.

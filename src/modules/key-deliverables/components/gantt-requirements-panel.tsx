@@ -54,10 +54,10 @@ export function GanttRequirementsPanel({
     <section
       aria-labelledby={headingId}
       data-testid="gantt-requirements"
-      className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 print:hidden"
+      className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-pad print:hidden"
     >
       <div className="flex items-center gap-2">
-        <h2 id={headingId} className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+        <h2 id={headingId} className="min-w-0 flex-1 truncate text-heading font-semibold text-ink">
           {B.requirementsTitle(node.code, name)}
         </h2>
         <span className="text-xs text-ink-muted tabular-nums">
@@ -69,7 +69,7 @@ export function GanttRequirementsPanel({
           title={B.closeRequirements}
           data-testid="gantt-requirements-close"
           onClick={onClose}
-          className="flex size-8 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink"
+          className="flex size-control cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink"
         >
           <svg viewBox="0 0 16 16" className="size-4" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" />
@@ -89,7 +89,7 @@ export function GanttRequirementsPanel({
               type="button"
               data-testid="gantt-req-chip-clear"
               onClick={() => setFilter(NO_FILTER)}
-              className="min-h-8 cursor-pointer rounded-md px-2 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink"
+              className="min-h-control cursor-pointer rounded-md px-2 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink"
             >
               {W.filter.clear}
             </button>

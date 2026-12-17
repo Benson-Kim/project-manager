@@ -165,7 +165,7 @@ export function HealthCauses({
               <section key={kind} aria-labelledby={`cause-${kind}`} data-testid={`cause-${kind}`}>
                 <h3
                   id={`cause-${kind}`}
-                  className="flex items-center gap-2 text-sm font-semibold text-ink"
+                  className="flex items-center gap-2 text-heading font-semibold text-ink"
                 >
                   <RagPill rag={rows[0].Rag} />
                   {M.kinds[kind]}
@@ -179,7 +179,7 @@ export function HealthCauses({
                           href={link.href}
                           onClick={() => setOpen(false)}
                           data-testid="health-cause"
-                          className="flex min-h-11 flex-col justify-center py-1 text-sm hover:bg-hover"
+                          className="flex min-h-control flex-col justify-center py-1 text-sm hover:bg-hover"
                         >
                           <span className="font-medium text-accent wrap-anywhere">
                             {link.title}

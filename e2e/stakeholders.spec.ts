@@ -5,6 +5,7 @@ import { messages } from "../src/lib/messages";
 import { stakeholderCsvRows } from "../src/modules/stakeholders/export";
 import { expectListed, openListed } from "./support/datasheet";
 import { expectFocusOnInvalid } from "./support/form";
+import { tool } from "./support/tools";
 
 /**
  * Stakeholders module (#6) — project-scoped route /projects/2/stakeholders.
@@ -137,7 +138,7 @@ test("comms export: the CSV link serves the register with its heading row; print
   page,
 }) => {
   await page.goto("/projects/2/stakeholders");
-  await expect(page.getByTestId("stakeholders-export-csv")).toHaveAttribute(
+  await expect(await tool(page, "stakeholders-export-csv")).toHaveAttribute(
     "href",
     "/projects/2/stakeholders/export",
   );

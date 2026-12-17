@@ -581,7 +581,6 @@ export function GovernanceReportEditor({
           <div className="flex flex-wrap items-center gap-2">
             <SaveDot pending={activeDraftDirty} label={R.unsaved} testId="report-unsaved" />
             <DownloadMenu
-              size="compact"
               testId="report-download"
               word={`${base}/docx`}
               pdf={`${base}/pdf`}
@@ -591,7 +590,6 @@ export function GovernanceReportEditor({
               <>
                 <Button
                   type="button"
-                  size="compact"
                   variant="secondary"
                   pending={busyWith("release")}
                   disabled={pending || outstanding.length > 0}
@@ -600,7 +598,6 @@ export function GovernanceReportEditor({
                   {R.finalize}
                 </Button>
                 <SaveButton
-                  size="compact"
                   dirty={activeDraftDirty}
                   pending={busyWith("draft")}
                   disabled={pending && busy !== "draft"}
@@ -903,8 +900,8 @@ export function GovernanceReportEditor({
           aria-labelledby="report-preview-title"
           className="min-w-0 overflow-hidden rounded-xl border border-line bg-surface xl:sticky xl:top-4"
         >
-          <div className="flex min-h-12 items-center border-b border-line px-4 py-2">
-            <h2 id="report-preview-title" className="text-sm font-semibold text-ink">
+          <div className="flex min-h-control items-center border-b border-line px-pad py-1.5">
+            <h2 id="report-preview-title" className="text-heading font-semibold text-ink">
               {R.preview}
             </h2>
           </div>

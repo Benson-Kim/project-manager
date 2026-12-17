@@ -85,14 +85,14 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <ErrorSummary message={error} />
-      <div className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
+      <div className="rounded-xl border border-line bg-surface p-pad shadow-sm">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label={L.defaultMode} name="defaultGovernanceMode">
             <select
               data-testid="default-governance-mode"
-              className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink"
+              className="h-control w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink"
               value={form.defaultGovernanceMode}
               onChange={(e) => set("defaultGovernanceMode", e.target.value as GovernanceMode)}
             >
@@ -153,8 +153,8 @@ export function GovernanceSettingsForm({ settings }: { settings: GovernanceSetti
         </div>
       </div>
 
-      <div className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-        <h2 className="text-sm font-semibold tracking-tight text-ink">{L.presetTitle}</h2>
+      <div className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+        <h2 className="text-heading font-semibold tracking-tight text-ink">{L.presetTitle}</h2>
         <p className="mt-1 max-w-2xl text-xs text-ink-muted">{L.presetIntro}</p>
         <p className="mt-1 max-w-2xl text-xs text-ink-muted">{L.presetKeeps}</p>
         <div className="mt-4">

@@ -301,7 +301,7 @@ export function ProjectCalendarView({
   const href = (change: Partial<CalendarPageState>) =>
     projectCalendarHref(projectId, { ...state, ...change });
   const pill = (active: boolean) =>
-    `inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-medium ${
+    `inline-flex min-h-control items-center rounded-full border px-3 text-xs font-medium ${
       active
         ? "border-accent bg-accent-soft text-accent-strong"
         : "border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink"
@@ -346,7 +346,7 @@ export function ProjectCalendarView({
               key={span}
               href={href({ span, anchor: span === "month" ? from.slice(0, 7) : weekStart(from) })}
               aria-current={state.span === span ? "page" : undefined}
-              className={`inline-flex min-h-11 items-center px-3 text-sm first:rounded-l-md last:rounded-r-md ${
+              className={`inline-flex min-h-control items-center px-3 text-sm first:rounded-l-md last:rounded-r-md ${
                 state.span === span
                   ? "bg-accent-soft text-accent"
                   : "text-ink-muted hover:bg-surface-raised"
@@ -374,7 +374,7 @@ export function ProjectCalendarView({
         >
           {C.next}
         </Link>
-        <h2 className="text-sm font-semibold text-ink tabular-nums" aria-live="polite">
+        <h2 className="text-heading font-semibold text-ink tabular-nums" aria-live="polite">
           {state.span === "month" && month ? month : C.weekOf(formatDate(from))}
         </h2>
       </div>

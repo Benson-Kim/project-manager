@@ -23,7 +23,7 @@ import { HighlightIcon, InsertIcon, ShadingIcon } from "./icons";
 const t = richTextMessages;
 
 export const toolbarButtonClass =
-  "flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-sm text-ink " +
+  "flex size-control shrink-0 cursor-pointer items-center justify-center rounded-md text-sm text-ink " +
   "hover:bg-surface-sunken aria-pressed:bg-accent-soft aria-disabled:cursor-default aria-disabled:opacity-50";
 
 type SwatchKind = "text" | "highlight" | "shade";

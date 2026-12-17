@@ -199,7 +199,7 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
   };
 
   const viewButton = (testId: string, label: string, onClick: () => void) => (
-    <Button type="button" size="compact" variant="secondary" data-testid={testId} onClick={onClick}>
+    <Button type="button" variant="secondary" data-testid={testId} onClick={onClick}>
       {label}
     </Button>
   );
@@ -295,7 +295,6 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
               <Button
                 key={each}
                 type="button"
-                size="compact"
                 variant={layout === each ? "primary" : "secondary"}
                 aria-pressed={layout === each}
                 data-testid={`bpmn-layout-${each}`}
@@ -334,7 +333,6 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
               <ConflictRecoveryButton
                 conflict={saver.status === "conflict"}
                 recovery={recovery}
-                size="compact"
                 testId="bpmn-reload"
               />
               {canEdit ? viewButton("bpmn-save", M.save, () => void saver.saveNow()) : null}

@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 };
 
 const newProjectLink = (
-  <Link href="/projects/new" data-testid="new-project" className={`${buttonClass("primary")} px-6`}>
+  <Link href="/projects/new" data-testid="new-project" className={buttonClass("primary")}>
     {messages.projects.newProject}
   </Link>
 );

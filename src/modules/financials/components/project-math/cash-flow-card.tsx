@@ -92,7 +92,7 @@ export function CashFlowCard({ onUse, currency, initial: saved, onChange }: Card
 
       <button
         type="button"
-        className={`${buttonClass("secondary", "compact")} self-start`}
+        className={`${buttonClass("secondary")} self-start`}
         onClick={() => add({ inflow: "25000", outflow: "7500" })}
       >
         {M.add}

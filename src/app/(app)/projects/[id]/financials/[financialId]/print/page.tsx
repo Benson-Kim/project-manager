@@ -79,13 +79,16 @@ export default async function FinancialPrintPage({
   const base = `/projects/${projectId}/financials/${sheet.financial.id}`;
 
   return (
-    <article className="flex flex-col gap-6 py-4" data-testid="financial-print">
+    <article className="flex flex-col gap-6 py-4" data-testid="financial-print" data-paper="">
       <div className="flex flex-wrap items-center gap-3 print:hidden">
-        <Link href={base} className="inline-flex min-h-10 items-center text-sm text-accent">
+        <Link href={base} className="inline-flex min-h-control items-center text-sm text-accent">
           {report.title}
         </Link>
         <PrintButton label={M.print} testId="print-financial" variant="secondary" />
-        <a href={`${base}/pdf`} className="inline-flex min-h-10 items-center text-sm text-accent">
+        <a
+          href={`${base}/pdf`}
+          className="inline-flex min-h-control items-center text-sm text-accent"
+        >
           {M.downloadPdf}
         </a>
       </div>

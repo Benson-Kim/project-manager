@@ -87,7 +87,7 @@ export function RiskCard({ onUse, currency, initial: saved, onChange, live }: Ca
 
       <button
         type="button"
-        className={`${buttonClass("secondary", "compact")} self-start`}
+        className={`${buttonClass("secondary")} self-start`}
         onClick={() => add({ label: "", probability: "20", impact: "-10000" })}
       >
         {M.add}
@@ -113,11 +113,7 @@ export function RiskCard({ onUse, currency, initial: saved, onChange, live }: Ca
 
       <Note>{M.note(summary.counted)}</Note>
       {live?.risksHref ? (
-        <Link
-          href={live.risksHref}
-          className={buttonClass("ghost", "compact")}
-          data-testid="risk-live"
-        >
+        <Link href={live.risksHref} className={buttonClass("ghost")} data-testid="risk-live">
           {L.openRisks}
         </Link>
       ) : null}

@@ -39,14 +39,14 @@ export default async function ProjectWorkspaceLayout({
 
   return (
     <div className="flex flex-col flex-1">
-      <div className="px-4 pt-4 sm:px-6 sm:pt-6 print:hidden">
+      <div className="pt-1 print:hidden">
         <ProjectSectionNav
           projectId={projectId}
           governanceMode={project.GovernanceMode}
           allowedSections={allowedModulesMap(allows)}
         />
       </div>
-      <div data-print-bare className="flex flex-col flex-1 py-6 sm:py-8">
+      <div data-print-bare className="flex flex-col flex-1 py-2">
         <AddDeliverableRight projectId={projectId} allowed={allows("key-deliverables:create")}>
           {children}
         </AddDeliverableRight>

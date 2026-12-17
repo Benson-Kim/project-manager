@@ -291,7 +291,7 @@ export function ImageEditor({
               type="button"
               data-testid="markup-revert"
               onClick={() => board.turn(EMPTY_MARKUP)}
-              className={buttonClass("ghost", "compact")}
+              className={buttonClass("ghost")}
             >
               {T.revert}
             </button>
@@ -302,12 +302,11 @@ export function ImageEditor({
             </p>
           ) : null}
           <div className="ml-auto flex items-center gap-2">
-            <Button type="button" variant="secondary" size="compact" onClick={onClose}>
+            <Button type="button" variant="secondary" onClick={onClose}>
               {actionsMessages.cancel}
             </Button>
             <Button
               type="button"
-              size="compact"
               pending={saving}
               disabled={!source}
               data-testid="markup-save"

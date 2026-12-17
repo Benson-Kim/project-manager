@@ -126,7 +126,7 @@ export function OffboardWizard({
             className="flex flex-col gap-2 rounded-md border border-line p-3"
             data-testid="offboard-project"
           >
-            <h3 className="text-sm font-semibold text-ink">
+            <h3 className="text-heading font-semibold text-ink">
               {project.projectName}{" "}
               <span className="font-normal text-ink-muted">{P.openItems(project.total)}</span>
             </h3>
@@ -164,7 +164,7 @@ export function OffboardWizard({
           </section>
         ))}
         {person.userId !== null ? (
-          <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
+          <label className="flex min-h-control items-center gap-2 text-sm text-ink">
             <input
               type="checkbox"
               checked={deactivate}

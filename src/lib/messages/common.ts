@@ -236,8 +236,10 @@ export const list = {
   scrollTable: "Scroll the table sideways",
   filter: "Filter",
   viewToggle: "View",
-  viewGrid: "Grid view",
-  viewList: "List view",
+  viewGrid: "Grid",
+  viewList: "List",
+  /** The ⋮ at the end of a list's bar. */
+  more: "More",
   page: (page: number, pages: number) => `Page ${page} of ${pages}`,
   previousPage: "Previous page",
   nextPage: "Next page",

@@ -225,12 +225,7 @@ export function GovernanceReportsHub({
         title={R.title}
         action={
           canCreate && !adding ? (
-            <Button
-              type="button"
-              size="compact"
-              data-testid="new-report"
-              onClick={() => setAdding(true)}
-            >
+            <Button type="button" data-testid="new-report" onClick={() => setAdding(true)}>
               {R.newReport}
             </Button>
           ) : null
@@ -360,21 +355,10 @@ export function GovernanceReportsHub({
               </span>
             </p>
             <div className="flex gap-2">
-              <Button
-                type="button"
-                size="compact"
-                variant="secondary"
-                onClick={() => setAdding(false)}
-              >
+              <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
                 {actionsMessages.cancel}
               </Button>
-              <Button
-                type="button"
-                size="compact"
-                pending={pending}
-                disabled={!canStart}
-                onClick={startReport}
-              >
+              <Button type="button" pending={pending} disabled={!canStart} onClick={startReport}>
                 {R.startReport}
               </Button>
             </div>
@@ -395,12 +379,12 @@ export function GovernanceReportsHub({
         flush
         action={
           <>
-            <SearchInput compact testId="report-search" placeholder={R.searchReports} />
+            <SearchInput testId="report-search" placeholder={R.searchReports} />
             <label>
               <span className="sr-only">{R.reportType}</span>
               <Select
                 data-testid="report-type-filter"
-                className="min-h-8 w-auto text-xs"
+                className="w-auto"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value as "" | ReportType)}
               >
@@ -416,7 +400,7 @@ export function GovernanceReportsHub({
               <span className="sr-only">{R.release}</span>
               <Select
                 data-testid="report-release-filter"
-                className="min-h-8 w-auto text-xs"
+                className="w-auto"
                 value={releaseFilter}
                 onChange={(e) => setReleaseFilter(e.target.value as "" | ReleaseState)}
               >

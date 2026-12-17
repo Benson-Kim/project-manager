@@ -497,7 +497,9 @@ function MeetingHeaderFields({ values, errors }: { values: FormValues; errors: E
           <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
             {M.duration}
           </span>
-          <div className="min-h-9 flex items-center text-sm font-medium text-ink">{duration}</div>
+          <div className="min-h-control flex items-center text-sm font-medium text-ink">
+            {duration}
+          </div>
         </div>
       </div>
       {endsNextDay(startTime, endTime) ? (
@@ -513,7 +515,7 @@ function MeetingHeaderFields({ values, errors }: { values: FormValues; errors: E
             {M.meetingFormat}
           </span>
           <div
-            className="inline-flex h-10 items-center rounded-md border border-line bg-surface p-1"
+            className="inline-flex h-control items-center rounded-md border border-line bg-surface p-1"
             role="radiogroup"
             aria-label={M.meetingFormat}
           >
@@ -542,7 +544,7 @@ function MeetingHeaderFields({ values, errors }: { values: FormValues; errors: E
                     setFormat(fmt);
                     markDirty();
                   }}
-                  className={`h-8 px-3.5 text-xs font-semibold rounded transition-colors border ${activeStyle}`}
+                  className={`h-control px-3.5 text-xs font-semibold rounded transition-colors border ${activeStyle}`}
                 >
                   {fmt === "Hybrid"
                     ? M.meetingFormatHybrid

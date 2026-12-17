@@ -135,7 +135,6 @@ export function FeedTokenPanel({
               <Button
                 type="button"
                 variant="secondary"
-                size="compact"
                 aria-label={F.revokeLabel(name(token))}
                 onClick={() => setRevoking(token)}
               >

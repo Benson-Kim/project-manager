@@ -25,7 +25,7 @@ export function SearchHitList({ hits }: { hits: readonly SearchHit[] }) {
         <li
           key={`${hit.kind}-${hit.id}`}
           data-testid={`search-hit-${hit.kind}-${hit.id}`}
-          className="flex flex-col justify-between gap-2 rounded-lg border border-line bg-surface p-3.5 transition-colors hover:bg-hover/40"
+          className="flex flex-col justify-between gap-2 rounded-lg border border-line bg-surface p-pad transition-colors hover:bg-hover/40"
         >
           {hit.href !== null ? (
             <Link

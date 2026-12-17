@@ -41,7 +41,7 @@ export function PrintOrientation({
           onClick={() => {
             if (each !== value) onChange(each);
           }}
-          className={`min-h-11 border-r border-line px-3 text-sm last:border-r-0 transition-colors ${
+          className={`min-h-control border-r border-line px-3 text-sm last:border-r-0 transition-colors ${
             value === each
               ? "bg-accent font-semibold text-white"
               : "text-ink-muted hover:bg-surface-soft hover:text-ink"

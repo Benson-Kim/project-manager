@@ -26,7 +26,7 @@ export function PlaceholderPicker({ onInsert }: { onInsert: (token: string) => v
             aria-label={M.insertPlaceholder(label)}
             title={placeholderToken(name)}
             data-testid={`placeholder-${name}`}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-xs text-ink transition-colors hover:bg-hover"
+            className="inline-flex min-h-control items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-xs text-ink transition-colors hover:bg-hover"
           >
             <span className={PLACEHOLDER_CHIP}>{placeholderToken(name)}</span>
             <span>{label}</span>

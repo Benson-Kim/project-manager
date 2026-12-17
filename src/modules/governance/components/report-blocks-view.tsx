@@ -21,6 +21,7 @@ export function ReportBlocksView({
   const starts = new Set(pages?.pageStarts ?? []);
   return (
     <article
+      data-paper=""
       data-print-page="report"
       className="flex flex-col gap-3 text-sm print:gap-[4pt] print:font-[Arial,Helvetica,sans-serif] print:text-[9.5pt] print:leading-[1.25]"
     >

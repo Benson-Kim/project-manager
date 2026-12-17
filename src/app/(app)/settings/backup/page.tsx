@@ -80,7 +80,7 @@ export default async function BackupStatusPage() {
       ) : null}
       <Link
         href="/settings"
-        className="mt-6 inline-flex min-h-10 items-center text-sm font-medium text-accent"
+        className="mt-6 inline-flex min-h-control items-center text-sm font-medium text-accent"
       >
         {messages.nav.settings}
       </Link>

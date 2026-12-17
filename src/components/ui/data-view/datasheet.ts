@@ -319,14 +319,21 @@ export function panelPosition(
   return { left, width, bottom, maxHeight: viewport.height - PANEL_MARGIN - bottom };
 }
 
-/** Row height until the user drags a row edge (spacious rows). */
-export const DEFAULT_ROW_HEIGHT = 48;
+/**
+ * Row height until the user drags a row edge: --row-h-min on a computer (globals.css, ADR-0096).
+ * The table itself uses the variable, so touch screens get their taller row.
+ */
+export const DEFAULT_ROW_HEIGHT = 36;
+
+/** The table's --row-h: the height the user set, else the app's. */
+export const rowHeightVar = (height?: number): string =>
+  height === undefined ? "var(--row-h-min)" : `${height}px`;
 
 /** Rich text in a cell wraps and shows in full, as plain text does; only a picture is kept small. */
 export const RICH_TEXT_BODY =
   "block w-full min-w-0 wrap-anywhere [&_img]:max-h-32 print:[&_img]:max-h-none";
 
-/** Minimum width per kind so cells stay readable (spacious cells). */
+/** Minimum width per kind so cells stay readable. */
 export const CELL_WIDTH: Record<CellKind, string> = {
   text: "min-w-56",
   number: "min-w-28",

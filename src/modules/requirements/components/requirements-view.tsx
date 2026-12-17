@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { PackageRequirementsButton } from "@/components/boards/package-requirements";
-import { useFullPage } from "@/components/shell/use-full-page";
 import { Button } from "@/components/ui/button";
 import { booleanColumn, choiceColumn, textColumn } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
@@ -67,7 +66,7 @@ import {
   type CustomColumnActionSet,
 } from "@/components/custom-columns/custom-columns-dialog";
 import { useCustomColumns } from "@/components/custom-columns/use-custom-columns";
-import { RequirementsToolbar } from "./requirements-toolbar";
+import { RequirementsExportItems, RequirementsToolbar } from "./requirements-toolbar";
 
 type Row = RequirementListRow;
 const M = requirementsMessages;
@@ -150,8 +149,6 @@ export function RequirementsView({
   canManageColumns?: { create: boolean; update: boolean; delete: boolean };
 }) {
   const { update, searchParams } = useListUrlState();
-  const [fullPage, setFullPage] = useState(false);
-  useFullPage(fullPage, () => setFullPage(false));
 
   const columns = useMemo<DataViewColumn<Row>[]>(
     () => [
@@ -257,11 +254,7 @@ export function RequirementsView({
   const choiceColumns = registerColumns.filter((column) => column.Kind === "choice");
 
   return (
-    <div
-      data-testid="requirements-register"
-      data-fit-frame={fullPage || undefined}
-      className={fullPage ? "fixed inset-0 z-(--z-fullscreen) overflow-auto bg-surface p-4" : ""}
-    >
+    <div data-testid="requirements-register">
       <DataView
         moduleKey="requirements"
         rows={rows}
@@ -341,6 +334,7 @@ export function RequirementsView({
           builtIns: REGISTER_BUILT_IN_COLUMNS,
           actions: columnActions,
         })}
+        moreItems={<RequirementsExportItems projectId={projectId} />}
         renderToolbar={(viewToggle) => (
           <RequirementsToolbar projectId={projectId} canPackage={canPackage}>
             {choiceColumns.map((column) => (
@@ -348,7 +342,7 @@ export function RequirementsView({
                 key={column.ColumnId}
                 aria-label={M.columns.filterLabel(column.Name)}
                 data-testid={`requirements-choice-filter-${column.ColumnId}`}
-                className="min-h-10 rounded-md border border-line bg-surface px-2 text-sm text-ink"
+                className="min-h-control max-w-40 shrink-0 rounded-md border border-line bg-surface px-2 text-sm text-ink"
                 value={
                   choiceFilter?.columnId === column.ColumnId ? String(choiceFilter.optionId) : ""
                 }
@@ -370,14 +364,6 @@ export function RequirementsView({
               </select>
             ))}
             {viewToggle}
-            <Button
-              type="button"
-              variant="secondary"
-              data-testid="requirements-full-page"
-              onClick={() => setFullPage(!fullPage)}
-            >
-              {fullPage ? M.canvas.exitFullPage : M.canvas.fullPage}
-            </Button>
           </RequirementsToolbar>
         )}
         empty={listEmptyState(filtersActive, M.emptyBody, newRequirementAction)}

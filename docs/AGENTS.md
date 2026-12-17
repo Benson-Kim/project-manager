@@ -37,7 +37,7 @@ printable reports.
   `src/components/ui/` (DataView, Sheet/Dialog, Form, Toaster, …) — compose them,
   never fork them.
 - **Tailwind CSS 4** — semantic `@theme` tokens in `src/app/globals.css`; mobile-first
-  from 360 px; 44 px touch targets; dark mode `html[data-theme]`; PWA.
+  from 360 px; 40 px touch targets, 32 px with a mouse (STANDARDS §5.3); dark mode `html[data-theme]`; PWA.
 - **SQL Server 2022**, **stored procedures ONLY** — no inline SQL, no ORM. The single
   gateway is `src/lib/db.ts` (`execProc`); enforced by ESLint and guardrail tests.
   Soft delete + `ROWVERSION` concurrency + audit columns on every entity; list procs

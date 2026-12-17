@@ -59,7 +59,7 @@ describe("the header row sticks to the top of the table's scroll box", () => {
     // the actions column are not HeaderCells.
     const view = source(VIEW);
     expect(view.match(/\$\{headerCellClass\}/g)).toHaveLength(2);
-    expect(source(CELLS)).toContain("`${headerCellClass} px-3 py-2");
+    expect(source(CELLS)).toContain("`${headerCellClass} px-2.5 py-0.5");
   });
 
   it("keeps the scroll box that the header sticks to", () => {

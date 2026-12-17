@@ -28,7 +28,6 @@ export function HistoryButtons({
   const button = (which: "undo" | "redo") => (
     <Button
       type="button"
-      size="compact"
       variant="secondary"
       data-testid={`${testId}-${which}`}
       aria-label={labels[which]}

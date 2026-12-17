@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button-styles";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -198,7 +199,7 @@ export function SearchWorkspace({
 
   return (
     <div className="flex flex-col gap-4 pb-6">
-      <section className="rounded-xl border border-line bg-surface p-4 shadow-xs">
+      <section className="rounded-xl border border-line bg-surface p-pad shadow-xs">
         <form
           role="search"
           aria-label={search.queryLabel}
@@ -217,15 +218,11 @@ export function SearchWorkspace({
             autoComplete="off"
             placeholder={search.placeholder}
             data-testid="search-page-input"
-            className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-faint"
+            className="min-h-control min-w-0 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-faint"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
           />
-          <button
-            type="submit"
-            data-testid="search-page-submit"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-on-primary shadow-sm hover:bg-primary-hover active:bg-primary-active"
-          >
+          <button type="submit" data-testid="search-page-submit" className={buttonClass()}>
             {search.submit}
           </button>
         </form>
@@ -241,7 +238,7 @@ export function SearchWorkspace({
             aria-pressed={selectedKinds === undefined}
             data-testid="search-filter-all"
             onClick={pickAllKinds}
-            className={`inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-control items-center rounded-full border px-3 text-xs font-medium transition-colors ${
               selectedKinds === undefined
                 ? "border-accent bg-accent-soft text-accent-strong"
                 : "border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink"
@@ -258,7 +255,7 @@ export function SearchWorkspace({
                 aria-pressed={active}
                 data-testid={`search-filter-${kind}`}
                 onClick={() => toggleKind(kind)}
-                className={`inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-control items-center rounded-full border px-3 text-xs font-medium transition-colors ${
                   active
                     ? "border-accent bg-accent-soft text-accent-strong"
                     : "border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink"
@@ -298,7 +295,7 @@ export function SearchWorkspace({
                 href={buildSearchBrowseHref(kind)}
                 aria-current={active ? "page" : undefined}
                 data-testid={`search-browse-${kind}`}
-                className={`inline-flex min-h-9 items-center rounded-md border px-3 text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-control items-center rounded-md border px-3 text-xs font-medium transition-colors ${
                   active
                     ? "border-accent bg-accent-soft text-accent-strong"
                     : "border-line bg-surface text-ink-muted hover:bg-hover hover:text-ink"
@@ -337,7 +334,7 @@ export function SearchWorkspace({
           <EmptyState title={search.noResultsTitle} body={search.noResultsBody} />
         </div>
       ) : (
-        <div className="flex flex-col gap-6" data-testid="search-results">
+        <div className="flex flex-col gap-4" data-testid="search-results">
           {nonEmptyGroups.map((group) => {
             const headingId = `search-heading-${group.kind}`;
             return (

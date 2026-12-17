@@ -5,8 +5,8 @@ import { feedback as feedbackMessages } from "@/lib/messages/common";
 import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { GANTT_SCALES, type GanttScale } from "./gantt-scale";
 import { SaveDot } from "@/components/ui/save-dot";
+import { Segmented } from "@/components/ui/segmented";
 import { WBS_VIEWS, type WbsView } from "./wbs-diagram-layout";
-import { Segmented } from "./wbs-segmented";
 import { fullscreenLabel } from "@/components/shell/use-fullscreen";
 
 const W = keyDeliverablesMessages.wbs;
@@ -62,7 +62,7 @@ export interface WbsToolbarProps {
 }
 
 const tool =
-  "inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40";
+  "inline-flex min-h-control cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40";
 
 const TOOL_VARIANTS = {
   primary: "border-primary bg-primary text-on-primary hover:bg-primary-hover",
@@ -113,7 +113,7 @@ function Toggle({
       aria-pressed={pressed}
       data-testid={testId}
       onClick={() => onChange(!pressed)}
-      className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-sm font-medium whitespace-nowrap text-ink hover:bg-surface-raised"
+      className="inline-flex min-h-control cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-sm font-medium whitespace-nowrap text-ink hover:bg-surface-raised"
     >
       <span
         aria-hidden="true"
@@ -158,7 +158,6 @@ export function WbsToolbar(props: WbsToolbarProps) {
           options={VIEW_OPTIONS}
           onChange={props.onView}
           testId="wbs-view"
-          compact
         />
         {gantt ? (
           <Segmented
@@ -167,7 +166,6 @@ export function WbsToolbar(props: WbsToolbarProps) {
             options={SCALE_OPTIONS}
             onChange={props.onScale}
             testId="wbs-scale"
-            compact
           />
         ) : null}
         {props.filter}

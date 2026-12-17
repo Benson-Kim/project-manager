@@ -205,7 +205,7 @@ export function Combobox({
         autoComplete="off"
         aria-label={ariaLabel}
         placeholder={placeholder}
-        className={`min-h-10 w-full pr-8 text-sm text-ink placeholder:text-ink-muted aria-invalid:border-danger ${inCell ? "border-0 bg-transparent pl-2" : "rounded-md border border-line bg-surface pl-3"}`}
+        className={`min-h-control w-full pr-8 text-sm text-ink placeholder:text-ink-muted aria-invalid:border-danger ${inCell ? "border-0 bg-transparent pl-2" : "rounded-md border border-line bg-surface pl-2.5"}`}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -230,7 +230,7 @@ export function Combobox({
         onKeyDown={onKeyDown}
         {...aria}
       />
-      <span className="pointer-events-none absolute right-3 top-0 flex h-10 items-center text-ink-muted">
+      <span className="pointer-events-none absolute right-3 top-0 flex h-control items-center text-ink-muted">
         <Chevron open={listed} />
       </span>
       <ul
@@ -246,7 +246,7 @@ export function Combobox({
             role="option"
             aria-selected={false}
             data-testid="combobox-add-new"
-            className={`flex min-h-10 cursor-pointer items-center gap-2 px-6 text-sm font-medium text-accent first:rounded-t-md last:rounded-b-md ${
+            className={`flex min-h-control cursor-pointer items-center gap-2 px-3 text-sm font-medium text-accent first:rounded-t-md last:rounded-b-md ${
               filtered.length > 0 ? "border-b border-line" : ""
             } ${onAddNew ? "bg-accent-soft" : ""}`}
             onMouseDown={(e) => {
@@ -265,7 +265,7 @@ export function Combobox({
             id={`${listboxId}-${option.value}`}
             role="option"
             aria-selected={selected?.value === option.value}
-            className={`flex min-h-10 cursor-pointer items-center px-6 text-sm first:rounded-t-md last:rounded-b-md ${
+            className={`flex min-h-control cursor-pointer items-center px-3 text-sm first:rounded-t-md last:rounded-b-md ${
               index === activeIndex ? "bg-accent-soft" : ""
             } ${rank < NO_MATCH ? "text-ink" : "text-ink-muted"}`}
             onMouseDown={(e) => {

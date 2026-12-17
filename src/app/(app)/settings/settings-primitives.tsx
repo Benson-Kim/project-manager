@@ -103,7 +103,7 @@ export function SettingsIconTile({
   return (
     <span
       aria-hidden="true"
-      className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${
+      className={`flex size-8 shrink-0 items-center justify-center rounded-xl ${
         tone === "strong"
           ? "bg-accent text-on-accent"
           : tone === "muted"

@@ -164,7 +164,7 @@ export function ImageDock({
               aria-label={ALIGN_LABELS[align]}
               aria-pressed={!inBento && image.align === align}
               title={ALIGN_LABELS[align]}
-              className={`inline-flex min-h-7 min-w-7 items-center justify-center rounded-xl p-1.5 transition-colors ${
+              className={`inline-flex min-h-mini min-w-mini items-center justify-center rounded-xl p-1.5 transition-colors ${
                 !inBento && image.align === align
                   ? "bg-slate-900 text-white"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -188,7 +188,7 @@ export function ImageDock({
           <button
             type="button"
             onClick={onCrop}
-            className="min-h-7 rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="min-h-mini rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {M.crop}
           </button>
@@ -196,7 +196,7 @@ export function ImageDock({
             type="button"
             onClick={onMarkUp}
             data-testid="picture-mark-up"
-            className="min-h-7 rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="min-h-mini rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {M.markUp}
           </button>
@@ -204,7 +204,7 @@ export function ImageDock({
             type="button"
             onClick={onToggleInspector}
             aria-expanded={inspectorOpen}
-            className="min-h-7 rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="min-h-mini rounded-xl px-2 py-1.5 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {M.styleAndOptics}
           </button>
@@ -212,7 +212,7 @@ export function ImageDock({
             <button
               type="button"
               onClick={onPair}
-              className="min-h-7 rounded-xl px-2 py-1.5 font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-600/20"
+              className="min-h-mini rounded-xl px-2 py-1.5 font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-600/20"
             >
               {M.pair.replace("⋮⋮ ", "")}
             </button>
@@ -222,7 +222,7 @@ export function ImageDock({
               type="button"
               onClick={onFree}
               data-testid="picture-onto-page"
-              className="min-h-7 rounded-xl px-2 py-1.5 whitespace-nowrap text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="min-h-mini rounded-xl px-2 py-1.5 whitespace-nowrap text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               {M.pictureOntoPage}
             </button>
@@ -235,7 +235,7 @@ export function ImageDock({
             download={image.title || true}
             aria-label={M.downloadPicture}
             data-testid="picture-download"
-            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex min-h-mini min-w-mini items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -255,7 +255,7 @@ export function ImageDock({
             onClick={onDuplicate}
             aria-label={M.duplicate}
             title={M.duplicate}
-            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex min-h-mini min-w-mini items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -274,7 +274,7 @@ export function ImageDock({
             onClick={onDelete}
             aria-label={M.deletePicture}
             title={M.deletePicture}
-            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15"
+            className="inline-flex min-h-mini min-w-mini items-center justify-center rounded-xl p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15"
           >
             <svg
               className="h-3.5 w-3.5"

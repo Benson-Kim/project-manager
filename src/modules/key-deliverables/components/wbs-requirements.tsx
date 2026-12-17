@@ -599,7 +599,7 @@ export function BoxRequirements({
           type={addType}
           needs={needs}
           on={on}
-          className="h-9 w-full min-w-0 rounded-md border border-focus bg-surface px-2 text-sm text-ink select-text focus:outline-none"
+          className="h-control w-full min-w-0 rounded-md border border-focus bg-surface px-2 text-sm text-ink select-text focus:outline-none"
         />
       ) : (
         <AddRequirementButton

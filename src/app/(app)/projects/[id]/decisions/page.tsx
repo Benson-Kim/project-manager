@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import { RecordAttachments } from "@/modules/file-storage/components/record-attachments";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -100,7 +101,7 @@ export default async function DecisionsPage({
     <Link
       href={buildNewEntityHref(`/projects/${projectId}/decisions`, flat)}
       data-testid="new-decision"
-      className="inline-flex min-h-10 items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-raised"
+      className={buttonClass("secondary")}
     >
       {messages.decisions.newItem}
     </Link>

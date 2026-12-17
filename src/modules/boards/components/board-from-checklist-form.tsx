@@ -63,7 +63,7 @@ export function BoardFromChecklistForm({
       <fieldset className="flex flex-wrap gap-4">
         <legend className="mb-1 text-sm font-medium">{M.boardMethod}</legend>
         {BOARD_METHODS.map((each) => (
-          <label key={each} className="flex min-h-10 items-center gap-2 text-sm">
+          <label key={each} className="flex min-h-control items-center gap-2 text-sm">
             <input
               type="radio"
               name="boardMethod"

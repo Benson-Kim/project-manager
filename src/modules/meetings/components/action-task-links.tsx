@@ -108,11 +108,11 @@ export function ActionTaskLinks({ action, name }: { action: WorkspaceActionItem;
                 role="dialog"
                 aria-modal="true"
                 aria-label={M.tasksOf(name)}
-                className="flex w-full max-w-lg flex-col rounded-xl border border-line bg-surface p-5 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+                className="flex w-full max-w-lg flex-col rounded-xl border border-line bg-surface p-pad shadow-2xl animate-in fade-in zoom-in-95 duration-150"
               >
                 <div className="flex items-center justify-between pb-3 border-b border-line">
                   <div>
-                    <h4 className="text-sm font-semibold text-ink">{M.tasksOf(name)}</h4>
+                    <h4 className="text-heading font-semibold text-ink">{M.tasksOf(name)}</h4>
                     <p className="text-xs text-ink-muted mt-0.5">
                       Link WBS deliverable tasks to this action item.
                     </p>

@@ -23,8 +23,8 @@ export default async function LoginPage({
   const { reason } = await searchParams;
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-6 px-4 py-8">
-      <h1 className="text-xl font-semibold text-ink">{messages.auth.loginTitle}</h1>
+    <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-4 px-4 py-8">
+      <h1 className="text-base font-semibold text-ink">{messages.auth.loginTitle}</h1>
       {reason === "expired" ? (
         <p
           role="status"

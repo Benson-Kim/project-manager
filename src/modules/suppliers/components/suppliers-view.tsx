@@ -178,7 +178,6 @@ export function SuppliersView({
   return (
     <DataView
       moduleKey="suppliers"
-      fullscreen
       rows={rows}
       totalCount={totalCount}
       page={page}

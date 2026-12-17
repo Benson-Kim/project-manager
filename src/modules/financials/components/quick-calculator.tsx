@@ -216,7 +216,7 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
                 event.preventDefault();
                 equals();
               }}
-              className="min-h-11 w-full rounded-md border border-line bg-surface px-3 text-right text-lg text-ink tabular-nums focus-visible:outline-2 focus-visible:outline-coral"
+              className="min-h-control w-full rounded-md border border-line bg-surface px-3 text-right text-lg text-ink tabular-nums focus-visible:outline-2 focus-visible:outline-coral"
             />
             <p
               role="status"
@@ -242,7 +242,7 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
                 type="button"
                 aria-label={M.ansName}
                 onClick={() => type("ans")}
-                className={buttonClass("secondary", "compact")}
+                className={buttonClass("secondary")}
               >
                 {M.ans}
               </button>
@@ -250,7 +250,7 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
                 type="button"
                 aria-label={M.memory.clear}
                 onClick={() => setMemory(0)}
-                className={buttonClass("secondary", "compact")}
+                className={buttonClass("secondary")}
               >
                 MC
               </button>
@@ -258,7 +258,7 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
                 type="button"
                 aria-label={M.memory.recall}
                 onClick={() => type(toSumText(memory))}
-                className={buttonClass("secondary", "compact")}
+                className={buttonClass("secondary")}
               >
                 MR
               </button>
@@ -269,7 +269,7 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
                   const next = memory + shownValue();
                   if (Number.isFinite(next)) setMemory(next);
                 }}
-                className={buttonClass("secondary", "compact")}
+                className={buttonClass("secondary")}
               >
                 M+
               </button>
@@ -280,7 +280,7 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
                   const next = memory - shownValue();
                   if (Number.isFinite(next)) setMemory(next);
                 }}
-                className={buttonClass("secondary", "compact")}
+                className={buttonClass("secondary")}
               >
                 M−
               </button>
@@ -289,7 +289,7 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
               type="button"
               aria-pressed={scientific}
               onClick={() => setScientific(!scientific)}
-              className={`${buttonClass("secondary", "compact")} self-start aria-pressed:bg-surface-raised`}
+              className={`${buttonClass("secondary")} self-start aria-pressed:bg-surface-raised`}
             >
               {M.scientific}
             </button>
@@ -387,7 +387,7 @@ export function QuickCalculator({ ref }: { ref?: Ref<QuickCalculatorHandle> }) {
                   <button
                     type="button"
                     onClick={() => setTape([])}
-                    className={buttonClass("ghost", "compact")}
+                    className={buttonClass("ghost")}
                   >
                     {M.tapeClear}
                   </button>

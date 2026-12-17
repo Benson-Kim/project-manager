@@ -277,7 +277,7 @@ function DayPicker({
                       data-day={day}
                       data-marks={marks.length}
                       onClick={() => toggle(day)}
-                      className={`inline-flex min-h-11 w-full flex-col items-center justify-center rounded text-xs tabular-nums disabled:opacity-40 ${chosen ? "bg-accent-soft font-semibold text-accent" : "text-ink hover:bg-surface-raised"}`}
+                      className={`inline-flex min-h-control w-full flex-col items-center justify-center rounded text-xs tabular-nums disabled:opacity-40 ${chosen ? "bg-accent-soft font-semibold text-accent" : "text-ink hover:bg-surface-raised"}`}
                     >
                       <span>{Number(day.slice(8))}</span>
                       {marks.length > 0 ? (
@@ -299,7 +299,7 @@ function DayPicker({
       </p>
 
       <section aria-label={N.markedTitle} className="flex flex-col gap-1">
-        <h3 className="text-sm font-medium text-ink">{N.markedTitle}</h3>
+        <h3 className="text-heading font-medium text-ink">{N.markedTitle}</h3>
         {entries.length === 0 ? (
           <p className="text-sm text-ink-muted">{N.none}</p>
         ) : (

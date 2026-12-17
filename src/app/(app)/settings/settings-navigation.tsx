@@ -61,7 +61,7 @@ export function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
   return (
     <nav
       aria-label={`${nav.settings} tabs`}
-      className="mx-auto mb-5 w-full max-w-6xl overflow-x-auto border-b border-line bg-surface px-2 sm:px-4"
+      className="mx-auto mb-3 w-full max-w-6xl overflow-x-auto border-b border-line bg-surface px-2 sm:px-4"
     >
       <div className="-mb-px flex min-w-max items-center gap-1 sm:gap-2">
         {tabs.map((tab) => {
@@ -72,7 +72,7 @@ export function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
               href={tab.href}
               data-testid={tab.testId}
               aria-current={active ? "page" : undefined}
-              className={`inline-flex whitespace-nowrap border-b-2 px-3 py-3.5 text-sm font-medium transition-colors ${
+              className={`inline-flex min-h-control items-center whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors ${
                 active
                   ? "border-accent text-accent"
                   : "border-transparent text-ink-muted hover:text-ink"

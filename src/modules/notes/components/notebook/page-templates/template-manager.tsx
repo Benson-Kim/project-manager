@@ -73,7 +73,7 @@ export function TemplateManager({
         .filter((group) => group.entries.length > 0)
         .map((group) => (
           <section key={group.source} aria-label={GROUP_TITLES[group.source]} className="space-y-2">
-            <h3 className="text-sm font-semibold text-ink">{GROUP_TITLES[group.source]}</h3>
+            <h3 className="text-heading font-semibold text-ink">{GROUP_TITLES[group.source]}</h3>
             <ul className="divide-y divide-line rounded-md border border-line">
               {group.entries.map((entry) => (
                 <ManagerRow key={entry.key} entry={entry} pending={pending} actions={actions} />
@@ -112,7 +112,6 @@ function ManagerRow({
         {entry.canEdit ? (
           <Button
             type="button"
-            size="compact"
             variant="secondary"
             disabled={pending}
             onClick={() => actions.onEdit(entry)}
@@ -122,7 +121,6 @@ function ManagerRow({
         ) : null}
         <Button
           type="button"
-          size="compact"
           variant="secondary"
           disabled={pending}
           onClick={() => actions.onDuplicate(entry)}
@@ -132,7 +130,6 @@ function ManagerRow({
         {entry.starterKey ? (
           <Button
             type="button"
-            size="compact"
             variant="ghost"
             disabled={pending}
             onClick={() => actions.onToggleHidden(entry)}
@@ -143,7 +140,6 @@ function ManagerRow({
         {entry.canEdit ? (
           <Button
             type="button"
-            size="compact"
             variant="danger"
             disabled={pending}
             onClick={() => actions.onDelete(entry)}

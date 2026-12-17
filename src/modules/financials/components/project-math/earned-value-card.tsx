@@ -65,7 +65,7 @@ export function EarnedValueCard({ onUse, currency, initial: saved, onChange, liv
               type="button"
               aria-pressed={mode === option}
               onClick={() => setMode(option)}
-              className={buttonClass(mode === option ? "primary" : "secondary", "compact")}
+              className={buttonClass(mode === option ? "primary" : "secondary")}
             >
               {L.modes[option]}
             </button>

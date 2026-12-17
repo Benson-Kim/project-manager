@@ -290,7 +290,7 @@ export function MonitoringPanel({
   };
 
   return (
-    <div className="flex flex-col gap-6" data-testid="monitoring-panel">
+    <div className="flex flex-col gap-4" data-testid="monitoring-panel">
       <Panel id="monitoring-heading" title={M.monitoringTab}>
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-60">

@@ -1,3 +1,4 @@
+import { buttonClass } from "./button-styles";
 import { app as appMessages, list as listMessages } from "@/lib/messages/common";
 
 /**
@@ -16,7 +17,7 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line px-4 py-12 text-center">
+    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line px-4 py-8 text-center">
       <p className="text-base font-medium text-ink">{title}</p>
       {body ? <p className="max-w-sm text-sm text-ink-muted">{body}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
@@ -28,15 +29,11 @@ export function ErrorState({ title, onRetry }: { title?: string; onRetry?: () =>
   return (
     <div
       role="alert"
-      className="flex flex-col items-center gap-2 rounded-lg border border-danger bg-danger-soft px-4 py-12 text-center"
+      className="flex flex-col items-center gap-2 rounded-lg border border-danger bg-danger-soft px-4 py-8 text-center"
     >
       <p className="text-base font-medium text-ink">{title ?? appMessages.errorTitle}</p>
       {onRetry ? (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="mt-2 inline-flex min-h-11 items-center rounded-md border border-line bg-surface px-6 text-sm font-medium text-ink"
-        >
+        <button type="button" onClick={onRetry} className={`${buttonClass("secondary")} mt-2`}>
           {appMessages.retry}
         </button>
       ) : null}
@@ -57,7 +54,7 @@ export function Skeleton({ className }: { className?: string }) {
 export function ListSkeleton({ rows = 6 }: { rows?: number }) {
   return (
     <output aria-label={appMessages.loading} className="flex w-full flex-col gap-2">
-      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-control w-full" />
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} className="h-16 w-full" />
       ))}

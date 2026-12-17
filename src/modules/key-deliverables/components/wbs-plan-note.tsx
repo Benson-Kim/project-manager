@@ -73,7 +73,7 @@ export function PlanNote({
       onSave={save}
       readOnly={!canEdit}
       testId="wbs-plan-note"
-      triggerClassName="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-focus"
+      triggerClassName="inline-flex min-h-control items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-focus"
     >
       {shownNote ? <PaperclipIcon /> : null}
       {keyDeliverablesMessages.note}

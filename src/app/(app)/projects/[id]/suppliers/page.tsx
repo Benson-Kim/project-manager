@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import { RecordAttachments } from "@/modules/file-storage/components/record-attachments";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -92,19 +93,12 @@ export default async function SuppliersPage({
   // intentionally omits it to avoid a strict-mode violation (two identical
   // testids when the list is empty and both render simultaneously).
   const newSupplierToolbarLink = (
-    <Link
-      href={newHref}
-      data-testid="new-supplier"
-      className="inline-flex min-h-10 items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-raised"
-    >
+    <Link href={newHref} data-testid="new-supplier" className={buttonClass("secondary")}>
       {messages.suppliers.newSupplier}
     </Link>
   );
   const newSupplierEmptyLink = (
-    <Link
-      href={newHref}
-      className="inline-flex min-h-10 items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-raised"
-    >
+    <Link href={newHref} className={buttonClass("secondary")}>
       {messages.suppliers.newSupplier}
     </Link>
   );

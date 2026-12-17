@@ -31,7 +31,7 @@ import {
 const M = meetingsMessages;
 
 const textButton =
-  "inline-flex min-h-11 cursor-pointer items-center justify-center rounded-sm px-3 text-sm font-medium " +
+  "inline-flex min-h-control cursor-pointer items-center justify-center rounded-sm px-3 text-sm font-medium " +
   "hover:bg-surface-raised aria-disabled:cursor-default aria-disabled:opacity-50";
 
 export function OverdueBadge() {
@@ -98,7 +98,7 @@ function ItemControls({
             aria-label={M.moveUp(name)}
             disabled={index === 0}
             aria-disabled={busy || undefined}
-            className="inline-flex size-11 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-raised disabled:cursor-default disabled:opacity-40 aria-disabled:opacity-50"
+            className="inline-flex size-control cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-raised disabled:cursor-default disabled:opacity-40 aria-disabled:opacity-50"
             onClick={() => move(request, siblings, id, -1, focusKey)}
           >
             <Arrow up />
@@ -109,7 +109,7 @@ function ItemControls({
             aria-label={M.moveDown(name)}
             disabled={index === siblings.length - 1}
             aria-disabled={busy || undefined}
-            className="inline-flex size-11 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-raised disabled:cursor-default disabled:opacity-40 aria-disabled:opacity-50"
+            className="inline-flex size-control cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-raised disabled:cursor-default disabled:opacity-40 aria-disabled:opacity-50"
             onClick={() => move(request, siblings, id, 1, focusKey)}
           >
             <Arrow up={false} />

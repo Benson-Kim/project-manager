@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button-styles";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -195,7 +196,7 @@ export function StakeholderMatrix({
             ))}
           </dl>
           <section aria-labelledby="matrix-by-stance" data-testid="matrix-by-stance">
-            <h2 id="matrix-by-stance" className="text-sm font-semibold text-ink">
+            <h2 id="matrix-by-stance" className="text-heading font-semibold text-ink">
               {S.matrix.byStance}
             </h2>
             <ul className="mt-1 flex flex-col gap-1">
@@ -224,13 +225,13 @@ export function StakeholderMatrix({
             type="button"
             data-testid="matrix-copy-csv"
             onClick={copyCsv}
-            className="inline-flex min-h-10 items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-focus"
+            className={buttonClass("secondary")}
           >
             {S.matrix.copyCsv}
           </button>
           {unplaced.length > 0 ? (
             <section aria-labelledby="matrix-not-placed" data-testid="matrix-not-placed">
-              <h2 id="matrix-not-placed" className="text-sm font-semibold text-ink">
+              <h2 id="matrix-not-placed" className="text-heading font-semibold text-ink">
                 {S.matrix.notPlaced} ({unplaced.length})
               </h2>
               {canEdit ? <p className="mt-1 text-xs text-ink-muted">{S.matrix.placeHint}</p> : null}
@@ -267,7 +268,7 @@ export function StakeholderMatrix({
                             aria-controls={chooserId}
                             aria-label={`Place ${row.name}`}
                             onClick={() => setPlacingId((cur) => (cur === row.id ? null : row.id))}
-                            className="inline-flex min-h-7 shrink-0 cursor-pointer items-center rounded border border-line bg-surface px-2 text-xs font-medium text-ink hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-focus"
+                            className="inline-flex min-h-mini shrink-0 cursor-pointer items-center rounded border border-line bg-surface px-2 text-xs font-medium text-ink hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-focus"
                           >
                             Place
                           </button>
@@ -296,7 +297,7 @@ export function StakeholderMatrix({
                                   setSelectedId(row.id);
                                   setPlacingId(null);
                                 }}
-                                className="inline-flex min-h-7 cursor-pointer items-center rounded border border-line bg-surface px-2 py-1 text-left text-xs text-ink hover:border-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-focus"
+                                className="inline-flex min-h-mini cursor-pointer items-center rounded border border-line bg-surface px-2 py-1 text-left text-xs text-ink hover:border-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-focus"
                               >
                                 {S.matrix.quadrants[quadrant]}
                               </button>

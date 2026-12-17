@@ -47,16 +47,16 @@ const SHOWN_PER_DAY = 3;
 
 /** ‹ Today › as one joined control, and the month as a heading-weight field (the prototype). */
 export const stepperClass =
-  "inline-flex h-8 items-stretch overflow-hidden rounded-md border border-line bg-surface";
+  "inline-flex h-control items-stretch overflow-hidden rounded-md border border-line bg-surface";
 export const stepClass =
   "flex w-8 items-center justify-center text-ink-muted transition-colors hover:bg-surface-raised hover:text-ink";
 export const todayClass =
   "border-x border-line px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised";
 /** The row's one filled button, in the same 32 px, small-text scale as the controls beside it. */
 export const newButtonClass =
-  "inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium whitespace-nowrap text-on-primary shadow-sm transition-colors duration-(--duration-fast) hover:bg-primary-hover";
+  "inline-flex h-control shrink-0 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium whitespace-nowrap text-on-primary shadow-sm transition-colors duration-(--duration-fast) hover:bg-primary-hover";
 const monthField =
-  "h-8 rounded-md border border-transparent bg-transparent px-1.5 text-sm font-semibold tabular-nums text-ink hover:border-line";
+  "h-control rounded-md border border-transparent bg-transparent px-1.5 text-sm font-semibold tabular-nums text-ink hover:border-line";
 
 function groupByDay(entries: readonly CalendarEntry[]): Map<string, CalendarEntry[]> {
   const byDay = new Map<string, CalendarEntry[]>();
@@ -76,7 +76,7 @@ function AddOnDay({ day, onAdd }: { day: string; onAdd: (day: string) => void })
       data-testid="calendar-add"
       data-day={day}
       onClick={() => onAdd(day)}
-      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-base text-ink-muted hover:bg-surface-raised hover:text-ink md:min-h-6 md:min-w-6"
+      className="inline-flex min-h-control min-w-control items-center justify-center rounded text-base text-ink-muted hover:bg-surface-raised hover:text-ink md:min-h-6 md:min-w-6"
     >
       <span aria-hidden="true">+</span>
     </button>
@@ -84,7 +84,7 @@ function AddOnDay({ day, onAdd }: { day: string; onAdd: (day: string) => void })
 }
 
 const iconButtonShape =
-  "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded hover:bg-surface-raised md:min-h-6 md:min-w-6";
+  "inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded hover:bg-surface-raised md:min-h-6 md:min-w-6";
 const iconButton = `${iconButtonShape} text-ink-muted hover:text-ink`;
 
 function PlanOnDay({ day, onPlan }: { day: string; onPlan: (day: string) => void }) {
@@ -168,7 +168,7 @@ function EntryButton({
       data-find={mark === "none" ? undefined : mark}
       aria-current={mark === "current" || undefined}
       onClick={() => onOpen(entry)}
-      className={`flex min-h-11 w-full items-center gap-1 rounded border px-1 text-left text-xs hover:opacity-80 md:min-h-6 ${skipped ? statusClass(null) : statusClass(entry.status)} ${done ? "line-through" : ""} ${entryFindClass(mark)}`}
+      className={`flex min-h-control w-full items-center gap-1 rounded border px-1 text-left text-xs hover:opacity-80 md:min-h-6 ${skipped ? statusClass(null) : statusClass(entry.status)} ${done ? "line-through" : ""} ${entryFindClass(mark)}`}
     >
       {entry.time ? <span className="shrink-0 tabular-nums">{entry.time}</span> : null}
       <span className="truncate">{title}</span>
@@ -241,7 +241,7 @@ function DayEntries({
             data-hidden-alerts={hiddenAlerts > 0 ? hiddenAlerts : undefined}
             title={hiddenAlerts > 0 ? C.moreWithAlerts(hiddenCount, hiddenAlerts) : undefined}
             onClick={() => onMore(day)}
-            className={`min-h-11 w-full rounded px-1 text-left text-xs font-medium text-accent hover:bg-surface-raised md:min-h-6 ${entryFindClass(marks.currentHiddenOn(day) ? "current" : "none")}`}
+            className={`min-h-control w-full rounded px-1 text-left text-xs font-medium text-accent hover:bg-surface-raised md:min-h-6 ${entryFindClass(marks.currentHiddenOn(day) ? "current" : "none")}`}
           >
             {hiddenAlerts > 0 ? (
               <>

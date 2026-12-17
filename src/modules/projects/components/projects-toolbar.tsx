@@ -10,6 +10,7 @@ import { projects as projectsMessages } from "@/lib/messages/projects";
 import { searchProjectsAction } from "../actions";
 import type { ProjectSearchRow } from "../schemas/project";
 import { ListFilter } from "@/components/ui/data-view/list-filter";
+import { searchWidthClass } from "@/components/ui/data-view/search-input";
 
 /**
  * Projects toolbar: the search input doubles as the type-ahead jump-to-project
@@ -97,7 +98,7 @@ export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
 
   return (
     <Toolbar>
-      <div className="relative min-w-0 flex-1">
+      <div className={`relative ${searchWidthClass}`}>
         <label>
           <span className="sr-only">{listMessages.search}</span>
           <input
@@ -114,7 +115,7 @@ export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
             autoComplete="off"
             placeholder={listMessages.search}
             data-testid="projects-search"
-            className="min-h-10 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink"
+            className="min-h-control w-full rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
             value={query}
             onChange={(e) => onChange(e.target.value)}
             onBlur={(e) => closeAfterBlur(e.currentTarget, () => setOpen(false))}
@@ -134,7 +135,7 @@ export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
               id={`${listboxId}-${row.ProjectId}`}
               role="option"
               aria-selected={index === activeIndex}
-              className={`flex min-h-11 cursor-pointer items-center px-4 text-sm first:rounded-t-lg last:rounded-b-lg ${
+              className={`flex min-h-control cursor-pointer items-center px-3 text-sm first:rounded-t-lg last:rounded-b-lg ${
                 index === activeIndex ? "bg-accent-soft text-ink" : "text-ink-muted hover:text-ink"
               }`}
               onMouseDown={(e) => {

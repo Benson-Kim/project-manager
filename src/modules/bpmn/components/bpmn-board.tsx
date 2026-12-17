@@ -347,7 +347,6 @@ function BpmnBoardInner({
               {canEdit ? <HistoryButtons history={editor} labels={M} testId="bpmn" /> : null}
               <Button
                 type="button"
-                size="compact"
                 variant="secondary"
                 aria-label={M.zoomOut}
                 onClick={() => void zoomOut()}
@@ -359,25 +358,18 @@ function BpmnBoardInner({
               </span>
               <Button
                 type="button"
-                size="compact"
                 variant="secondary"
                 aria-label={M.zoomIn}
                 onClick={() => void zoomIn()}
               >
                 +
               </Button>
-              <Button
-                type="button"
-                size="compact"
-                variant="secondary"
-                onClick={() => void fitView(FIT_OPTIONS)}
-              >
+              <Button type="button" variant="secondary" onClick={() => void fitView(FIT_OPTIONS)}>
                 {M.fit}
               </Button>
               {canEdit && diagram.flows.length > 0 ? (
                 <Button
                   type="button"
-                  size="compact"
                   variant="secondary"
                   data-testid="bpmn-straighten"
                   onClick={() => change((d) => straightenFlows(d, straightenScope(selected)))}
@@ -413,7 +405,6 @@ function BpmnBoardInner({
                 ) : null}
                 <Button
                   type="button"
-                  size="compact"
                   variant="secondary"
                   data-testid="bpmn-delete"
                   onClick={removeSelected}

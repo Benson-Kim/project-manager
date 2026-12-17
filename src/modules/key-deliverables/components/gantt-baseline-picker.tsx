@@ -63,7 +63,7 @@ export function useGanttBaseline(initial: readonly BaselineRow[]): GanttBaseline
 }
 
 const toolButton =
-  "flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-coral";
+  "flex h-control cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-coral";
 
 /** The Gantt toolbar's baseline choice, with Capture and Delete for those allowed to. */
 export function GanttBaselinePicker({
@@ -143,7 +143,7 @@ export function GanttBaselinePicker({
           onChange={(event) =>
             baseline.select(event.target.value ? Number(event.target.value) : null)
           }
-          className="h-8 w-auto max-w-56 py-0 text-xs"
+          className="h-control w-auto max-w-56 py-0 text-xs"
         >
           <option value="">{S.noBaseline}</option>
           {baseline.baselines.map((b) => (

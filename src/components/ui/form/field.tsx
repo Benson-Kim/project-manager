@@ -45,7 +45,7 @@ export function Field({ label, name, errors, labelClassName, children }: FieldPr
         <label
           id={labelId}
           htmlFor={inputId}
-          className={labelClassName ?? "text-sm text-ink leading-6"}
+          className={labelClassName ?? "text-sm text-ink leading-5"}
         >
           {label}
         </label>

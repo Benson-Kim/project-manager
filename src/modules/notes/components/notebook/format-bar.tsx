@@ -133,7 +133,7 @@ export function FormatBar(props: FormatBarProps) {
     <div
       data-testid="note-format-bar"
       onClick={(e) => e.stopPropagation()}
-      className="nb-no-print flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 bg-[#FAFAFB] px-4 py-1.5 text-xs sm:px-6 dark:border-slate-800/60 dark:bg-[#0B0F19]"
+      className="nb-no-print flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 bg-[#FAFAFB] px-pad py-1 text-xs dark:border-slate-800/60 dark:bg-[#0B0F19]"
     >
       <Tabs {...props} />
       <Controls {...props} popover={popover} onOpen={open} />
@@ -469,7 +469,7 @@ function Controls({
           aria-label={M.typography}
           aria-expanded={popover === "font"}
           title={M.typography}
-          className="flex h-7 items-center gap-1 rounded-lg px-2 font-medium text-slate-700 transition-colors hover:bg-slate-200/60 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="flex h-mini items-center gap-1 rounded-lg px-2 font-medium text-slate-700 transition-colors hover:bg-slate-200/60 dark:text-slate-200 dark:hover:bg-slate-800"
         >
           <span>Aa</span>
           <svg
@@ -571,7 +571,7 @@ function Controls({
         onClick={() => onComment(window.getSelection()?.toString().trim().slice(0, 400) ?? "")}
         aria-label={M.commentOnSelection}
         title={M.commentOnSelection}
-        className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800"
+        className="flex h-mini w-mini items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800"
       >
         <svg
           className="h-3.5 w-3.5"
@@ -594,7 +594,7 @@ function Controls({
           aria-expanded={popover === "insert"}
           title={M.insertHint}
           data-testid="note-insert"
-          className="flex min-h-7 items-center gap-1 rounded-lg px-2.5 font-medium text-slate-800 transition-colors hover:bg-slate-200/60 dark:text-slate-100 dark:hover:bg-slate-800"
+          className="flex min-h-mini items-center gap-1 rounded-lg px-2.5 font-medium text-slate-800 transition-colors hover:bg-slate-200/60 dark:text-slate-100 dark:hover:bg-slate-800"
         >
           <svg
             className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400"

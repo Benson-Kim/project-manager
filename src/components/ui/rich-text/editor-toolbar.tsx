@@ -74,7 +74,7 @@ const ITEMS = "button, select";
 const POPUPS = '[role="menu"], [role="dialog"]';
 
 const selectClass =
-  "min-h-11 shrink-0 cursor-pointer rounded-md border border-line bg-surface px-2 text-sm text-ink";
+  "min-h-control shrink-0 cursor-pointer rounded-md border border-line bg-surface px-2 text-sm text-ink";
 
 /**
  * Formatting toolbar (ARIA toolbar pattern): one tab stop, arrows/Home/End

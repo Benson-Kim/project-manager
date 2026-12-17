@@ -26,7 +26,7 @@ import { DraftInput } from "./draft-input";
 import { BoxNote } from "./wbs-box-note";
 import { budgetText } from "./wbs-box-meta";
 import { BRANCH_LAYOUTS, type BranchLayout } from "./wbs-diagram-layout";
-import { Segmented } from "./wbs-segmented";
+import { Segmented } from "@/components/ui/segmented";
 import { TaskMeetingActions } from "./task-meeting-actions";
 
 const K = keyDeliverablesMessages;
@@ -52,7 +52,7 @@ export interface DetailsPanelHandlers {
 }
 
 const field =
-  "h-9 w-full min-w-0 rounded-md border border-line bg-surface px-2 text-sm text-ink focus:border-focus focus:outline-none";
+  "h-control w-full min-w-0 rounded-md border border-line bg-surface px-2 text-sm text-ink focus:border-focus focus:outline-none";
 const labelText = "text-xs font-medium text-ink-muted";
 
 function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
@@ -68,7 +68,7 @@ function ReadOnly({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-muted">
       <span>{label}</span>
-      <span className="flex min-h-9 items-center text-sm font-normal text-ink">{value}</span>
+      <span className="flex min-h-control items-center text-sm font-normal text-ink">{value}</span>
     </div>
   );
 }
@@ -151,10 +151,10 @@ export function WbsDetailsPanel({
     <section
       aria-labelledby={headingId}
       data-testid="wbs-details-panel"
-      className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 print:hidden"
+      className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-pad print:hidden"
     >
       <div className="flex items-center gap-2">
-        <h2 id={headingId} className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+        <h2 id={headingId} className="min-w-0 flex-1 truncate text-heading font-semibold text-ink">
           <span className="mr-2 font-normal text-ink-muted tabular-nums">{node.code}</span>
           {name}
         </h2>
@@ -174,7 +174,7 @@ export function WbsDetailsPanel({
           title={P.close}
           data-testid="wbs-details-close"
           onClick={on.close}
-          className="flex size-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink"
+          className="flex size-control items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink"
         >
           <svg viewBox="0 0 16 16" className="size-4" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" />
@@ -367,7 +367,7 @@ export function WbsDetailsPanel({
           <div
             role="radiogroup"
             aria-labelledby={`${headingId}-colour`}
-            className="flex min-h-9 flex-wrap items-center gap-1.5"
+            className="flex min-h-control flex-wrap items-center gap-1.5"
           >
             {([null, ...OPTION_COLORS] as (OptionColor | null)[]).map((color) => (
               <button

@@ -107,14 +107,12 @@ export function ReportCoverPanels({
               <Button
                 type="button"
                 variant="secondary"
-                size="compact"
                 disabled={!canAddApprover}
                 onClick={onAddApprover}
               >
                 {R.addApprover}
               </Button>
               <SaveButton
-                size="compact"
                 dirty={approvalsDirty}
                 pending={pending && busyKind === "approvals"}
                 disabled={pending && busyKind !== "approvals"}
@@ -215,14 +213,12 @@ export function ReportCoverPanels({
               <Button
                 type="button"
                 variant="secondary"
-                size="compact"
                 disabled={!canAddRecipient}
                 onClick={onAddRecipient}
               >
                 {R.addRecipient}
               </Button>
               <SaveButton
-                size="compact"
                 dirty={recipientsDirty}
                 pending={pending && busyKind === "distribution"}
                 disabled={pending && busyKind !== "distribution"}

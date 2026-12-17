@@ -1,5 +1,6 @@
 "use client";
 
+import { segmentClass, segmentTrayClass } from "../segmented";
 import {
   useCallback,
   useEffect,
@@ -226,14 +227,8 @@ export function MarkupIcon({ children }: { children: ReactNode }) {
   );
 }
 
-const segment =
-  "inline-flex h-8 items-center rounded-lg border border-line bg-surface-sunken p-0.5";
-export const segmentItem = (active: boolean) =>
-  `inline-flex h-full items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors duration-(--duration-fast) ${
-    active ? "bg-surface text-accent shadow-sm" : "text-ink-muted hover:text-ink"
-  }`;
 export const markupIconButton =
-  "inline-flex size-8 items-center justify-center rounded-md text-ink-muted transition-colors duration-(--duration-fast) hover:bg-surface-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-40";
+  "inline-flex size-control items-center justify-center rounded-md text-ink-muted transition-colors duration-(--duration-fast) hover:bg-surface-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-40";
 
 let markCounter = 0;
 export const markId = () => `mk-${Date.now().toString(36)}-${(markCounter += 1).toString(36)}`;
@@ -1718,7 +1713,7 @@ export function MarkupTools({
       aria-keyshortcuts={BUTTON_KEYS[t]}
       data-testid={`markup-tool-${t}`}
       onClick={() => board.pickTool(t)}
-      className={segmentItem(tool === t)}
+      className={segmentClass(tool === t)}
     >
       <MarkupIcon>{TOOL_ICONS[t]}</MarkupIcon>
       <span className="hidden xl:inline" aria-hidden="true">
@@ -1735,7 +1730,7 @@ export function MarkupTools({
       className={`relative flex flex-wrap items-center gap-2 ${className}`}
     >
       <ToolbarHint toolbar={toolbarRef} controlOf={hintedControl} />
-      <div className={segment} role="group" aria-label={T.tools}>
+      <div className={segmentTrayClass} role="group" aria-label={T.tools}>
         {toolButton("select")}
         <ShapeGallery
           current={galleryCurrent}
@@ -1745,7 +1740,7 @@ export function MarkupTools({
           onOpenChange={board.setGalleryOpen}
           onPick={board.pickFromGallery}
           shortcuts={GALLERY_SHORTCUTS}
-          className={segmentItem(galleryActive)}
+          className={segmentClass(galleryActive)}
         />
         {buttons.map(toolButton)}
       </div>
@@ -1769,7 +1764,7 @@ export function MarkupTools({
         ))}
       </div>
 
-      <div className={segment} role="radiogroup" aria-label={T.size}>
+      <div className={segmentTrayClass} role="radiogroup" aria-label={T.size}>
         {MARKUP_WIDTHS.map((w) => (
           <button
             key={w}
@@ -1777,7 +1772,7 @@ export function MarkupTools({
             role="radio"
             aria-checked={board.width === w}
             onClick={() => board.restyle({ width: w })}
-            className={segmentItem(board.width === w)}
+            className={segmentClass(board.width === w)}
           >
             {T.sizes[w]}
           </button>
@@ -1785,7 +1780,7 @@ export function MarkupTools({
       </div>
 
       {showFill ? (
-        <div className={segment} role="radiogroup" aria-label={T.fill}>
+        <div className={segmentTrayClass} role="radiogroup" aria-label={T.fill}>
           {MARKUP_FILLS.map((f) => (
             <button
               key={f}
@@ -1794,7 +1789,7 @@ export function MarkupTools({
               aria-checked={shownFill === f}
               data-testid={`markup-fill-${f}`}
               onClick={() => board.restyle({ fill: f })}
-              className={segmentItem(shownFill === f)}
+              className={segmentClass(shownFill === f)}
             >
               {T.fills[f]}
             </button>
@@ -1803,7 +1798,7 @@ export function MarkupTools({
       ) : null}
 
       {showRedactStyle ? (
-        <div className={segment} role="radiogroup" aria-label={T.redactStyle}>
+        <div className={segmentTrayClass} role="radiogroup" aria-label={T.redactStyle}>
           {(["solid", "pixelate"] as const).map((style) => (
             <button
               key={style}
@@ -1811,7 +1806,7 @@ export function MarkupTools({
               role="radio"
               aria-checked={shownRedact === style}
               onClick={() => board.restyle({ style })}
-              className={segmentItem(shownRedact === style)}
+              className={segmentClass(shownRedact === style)}
             >
               {T.redactStyles[style]}
             </button>

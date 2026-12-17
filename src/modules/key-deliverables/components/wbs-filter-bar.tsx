@@ -20,7 +20,7 @@ import {
 const W = keyDeliverablesMessages.wbs;
 
 const chip =
-  "inline-flex min-h-8 min-w-8 cursor-pointer items-center justify-center rounded-md border px-2 text-xs font-semibold";
+  "inline-flex min-h-control min-w-control cursor-pointer items-center justify-center rounded-md border px-2 text-xs font-semibold";
 
 function chipTone(on: boolean, tone: keyof typeof TONES | null) {
   if (!on) return "border-line text-ink-faint line-through hover:bg-surface-raised";
@@ -119,7 +119,7 @@ export function WbsFilterBar({
         placeholder={W.filter.search}
         data-testid="wbs-search"
         onChange={(event) => onChange({ ...filter, text: event.target.value })}
-        className="h-8 w-52 max-w-full rounded-md border border-line bg-surface px-3 text-sm text-ink"
+        className="h-control w-52 max-w-full rounded-md border border-line bg-surface px-3 text-sm text-ink"
       />
       <RequirementChipGroups filter={filter} onChange={onChange} testId="wbs-chip" />
       {isFiltering(filter) ? (
@@ -127,7 +127,7 @@ export function WbsFilterBar({
           type="button"
           data-testid="wbs-filter-clear"
           onClick={() => onChange(NO_FILTER)}
-          className="min-h-8 cursor-pointer rounded-md px-2 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink"
+          className="min-h-control cursor-pointer rounded-md px-2 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink"
         >
           {W.filter.clear}
         </button>

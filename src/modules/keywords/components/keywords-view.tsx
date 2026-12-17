@@ -135,7 +135,6 @@ export function KeywordsView({
   return (
     <DataView
       moduleKey="keywords"
-      fullscreen
       rows={rows}
       totalCount={totalCount}
       page={page}

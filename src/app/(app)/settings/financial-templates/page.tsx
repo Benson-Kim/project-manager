@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { auth } from "@/lib/auth/provider";
@@ -24,16 +25,10 @@ export default async function FinancialTemplatesPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl pb-8">
-      <section
-        aria-labelledby="financial-templates-heading"
-        className="space-y-6 p-5 sm:p-7 lg:p-8"
-      >
+      <section aria-labelledby="financial-templates-heading" className="space-y-4 pb-8 pt-3">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h2
-              id="financial-templates-heading"
-              className="text-xl font-semibold tracking-tight text-ink"
-            >
+            <h2 id="financial-templates-heading" className="text-base font-medium text-ink">
               {T.title}
             </h2>
             <p className="mt-1 text-sm text-ink-muted">{T.intro}</p>
@@ -42,7 +37,7 @@ export default async function FinancialTemplatesPage() {
             <Link
               href="/settings/financial-templates/new"
               data-testid="new-template"
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-on-primary shadow-sm transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className={buttonClass()}
             >
               <svg
                 aria-hidden="true"
@@ -64,14 +59,14 @@ export default async function FinancialTemplatesPage() {
             const profileRate = profile ? parseFraction(profile.rate) : null;
             return (
               <li key={t.id} className="h-full">
-                <article className="group flex h-full flex-col rounded-2xl border border-line bg-surface p-5 shadow-sm transition-[border-color,box-shadow] hover:border-accent/50 hover:shadow-md">
+                <article className="group flex h-full flex-col rounded-xl border border-line bg-surface p-pad shadow-sm transition-[border-color,box-shadow] hover:border-accent/50 hover:shadow-md">
                   <div className="flex min-w-0 items-start gap-4">
                     <SettingsIconTile name="template" tone={t.isDefault ? "strong" : "muted"} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={`/settings/financial-templates/${t.id}`}
-                          className="truncate text-[15px] font-semibold text-ink transition-colors group-hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          className="truncate text-base font-semibold text-ink transition-colors group-hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                         >
                           {t.name}
                         </Link>
@@ -144,7 +139,7 @@ export default async function FinancialTemplatesPage() {
                       <Link
                         href={`/settings/financial-templates/${t.id}`}
                         aria-label={`${messages.actions.edit} ${t.name}`}
-                        className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft px-3 text-xs font-medium text-accent-strong transition-colors hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                        className="inline-flex min-h-control shrink-0 items-center justify-center rounded-xl bg-accent-soft px-3 text-xs font-medium text-accent-strong transition-colors hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                       >
                         {messages.actions.edit}
                       </Link>
@@ -156,17 +151,14 @@ export default async function FinancialTemplatesPage() {
           })}
         </ul>
         {templates.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-line bg-surface-raised/50 px-6 py-12 text-center">
+          <div className="rounded-xl border border-dashed border-line bg-surface-raised/50 px-pad py-8 text-center">
             <div className="mx-auto flex w-fit flex-col items-center">
               <SettingsIconTile name="template" />
             </div>
-            <h3 className="mt-3 text-sm font-semibold text-ink">{T.noTemplates}</h3>
+            <h3 className="mt-3 text-heading font-semibold text-ink">{T.noTemplates}</h3>
             <p className="mx-auto mt-1 max-w-sm text-sm text-ink-muted">{T.emptyTemplates}</p>
             {isAdmin ? (
-              <Link
-                href="/settings/financial-templates/new"
-                className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              >
+              <Link href="/settings/financial-templates/new" className={`${buttonClass()} mt-4`}>
                 <SettingsIcon name="template" className="size-4" />
                 {T.createFirstTemplate}
               </Link>

@@ -6,7 +6,7 @@ import { useAnnouncer } from "@/components/ui/announcer";
 import {
   CELL_WIDTH,
   cellWidthKind,
-  DEFAULT_ROW_HEIGHT,
+  rowHeightVar,
   failureMessage,
   isEditableTarget,
 } from "@/components/ui/data-view/datasheet";
@@ -41,13 +41,13 @@ export function DatasheetTable<Row>({
 }) {
   return (
     <div
-      className="relative max-h-[calc(100dvh-5rem)] scroll-pt-14 overflow-auto print:max-h-none print:overflow-visible"
+      className="relative max-h-[calc(100dvh-5rem)] scroll-pt-10 overflow-auto print:max-h-none print:overflow-visible"
       tabIndex={0}
       role="region"
       aria-label={label}
     >
       <table
-        style={{ "--row-h": `${DEFAULT_ROW_HEIGHT}px` } as React.CSSProperties}
+        style={{ "--row-h": rowHeightVar() } as React.CSSProperties}
         className="w-full border-collapse border border-line text-sm"
       >
         <thead className="sticky top-0 z-20 print:static">

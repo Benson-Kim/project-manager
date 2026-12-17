@@ -16,7 +16,7 @@ import {
 
 const K = boardsMessages.kanban;
 const select =
-  "min-h-8 rounded-md border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus";
+  "min-h-control rounded-md border border-line bg-surface px-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus";
 
 /** `top` is the priority list's first option, the one the stat counts. */
 export function KanbanStatsRow({ stats, top }: { stats: KanbanStats; top: string | null }) {
@@ -62,12 +62,7 @@ export function CopyJsonButton({ copyJson }: { copyJson: () => string }) {
     }
   }
   return (
-    <Button
-      variant="secondary"
-      size="compact"
-      data-testid="kanban-copy-json"
-      onClick={() => void copy()}
-    >
+    <Button variant="secondary" data-testid="kanban-copy-json" onClick={() => void copy()}>
       {K.copyJson}
     </Button>
   );
@@ -150,7 +145,7 @@ export function KanbanFilterBar({
             onChange(kanbanFilterOf(ALL, ALL, ALL));
             if (searching) onClearSearch();
           }}
-          className="min-h-8 cursor-pointer px-1 text-sm font-semibold text-accent hover:underline"
+          className="min-h-control cursor-pointer px-1 text-sm font-semibold text-accent hover:underline"
         >
           {K.clear}
         </button>

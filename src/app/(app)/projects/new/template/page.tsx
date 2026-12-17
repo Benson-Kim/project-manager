@@ -29,7 +29,7 @@ export default async function NewFromTemplatePage({
   const initialSourceId = sources.some((s) => s.id === wanted) ? wanted : null;
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className="mx-auto w-full max-w-3xl pt-2">
       <PageHeader title={messages.projectTemplates.newFromTemplate} />
       <NewFromTemplateForm sources={sources} initialSourceId={initialSourceId} today={today} />
     </div>

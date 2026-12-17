@@ -44,7 +44,7 @@ export async function MentionedMePanel({ userId }: { userId: number }) {
                     ? `/projects/${mention.ProjectId}/meetings/${mention.MeetingId}`
                     : `/projects/${mention.ProjectId}`
                 }
-                className="flex min-h-11 flex-col justify-center text-sm"
+                className="flex min-h-control flex-col justify-center text-sm"
                 data-testid="mentioned-me-row"
               >
                 <span className="font-medium text-accent wrap-anywhere">

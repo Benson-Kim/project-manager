@@ -162,7 +162,7 @@ export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }
       className="flex min-w-0 flex-col gap-4 rounded-lg border border-success bg-success-soft shadow-sm"
     >
       {/* Header bar matching Project Overview */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-pad py-2">
         <div className="flex items-center gap-2.5">
           <h3 id="action-items-heading" className="text-base font-semibold text-ink">
             {M.actionItems}
@@ -203,7 +203,7 @@ export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }
       {/* Content */}
       {actions.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-10 px-4 text-center">
-          <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-surface-sunken text-ink-muted border border-line">
+          <div className="mb-2 flex size-8 items-center justify-center rounded-full bg-surface-sunken text-ink-muted border border-line">
             <svg
               className="h-5 w-5"
               viewBox="0 0 24 24"
@@ -256,7 +256,7 @@ export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }
       )}
 
       {canCreate ? (
-        <div className="border-t border-line px-5 py-3.5 print:hidden" data-testid="action-add-row">
+        <div className="border-t border-line px-pad py-2 print:hidden" data-testid="action-add-row">
           {adding ? (
             <ActionItemForm
               parent={{ meeting: true }}
@@ -269,7 +269,7 @@ export function ActionItemsTable({ actions }: { actions: WorkspaceActionItem[] }
             <Button
               type="button"
               variant="secondary"
-              className="min-h-11"
+              className="min-h-control"
               data-focus-key="action-table-add"
               onClick={() => setAdding(true)}
             >

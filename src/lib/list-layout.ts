@@ -10,7 +10,7 @@ import { z } from "zod";
 
 export const COLUMN_WIDTH_MIN = 80;
 export const COLUMN_WIDTH_MAX = 800;
-export const ROW_HEIGHT_MIN = 40;
+export const ROW_HEIGHT_MIN = 32;
 export const ROW_HEIGHT_MAX = 240;
 /** Keyboard step of a resize handle (arrow keys). */
 export const RESIZE_STEP = 16;

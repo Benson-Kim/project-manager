@@ -474,8 +474,8 @@ export function LessonsLogView({
       </div>
 
       {adding ? (
-        <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-          <h3 className="text-sm font-semibold tracking-tight text-ink">{L.newLesson}</h3>
+        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+          <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newLesson}</h3>
           <LessonForm
             initial={emptyLessonForm(currentDay)}
             stages={stages}
@@ -493,10 +493,10 @@ export function LessonsLogView({
         <section
           key={lesson.lessonId}
           data-testid="lesson"
-          className="rounded-2xl border border-line bg-surface p-5 shadow-sm"
+          className="rounded-xl border border-line bg-surface p-pad shadow-sm"
         >
           <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-sm font-semibold tracking-tight text-ink">
+            <h3 className="text-heading font-semibold tracking-tight text-ink">
               {dateValue(lesson.dateLogged)}
             </h3>
             <span className="text-xs text-ink-muted">{L.polarities[lesson.polarity]}</span>

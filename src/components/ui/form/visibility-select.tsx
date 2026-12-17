@@ -4,7 +4,7 @@ import { visibility as visibilityMessages } from "@/lib/messages/projects";
 import { allowedVisibilityScopes, type VisibilityScope } from "@/lib/visibility";
 
 const SELECT_CLS =
-  "min-h-10 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60";
+  "min-h-control w-full rounded-md border border-line bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
  * Shared Internal / Shared visibility selector for project items.

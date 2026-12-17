@@ -199,7 +199,7 @@ export function CardDeliverablePanel({
               {canEdit ? (
                 <button
                   type="button"
-                  className="grid size-8 shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-surface-raised hover:text-danger focus-visible:outline-2 focus-visible:outline-coral disabled:opacity-50"
+                  className="grid size-control shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-surface-raised hover:text-danger focus-visible:outline-2 focus-visible:outline-coral disabled:opacity-50"
                   aria-label={D.unallocate(row.Ref)}
                   title={D.unallocate(row.Ref)}
                   disabled={pending}

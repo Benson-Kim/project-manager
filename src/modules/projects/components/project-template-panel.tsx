@@ -58,7 +58,7 @@ export function ProjectTemplatePanel({
       {isTemplate ? (
         <Link
           href={`/projects/new/template?from=${projectId}`}
-          className="mt-2 inline-flex min-h-10 items-center text-sm font-medium text-accent"
+          className="mt-2 inline-flex min-h-control items-center text-sm font-medium text-accent"
         >
           {T.startFromThis}
         </Link>

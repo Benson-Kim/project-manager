@@ -159,7 +159,7 @@ function ReorderControls({
           move(idx - 1);
         }}
         aria-label={todoItemsMessages.moveUp}
-        className="flex size-11 items-center justify-center rounded text-xs text-ink-muted hover:bg-surface-raised disabled:opacity-30"
+        className="flex size-control items-center justify-center rounded text-xs text-ink-muted hover:bg-surface-raised disabled:opacity-30"
       >
         ▲
       </button>
@@ -171,7 +171,7 @@ function ReorderControls({
           move(idx + 1);
         }}
         aria-label={todoItemsMessages.moveDown}
-        className="flex size-11 items-center justify-center rounded text-xs text-ink-muted hover:bg-surface-raised disabled:opacity-30"
+        className="flex size-control items-center justify-center rounded text-xs text-ink-muted hover:bg-surface-raised disabled:opacity-30"
       >
         ▼
       </button>
