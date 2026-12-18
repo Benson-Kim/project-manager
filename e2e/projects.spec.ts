@@ -225,34 +225,206 @@ test.describe("project workspace", () => {
     ).not.toHaveAttribute("aria-current", "page");
   });
 
-  test("team cog: a manager grants a section permission per person, then resets it (ADR-0024)", async ({
-    page,
-  }) => {
-    await page.goto("/projects/2");
-    await closeAlarmToast(page);
-    const team = page.getByTestId("assignee-list");
+  test.describe("team cog: the permissions window (ADR-0024, ADR-0099)", () => {
+    // All four change the same person's access, so they run one after another.
+    test.describe.configure({ mode: "default" });
+    // A full grid: the accessibility scan and the many cells need more than the default time.
+    test.slow();
     const P = messages.projects.permissions;
-    const open = async () => {
-      await team
-        .getByRole("button", { name: messages.projects.permissionsFor("E2E Contributor") })
+    const F = messages.feedback;
+    const person = "E2E Contributor";
+    type Dialog = import("@playwright/test").Locator;
+
+    const open = async (page: import("@playwright/test").Page) => {
+      await page.goto("/projects/2");
+      await closeAlarmToast(page);
+      await page
+        .getByTestId("assignee-list")
+        .getByRole("button", { name: messages.projects.permissionsFor(person) })
         .click();
-      const dialog = page.getByRole("dialog", { name: P.title("E2E Contributor") });
+      const dialog = page.getByRole("dialog", { name: P.title(person) });
       await expect(dialog).toBeVisible();
       return dialog;
     };
-    const deleteParkingLot = (dialog: import("@playwright/test").Locator) =>
-      dialog.getByRole("combobox", { name: P.cell(P.delete, messages.projects.parkingLotSection) });
+    const cell = (dialog: Dialog, verb: string, section: string) =>
+      dialog.getByRole("gridcell", { name: new RegExp(`^${P.cell(verb, section)}:`) });
+    const summary = (dialog: Dialog) => dialog.getByTestId("permissions-summary");
+    // A section's row heading: its name, then perhaps "Has custom"; never a group heading.
+    const sectionRow = (dialog: Dialog, section: string) =>
+      dialog.locator("[data-nav^='section:']").filter({
+        hasText: new RegExp(`^${section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+      });
 
-    let dialog = await open();
-    await deleteParkingLot(dialog).selectOption("allow");
-    await dialog.getByTestId("permissions-save").click();
-    await expect(dialog).toBeHidden();
+    test("a hover control changes a cell, Save keeps it, Reset all takes it back", async ({
+      page,
+    }) => {
+      const parking = messages.projects.parkingLotSection;
+      let dialog = await open(page);
+      await expect(summary(dialog)).toHaveText(P.inherited(messages.projects.accessContributor));
+      await expect(cell(dialog, P.delete, parking)).toHaveAccessibleName(
+        P.cellState(P.cell(P.delete, parking), P.state.defaultNo),
+      );
+      await cell(dialog, P.delete, parking).hover();
+      await cell(dialog, P.delete, parking).getByRole("button", { name: P.allow }).click();
+      await expect(cell(dialog, P.delete, parking)).toHaveAccessibleName(
+        P.cellState(P.cell(P.delete, parking), P.state.allow),
+      );
+      await expect(summary(dialog)).toHaveText(P.overrides(1, 1));
+      await dialog.getByTestId("permissions-save").click();
+      await expect(dialog).toBeHidden();
 
-    dialog = await open();
-    await expect(deleteParkingLot(dialog)).toHaveValue("allow");
-    await dialog.getByRole("button", { name: P.reset }).click();
-    await dialog.getByTestId("permissions-save").click();
-    await expect(dialog).toBeHidden();
+      dialog = await open(page);
+      await expect(cell(dialog, P.delete, parking)).toHaveAccessibleName(
+        P.cellState(P.cell(P.delete, parking), P.state.allow),
+      );
+      const axe = await new AxeBuilder({ page }).include("[role='dialog']").analyze();
+      expect(
+        axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical"),
+      ).toEqual([]);
+      await dialog.getByRole("button", { name: P.resetAll }).click();
+      await expect(summary(dialog)).toHaveText(P.inherited(messages.projects.accessContributor));
+      await dialog.getByTestId("permissions-save").click();
+      await expect(dialog).toBeHidden();
+    });
+
+    test("column, group and row actions, and the right-click menu", async ({ page }) => {
+      const dialog = await open(page);
+      const decisions = messages.projects.decisionsSection;
+      const risks = messages.projects.risksIssuesSection;
+
+      // A column's menu changes only the rows in view.
+      await dialog.getByTestId("permissions-search").fill(decisions);
+      await dialog.getByRole("button", { name: P.delete, exact: true }).click();
+      await page.getByRole("menuitem", { name: P.allowColumn }).click();
+      await expect(summary(dialog)).toHaveText(P.overrides(1, 1));
+      await dialog.getByTestId("permissions-search").fill("");
+      await expect(cell(dialog, P.delete, risks)).toHaveAccessibleName(
+        P.cellState(P.cell(P.delete, risks), P.state.defaultNo),
+      );
+
+      // A row's Hide denies View and locks the rest; ↺ takes the row back.
+      await sectionRow(dialog, risks).hover();
+      await dialog.getByRole("button", { name: P.actionOn(P.hide, risks) }).click();
+      await expect(cell(dialog, P.read, risks)).toHaveAccessibleName(
+        P.cellState(P.cell(P.read, risks), P.state.deny),
+      );
+      await expect(cell(dialog, P.create, risks)).toHaveAccessibleName(
+        P.cellState(P.cell(P.create, risks), P.state.locked),
+      );
+      await dialog.getByRole("button", { name: P.actionOn(P.resetSection, risks) }).click();
+      await expect(cell(dialog, P.read, risks)).toHaveAccessibleName(
+        P.cellState(P.cell(P.read, risks), P.state.defaultYes),
+      );
+
+      // A group's Read-only allows View and nothing else in its rows.
+      const governance = messages.projects.sectionGroups.governance;
+      await dialog.getByRole("rowheader", { name: governance, exact: true }).hover();
+      await dialog.getByRole("button", { name: P.actionOn(P.groupReadOnly, governance) }).click();
+      await expect(cell(dialog, P.create, risks)).toHaveAccessibleName(
+        P.cellState(P.cell(P.create, risks), P.state.deny),
+      );
+      await expect(cell(dialog, P.delete, decisions)).toHaveAccessibleName(
+        P.cellState(P.cell(P.delete, decisions), P.state.defaultNo),
+      );
+
+      // The right-click menu of a cell says what it does in words.
+      await cell(dialog, P.update, risks).click({ button: "right" });
+      const menu = page.getByRole("menu", { name: P.cell(P.update, risks) });
+      await expect(menu.getByRole("menuitemradio", { name: P.deny })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await menu.getByRole("menuitemradio", { name: P.toDefault(true) }).click();
+      await expect(cell(dialog, P.update, risks)).toHaveAccessibleName(
+        P.cellState(P.cell(P.update, risks), P.state.defaultYes),
+      );
+
+      // Cancel leaves without a question and saves nothing.
+      await dialog.getByRole("button", { name: messages.actions.cancel }).click();
+      await expect(dialog).toBeHidden();
+      await expect(summary(await open(page))).toHaveText(
+        P.inherited(messages.projects.accessContributor),
+      );
+    });
+
+    test("keyboard only: one Tab stop, arrows move, Enter opens a menu, Esc closes it first", async ({
+      page,
+    }) => {
+      const dialog = await open(page);
+      const objectives = messages.projects.objectivesSection;
+      await dialog.getByRole("combobox", { name: P.presetLabel }).focus();
+      await page.keyboard.press("Tab");
+      await expect(cell(dialog, P.read, objectives)).toBeFocused();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      await expect(cell(dialog, P.delete, objectives)).toBeFocused();
+      await page.keyboard.press("Enter");
+      const menu = page.getByRole("menu", { name: P.cell(P.delete, objectives) });
+      await expect(menu.getByRole("menuitemradio", { name: P.allow })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(dialog).toBeVisible();
+      await expect(cell(dialog, P.delete, objectives)).toBeFocused();
+
+      await page.keyboard.press("Shift+F10");
+      await page.keyboard.press("Enter");
+      await expect(cell(dialog, P.delete, objectives)).toHaveAccessibleName(
+        P.cellState(P.cell(P.delete, objectives), P.state.allow),
+      );
+
+      // With a change unsaved, Esc asks first.
+      await page.keyboard.press("Escape");
+      const ask = page.getByRole("dialog", { name: F.unsavedChangesTitle });
+      await ask.getByRole("button", { name: messages.actions.cancel }).click();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: messages.actions.close }).click();
+      await ask.getByRole("button", { name: F.discard }).click();
+      await expect(dialog).toBeHidden();
+    });
+
+    test("search, Overrides only and a preset that changes the level", async ({ page }) => {
+      const dialog = await open(page);
+      const search = dialog.getByTestId("permissions-search");
+      await search.fill("no such section");
+      await expect(dialog.getByText(P.noMatch)).toBeVisible();
+      await dialog.getByRole("button", { name: messages.actions.clearFilters }).click();
+      await expect(search).toHaveValue("");
+
+      await dialog
+        .getByRole("combobox", { name: P.presetLabel })
+        .selectOption({ label: "Finance" });
+      // Finance is a Viewer with the money sections open.
+      await expect(summary(dialog)).toHaveText(P.overrides(6, 2));
+      const only = dialog.getByRole("button", { name: P.overridesOnly });
+      await only.click();
+      await expect(only).toHaveAttribute("aria-pressed", "true");
+      const financials = messages.projects.financialsSection;
+      await expect(sectionRow(dialog, financials)).toBeVisible();
+      await expect(sectionRow(dialog, messages.projects.decisionsSection)).toHaveCount(0);
+      // A row put back stays in view until the filter is switched off.
+      await sectionRow(dialog, financials).hover();
+      await dialog.getByRole("button", { name: P.actionOn(P.resetSection, financials) }).click();
+      await expect(summary(dialog)).toHaveText(P.overrides(3, 1));
+      await expect(sectionRow(dialog, financials)).toBeVisible();
+
+      await dialog.getByTestId("permissions-save").click();
+      await expect(dialog).toBeHidden();
+      const access = page
+        .getByTestId("assignee-list")
+        .getByRole("combobox", { name: messages.projects.assigneeAccessFor(person) });
+      await expect(access).toHaveValue("Viewer");
+
+      // Put the level and the cells back for the other tests.
+      const again = await open(page);
+      await again
+        .getByRole("combobox", { name: P.presetLabel })
+        .selectOption({ label: messages.projects.accessContributor });
+      await again.getByRole("button", { name: P.resetAll }).click();
+      await again.getByTestId("permissions-save").click();
+      await expect(again).toBeHidden();
+      await expect(access).toHaveValue("Contributor");
+    });
   });
 
   test("a section link inside a group panel navigates (portalled panel is not 'outside')", async ({

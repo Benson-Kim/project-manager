@@ -79,7 +79,8 @@ export const setProjectAssigneesAction = action({
 });
 
 /**
- * Replace one team member's permission overrides (ADR-0024, the team's cog).
+ * Replace one team member's permission overrides, and their access level when it changed
+ * (ADR-0024, ADR-0099, the team's cog).
  * The proc requires Manager on the project and refuses a non-Admin's own
  * overrides; audited in-proc.
  */

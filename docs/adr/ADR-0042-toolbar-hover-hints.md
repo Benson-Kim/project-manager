@@ -28,7 +28,7 @@ duplicates the name for some screen readers, and its delay and look are the brow
    shortcut the editor has: lists (Ctrl+Shift+8 / 7), alignments (Ctrl+Shift+L / E / R / J) and
    the Highlight menu's trigger (Ctrl+Shift+H, the default highlight; `Menu` takes an optional
    `shortcut`), besides the ones already there.
-4. **Behaviour (WCAG 2.2 SC 1.4.13, content on hover or focus)**, in `toolbar-hint.tsx`:
+4. **Behaviour (WCAG 2.2 SC 1.4.13, content on hover or focus)**, in `src/components/ui/toolbar-hint.tsx`:
    - shown after 500 ms of mouse hover, at once when another hint is showing or just was (moving
      along the toolbar), and at once when a control is reached with the keyboard;
    - never for touch, never while a toolbar menu is open, and not for a control just clicked;

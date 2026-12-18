@@ -17,7 +17,7 @@ import { CHECKLIST_ITEM_SORT } from "@/modules/checklists/schemas/checklist";
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
-import { listStakeholderOptions } from "@/modules/stakeholders/repository/stakeholder-options";
+import { listStakeholderPickerOptions } from "@/modules/stakeholders/repository/stakeholder-options";
 import { parseProjectId } from "../project-id";
 
 const M = messages.checklists;
@@ -52,7 +52,7 @@ export default async function ChecklistsPage({
       "checklists.listPref",
       null,
     ),
-    listStakeholderOptions(projectId, session.userId),
+    listStakeholderPickerOptions(projectId, session.userId),
     loadLookupLists(["todo-item.priority"], session),
   ]);
   if (!allows("checklists:read")) notFound();

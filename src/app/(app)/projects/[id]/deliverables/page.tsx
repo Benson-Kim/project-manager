@@ -26,7 +26,7 @@ import {
   getKeyDeliverableById,
   listKeyDeliverables,
 } from "@/modules/key-deliverables/repository/key-deliverables";
-import { listStakeholderOptions } from "@/modules/stakeholders/repository/stakeholder-options";
+import { listStakeholderPickerOptions } from "@/modules/stakeholders/repository/stakeholder-options";
 import {
   KEY_DELIVERABLE_LISTS,
   KEY_DELIVERABLE_SORT,
@@ -73,7 +73,7 @@ export default async function DeliverablesPage({
       "deliverables.listPref",
       null,
     ),
-    listStakeholderOptions(projectId, session.userId),
+    listStakeholderPickerOptions(projectId, session.userId),
     openId ? orNull(getKeyDeliverableById(openId, session.userId)) : null,
     getProjectAccessInfo(projectId, session.userId),
     loadLookupLists(KEY_DELIVERABLE_LISTS, session),

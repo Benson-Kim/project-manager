@@ -199,6 +199,11 @@ and prints `N passed, M failed`.
   is hidden from the "no project" filter; a day already marked is left as it is; and the input the
   procs refuse — a date that is not a day, none, more than a window holds, an unknown mark, markup
   in the note, and a window wider than the calendar reads.
+- `project-permission-procs.cjs` — ADR-0024/0099, the team's permissions window: a level and its
+  overrides are saved together, on every title the person holds, and a refusal saves neither; a call
+  without a level touches no title; a bad level, someone not on the team, an actor below Manager and a
+  Manager's own permissions are refused; the person then reads and writes what was saved; and the audit
+  has a row for the permissions and, only when a level changed, one for the team.
 
 Run one locally against the test database: `DB_NAME=ProjectManager_t1028 node db/tests/financials-procs.cjs`.
 Every suite starts from `support/harness.cjs`: the connection, `exec`, `one`, `ok`, `expectCode`

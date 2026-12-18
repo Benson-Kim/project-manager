@@ -6,12 +6,16 @@
 --     the charter, team, project-audit and recycle-bin never take overrides);
 --     verb: read, create, update or delete.
 --   * Denying 'read' on a section prevents any 'allow' override on create/update/delete of that section.
+-- @AccessLevel (optional, ADR-0099): the person's new level (auth.AccessLevel), given to every title
+-- they hold here in the same transaction, so a role preset's level and overrides are saved together
+-- or not at all. Left out, no title is touched.
 -- Rules (each failure is VALIDATION 50004 unless noted):
 --   * Manager on the project (FORBIDDEN_ROW 50003) — the people who manage the team.
 --   * @UserId must be a live team member linked to that account.
 --   * A non-Admin can't change their own overrides (no one widens or locks their own access).
 --   * Each section and verb at most once.
--- Writes one audit row (EntityName app.ProjectPermissionOverride, ProjectId, EntityId '<ProjectId>:<UserId>').
+-- Writes one audit row (EntityName app.ProjectPermissionOverride, ProjectId, EntityId '<ProjectId>:<UserId>'),
+-- and the team's own (app.ProjectAssignee, as dbo.usp_ProjectAssignee_Set writes it) when a level changed.
 -- Returns the person's overrides as saved (shape of dbo.usp_ProjectPermission_List).
 -- Entity app.ProjectPermissionOverride. Module: projects (team permissions).
 USE ProjectManager;
@@ -21,7 +25,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_ProjectPermission_Set
     @UserId        INT,
     @OverridesJson NVARCHAR(MAX),
     @ActorUserId   INT,
-    @IpAddress     NVARCHAR(45) = NULL
+    @IpAddress     NVARCHAR(45) = NULL,
+    @AccessLevel   NVARCHAR(20) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -67,6 +72,10 @@ BEGIN
     )
         THROW 50004, N'VALIDATION:Cannot grant write access on a section where read is denied', 1;
 
+    IF @AccessLevel IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM auth.AccessLevel WHERE Name = @AccessLevel)
+        THROW 50004, N'VALIDATION:Each team member needs a valid access level', 1;
+
     BEGIN TRAN;
 
     DECLARE @ProjectName NVARCHAR(255);
@@ -106,6 +115,30 @@ BEGIN
             (SELECT [Module], Verb, Allowed FROM app.ProjectPermissionOverride
              WHERE ProjectId = @ProjectId AND UserId = @UserId ORDER BY [Module], Verb FOR JSON PATH),
             @IpAddress);
+
+    IF @AccessLevel IS NOT NULL
+       AND EXISTS (SELECT 1 FROM app.ProjectAssignee
+                   WHERE ProjectId = @ProjectId AND UserId = @UserId AND IsDeleted = 0
+                     AND AccessLevel <> @AccessLevel)
+    BEGIN
+        DECLARE @TeamBefore NVARCHAR(MAX) =
+            (SELECT ProjectAssigneeId, [Role], PersonName, UserId, AccessLevel, IsExternal, PersonId
+             FROM app.ProjectAssignee WHERE ProjectId = @ProjectId AND IsDeleted = 0
+             FOR JSON PATH);
+
+        UPDATE app.ProjectAssignee
+        SET AccessLevel = @AccessLevel, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
+        WHERE ProjectId = @ProjectId AND UserId = @UserId AND IsDeleted = 0
+          AND AccessLevel <> @AccessLevel;
+
+        INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson, IpAddress)
+        VALUES (@ActorUserId, N'Set', N'app.ProjectAssignee', CAST(@ProjectId AS NVARCHAR(64)),
+                @ProjectId, LEFT(@ProjectName, 255), @TeamBefore,
+                (SELECT ProjectAssigneeId, [Role], PersonName, UserId, AccessLevel, IsExternal, PersonId
+                 FROM app.ProjectAssignee WHERE ProjectId = @ProjectId AND IsDeleted = 0
+                 FOR JSON PATH),
+                @IpAddress);
+    END;
 
     COMMIT;
 

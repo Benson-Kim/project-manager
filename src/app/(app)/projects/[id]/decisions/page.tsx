@@ -24,7 +24,7 @@ import { DECISION_LISTS, DECISION_SORT } from "@/modules/decisions/schemas/decis
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
-import { listStakeholderOptions } from "@/modules/stakeholders/repository/stakeholder-options";
+import { listStakeholderPickerOptions } from "@/modules/stakeholders/repository/stakeholder-options";
 import { parseProjectId } from "../project-id";
 
 export const metadata: Metadata = {
@@ -83,7 +83,7 @@ export default async function DecisionsPage({
       selectedId ? orNull(getDecisionById(selectedId, session.userId)) : null,
       getProjectPermissions(projectId, session.userId),
       loadLookupLists(DECISION_LISTS, session),
-      listStakeholderOptions(projectId, session.userId),
+      listStakeholderPickerOptions(projectId, session.userId),
       listDecisionOptions(projectId, session.userId, selectedId),
     ]);
   if (!allows("decisions:read")) notFound();

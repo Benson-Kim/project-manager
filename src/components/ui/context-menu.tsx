@@ -38,6 +38,8 @@ export function ContextMenu({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  /** Set while the menu hands the focus back, so that blur is not taken for leaving it. */
+  const leaving = useRef(false);
   useEffect(() => {
     close.current = onClose;
   });
@@ -56,6 +58,7 @@ export function ContextMenu({
   }, [at]);
 
   useEffect(() => {
+    leaving.current = false;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     menuItemsIn(panelRef.current)[0]?.focus();
     const onPointerDown = (event: PointerEvent) => {
@@ -69,6 +72,8 @@ export function ContextMenu({
       document.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("resize", onMoved);
       window.removeEventListener("wheel", onMoved);
+      // In development React runs this twice: handing the focus back must not close the menu.
+      leaving.current = true;
       if (opener?.isConnected) opener.focus();
     };
   }, []);
@@ -90,6 +95,7 @@ export function ContextMenu({
         stepMenuFocus(event, menuItemsIn(panelRef.current));
       }}
       onBlur={(event) => {
+        if (leaving.current) return;
         if (!panelRef.current?.contains(event.relatedTarget as Node)) close.current();
       }}
       onClick={(event) => {

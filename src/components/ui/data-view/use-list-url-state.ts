@@ -6,9 +6,10 @@ import { useCallback } from "react";
 /**
  * URL is the list state : q / sort / dir / view / page + module
  * filters. Updates replace history (no back-button spam) except page changes,
- * which push so back returns to the previous page.
+ * which push so back returns to the previous page. A view further down a page, such as the
+ * dashboard's calendar, passes `keepScroll` so a change does not jump back to the top.
  */
-export function useListUrlState() {
+export function useListUrlState({ keepScroll = false }: { keepScroll?: boolean } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -24,10 +25,11 @@ export function useListUrlState() {
       if (!("page" in changes)) params.delete("page");
       const query = params.toString();
       const url = query ? `${pathname}?${query}` : pathname;
-      if (options?.push) router.push(url);
-      else router.replace(url);
+      const scroll = { scroll: !keepScroll };
+      if (options?.push) router.push(url, scroll);
+      else router.replace(url, scroll);
     },
-    [router, pathname, searchParams],
+    [router, pathname, searchParams, keepScroll],
   );
 
   return { searchParams, update };

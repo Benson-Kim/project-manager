@@ -13,7 +13,7 @@ import { listProjectStages } from "@/modules/governance/repository/stages-tolera
 import { listObjectives } from "@/modules/objectives/repository/objectives";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { listRiskIssues } from "@/modules/risks-issues/repository/risk-issues";
-import { listStakeholderOptions } from "@/modules/stakeholders/repository/stakeholder-options";
+import { listStakeholderPickerOptions } from "@/modules/stakeholders/repository/stakeholder-options";
 import { getProjectCached } from "../../get-project";
 import { parseProjectId } from "../../project-id";
 
@@ -51,7 +51,7 @@ export default async function GovernanceBenefitsPage({
       projectId,
       OPTION_PAGE_SIZE,
     ),
-    listStakeholderOptions(projectId, session.userId),
+    listStakeholderPickerOptions(projectId, session.userId),
     listProjectStages(projectId, session.userId),
     listRiskIssues(
       { q: undefined, dir: "asc", page: 1 },

@@ -5,9 +5,15 @@ vi.mock("@/lib/db", () => ({
   execProc: (...args: unknown[]) => execProc(...args) as Promise<unknown[]>,
 }));
 
-import { listStakeholderOptions } from "../repository/stakeholder-options";
+import { AppError } from "@/lib/errors";
+import {
+  listStakeholderOptions,
+  listStakeholderPickerOptions,
+} from "../repository/stakeholder-options";
 
-beforeEach(() => execProc.mockReset());
+beforeEach(() => {
+  execProc.mockReset();
+});
 
 describe("stakeholder picker options", () => {
   it("lists the project's stakeholders by last name through the scoped list proc", async () => {
@@ -93,5 +99,26 @@ describe("stakeholder picker options", () => {
     execProc.mockResolvedValue([]);
     await listStakeholderOptions(2, 7);
     expect(execProc.mock.calls[0][1]).not.toHaveProperty("ActorRole");
+  });
+});
+
+describe("stakeholder picker on another section's page", () => {
+  it("is empty when Stakeholders is hidden from the actor", async () => {
+    execProc.mockImplementation(() =>
+      Promise.reject(new AppError("FORBIDDEN_ROW", "stakeholders:read")),
+    );
+    await expect(listStakeholderPickerOptions(2, 7)).resolves.toEqual([]);
+  });
+
+  it("lists the stakeholders when the actor can read them", async () => {
+    execProc.mockResolvedValue([{ StakeholderId: 1, FirstName: "Gary", LastName: "Cantrall" }]);
+    await expect(listStakeholderPickerOptions(2, 7)).resolves.toEqual([
+      { stakeholderId: 1, name: "Gary Cantrall" },
+    ]);
+  });
+
+  it("still fails on any other error", async () => {
+    execProc.mockImplementation(() => Promise.reject(new AppError("NOT_FOUND", "gone")));
+    await expect(listStakeholderPickerOptions(2, 7)).rejects.toThrow("gone");
   });
 });

@@ -90,10 +90,12 @@ function CloseButton({ inspector = false }: { inspector?: boolean }) {
 /** The title bar: a subtle band with a line under it, the close button at its right. */
 function Header({
   title,
+  badge,
   description,
   className,
   inspector = false,
 }: Pick<OverlayProps, "title" | "description"> & {
+  badge?: React.ReactNode;
   className: string;
   inspector?: boolean;
 }) {
@@ -112,6 +114,7 @@ function Header({
           </RadixDialog.Description>
         ) : null}
       </div>
+      {badge ? <div className="ml-2 flex shrink-0">{badge}</div> : null}
       <CloseButton inspector={inspector} />
     </div>
   );
@@ -140,20 +143,26 @@ export function DialogActions({
   );
 }
 
-/** `wide`: room for a small grid (e.g. the team's permission matrix); default is 480px. */
+/** `wide`: 720px, room for a small grid; default is 480px. */
 export function Dialog({
   open,
   onOpenChange,
   title,
   description,
   children,
+  badge,
   wide = false,
+  tall = false,
   full = false,
   onEscapeKeyDown,
 }: OverlayProps & {
   /** Escape inside the dialog; call preventDefault to keep it open (to back out a step first). */
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  /** Beside the title, e.g. a state in a <Badge>. */
+  badge?: React.ReactNode;
   wide?: boolean;
+  /** 880 px wide and the same height whatever it shows, its body filling it (a long grid). */
+  tall?: boolean;
   /** Nearly the whole window, its body filling what the title bar leaves (an editor). */
   full?: boolean;
 }) {
@@ -167,13 +176,13 @@ export function Dialog({
           onInteractOutside={keepOpenForGuests}
           onEscapeKeyDown={onEscapeKeyDown}
           aria-describedby={description ? undefined : undefined}
-          className={`fixed top-1/2 left-1/2 z-(--z-dialog) w-[calc(100vw-2rem)] ${full ? "flex h-[calc(100dvh-2rem)] max-w-[1400px] flex-col" : wide ? "max-w-[720px]" : "max-w-[480px]"} -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface shadow-xl`}
+          className={`fixed top-1/2 left-1/2 z-(--z-dialog) w-[calc(100vw-2rem)] ${full ? "flex h-[calc(100dvh-2rem)] max-w-[1400px] flex-col" : tall ? "flex h-[min(720px,calc(100dvh-2rem))] max-w-[880px] flex-col" : wide ? "max-w-[720px]" : "max-w-[480px]"} -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface shadow-xl`}
         >
-          <Header title={title} description={description} className="rounded-t-lg" />
+          <Header title={title} badge={badge} description={description} className="rounded-t-lg" />
           {children ? (
             <div
               className={
-                full
+                full || tall
                   ? "flex min-h-0 flex-1 flex-col"
                   : "max-h-[calc(100dvh-9rem)] overflow-y-auto p-pad"
               }
