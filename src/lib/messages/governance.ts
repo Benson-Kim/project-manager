@@ -610,6 +610,7 @@ export const governance = {
     open: (project: string, rag: string) => `${rag}: show why ${project} has this health`,
     title: (project: string) => `Why ${project} has this health`,
     loading: "Reading the causes…",
+    slow: "Still reading. The database is slow to answer; this can take up to a minute.",
     none: "Nothing is flagged: no overdue items, high risks or budget concerns.",
     more: (n: number) => `and ${n} more`,
     overdueSince: (date: string) => `Was due ${date}`,
