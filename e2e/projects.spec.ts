@@ -226,6 +226,10 @@ test.describe("project workspace", () => {
   });
 
   test.describe("team cog: the permissions window (ADR-0024, ADR-0099)", () => {
+    // All four change the same person's access, so they run one after another.
+    test.describe.configure({ mode: "default" });
+    // A full grid: the accessibility scan and the many cells need more than the default time.
+    test.slow();
     const P = messages.projects.permissions;
     const F = messages.feedback;
     const person = "E2E Contributor";
@@ -245,6 +249,11 @@ test.describe("project workspace", () => {
     const cell = (dialog: Dialog, verb: string, section: string) =>
       dialog.getByRole("gridcell", { name: new RegExp(`^${P.cell(verb, section)}:`) });
     const summary = (dialog: Dialog) => dialog.getByTestId("permissions-summary");
+    // A section's row heading: its name, then perhaps "Has custom"; never a group heading.
+    const sectionRow = (dialog: Dialog, section: string) =>
+      dialog.locator("[data-nav^='section:']").filter({
+        hasText: new RegExp(`^${section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+      });
 
     test("a hover control changes a cell, Save keeps it, Reset all takes it back", async ({
       page,
@@ -294,7 +303,7 @@ test.describe("project workspace", () => {
       );
 
       // A row's Hide denies View and locks the rest; ↺ takes the row back.
-      await dialog.getByRole("rowheader", { name: risks }).hover();
+      await sectionRow(dialog, risks).hover();
       await dialog.getByRole("button", { name: P.actionOn(P.hide, risks) }).click();
       await expect(cell(dialog, P.read, risks)).toHaveAccessibleName(
         P.cellState(P.cell(P.read, risks), P.state.deny),
@@ -367,7 +376,7 @@ test.describe("project workspace", () => {
       // With a change unsaved, Esc asks first.
       await page.keyboard.press("Escape");
       const ask = page.getByRole("dialog", { name: F.unsavedChangesTitle });
-      await ask.getByRole("button", { name: F.keepEditing }).click();
+      await ask.getByRole("button", { name: messages.actions.cancel }).click();
       await expect(dialog).toBeVisible();
       await dialog.getByRole("button", { name: messages.actions.close }).click();
       await ask.getByRole("button", { name: F.discard }).click();
@@ -391,15 +400,13 @@ test.describe("project workspace", () => {
       await only.click();
       await expect(only).toHaveAttribute("aria-pressed", "true");
       const financials = messages.projects.financialsSection;
-      await expect(dialog.getByRole("rowheader", { name: financials })).toBeVisible();
-      await expect(
-        dialog.getByRole("rowheader", { name: messages.projects.decisionsSection }),
-      ).toHaveCount(0);
+      await expect(sectionRow(dialog, financials)).toBeVisible();
+      await expect(sectionRow(dialog, messages.projects.decisionsSection)).toHaveCount(0);
       // A row put back stays in view until the filter is switched off.
-      await dialog.getByRole("rowheader", { name: financials }).hover();
+      await sectionRow(dialog, financials).hover();
       await dialog.getByRole("button", { name: P.actionOn(P.resetSection, financials) }).click();
       await expect(summary(dialog)).toHaveText(P.overrides(3, 1));
-      await expect(dialog.getByRole("rowheader", { name: financials })).toBeVisible();
+      await expect(sectionRow(dialog, financials)).toBeVisible();
 
       await dialog.getByTestId("permissions-save").click();
       await expect(dialog).toBeHidden();

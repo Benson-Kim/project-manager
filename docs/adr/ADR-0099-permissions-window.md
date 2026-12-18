@@ -28,6 +28,8 @@ out.
      same actions in words. The menu answers the right-click, so the desktop app's own menu does
      not open there.
    - On a touch screen a tap on a cell opens its menu, and rows show a visible ⋮.
+   - The hover buttons only repeat the right-click menu, so they are a shortcut on the grid, like
+     the right-click menus ADR-0097 leaves as they are. Nothing is reachable only by hovering.
 3. **Rules the window keeps.**
    - Picking ✓ on what the level already allows returns the cell to the default.
    - Denying View locks the row. Earlier choices come back if View is allowed again before saving;
