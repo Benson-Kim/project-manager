@@ -23,8 +23,8 @@ import {
 
 const pillClass = (active: boolean, open: boolean) =>
   [
-    "relative inline-flex min-h-10 items-center gap-1 rounded-md",
-    "px-3 text-sm font-medium whitespace-nowrap",
+    "relative inline-flex min-h-control items-center gap-1 rounded-md",
+    "px-2.5 text-sm font-medium whitespace-nowrap",
     "transition-colors duration-(--duration-fast) select-none cursor-pointer",
     active || open
       ? "bg-primary text-on-primary shadow-sm shadow-primary/25 hover:bg-primary-hover"
@@ -33,8 +33,8 @@ const pillClass = (active: boolean, open: boolean) =>
 
 const linkClass = (current: boolean, nested: boolean) =>
   [
-    "block py-2.5 pr-4 text-sm whitespace-nowrap",
-    nested ? "pl-7" : "pl-4",
+    "flex min-h-control items-center pr-3 text-sm whitespace-nowrap",
+    nested ? "pl-6" : "pl-3",
     "first:rounded-t-lg last:rounded-b-lg",
     "transition-colors duration-(--duration-fast)",
     current
@@ -273,9 +273,9 @@ export function ProjectSectionNav({
       ref={navRef}
       aria-label={projectsMessages.sectionsNav}
       data-testid="project-section-nav"
-      className="relative -mx-4 border-b border-line"
+      className="relative -mx-pad border-b border-line"
     >
-      <ul className="flex gap-1 overflow-x-auto px-4 py-2 pb-1">
+      <ul className="flex gap-1 overflow-x-auto px-4 pt-1.5 pb-1">
         {groups.map((group) => (
           <GroupTrigger
             key={group.key}
@@ -350,7 +350,7 @@ export function ProjectSectionNav({
                 >
                   <p
                     id={labelId}
-                    className="px-4 pt-2.5 pb-1 text-xs font-semibold tracking-wide text-ink-muted uppercase"
+                    className="px-3 pt-2 pb-0.5 text-xs font-semibold tracking-wide text-ink-muted uppercase"
                   >
                     {run.subgroup}
                   </p>

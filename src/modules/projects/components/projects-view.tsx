@@ -196,7 +196,7 @@ function HealthToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
       aria-pressed={on}
       data-testid="toggle-project-health"
       onClick={onToggle}
-      className="min-h-10 shrink-0 rounded-md border border-line px-3 text-sm text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
+      className="min-h-control shrink-0 rounded-md border border-line px-3 text-sm text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
     >
       {on ? H.hideHealth : H.showHealth}
     </button>
@@ -299,13 +299,11 @@ export function ProjectsView({
       }}
       renderToolbar={(viewToggle) => (
         <ProjectsToolbar>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {fromTemplateAction}
-            {portfolioHealth ? (
-              <HealthToggle on={showHealth} onToggle={() => setShowHealth((on) => !on)} />
-            ) : null}
-            {viewToggle}
-          </div>
+          {fromTemplateAction}
+          {portfolioHealth ? (
+            <HealthToggle on={showHealth} onToggle={() => setShowHealth((on) => !on)} />
+          ) : null}
+          {viewToggle}
         </ProjectsToolbar>
       )}
       empty={listEmptyState(filtersActive, projectsMessages.emptyBody, newProjectAction)}

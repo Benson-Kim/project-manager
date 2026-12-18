@@ -19,9 +19,9 @@ export default async function ChangePasswordPage() {
   if (!session) redirect("/login");
 
   return (
-    <div className="mx-auto flex w-full max-w-sm flex-col gap-6 px-4 py-8">
+    <div className="mx-auto flex w-full max-w-sm flex-col gap-4 px-4 py-8">
       <div className="flex flex-col gap-2">
-        <h1 className="text-xl font-semibold text-ink">{messages.auth.changePasswordTitle}</h1>
+        <h1 className="text-base font-medium text-ink">{messages.auth.changePasswordTitle}</h1>
         <p className="text-sm text-ink-muted">{messages.auth.changePasswordIntro}</p>
         {projectLinkAddress() !== null ? (
           <p className="text-sm text-ink-muted">{messages.auth.changePasswordLinks}</p>

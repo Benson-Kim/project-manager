@@ -43,7 +43,7 @@ describe("todo alert UI review guardrails", () => {
 
   it("keeps both reorder controls at the minimum touch-target size", () => {
     const view = source("src/modules/todo-items/components/todo-view.tsx");
-    expect(view.match(/className="flex size-11 /g)).toHaveLength(2);
+    expect(view.match(/className="flex size-control /g)).toHaveLength(2);
   });
 
   it("places the prototype Details, Reminder, and Recurrence tabs inside the right-side drawer", () => {

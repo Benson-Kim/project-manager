@@ -65,7 +65,7 @@ export function TemplateChooser({
               aria-label={GROUP_TITLES[group.source]}
               className="space-y-2"
             >
-              <h3 className="text-sm font-semibold text-ink">{GROUP_TITLES[group.source]}</h3>
+              <h3 className="text-heading font-semibold text-ink">{GROUP_TITLES[group.source]}</h3>
               {group.entries.length === 0 ? (
                 <p className="text-sm text-ink-muted">{GROUP_EMPTY[group.source]}</p>
               ) : (
@@ -87,7 +87,7 @@ export function TemplateChooser({
           ))}
       </div>
       <div className="mt-4 flex justify-start border-t border-line pt-3">
-        <Button type="button" variant="ghost" size="compact" onClick={onManage}>
+        <Button type="button" variant="ghost" onClick={onManage}>
           {M.manage}
         </Button>
       </div>
@@ -111,7 +111,7 @@ function TemplateCard({
       data-testid={`page-template-${entry.key}`}
     >
       <div>
-        <h4 className="text-sm font-semibold text-ink">{template.name}</h4>
+        <h4 className="text-heading font-semibold text-ink">{template.name}</h4>
         {template.description ? (
           <p className="mt-0.5 text-xs text-ink-muted">{template.description}</p>
         ) : null}
@@ -129,15 +129,10 @@ function TemplateCard({
         <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-surface-sunken" />
       </div>
       <div className="mt-auto flex flex-wrap gap-2">
-        <Button type="button" size="compact" onClick={() => onApply("replace")}>
+        <Button type="button" onClick={() => onApply("replace")}>
           {M.useOnPage}
         </Button>
-        <Button
-          type="button"
-          size="compact"
-          variant="secondary"
-          onClick={() => onApply("new-page")}
-        >
+        <Button type="button" variant="secondary" onClick={() => onApply("new-page")}>
           {M.addAsPage}
         </Button>
       </div>

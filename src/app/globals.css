@@ -107,6 +107,20 @@
   --z-toast: 60;
 }
 
+/* Control, row and shell sizes (ADR-0096). `inline`, so a utility such as min-h-control reads the
+   size where it is used and the media rule below can change it. Components name a size; they
+   never type one. */
+@theme inline {
+  --spacing-control: var(--control-h);
+  --spacing-mini: var(--control-mini-h);
+  --spacing-row: var(--row-h-min);
+  --spacing-nav: var(--nav-h);
+  --spacing-shell: var(--shell-h);
+  --spacing-pad: var(--pad);
+  --text-nav: var(--nav-text);
+  --text-heading: var(--heading-text);
+}
+
 /* Runtime theme variables. Light is the default; dark is data-theme="dark"
    set pre-paint by the ThemeProvider inline script (no flash). */
 :root {
@@ -226,6 +240,59 @@
   --coral: #ef6a62;
   --on-coral: #1c2340;
   color-scheme: dark;
+}
+
+/* The compact size, for a mouse on a computer screen. Every size in the app comes from here:
+   --text-sm is what controls, tables and forms are set in, 12 px on a computer (ADR-0096). */
+:root {
+  --control-h: 2rem;
+  --control-mini-h: 1.75rem;
+  --row-h-min: 2.25rem;
+  --nav-h: 2.25rem;
+  --shell-h: 3rem;
+  --pad: 0.75rem;
+  --nav-text: 0.8125rem;
+  --heading-text: 0.8125rem;
+  --text-sm: 0.75rem;
+  --text-base: 0.875rem;
+  --text-lg: 0.9375rem;
+  --text-xl: 1rem;
+  --text-2xl: 1.25rem;
+  --text-3xl: 1.5rem;
+}
+
+/* Fingers need bigger targets, so phones and touch screens keep the larger sizes. Paper does too:
+   what prints is not a screen to fit more on. */
+@media print, (pointer: coarse), (max-width: 767px) {
+  :root {
+    --control-h: 2.5rem;
+    --control-mini-h: 2.25rem;
+    --row-h-min: 2.75rem;
+    --nav-h: 2.75rem;
+    --shell-h: 3.5rem;
+    --pad: 1rem;
+    --nav-text: 1rem;
+    --heading-text: 0.875rem;
+    --text-sm: 0.875rem;
+    --text-base: 1rem;
+    --text-lg: 1.125rem;
+    --text-xl: 1.25rem;
+    --text-2xl: 1.5rem;
+    --text-3xl: 1.875rem;
+  }
+}
+
+/* A sheet of paper drawn on the screen (a print page, its preview, a notes page) and the shapes of a
+   diagram keep their own text sizes. */
+[data-paper],
+.react-flow__viewport {
+  --heading-text: 0.875rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
 }
 
 /* Sticky-note paper: the same in every theme and in print, like a real note. Each ink is chosen
@@ -384,6 +451,12 @@ button:focus-visible {
   font-size: 0.875rem;
   line-height: 1.5rem;
   color: var(--ink);
+}
+
+/* Formatted text in a list's table is table text. */
+table[data-print-table] .rich-text:not([data-paper] *) {
+  font-size: inherit;
+  line-height: inherit;
 }
 
 /* Tiptap appends `.ProseMirror { word-wrap: break-word }` after this sheet, which at equal weight

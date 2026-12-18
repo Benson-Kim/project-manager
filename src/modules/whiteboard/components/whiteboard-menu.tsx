@@ -83,7 +83,7 @@ export function WhiteboardMenu({
             <Chevron />
           </>
         }
-        triggerClassName={buttonClass("secondary", "compact")}
+        triggerClassName={buttonClass("secondary")}
       >
         {boards.map((each) => (
           <MenuButton

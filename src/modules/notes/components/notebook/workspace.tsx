@@ -1120,7 +1120,7 @@ export function NotebookWorkspace({
       <PageCanvasContext.Provider value={pageCanvas}>
         <div
           ref={shellRef}
-          className="relative flex h-[max(36rem,calc(100dvh-var(--nb-top,3.5rem)))] min-h-0 w-full flex-col overflow-hidden"
+          className="relative flex h-[max(36rem,calc(100dvh-var(--nb-top,var(--shell-h))))] min-h-0 w-full flex-col overflow-hidden"
           onClick={() => {
             setSelectedImageId(null);
             setInspectorOpen(false);
@@ -1246,6 +1246,7 @@ export function NotebookWorkspace({
                 <article
                   ref={sheetRef}
                   data-sticky-sheet=""
+                  data-paper=""
                   className="nb-sheet relative mx-auto flex min-h-[780px] max-w-[820px] flex-col justify-between rounded-2xl border border-slate-200/70 bg-white px-7 py-10 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.08)] transition-colors sm:px-14 sm:py-12 dark:border-slate-800/80 dark:bg-[#111726]"
                 >
                   <div ref={columnRef} className="relative w-full">
@@ -1365,7 +1366,7 @@ export function NotebookWorkspace({
               ) : (
                 <section
                   data-testid="note-no-pages"
-                  className="mx-auto flex min-h-[420px] max-w-[820px] flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-slate-300 px-7 text-center dark:border-slate-700"
+                  className="mx-auto flex min-h-[420px] max-w-[820px] flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-slate-300 px-7 text-center dark:border-slate-700"
                 >
                   <p className="text-sm text-slate-500 dark:text-slate-400">
                     {section ? M.emptyTab : M.noPages}
@@ -1376,7 +1377,7 @@ export function NotebookWorkspace({
                       onClick={addPage}
                       disabled={pagesFull || pending}
                       data-testid="note-empty-add-page"
-                      className={buttonClass("primary", "compact")}
+                      className={buttonClass("primary")}
                     >
                       {M.addPage}
                     </button>

@@ -308,10 +308,10 @@ export function CalendarFindBar({
           data-testid="calendar-find-none"
         >
           <span>{C.findNone(monthLabel)}</span>
-          <Button variant="ghost" size="compact" onClick={onPreviousMonth}>
+          <Button variant="ghost" onClick={onPreviousMonth}>
             {C.previous}
           </Button>
-          <Button variant="ghost" size="compact" onClick={onNextMonth}>
+          <Button variant="ghost" onClick={onNextMonth}>
             {C.next}
           </Button>
         </div>

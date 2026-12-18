@@ -24,10 +24,10 @@ export function PidReadinessCard({
   return (
     <section
       data-testid="pid-readiness-card"
-      className="rounded-2xl border border-line bg-surface p-5 shadow-sm"
+      className="rounded-xl border border-line bg-surface p-pad shadow-sm"
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold tracking-tight text-ink">{L.title}</h2>
+        <h2 className="text-heading font-semibold tracking-tight text-ink">{L.title}</h2>
         <span className="shrink-0 text-xs text-ink-muted">
           {L.progress(readiness.done, readiness.total)}
         </span>

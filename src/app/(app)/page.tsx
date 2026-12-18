@@ -37,7 +37,7 @@ export default async function Home({
   const [session, raw] = await Promise.all([auth.requireSession(), searchParams]);
   const [portfolio, today] = await Promise.all([loadPortfolio(session.userId), viewerToday()]);
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 pt-3">
       <PortfolioHealthStrip rows={portfolio} today={today} />
       <MyWorkPanel userId={session.userId} today={today} />
       <MentionedMePanel userId={session.userId} />

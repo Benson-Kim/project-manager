@@ -424,7 +424,6 @@ export function ResponsibilityView({
             <Button
               type="button"
               variant="secondary"
-              size="compact"
               aria-pressed={fullscreen.active}
               data-testid="responsibility-fullscreen"
               onClick={() => void fullscreen.toggle()}

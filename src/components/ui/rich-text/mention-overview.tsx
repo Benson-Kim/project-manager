@@ -82,7 +82,7 @@ export function MentionOverview() {
             </dl>
             <Link
               href={`/projects/${person.ProjectId}/stakeholders`}
-              className="inline-flex min-h-11 items-center text-sm font-medium text-accent"
+              className="inline-flex min-h-control items-center text-sm font-medium text-accent"
               data-testid="mention-open-stakeholders"
               onClick={() => setOpen(false)}
             >

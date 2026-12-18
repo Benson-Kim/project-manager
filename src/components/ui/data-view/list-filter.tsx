@@ -11,7 +11,7 @@ export function UrlFilter({
   label,
   allLabel,
   testId,
-  className = "w-auto",
+  className = "w-auto max-w-40",
   children,
 }: {
   /** URL parameter, e.g. "status". */
@@ -21,7 +21,7 @@ export function UrlFilter({
   /** The "no filter" option, e.g. "All statuses". */
   allLabel: string;
   testId?: string;
-  /** The select's own classes; compact tool rows pass a smaller size. */
+  /** The select's own width classes. */
   className?: string;
   /** The options, given the current choice. */
   children: (current: string | null) => React.ReactNode;
@@ -29,7 +29,7 @@ export function UrlFilter({
   const { searchParams, update } = useListUrlState();
   const value = searchParams.get(param) ?? "";
   return (
-    <label className="print:hidden">
+    <label className="shrink-0 print:hidden">
       <span className="sr-only">{label}</span>
       <Select
         name={param}

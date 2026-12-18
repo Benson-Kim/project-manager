@@ -20,9 +20,9 @@ import { newButtonClass } from "./todo-calendar";
 const T = todoItemsMessages.triage;
 
 const choiceClass =
-  "h-8 rounded-md border border-line px-2.5 text-left text-xs font-medium text-ink transition-colors duration-(--duration-fast) hover:border-accent hover:bg-accent-soft disabled:opacity-50";
+  "h-control rounded-md border border-line px-2.5 text-left text-xs font-medium text-ink transition-colors duration-(--duration-fast) hover:border-accent hover:bg-accent-soft disabled:opacity-50";
 /** The custom row: field, unit and Set on one 32 px line, the toolbar's scale. */
-const customField = "h-8 min-h-8 px-2.5 text-xs";
+const customField = "h-control px-2.5 text-xs";
 
 /**
  * One Snooze button on an alert row; its panel opens right under it: the alert's own quick
@@ -104,7 +104,7 @@ export function SnoozePopover({
               close();
             }
           }}
-          className="fixed z-(--z-dropdown) w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-line bg-surface p-3.5 text-xs shadow-lg"
+          className="fixed z-(--z-dropdown) w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-line bg-surface p-pad text-xs shadow-lg"
         >
           <div className="mb-2 flex items-center justify-between">
             <h3 id={titleId} className="text-xs font-semibold text-ink">

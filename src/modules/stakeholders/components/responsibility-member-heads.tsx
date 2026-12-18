@@ -61,7 +61,6 @@ export function ResponsibilityMemberHeads({
               <Button
                 type="button"
                 variant="ghost"
-                size="compact"
                 aria-label={t.moveLeft(member.name)}
                 disabled={busy || index === 0}
                 onClick={() => onMove(member.stakeholderId, index - 1)}
@@ -71,7 +70,6 @@ export function ResponsibilityMemberHeads({
               <Button
                 type="button"
                 variant="ghost"
-                size="compact"
                 aria-label={t.moveRight(member.name)}
                 disabled={busy || index === members.length - 1}
                 onClick={() => onMove(member.stakeholderId, index + 1)}
@@ -81,7 +79,6 @@ export function ResponsibilityMemberHeads({
               <Button
                 type="button"
                 variant="ghost"
-                size="compact"
                 aria-label={t.remove(member.name)}
                 disabled={busy}
                 onClick={() => onRemove(member)}

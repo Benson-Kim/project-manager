@@ -1,5 +1,6 @@
 "use client";
 
+import { segmentClass, segmentTrayClass } from "@/components/ui/segmented";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 
@@ -23,18 +24,13 @@ export function CalendarModeSwitch({ mode, day }: { mode: CalendarMode; day: str
             : { view: "calendar", days: null, month: day.slice(0, 7) },
         );
       }}
-      className={`inline-flex h-full items-center rounded-md px-2.5 text-xs font-medium transition-colors duration-(--duration-fast) ${
-        mode === value ? "bg-surface text-accent shadow-sm" : "text-ink-muted hover:text-ink"
-      }`}
+      className={segmentClass(mode === value)}
     >
       {label}
     </button>
   );
   return (
-    <div
-      role="group"
-      className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-sunken p-0.5"
-    >
+    <div role="group" className={segmentTrayClass}>
       {option("month", P.month)}
       {option("planner", P.name)}
     </div>

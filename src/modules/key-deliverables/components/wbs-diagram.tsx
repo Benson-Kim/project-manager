@@ -850,7 +850,7 @@ export function WbsDiagram({
 
   const percent = Math.round(chart.zoom * 100);
   const zoomButton =
-    "min-h-8 min-w-8 cursor-pointer px-2 text-sm font-medium text-ink-muted tabular-nums first:rounded-l-md last:rounded-r-md hover:bg-surface-raised hover:text-ink disabled:cursor-default disabled:opacity-50";
+    "min-h-control min-w-control cursor-pointer px-2 text-sm font-medium text-ink-muted tabular-nums first:rounded-l-md last:rounded-r-md hover:bg-surface-raised hover:text-ink disabled:cursor-default disabled:opacity-50";
 
   return (
     <div
@@ -939,6 +939,7 @@ export function WbsDiagram({
         >
           <div
             ref={contentRef}
+            data-paper=""
             className="relative flex w-max flex-col items-center p-4 pt-14 md:p-6 md:pt-14"
             style={{ zoom: chart.zoom, minWidth: frame ? frame / chart.zoom : "100%" }}
           >
@@ -994,6 +995,7 @@ export function WbsDiagram({
           {dragged ? (
             <div
               ref={ghostRef}
+              data-paper=""
               aria-hidden="true"
               className={`pointer-events-none fixed top-0 left-0 z-50 max-w-(--wbs-box) rounded-md border bg-surface-raised px-2.5 py-1.5 text-sm text-ink shadow-lg ${
                 live ? "border-focus" : "border-line opacity-80"

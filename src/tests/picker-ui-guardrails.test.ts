@@ -60,7 +60,9 @@ describe("an option picker closes its panel when it commits a choice", () => {
 
   it("draws the multi-select's chips inside the box, before the text", () => {
     const multi = source(MULTI);
-    expect(multi.indexOf("<ChipTag")).toBeGreaterThan(multi.indexOf("flex min-h-11 flex-wrap"));
+    expect(multi.indexOf("<ChipTag")).toBeGreaterThan(
+      multi.indexOf("flex min-h-control flex-wrap"),
+    );
     expect(multi.search(/<input\s+ref=\{inputRef\}/)).toBeGreaterThan(multi.indexOf("<ChipTag"));
     expect(multi).toContain('e.key === "Backspace" && query === ""');
   });

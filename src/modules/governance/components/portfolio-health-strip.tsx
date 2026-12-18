@@ -120,7 +120,7 @@ function RagFilterBar({ value, onChange }: { value: RagFilter; onChange: (f: Rag
           aria-pressed={value === filter}
           data-testid={`rag-filter-${filter.toLowerCase()}`}
           onClick={() => onChange(filter)}
-          className="min-h-9 rounded-md border border-line px-3 text-sm text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
+          className="min-h-control rounded-md border border-line px-3 text-sm text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
         >
           {filter === "All" ? M.filterAll : R[filter]}
         </button>
@@ -178,7 +178,7 @@ export function PortfolioTable({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.ProjectId} className="border-b border-line align-top last:border-b-0">
+            <tr key={row.ProjectId} className="border-b border-line align-middle last:border-b-0">
               <th scope="row" className="px-3 py-2 text-left font-normal">
                 <ProjectLink projectId={row.ProjectId} className="font-medium text-accent">
                   {row.ProjectName}
@@ -260,7 +260,10 @@ export function PortfolioHealthStrip({
         <h2 id={headingId} className="text-base font-semibold text-ink">
           {M.title}
         </h2>
-        <Link href="/reports" className="inline-flex min-h-10 items-center text-sm text-accent">
+        <Link
+          href="/reports"
+          className="inline-flex min-h-control items-center text-sm text-accent"
+        >
           {M.viewAllReports}
         </Link>
       </div>
@@ -273,7 +276,7 @@ export function PortfolioHealthStrip({
           <PortfolioKpiTiles rows={rows} today={today} />
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-ink">{M.watchlist}</h3>
+              <h3 className="text-heading font-semibold text-ink">{M.watchlist}</h3>
               <RagFilterBar value={filter} onChange={setFilter} />
             </div>
             {visible.length === 0 ? (

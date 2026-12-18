@@ -13,16 +13,16 @@ import { useListUrlState } from "./use-list-url-state";
 export function ProjectFilter({
   options,
   testId = "filter-project",
-  className = "w-auto max-w-56",
+  className = "w-auto max-w-40",
 }: {
   options: readonly { id: number; name: string }[];
   testId?: string;
-  /** The select's own classes; compact tool rows pass a smaller size. */
+  /** The select's own width classes. */
   className?: string;
 }) {
   const { searchParams, update } = useListUrlState();
   return (
-    <label>
+    <label className="shrink-0 print:hidden">
       <span className="sr-only">{projectPickerMessages.filter}</span>
       <Select
         name="project"

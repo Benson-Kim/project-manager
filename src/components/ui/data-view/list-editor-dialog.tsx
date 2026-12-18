@@ -207,7 +207,7 @@ export function OptionRow({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           onChange={(e) => onRename(e.target.value)}
-          className={`min-h-10 min-w-0 flex-1 rounded-md border border-line px-3 text-sm aria-invalid:border-danger ${tone || "bg-surface text-ink read-only:bg-surface-raised"}`}
+          className={`min-h-control min-w-0 flex-1 rounded-md border border-line px-3 text-sm aria-invalid:border-danger ${tone || "bg-surface text-ink read-only:bg-surface-raised"}`}
         />
         {option.locked ? (
           <span className="px-1 text-xs font-medium text-ink-muted">
@@ -219,7 +219,7 @@ export function OptionRow({
             aria-label={lookupListsMessages.color(name)}
             value={option.color ?? ""}
             onChange={(e) => onRecolor((e.target.value || null) as OptionColor | null)}
-            className={`min-h-10 w-28 shrink-0 rounded-md border border-line px-2 text-sm ${tone || "bg-surface text-ink"}`}
+            className={`min-h-control w-28 shrink-0 rounded-md border border-line px-2 text-sm ${tone || "bg-surface text-ink"}`}
           >
             <option value="">{lookupListsMessages.noColor}</option>
             {OPTION_COLORS.map((color) => (
@@ -290,7 +290,7 @@ export function AddOptionRow({
       onBlur={() => {
         if (value.trim()) onAdd();
       }}
-      className="min-h-10 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-muted"
+      className="min-h-control w-full min-w-0 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-muted"
     />
   );
 }

@@ -25,7 +25,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
           aria-pressed={visible}
           data-testid="password-visibility"
           onClick={() => setVisible((current) => !current)}
-          className="absolute inset-y-0 right-0 flex min-w-10 items-center justify-center rounded-r-md text-ink-muted hover:text-ink"
+          className="absolute inset-y-0 right-0 flex min-w-control items-center justify-center rounded-r-md text-ink-muted hover:text-ink"
         >
           <EyeIcon open={!visible} />
         </button>

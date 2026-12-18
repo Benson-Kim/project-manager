@@ -606,6 +606,7 @@ export function MinutesDocument({
       className={`flex flex-col gap-6 ${look.root}`}
       data-testid="printed-minutes"
       data-minutes-document=""
+      data-paper=""
       data-page-size={layout.page.size}
       data-orientation={layout.page.orientation}
     >

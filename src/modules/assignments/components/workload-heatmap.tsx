@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button-styles";
 import { Fragment, useState } from "react";
 import { Sheet } from "@/components/ui/dialog";
 import { ProjectLink } from "@/components/ui/project-link";
@@ -98,7 +99,7 @@ export function WorkloadHeatmap({
                             : C.showProjects(row.displayName)
                         }
                         onClick={() => toggle(row.personId)}
-                        className="inline-flex min-h-11 items-center gap-1 text-left text-ink"
+                        className="inline-flex min-h-control items-center gap-1 text-left text-ink"
                       >
                         <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
                         <span>{row.displayName}</span>
@@ -113,7 +114,7 @@ export function WorkloadHeatmap({
                         data-testid="workload-rebalance"
                         aria-label={C.rebalanceFor(row.displayName)}
                         onClick={() => setRebalancing(row)}
-                        className="inline-flex min-h-11 items-center rounded-md border border-line px-3 text-xs text-ink hover:bg-surface-raised"
+                        className={buttonClass("secondary")}
                       >
                         {C.rebalance}
                       </button>
@@ -198,7 +199,7 @@ function RebalanceList({ row }: { row: HeatmapRow }) {
       {projects.map((project) => (
         <li
           key={project.projectId ?? "other"}
-          className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"
+          className="flex min-h-control items-center justify-between gap-3 py-2 text-sm"
         >
           {project.projectId === null ? (
             <span className="text-ink-muted">{C.otherCommitments}</span>

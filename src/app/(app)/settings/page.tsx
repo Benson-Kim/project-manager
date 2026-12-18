@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { auth } from "@/lib/auth/provider";
@@ -35,7 +36,7 @@ function PreferenceCard({
   return (
     <section
       aria-labelledby={id}
-      className="rounded-2xl border border-line bg-surface p-5 shadow-sm"
+      className="rounded-xl border border-line bg-surface p-pad shadow-sm"
     >
       <div className="mb-4 flex items-center gap-3 border-b border-line pb-4">
         <SettingsIconTile name={icon} />
@@ -76,10 +77,10 @@ export default async function Page({
   const calendarReady = readyProviders(calendarSyncRuntime());
   const calendarNotice = connectNotice(readConnectOutcome(resolvedParams.calendar));
   return (
-    <div className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
+    <div className="mx-auto w-full max-w-6xl pb-8 pt-3">
       <header className="mb-6 flex min-w-0 items-center gap-3">
         <SettingsIconTile name="settings" />
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{messages.nav.settings}</h1>
+        <h1 className="text-base font-medium text-ink">{messages.nav.settings}</h1>
       </header>
       <div className="grid gap-4 lg:grid-cols-2">
         <PreferenceCard id="settings-todos" title={messages.settings.todos.title} icon="clock">
@@ -116,7 +117,7 @@ export default async function Page({
       {hasBackupStatus ? (
         <section
           aria-labelledby="settings-administration"
-          className="mt-6 rounded-2xl border border-line bg-surface p-5 shadow-sm"
+          className="mt-6 rounded-xl border border-line bg-surface p-pad shadow-sm"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
@@ -128,7 +129,7 @@ export default async function Page({
             <Link
               href="/settings/backup"
               data-testid="backup-link"
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className={buttonClass("secondary")}
             >
               {messages.settings.backup.title}
               <svg
@@ -149,7 +150,7 @@ export default async function Page({
       <footer className="mt-6 border-t border-line pt-4">
         <Link
           href="/projects"
-          className="inline-flex min-h-9 items-center gap-2 text-sm font-medium text-ink-muted transition-colors hover:text-accent"
+          className="inline-flex min-h-control items-center gap-2 text-sm font-medium text-ink-muted transition-colors hover:text-accent"
         >
           <svg
             aria-hidden="true"

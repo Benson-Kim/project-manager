@@ -107,7 +107,7 @@ export function CanvasPicker({
             <Chevron />
           </>
         }
-        triggerClassName={buttonClass("secondary", "compact")}
+        triggerClassName={buttonClass("secondary")}
       >
         {listed.map((each) => (
           <MenuButton

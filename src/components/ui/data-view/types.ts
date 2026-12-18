@@ -74,14 +74,10 @@ export interface DataViewProps<Row> {
    */
   datasheet?: DatasheetConfig<Row>;
   /**
-   * Renders the toolbar (search, filters, view toggle). Receives the view-
-   * toggle button node so it can be embedded inside the module toolbar layout.
-   * When omitted, the default toggle strip is rendered inline.
-   */
-  /**
-   * The module's own toolbar. `viewToggle` is the row of table tools; `menuItems` is the same
-   * tools as items for a ⋯ menu (Arrange columns, Table / Cards, Full screen, Print), for a
-   * toolbar that keeps them out of sight. `view` is how the rows are shown now.
+   * The module's own toolbar (<Toolbar> with its search and filters). `viewToggle` goes last in
+   * it: the List / Grid switch and ⋮. `menuItems` is what ⋮ holds (Table layout or Columns, Full
+   * screen, Print), for a bar that has its own switch. `view` is how the rows are shown now.
+   * When omitted, a bar with the result count is shown.
    */
   renderToolbar?: (
     viewToggle: React.ReactNode,
@@ -97,8 +93,8 @@ export interface DataViewProps<Row> {
    * and the user can clear the filter when zero rows match.
    */
   filtersActive?: boolean;
-  /** Offers a full-screen toggle beside the view buttons that pins the whole list over the app. */
-  fullscreen?: boolean;
+  /** The module's own tools for the end of ⋮ (its exports), as MenuLink / MenuButton items. */
+  moreItems?: React.ReactNode;
   /** Opens in place of "Table layout" when a list's columns can be renamed or added as well. */
   columnSettings?: ColumnSettings;
 }

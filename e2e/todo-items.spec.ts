@@ -246,8 +246,7 @@ test("calendar — one day of a daily series is marked done; the series stays li
     await expect(page.getByTestId("todo-view-list")).toHaveAttribute("aria-pressed", "false");
     await page.goto("/projects/2/todos");
     await expect(page.getByTestId("todo-view-grid")).toHaveAttribute("aria-pressed", "true");
-    await page.getByTestId("todo-more").click();
-    await page.getByTestId("view-list").click();
+    await page.getByTestId("todo-view-list").click();
     await expect(page.getByTestId("data-view-table")).toBeVisible();
     await expect(page.getByTestId("todo-view-list")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("todo-view-grid")).toHaveAttribute("aria-pressed", "false");

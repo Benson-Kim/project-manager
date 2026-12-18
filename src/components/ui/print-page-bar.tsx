@@ -28,7 +28,7 @@ export function PrintPageBar({
       <Link
         href={backHref}
         data-testid={backTestId}
-        className="inline-flex min-h-11 items-center text-sm font-medium text-accent"
+        className="inline-flex min-h-control items-center text-sm font-medium text-accent"
       >
         {backLabel}
       </Link>

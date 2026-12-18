@@ -1,10 +1,10 @@
 "use client";
+import { segmentClass, segmentTrayClass } from "@/components/ui/segmented";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { Button } from "@/components/ui/button";
-import { buttonClass } from "@/components/ui/button-styles";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { usePointerDrag } from "@/components/ui/drag/use-pointer-drag";
 import { KanbanLanes, kanbanReveal, kanbanTitleClass } from "@/components/ui/kanban/kanban-lanes";
@@ -252,25 +252,22 @@ export function BoardWorkspace({
   return (
     <section className="flex min-w-0 flex-1 flex-col gap-3">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="text-xl font-semibold">{board.header.Name}</h1>
+        <h1 className="text-base font-medium">{board.header.Name}</h1>
         <p className="text-sm text-ink-muted">
           <ProjectLink projectId={board.header.ProjectId} className="text-accent">
             {board.header.ProjectName ?? M.noProject}
           </ProjectLink>
         </p>
-        <nav
-          aria-label={U.views}
-          className="ml-auto flex gap-0.5 self-center rounded-md border border-line p-0.5"
-        >
+        <nav aria-label={U.views} className={`ml-auto self-center ${segmentTrayClass}`}>
           <Link
-            className={buttonClass(planning ? "ghost" : "secondary", "compact")}
+            className={segmentClass(!planning)}
             aria-current={!planning ? "page" : undefined}
             href={basePath}
           >
             {U.board}
           </Link>
           <Link
-            className={buttonClass(planning ? "secondary" : "ghost", "compact")}
+            className={segmentClass(planning)}
             aria-current={planning ? "page" : undefined}
             href={`${basePath}?view=plan`}
           >
@@ -285,7 +282,6 @@ export function BoardWorkspace({
         </div>
         {canCreate ? (
           <Button
-            size="compact"
             disabled={pending}
             onClick={() => setNewColumn(board.columns[0]?.BoardColumnId ?? null)}
           >
@@ -294,12 +290,7 @@ export function BoardWorkspace({
           </Button>
         ) : null}
         {canCreate ? <PackageRequirementsButton board={board} projects={projects} /> : null}
-        <Button
-          variant="secondary"
-          size="compact"
-          onClick={() => router.refresh()}
-          disabled={pending}
-        >
+        <Button variant="secondary" onClick={() => router.refresh()} disabled={pending}>
           {U.refresh}
         </Button>
         <FlowDrawer boardId={board.header.BoardId} sprints={board.sprints} today={today} />
@@ -312,7 +303,7 @@ export function BoardWorkspace({
         searching={Boolean(searchParams.get("q"))}
         onClearSearch={() => router.replace(planning ? `${basePath}?view=plan` : basePath)}
         shown={shownCards.length}
-        search={<SearchInput compact />}
+        search={<SearchInput />}
       />
       {error ? (
         <p role="alert" className="rounded-md border border-danger p-3 text-danger">
@@ -345,7 +336,7 @@ export function BoardWorkspace({
               !planning && canCreate ? (
                 <button
                   type="button"
-                  className="mx-3 mb-2 min-h-8 cursor-pointer self-start rounded-md px-2 text-sm font-semibold text-accent hover:bg-surface-raised disabled:opacity-50"
+                  className="mx-3 mb-2 min-h-control cursor-pointer self-start rounded-md px-2 text-sm font-semibold text-accent hover:bg-surface-raised disabled:opacity-50"
                   disabled={pending}
                   onClick={() => setNewColumn(lane.id)}
                 >

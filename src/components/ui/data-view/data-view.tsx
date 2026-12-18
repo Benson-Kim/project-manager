@@ -46,6 +46,7 @@ import {
   CELL_WIDTH,
   cellWidthKind,
   DEFAULT_ROW_HEIGHT,
+  rowHeightVar,
   failureMessage,
   isEditableTarget,
   keepsOnOneLine,
@@ -71,9 +72,9 @@ import { priorityClass, rowSelectionLabel, type DataViewColumn, type DataViewPro
 import { useListUrlState } from "./use-list-url-state";
 import { notifySaved } from "@/lib/cross-window";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
-import { Button } from "../button";
-import { MenuButton, MenuCheckbox, MenuSeparator } from "../menu";
-import { PrintButton, usePrintWhenReady } from "../print-button";
+import { usePrintWhenReady } from "../print-button";
+import { MenuButton, MenuSeparator, MoreMenu } from "../menu";
+import { GridIcon, ListIcon, Segmented } from "../segmented";
 import { usePrintFit } from "../use-print-fit";
 
 /** A row's optimistic-concurrency version, when the module carries one. */
@@ -171,7 +172,7 @@ export function DataView<Row>({
   renderToolbar,
   empty,
   filtersActive = false,
-  fullscreen = false,
+  moreItems,
   columnSettings,
 }: DataViewProps<Row>) {
   const router = useRouter();
@@ -489,134 +490,47 @@ export function DataView<Row>({
     },
   };
 
-  const arrangeButton = columnSettings ? (
-    <Button
-      type="button"
-      variant="secondary"
-      className="min-h-11"
-      data-testid="table-layout"
-      onClick={() => setArranging(true)}
-    >
-      {columnSettings.label}
-    </Button>
-  ) : view === "list" ? (
-    <button
-      type="button"
-      aria-label={datasheetMessages.tableLayout}
-      title={datasheetMessages.tableLayout}
-      data-testid="table-layout"
-      onClick={() => setArranging(true)}
-      className="flex size-11 items-center justify-center rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
-    >
-      <svg
-        viewBox="0 0 16 16"
-        className="size-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        aria-hidden="true"
-      >
-        <rect x="1.5" y="2" width="3.5" height="12" rx="0.75" />
-        <rect x="6.25" y="2" width="3.5" height="12" rx="0.75" />
-        <path d="M12 5l2 2-2 2M14 7h-2.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
-  ) : null;
-
-  const viewModes = (
-    <div
-      role="group"
-      aria-label={listMessages.viewToggle}
-      className="flex rounded-md border border-line"
-    >
-      <button
-        type="button"
-        aria-label={listMessages.viewList}
-        aria-pressed={view === "list"}
-        data-testid="view-list"
-        onClick={() => setView("list")}
-        className={`flex size-11 items-center justify-center rounded-r-md ${view === "list" ? "bg-accent-soft text-accent" : "text-ink-muted"}`}
-      >
-        <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
-          <rect x="1" y="2" width="14" height="2.5" rx="1" />
-          <rect x="1" y="7" width="14" height="2.5" rx="1" />
-          <rect x="1" y="12" width="14" height="2.5" rx="1" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        aria-label={listMessages.viewGrid}
-        aria-pressed={view === "grid"}
-        data-testid="view-grid"
-        onClick={() => setView("grid")}
-        className={`flex size-11 items-center justify-center rounded-l-md ${view === "grid" ? "bg-accent-soft text-accent" : "text-ink-muted"}`}
-      >
-        <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
-          <rect x="1" y="1" width="6" height="6" rx="1" />
-          <rect x="9" y="1" width="6" height="6" rx="1" />
-          <rect x="1" y="9" width="6" height="6" rx="1" />
-          <rect x="9" y="9" width="6" height="6" rx="1" />
-        </svg>
-      </button>
-    </div>
-  );
-
-  // The same tools for a toolbar's ⋯ menu (renderToolbar's second argument).
+  // The tools a list needs less often, behind ⋮: Table layout or Columns, Full screen, Print, then
+  // the module's own (renderToolbar's second argument, for a bar that adds its own in between).
   const menuItems = (
     <>
-      <MenuButton checked={view === "list"} testId="view-list" onClick={() => setView("list")}>
-        {listMessages.viewList}
-      </MenuButton>
-      <MenuButton checked={view === "grid"} testId="view-grid" onClick={() => setView("grid")}>
-        {listMessages.viewGrid}
-      </MenuButton>
-      <MenuSeparator />
       {view === "list" || columnSettings ? (
         <MenuButton testId="table-layout" onClick={() => setArranging(true)}>
           {columnSettings?.label ?? datasheetMessages.tableLayout}
         </MenuButton>
       ) : null}
-      {fullscreen ? (
-        <MenuCheckbox
-          checked={fullPage.active}
-          testId={`${moduleKey}-fullscreen`}
-          onChange={() => void fullPage.toggle()}
-        >
-          {fullPage.label}
-        </MenuCheckbox>
-      ) : null}
+      <MenuButton testId={`${moduleKey}-fullscreen`} onClick={() => void fullPage.toggle()}>
+        {fullPage.label}
+      </MenuButton>
       <MenuButton
         testId={`${moduleKey}-print`}
         onClick={() => update({ print: "all", page: keptPage })}
       >
         {listMessages.print}
       </MenuButton>
+      {moreItems ? (
+        <>
+          <MenuSeparator />
+          {moreItems}
+        </>
+      ) : null}
     </>
   );
 
-  // Modules place this in their toolbar (renderToolbar); "Arrange columns" sits beside the toggle.
+  // Modules place this at the end of their toolbar (renderToolbar): List / Grid, then ⋮.
   const viewToggle = (
-    <div className="flex items-center gap-2 print:hidden">
-      {arrangeButton}
-      {viewModes}
-      {fullscreen ? (
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-11"
-          aria-pressed={fullPage.active}
-          data-testid={`${moduleKey}-fullscreen`}
-          onClick={() => void fullPage.toggle()}
-        >
-          {fullPage.label}
-        </Button>
-      ) : null}
-      <PrintButton
-        label={listMessages.print}
-        testId={`${moduleKey}-print`}
-        variant="ghost"
-        onPrint={() => update({ print: "all", page: keptPage })}
+    <div className="ml-auto flex shrink-0 items-center gap-2 print:hidden">
+      <Segmented
+        label={listMessages.viewToggle}
+        value={view}
+        testId="view"
+        onChange={setView}
+        options={[
+          { value: "list", label: listMessages.viewList, icon: <ListIcon /> },
+          { value: "grid", label: listMessages.viewGrid, icon: <GridIcon /> },
+        ]}
       />
+      <MoreMenu testId="list-more">{menuItems}</MoreMenu>
     </div>
   );
 
@@ -627,10 +541,12 @@ export function DataView<Row>({
 
   return (
     <div
+      data-testid="data-view"
+      data-fit-frame={fullPage.active || undefined}
       className={
-        fullscreen && fullPage.active
-          ? `${FULLSCREEN_FRAME} flex flex-col gap-3 p-4`
-          : "flex flex-col gap-3"
+        fullPage.active
+          ? `${FULLSCREEN_FRAME} flex flex-col gap-2 px-pad pb-pad`
+          : "flex flex-col gap-2"
       }
     >
       {renderToolbar ? (
@@ -645,7 +561,7 @@ export function DataView<Row>({
       )}
 
       {selected.length > 0 && bulkActions ? (
-        <div className="flex items-center justify-between gap-2 rounded-md border border-accent bg-accent-soft p-2 print:hidden">
+        <div className="flex items-center justify-between gap-2 rounded-md border border-accent bg-accent-soft px-2 py-1 print:hidden">
           <p className="text-sm font-medium text-ink">
             {listMessages.selectedCount(selected.length)}
           </p>
@@ -655,7 +571,7 @@ export function DataView<Row>({
               <button
                 type="button"
                 onClick={toggleAllShown}
-                className="min-h-11 px-3 text-sm font-medium text-ink-muted"
+                className="min-h-control px-3 text-sm font-medium text-ink-muted"
               >
                 {actionsMessages.selectAll}
               </button>
@@ -663,7 +579,7 @@ export function DataView<Row>({
             <button
               type="button"
               onClick={clearSelection}
-              className="min-h-11 px-3 text-sm font-medium text-ink-muted"
+              className="min-h-control px-3 text-sm font-medium text-ink-muted"
             >
               {actionsMessages.clearSelection}
             </button>
@@ -678,7 +594,7 @@ export function DataView<Row>({
           {view === "grid" ? (
             <ul
               data-testid="data-view-grid"
-              className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
             >
               {shownRows.map((row, index) => {
                 const id = getRowId(row);
@@ -706,7 +622,7 @@ export function DataView<Row>({
                       onToggleSelect={() => toggleSelected(id)}
                       onOpen={onOpen ? () => onOpen(row) : undefined}
                       onFocus={() => setActiveIndex(index)}
-                      className="rounded-lg border border-line bg-surface-raised p-4"
+                      className={`rounded-lg border border-line bg-surface-raised p-pad ${bulkActions ? "pr-10" : ""}`}
                     >
                       {renderCard(row)}
                       {anchorKey ? (
@@ -744,18 +660,18 @@ export function DataView<Row>({
                   ref={scrollerRef}
                   data-testid="data-view-scroller"
                   data-print-fit
-                  className="relative max-h-[var(--fit-h,calc(100dvh-5rem))] scroll-pt-14 overflow-auto mb-[calc(var(--hbar,0px)*-1)] print:mb-0 print:max-h-none print:overflow-visible"
+                  className="relative max-h-[var(--fit-h,calc(100dvh-5rem))] scroll-pt-10 overflow-auto mb-[calc(var(--hbar,0px)*-1)] print:mb-0 print:max-h-none print:overflow-visible"
                 >
                   <table
                     data-testid="data-view-table"
                     data-print-table
-                    style={{ "--row-h": `${rowHeight}px` } as React.CSSProperties}
+                    style={{ "--row-h": rowHeightVar(layout?.rowHeight) } as React.CSSProperties}
                     className="w-full border-collapse border border-line text-sm"
                   >
                     <thead className="sticky top-0 z-20 print:static">
                       <tr>
                         {bulkActions ? (
-                          <th className={`w-11 ${headerCellClass} p-2 print:hidden`}>
+                          <th className={`w-10 ${headerCellClass} px-2 print:hidden`}>
                             <SelectAllBox
                               state={allState}
                               disabled={shownIds.length === 0}
@@ -798,7 +714,7 @@ export function DataView<Row>({
                         })}
                         {actionsColumn ? (
                           <th
-                            className={`w-24 ${headerCellClass} px-3 py-2 text-left font-medium text-ink-muted print:hidden`}
+                            className={`w-20 ${headerCellClass} px-2.5 text-left font-medium text-ink-muted print:hidden`}
                           >
                             <span className="sr-only">{datasheetMessages.actions}</span>
                           </th>
@@ -860,7 +776,7 @@ export function DataView<Row>({
                             className={`${onOpen ? "cursor-pointer" : ""} ${tone ? TONES[tone].fill : index === activeIndex ? "bg-surface-raised" : ""}`}
                           >
                             {bulkActions ? (
-                              <td className={`relative w-11 ${cellClass} px-2 print:hidden`}>
+                              <td className={`relative w-10 ${cellClass} px-2 print:hidden`}>
                                 <input
                                   type="checkbox"
                                   aria-label={selectLabel}
@@ -923,7 +839,7 @@ export function DataView<Row>({
                               );
                             })}
                             {actionsColumn ? (
-                              <td className={`${cellClass} py-1 print:hidden`}>
+                              <td className={`${cellClass} print:hidden`}>
                                 {onOpen ? (
                                   <IconButton
                                     label={datasheetMessages.open(rowLabel(row))}
@@ -1070,7 +986,7 @@ function DataRowShell({
         checked={selected}
         onClick={(e) => e.stopPropagation()}
         onChange={onToggleSelect}
-        className="absolute top-3 right-3 z-10 size-6"
+        className="absolute top-2 right-2 z-10 size-6"
       />
     </div>
   );

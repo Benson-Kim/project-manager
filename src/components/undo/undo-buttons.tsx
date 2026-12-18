@@ -7,7 +7,7 @@ import { usePageHistory } from "./page-history";
 const H = pageHistoryMessages;
 
 const buttonClass =
-  "flex min-h-10 min-w-10 items-center justify-center rounded-md text-ink-muted hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+  "flex min-h-control min-w-control items-center justify-center rounded-md text-ink-muted hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
 /** The page's Undo and Redo, in the header of every page; each names the change it takes. */
 export function UndoButtons() {

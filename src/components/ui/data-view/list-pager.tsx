@@ -4,7 +4,7 @@ import { list as listMessages } from "@/lib/messages/common";
 import { useListUrlState } from "./use-list-url-state";
 
 const PAGE_BUTTON =
-  "min-h-11 rounded-md border border-line px-4 text-sm font-medium text-ink disabled:opacity-50";
+  "min-h-control rounded-md border border-line px-3 text-sm font-medium text-ink disabled:opacity-50";
 
 /** Previous / next for a paged list; each step pushes ?page= so Back returns to the last page. */
 export function ListPager({

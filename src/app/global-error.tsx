@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button-styles";
 import "./globals.css";
 import { app } from "@/lib/messages/common";
 
@@ -17,13 +18,9 @@ export default function GlobalError({
     <html lang="en">
       <body className="min-h-dvh bg-canvas font-sans text-ink antialiased">
         <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center gap-4 px-4 py-8 text-center">
-          <h1 className="text-xl font-semibold text-ink">{app.errorTitle}</h1>
+          <h1 className="text-base font-semibold text-ink">{app.errorTitle}</h1>
           <p className="text-sm text-ink-muted">{app.errorBody}</p>
-          <button
-            type="button"
-            onClick={() => reset()}
-            className="inline-flex min-h-10 items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-hover"
-          >
+          <button type="button" onClick={() => reset()} className={buttonClass("secondary")}>
             {app.retry}
           </button>
         </main>

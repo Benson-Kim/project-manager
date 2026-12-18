@@ -8,7 +8,7 @@ import { RequirementLinks } from "../requirement-links";
 const M = messages.requirements.canvas;
 
 const iconButton =
-  "inline-flex size-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-focus";
+  "inline-flex size-control items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-focus";
 
 function CloseIcon() {
   return (

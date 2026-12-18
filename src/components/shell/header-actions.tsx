@@ -30,7 +30,7 @@ export interface ShellAlert {
 }
 
 const iconButtonBase =
-  "relative flex min-h-10 min-w-9 sm:min-w-10 items-center justify-center rounded-md hover:bg-hover";
+  "relative flex min-h-control min-w-control items-center justify-center rounded-md hover:bg-hover";
 const iconButtonClass = `${iconButtonBase} text-ink-muted`;
 
 function SearchIcon({ className }: { className?: string }) {
@@ -139,7 +139,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
             maxLength={SEARCH_MAX_LENGTH}
             placeholder={searchMessages.placeholder}
             data-testid="header-search-input"
-            className="min-h-10 w-48 xl:w-64 rounded-md border border-line bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-faint"
+            className="min-h-control w-48 xl:w-64 rounded-md border border-line bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-faint"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -191,14 +191,14 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
             maxLength={SEARCH_MAX_LENGTH}
             placeholder={searchMessages.placeholder}
             data-testid="header-search-overlay-input"
-            className="min-h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-faint"
+            className="min-h-control min-w-0 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-faint"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
           <button
             type="submit"
             data-testid="header-search-overlay-submit"
-            className="inline-flex min-h-10 shrink-0 items-center rounded-md bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary-hover"
+            className="inline-flex min-h-control shrink-0 items-center rounded-md bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary-hover"
           >
             {searchMessages.submit}
           </button>
@@ -206,7 +206,7 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
             type="button"
             aria-label={searchMessages.closeSearch}
             data-testid="header-search-overlay-close"
-            className="flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
+            className="flex min-h-control min-w-control shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
             onClick={() => {
               setMobileOpen(false);
               triggerRef.current?.focus();
@@ -223,8 +223,8 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
 function HeaderSearchFallback() {
   return (
     <>
-      <div aria-hidden="true" className="hidden h-10 w-48 xl:w-64 lg:block" />
-      <div aria-hidden="true" className="h-10 w-9 sm:w-10 lg:hidden" />
+      <div aria-hidden="true" className="hidden h-control w-48 xl:w-64 lg:block" />
+      <div aria-hidden="true" className="size-control lg:hidden" />
     </>
   );
 }
@@ -348,7 +348,7 @@ export function NotificationsBell({
                 <Link
                   href={`/todo?id=${alarm.todoItemId}`}
                   onClick={() => setOpen(false)}
-                  className="flex min-h-10 flex-col justify-center px-6 py-1.5 text-sm hover:bg-hover"
+                  className="flex min-h-control flex-col justify-center px-3 py-1 text-sm hover:bg-hover"
                 >
                   <span className="text-xs font-semibold text-warning">
                     {appMessages.alarmsDue}
@@ -367,7 +367,7 @@ export function NotificationsBell({
                 setCanAskDesktop(result === "default"),
               )
             }
-            className="w-full px-6 py-2 text-left text-sm font-medium text-accent hover:bg-hover"
+            className="min-h-control w-full px-3 text-left text-sm font-medium text-accent hover:bg-hover"
           >
             {appMessages.enableDesktopAlerts}
           </button>
@@ -378,7 +378,7 @@ export function NotificationsBell({
             {alerts.map((alert) => (
               <li
                 key={alert.id}
-                className="flex min-h-10 flex-col justify-center px-6 py-1.5 text-sm"
+                className="flex min-h-control flex-col justify-center px-3 py-1 text-sm"
               >
                 <span className="truncate font-medium text-ink">{alert.title}</span>
                 {alert.alertDay !== null ? (
@@ -396,7 +396,7 @@ export function NotificationsBell({
             ))}
           </ul>
         ) : alarms.length === 0 && escalations.length === 0 ? (
-          <p className="px-6 py-2 text-sm text-ink-muted">{appMessages.noNotifications}</p>
+          <p className="px-3 py-2 text-sm text-ink-muted">{appMessages.noNotifications}</p>
         ) : null}
       </div>
     </div>
@@ -458,7 +458,7 @@ export function AvatarMenu({ username }: { username: string }) {
     <Menu
       label={appMessages.account}
       testId="avatar-menu"
-      triggerClassName="flex min-h-10 min-w-9 items-center justify-center rounded-md hover:bg-hover"
+      triggerClassName="flex min-h-control min-w-control items-center justify-center rounded-md hover:bg-hover"
       trigger={
         <span className="flex size-7 items-center justify-center rounded-full bg-accent text-xs font-semibold text-on-accent">
           {initialsFrom(username)}

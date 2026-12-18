@@ -55,7 +55,7 @@ export function NotebookPrint({ workspace }: { workspace: NoteWorkspace }) {
         <PrintButton label={M.printNow} testId="note-print" />
       </PrintPageBar>
 
-      <article className="flex flex-col gap-8" data-testid="printed-note">
+      <article className="flex flex-col gap-8" data-testid="printed-note" data-paper="">
         <h1 className="text-3xl font-semibold wrap-anywhere">{note.Title ?? M.untitled}</h1>
         {tabs.length === 0 && sections.length === 0 ? (
           <p className="text-sm text-ink-muted">{M.noPages}</p>

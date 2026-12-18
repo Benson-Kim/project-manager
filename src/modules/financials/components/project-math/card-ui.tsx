@@ -132,7 +132,7 @@ export function StaticField({
       <span className={label}>{text}</span>
       <output
         data-testid={testId}
-        className={`flex min-h-9 items-center truncate rounded-md bg-surface-sunken px-2.5 font-mono text-sm ${TONE_CLASS[tone]}`}
+        className={`flex min-h-control items-center truncate rounded-md bg-surface-sunken px-2.5 font-mono text-sm ${TONE_CLASS[tone]}`}
       >
         {value}
       </output>
@@ -159,7 +159,7 @@ export function Card({
   return (
     <section
       aria-label={name}
-      className="@container flex flex-col gap-3.5 rounded-md border border-line bg-surface p-4"
+      className="@container flex flex-col gap-3.5 rounded-md border border-line bg-surface p-pad"
     >
       <div className="flex items-center gap-2.5">
         <span
@@ -168,7 +168,7 @@ export function Card({
         >
           {icon}
         </span>
-        <h3 className="text-sm font-semibold text-ink">{name}</h3>
+        <h3 className="text-heading font-semibold text-ink">{name}</h3>
       </div>
       {children}
     </section>
@@ -309,7 +309,7 @@ export function PipeButton({
       type="button"
       disabled={!ready}
       onClick={() => onUse(value, text, readable)}
-      className={`${buttonClass(primary ? "primary" : "secondary", "compact")} max-w-full max-sm:flex-wrap max-sm:gap-y-0 max-sm:whitespace-normal`}
+      className={`${buttonClass(primary ? "primary" : "secondary")} max-w-full max-sm:flex-wrap max-sm:gap-y-0 max-sm:whitespace-normal`}
     >
       <span>{text}</span>
       <span
@@ -380,7 +380,7 @@ export function RemoveRowButton({
   return (
     <button
       type="button"
-      className={buttonClass("ghost", "compact")}
+      className={buttonClass("ghost")}
       onClick={onClick}
       aria-label={text}
       disabled={disabled}

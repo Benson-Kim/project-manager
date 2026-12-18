@@ -547,6 +547,8 @@ test("the reviews drawer raises a comment on a page, replies to it and closes it
   page,
 }) => {
   await newNotebook(page);
+  // Post ends the drawer, in the corner where alarm toasts stand.
+  await closeAlarmToast(page);
   await rename(page, `Reviewed ${Date.now()}`);
   await editor(page).click();
   await page.keyboard.type("The budget needs a second look");
@@ -677,6 +679,8 @@ test("the toolbar's menus open over the header and the page, with nothing cut of
   // Short enough that the gallery has more room above its button than below it.
   await page.setViewportSize({ width: 900, height: 500 });
   await newNotebook(page);
+  // The gallery's last shapes reach the corner where alarm toasts stand.
+  await closeAlarmToast(page);
 
   // What is drawn at a control's middle is that control: not the header, the page, or nothing.
   const onTop = (control: Locator) =>
@@ -776,6 +780,8 @@ async function statusOf(page: Page, url: string) {
 }
 
 async function deleteNotebook(page: Page) {
+  // Delete ends the panel, in the corner where alarm toasts stand.
+  await closeAlarmToast(page);
   await page.getByTestId("note-info").click();
   await page.getByTestId("note-delete").click();
   const dialog = page.getByRole("dialog", { name: M.deleteNote });

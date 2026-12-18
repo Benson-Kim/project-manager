@@ -115,7 +115,7 @@ export function NewFromTemplateForm({
           <ul className="flex flex-col gap-2" data-testid="clone-include">
             {CLONE_INCLUDE_KEYS.map((key) => (
               <li key={key}>
-                <label className="flex min-h-11 items-start gap-3 text-sm">
+                <label className="flex min-h-control items-start gap-3 text-sm">
                   <input type="checkbox" name={includeField(key)} className="mt-1 size-4" />
                   <span className="flex flex-col">
                     <span className="font-medium text-ink">{T.include[key].label}</span>

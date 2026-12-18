@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -93,7 +94,7 @@ export default async function DeliverablesPage({
     <Link
       href={`/projects/${projectId}/deliverables?d=new`}
       data-testid="new-deliverable"
-      className="inline-flex min-h-10 items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-raised"
+      className={buttonClass("secondary")}
     >
       {messages.keyDeliverables.newDeliverable}
     </Link>
@@ -102,7 +103,7 @@ export default async function DeliverablesPage({
     <Link
       href={`/projects/${projectId}/deliverables/gantt`}
       data-testid="gantt-link"
-      className="inline-flex min-h-10 items-center rounded-md border border-line px-6 text-sm font-medium text-ink"
+      className={buttonClass("secondary")}
     >
       {messages.keyDeliverables.ganttLink}
     </Link>

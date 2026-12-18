@@ -69,7 +69,7 @@ const sameSlot = (a: Member, b: Pick<Member, "role" | "personName">) =>
 
 const cell = "border border-line p-0 align-middle";
 const control =
-  "h-10 w-full min-w-0 cursor-pointer border-0 bg-transparent px-2 text-sm text-ink hover:bg-surface-sunken focus:bg-surface";
+  "h-control w-full min-w-0 cursor-pointer border-0 bg-transparent px-2 text-sm text-ink hover:bg-surface-sunken focus:bg-surface";
 
 /**
  * Project team (req 0.3, ADR-0021/0024) as an inline grid, like the datasheets:
@@ -246,7 +246,7 @@ export function AssigneesEditor({
     >
       <h2
         id="assignees-heading"
-        className="border-b border-line px-4 py-3 text-base font-semibold text-ink"
+        className="border-b border-line px-pad py-2 text-base font-semibold text-ink"
       >
         {projectsMessages.assigneesSection}
       </h2>

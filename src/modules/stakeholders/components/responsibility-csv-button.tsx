@@ -33,7 +33,7 @@ export function ResponsibilityCsvButton({ framework, corner, members, rows, grid
   }
 
   return (
-    <Button variant="secondary" size="compact" onClick={copy} data-testid="responsibility-copy-csv">
+    <Button variant="secondary" onClick={copy} data-testid="responsibility-copy-csv">
       {t.copyCsv}
     </Button>
   );

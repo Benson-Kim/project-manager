@@ -81,7 +81,7 @@ export function MoscowButtons({
             title={moscowLabel(code)}
             disabled={disabled}
             onClick={() => onChange(nextMoscow(value, code))}
-            className={`${pill} size-7 justify-center text-xs transition-colors duration-(--duration-fast) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-coral disabled:opacity-50 ${on ? TONES[MOSCOW_TONES[code]].badge : "border-line bg-surface text-ink-muted hover:bg-surface-sunken"}`}
+            className={`${pill} size-mini justify-center text-xs transition-colors duration-(--duration-fast) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-coral disabled:opacity-50 ${on ? TONES[MOSCOW_TONES[code]].badge : "border-line bg-surface text-ink-muted hover:bg-surface-sunken"}`}
           >
             {code}
           </button>

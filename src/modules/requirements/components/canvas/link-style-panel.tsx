@@ -82,10 +82,9 @@ export function LinkStylePanel({
         className="grid w-72 gap-2 rounded-md border border-line bg-surface-raised p-3 shadow"
       >
         <header className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-ink">{M.title}</h2>
+          <h2 className="text-heading font-semibold text-ink">{M.title}</h2>
           <Button
             variant="secondary"
-            size="compact"
             data-testid="canvas-link-style-close"
             aria-label={M.close}
             onClick={onClose}
@@ -204,7 +203,6 @@ export function LinkStylePanel({
         />
         <Button
           variant="secondary"
-          size="compact"
           data-testid="canvas-link-style-reset"
           onClick={() => onStyle({ ...look, style: PLAIN_STYLE })}
         >

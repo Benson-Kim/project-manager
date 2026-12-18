@@ -181,7 +181,7 @@ export function Attachments({
       ) : (
         <ul className="flex flex-col px-4" data-testid="attachments-list">
           {uploads.map((u) => (
-            <li key={`u${u.key}`} className="flex min-h-11 flex-col justify-center gap-1 py-2">
+            <li key={`u${u.key}`} className="flex min-h-control flex-col justify-center gap-1 py-2">
               <span className="text-sm text-ink">{attachmentsMessages.uploading(u.name)}</span>
               <progress
                 className="h-2 w-full accent-accent"
@@ -353,13 +353,13 @@ function AttachmentItem({
             href={downloadUrl(owner, file.FileAttachmentId)}
             download={file.FileName}
             aria-label={attachmentsMessages.download(file.FileName)}
-            className="inline-flex min-h-11 items-center wrap-anywhere text-sm font-medium text-accent"
+            className="inline-flex min-h-control items-center wrap-anywhere text-sm font-medium text-accent"
           >
             {file.FileName}
           </a>
         ) : (
           <>
-            <span className="inline-flex min-h-11 items-center wrap-anywhere text-sm font-medium text-ink">
+            <span className="inline-flex min-h-control items-center wrap-anywhere text-sm font-medium text-ink">
               {file.FileName}
             </span>
             {href ? (

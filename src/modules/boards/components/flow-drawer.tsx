@@ -89,7 +89,6 @@ export function FlowDrawer({
       <Button
         type="button"
         variant="secondary"
-        size="compact"
         onClick={() => show(true)}
         data-testid="board-flow-open"
       >
@@ -118,7 +117,7 @@ export function FlowDrawer({
               onChange={(event) => setRange((r) => ({ ...r, to: event.target.value }))}
             />
           </Field>
-          <Button type="submit" size="compact" pending={pending}>
+          <Button type="submit" pending={pending}>
             {F.show}
           </Button>
         </form>
@@ -130,7 +129,7 @@ export function FlowDrawer({
             {failure}
           </p>
         ) : null}
-        <div aria-busy={pending} aria-live="polite" className="mt-4 flex flex-col gap-6">
+        <div aria-busy={pending} aria-live="polite" className="mt-4 flex flex-col gap-4">
           {summary ? <FlowSections summary={summary} /> : pending ? <p>{F.loading}</p> : null}
         </div>
       </Sheet>
@@ -184,7 +183,7 @@ function Section({
 }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium text-ink">{title}</h3>
+      <h3 className="text-heading font-medium text-ink">{title}</h3>
       {hint ? <p className="text-sm text-ink-muted">{hint}</p> : null}
       {children}
     </section>
@@ -299,7 +298,7 @@ const figure = (value: number | null) => flowDays(value) ?? F.blank;
 function Burndown({ sprint }: { sprint: FlowSprint }) {
   return (
     <div className="flex flex-col gap-2" data-testid={`board-flow-sprint-${sprint.sprintId}`}>
-      <h4 className="text-sm text-ink">{sprint.name}</h4>
+      <h4 className="text-heading text-ink">{sprint.name}</h4>
       <div role="img" aria-label={F.burndownChart(sprint.name)} className={`${CHART} items-end`}>
         {sprint.days.map((day) => (
           <div key={day.Day} className="relative flex h-full flex-1 items-end">

@@ -637,8 +637,8 @@ export function StagesTolerancesView({
       <p className="text-sm text-ink-muted">{L.intro}</p>
       <ErrorSummary message={error} />
 
-      <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-        <h3 className="text-sm font-semibold tracking-tight text-ink">
+      <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+        <h3 className="text-heading font-semibold tracking-tight text-ink">
           {L.tolerance.projectScope}
         </h3>
         <TolerancePanel
@@ -663,13 +663,13 @@ export function StagesTolerancesView({
         <section
           key={stage.stageId}
           data-testid="stage-card"
-          className="rounded-2xl border border-line bg-surface p-5 shadow-sm"
+          className="rounded-xl border border-line bg-surface p-pad shadow-sm"
         >
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-semibold text-ink-muted">
               {L.stageNumber} {stage.stageNumber}
             </span>
-            <h3 className="text-sm font-semibold tracking-tight text-ink">{stage.name}</h3>
+            <h3 className="text-heading font-semibold tracking-tight text-ink">{stage.name}</h3>
             <span className="text-xs text-ink-muted">{L.kinds[stage.stageKind]}</span>
             <span className="text-xs text-ink-muted">{L.statuses[stage.status]}</span>
             <span className="text-xs text-ink-muted">{L.workPackages(stage.workPackageCount)}</span>
@@ -753,8 +753,8 @@ export function StagesTolerancesView({
 
       {canCreate ? (
         addingStage ? (
-          <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-            <h3 className="text-sm font-semibold tracking-tight text-ink">{L.newStage}</h3>
+          <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+            <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newStage}</h3>
             <StageForm
               initial={emptyStageForm}
               pending={pending}

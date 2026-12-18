@@ -57,15 +57,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }
         return (
           <div className="flex min-h-dvh flex-col bg-surface-raised">
-            <header className="flex h-14 items-center justify-between border-b border-line bg-surface px-4">
+            <header className="flex h-shell items-center justify-between border-b border-line bg-surface px-4">
               <span className="text-base font-semibold text-ink">{messages.app.name}</span>
               <SignOutForm>
-                <Button type="submit" variant="secondary" size="compact">
+                <Button type="submit" variant="secondary">
                   {messages.auth.signOut}
                 </Button>
               </SignOutForm>
             </header>
-            <main id="main" className="flex flex-1 flex-col bg-canvas px-4 py-6">
+            <main id="main" className="flex flex-1 flex-col bg-canvas px-pad py-3">
               {children}
             </main>
           </div>

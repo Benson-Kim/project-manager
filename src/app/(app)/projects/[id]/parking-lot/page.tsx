@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -90,7 +91,7 @@ export default async function ParkingLotPage({
     <Link
       href={buildNewEntityHref(`/projects/${projectId}/parking-lot`, flat)}
       data-testid="new-parking-lot-item"
-      className="inline-flex min-h-10 items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-raised"
+      className={buttonClass("secondary")}
     >
       {messages.parkingLot.newItem}
     </Link>

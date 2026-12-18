@@ -250,7 +250,7 @@ export function PlannerTodosSidebar({
       data-testid="planner-todos"
       className="flex w-full flex-col gap-2 rounded-md border border-line p-3 lg:w-72"
     >
-      <h2 className="text-sm font-semibold text-ink">{P.todos}</h2>
+      <h2 className="text-heading font-semibold text-ink">{P.todos}</h2>
       <form
         role="search"
         onSubmit={(e) => {
@@ -266,7 +266,7 @@ export function PlannerTodosSidebar({
           aria-label={P.findTodos}
           placeholder={P.findTodos}
           data-testid="planner-find"
-          className="min-h-11 w-full rounded-md border border-line bg-surface px-2 text-sm text-ink"
+          className="min-h-control w-full rounded-md border border-line bg-surface px-2 text-sm text-ink"
         />
       </form>
       {unplaced.length === 0 ? (

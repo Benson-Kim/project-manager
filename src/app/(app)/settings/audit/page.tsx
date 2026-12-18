@@ -1,8 +1,11 @@
+import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-styles";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ListPager } from "@/components/ui/data-view/list-pager";
 import { SearchInput } from "@/components/ui/data-view/search-input";
+import { Input } from "@/components/ui/form/inputs";
 import { auth } from "@/lib/auth/provider";
 import { formatDateTime } from "@/lib/format";
 import { DEFAULT_PAGE_SIZE, parseListParams, totalPages } from "@/lib/list-params";
@@ -37,86 +40,75 @@ export default async function AuditLogPage({
   ]);
 
   return (
-    <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
-      <header className="mb-6 flex items-center gap-3">
+    <section className="mx-auto w-full max-w-6xl pb-8 pt-3">
+      <header className="mb-3 flex items-center gap-2">
         <SettingsIconTile name="history" />
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{A.title}</h1>
+        <h1 className="text-base font-medium text-ink">{A.title}</h1>
       </header>
       <div className="mb-5 flex flex-col gap-3">
         <SearchInput testId="audit-search" placeholder={A.search} />
         <form
           method="get"
-          className="grid gap-2.5 rounded-2xl border border-line bg-surface p-3.5 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
+          className="grid gap-2.5 rounded-xl border border-line bg-surface p-pad sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
         >
           {params.q ? <input type="hidden" name="q" value={params.q} /> : null}
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
             <span>{A.action}</span>
-            <input
+            <Input
               type="text"
               name="action"
               defaultValue={
                 typeof rawSearchParams.action === "string" ? rawSearchParams.action : ""
               }
               placeholder={A.actionExample}
-              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
             />
           </label>
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
             <span>{A.ipAddress}</span>
-            <input
+            <Input
               type="text"
               name="ip"
               defaultValue={filters.ipAddress ?? ""}
               placeholder="192.0.2.1"
-              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
             />
           </label>
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
             <span>{A.recordId}</span>
-            <input
+            <Input
               type="text"
               name="entityId"
               defaultValue={filters.entityId ?? ""}
               placeholder="42"
-              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
             />
           </label>
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
             <span>{A.fromDate}</span>
-            <input
+            <Input
               type="date"
               name="from"
               defaultValue={typeof rawSearchParams.from === "string" ? rawSearchParams.from : ""}
-              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
             />
           </label>
           <label className="grid gap-1 text-xs font-medium text-ink-muted">
             <span>{A.toDate}</span>
-            <input
+            <Input
               type="date"
               name="to"
               defaultValue={typeof rawSearchParams.to === "string" ? rawSearchParams.to : ""}
-              className="h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink"
             />
           </label>
           <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              className="inline-flex h-9 items-center justify-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-hover"
-            >
+            <Button type="submit" variant="secondary">
               {A.filter}
-            </button>
-            <Link
-              href="/settings/audit"
-              className="inline-flex h-9 items-center justify-center rounded-lg px-2.5 text-sm text-ink-muted hover:text-ink"
-            >
+            </Button>
+            <Link href="/settings/audit" className={buttonClass("ghost")}>
               {messages.actions.clearFilters}
             </Link>
           </div>
         </form>
       </div>
       {rows.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-line bg-surface px-6 py-12 text-center">
+        <div className="rounded-xl border border-dashed border-line bg-surface px-pad py-8 text-center">
           <div className="flex justify-center">
             <SettingsIconTile name="history" />
           </div>
@@ -135,7 +127,7 @@ export default async function AuditLogPage({
               )}
             </div>
           </div>
-          <div role="rowgroup" className="grid gap-3.5">
+          <div role="rowgroup" className="grid gap-2.5">
             {rows.map((row) => {
               const when = formatDateTime(row.OccurredAtUtc, tz);
               const action = humanize(row.Action);
@@ -144,7 +136,7 @@ export default async function AuditLogPage({
                 <article
                   key={row.AuditLogId}
                   role="row"
-                  className="grid gap-4 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_auto] lg:items-center"
+                  className="grid gap-3 rounded-xl border border-line bg-surface p-pad shadow-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_auto] lg:items-center"
                 >
                   <div role="cell" className="flex min-w-0 items-center gap-3">
                     <SettingsIconTile name="history" />
@@ -176,7 +168,7 @@ export default async function AuditLogPage({
                     <Link
                       href={`/settings/audit/${row.AuditLogId}`}
                       aria-label={A.viewEntry(action, what, when)}
-                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm font-medium text-ink transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                      className={buttonClass("secondary")}
                     >
                       {A.view}
                       <SettingsIcon name="eye" className="size-4" />

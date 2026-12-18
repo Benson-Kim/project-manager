@@ -15,14 +15,14 @@ const M = notesMessages;
 export function NotebookFilter({ options }: { options: readonly NotebookRow[] }) {
   const { searchParams, update } = useListUrlState();
   return (
-    <label>
+    <label className="shrink-0">
       <span className="sr-only">{M.notebooksAndNotes}</span>
       <Select
         name="notebook"
         data-testid="filter-notebook"
         value={searchParams.get("notebook") ?? ""}
         onChange={(e) => update({ notebook: e.target.value || null, page: null })}
-        className="w-auto max-w-56"
+        className="w-auto max-w-40"
       >
         <option value="">{M.allNotebooks}</option>
         <option value="none">{M.ungrouped}</option>

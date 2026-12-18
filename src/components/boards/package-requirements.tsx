@@ -37,7 +37,7 @@ export function PackageRequirementsButton(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="secondary" size="compact" onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
         {U.packageTitle}
       </Button>
       {open ? <PackagingDialog {...props} close={() => setOpen(false)} /> : null}
@@ -190,7 +190,6 @@ function PackagingDialog({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
-            size="compact"
             disabled={loading || selected.length >= pickLimit}
             onClick={() => setSelected(options.slice(0, MAX_CARDS_PER_PACKAGE).map((o) => o.id))}
           >
@@ -198,7 +197,6 @@ function PackagingDialog({
           </Button>
           <Button
             variant="secondary"
-            size="compact"
             disabled={loading || selected.length === 0}
             onClick={() => setSelected([])}
           >

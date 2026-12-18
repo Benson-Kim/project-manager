@@ -71,7 +71,7 @@ function RepositoryCard({
           type="button"
           aria-label={M.reveal(item.Ref)}
           onClick={onReveal}
-          className="min-h-8 min-w-8 rounded border border-line text-ink-muted"
+          className="min-h-control min-w-control rounded border border-line text-ink-muted"
         >
           +
         </button>
@@ -113,13 +113,13 @@ export function RepositoryList({
       className="flex min-h-0 flex-col gap-2 border-line p-3 lg:border-r print:hidden"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-medium text-ink">{M.repository(items.length)}</h2>
+        <h2 className="text-heading font-medium text-ink">{M.repository(items.length)}</h2>
         {newRequirementHref ? (
           <Link
             href={newRequirementHref}
             scroll={false}
             data-testid="canvas-new-requirement"
-            className={buttonClass("secondary", "compact")}
+            className={buttonClass("secondary")}
           >
             {requirementsMessages.newRequirement}
           </Link>
@@ -139,7 +139,7 @@ export function RepositoryList({
             type="button"
             aria-pressed={type === option}
             onClick={() => setType(option)}
-            className={`min-h-8 rounded border px-2 text-xs font-medium ${
+            className={`min-h-control rounded border px-2 text-xs font-medium ${
               type === option
                 ? "border-accent bg-surface-raised text-ink"
                 : "border-line text-ink-muted"

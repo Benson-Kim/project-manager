@@ -49,7 +49,7 @@ export function PrintPreview({
       >
         <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900">
           <div>
-            <h3 className="text-sm font-semibold">{M.printPreview}</h3>
+            <h3 className="text-heading font-semibold">{M.printPreview}</h3>
             <span className="text-[11px] text-slate-400">
               {footer} · {pages.length}
             </span>
@@ -91,6 +91,7 @@ export function PrintPreview({
             return (
               <div
                 key={page.NoteTabId}
+                data-paper=""
                 className={`mx-auto flex min-h-[500px] max-w-[720px] flex-col justify-between rounded-xl border border-slate-200 bg-white p-10 text-slate-900 shadow ${layout.fontFamily}`}
                 style={{ fontSize: layout.fontSize }}
               >

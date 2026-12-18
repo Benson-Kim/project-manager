@@ -325,7 +325,7 @@ function ColumnsEditor({
           ) : (
             <button
               type="button"
-              className={`${buttonClass("secondary", "compact")} self-start`}
+              className={`${buttonClass("secondary")} self-start`}
               data-testid="register-column-add"
               onClick={() => {
                 const id = ++nextId.current;
@@ -339,7 +339,7 @@ function ColumnsEditor({
             </button>
           )}
           {saveOwnNames && renamed.length === 0 && names.length > 0 ? (
-            <label className="flex min-h-10 items-center gap-2 text-sm text-ink">
+            <label className="flex min-h-control items-center gap-2 text-sm text-ink">
               <input
                 type="checkbox"
                 className="size-4 accent-(--accent)"

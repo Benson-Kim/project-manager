@@ -180,7 +180,7 @@ export function ProjectHealthBanner({
             ) : (
               <p className="text-ink-muted">{B.noReportYet}</p>
             )}
-            <Link href={reportsHref} className="inline-flex min-h-10 items-center text-accent">
+            <Link href={reportsHref} className="inline-flex min-h-control items-center text-accent">
               {B.viewAllPacks}
             </Link>
           </Block>

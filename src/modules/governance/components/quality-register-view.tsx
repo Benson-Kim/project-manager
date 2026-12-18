@@ -475,8 +475,8 @@ export function QualityRegisterView({
       </div>
 
       {adding ? (
-        <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-          <h3 className="text-sm font-semibold tracking-tight text-ink">{L.newRecord}</h3>
+        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+          <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newRecord}</h3>
           <QualityForm
             projectId={projectId}
             initial={emptyQualityForm(deliverables)}
@@ -497,10 +497,10 @@ export function QualityRegisterView({
         <section
           key={record.qualityRecordId}
           data-testid="quality-record"
-          className="rounded-2xl border border-line bg-surface p-5 shadow-sm"
+          className="rounded-xl border border-line bg-surface p-pad shadow-sm"
         >
           <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-sm font-semibold tracking-tight text-ink">
+            <h3 className="text-heading font-semibold tracking-tight text-ink">
               {record.productName ?? L.product}
             </h3>
             <span className="text-xs text-ink-muted">{record.qualityMethod}</span>
@@ -587,8 +587,8 @@ export function QualityRegisterView({
         </section>
       ))}
 
-      <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-        <h3 className="text-sm font-semibold tracking-tight text-ink">{L.review.title}</h3>
+      <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+        <h3 className="text-heading font-semibold tracking-tight text-ink">{L.review.title}</h3>
         <p className="mt-1 text-sm text-ink-muted">{L.review.intro}</p>
         {review.length === 0 ? (
           <p className="mt-3 text-sm text-ink-muted">{L.review.empty}</p>

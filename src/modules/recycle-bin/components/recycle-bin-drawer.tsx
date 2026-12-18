@@ -95,23 +95,13 @@ export function RecycleBinDrawer({ projectId }: { projectId: number }) {
 
   return (
     <>
-      <Button
-        variant="secondary"
-        size="compact"
-        onClick={openDrawer}
-        data-testid="recycle-bin-trigger"
-      >
+      <Button variant="secondary" onClick={openDrawer} data-testid="recycle-bin-trigger">
         {M.trigger}
       </Button>
       <Sheet open={open} onOpenChange={setOpen} title={M.title} description={M.subtitle} wide>
         <div className="flex flex-col gap-4" data-testid="recycle-bin-panel">
           <div className="flex justify-end">
-            <Button
-              size="compact"
-              variant="secondary"
-              disabled={loading}
-              onClick={() => void load()}
-            >
+            <Button variant="secondary" disabled={loading} onClick={() => void load()}>
               {M.refresh}
             </Button>
           </div>
@@ -168,7 +158,6 @@ export function RecycleBinDrawer({ projectId }: { projectId: number }) {
                     </div>
                     <div className="shrink-0">
                       <Button
-                        size="compact"
                         variant="secondary"
                         pending={busy}
                         disabled={blocked || restoringKey !== null}

@@ -97,7 +97,7 @@ export function AppShell({
             id={SIDEBAR_ID}
             aria-label={app.menu}
             data-testid="sidebar"
-            className="sticky top-0 hidden h-dvh w-60 shrink-0 overflow-x-clip bg-surface-raised p-3 transition-[width] duration-150 motion-reduce:transition-none md:block rail:w-18"
+            className="sticky top-0 hidden h-dvh w-52 shrink-0 overflow-x-clip bg-surface-raised p-2 transition-[width] duration-150 motion-reduce:transition-none md:block rail:w-14"
           >
             <SidebarContent
               canCreateProject={canCreateProject}
@@ -123,20 +123,20 @@ export function AppShell({
 
           <div
             data-print-bare
-            className="flex min-w-0 flex-1 flex-col bg-surface-raised pt-2 pr-2 pb-2"
+            className="flex min-w-0 flex-1 flex-col bg-surface-raised pt-1.5 pr-1.5 pb-1.5"
           >
             <div
               data-print-bare
-              className="flex flex-col flex-1 p-3 pb-4 rounded-2xl bg-canvas border border-line min-h-[calc(100dvh-1rem)]"
+              className="flex flex-col flex-1 p-2 pb-3 rounded-2xl bg-canvas border border-line min-h-[calc(100dvh-0.75rem)]"
             >
               {/* A full-screen view covers the page from inside main: the header steps aside — for native
               fullscreen (:root:fullscreen) and for a CSS overlay that marks :root[data-canvas-fullscreen]. */}
-              <header className="sticky top-0 z-(--z-dialog) flex h-14 items-center gap-1 border border-line bg-surface px-2.5 sm:px-4 py-3 rounded-t-md [background-image:linear-gradient(to_bottom,var(--surface-raised),var(--surface))] [:root:fullscreen_&]:hidden [:root[data-canvas-fullscreen]_&]:hidden">
+              <header className="sticky top-0 z-(--z-dialog) flex h-shell items-center gap-1 border border-line bg-surface px-2.5 sm:px-4 rounded-t-md [background-image:linear-gradient(to_bottom,var(--surface-raised),var(--surface))] [:root:fullscreen_&]:hidden [:root[data-canvas-fullscreen]_&]:hidden">
                 <button
                   type="button"
                   aria-label={app.menu}
                   data-testid="open-drawer"
-                  className="flex min-h-9 min-w-9 items-center justify-center rounded-md text-ink-muted hover:bg-hover md:hidden"
+                  className="flex min-h-control min-w-control items-center justify-center rounded-md text-ink-muted hover:bg-hover md:hidden"
                   onClick={() => setDrawerOpen(true)}
                 >
                   <MenuIcon />
@@ -162,7 +162,7 @@ export function AppShell({
               </header>
               <main
                 id="main"
-                className="relative z-0 flex flex-col flex-1 px-4 [--editor-toolbar-top:3.5rem]"
+                className="relative z-0 flex flex-col flex-1 px-pad [--editor-toolbar-top:var(--shell-h)]"
               >
                 <CrossLinkContextHost
                   currentUserId={currentUserId}

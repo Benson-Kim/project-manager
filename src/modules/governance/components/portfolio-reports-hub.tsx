@@ -46,7 +46,7 @@ export function ReportTabsNav({ active }: { active: ReportTab }) {
               href={reportTabHref(tab.key)}
               aria-current={tab.key === active ? "page" : undefined}
               data-testid={`reports-tab-${tab.key}`}
-              className="inline-flex min-h-11 items-center border-b-2 border-transparent px-3 text-sm text-ink-muted hover:text-ink aria-[current=page]:border-accent aria-[current=page]:font-medium aria-[current=page]:text-ink"
+              className="inline-flex min-h-control items-center border-b-2 border-transparent px-3 text-sm text-ink-muted hover:text-ink aria-[current=page]:border-accent aria-[current=page]:font-medium aria-[current=page]:text-ink"
             >
               {tab.label}
             </Link>
@@ -297,7 +297,7 @@ export function StageHealthView({ rows }: { rows: readonly PortfolioStageHealth[
       ) : (
         <ul className="flex flex-col gap-3" data-testid="stage-health">
           {rows.map((row) => (
-            <li key={row.projectId} className="rounded-lg border border-line p-4">
+            <li key={row.projectId} className="rounded-lg border border-line p-pad">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <Link
                   className="text-base font-semibold text-accent"
@@ -381,7 +381,7 @@ export function ApprovalsLessonsView({
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-3" aria-labelledby="approvals-heading">
         <h2 id="approvals-heading" className="text-base font-semibold text-ink">
           {H.pendingApprovals}
@@ -421,7 +421,7 @@ export function ApprovalsLessonsView({
             ) : null}
             <ul className="flex flex-col gap-3" data-testid="lessons-library">
               {lessons.map((lesson) => (
-                <li key={lesson.lessonId} className="rounded-lg border border-line p-4">
+                <li key={lesson.lessonId} className="rounded-lg border border-line p-pad">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="text-base font-semibold">{lesson.eventText}</h3>
                     <span className="text-sm text-ink-muted">
