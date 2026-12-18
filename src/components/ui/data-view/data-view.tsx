@@ -463,8 +463,10 @@ export function DataView<Row>({
       ? (list: LookupListKey, column: string) => setEditingList({ list, column })
       : undefined;
 
-  // A datasheet with a new-entry row stays a table even before the first record.
-  if (totalCount === 0 && !hasQuery && !sheet?.addRow) {
+  // Nothing added yet. With a new-entry row the toolbar stays, in every view: on a phone the
+  // grid opens first, and the toolbar is the way to the list, its row and the page's tools.
+  const neverAdded = totalCount === 0 && !hasQuery;
+  if (neverAdded && !datasheet?.addRow) {
     return <>{empty}</>;
   }
 
@@ -672,7 +674,11 @@ export function DataView<Row>({
       ) : null}
 
       {shownRows.length === 0 && !showTable ? (
-        <EmptyState title={listMessages.zeroResultsTitle} body={listMessages.zeroResultsBody} />
+        neverAdded ? (
+          empty
+        ) : (
+          <EmptyState title={listMessages.zeroResultsTitle} body={listMessages.zeroResultsBody} />
+        )
       ) : (
         <div ref={containerRef} onKeyDown={onKeyDown}>
           {view === "grid" ? (
