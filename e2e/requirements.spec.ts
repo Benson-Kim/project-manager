@@ -305,6 +305,10 @@ test("the register opens full screen over the app header, and Escape brings it b
 test("full page keeps the column headers in view while a long register scrolls", async ({
   page,
 }) => {
+  // The window is resized below, which a browser in full screen refuses: pin the list instead.
+  await page.addInitScript(() =>
+    Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false }),
+  );
   const stamp = Date.now();
   const text = `E2E long register ${stamp}`;
   await page.setViewportSize({ width: 1280, height: 720 });

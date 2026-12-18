@@ -679,6 +679,8 @@ test("the toolbar's menus open over the header and the page, with nothing cut of
   // Short enough that the gallery has more room above its button than below it.
   await page.setViewportSize({ width: 900, height: 500 });
   await newNotebook(page);
+  // The gallery's last shapes reach the corner where alarm toasts stand.
+  await closeAlarmToast(page);
 
   // What is drawn at a control's middle is that control: not the header, the page, or nothing.
   const onTop = (control: Locator) =>
