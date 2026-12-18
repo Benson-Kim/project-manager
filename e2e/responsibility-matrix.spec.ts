@@ -74,7 +74,7 @@ async function createMatrix(
   projectId = "2",
 ): Promise<void> {
   await page.goto(`/projects/${projectId}/responsibility`);
-  await (await action(page, "responsibility-matrix-new")).click();
+  await page.getByTestId("responsibility-matrix-new").click();
   const dialog = dialogOf(page, R.newMatrix);
   await dialog.getByTestId("responsibility-new-name").fill(name);
   await dialog.getByTestId("responsibility-new-framework").selectOption({ label: framework.label });
@@ -291,7 +291,8 @@ test("a matrix is renamed and deleted, and the empty state returns with the last
   await createMatrix(page, matrix);
 
   const renamed = `${matrix} renamed`;
-  await (await action(page, "responsibility-matrix-rename")).click();
+  // Renamed by double-clicking its name.
+  await matrixMenu(page).dblclick();
   const rename = dialogOf(page, R.renameTitle);
   await rename.getByRole("textbox", { name: R.name }).fill(renamed);
   await rename.getByRole("button", { name: messages.actions.save }).click();
@@ -302,7 +303,7 @@ test("a matrix is renamed and deleted, and the empty state returns with the last
   await expect(removal).toContainText(R.deleteBody);
   await removal.getByRole("button", { name: R.delete, exact: true }).click();
   await expect(matrixMenu(page).filter({ hasText: renamed })).toHaveCount(0);
-  await expect(await action(page, "responsibility-matrix-new")).toBeVisible();
+  await expect(page.getByTestId("responsibility-matrix-new")).toBeVisible();
   if ((await matrixMenu(page).count()) > 0) await matrixMenu(page).click();
   await expect(
     page.getByTestId("responsibility-matrix-item").filter({ hasText: renamed }),
@@ -581,7 +582,7 @@ test("on a project with no stakeholders, Add new creates one in place and adds t
   const add = page.getByTestId("responsibility-add-member");
   await add.getByRole("combobox").fill("Nadia Newcomer");
   await add.getByTestId("combobox-add-new").click();
-  const quick = page.getByTestId("stakeholder-quick-create");
+  const quick = page.getByTestId("stakeholder-quick-form");
   await expect(quick.getByLabel(S.firstName)).toHaveValue("Nadia");
   await quick.getByRole("button", { name: messages.actions.save }).click();
   await expect(quick).toHaveCount(0);

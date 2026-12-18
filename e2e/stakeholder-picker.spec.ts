@@ -39,7 +39,7 @@ async function addNew(page: Page, scope: Locator, box: Locator, typed: string): 
   const options = list.getByRole("option");
   await expect(options.first()).toHaveAttribute("data-testid", "combobox-add-new");
   await list.getByTestId("combobox-add-new").click();
-  const quick = page.getByTestId("stakeholder-quick-create");
+  const quick = page.getByTestId("stakeholder-quick-form");
   const [first, ...rest] = typed.split(" ");
   await expect(quick.getByLabel(S.firstName)).toHaveValue(first);
   await expect(quick.getByLabel(S.lastName)).toHaveValue(rest.join(" "));

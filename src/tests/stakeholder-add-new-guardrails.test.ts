@@ -72,3 +72,11 @@ describe("a stakeholder picker offers Add new only to those who may create stake
     );
   });
 });
+
+describe("Add new opens a dialog over the page, never a form that pushes the page down", () => {
+  it("the stakeholder form is the shared quick-add dialog, kept apart from the form around it", () => {
+    const quick = source("src/modules/stakeholders/components/stakeholder-quick-create.tsx");
+    expect(quick).toContain("<QuickAddDialog");
+    expect(quick).toContain("<OwnEvents>");
+  });
+});

@@ -47,6 +47,7 @@ export function Menu({
   shortcut,
   testId,
   align = "end",
+  onEdit,
   children,
 }: {
   label: string;
@@ -56,6 +57,8 @@ export function Menu({
   shortcut?: string;
   testId?: string;
   align?: "start" | "end";
+  /** Double-click or F2 on the trigger edits what it names (e.g. renames the open record). */
+  onEdit?: () => void;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -107,10 +110,28 @@ export function Menu({
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={label}
-        aria-keyshortcuts={shortcut}
+        aria-keyshortcuts={shortcut ?? (onEdit ? "F2" : undefined)}
         data-testid={testId}
         className={triggerClassName}
         onClick={() => setOpen((current) => !current)}
+        onDoubleClick={
+          onEdit
+            ? () => {
+                setOpen(false);
+                onEdit();
+              }
+            : undefined
+        }
+        onKeyDown={
+          onEdit
+            ? (event) => {
+                if (event.key !== "F2") return;
+                event.preventDefault();
+                setOpen(false);
+                onEdit();
+              }
+            : undefined
+        }
       >
         {trigger}
       </button>

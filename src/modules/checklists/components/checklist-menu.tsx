@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { BinIcon } from "@/components/ui/action-icons";
 import { Dialog } from "@/components/ui/dialog";
 import { DeleteRecordDialog, useRecordDialogs } from "@/components/ui/record-dialogs";
-import { RecordSwitcher } from "@/components/ui/record-switcher";
+import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
 import { checklists as checklistMessages } from "@/lib/messages/boards";
 import { actions, rowActions } from "@/lib/messages/common";
 import { BoardFromChecklistForm } from "@/modules/boards/components/board-from-checklist-form";
@@ -20,7 +20,9 @@ export function ChecklistMenu({
   checklists,
   current,
   can,
-}: {
+  middle,
+  end,
+}: SwitcherSlots & {
   projectId: number;
   checklists: readonly Checklist[];
   current: Checklist;
@@ -34,6 +36,8 @@ export function ChecklistMenu({
     <>
       <RecordSwitcher
         label={M.picker}
+        middle={middle}
+        end={end}
         testId="checklist-menu"
         itemTestId="checklist-item"
         current={{ id: current.ChecklistId, name: current.Name }}
@@ -42,23 +46,15 @@ export function ChecklistMenu({
           name: each.Name,
           href: `${pathname}?checklist=${each.ChecklistId}`,
         }))}
+        onRename={can.update ? () => show("rename") : undefined}
+        create={{
+          id: "new",
+          label: M.newChecklist,
+          testId: "checklist-new",
+          hidden: !can.create,
+          run: () => show("new"),
+        }}
         actions={[
-          {
-            id: "new",
-            label: rowActions.new,
-            name: M.newChecklist,
-            testId: "checklist-new",
-            hidden: !can.create,
-            run: () => show("new"),
-          },
-          {
-            id: "rename",
-            label: rowActions.rename,
-            name: rowActions.of(rowActions.rename, M.entity, current.Name),
-            testId: "checklist-rename",
-            hidden: !can.update,
-            run: () => show("rename"),
-          },
           {
             id: "board",
             label: M.makeBoard,
@@ -72,6 +68,7 @@ export function ChecklistMenu({
             name: rowActions.of(actions.delete, M.entity, current.Name),
             icon: <BinIcon />,
             tone: "danger",
+            iconOnly: true,
             testId: "checklist-delete",
             hidden: !can.delete,
             run: () => show("delete"),

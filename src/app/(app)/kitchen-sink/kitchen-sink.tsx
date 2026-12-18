@@ -1,5 +1,6 @@
 "use client";
 
+import { BinIcon } from "@/components/ui/action-icons";
 import { buttonClass } from "@/components/ui/button-styles";
 import { useState } from "react";
 import { z } from "zod";
@@ -310,12 +311,14 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
                     { id: 1, name: "First record", href: "/kitchen-sink?record=1" },
                     { id: 2, name: "Second record", href: "/kitchen-sink?record=2" },
                   ]}
+                  onRename={() => announce("Rename")}
+                  create={{ id: "new", label: "New record", run: () => announce("New") }}
                   actions={[
-                    { id: "new", label: "New", run: () => announce("New") },
-                    { id: "rename", label: "Rename", run: () => announce("Rename") },
                     {
                       id: "remove",
                       label: "Remove",
+                      icon: <BinIcon />,
+                      iconOnly: true,
                       tone: "danger",
                       run: () => announce("Remove"),
                     },

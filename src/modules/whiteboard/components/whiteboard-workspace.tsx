@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
-import { Button } from "@/components/ui/button";
+import { PrinterIcon } from "@/components/ui/printer-icon";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
 import {
   copyFileName,
@@ -12,8 +12,9 @@ import {
   type ConflictRecovery,
 } from "@/components/ui/conflict-recovery";
 import { usePrintWhenReady } from "@/components/ui/print-button";
+import { RowActions } from "@/components/ui/row-actions";
 import { SaveDot } from "@/components/ui/save-dot";
-import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
+import { Toolbar } from "@/components/ui/toolbar";
 import { notifySaved } from "@/lib/cross-window";
 import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { conflictRecovery } from "@/lib/messages/common";
@@ -170,18 +171,6 @@ export function WhiteboardWorkspace({
         }
       : undefined,
   };
-  const toolButton = (testId: string, label: string, onClick: () => void) => (
-    <Button
-      type="button"
-      variant="secondary"
-      data-testid={testId}
-      disabled={!board}
-      onClick={onClick}
-    >
-      {label}
-    </Button>
-  );
-
   return (
     <div
       data-fullscreen={fullscreen.active}
@@ -198,58 +187,75 @@ export function WhiteboardWorkspace({
           current={row}
           can={can}
           withRowVer={saver.withRowVer}
+          middle={
+            <>
+              {!canEdit && !presence.viewOnly ? (
+                <p className="text-xs text-ink-muted">{M.readOnly}</p>
+              ) : null}
+              <EditPresence session={presence} />
+            </>
+          }
+          end={
+            <>
+              {canEdit && problem ? (
+                <p
+                  data-testid="whiteboard-save-status"
+                  data-status={saver.status}
+                  role="alert"
+                  className="text-xs text-danger"
+                >
+                  {STATUS_TEXT[saver.status]}
+                </p>
+              ) : canEdit ? (
+                <SaveDot
+                  pending={saver.status !== "saved"}
+                  label={STATUS_TEXT[saver.status]}
+                  testId="whiteboard-save-status"
+                  status={saver.status}
+                />
+              ) : null}
+              <ConflictRecoveryButton
+                conflict={conflict && unmerged}
+                recovery={recovery}
+                testId="whiteboard-reload"
+              />
+              <RowActions
+                testId="whiteboard-tools"
+                actions={[
+                  {
+                    id: "save",
+                    label: M.save,
+                    testId: "whiteboard-save-now",
+                    hidden: !canEdit,
+                    run: () => void saver.saveNow(board?.flush() ?? undefined),
+                  },
+                  {
+                    id: "back",
+                    label: M.backToContent,
+                    testId: "whiteboard-back-to-content",
+                    disabled: !board,
+                    run: () => board?.scrollToContent(),
+                  },
+                  {
+                    id: "fullscreen",
+                    label: fullscreen.label,
+                    testId: "whiteboard-fullscreen",
+                    pressed: fullscreen.active,
+                    run: () => void fullscreen.toggle(),
+                  },
+                  {
+                    id: "print",
+                    label: M.print,
+                    icon: <PrinterIcon />,
+                    testId: "whiteboard-print",
+                    disabled: !board,
+                    run: () => void printing.print(),
+                  },
+                ]}
+              />
+            </>
+          }
         />
-        {!canEdit && !presence.viewOnly ? (
-          <p className="text-xs text-ink-muted">{M.readOnly}</p>
-        ) : null}
-        <EditPresence session={presence} />
-        <ToolbarEnd>
-          {canEdit && problem ? (
-            <p
-              data-testid="whiteboard-save-status"
-              data-status={saver.status}
-              role="alert"
-              className="text-xs text-danger"
-            >
-              {STATUS_TEXT[saver.status]}
-            </p>
-          ) : canEdit ? (
-            <SaveDot
-              pending={saver.status !== "saved"}
-              label={STATUS_TEXT[saver.status]}
-              testId="whiteboard-save-status"
-              status={saver.status}
-            />
-          ) : null}
-          <ConflictRecoveryButton
-            conflict={conflict && unmerged}
-            recovery={recovery}
-            testId="whiteboard-reload"
-          />
-          {toolButton("whiteboard-back-to-content", M.backToContent, () =>
-            board?.scrollToContent(),
-          )}
-          {toolButton("whiteboard-print", M.print, () => void printing.print())}
-          <Button
-            type="button"
-            variant="secondary"
-            aria-pressed={fullscreen.active}
-            data-testid="whiteboard-fullscreen"
-            onClick={() => void fullscreen.toggle()}
-          >
-            {fullscreen.label}
-          </Button>
-          {canEdit ? (
-            <Button
-              type="button"
-              variant="secondary"
-              data-testid="whiteboard-save-now"
-              onClick={() => void saver.saveNow(board?.flush() ?? undefined)}
-            >
-              {M.save}
-            </Button>
-          ) : null}
-        </ToolbarEnd>
       </Toolbar>
       <div
         className={`print:hidden ${fullscreen.active ? "min-h-0 flex-1" : "h-[calc(100dvh-14rem)] min-h-96"}`}

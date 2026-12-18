@@ -104,21 +104,23 @@ export default async function RequirementCanvasPage({
       ...extra,
     })}`;
 
-  const picker = (
-    <CanvasPicker
-      projectId={projectId}
-      listed={listed}
-      current={canvas}
-      filter={filter}
-      deliverableOptions={deliverableOptions}
-      can={{ create: canCreate, update: canEdit, delete: allows("requirements:delete") }}
-    />
-  );
+  const picker = {
+    projectId,
+    listed,
+    current: canvas,
+    filter,
+    deliverableOptions,
+    can: { create: canCreate, update: canEdit, delete: allows("requirements:delete") },
+  };
 
   return (
     <>
       <PageHeader title={canvas?.Name ?? messages.requirements.canvas.title} />
-      {!canvas && canvases.length > 0 ? <Toolbar>{picker}</Toolbar> : null}
+      {!canvas && canvases.length > 0 ? (
+        <Toolbar>
+          <CanvasPicker {...picker} />
+        </Toolbar>
+      ) : null}
       {canvas ? (
         <>
           <CanvasWorkspace

@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { useRecordDialogs } from "@/components/ui/record-dialogs";
-import { RecordSwitcher } from "@/components/ui/record-switcher";
+import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
 import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
 import {
@@ -30,7 +30,7 @@ export interface NewMatrix {
   rowKind: ResponsibilityRowKind;
 }
 
-/** Switches between the project's matrices; New, Rename and Delete sit beside the switcher. */
+/** Switches between the project's matrices: the shared record switcher, with its dialogs. */
 export function ResponsibilityMatrixMenu({
   matrices,
   selected,
@@ -38,7 +38,9 @@ export function ResponsibilityMatrixMenu({
   onCreate,
   onRename,
   onDelete,
-}: {
+  middle,
+  end,
+}: SwitcherSlots & {
   matrices: readonly ResponsibilityMatrixSummary[];
   selected: ResponsibilityMatrixSummary | null;
   can: { create: boolean; update: boolean; delete: boolean };
@@ -69,28 +71,23 @@ export function ResponsibilityMatrixMenu({
           name: each.name,
           href: `?m=${each.id}`,
         }))}
+        middle={middle}
+        end={end}
+        onRename={selected && can.update ? () => show("rename") : undefined}
+        create={{
+          id: "new",
+          label: t.newMatrix,
+          testId: "responsibility-matrix-new",
+          hidden: !can.create,
+          run: () => show("new"),
+        }}
         actions={[
-          {
-            id: "new",
-            label: rowActions.new,
-            name: t.newMatrix,
-            testId: "responsibility-matrix-new",
-            hidden: !can.create,
-            run: () => show("new"),
-          },
-          {
-            id: "rename",
-            label: rowActions.rename,
-            name: rowActions.of(rowActions.rename, t.entity, name),
-            testId: "responsibility-matrix-rename",
-            hidden: !selected || !can.update,
-            run: () => show("rename"),
-          },
           {
             id: "delete",
             label: actionsMessages.delete,
             name: rowActions.of(actionsMessages.delete, t.entity, name),
             icon: <BinIcon />,
+            iconOnly: true,
             tone: "danger",
             testId: "responsibility-matrix-delete",
             hidden: !selected || !can.delete,

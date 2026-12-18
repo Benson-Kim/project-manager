@@ -5,7 +5,7 @@ import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { BinIcon } from "@/components/ui/action-icons";
 import { Dialog } from "@/components/ui/dialog";
 import { DeleteRecordDialog, useRecordDialogs } from "@/components/ui/record-dialogs";
-import { RecordSwitcher } from "@/components/ui/record-switcher";
+import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
 import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { whiteboard as whiteboardMessages } from "@/lib/messages/diagrams";
 import { deleteWhiteboardAction } from "../actions";
@@ -21,7 +21,9 @@ export function WhiteboardMenu({
   current,
   can,
   withRowVer,
-}: {
+  middle,
+  end,
+}: SwitcherSlots & {
   projectId: number | null;
   boards: readonly WhiteboardSummary[];
   current: { WhiteboardId: number; Name: string };
@@ -36,6 +38,8 @@ export function WhiteboardMenu({
     <>
       <RecordSwitcher
         label={M.boards}
+        middle={middle}
+        end={end}
         testId="whiteboard-menu"
         itemTestId="whiteboard-item"
         current={{ id: current.WhiteboardId, name: current.Name }}
@@ -44,29 +48,22 @@ export function WhiteboardMenu({
           name: each.Name,
           href: `${pathname}?board=${each.WhiteboardId}`,
         }))}
+        onRename={can.update ? () => show("rename") : undefined}
+        create={{
+          id: "new",
+          label: M.newBoard,
+          testId: "whiteboard-new",
+          hidden: !can.create,
+          run: () => show("new"),
+        }}
         actions={[
-          {
-            id: "new",
-            label: rowActions.new,
-            name: M.newBoard,
-            testId: "whiteboard-new",
-            hidden: !can.create,
-            run: () => show("new"),
-          },
-          {
-            id: "rename",
-            label: rowActions.rename,
-            name: rowActions.of(rowActions.rename, M.entity, current.Name),
-            testId: "whiteboard-rename",
-            hidden: !can.update,
-            run: () => show("rename"),
-          },
           {
             id: "delete",
             label: actionsMessages.delete,
             name: rowActions.of(actionsMessages.delete, M.entity, current.Name),
             icon: <BinIcon />,
             tone: "danger",
+            iconOnly: true,
             testId: "whiteboard-delete",
             hidden: !can.delete,
             run: () => show("delete"),

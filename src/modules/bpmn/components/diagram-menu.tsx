@@ -5,7 +5,7 @@ import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { BinIcon } from "@/components/ui/action-icons";
 import { Dialog } from "@/components/ui/dialog";
 import { DeleteRecordDialog, useRecordDialogs } from "@/components/ui/record-dialogs";
-import { RecordSwitcher } from "@/components/ui/record-switcher";
+import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
 import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
 import { deleteDiagramAction } from "../actions";
@@ -21,7 +21,9 @@ export function DiagramMenu({
   current,
   can,
   withRowVer,
-}: {
+  middle,
+  end,
+}: SwitcherSlots & {
   projectId: number;
   diagrams: readonly DiagramSummary[];
   current: { BpmnDiagramId: number; Name: string };
@@ -36,6 +38,8 @@ export function DiagramMenu({
     <>
       <RecordSwitcher
         label={M.diagrams}
+        middle={middle}
+        end={end}
         testId="bpmn-diagram-menu"
         itemTestId="bpmn-diagram-item"
         current={{ id: current.BpmnDiagramId, name: current.Name }}
@@ -44,29 +48,22 @@ export function DiagramMenu({
           name: each.Name,
           href: `${pathname}?diagram=${each.BpmnDiagramId}`,
         }))}
+        onRename={can.update ? () => show("rename") : undefined}
+        create={{
+          id: "new",
+          label: M.newDiagram,
+          testId: "bpmn-diagram-new",
+          hidden: !can.create,
+          run: () => show("new"),
+        }}
         actions={[
-          {
-            id: "new",
-            label: rowActions.new,
-            name: M.newDiagram,
-            testId: "bpmn-diagram-new",
-            hidden: !can.create,
-            run: () => show("new"),
-          },
-          {
-            id: "rename",
-            label: rowActions.rename,
-            name: rowActions.of(rowActions.rename, M.entity, current.Name),
-            testId: "bpmn-diagram-rename",
-            hidden: !can.update,
-            run: () => show("rename"),
-          },
           {
             id: "delete",
             label: actionsMessages.delete,
             name: rowActions.of(actionsMessages.delete, M.entity, current.Name),
             icon: <BinIcon />,
             tone: "danger",
+            iconOnly: true,
             testId: "bpmn-diagram-delete",
             hidden: !can.delete,
             run: () => show("delete"),

@@ -123,8 +123,9 @@ test.describe("Whiteboard", () => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await openNewBoard(page);
-    const ids = ["whiteboard-new", "whiteboard-rename", "whiteboard-delete"];
-    for (const id of ids) await expect(page.getByTestId(id)).toBeVisible();
+    for (const id of ["whiteboard-new", "whiteboard-delete"]) {
+      await expect(page.getByTestId(id)).toBeVisible();
+    }
 
     // The name only picks a whiteboard.
     await page.getByTestId("whiteboard-menu").click();
@@ -132,26 +133,32 @@ test.describe("Whiteboard", () => {
     await expect(page.getByRole("menuitem")).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // A button in the row gets the focus back when its dialog closes.
-    const rename = page.getByTestId("whiteboard-rename");
-    await rename.focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog", { name: M.renameBoard })).toBeVisible();
+    // The name is renamed by double-click, or F2 from the keyboard; the focus comes back to it.
+    const name = page.getByTestId("whiteboard-menu");
+    await expect(name).toHaveAttribute("aria-keyshortcuts", "F2");
+    await name.dblclick();
+    const renaming = page.getByRole("dialog", { name: M.renameBoard });
+    await expect(renaming).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(rename).toBeFocused();
+    await expect(name).toBeFocused();
+    await page.keyboard.press("F2");
+    await expect(renaming).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(name).toBeFocused();
 
-    // Narrower: the action with the focus goes into ⋮, and the focus goes to ⋮ with it.
-    await page.getByTestId("whiteboard-delete").focus();
-    await page.setViewportSize({ width: 390, height: 844 });
-    const more = page.getByTestId("whiteboard-menu-more");
-    await expect(more).toBeFocused();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("End");
-    await expect(page.getByTestId("whiteboard-delete")).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(more).toBeFocused();
+    // A button in the row gets the focus back when its dialog closes, wide or narrow (in ⋮).
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const remove = await action(page, "whiteboard-delete");
+      await remove.click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      const more = page.getByTestId("whiteboard-menu-more");
+      await expect((await more.isVisible()) ? more : remove).toBeFocused();
+    }
+    // The page's tools stay on one line: on a phone the last go into their own ⋮.
+    await expect(page.getByTestId("whiteboard-tools-more")).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
   });
 
   test("with view-only rights there is no action and no empty ⋮", async ({ page, browser }) => {
@@ -160,7 +167,7 @@ test.describe("Whiteboard", () => {
     await page.goto("/projects/2/whiteboard");
     const first = page.getByTestId("whiteboard-name");
     await expect(first.or(page.getByTestId("whiteboard-menu"))).toBeVisible();
-    if (!(await first.isVisible())) await (await action(page, "whiteboard-new")).click();
+    if (!(await first.isVisible())) await page.getByTestId("whiteboard-new").click();
     await first.fill(name);
     await page.getByTestId("whiteboard-save").click();
     await expect(page.getByTestId("whiteboard-menu")).toContainText(name, { timeout: 30_000 });
@@ -169,9 +176,12 @@ test.describe("Whiteboard", () => {
     const viewerPage = await viewer.newPage();
     await viewerPage.goto(page.url());
     await expect(viewerPage.getByTestId("whiteboard-menu")).toContainText(name);
-    for (const each of ["new", "rename", "delete", "menu-more"]) {
+    for (const each of ["new", "delete", "menu-more"]) {
       await expect(viewerPage.getByTestId(`whiteboard-${each}`)).toHaveCount(0);
     }
+    await expect(viewerPage.getByTestId("whiteboard-menu")).not.toHaveAttribute(
+      "aria-keyshortcuts",
+    );
     await viewer.close();
 
     await (await action(page, "whiteboard-delete")).click();

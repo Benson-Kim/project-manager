@@ -26,6 +26,13 @@ switching only, with the actions beside it, and people found them.
    title row. Where the app bar is the title (/boards, /notes) it goes in the bar, after the
    filters. It is never mixed in among the filters or alone in a row, and an empty list is an
    `EmptyState`, not a line of text.
+8. **A record switcher's row is calm.** New makes another record rather than acting on the open
+   one, so it says what it makes (New whiteboard) and sits last at the bar's right end, after the
+   page's tools. The record is renamed by double-clicking its name, or F2 from the keyboard; the
+   name's hint says so. Delete is a small icon beside the name. "Add new" in a picker opens a
+   dialog over the page, never a form that pushes the page down. The page's tools (Save, Full
+   screen, Print, Export) are one `RowActions` row on one line: on a narrow screen the last go
+   into its ⋮ instead of wrapping into ragged rows.
 
 Two shared parts carry this:
 
@@ -33,7 +40,8 @@ Two shared parts carry this:
   room. Its width does not depend on what it shows, so its neighbours never move. When a focused
   button moves into ⋮, the focus goes with it.
 - `RecordSwitcher` (`src/components/ui/record-switcher.tsx`) is the open record's name as a
-  dropdown, followed by its `RowActions`.
+  dropdown, followed by its `RowActions`. It takes `onRename` and `create` (New), and the page's
+  own tools as `middle` and `end`, so it lays out the whole bar.
 
 A button says a short word (Rename); its accessible name and hint say all of it (Rename whiteboard
 Site plan).

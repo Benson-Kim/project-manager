@@ -30,7 +30,20 @@ export function Toolbar({
   );
 }
 
-/** The tools at the right end of the bar. */
-export function ToolbarEnd({ children }: { children: React.ReactNode }) {
-  return <div className="ml-auto flex flex-wrap items-center gap-2">{children}</div>;
+/**
+ * The tools at the right end of the bar. `fit` keeps them on one line, for tools in a <RowActions>
+ * that go into its ⋮ where the line is short, rather than wrapping into ragged rows.
+ */
+export function ToolbarEnd({
+  fit = false,
+  children,
+}: {
+  fit?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`ml-auto flex min-w-0 items-center gap-2 ${fit ? "" : "flex-wrap"}`}>
+      {children}
+    </div>
+  );
 }

@@ -12,6 +12,8 @@ import {
   type ConflictRecovery,
 } from "@/components/ui/conflict-recovery";
 import { useDragGesture } from "@/components/ui/drag/use-pointer-drag";
+import { PrinterIcon } from "@/components/ui/printer-icon";
+import { RowActions } from "@/components/ui/row-actions";
 import { SaveDot } from "@/components/ui/save-dot";
 import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
 import { HistoryButtons } from "@/components/undo/history-buttons";
@@ -274,80 +276,121 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
       }
     >
       <Toolbar label={M.views} framed={view !== "board"}>
-        {view !== "preview" ? (
+        {view === "preview" ? (
+          <>
+            {!canEdit && notice ? <p className="text-xs text-ink-muted">{notice}</p> : null}
+            <EditPresence session={presence} />
+            <ToolbarEnd>
+              {viewButton("bpmn-print", M.print, print)}
+              {viewButton("bpmn-close-preview", M.closePreview, () => setView("board"))}
+            </ToolbarEnd>
+          </>
+        ) : (
           <DiagramMenu
             projectId={projectId}
             diagrams={diagrams}
             current={row}
             can={can}
             withRowVer={saver.withRowVer}
-          />
-        ) : null}
-        {!canEdit && notice ? <p className="text-xs text-ink-muted">{notice}</p> : null}
-        <EditPresence session={presence} />
-        {view !== "preview" ? (
-          <div role="group" aria-label={M.layouts.label} className="flex items-center gap-1">
-            {LAYOUTS.map((each) => (
-              <Button
-                key={each}
-                type="button"
-                variant={layout === each ? "primary" : "secondary"}
-                aria-pressed={layout === each}
-                data-testid={`bpmn-layout-${each}`}
-                onClick={() => setLayout(each)}
-              >
-                {M.layouts[each]}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-        <ToolbarEnd>
-          {view === "preview" ? (
-            <>
-              {viewButton("bpmn-print", M.print, print)}
-              {viewButton("bpmn-close-preview", M.closePreview, () => setView("board"))}
-            </>
-          ) : (
-            <>
-              {canEdit && problem ? (
-                <p
-                  data-testid="bpmn-save-status"
-                  data-status={saver.status}
-                  role="alert"
-                  className="text-xs text-danger"
-                >
-                  {STATUS_TEXT[saver.status]}
-                </p>
-              ) : canEdit ? (
-                <SaveDot
-                  pending={saver.status !== "saved"}
-                  label={STATUS_TEXT[saver.status]}
-                  testId="bpmn-save-status"
-                  status={saver.status}
+
+            middle={
+              <>
+                {!canEdit && notice ? <p className="text-xs text-ink-muted">{notice}</p> : null}
+                <EditPresence session={presence} />
+                <div role="group" aria-label={M.layouts.label} className="flex items-center gap-1">
+                  {LAYOUTS.map((each) => (
+                    <Button
+                      key={each}
+                      type="button"
+                      variant={layout === each ? "primary" : "secondary"}
+                      aria-pressed={layout === each}
+                      data-testid={`bpmn-layout-${each}`}
+                      onClick={() => setLayout(each)}
+                    >
+                      {M.layouts[each]}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            }
+            end={
+              <>
+                {canEdit && problem ? (
+                  <p
+                    data-testid="bpmn-save-status"
+                    data-status={saver.status}
+                    role="alert"
+                    className="text-xs text-danger"
+                  >
+                    {STATUS_TEXT[saver.status]}
+                  </p>
+                ) : canEdit ? (
+                  <SaveDot
+                    pending={saver.status !== "saved"}
+                    label={STATUS_TEXT[saver.status]}
+                    testId="bpmn-save-status"
+                    status={saver.status}
+                  />
+                ) : null}
+                <ConflictRecoveryButton
+                  conflict={saver.status === "conflict"}
+                  recovery={recovery}
+                  testId="bpmn-reload"
                 />
-              ) : null}
-              <ConflictRecoveryButton
-                conflict={saver.status === "conflict"}
-                recovery={recovery}
-                testId="bpmn-reload"
-              />
-              {canEdit ? viewButton("bpmn-save", M.save, () => void saver.saveNow()) : null}
-              {viewButton(
-                "bpmn-export-png",
-                M.exportPng,
-                () => void downloadPng(editor.diagram, row.Name),
-              )}
-              {viewButton("bpmn-export-xml", M.exportXml, () =>
-                downloadBpmnXml(editor.diagram, row.Name),
-              )}
-              {view === "full"
-                ? viewButton("bpmn-exit-full-page", M.exitFullPage, () => setView("board"))
-                : viewButton("bpmn-full-page", M.fullPage, () => setView("full"))}
-              {viewButton("bpmn-preview", M.preview, () => setView("preview"))}
-              {viewButton("bpmn-print", M.print, print)}
-            </>
-          )}
-        </ToolbarEnd>
+                <RowActions
+                  testId="bpmn-tools"
+                  actions={[
+                    {
+                      id: "save",
+                      label: M.save,
+                      testId: "bpmn-save",
+                      hidden: !canEdit,
+                      run: () => void saver.saveNow(),
+                    },
+                    view === "full"
+                      ? {
+                          id: "full",
+                          label: M.exitFullPage,
+                          testId: "bpmn-exit-full-page",
+                          run: () => setView("board"),
+                        }
+                      : {
+                          id: "full",
+                          label: M.fullPage,
+                          testId: "bpmn-full-page",
+                          run: () => setView("full"),
+                        },
+                    {
+                      id: "preview",
+                      label: M.preview,
+                      testId: "bpmn-preview",
+                      run: () => setView("preview"),
+                    },
+                    {
+                      id: "print",
+                      label: M.print,
+                      icon: <PrinterIcon />,
+                      testId: "bpmn-print",
+                      run: print,
+                    },
+                    {
+                      id: "png",
+                      label: M.exportPng,
+                      testId: "bpmn-export-png",
+                      run: () => void downloadPng(editor.diagram, row.Name),
+                    },
+                    {
+                      id: "xml",
+                      label: M.exportXml,
+                      testId: "bpmn-export-xml",
+                      run: () => downloadBpmnXml(editor.diagram, row.Name),
+                    },
+                  ]}
+                />
+              </>
+            }
+          />
+        )}
       </Toolbar>
       <div
         ref={panesRef}

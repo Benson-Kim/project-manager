@@ -5,7 +5,7 @@ import { BinIcon } from "@/components/ui/action-icons";
 import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/form/inputs";
 import { DeleteRecordDialog, useRecordDialogs } from "@/components/ui/record-dialogs";
-import { RecordSwitcher } from "@/components/ui/record-switcher";
+import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
 import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { deleteCanvasAction } from "../../actions";
@@ -16,6 +16,15 @@ import { CanvasForm, type WbsOption } from "./create-canvas-form";
 const M = requirementsMessages.canvas;
 
 /** Filters the canvases by WBS item and switches between them; New, Edit and Delete sit beside the name. */
+export interface CanvasPickerProps {
+  projectId: number;
+  listed: readonly CanvasSummary[];
+  current: CanvasSummary | null;
+  filter: WbsFilter;
+  deliverableOptions: readonly WbsOption[];
+  can: { create: boolean; update: boolean; delete: boolean };
+}
+
 export function CanvasPicker({
   projectId,
   listed,
@@ -23,14 +32,9 @@ export function CanvasPicker({
   filter,
   deliverableOptions,
   can,
-}: {
-  projectId: number;
-  listed: readonly CanvasSummary[];
-  current: CanvasSummary | null;
-  filter: WbsFilter;
-  deliverableOptions: readonly WbsOption[];
-  can: { create: boolean; update: boolean; delete: boolean };
-}) {
+  middle,
+  end,
+}: CanvasPickerProps & SwitcherSlots) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -48,9 +52,9 @@ export function CanvasPicker({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2 print:hidden">
+    <>
       {deliverableOptions.length > 0 ? (
-        <div className="w-56 max-w-full">
+        <div className="w-56 max-w-full print:hidden">
           <Select
             aria-label={M.wbsFilter}
             data-testid="canvas-wbs-filter"
@@ -71,6 +75,8 @@ export function CanvasPicker({
       ) : null}
       <RecordSwitcher
         label={M.canvases}
+        middle={middle}
+        end={end}
         testId="canvas-picker"
         itemTestId="canvas-picker-item"
         current={current ? { id: current.RequirementCanvasId, name: current.Name } : null}
@@ -79,29 +85,22 @@ export function CanvasPicker({
           name: each.Name,
           href: hrefWith({ canvas: String(each.RequirementCanvasId) }),
         }))}
+        onRename={current && can.update ? () => show("edit") : undefined}
+        create={{
+          id: "new",
+          label: M.newCanvas,
+          testId: "canvas-new",
+          hidden: !can.create,
+          run: () => show("new"),
+        }}
         actions={[
-          {
-            id: "new",
-            label: rowActions.new,
-            name: M.newCanvas,
-            testId: "canvas-new",
-            hidden: !can.create,
-            run: () => show("new"),
-          },
-          {
-            id: "edit",
-            label: actionsMessages.edit,
-            name: rowActions.of(actionsMessages.edit, M.entity, current?.Name ?? ""),
-            testId: "canvas-edit",
-            hidden: !current || !can.update,
-            run: () => show("edit"),
-          },
           {
             id: "delete",
             label: actionsMessages.delete,
             name: rowActions.of(actionsMessages.delete, M.entity, current?.Name ?? ""),
             icon: <BinIcon />,
             tone: "danger",
+            iconOnly: true,
             testId: "canvas-delete",
             hidden: !current || !can.delete,
             run: () => show("delete"),
@@ -142,6 +141,6 @@ export function CanvasPicker({
           />
         </>
       ) : null}
-    </div>
+    </>
   );
 }

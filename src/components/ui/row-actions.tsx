@@ -22,6 +22,8 @@ export interface RowAction {
   download?: boolean;
   tone?: "default" | "primary" | "danger";
   disabled?: boolean;
+  /** A switch that is on or off, e.g. Full screen: the row's button says so (aria-pressed). */
+  pressed?: boolean;
   testId?: string;
   /** Not offered: no right to it, or nothing to do it to. */
   hidden?: boolean;
@@ -195,7 +197,7 @@ function FittedRow({
 
 function actionClass(action: RowAction, look: Look): string {
   // Icons alone are never outlined: a row of boxes is harder to read than a row of icons.
-  const bare = look === "plain" || (look === "row" && action.iconOnly === true);
+  const bare = look === "plain" || action.iconOnly === true;
   const variant: ButtonVariant =
     action.tone === "primary"
       ? "primary"
@@ -225,7 +227,13 @@ function ActionInRow({ action, look }: { action: RowAction; look: Look }) {
   );
   if (!action.href) {
     return (
-      <button type="button" onClick={action.run} disabled={action.disabled} {...shared}>
+      <button
+        type="button"
+        onClick={action.run}
+        disabled={action.disabled}
+        aria-pressed={action.pressed}
+        {...shared}
+      >
         {content}
       </button>
     );

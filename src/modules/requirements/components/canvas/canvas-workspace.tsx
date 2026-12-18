@@ -7,6 +7,8 @@ import { useFullPage } from "@/components/shell/use-full-page";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PrintButton } from "@/components/ui/print-button";
+import { PrinterIcon } from "@/components/ui/printer-icon";
+import { RowActions } from "@/components/ui/row-actions";
 import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
 import { PLAIN_STYLE } from "@/lib/connector-style";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
@@ -32,6 +34,7 @@ import { useCanvasLinkStyles } from "./use-canvas-link-styles";
 import { useCanvasNodes } from "./use-canvas-nodes";
 import { useCanvasUndo } from "./use-canvas-undo";
 import { useHistoryPersistence } from "./use-history-persistence";
+import { CanvasPicker, type CanvasPickerProps } from "./canvas-picker";
 import { useSwimLanes } from "./use-swim-lanes";
 
 /**
@@ -61,7 +64,8 @@ export function CanvasWorkspace({
   canEdit: boolean;
   newRequirementHref?: string;
   /** Picks the canvas, at the start of the bar. */
-  picker: ReactNode;
+  /** The canvas switcher, drawn in this bar with the view tools at its end. */
+  picker: CanvasPickerProps;
   inspector?: ReactNode;
 }) {
   const router = useRouter();
@@ -190,29 +194,56 @@ export function CanvasWorkspace({
       }
     >
       <Toolbar label={M.views} framed={view !== "board"}>
-        {view === "preview" ? null : picker}
-        <ToolbarEnd>
-          {view === "preview" ? (
-            <>
-              {printButton}
-              {viewButton("canvas-close-preview", M.closePreview, () => setView("board"))}
-            </>
-          ) : (
-            <>
-              {view === "full"
-                ? viewButton("canvas-exit-full-page", M.exitFullPage, () => setView("board"))
-                : viewButton("canvas-full-page", M.fullPage, () => setView("full"))}
-              {viewButton("canvas-preview", M.preview, () => setView("preview"))}
-              {canEdit &&
-                viewButton(
-                  "canvas-swimlanes",
-                  swim.lanes ? M.swimLanes.close : M.swimLanes.open,
-                  swim.lanes ? swim.leave : swim.enter,
-                )}
-              {printButton}
-            </>
-          )}
-        </ToolbarEnd>
+        {view === "preview" ? (
+          <ToolbarEnd>
+            {printButton}
+            {viewButton("canvas-close-preview", M.closePreview, () => setView("board"))}
+          </ToolbarEnd>
+        ) : (
+          <CanvasPicker
+            {...picker}
+            end={
+              <RowActions
+                testId="canvas-tools"
+                actions={[
+                  view === "full"
+                    ? {
+                        id: "full",
+                        label: M.exitFullPage,
+                        testId: "canvas-exit-full-page",
+                        run: () => setView("board"),
+                      }
+                    : {
+                        id: "full",
+                        label: M.fullPage,
+                        testId: "canvas-full-page",
+                        run: () => setView("full"),
+                      },
+                  {
+                    id: "lanes",
+                    label: swim.lanes ? M.swimLanes.close : M.swimLanes.open,
+                    testId: "canvas-swimlanes",
+                    hidden: !canEdit,
+                    run: swim.lanes ? swim.leave : swim.enter,
+                  },
+                  {
+                    id: "preview",
+                    label: M.preview,
+                    testId: "canvas-preview",
+                    run: () => setView("preview"),
+                  },
+                  {
+                    id: "print",
+                    label: M.print,
+                    icon: <PrinterIcon />,
+                    testId: "canvas-print",
+                    run: print,
+                  },
+                ]}
+              />
+            }
+          />
+        )}
       </Toolbar>
       <div
         data-canvas-panes

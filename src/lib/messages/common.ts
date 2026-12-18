@@ -93,6 +93,7 @@ export const actions = {
 export const rowActions = {
   new: "New",
   rename: "Rename",
+  renameHint: "Double-click or press F2 to rename",
   of: (action: string, what: string, name: string) => `${action} ${what} ${name}`,
   more: (name: string) => `More actions for ${name}`,
 } as const;

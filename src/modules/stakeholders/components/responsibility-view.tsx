@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type KeyboardEvent, useMemo, useRef, useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-styles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DRAG_SOURCE } from "@/components/ui/drag/drag-look";
@@ -12,9 +11,10 @@ import { DROP_MS, usePointerDrag } from "@/components/ui/drag/use-pointer-drag";
 import { Combobox } from "@/components/ui/form/combobox";
 import { Select } from "@/components/ui/form/inputs";
 import { useFlip } from "@/components/ui/motion/use-flip";
+import { RowActions } from "@/components/ui/row-actions";
 import { SaveDot } from "@/components/ui/save-dot";
 import { EmptyState } from "@/components/ui/states";
-import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
+import { Toolbar } from "@/components/ui/toolbar";
 import { HistoryButtons } from "@/components/undo/history-buttons";
 import { type EditorHistory, useLendHistory } from "@/components/undo/page-history";
 import type { ActionResult } from "@/lib/action";
@@ -54,12 +54,12 @@ import {
   type MatrixNow,
   type ResponsibilityStep,
 } from "../schemas/responsibility-undo";
-import { ResponsibilityCsvButton } from "./responsibility-csv-button";
 import { type NewMatrix, ResponsibilityMatrixMenu } from "./responsibility-matrix-menu";
 import { MEMBER_LANE, ResponsibilityMemberHeads } from "./responsibility-member-heads";
 import { RoleChips, roleTone } from "./role-chips";
 import { StakeholderQuickCreate, useStakeholderQuickCreate } from "./stakeholder-quick-create";
 import { useLatestReplay } from "./use-latest-replay";
+import { useCopyResponsibilityCsv } from "./use-copy-responsibility-csv";
 import { useSaveQueue } from "./use-save-queue";
 
 const t = responsibilityMessages;
@@ -151,6 +151,7 @@ export function ResponsibilityView({
   });
   const busy = pending || saving;
   const fullscreen = useFullscreen();
+  const copyCsv = useCopyResponsibilityCsv();
 
   function run<T>(task: () => Promise<ActionResult<T>>, after?: (data: T) => void) {
     setNotice(null);
@@ -384,65 +385,76 @@ export function ResponsibilityView({
           onCreate={createMatrix}
           onRename={renameMatrix}
           onDelete={deleteMatrix}
+          middle={
+            selected && canEdit && (addable.length > 0 || canCreate) ? (
+              <div className="w-56" data-testid="responsibility-add-member">
+                <Combobox
+                  ariaLabel={t.addMember}
+                  placeholder={t.addPersonPlaceholder}
+                  options={addable.map((s) => ({ value: String(s.stakeholderId), label: s.name }))}
+                  addNew={quick.addNew}
+                  onPick={(choice) => {
+                    if (!busy) addMember(Number(choice.value));
+                  }}
+                />
+              </div>
+            ) : null
+          }
+          end={
+            selected && framework && grid ? (
+              <>
+                {canEdit ? (
+                  <SaveDot
+                    pending={saving}
+                    label={feedbackMessages.savingState}
+                    testId="responsibility-saving"
+                    status={saving ? "saving" : "saved"}
+                  />
+                ) : null}
+                {canEdit && editorHistory ? (
+                  <HistoryButtons history={editorHistory} labels={t} testId="responsibility" />
+                ) : null}
+                <RowActions
+                  testId="responsibility-tools"
+                  actions={[
+                    {
+                      id: "fullscreen",
+                      label: fullscreen.label,
+                      testId: "responsibility-fullscreen",
+                      pressed: fullscreen.active,
+                      run: () => void fullscreen.toggle(),
+                    },
+                    {
+                      id: "csv",
+                      label: t.copyCsv,
+                      testId: "responsibility-copy-csv",
+                      run: () =>
+                        void copyCsv({
+                          framework,
+                          corner: t.rowKinds[selected.rowKind],
+                          members,
+                          rows: rows.map((r) => ({ ref: refOf(r.id), label: r.label })),
+                          grid,
+                        }),
+                    },
+                  ]}
+                />
+              </>
+            ) : null
+          }
         />
-        {selected && canEdit && (addable.length > 0 || canCreate) ? (
-          <div className="w-56" data-testid="responsibility-add-member">
-            <Combobox
-              ariaLabel={t.addMember}
-              placeholder={t.addPersonPlaceholder}
-              options={addable.map((s) => ({ value: String(s.stakeholderId), label: s.name }))}
-              addNew={quick.addNew}
-              onPick={(choice) => {
-                if (!busy) addMember(Number(choice.value));
-              }}
-            />
-          </div>
-        ) : null}
-        {selected && framework && grid ? (
-          <ToolbarEnd>
-            {canEdit ? (
-              <SaveDot
-                pending={saving}
-                label={feedbackMessages.savingState}
-                testId="responsibility-saving"
-                status={saving ? "saving" : "saved"}
-              />
-            ) : null}
-            {canEdit && editorHistory ? (
-              <HistoryButtons history={editorHistory} labels={t} testId="responsibility" />
-            ) : null}
-            <ResponsibilityCsvButton
-              framework={framework}
-              corner={t.rowKinds[selected.rowKind]}
-              members={members}
-              rows={rows.map((r) => ({ ref: refOf(r.id), label: r.label }))}
-              grid={grid}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              aria-pressed={fullscreen.active}
-              data-testid="responsibility-fullscreen"
-              onClick={() => void fullscreen.toggle()}
-            >
-              {fullscreen.label}
-            </Button>
-          </ToolbarEnd>
-        ) : null}
       </Toolbar>
 
       {selected && canEdit && quick.draft !== null ? (
-        <div className="max-w-xl">
-          <StakeholderQuickCreate
-            projectId={projectId}
-            typed={quick.draft}
-            onCancel={quick.close}
-            onCreated={(option) => {
-              quick.close();
-              addMember(option.stakeholderId);
-            }}
-          />
-        </div>
+        <StakeholderQuickCreate
+          projectId={projectId}
+          typed={quick.draft}
+          onCancel={quick.close}
+          onCreated={(option) => {
+            quick.close();
+            addMember(option.stakeholderId);
+          }}
+        />
       ) : null}
 
       {notice ? (

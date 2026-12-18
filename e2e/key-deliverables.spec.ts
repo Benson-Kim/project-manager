@@ -1275,7 +1275,7 @@ test("WBS details panel: priority, budget, colour, assignees and Done save and c
   const url = page.url();
   await assigneeBox.fill(newcomer);
   await panel.getByTestId("combobox-add-new").click();
-  const quick = panel.getByTestId("stakeholder-quick-create");
+  const quick = page.getByTestId("stakeholder-quick-form");
   await expect(quick.getByLabel(messages.stakeholders.firstName)).toHaveValue("E2E");
   await expect(quick.getByLabel(messages.stakeholders.lastName)).toHaveValue(`Zzadded${stamp}`);
   await quick.getByRole("button", { name: messages.actions.save }).click();
