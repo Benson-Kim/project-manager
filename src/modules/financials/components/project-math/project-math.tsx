@@ -179,7 +179,34 @@ export function ProjectMath({
 
   return (
     <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-4 overflow-x-clip pb-8">
-      <PageHeader title={M.title} action={<QuickCalculator ref={calculator} />} />
+      <PageHeader
+        title={M.title}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <QuickCalculator ref={calculator} />
+            {canSave ? (
+              <form onSubmit={save} className="flex flex-wrap gap-2">
+                {conflict ? (
+                  <button
+                    type="button"
+                    disabled={reloading}
+                    onClick={reloadSaved}
+                    className={buttonClass("secondary")}
+                  >
+                    {app.retry}
+                  </button>
+                ) : null}
+                <button type="button" onClick={resetCards} className={buttonClass("secondary")}>
+                  {M.reset}
+                </button>
+                <button type="submit" disabled={saving} className={buttonClass("primary")}>
+                  {actions.save}
+                </button>
+              </form>
+            ) : null}
+          </div>
+        }
+      />
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label={M.filters} className="flex flex-wrap gap-1">
           {FILTERS.map((option) => (
@@ -214,8 +241,8 @@ export function ProjectMath({
             aria-label={M.addCurrency}
             value=""
             onChange={(event) => addCurrency(event.target.value)}
-            // A select is as wide as its longest option, which is wider than a phone.
-            className={`${buttonClass("secondary")} max-w-full`}
+            // A select is as wide as its longest option; its own label is all it needs to show.
+            className={`${buttonClass("secondary")} w-36 max-w-full`}
           >
             <option value="">{M.addCurrency}</option>
             {otherCurrencies.map((item) => (
@@ -225,26 +252,6 @@ export function ProjectMath({
             ))}
           </select>
         </div>
-        {canSave && (
-          <form onSubmit={save} className="flex gap-1">
-            {conflict ? (
-              <button
-                type="button"
-                disabled={reloading}
-                onClick={reloadSaved}
-                className={buttonClass("secondary")}
-              >
-                {app.retry}
-              </button>
-            ) : null}
-            <button type="button" onClick={resetCards} className={buttonClass("secondary")}>
-              {M.reset}
-            </button>
-            <button type="submit" disabled={saving} className={buttonClass("primary")}>
-              {actions.save}
-            </button>
-          </form>
-        )}
       </div>
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         {CARDS.map(({ key, category, Card }) => (

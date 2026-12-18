@@ -1,16 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BinIcon } from "@/components/ui/action-icons";
 import { Button } from "@/components/ui/button";
-import { buttonClass } from "@/components/ui/button-styles";
-import { Chevron } from "@/components/ui/chevron";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/form/inputs";
-import { Menu, MenuButton } from "@/components/ui/menu";
-import { actions as actionsMessages } from "@/lib/messages/common";
+import { useRecordDialogs } from "@/components/ui/record-dialogs";
+import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
+import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
 import {
   RESPONSIBILITY_FRAMEWORKS,
@@ -32,9 +30,7 @@ export interface NewMatrix {
   rowKind: ResponsibilityRowKind;
 }
 
-type Open = "new" | "rename" | "delete" | null;
-
-/** Switches between the project's matrices; New, Rename and Delete sit beside the switcher. */
+/** Switches between the project's matrices: the shared record switcher, with its dialogs. */
 export function ResponsibilityMatrixMenu({
   matrices,
   selected,
@@ -42,7 +38,9 @@ export function ResponsibilityMatrixMenu({
   onCreate,
   onRename,
   onDelete,
-}: {
+  middle,
+  end,
+}: SwitcherSlots & {
   matrices: readonly ResponsibilityMatrixSummary[];
   selected: ResponsibilityMatrixSummary | null;
   can: { create: boolean; update: boolean; delete: boolean };
@@ -50,103 +48,81 @@ export function ResponsibilityMatrixMenu({
   onRename: (matrix: ResponsibilityMatrixSummary, name: string) => void;
   onDelete: (matrix: ResponsibilityMatrixSummary) => void;
 }) {
-  const router = useRouter();
-  const [open, setOpen] = useState<Open>(null);
-  const closed = (isOpen: boolean) => {
-    if (!isOpen) setOpen(null);
-  };
-  const canRename = selected !== null && can.update;
-  const canDelete = selected !== null && can.delete;
+  const { show, close, dialog } = useRecordDialogs<"new" | "rename" | "delete">();
+  const name = selected?.name ?? "";
   if (matrices.length === 0 && !can.create) return null;
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        {matrices.length > 0 ? (
-          <Menu
-            label={t.matrices}
-            align="start"
-            testId="responsibility-matrix-menu"
-            trigger={
-              <>
-                {selected
-                  ? `${selected.name} · ${responsibilityFramework(selected.frameworkCode).label}`
-                  : t.matrices}
-                <Chevron />
-              </>
-            }
-            triggerClassName={buttonClass("secondary")}
-          >
-            {matrices.map((each) => (
-              <MenuButton
-                key={each.id}
-                checked={each.id === selected?.id}
-                testId="responsibility-matrix-item"
-                onClick={() => router.push(`?m=${each.id}`)}
-              >
-                {each.name}
-              </MenuButton>
-            ))}
-          </Menu>
-        ) : null}
-        {can.create ? (
-          <Button
-            variant="secondary"
-            data-testid="responsibility-matrix-new"
-            onClick={() => setOpen("new")}
-          >
-            {t.newMatrix}
-          </Button>
-        ) : null}
-        {canRename ? (
-          <Button
-            variant="secondary"
-            data-testid="responsibility-matrix-rename"
-            onClick={() => setOpen("rename")}
-          >
-            {t.renameTitle}
-          </Button>
-        ) : null}
-        {canDelete ? (
-          <Button
-            variant="danger"
-            data-testid="responsibility-matrix-delete"
-            onClick={() => setOpen("delete")}
-          >
-            <BinIcon />
-            {t.deleteMatrix}
-          </Button>
-        ) : null}
-      </div>
-      <Dialog open={open === "new"} onOpenChange={closed} title={t.newMatrix}>
+      <RecordSwitcher
+        label={t.matrices}
+        testId="responsibility-matrix-menu"
+        itemTestId="responsibility-matrix-item"
+        current={
+          selected
+            ? {
+                id: selected.id,
+                name: `${selected.name} · ${responsibilityFramework(selected.frameworkCode).label}`,
+              }
+            : null
+        }
+        records={matrices.map((each) => ({
+          id: each.id,
+          name: each.name,
+          href: `?m=${each.id}`,
+        }))}
+        middle={middle}
+        end={end}
+        onRename={selected && can.update ? () => show("rename") : undefined}
+        create={{
+          id: "new",
+          label: t.newMatrix,
+          testId: "responsibility-matrix-new",
+          hidden: !can.create,
+          run: () => show("new"),
+        }}
+        actions={[
+          {
+            id: "delete",
+            label: actionsMessages.delete,
+            name: rowActions.of(actionsMessages.delete, t.entity, name),
+            icon: <BinIcon />,
+            iconOnly: true,
+            tone: "danger",
+            testId: "responsibility-matrix-delete",
+            hidden: !selected || !can.delete,
+            run: () => show("delete"),
+          },
+        ]}
+      />
+      <Dialog {...dialog("new")} title={t.newMatrix}>
         <NewMatrixForm
-          onCancel={() => setOpen(null)}
+          onCancel={close}
           onSubmit={(matrix) => {
-            setOpen(null);
+            close();
             onCreate(matrix);
           }}
         />
       </Dialog>
       {selected ? (
         <>
-          <Dialog open={open === "rename"} onOpenChange={closed} title={t.renameTitle}>
+          <Dialog {...dialog("rename")} title={t.renameTitle}>
             <RenameForm
               name={selected.name}
-              onCancel={() => setOpen(null)}
-              onSubmit={(name) => {
-                setOpen(null);
-                if (name !== selected.name) onRename(selected, name);
+              onCancel={close}
+              onSubmit={(next) => {
+                close();
+                if (next !== selected.name) onRename(selected, next);
               }}
             />
           </Dialog>
           <ConfirmDialog
-            open={open === "delete"}
-            onOpenChange={closed}
+            {...dialog("delete")}
             title={t.deleteTitle(selected.name)}
             body={t.deleteBody}
             confirmLabel={t.delete}
             onConfirm={() => {
-              setOpen(null);
+              close();
               onDelete(selected);
             }}
           />

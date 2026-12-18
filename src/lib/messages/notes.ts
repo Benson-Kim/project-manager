@@ -24,8 +24,8 @@ export const notes = {
   moveRight: "Move page right",
   deletePage: "Delete page",
   deletePageConfirm: (title: string) => `Delete “${title}”? Its content will be removed.`,
-  deleteNote: "Delete notebook",
-  deleteNoteConfirm: "Delete this notebook and all its pages?",
+  deleteNote: "Delete note",
+  deleteNoteConfirm: "Delete this note and all its pages?",
   discardTitle: "Discard unsaved changes?",
   unsavedWork: (pageTitle: string | null, notebookTitle: boolean) =>
     [

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
@@ -65,31 +64,26 @@ export default async function GovernanceBenefitsPage({
   ]);
 
   return (
-    <>
-      <PageHeader title={messages.governance.benefits.title} />
-      <div className="mt-3">
-        <BenefitsView
-          projectId={projectId}
-          benefits={benefits}
-          actions={actions}
-          objectives={objectives.map((objective) => ({
-            id: objective.ObjectiveId,
-            label: objective.ObjectiveText ?? String(objective.ObjectiveId),
-          }))}
-          stakeholders={stakeholders.map((person) => ({
-            id: person.stakeholderId,
-            label: person.name,
-          }))}
-          stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
-          issues={issues.map((issue) => ({
-            id: issue.RiskIssueId,
-            label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
-          }))}
-          canCreate={allows("governance:create")}
-          canEdit={allows("governance:update")}
-          canDelete={allows("governance:delete")}
-        />
-      </div>
-    </>
+    <BenefitsView
+      projectId={projectId}
+      benefits={benefits}
+      actions={actions}
+      objectives={objectives.map((objective) => ({
+        id: objective.ObjectiveId,
+        label: objective.ObjectiveText ?? String(objective.ObjectiveId),
+      }))}
+      stakeholders={stakeholders.map((person) => ({
+        id: person.stakeholderId,
+        label: person.name,
+      }))}
+      stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
+      issues={issues.map((issue) => ({
+        id: issue.RiskIssueId,
+        label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
+      }))}
+      canCreate={allows("governance:create")}
+      canEdit={allows("governance:update")}
+      canDelete={allows("governance:delete")}
+    />
   );
 }

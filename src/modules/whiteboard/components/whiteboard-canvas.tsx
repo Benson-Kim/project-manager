@@ -2,6 +2,7 @@
 
 import "./excalidraw-asset-path";
 import {
+  CaptureUpdateAction,
   Excalidraw,
   exportToSvg,
   getCommonBounds,
@@ -14,10 +15,12 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { mergeScenes } from "../model/merge";
 import type { BoardScene } from "../model/scene";
 import {
   SceneChangeGate,
   editorTheme,
+  toBoardScene,
   toEditorData,
   type EditorAppState,
   type SceneElement,
@@ -32,6 +35,11 @@ export type BoardControls = {
   scrollToContent: () => void;
   /** Passes on the change still waiting to be reported; the board as drawn, or null if none was. */
   flush: () => BoardScene | null;
+  /**
+   * Puts a drawing saved on another screen into this one, in place: the view, the zoom and what is
+   * being drawn here stay. `base` is the last drawing both had. Answers the two together.
+   */
+  merge: (base: BoardScene, saved: BoardScene) => BoardScene;
   /** The whole drawing as SVG markup, on a white background, for printing. */
   toSvg: () => Promise<string>;
 };
@@ -49,6 +57,41 @@ function subscribeTheme(onChange: () => void) {
   const observer = new MutationObserver(onChange);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   return () => observer.disconnect();
+}
+
+/** What is being drawn, resized or typed in at this moment. */
+function busyIn(appState: ReturnType<ExcalidrawImperativeAPI["getAppState"]>): Set<string> {
+  const { newElement, resizingElement, multiElement, editingTextElement } = appState;
+  return new Set(
+    [newElement, resizingElement, multiElement, editingTextElement].flatMap((each) =>
+      each ? [each.id] : [],
+    ),
+  );
+}
+
+function mergeInto(api: ExcalidrawImperativeAPI, base: BoardScene, saved: BoardScene): BoardScene {
+  const appState = api.getAppState();
+  const current = api.getSceneElementsIncludingDeleted();
+  const merged = mergeScenes(base, toBoardScene(current, appState), saved, busyIn(appState));
+  const kept = new Set(merged.elements.map((element) => String(element.id)));
+  // Excalidraw changes its elements in place, so it gets copies. What was deleted here stays in
+  // its list, for Undo.
+  const elements = [
+    ...merged.elements.map((element) => ({ ...element })),
+    ...current.filter((element) => element.isDeleted && !kept.has(element.id)),
+  ] as unknown as typeof current;
+  const { viewBackgroundColor, gridSize } = merged.appState;
+  api.updateScene({
+    elements,
+    appState: {
+      viewBackgroundColor,
+      gridModeEnabled: gridSize != null,
+      gridSize: gridSize ?? appState.gridSize,
+    },
+    // Undo on this screen takes back only what was done on it.
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
+  return merged;
 }
 
 function sidewaysFrom(api: ExcalidrawImperativeAPI): SidewaysSource {
@@ -110,6 +153,13 @@ export default function WhiteboardCanvas({ initialScene, readOnly, onChange, onR
       setSideways(sidewaysFrom(api));
       onReady?.({
         flush,
+        merge: (base, saved) => {
+          clearTimeout(timer.current);
+          pending.current = null;
+          const merged = mergeInto(api, base, saved);
+          gate.hold(merged);
+          return merged;
+        },
         scrollToContent: () =>
           api.scrollToContent(undefined, { fitToContent: true, animate: true }),
         toSvg: async () => {
@@ -123,7 +173,7 @@ export default function WhiteboardCanvas({ initialScene, readOnly, onChange, onR
         },
       });
     },
-    [onReady, flush],
+    [onReady, flush, gate],
   );
 
   return (

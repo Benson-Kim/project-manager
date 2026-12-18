@@ -70,17 +70,19 @@ export default async function BpmnPage({
           </ListEditorHost>
         </LookupListsScope>
       ) : (
-        <EmptyState
-          title={M.none}
-          body={can.create ? M.noneBody : undefined}
-          action={
-            can.create ? (
-              <div className="sm:w-80">
-                <DiagramForm projectId={projectId} />
-              </div>
-            ) : undefined
-          }
-        />
+        <div className="mt-3">
+          <EmptyState
+            title={M.none}
+            body={can.create ? M.noneBody : undefined}
+            action={
+              can.create ? (
+                <div className="sm:w-80">
+                  <DiagramForm projectId={projectId} />
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
       )}
     </>
   );

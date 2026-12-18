@@ -110,7 +110,9 @@ test("a product is described, listed, counted and approved", async ({ page }) =>
   await expect(page.getByTestId("product-tile-approved")).toContainText("100%");
 
   await page.getByTestId("product-filter-status").selectOption("Planned");
-  await expect(page.getByTestId("product-register-empty")).toHaveText(L.noMatches);
+  await expect(page.getByTestId("product-register-empty")).toContainText(
+    messages.list.zeroResultsBody,
+  );
   await page.getByTestId("product-filter-status").selectOption("");
   await expect(row).toBeVisible();
 

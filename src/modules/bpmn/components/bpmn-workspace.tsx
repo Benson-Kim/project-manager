@@ -12,7 +12,10 @@ import {
   type ConflictRecovery,
 } from "@/components/ui/conflict-recovery";
 import { useDragGesture } from "@/components/ui/drag/use-pointer-drag";
+import { PrinterIcon } from "@/components/ui/printer-icon";
+import { RowActions } from "@/components/ui/row-actions";
 import { SaveDot } from "@/components/ui/save-dot";
+import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
 import { HistoryButtons } from "@/components/undo/history-buttons";
 import { useLendHistory } from "@/components/undo/page-history";
 import { notifySaved } from "@/lib/cross-window";
@@ -272,93 +275,129 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
           : "fixed inset-0 z-(--z-fullscreen) flex flex-col bg-surface"
       }
     >
-      <div
-        role="toolbar"
-        aria-label={M.views}
-        className={`flex flex-wrap items-center gap-2 px-2 py-1 print:hidden ${view === "board" ? "border-t border-line" : ""}`}
-      >
-        {view !== "preview" ? (
+      <Toolbar label={M.views} framed={view !== "board"}>
+        {view === "preview" ? (
+          <>
+            {!canEdit && notice ? <p className="text-xs text-ink-muted">{notice}</p> : null}
+            <EditPresence session={presence} />
+            <ToolbarEnd>
+              {viewButton("bpmn-print", M.print, print)}
+              {viewButton("bpmn-close-preview", M.closePreview, () => setView("board"))}
+            </ToolbarEnd>
+          </>
+        ) : (
           <DiagramMenu
             projectId={projectId}
             diagrams={diagrams}
             current={row}
             can={can}
-            rowVer={saver.rowVer}
             withRowVer={saver.withRowVer}
-          />
-        ) : null}
-        {!canEdit && notice ? <p className="text-xs text-ink-muted">{notice}</p> : null}
-        <EditPresence session={presence} />
-        {view !== "preview" ? (
-          <div role="group" aria-label={M.layouts.label} className="flex items-center gap-1">
-            {LAYOUTS.map((each) => (
-              <Button
-                key={each}
-                type="button"
-                variant={layout === each ? "primary" : "secondary"}
-                aria-pressed={layout === each}
-                data-testid={`bpmn-layout-${each}`}
-                onClick={() => setLayout(each)}
-              >
-                {M.layouts[each]}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-        <div className="ml-auto flex flex-wrap items-center gap-1">
-          {view === "preview" ? (
-            <>
-              {viewButton("bpmn-print", M.print, print)}
-              {viewButton("bpmn-close-preview", M.closePreview, () => setView("board"))}
-            </>
-          ) : (
-            <>
-              {canEdit && problem ? (
-                <p
-                  data-testid="bpmn-save-status"
-                  data-status={saver.status}
-                  role="alert"
-                  className="text-xs text-danger"
-                >
-                  {STATUS_TEXT[saver.status]}
-                </p>
-              ) : canEdit ? (
-                <SaveDot
-                  pending={saver.status !== "saved"}
-                  label={STATUS_TEXT[saver.status]}
-                  testId="bpmn-save-status"
-                  status={saver.status}
+
+            middle={
+              <>
+                {!canEdit && notice ? <p className="text-xs text-ink-muted">{notice}</p> : null}
+                <EditPresence session={presence} />
+                <div role="group" aria-label={M.layouts.label} className="flex items-center gap-1">
+                  {LAYOUTS.map((each) => (
+                    <Button
+                      key={each}
+                      type="button"
+                      variant={layout === each ? "primary" : "secondary"}
+                      aria-pressed={layout === each}
+                      data-testid={`bpmn-layout-${each}`}
+                      onClick={() => setLayout(each)}
+                    >
+                      {M.layouts[each]}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            }
+            end={
+              <>
+                {canEdit && problem ? (
+                  <p
+                    data-testid="bpmn-save-status"
+                    data-status={saver.status}
+                    role="alert"
+                    className="text-xs text-danger"
+                  >
+                    {STATUS_TEXT[saver.status]}
+                  </p>
+                ) : canEdit ? (
+                  <SaveDot
+                    pending={saver.status !== "saved"}
+                    label={STATUS_TEXT[saver.status]}
+                    testId="bpmn-save-status"
+                    status={saver.status}
+                  />
+                ) : null}
+                <ConflictRecoveryButton
+                  conflict={saver.status === "conflict"}
+                  recovery={recovery}
+                  testId="bpmn-reload"
                 />
-              ) : null}
-              <ConflictRecoveryButton
-                conflict={saver.status === "conflict"}
-                recovery={recovery}
-                testId="bpmn-reload"
-              />
-              {canEdit ? viewButton("bpmn-save", M.save, () => void saver.saveNow()) : null}
-              {viewButton(
-                "bpmn-export-png",
-                M.exportPng,
-                () => void downloadPng(editor.diagram, row.Name),
-              )}
-              {viewButton("bpmn-export-xml", M.exportXml, () =>
-                downloadBpmnXml(editor.diagram, row.Name),
-              )}
-              {view === "full"
-                ? viewButton("bpmn-exit-full-page", M.exitFullPage, () => setView("board"))
-                : viewButton("bpmn-full-page", M.fullPage, () => setView("full"))}
-              {viewButton("bpmn-preview", M.preview, () => setView("preview"))}
-              {viewButton("bpmn-print", M.print, print)}
-            </>
-          )}
-        </div>
-      </div>
+                <RowActions
+                  testId="bpmn-tools"
+                  actions={[
+                    {
+                      id: "save",
+                      label: M.save,
+                      testId: "bpmn-save",
+                      hidden: !canEdit,
+                      run: () => void saver.saveNow(),
+                    },
+                    view === "full"
+                      ? {
+                          id: "full",
+                          label: M.exitFullPage,
+                          testId: "bpmn-exit-full-page",
+                          run: () => setView("board"),
+                        }
+                      : {
+                          id: "full",
+                          label: M.fullPage,
+                          testId: "bpmn-full-page",
+                          run: () => setView("full"),
+                        },
+                    {
+                      id: "preview",
+                      label: M.preview,
+                      testId: "bpmn-preview",
+                      run: () => setView("preview"),
+                    },
+                    {
+                      id: "print",
+                      label: M.print,
+                      icon: <PrinterIcon />,
+                      testId: "bpmn-print",
+                      run: print,
+                    },
+                    {
+                      id: "png",
+                      label: M.exportPng,
+                      testId: "bpmn-export-png",
+                      run: () => void downloadPng(editor.diagram, row.Name),
+                    },
+                    {
+                      id: "xml",
+                      label: M.exportXml,
+                      testId: "bpmn-export-xml",
+                      run: () => downloadBpmnXml(editor.diagram, row.Name),
+                    },
+                  ]}
+                />
+              </>
+            }
+          />
+        )}
+      </Toolbar>
       <div
         ref={panesRef}
         data-canvas-panes
         className={`grid min-h-0 flex-1 grid-cols-1 ${
           view === "board"
-            ? "border-t border-line lg:h-[calc(100dvh-var(--panes-top,12.5rem)-1rem)] lg:flex-none lg:grid-rows-[minmax(0,1fr)]"
+            ? "lg:h-[calc(100dvh-var(--panes-top,12.5rem)-1rem)] lg:flex-none lg:grid-rows-[minmax(0,1fr)]"
             : ""
         } ${palette ? "lg:grid-cols-[12rem_1fr_16rem]" : "lg:grid-cols-[1fr_16rem]"}`}
       >

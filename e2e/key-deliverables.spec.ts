@@ -384,9 +384,7 @@ test("Gantt tools: Add, Copy summary, Display settings that last, and a print th
   const tools = page.getByTestId("gantt-tools");
   await expect(tools).toBeVisible();
 
-  // Add from the bar's menu: the same add as the toolbar's, its name open in the details.
-  await tools.getByTestId("gantt-tools-add").click();
-  await expect(page.getByTestId("gantt-tools-add-item")).toBeFocused();
+  // Add from the bar: the same add as the toolbar's, its name open in the details.
   const id = await addInGantt(page, name, "gantt-tools-add-item");
   await expect(page.getByTestId("wbs-saving")).toBeHidden({ timeout: 15_000 });
 
@@ -1277,7 +1275,7 @@ test("WBS details panel: priority, budget, colour, assignees and Done save and c
   const url = page.url();
   await assigneeBox.fill(newcomer);
   await panel.getByTestId("combobox-add-new").click();
-  const quick = panel.getByTestId("stakeholder-quick-create");
+  const quick = page.getByTestId("stakeholder-quick-form");
   await expect(quick.getByLabel(messages.stakeholders.firstName)).toHaveValue("E2E");
   await expect(quick.getByLabel(messages.stakeholders.lastName)).toHaveValue(`Zzadded${stamp}`);
   await quick.getByRole("button", { name: messages.actions.save }).click();

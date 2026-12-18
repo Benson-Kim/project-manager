@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
 import { responsibilityCsv, type CsvRow } from "../schemas/responsibility-csv";
@@ -10,7 +9,7 @@ import type { ResponsibilityMember } from "../schemas/responsibility-matrix";
 
 const t = responsibilityMessages;
 
-interface Props {
+export interface CsvSource {
   framework: ResponsibilityFramework;
   corner: string;
   members: readonly Pick<ResponsibilityMember, "stakeholderId" | "name">[];
@@ -18,23 +17,17 @@ interface Props {
   grid: Pick<ResponsibilityGrid, "roleAt">;
 }
 
-export function ResponsibilityCsvButton({ framework, corner, members, rows, grid }: Props) {
+/** Copies the matrix as CSV for a spreadsheet, and says whether it worked. */
+export function useCopyResponsibilityCsv() {
   const { toast } = useToast();
-
-  async function copy() {
+  return async function copy({ framework, corner, members, rows, grid }: CsvSource) {
     // The byte-order mark is for files a spreadsheet opens, not for pasted text.
-    const csv = responsibilityCsv(framework, corner, members, rows, grid).replace(/^﻿/, "");
+    const csv = responsibilityCsv(framework, corner, members, rows, grid).replace(/^\uFEFF/, "");
     try {
       await navigator.clipboard.writeText(csv);
       toast({ variant: "success", title: t.csvCopied });
     } catch {
       toast({ variant: "error", title: t.csvCopyFailed });
     }
-  }
-
-  return (
-    <Button variant="secondary" onClick={copy} data-testid="responsibility-copy-csv">
-      {t.copyCsv}
-    </Button>
-  );
+  };
 }

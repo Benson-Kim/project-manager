@@ -173,7 +173,6 @@ export const keyDeliverables = {
       requirementsTitle: (code: string, name: string) => `Requirements of ${code} ${name}`,
       closeRequirements: "Close requirements",
       tools: "Gantt tools",
-      add: "Add",
       copySummary: "Copy summary",
       summaryCopied: "Summary copied",
       summaryCopyFailed: "Couldn't copy the summary",

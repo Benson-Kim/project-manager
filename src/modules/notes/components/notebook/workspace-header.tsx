@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
+import { BinIcon } from "@/components/ui/action-icons";
+import { RowActions } from "@/components/ui/row-actions";
+import { rowActions } from "@/lib/messages/common";
 import { notes as notesMessages } from "@/lib/messages/notes";
 import { noteHref, notesListHref } from "../../note-links";
 import { InlineRename } from "./inline-rename";
@@ -37,6 +40,7 @@ export function WorkspaceHeader({
   onRenameNotebook,
   onRenameNote,
   onDeleteNotebook,
+  onDeleteNote,
   onNamedNotebook,
   onPrint,
 }: {
@@ -62,6 +66,7 @@ export function WorkspaceHeader({
   onRenameNotebook: (shelf: NotebookWithNotes, title: string) => void;
   onRenameNote: (item: NotebookNote, title: string) => void;
   onDeleteNotebook: (shelf: NotebookWithNotes) => void;
+  onDeleteNote: () => void;
   onNamedNotebook: () => void;
   onPrint: () => void;
 }) {
@@ -116,7 +121,7 @@ export function WorkspaceHeader({
       );
     }
     return (
-      <div key={item.NoteId} className="group flex items-center gap-1 pl-6">
+      <div key={item.NoteId} className="flex items-center gap-1 pl-6">
         <Link
           href={noteHref({ NoteId: item.NoteId, ProjectId: note.ProjectId })}
           onDoubleClick={(event) => {
@@ -145,7 +150,7 @@ export function WorkspaceHeader({
             onClick={() => setRenaming({ kind: "note", id: item.NoteId })}
             title={M.renameLabel}
             aria-label={M.renameLabel}
-            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 text-[11px] text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 hover:text-slate-700 dark:hover:text-slate-200"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
           >
             ✎
           </button>
@@ -158,8 +163,8 @@ export function WorkspaceHeader({
   const dotClass = saving ? "bg-amber-400" : dirty ? "bg-amber-500/80" : "bg-emerald-500/80";
 
   return (
-    <header className="nb-no-print z-30 flex h-shell shrink-0 items-center justify-between gap-3 border-b border-slate-200/60 bg-white/95 px-pad backdrop-blur-md dark:border-slate-800/70 dark:bg-[#0F1420]/95">
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="nb-no-print z-30 flex min-h-shell shrink-0 items-center justify-between gap-3 border-b max-sm:flex-wrap max-sm:gap-y-0 border-slate-200/60 bg-white/95 px-pad backdrop-blur-md dark:border-slate-800/70 dark:bg-[#0F1420]/95">
+      <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
         <Link
           href={notesListHref(note.ProjectId)}
           data-testid="notes-back"
@@ -270,7 +275,7 @@ export function WorkspaceHeader({
                             canUpdate && setRenaming({ kind: "shelf", id: shelf.NotebookId })
                           }
                           data-testid="switcher-notebook"
-                          className="group flex items-center justify-between gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                          className="flex items-center justify-between gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                         >
                           <button
                             type="button"
@@ -303,7 +308,7 @@ export function WorkspaceHeader({
                             </svg>
                             <span className="truncate">{shelf.Title}</span>
                           </button>
-                          <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                          <div className="flex shrink-0 items-center gap-1">
                             {canUpdate ? (
                               <button
                                 type="button"
@@ -314,7 +319,7 @@ export function WorkspaceHeader({
                                 title={M.renameNotebook}
                                 aria-label={M.renameNotebook}
                                 data-testid="switcher-rename-notebook"
-                                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                               >
                                 ✎
                               </button>
@@ -329,7 +334,7 @@ export function WorkspaceHeader({
                                 title={M.newNoteInNotebook}
                                 aria-label={M.newNoteInNotebook}
                                 data-testid="switcher-new-note"
-                                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 font-bold text-slate-400 hover:text-brand-600"
+                                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 font-bold text-slate-500 dark:text-slate-400 hover:text-brand-600"
                               >
                                 +
                               </button>
@@ -344,7 +349,7 @@ export function WorkspaceHeader({
                                 title={M.deleteNotebook}
                                 aria-label={M.deleteNotebook}
                                 data-testid="switcher-delete-notebook"
-                                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 text-slate-400 hover:text-rose-500"
+                                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 text-slate-500 dark:text-slate-400 hover:text-rose-500"
                               >
                                 ×
                               </button>
@@ -367,7 +372,7 @@ export function WorkspaceHeader({
                           onClick={() => onNewNoteIn(null)}
                           title={M.newNoteInNotebook}
                           aria-label={M.newNoteInNotebook}
-                          className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 font-bold text-slate-400 hover:text-brand-600"
+                          className="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 font-bold text-slate-500 dark:text-slate-400 hover:text-brand-600"
                         >
                           +
                         </button>
@@ -412,11 +417,11 @@ export function WorkspaceHeader({
           placeholder={M.untitled}
           aria-label={M.notebookTitle}
           data-testid="note-title"
-          className="nb-plain-focus -ml-1 w-40 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-xs font-semibold text-slate-800 transition-colors placeholder:font-normal placeholder:text-slate-300 hover:border-slate-200 focus:border-brand-500 focus:outline-none sm:w-64 sm:text-[13px] dark:text-slate-100 dark:placeholder:text-slate-700 dark:hover:border-slate-800"
+          className="nb-plain-focus -ml-1 w-40 min-w-0 truncate max-sm:grow rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-xs font-semibold text-slate-800 transition-colors placeholder:font-normal placeholder:text-slate-300 hover:border-slate-200 focus:border-brand-500 focus:outline-none sm:w-64 sm:text-[13px] dark:text-slate-100 dark:placeholder:text-slate-700 dark:hover:border-slate-800"
         />
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-9999 items-center gap-1 max-sm:ml-auto [&>:not([data-row-actions])]:shrink-0">
         {dirty && !saving && canUpdate ? (
           <button
             type="button"
@@ -448,15 +453,6 @@ export function WorkspaceHeader({
             {M.saveSnapshot}
           </button>
         ) : null}
-
-        <button
-          type="button"
-          onClick={onPrint}
-          data-testid="note-print-preview"
-          className="hidden min-h-mini items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 sm:inline-flex dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          {M.print}
-        </button>
 
         <button
           type="button"
@@ -502,6 +498,24 @@ export function WorkspaceHeader({
             <line x1="12" y1="8" x2="12.01" y2="8" />
           </svg>
         </button>
+
+        <RowActions
+          look="plain"
+          testId="note-actions"
+          moreLabel={rowActions.more(noteTitle || M.untitled)}
+          actions={[
+            { id: "print", label: M.print, testId: "note-print-preview", run: onPrint },
+            {
+              id: "delete",
+              label: M.deleteNote,
+              icon: <BinIcon />,
+              tone: "danger",
+              testId: "note-delete",
+              hidden: !canDelete,
+              run: onDeleteNote,
+            },
+          ]}
+        />
       </div>
     </header>
   );

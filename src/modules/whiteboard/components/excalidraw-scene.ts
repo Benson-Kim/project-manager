@@ -78,6 +78,11 @@ export class SceneChangeGate {
     return true;
   }
 
+  /** The board now holds this scene, so only what differs from it is a change to send. */
+  hold(scene: BoardScene): void {
+    this.lastSentKey = sceneKey(scene);
+  }
+
   take(elements: readonly SceneElement[], appState: EditorAppState): BoardScene | null {
     const scene = toBoardScene(elements, appState);
     const key = sceneKey(scene);

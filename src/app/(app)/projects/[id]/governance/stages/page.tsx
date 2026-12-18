@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { orNotFound } from "@/lib/row-access";
@@ -49,32 +48,23 @@ export default async function GovernanceStagesPage({
   ]);
 
   return (
-    <>
-      <PageHeader
-        title={messages.governance.stages.title}
-        action={
-          <div className="flex gap-2">
-            <TransferControls
-              projectId={projectId}
-              module="governance"
-              canImport={allows("governance:create")}
-              preview={previewGovernanceImportAction}
-              apply={importGovernanceAction}
-            />
-          </div>
-        }
-      />
-      <div className="mt-3">
-        <StagesTolerancesView
+    <StagesTolerancesView
+      transfer={
+        <TransferControls
           projectId={projectId}
-          stages={stages}
-          tolerances={tolerances}
-          decisions={decisions}
-          canCreate={allows("governance:create")}
-          canEdit={allows("governance:update")}
-          canDelete={allows("governance:delete")}
+          module="governance"
+          canImport={allows("governance:create")}
+          preview={previewGovernanceImportAction}
+          apply={importGovernanceAction}
         />
-      </div>
-    </>
+      }
+      projectId={projectId}
+      stages={stages}
+      tolerances={tolerances}
+      decisions={decisions}
+      canCreate={allows("governance:create")}
+      canEdit={allows("governance:update")}
+      canDelete={allows("governance:delete")}
+    />
   );
 }

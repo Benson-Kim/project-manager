@@ -1,149 +1,95 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import type { WithRowVer } from "@/components/shell/use-drawing-save";
 import { BinIcon } from "@/components/ui/action-icons";
-import { buttonClass } from "@/components/ui/button-styles";
-import { Chevron } from "@/components/ui/chevron";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
-import { ErrorSummary } from "@/components/ui/form/error-summary";
-import { Menu, MenuButton, MenuSeparator } from "@/components/ui/menu";
-import {
-  actions as actionsMessages,
-  confirmDelete as confirmDeleteMessages,
-  errors as errorsMessages,
-} from "@/lib/messages/common";
+import { DeleteRecordDialog, useRecordDialogs } from "@/components/ui/record-dialogs";
+import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
+import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { bpmn as bpmnMessages } from "@/lib/messages/diagrams";
-import { firstError } from "@/lib/action-error";
 import { deleteDiagramAction } from "../actions";
 import type { DiagramSummary } from "../schemas/bpmn";
 import { DiagramForm } from "./diagram-form";
-import type { WithRowVer } from "@/components/shell/use-drawing-save";
-import { notifySaved } from "@/lib/cross-window";
 
 const M = bpmnMessages;
 
-type Open = "new" | "rename" | "delete" | null;
-
-/** Switches between the project's diagrams, and creates, renames or deletes one. */
+/** Switches between the project's diagrams; New, Rename and Delete sit beside the name. */
 export function DiagramMenu({
   projectId,
   diagrams,
   current,
   can,
   withRowVer,
-}: {
+  middle,
+  end,
+}: SwitcherSlots & {
   projectId: number;
   diagrams: readonly DiagramSummary[];
   current: { BpmnDiagramId: number; Name: string };
   can: { create: boolean; update: boolean; delete: boolean };
-  rowVer?: () => number;
   withRowVer: WithRowVer;
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [open, setOpen] = useState<Open>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  const show = (which: Open) => {
-    setError(null);
-    setOpen(which);
-  };
-  const toggle = (which: Exclude<Open, null>) => (isOpen: boolean) => show(isOpen ? which : null);
-
-  const remove = () =>
-    startTransition(async () => {
-      try {
-        const result = await withRowVer((ver) =>
-          deleteDiagramAction({
-            diagramId: current.BpmnDiagramId,
-            rowVer: ver,
-          }),
-        );
-        if (!result.ok) return setError(firstError(result.error));
-        notifySaved();
-        setOpen(null);
-        router.push(pathname);
-      } catch {
-        setError(errorsMessages.INTERNAL);
-      }
-    });
+  const { show, close, dialog } = useRecordDialogs<"new" | "rename" | "delete">();
 
   return (
     <>
-      <Menu
+      <RecordSwitcher
         label={M.diagrams}
-        align="start"
+        middle={middle}
+        end={end}
         testId="bpmn-diagram-menu"
-        trigger={
-          <>
-            {M.diagrams}
-            <Chevron />
-          </>
-        }
-        triggerClassName={buttonClass("secondary")}
-      >
-        {diagrams.map((each) => (
-          <MenuButton
-            key={each.BpmnDiagramId}
-            checked={each.BpmnDiagramId === current.BpmnDiagramId}
-            testId="bpmn-diagram-item"
-            onClick={() => router.push(`${pathname}?diagram=${each.BpmnDiagramId}`)}
-          >
-            {each.Name}
-          </MenuButton>
-        ))}
-        {can.create ? (
-          <MenuButton testId="bpmn-diagram-new" onClick={() => show("new")}>
-            {M.newDiagram}
-          </MenuButton>
-        ) : null}
-        {can.update ? (
-          <MenuButton testId="bpmn-diagram-rename" onClick={() => show("rename")}>
-            {M.renameDiagram}
-          </MenuButton>
-        ) : null}
-        {can.delete ? (
-          <>
-            <MenuSeparator />
-            <MenuButton
-              testId="bpmn-diagram-delete"
-              tone="danger"
-              icon={<BinIcon />}
-              onClick={() => show("delete")}
-            >
-              {M.deleteDiagram}
-            </MenuButton>
-          </>
-        ) : null}
-      </Menu>
-      <Dialog open={open === "new"} onOpenChange={toggle("new")} title={M.newDiagram}>
-        <DiagramForm projectId={projectId} onDone={() => setOpen(null)} />
+        itemTestId="bpmn-diagram-item"
+        current={{ id: current.BpmnDiagramId, name: current.Name }}
+        records={diagrams.map((each) => ({
+          id: each.BpmnDiagramId,
+          name: each.Name,
+          href: `${pathname}?diagram=${each.BpmnDiagramId}`,
+        }))}
+        onRename={can.update ? () => show("rename") : undefined}
+        create={{
+          id: "new",
+          label: M.newDiagram,
+          testId: "bpmn-diagram-new",
+          hidden: !can.create,
+          run: () => show("new"),
+        }}
+        actions={[
+          {
+            id: "delete",
+            label: actionsMessages.delete,
+            name: rowActions.of(actionsMessages.delete, M.entity, current.Name),
+            icon: <BinIcon />,
+            tone: "danger",
+            iconOnly: true,
+            testId: "bpmn-diagram-delete",
+            hidden: !can.delete,
+            run: () => show("delete"),
+          },
+        ]}
+      />
+      <Dialog {...dialog("new")} title={M.newDiagram}>
+        <DiagramForm projectId={projectId} onDone={close} />
       </Dialog>
-      <Dialog open={open === "rename"} onOpenChange={toggle("rename")} title={M.renameDiagram}>
+      <Dialog {...dialog("rename")} title={M.renameDiagram}>
         <DiagramForm
           projectId={projectId}
-          rename={{
-            diagramId: current.BpmnDiagramId,
-            name: current.Name,
-            withRowVer,
-          }}
-          onDone={() => setOpen(null)}
+          rename={{ diagramId: current.BpmnDiagramId, name: current.Name, withRowVer }}
+          onDone={close}
         />
       </Dialog>
-      <ConfirmDialog
-        open={open === "delete"}
-        onOpenChange={toggle("delete")}
-        title={confirmDeleteMessages.title(M.entity, current.Name)}
+      <DeleteRecordDialog
+        {...dialog("delete")}
+        entity={M.entity}
+        name={current.Name}
         body={M.deleteBody}
-        confirmLabel={actionsMessages.delete}
-        onConfirm={remove}
-        pending={pending}
-      >
-        <ErrorSummary message={error} />
-      </ConfirmDialog>
+        onDelete={() =>
+          withRowVer((rowVer) => deleteDiagramAction({ diagramId: current.BpmnDiagramId, rowVer }))
+        }
+        onDeleted={() => router.push(pathname)}
+      />
     </>
   );
 }

@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DownloadMenu } from "@/components/ui/download-menu";
+import { documentActions } from "@/components/ui/document-actions";
+import { RowActions } from "@/components/ui/row-actions";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { Card } from "@/components/ui/card";
@@ -580,11 +581,16 @@ export function GovernanceReportEditor({
         action={
           <div className="flex flex-wrap items-center gap-2">
             <SaveDot pending={activeDraftDirty} label={R.unsaved} testId="report-unsaved" />
-            <DownloadMenu
+            <RowActions
               testId="report-download"
-              word={`${base}/docx`}
-              pdf={`${base}/pdf`}
-              print={`/projects/${projectId}/governance/reports/${report.reportId}/print`}
+              className="max-w-max grow basis-40"
+              actions={documentActions({
+                title: report.title,
+                testId: "report-download",
+                word: `${base}/docx`,
+                pdf: `${base}/pdf`,
+                print: `/projects/${projectId}/governance/reports/${report.reportId}/print`,
+              })}
             />
             {editable ? (
               <>

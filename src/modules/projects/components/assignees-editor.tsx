@@ -520,22 +520,20 @@ export function AssigneesEditor({
         </table>
       </div>
       {quick.draft === null ? null : (
-        <div className="px-4 pb-4">
-          <StakeholderQuickCreate
-            projectId={projectId}
-            typed={quick.draft}
-            onCancel={quick.close}
-            onCreated={(option) => {
-              const value = `name:${option.name}`;
-              setCreated((names) => [...names, option.name]);
-              setPicked({ personName: option.name, userId: null });
-              setPickedValue(value);
-              setComboboxKey((k) => k + 1);
-              setSummary(null);
-              quick.close();
-            }}
-          />
-        </div>
+        <StakeholderQuickCreate
+          projectId={projectId}
+          typed={quick.draft}
+          onCancel={quick.close}
+          onCreated={(option) => {
+            const value = `name:${option.name}`;
+            setCreated((names) => [...names, option.name]);
+            setPicked({ personName: option.name, userId: null });
+            setPickedValue(value);
+            setComboboxKey((k) => k + 1);
+            setSummary(null);
+            quick.close();
+          }}
+        />
       )}
 
       <PermissionsDialog

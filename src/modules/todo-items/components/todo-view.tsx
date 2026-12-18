@@ -150,7 +150,7 @@ function ReorderControls({
   };
 
   return (
-    <div className="ml-auto flex shrink-0 flex-col" aria-label={todoItemsMessages.reorderLabel}>
+    <div className="ml-auto flex shrink-0" aria-label={todoItemsMessages.reorderLabel}>
       <button
         type="button"
         disabled={isFirst || pending}

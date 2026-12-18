@@ -108,7 +108,6 @@ export async function ProjectCalendarScreen({
 
   return (
     <div className="mx-auto w-full max-w-7xl">
-      <ProjectCalendarTabs projectId={projectId} current="project" />
       <PageHeader
         title={C.heading}
         action={
@@ -122,6 +121,9 @@ export async function ProjectCalendarScreen({
           </a>
         }
       />
+      <div className="mb-3">
+        <ProjectCalendarTabs projectId={projectId} current="project" />
+      </div>
       <ProjectCalendarView
         projectId={projectId}
         state={state}

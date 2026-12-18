@@ -1,5 +1,8 @@
 "use client";
 
+import { PageHeader } from "@/components/ui/page-header";
+import { Toolbar } from "@/components/ui/toolbar";
+import { listEmptyState } from "@/components/ui/states";
 import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -446,197 +449,204 @@ export function QualityRegisterView({
   }
 
   return (
-    <div data-testid="quality-register" className="flex flex-col gap-4">
-      <p className="text-sm text-ink-muted">{L.intro}</p>
-      <ErrorSummary message={error} />
+    <>
+      <PageHeader
+        title={L.title}
+        action={
+          canCreate && !adding ? (
+            <Button type="button" variant="secondary" onClick={() => setAdding(true)}>
+              {L.newRecord}
+            </Button>
+          ) : undefined
+        }
+      />
+      <div data-testid="quality-register" className="flex flex-col gap-3">
+        <p className="text-sm text-ink-muted">{L.intro}</p>
+        <ErrorSummary message={error} />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <label>
-          <span className="sr-only">{L.filterResult}</span>
-          <Select
-            data-testid="quality-result-filter"
-            className="w-auto"
-            value={resultFilter}
-            onChange={(e) => setResultFilter(e.target.value as "" | QualityResult)}
-          >
-            <option value="">{L.allResults}</option>
-            {QUALITY_RESULTS.map((result) => (
-              <option key={result} value={result}>
-                {L.results[result]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {canCreate && !adding ? (
-          <Button type="button" onClick={() => setAdding(true)}>
-            {L.newRecord}
-          </Button>
-        ) : null}
-      </div>
-
-      {adding ? (
-        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
-          <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newRecord}</h3>
-          <QualityForm
-            projectId={projectId}
-            initial={emptyQualityForm(deliverables)}
-            deliverables={deliverables}
-            stages={stages}
-            stakeholders={stakeholders}
-            issues={issues}
-            pending={pending}
-            onCancel={() => setAdding(false)}
-            onSubmit={createRecord}
-          />
-        </section>
-      ) : null}
-
-      {shown.length === 0 && !adding ? <p className="text-sm text-ink-muted">{L.empty}</p> : null}
-
-      {shown.map((record) => (
-        <section
-          key={record.qualityRecordId}
-          data-testid="quality-record"
-          className="rounded-xl border border-line bg-surface p-pad shadow-sm"
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-heading font-semibold tracking-tight text-ink">
-              {record.productName ?? L.product}
-            </h3>
-            <span className="text-xs text-ink-muted">{record.qualityMethod}</span>
-            <span className="text-xs text-ink-muted">{L.results[record.result]}</span>
-            <span className="text-xs text-ink-muted">{record.stageName ?? L.noStage}</span>
-            <Link
-              href={`/projects/${projectId}/governance/products`}
-              data-testid="quality-product-description"
-              className="text-xs text-ink-muted underline-offset-2 hover:underline"
+        <Toolbar>
+          <label>
+            <span className="sr-only">{L.filterResult}</span>
+            <Select
+              data-testid="quality-result-filter"
+              className="w-auto"
+              value={resultFilter}
+              onChange={(e) => setResultFilter(e.target.value as "" | QualityResult)}
             >
-              {`${P.descriptionStatus}: ${
-                descriptions[record.keyDeliverableId]
-                  ? P.statuses[descriptions[record.keyDeliverableId]!]
-                  : P.notDescribed
-              }`}
-            </Link>
-            {canEdit && editingId !== record.qualityRecordId ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setEditingId(record.qualityRecordId)}
-              >
-                {L.editRecord}
-              </Button>
-            ) : null}
-            {canEdit && approvingId !== record.qualityRecordId ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setApprovingId(record.qualityRecordId)}
-              >
-                {L.approval.record}
-              </Button>
-            ) : null}
-            {canDelete ? (
-              <Button type="button" variant="ghost" onClick={() => setRemoving(record)}>
-                {L.deleteRecord}
-              </Button>
-            ) : null}
-          </div>
+              <option value="">{L.allResults}</option>
+              {QUALITY_RESULTS.map((result) => (
+                <option key={result} value={result}>
+                  {L.results[result]}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </Toolbar>
 
-          {editingId === record.qualityRecordId ? (
+        {adding ? (
+          <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+            <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newRecord}</h3>
             <QualityForm
               projectId={projectId}
-              initial={qualityFormOf(record)}
+              initial={emptyQualityForm(deliverables)}
               deliverables={deliverables}
               stages={stages}
               stakeholders={stakeholders}
               issues={issues}
               pending={pending}
-              onCancel={() => setEditingId(null)}
-              onSubmit={(form) => saveRecord(record, form)}
+              onCancel={() => setAdding(false)}
+              onSubmit={createRecord}
             />
+          </section>
+        ) : null}
+
+        {shown.length === 0 && !adding ? listEmptyState(resultFilter !== "", L.empty) : null}
+
+        {shown.map((record) => (
+          <section
+            key={record.qualityRecordId}
+            data-testid="quality-record"
+            className="rounded-xl border border-line bg-surface p-pad shadow-sm"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="text-heading font-semibold tracking-tight text-ink">
+                {record.productName ?? L.product}
+              </h3>
+              <span className="text-xs text-ink-muted">{record.qualityMethod}</span>
+              <span className="text-xs text-ink-muted">{L.results[record.result]}</span>
+              <span className="text-xs text-ink-muted">{record.stageName ?? L.noStage}</span>
+              <Link
+                href={`/projects/${projectId}/governance/products`}
+                data-testid="quality-product-description"
+                className="text-xs text-ink-muted underline-offset-2 hover:underline"
+              >
+                {`${P.descriptionStatus}: ${
+                  descriptions[record.keyDeliverableId]
+                    ? P.statuses[descriptions[record.keyDeliverableId]!]
+                    : P.notDescribed
+                }`}
+              </Link>
+              {canEdit && editingId !== record.qualityRecordId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setEditingId(record.qualityRecordId)}
+                >
+                  {L.editRecord}
+                </Button>
+              ) : null}
+              {canEdit && approvingId !== record.qualityRecordId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setApprovingId(record.qualityRecordId)}
+                >
+                  {L.approval.record}
+                </Button>
+              ) : null}
+              {canDelete ? (
+                <Button type="button" variant="ghost" onClick={() => setRemoving(record)}>
+                  {L.deleteRecord}
+                </Button>
+              ) : null}
+            </div>
+
+            {editingId === record.qualityRecordId ? (
+              <QualityForm
+                projectId={projectId}
+                initial={qualityFormOf(record)}
+                deliverables={deliverables}
+                stages={stages}
+                stakeholders={stakeholders}
+                issues={issues}
+                pending={pending}
+                onCancel={() => setEditingId(null)}
+                onSubmit={(form) => saveRecord(record, form)}
+              />
+            ) : (
+              <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.plannedDate}</dt>
+                  <dd className="text-ink">{dateValue(record.plannedDate) || L.notSet}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.completedDate}</dt>
+                  <dd className="text-ink">{dateValue(record.completedDate) || L.notSet}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.reviewer}</dt>
+                  <dd className="text-ink">{record.reviewerName ?? L.noReviewer}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.approver}</dt>
+                  <dd className="text-ink">{record.approverName ?? L.noApprover}</dd>
+                </div>
+              </dl>
+            )}
+
+            {approvingId === record.qualityRecordId ? (
+              <ApprovalForm
+                initial={approvalFormOf(record)}
+                stakeholders={stakeholders}
+                pending={pending}
+                onCancel={() => setApprovingId(null)}
+                onSubmit={(form) => approve(record, form)}
+              />
+            ) : null}
+          </section>
+        ))}
+
+        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+          <h3 className="text-heading font-semibold tracking-tight text-ink">{L.review.title}</h3>
+          <p className="mt-1 text-sm text-ink-muted">{L.review.intro}</p>
+          {review.length === 0 ? (
+            <p className="mt-3 text-sm text-ink-muted">{L.review.empty}</p>
           ) : (
-            <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.plannedDate}</dt>
-                <dd className="text-ink">{dateValue(record.plannedDate) || L.notSet}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.completedDate}</dt>
-                <dd className="text-ink">{dateValue(record.completedDate) || L.notSet}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.reviewer}</dt>
-                <dd className="text-ink">{record.reviewerName ?? L.noReviewer}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.approver}</dt>
-                <dd className="text-ink">{record.approverName ?? L.noApprover}</dd>
-              </div>
-            </dl>
-          )}
-
-          {approvingId === record.qualityRecordId ? (
-            <ApprovalForm
-              initial={approvalFormOf(record)}
-              stakeholders={stakeholders}
-              pending={pending}
-              onCancel={() => setApprovingId(null)}
-              onSubmit={(form) => approve(record, form)}
-            />
-          ) : null}
-        </section>
-      ))}
-
-      <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
-        <h3 className="text-heading font-semibold tracking-tight text-ink">{L.review.title}</h3>
-        <p className="mt-1 text-sm text-ink-muted">{L.review.intro}</p>
-        {review.length === 0 ? (
-          <p className="mt-3 text-sm text-ink-muted">{L.review.empty}</p>
-        ) : (
-          <table className="mt-3 w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-ink-muted uppercase">
-                <th scope="col" className="py-1 pr-4 font-semibold">
-                  {L.review.product}
-                </th>
-                <th scope="col" className="py-1 pr-4 font-semibold">
-                  {L.review.planned}
-                </th>
-                <th scope="col" className="py-1 pr-4 font-semibold">
-                  {L.review.completed}
-                </th>
-                <th scope="col" className="py-1 pr-4 font-semibold">
-                  {L.review.approvals}
-                </th>
-                <th scope="col" className="py-1 font-semibold">
-                  {L.review.offSpecifications}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {review.map((row) => (
-                <tr key={row.keyDeliverableId} className="border-t border-line">
-                  <td className="py-1 pr-4 text-ink">{row.productName ?? L.review.product}</td>
-                  <td className="py-1 pr-4 text-ink">{row.planned}</td>
-                  <td className="py-1 pr-4 text-ink">{row.completed}</td>
-                  <td className="py-1 pr-4 text-ink">{row.approvals}</td>
-                  <td className="py-1 text-ink">{row.offSpecifications}</td>
+            <table className="mt-3 w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-ink-muted uppercase">
+                  <th scope="col" className="py-1 pr-4 font-semibold">
+                    {L.review.product}
+                  </th>
+                  <th scope="col" className="py-1 pr-4 font-semibold">
+                    {L.review.planned}
+                  </th>
+                  <th scope="col" className="py-1 pr-4 font-semibold">
+                    {L.review.completed}
+                  </th>
+                  <th scope="col" className="py-1 pr-4 font-semibold">
+                    {L.review.approvals}
+                  </th>
+                  <th scope="col" className="py-1 font-semibold">
+                    {L.review.offSpecifications}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+              </thead>
+              <tbody>
+                {review.map((row) => (
+                  <tr key={row.keyDeliverableId} className="border-t border-line">
+                    <td className="py-1 pr-4 text-ink">{row.productName ?? L.review.product}</td>
+                    <td className="py-1 pr-4 text-ink">{row.planned}</td>
+                    <td className="py-1 pr-4 text-ink">{row.completed}</td>
+                    <td className="py-1 pr-4 text-ink">{row.approvals}</td>
+                    <td className="py-1 text-ink">{row.offSpecifications}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
 
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => (open ? null : setRemoving(null))}
-        title={L.deleteRecord}
-        body={L.deleteRecordConfirm}
-        confirmLabel={actionsMessages.delete}
-        pending={pending}
-        onConfirm={() => removing && removeRecord(removing)}
-      />
-    </div>
+        <ConfirmDialog
+          open={removing !== null}
+          onOpenChange={(open) => (open ? null : setRemoving(null))}
+          title={L.deleteRecord}
+          body={L.deleteRecordConfirm}
+          confirmLabel={actionsMessages.delete}
+          pending={pending}
+          onConfirm={() => removing && removeRecord(removing)}
+        />
+      </div>
+    </>
   );
 }

@@ -52,7 +52,7 @@ export function Panel({
       data-testid={testId}
       className={`${PANEL_SHELL} ${className ?? ""}`}
     >
-      <SectionHeading id={id} action={action}>
+      <SectionHeading id={id} action={action} inset>
         {title}
       </SectionHeading>
       <div className={PANEL_BODY}>{children}</div>

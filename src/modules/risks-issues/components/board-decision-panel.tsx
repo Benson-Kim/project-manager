@@ -220,7 +220,7 @@ export function BoardDecisionPanel({
       </fieldset>
 
       {canEdit ? (
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2 py-2">
           <Button type="submit" pending={pending} data-testid="board-decision-save">
             {risksIssues.logBoardDecision}
           </Button>

@@ -1,5 +1,8 @@
 "use client";
 
+import { PageHeader } from "@/components/ui/page-header";
+import { Toolbar } from "@/components/ui/toolbar";
+import { listEmptyState } from "@/components/ui/states";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -584,241 +587,254 @@ export function BenefitsView({
   }
 
   return (
-    <div data-testid="benefits" className="flex flex-col gap-4">
-      <p className="text-sm text-ink-muted">{L.intro}</p>
-      <ErrorSummary message={error} />
+    <>
+      <PageHeader
+        title={L.title}
+        action={
+          canCreate && !addingBenefit ? (
+            <Button type="button" variant="secondary" onClick={() => setAddingBenefit(true)}>
+              {L.newBenefit}
+            </Button>
+          ) : undefined
+        }
+      />
+      <div data-testid="benefits" className="flex flex-col gap-3">
+        <p className="text-sm text-ink-muted">{L.intro}</p>
+        <ErrorSummary message={error} />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <label>
-          <span className="sr-only">{L.filterCategory}</span>
-          <Select
-            data-testid="benefit-category-filter"
-            className="w-auto"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value as "" | BenefitCategory)}
-          >
-            <option value="">{L.allCategories}</option>
-            {BENEFIT_CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {L.categories[category]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          <span className="sr-only">{L.filterStatus}</span>
-          <Select
-            data-testid="benefit-status-filter"
-            className="w-auto"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as "" | BenefitStatus)}
-          >
-            <option value="">{L.allStatuses}</option>
-            {BENEFIT_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {L.statuses[status]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {canCreate && !addingBenefit ? (
-          <Button type="button" onClick={() => setAddingBenefit(true)}>
-            {L.newBenefit}
-          </Button>
-        ) : null}
-      </div>
-
-      {addingBenefit ? (
-        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
-          <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newBenefit}</h3>
-          <BenefitForm
-            initial={emptyBenefitForm}
-            objectives={objectives}
-            stakeholders={stakeholders}
-            pending={pending}
-            onCancel={() => setAddingBenefit(false)}
-            onSubmit={createBenefit}
-          />
-        </section>
-      ) : null}
-
-      {shownBenefits.length === 0 && !addingBenefit ? (
-        <p className="text-sm text-ink-muted">{L.empty}</p>
-      ) : null}
-
-      {shownBenefits.map((benefit) => (
-        <section
-          key={benefit.benefitId}
-          data-testid="benefit-card"
-          className="rounded-xl border border-line bg-surface p-pad shadow-sm"
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-heading font-semibold tracking-tight text-ink">{benefit.title}</h3>
-            <span className="text-xs text-ink-muted">{L.categories[benefit.category]}</span>
-            <span className="text-xs text-ink-muted">{L.statuses[benefit.status]}</span>
-            <span className="text-xs text-ink-muted">{benefit.ownerName ?? L.noOwner}</span>
-            {canEdit && editingBenefitId !== benefit.benefitId ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setEditingBenefitId(benefit.benefitId)}
-              >
-                {L.editBenefit}
-              </Button>
-            ) : null}
-            {canDelete ? (
-              <Button type="button" variant="ghost" onClick={() => setRemovingBenefit(benefit)}>
-                {L.deleteBenefit}
-              </Button>
-            ) : null}
-          </div>
-
-          {editingBenefitId === benefit.benefitId ? (
-            <BenefitForm
-              initial={benefitFormOf(benefit)}
-              objectives={objectives}
-              stakeholders={stakeholders}
-              pending={pending}
-              onCancel={() => setEditingBenefitId(null)}
-              onSubmit={(form) => saveBenefit(benefit, form)}
-            />
-          ) : (
-            <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.targetValue}</dt>
-                <dd className="text-ink">{benefit.targetValue ?? L.notSet}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.achievedToDate}</dt>
-                <dd className="text-ink">{benefit.achievedToDate ?? L.notSet}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.objective}</dt>
-                <dd className="text-ink">{benefit.objectiveText ?? L.noObjective}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.nextReviewDate}</dt>
-                <dd className="text-ink">{dateValue(benefit.nextReviewDate) || L.notSet}</dd>
-              </div>
-            </dl>
-          )}
-        </section>
-      ))}
-
-      <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
-        <h3 className="text-heading font-semibold tracking-tight text-ink">{F.title}</h3>
-        <p className="mt-1 text-sm text-ink-muted">{F.intro}</p>
-
-        <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Toolbar>
           <label>
-            <span className="sr-only">{F.filterStatus}</span>
+            <span className="sr-only">{L.filterCategory}</span>
             <Select
-              data-testid="follow-on-status-filter"
+              data-testid="benefit-category-filter"
               className="w-auto"
-              value={actionStatusFilter}
-              onChange={(e) => setActionStatusFilter(e.target.value as "" | FollowOnActionStatus)}
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as "" | BenefitCategory)}
             >
-              <option value="">{F.allStatuses}</option>
-              {FOLLOW_ON_ACTION_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {F.statuses[status]}
+              <option value="">{L.allCategories}</option>
+              {BENEFIT_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {L.categories[category]}
                 </option>
               ))}
             </Select>
           </label>
-          {canCreate && !addingAction ? (
-            <Button type="button" onClick={() => setAddingAction(true)}>
-              {F.newAction}
-            </Button>
-          ) : null}
-        </div>
+          <label>
+            <span className="sr-only">{L.filterStatus}</span>
+            <Select
+              data-testid="benefit-status-filter"
+              className="w-auto"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as "" | BenefitStatus)}
+            >
+              <option value="">{L.allStatuses}</option>
+              {BENEFIT_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {L.statuses[status]}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </Toolbar>
 
-        {addingAction ? (
-          <ActionForm
-            initial={emptyActionForm}
-            stages={stages}
-            issues={issues}
-            pending={pending}
-            onCancel={() => setAddingAction(false)}
-            onSubmit={createAction}
-          />
+        {addingBenefit ? (
+          <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+            <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newBenefit}</h3>
+            <BenefitForm
+              initial={emptyBenefitForm}
+              objectives={objectives}
+              stakeholders={stakeholders}
+              pending={pending}
+              onCancel={() => setAddingBenefit(false)}
+              onSubmit={createBenefit}
+            />
+          </section>
         ) : null}
 
-        {shownActions.length === 0 && !addingAction ? (
-          <p className="mt-3 text-sm text-ink-muted">{F.empty}</p>
-        ) : null}
+        {shownBenefits.length === 0 && !addingBenefit
+          ? listEmptyState(Boolean(categoryFilter || statusFilter), L.empty)
+          : null}
 
-        {shownActions.map((action) => (
-          <div
-            key={action.followOnActionId}
-            data-testid="follow-on-action"
-            className="mt-4 border-t border-line pt-4"
+        {shownBenefits.map((benefit) => (
+          <section
+            key={benefit.benefitId}
+            data-testid="benefit-card"
+            className="rounded-xl border border-line bg-surface p-pad shadow-sm"
           >
             <div className="flex flex-wrap items-center gap-3">
-              <h4 className="text-heading font-semibold tracking-tight text-ink">{action.title}</h4>
-              <span className="text-xs text-ink-muted">{F.statuses[action.status]}</span>
-              <span className="text-xs text-ink-muted">{action.assignedOwner ?? F.noOwner}</span>
-              <span className="text-xs text-ink-muted">
-                {dateValue(action.targetDate) || L.notSet}
-              </span>
-              {canEdit && editingActionId !== action.followOnActionId ? (
+              <h3 className="text-heading font-semibold tracking-tight text-ink">
+                {benefit.title}
+              </h3>
+              <span className="text-xs text-ink-muted">{L.categories[benefit.category]}</span>
+              <span className="text-xs text-ink-muted">{L.statuses[benefit.status]}</span>
+              <span className="text-xs text-ink-muted">{benefit.ownerName ?? L.noOwner}</span>
+              {canEdit && editingBenefitId !== benefit.benefitId ? (
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => setEditingActionId(action.followOnActionId)}
+                  onClick={() => setEditingBenefitId(benefit.benefitId)}
                 >
-                  {F.editAction}
+                  {L.editBenefit}
                 </Button>
               ) : null}
               {canDelete ? (
-                <Button type="button" variant="ghost" onClick={() => setRemovingAction(action)}>
-                  {F.deleteAction}
+                <Button type="button" variant="ghost" onClick={() => setRemovingBenefit(benefit)}>
+                  {L.deleteBenefit}
                 </Button>
               ) : null}
             </div>
-            {editingActionId === action.followOnActionId ? (
-              <ActionForm
-                initial={actionFormOf(action)}
-                stages={stages}
-                issues={issues}
+
+            {editingBenefitId === benefit.benefitId ? (
+              <BenefitForm
+                initial={benefitFormOf(benefit)}
+                objectives={objectives}
+                stakeholders={stakeholders}
                 pending={pending}
-                onCancel={() => setEditingActionId(null)}
-                onSubmit={(form) => saveAction(action, form)}
+                onCancel={() => setEditingBenefitId(null)}
+                onSubmit={(form) => saveBenefit(benefit, form)}
               />
             ) : (
-              <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+              <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
                 <div className="flex gap-2">
-                  <dt className="text-ink-muted">{F.stage}</dt>
-                  <dd className="text-ink">{action.stageName ?? F.noStage}</dd>
+                  <dt className="text-ink-muted">{L.targetValue}</dt>
+                  <dd className="text-ink">{benefit.targetValue ?? L.notSet}</dd>
                 </div>
                 <div className="flex gap-2">
-                  <dt className="text-ink-muted">{F.riskIssue}</dt>
-                  <dd className="text-ink">{action.issueDescription ?? F.noRiskIssue}</dd>
+                  <dt className="text-ink-muted">{L.achievedToDate}</dt>
+                  <dd className="text-ink">{benefit.achievedToDate ?? L.notSet}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.objective}</dt>
+                  <dd className="text-ink">{benefit.objectiveText ?? L.noObjective}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.nextReviewDate}</dt>
+                  <dd className="text-ink">{dateValue(benefit.nextReviewDate) || L.notSet}</dd>
                 </div>
               </dl>
             )}
-          </div>
+          </section>
         ))}
-      </section>
 
-      <ConfirmDialog
-        open={removingBenefit !== null}
-        onOpenChange={(open) => (open ? null : setRemovingBenefit(null))}
-        title={L.deleteBenefit}
-        body={L.deleteBenefitConfirm}
-        confirmLabel={actionsMessages.delete}
-        pending={pending}
-        onConfirm={() => removingBenefit && removeBenefit(removingBenefit)}
-      />
-      <ConfirmDialog
-        open={removingAction !== null}
-        onOpenChange={(open) => (open ? null : setRemovingAction(null))}
-        title={F.deleteAction}
-        body={F.deleteActionConfirm}
-        confirmLabel={actionsMessages.delete}
-        pending={pending}
-        onConfirm={() => removingAction && removeAction(removingAction)}
-      />
-    </div>
+        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-heading font-semibold tracking-tight text-ink">{F.title}</h3>
+            {canCreate && !addingAction ? (
+              <Button type="button" variant="secondary" onClick={() => setAddingAction(true)}>
+                {F.newAction}
+              </Button>
+            ) : null}
+          </div>
+          <p className="mt-1 text-sm text-ink-muted">{F.intro}</p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <label>
+              <span className="sr-only">{F.filterStatus}</span>
+              <Select
+                data-testid="follow-on-status-filter"
+                className="w-auto"
+                value={actionStatusFilter}
+                onChange={(e) => setActionStatusFilter(e.target.value as "" | FollowOnActionStatus)}
+              >
+                <option value="">{F.allStatuses}</option>
+                {FOLLOW_ON_ACTION_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {F.statuses[status]}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </div>
+
+          {addingAction ? (
+            <ActionForm
+              initial={emptyActionForm}
+              stages={stages}
+              issues={issues}
+              pending={pending}
+              onCancel={() => setAddingAction(false)}
+              onSubmit={createAction}
+            />
+          ) : null}
+
+          {shownActions.length === 0 && !addingAction ? (
+            <p className="mt-3 text-sm text-ink-muted">{F.empty}</p>
+          ) : null}
+
+          {shownActions.map((action) => (
+            <div
+              key={action.followOnActionId}
+              data-testid="follow-on-action"
+              className="mt-4 border-t border-line pt-4"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <h4 className="text-heading font-semibold tracking-tight text-ink">
+                  {action.title}
+                </h4>
+                <span className="text-xs text-ink-muted">{F.statuses[action.status]}</span>
+                <span className="text-xs text-ink-muted">{action.assignedOwner ?? F.noOwner}</span>
+                <span className="text-xs text-ink-muted">
+                  {dateValue(action.targetDate) || L.notSet}
+                </span>
+                {canEdit && editingActionId !== action.followOnActionId ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setEditingActionId(action.followOnActionId)}
+                  >
+                    {F.editAction}
+                  </Button>
+                ) : null}
+                {canDelete ? (
+                  <Button type="button" variant="ghost" onClick={() => setRemovingAction(action)}>
+                    {F.deleteAction}
+                  </Button>
+                ) : null}
+              </div>
+              {editingActionId === action.followOnActionId ? (
+                <ActionForm
+                  initial={actionFormOf(action)}
+                  stages={stages}
+                  issues={issues}
+                  pending={pending}
+                  onCancel={() => setEditingActionId(null)}
+                  onSubmit={(form) => saveAction(action, form)}
+                />
+              ) : (
+                <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                  <div className="flex gap-2">
+                    <dt className="text-ink-muted">{F.stage}</dt>
+                    <dd className="text-ink">{action.stageName ?? F.noStage}</dd>
+                  </div>
+                  <div className="flex gap-2">
+                    <dt className="text-ink-muted">{F.riskIssue}</dt>
+                    <dd className="text-ink">{action.issueDescription ?? F.noRiskIssue}</dd>
+                  </div>
+                </dl>
+              )}
+            </div>
+          ))}
+        </section>
+
+        <ConfirmDialog
+          open={removingBenefit !== null}
+          onOpenChange={(open) => (open ? null : setRemovingBenefit(null))}
+          title={L.deleteBenefit}
+          body={L.deleteBenefitConfirm}
+          confirmLabel={actionsMessages.delete}
+          pending={pending}
+          onConfirm={() => removingBenefit && removeBenefit(removingBenefit)}
+        />
+        <ConfirmDialog
+          open={removingAction !== null}
+          onOpenChange={(open) => (open ? null : setRemovingAction(null))}
+          title={F.deleteAction}
+          body={F.deleteActionConfirm}
+          confirmLabel={actionsMessages.delete}
+          pending={pending}
+          onConfirm={() => removingAction && removeAction(removingAction)}
+        />
+      </div>
+    </>
   );
 }

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
@@ -54,23 +53,18 @@ export default async function GovernanceLessonsPage({
   ]);
 
   return (
-    <>
-      <PageHeader title={messages.governance.lessons.title} />
-      <div className="mt-3">
-        <LessonsLogView
-          projectId={projectId}
-          lessons={lessons}
-          stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
-          issues={issues.map((issue) => ({
-            id: issue.RiskIssueId,
-            label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
-          }))}
-          canCreate={allows("governance:create")}
-          canEdit={allows("governance:update")}
-          canDelete={allows("governance:delete")}
-          today={today}
-        />
-      </div>
-    </>
+    <LessonsLogView
+      projectId={projectId}
+      lessons={lessons}
+      stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
+      issues={issues.map((issue) => ({
+        id: issue.RiskIssueId,
+        label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
+      }))}
+      canCreate={allows("governance:create")}
+      canEdit={allows("governance:update")}
+      canDelete={allows("governance:delete")}
+      today={today}
+    />
   );
 }

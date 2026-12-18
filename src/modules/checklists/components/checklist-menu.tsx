@@ -1,33 +1,28 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { buttonClass } from "@/components/ui/button-styles";
-import { Chevron } from "@/components/ui/chevron";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { BinIcon } from "@/components/ui/action-icons";
 import { Dialog } from "@/components/ui/dialog";
-import { ErrorSummary } from "@/components/ui/form/error-summary";
-import { Menu, MenuButton } from "@/components/ui/menu";
+import { DeleteRecordDialog, useRecordDialogs } from "@/components/ui/record-dialogs";
+import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
 import { checklists as checklistMessages } from "@/lib/messages/boards";
-import { actions, confirmDelete } from "@/lib/messages/common";
+import { actions, rowActions } from "@/lib/messages/common";
 import { BoardFromChecklistForm } from "@/modules/boards/components/board-from-checklist-form";
-import { firstError } from "@/lib/action-error";
 import { deleteChecklistAction } from "../actions";
 import type { Checklist } from "../schemas/checklist";
 import { ChecklistForm } from "./checklist-form";
-import { notifySaved } from "@/lib/cross-window";
 
 const M = checklistMessages;
 
-type Open = "new" | "rename" | "delete" | "board" | null;
-
-/** Switches between the project's checklists, and creates, renames or deletes one. */
+/** Switches between the project's checklists; what can be done to the open one sits beside its name. */
 export function ChecklistMenu({
   projectId,
   checklists,
   current,
   can,
-}: {
+  middle,
+  end,
+}: SwitcherSlots & {
   projectId: number;
   checklists: readonly Checklist[];
   current: Checklist;
@@ -35,98 +30,75 @@ export function ChecklistMenu({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [open, setOpen] = useState<Open>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  const show = (which: Open) => {
-    setError(null);
-    setOpen(which);
-  };
-  const toggle = (which: Exclude<Open, null>) => (isOpen: boolean) => show(isOpen ? which : null);
-
-  const remove = () =>
-    startTransition(async () => {
-      const result = await deleteChecklistAction({
-        checklistId: current.ChecklistId,
-        rowVer: current.RowVer,
-      });
-      if (!result.ok) return setError(firstError(result.error));
-      notifySaved();
-      setOpen(null);
-      router.push(pathname);
-    });
+  const { show, close, dialog } = useRecordDialogs<"new" | "rename" | "board" | "delete">();
 
   return (
     <>
-      <Menu
+      <RecordSwitcher
         label={M.picker}
-        align="start"
+        middle={middle}
+        end={end}
         testId="checklist-menu"
-        trigger={
-          <>
-            {current.Name}
-            <Chevron />
-          </>
-        }
-        triggerClassName={buttonClass("secondary")}
-      >
-        {checklists.map((each) => (
-          <MenuButton
-            key={each.ChecklistId}
-            checked={each.ChecklistId === current.ChecklistId}
-            testId="checklist-item"
-            onClick={() => router.push(`${pathname}?checklist=${each.ChecklistId}`)}
-          >
-            {each.Name}
-          </MenuButton>
-        ))}
-        {can.create ? (
-          <MenuButton testId="checklist-new" onClick={() => show("new")}>
-            {M.newChecklist}
-          </MenuButton>
-        ) : null}
-        {can.update ? (
-          <MenuButton testId="checklist-rename" onClick={() => show("rename")}>
-            {M.rename}
-          </MenuButton>
-        ) : null}
-        {can.makeBoard ? (
-          <MenuButton testId="checklist-board" onClick={() => show("board")}>
-            {M.makeBoard}
-          </MenuButton>
-        ) : null}
-        {can.delete ? (
-          <MenuButton testId="checklist-delete" onClick={() => show("delete")}>
-            {M.delete}
-          </MenuButton>
-        ) : null}
-      </Menu>
-      <Dialog open={open === "board"} onOpenChange={toggle("board")} title={M.makeBoardTitle}>
+        itemTestId="checklist-item"
+        current={{ id: current.ChecklistId, name: current.Name }}
+        records={checklists.map((each) => ({
+          id: each.ChecklistId,
+          name: each.Name,
+          href: `${pathname}?checklist=${each.ChecklistId}`,
+        }))}
+        onRename={can.update ? () => show("rename") : undefined}
+        create={{
+          id: "new",
+          label: M.newChecklist,
+          testId: "checklist-new",
+          hidden: !can.create,
+          run: () => show("new"),
+        }}
+        actions={[
+          {
+            id: "board",
+            label: M.makeBoard,
+            testId: "checklist-board",
+            hidden: !can.makeBoard,
+            run: () => show("board"),
+          },
+          {
+            id: "delete",
+            label: actions.delete,
+            name: rowActions.of(actions.delete, M.entity, current.Name),
+            icon: <BinIcon />,
+            tone: "danger",
+            iconOnly: true,
+            testId: "checklist-delete",
+            hidden: !can.delete,
+            run: () => show("delete"),
+          },
+        ]}
+      />
+      <Dialog {...dialog("board")} title={M.makeBoardTitle}>
         <BoardFromChecklistForm
           projectId={projectId}
           checklistId={current.ChecklistId}
           defaultName={current.Name}
-          onDone={() => setOpen(null)}
+          onDone={close}
         />
       </Dialog>
-      <Dialog open={open === "new"} onOpenChange={toggle("new")} title={M.createTitle}>
-        <ChecklistForm projectId={projectId} onDone={() => setOpen(null)} />
+      <Dialog {...dialog("new")} title={M.createTitle}>
+        <ChecklistForm projectId={projectId} onDone={close} />
       </Dialog>
-      <Dialog open={open === "rename"} onOpenChange={toggle("rename")} title={M.renameTitle}>
-        <ChecklistForm projectId={projectId} rename={current} onDone={() => setOpen(null)} />
+      <Dialog {...dialog("rename")} title={M.renameTitle}>
+        <ChecklistForm projectId={projectId} rename={current} onDone={close} />
       </Dialog>
-      <ConfirmDialog
-        open={open === "delete"}
-        onOpenChange={toggle("delete")}
-        title={confirmDelete.title(M.entity, current.Name)}
+      <DeleteRecordDialog
+        {...dialog("delete")}
+        entity={M.entity}
+        name={current.Name}
         body={M.deletePrompt(current.Name)}
-        confirmLabel={actions.delete}
-        onConfirm={remove}
-        pending={pending}
-      >
-        <ErrorSummary message={error} />
-      </ConfirmDialog>
+        onDelete={() =>
+          deleteChecklistAction({ checklistId: current.ChecklistId, rowVer: current.RowVer })
+        }
+        onDeleted={() => router.push(pathname)}
+      />
     </>
   );
 }
