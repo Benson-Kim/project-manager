@@ -307,6 +307,10 @@ test("full page keeps the column headers in view while a long register scrolls",
 }) => {
   const stamp = Date.now();
   const text = `E2E long register ${stamp}`;
+  // The list pinned over the app, not the browser's own full screen: that window cannot be resized.
+  await page.addInitScript(() =>
+    Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false }),
+  );
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(`${REGISTER}&q=${stamp}`);
   for (let i = 1; i <= 8; i++) await enterRequirement(page, "BR", `${text} ${i}`);
