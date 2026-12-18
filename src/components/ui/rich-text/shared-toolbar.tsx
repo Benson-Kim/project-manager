@@ -87,7 +87,7 @@ export function SharedEditorToolbar({ inline = false }: { inline?: boolean } = {
       className={
         inline
           ? "contents print:hidden"
-          : "sticky top-[var(--editor-toolbar-top,0px)] z-20 rounded-md border border-line bg-surface print:hidden"
+          : "sticky top-[var(--editor-toolbar-top,0px)] z-20 rounded-md border border-line bg-surface empty:hidden print:hidden"
       }
       data-testid="shared-toolbar"
     >

@@ -143,12 +143,14 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         }
       />
       {health ? (
-        <ProjectHealthBanner
-          projectId={projectId}
-          summary={health}
-          canReadReports={allows("governance:read")}
-          canCreateReport={allows("governance:create")}
-        />
+        <div className="mt-2">
+          <ProjectHealthBanner
+            projectId={projectId}
+            summary={health}
+            canReadReports={allows("governance:read")}
+            canCreateReport={allows("governance:create")}
+          />
+        </div>
       ) : null}
       {reconciliation && reconciliation.financials.length > 0 ? (
         <div className="mb-6">

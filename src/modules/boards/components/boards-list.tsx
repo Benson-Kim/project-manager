@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { DataView } from "@/components/ui/data-view/data-view";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { ProjectFilter } from "@/components/ui/data-view/project-filter";
+import { PageHeader } from "@/components/ui/page-header";
 import { Toolbar } from "@/components/ui/toolbar";
 import { Button } from "@/components/ui/button";
 import { boards as boardsMessages } from "@/lib/messages/boards";
@@ -44,11 +45,18 @@ export function BoardsList({
   const boardHref = (id: number) =>
     scoped ? `/projects/${projectId}/boards/${id}` : `/boards/${id}`;
   const add = allowCreate ? (
-    <Button onClick={() => setCreating(true)}>{M.newBoard}</Button>
+    <Button variant="secondary" onClick={() => setCreating(true)}>
+      {M.newBoard}
+    </Button>
   ) : undefined;
   return (
     <>
-      <header className="flex items-center justify-end gap-3 py-4">{add}</header>
+      {/* The app bar titles /boards; a project's page has its own title row. */}
+      {scoped ? (
+        <PageHeader title={M.title} action={add} />
+      ) : (
+        <h1 className="sr-only">{M.title}</h1>
+      )}
       <DataView
         moduleKey="boards"
         rows={rows}
@@ -100,6 +108,7 @@ export function BoardsList({
           <Toolbar>
             <SearchInput />
             {!scoped ? <ProjectFilter options={projects} /> : null}
+            {scoped ? null : add}
             {toggle}
           </Toolbar>
         )}

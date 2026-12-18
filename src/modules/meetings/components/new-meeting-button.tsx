@@ -29,7 +29,7 @@ export function NewMeetingButton({ projectId }: { projectId: number }) {
     });
 
   return (
-    <Button pending={pending} onClick={create} data-testid="new-meeting">
+    <Button variant="secondary" pending={pending} onClick={create} data-testid="new-meeting">
       {meetingsMessages.newMeeting}
     </Button>
   );

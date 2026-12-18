@@ -4,6 +4,7 @@ import { messages } from "../src/lib/messages";
 import { markup } from "../src/lib/messages/diagrams";
 import { closeAlarmToast } from "./support/alarms";
 import { caretAt } from "./support/editor";
+import { action } from "./support/tools";
 
 /**
  * Notes — the notebook workspace (ADR-0084): a notebook of pages, each page a sheet where text,
@@ -313,7 +314,7 @@ test("a notebook without a project lives at /notes, keeps its pages, and only an
   await expect(page.getByTestId("note-add-page")).toBeVisible();
   await expect(page.getByTestId("note-page-delete")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await page.getByTestId("note-info").click();
+  await expect(page.getByTestId("note-print-preview")).toBeAttached();
   await expect(page.getByTestId("note-delete")).toHaveCount(0);
 
   await page.getByTestId("notes-back").click();
@@ -618,7 +619,7 @@ test("prints a notebook with each tab and its pages, and leads back to it", asyn
   await savePage(page, "Follow-up");
   const notebook = page.url();
 
-  await page.getByTestId("note-print-preview").click();
+  await (await action(page, "note-print-preview")).click();
   await expect(page.getByRole("heading", { name: M.printPreview })).toBeVisible();
   await page.getByTestId("note-print-link").click();
   await page.waitForURL(`${notebook}/print`);
@@ -782,8 +783,7 @@ async function statusOf(page: Page, url: string) {
 async function deleteNotebook(page: Page) {
   // Delete ends the panel, in the corner where alarm toasts stand.
   await closeAlarmToast(page);
-  await page.getByTestId("note-info").click();
-  await page.getByTestId("note-delete").click();
+  await (await action(page, "note-delete")).click();
   const dialog = page.getByRole("dialog", { name: M.deleteNote });
   await dialog.getByRole("button", { name: messages.actions.delete }).click();
   await page.waitForURL(/\/notes$/);

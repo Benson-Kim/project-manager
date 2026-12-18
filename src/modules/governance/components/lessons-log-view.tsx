@@ -1,5 +1,8 @@
 "use client";
 
+import { PageHeader } from "@/components/ui/page-header";
+import { Toolbar } from "@/components/ui/toolbar";
+import { listEmptyState } from "@/components/ui/states";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -413,169 +416,180 @@ export function LessonsLogView({
   }
 
   return (
-    <div data-testid="lessons-log" className="flex flex-col gap-4">
-      <p className="text-sm text-ink-muted">{L.intro}</p>
-      <ErrorSummary message={error} />
+    <>
+      <PageHeader
+        title={L.title}
+        action={
+          canCreate && !adding ? (
+            <Button type="button" variant="secondary" onClick={() => setAdding(true)}>
+              {L.newLesson}
+            </Button>
+          ) : undefined
+        }
+      />
+      <div data-testid="lessons-log" className="flex flex-col gap-3">
+        <p className="text-sm text-ink-muted">{L.intro}</p>
+        <ErrorSummary message={error} />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <label>
-          <span className="sr-only">{L.filterAudience}</span>
-          <Select
-            data-testid="lesson-audience-filter"
-            className="w-auto"
-            value={audienceFilter}
-            onChange={(e) => setAudienceFilter(e.target.value as "" | LessonAudience)}
-          >
-            <option value="">{L.allAudiences}</option>
-            {LESSON_AUDIENCES.map((audience) => (
-              <option key={audience} value={audience}>
-                {L.audiences[audience]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          <span className="sr-only">{L.filterPolarity}</span>
-          <Select
-            data-testid="lesson-polarity-filter"
-            className="w-auto"
-            value={polarityFilter}
-            onChange={(e) => setPolarityFilter(e.target.value as "" | LessonPolarity)}
-          >
-            <option value="">{L.allPolarities}</option>
-            {LESSON_POLARITIES.map((polarity) => (
-              <option key={polarity} value={polarity}>
-                {L.polarities[polarity]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          <span className="sr-only">{L.filterActionStatus}</span>
-          <Select
-            data-testid="lesson-status-filter"
-            className="w-auto"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as "" | LessonActionStatus)}
-          >
-            <option value="">{L.allActionStatuses}</option>
-            {LESSON_ACTION_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {L.actionStatuses[status]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {canCreate && !adding ? (
-          <Button type="button" onClick={() => setAdding(true)}>
-            {L.newLesson}
-          </Button>
-        ) : null}
-      </div>
+        <Toolbar>
+          <label>
+            <span className="sr-only">{L.filterAudience}</span>
+            <Select
+              data-testid="lesson-audience-filter"
+              className="w-auto"
+              value={audienceFilter}
+              onChange={(e) => setAudienceFilter(e.target.value as "" | LessonAudience)}
+            >
+              <option value="">{L.allAudiences}</option>
+              {LESSON_AUDIENCES.map((audience) => (
+                <option key={audience} value={audience}>
+                  {L.audiences[audience]}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label>
+            <span className="sr-only">{L.filterPolarity}</span>
+            <Select
+              data-testid="lesson-polarity-filter"
+              className="w-auto"
+              value={polarityFilter}
+              onChange={(e) => setPolarityFilter(e.target.value as "" | LessonPolarity)}
+            >
+              <option value="">{L.allPolarities}</option>
+              {LESSON_POLARITIES.map((polarity) => (
+                <option key={polarity} value={polarity}>
+                  {L.polarities[polarity]}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label>
+            <span className="sr-only">{L.filterActionStatus}</span>
+            <Select
+              data-testid="lesson-status-filter"
+              className="w-auto"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as "" | LessonActionStatus)}
+            >
+              <option value="">{L.allActionStatuses}</option>
+              {LESSON_ACTION_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {L.actionStatuses[status]}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </Toolbar>
 
-      {adding ? (
-        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
-          <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newLesson}</h3>
-          <LessonForm
-            initial={emptyLessonForm(currentDay)}
-            stages={stages}
-            issues={issues}
-            pending={pending}
-            onCancel={() => setAdding(false)}
-            onSubmit={createRow}
-          />
-        </section>
-      ) : null}
-
-      {shown.length === 0 && !adding ? <p className="text-sm text-ink-muted">{L.empty}</p> : null}
-
-      {shown.map((lesson) => (
-        <section
-          key={lesson.lessonId}
-          data-testid="lesson"
-          className="rounded-xl border border-line bg-surface p-pad shadow-sm"
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-heading font-semibold tracking-tight text-ink">
-              {dateValue(lesson.dateLogged)}
-            </h3>
-            <span className="text-xs text-ink-muted">{L.polarities[lesson.polarity]}</span>
-            <span className="text-xs text-ink-muted">{L.audiences[lesson.audience]}</span>
-            <span className="text-xs text-ink-muted">{L.actionStatuses[lesson.actionStatus]}</span>
-            <span className="text-xs text-ink-muted">{lesson.stageName ?? L.noStage}</span>
-            {canEdit && editingId !== lesson.lessonId ? (
-              <Button type="button" variant="ghost" onClick={() => setEditingId(lesson.lessonId)}>
-                {L.editLesson}
-              </Button>
-            ) : null}
-            {canDelete ? (
-              <Button type="button" variant="ghost" onClick={() => setRemoving(lesson)}>
-                {L.deleteLesson}
-              </Button>
-            ) : null}
-          </div>
-
-          {editingId === lesson.lessonId ? (
+        {adding ? (
+          <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+            <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newLesson}</h3>
             <LessonForm
-              initial={lessonFormOf(lesson)}
+              initial={emptyLessonForm(currentDay)}
               stages={stages}
               issues={issues}
               pending={pending}
-              onCancel={() => setEditingId(null)}
-              onSubmit={(form) => saveRow(lesson, form)}
+              onCancel={() => setAdding(false)}
+              onSubmit={createRow}
             />
-          ) : (
-            <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-              <div className="flex gap-2 sm:col-span-2">
-                <dt className="text-ink-muted">{L.event}</dt>
-                <dd className="text-ink">{lesson.eventText}</dd>
-              </div>
-              <div className="flex gap-2 sm:col-span-2">
-                <dt className="text-ink-muted">{L.recommendations}</dt>
-                <dd className="text-ink">{lesson.recommendations}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.effect}</dt>
-                <dd className="text-ink">{lesson.effectText ?? L.notSet}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.causes}</dt>
-                <dd className="text-ink">{lesson.causesTrigger ?? L.notSet}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.earlyWarnings}</dt>
-                <dd className="text-ink">{lesson.earlyWarnings ?? L.notSet}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.loggedBy}</dt>
-                <dd className="text-ink">{lesson.loggedBy}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.actionOwner}</dt>
-                <dd className="text-ink">{lesson.actionOwner ?? L.noActionOwner}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.identifiedAsRisk}</dt>
-                <dd className="text-ink">
-                  {lesson.identifiedAsRisk
-                    ? (lesson.riskIssueDescription ?? L.wasRisk)
-                    : L.wasNotRisk}
-                </dd>
-              </div>
-            </dl>
-          )}
-        </section>
-      ))}
+          </section>
+        ) : null}
 
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => (open ? null : setRemoving(null))}
-        title={L.deleteLesson}
-        body={L.deleteLessonConfirm}
-        confirmLabel={actionsMessages.delete}
-        pending={pending}
-        onConfirm={() => removing && removeRow(removing)}
-      />
-    </div>
+        {shown.length === 0 && !adding
+          ? listEmptyState(Boolean(audienceFilter || polarityFilter || statusFilter), L.empty)
+          : null}
+
+        {shown.map((lesson) => (
+          <section
+            key={lesson.lessonId}
+            data-testid="lesson"
+            className="rounded-xl border border-line bg-surface p-pad shadow-sm"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="text-heading font-semibold tracking-tight text-ink">
+                {dateValue(lesson.dateLogged)}
+              </h3>
+              <span className="text-xs text-ink-muted">{L.polarities[lesson.polarity]}</span>
+              <span className="text-xs text-ink-muted">{L.audiences[lesson.audience]}</span>
+              <span className="text-xs text-ink-muted">
+                {L.actionStatuses[lesson.actionStatus]}
+              </span>
+              <span className="text-xs text-ink-muted">{lesson.stageName ?? L.noStage}</span>
+              {canEdit && editingId !== lesson.lessonId ? (
+                <Button type="button" variant="ghost" onClick={() => setEditingId(lesson.lessonId)}>
+                  {L.editLesson}
+                </Button>
+              ) : null}
+              {canDelete ? (
+                <Button type="button" variant="ghost" onClick={() => setRemoving(lesson)}>
+                  {L.deleteLesson}
+                </Button>
+              ) : null}
+            </div>
+
+            {editingId === lesson.lessonId ? (
+              <LessonForm
+                initial={lessonFormOf(lesson)}
+                stages={stages}
+                issues={issues}
+                pending={pending}
+                onCancel={() => setEditingId(null)}
+                onSubmit={(form) => saveRow(lesson, form)}
+              />
+            ) : (
+              <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                <div className="flex gap-2 sm:col-span-2">
+                  <dt className="text-ink-muted">{L.event}</dt>
+                  <dd className="text-ink">{lesson.eventText}</dd>
+                </div>
+                <div className="flex gap-2 sm:col-span-2">
+                  <dt className="text-ink-muted">{L.recommendations}</dt>
+                  <dd className="text-ink">{lesson.recommendations}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.effect}</dt>
+                  <dd className="text-ink">{lesson.effectText ?? L.notSet}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.causes}</dt>
+                  <dd className="text-ink">{lesson.causesTrigger ?? L.notSet}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.earlyWarnings}</dt>
+                  <dd className="text-ink">{lesson.earlyWarnings ?? L.notSet}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.loggedBy}</dt>
+                  <dd className="text-ink">{lesson.loggedBy}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.actionOwner}</dt>
+                  <dd className="text-ink">{lesson.actionOwner ?? L.noActionOwner}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.identifiedAsRisk}</dt>
+                  <dd className="text-ink">
+                    {lesson.identifiedAsRisk
+                      ? (lesson.riskIssueDescription ?? L.wasRisk)
+                      : L.wasNotRisk}
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </section>
+        ))}
+
+        <ConfirmDialog
+          open={removing !== null}
+          onOpenChange={(open) => (open ? null : setRemoving(null))}
+          title={L.deleteLesson}
+          body={L.deleteLessonConfirm}
+          confirmLabel={actionsMessages.delete}
+          pending={pending}
+          onConfirm={() => removing && removeRow(removing)}
+        />
+      </div>
+    </>
   );
 }

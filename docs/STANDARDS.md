@@ -316,6 +316,11 @@ system/light/dark via `ThemeProvider`, applied pre-paint (no flash).
   AA-verified pairings in `src/app/globals.css`).
 - Every list has one bar: `Toolbar` with search, filters, List / Grid (`Segmented`), then ⋮
   (`MoreMenu`) with Table layout, Full screen, Print and the list's own exports (`moreItems`).
+- Actions are in view ([ADR-0097](adr/ADR-0097-actions-in-view.md)). A dropdown that shows a name or
+  a value only picks one. New, Rename, the others and Delete, in that order, are buttons in the same
+  row: `RowActions`, or `RecordSwitcher` when the row switches between records. What does not fit
+  moves into the row's one ⋮, which never waits for a hover (guardrail
+  `src/tests/actions-in-view-guardrails.test.ts`).
 - Safe-area insets respected (`pb-[env(safe-area-inset-bottom)]` on bottom nav/sticky
   bars); PWA display standalone.
 - ONE navigation pattern: desktop sidebar (≥ md: logo, New project,
@@ -339,8 +344,8 @@ Saving an existing record: its Save is `SaveButton` (`src/components/ui/save-but
 filled (primary) only while something on screen differs from what was saved, and a plain,
 unavailable button otherwise. A filled button always means "changes are waiting".
 
-A document that comes as more than one file (Word, PDF, a page to print) gets one Download
-button, `DownloadMenu` (`src/components/ui/download-menu.tsx`), never a row of links.
+A document that comes in more than one form (Word, PDF, a page to print) shows each as a button on
+its row: `documentActions` (`src/components/ui/document-actions.tsx`) in `RowActions`.
 
 Rich text ([ADR-0025](adr/ADR-0025-rich-text-editor-and-sanitiser.md)): the form schema
 uses `richTextSchema({ max, required })` (`src/lib/rich-text/schema.ts`), the sheet uses

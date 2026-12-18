@@ -1,6 +1,6 @@
 "use client";
-import { Button } from "@/components/ui/button";
 import { useLookupLists } from "@/components/ui/lookup-lists";
+import type { RowAction } from "@/components/ui/row-actions";
 import { useToast } from "@/components/ui/toast";
 import { boards as boardsMessages } from "@/lib/messages/boards";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
@@ -51,7 +51,8 @@ export function KanbanStatsRow({ stats, top }: { stats: KanbanStats; top: string
  * (SearchInput, ?q=), so "Clear filters" clears it too through `onClearSearch`.
  */
 /** The board as JSON on the clipboard, in the board's top row beside its actions. */
-export function CopyJsonButton({ copyJson }: { copyJson: () => string }) {
+/** The board as text on the clipboard, as an action for the board's bar. */
+export function useCopyJson(copyJson: () => string): RowAction {
   const { toast } = useToast();
   async function copy() {
     try {
@@ -61,11 +62,12 @@ export function CopyJsonButton({ copyJson }: { copyJson: () => string }) {
       toast({ variant: "error", title: K.copyFailed });
     }
   }
-  return (
-    <Button variant="secondary" data-testid="kanban-copy-json" onClick={() => void copy()}>
-      {K.copyJson}
-    </Button>
-  );
+  return {
+    id: "copy",
+    label: K.copyJson,
+    testId: "kanban-copy-json",
+    run: () => void copy(),
+  };
 }
 
 export function KanbanFilterBar({

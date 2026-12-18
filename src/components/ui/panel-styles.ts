@@ -5,9 +5,6 @@
  * client component.
  */
 export const PANEL_SHELL =
-  "flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-surface shadow-sm [background-image:linear-gradient(to_bottom,var(--surface-raised),var(--surface)_40%)]";
+  "flex min-w-0 flex-col rounded-lg border border-line bg-surface shadow-sm [background-image:linear-gradient(to_bottom,var(--surface-raised),var(--surface)_40%)] [&>*]:mb-0";
 
 export const PANEL_BODY = "flex flex-col gap-3 px-pad py-2.5";
-
-/** Closed: the heading is the whole card, so the gap and its rule add no dead space. */
-export const PANEL_CLOSED = "gap-0 [&>*]:mb-0";

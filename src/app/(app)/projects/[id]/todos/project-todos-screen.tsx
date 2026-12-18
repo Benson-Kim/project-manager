@@ -47,10 +47,13 @@ export async function ProjectTodosScreen({
   projectId,
   raw,
   calendarOnly,
+  tabs,
 }: {
   projectId: number;
   raw: Record<string, string | string[] | undefined>;
   calendarOnly: boolean;
+  /** The Calendar section's tabs, under its title. */
+  tabs?: React.ReactNode;
 }) {
   const session = await auth.requireSession();
   const flat = flattenSearchParams(raw);
@@ -196,6 +199,7 @@ export async function ProjectTodosScreen({
         title={calendarOnly ? messages.projects.calendarSection : messages.todoItems.title}
         action={canCreate && !isCalendar ? newTodoLink : undefined}
       />
+      {tabs}
       <LookupListsScope {...lookup}>
         <TimeOffProvider days={timeOff}>
           {/* One card for every view (the prototype's workspace): the shared bar, then the view. */}

@@ -329,7 +329,7 @@ test("participants: + Member adds a new stakeholder in a pop-up on this page, as
   const panel = page.getByTestId("participants-panel");
   await panel.getByTestId("participants-add-member").click();
   const dialog = page.getByRole("dialog", { name: M.addMember });
-  const quick = dialog.getByTestId("stakeholder-quick-create");
+  const quick = dialog.getByTestId("stakeholder-quick-form");
   await quick.getByLabel(messages.stakeholders.firstName).fill("E2E");
   await quick.getByLabel(messages.stakeholders.lastName).fill(lastName);
   await quick.getByRole("button", { name: messages.actions.save }).click();

@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Select } from "@/components/ui/form/inputs";
 import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
@@ -349,18 +348,17 @@ export function ParticipantsPanel({
           </div>
         ) : null}
       </div>
-      {canAddMember ? (
-        <Dialog open={addingMember} onOpenChange={setAddingMember} title={M.addMember}>
-          <StakeholderQuickCreate
-            projectId={projectId}
-            typed=""
-            onCreated={(option) => {
-              setAddingMember(false);
-              setNewMember(option.stakeholderId);
-            }}
-            onCancel={() => setAddingMember(false)}
-          />
-        </Dialog>
+      {canAddMember && addingMember ? (
+        <StakeholderQuickCreate
+          projectId={projectId}
+          typed=""
+          title={M.addMember}
+          onCreated={(option) => {
+            setAddingMember(false);
+            setNewMember(option.stakeholderId);
+          }}
+          onCancel={() => setAddingMember(false)}
+        />
       ) : null}
 
       <div className={PANEL_BODY}>

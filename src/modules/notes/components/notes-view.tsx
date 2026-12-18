@@ -37,6 +37,7 @@ export function NotesView({
   notebookOptions,
   emptyBody = M.emptyBody,
   newItemAction,
+  newInBar = false,
 }: {
   rows: NoteListRow[];
   totalCount: number;
@@ -50,6 +51,8 @@ export function NotesView({
   notebookOptions?: readonly NotebookRow[];
   emptyBody?: string;
   newItemAction?: React.ReactNode;
+  /** Show New in the bar, on the page whose title row is the app bar. */
+  newInBar?: boolean;
 }) {
   const router = useRouter();
   const label = (row: NoteListRow) => row.Title ?? M.untitled;
@@ -132,6 +135,7 @@ export function NotesView({
           {notebookOptions && notebookOptions.length > 0 ? (
             <NotebookFilter options={notebookOptions} />
           ) : null}
+          {newInBar ? newItemAction : null}
           {viewToggle}
         </Toolbar>
       )}

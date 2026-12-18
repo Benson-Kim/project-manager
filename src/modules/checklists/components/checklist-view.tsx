@@ -460,40 +460,48 @@ export function ChecklistView({
               checklists={checklists}
               current={checklist}
               can={can}
+              middle={
+                <>
+                  <SearchInput testId="checklist-search" />
+                  {can.create ? (
+                    <AddColumnButton
+                      kinds={CHECKLIST_KINDS}
+                      onAdd={(column) =>
+                        refreshing(() =>
+                          createColumnAction({ checklistId: checklist.ChecklistId, ...column }),
+                        )()
+                      }
+                    />
+                  ) : null}
+                  {can.update && columns.length > 0 ? (
+                    <ColumnsButton
+                      columns={managed}
+                      canDelete={can.delete}
+                      onRename={(column, name) =>
+                        refreshing(() =>
+                          renameColumnAction({ columnId: column.id, name, rowVer: column.rowVer }),
+                        )()
+                      }
+                      onMove={(column, direction) =>
+                        refreshing(() =>
+                          moveColumnAction({
+                            columnId: column.id,
+                            direction,
+                            rowVer: column.rowVer,
+                          }),
+                        )()
+                      }
+                      onDelete={(column) =>
+                        refreshing(() =>
+                          deleteColumnAction({ columnId: column.id, rowVer: column.rowVer }),
+                        )()
+                      }
+                    />
+                  ) : null}
+                </>
+              }
+              end={viewToggle}
             />
-            <SearchInput testId="checklist-search" />
-            {can.create ? (
-              <AddColumnButton
-                kinds={CHECKLIST_KINDS}
-                onAdd={(column) =>
-                  refreshing(() =>
-                    createColumnAction({ checklistId: checklist.ChecklistId, ...column }),
-                  )()
-                }
-              />
-            ) : null}
-            {can.update && columns.length > 0 ? (
-              <ColumnsButton
-                columns={managed}
-                canDelete={can.delete}
-                onRename={(column, name) =>
-                  refreshing(() =>
-                    renameColumnAction({ columnId: column.id, name, rowVer: column.rowVer }),
-                  )()
-                }
-                onMove={(column, direction) =>
-                  refreshing(() =>
-                    moveColumnAction({ columnId: column.id, direction, rowVer: column.rowVer }),
-                  )()
-                }
-                onDelete={(column) =>
-                  refreshing(() =>
-                    deleteColumnAction({ columnId: column.id, rowVer: column.rowVer }),
-                  )()
-                }
-              />
-            ) : null}
-            {viewToggle}
           </Toolbar>
         )}
         filtersActive={filtersActive}

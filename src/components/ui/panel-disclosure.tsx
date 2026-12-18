@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { Chevron } from "./chevron";
 import { SectionHeading } from "./form/section-heading";
-import { PANEL_BODY, PANEL_CLOSED, PANEL_SHELL } from "./panel-styles";
+import { PANEL_BODY, PANEL_SHELL } from "./panel-styles";
 
 /**
  * The collapsible shape of Panel (use `Panel collapsible`, not this directly):
@@ -38,9 +38,9 @@ export function PanelDisclosure({
     <section
       aria-labelledby={id}
       data-testid={testId}
-      className={`${PANEL_SHELL} ${open ? "" : PANEL_CLOSED} ${className ?? ""}`}
+      className={`${PANEL_SHELL} ${className ?? ""}`}
     >
-      <SectionHeading id={id} action={action}>
+      <SectionHeading id={id} action={action} inset>
         <button
           type="button"
           aria-expanded={open}

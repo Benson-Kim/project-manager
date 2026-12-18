@@ -1,12 +1,11 @@
 "use client";
 import { useId, useState, useTransition } from "react";
+import { BinIcon, EditIcon } from "@/components/ui/action-icons";
 import { Button } from "@/components/ui/button";
-import { buttonClass } from "@/components/ui/button-styles";
-import { Chevron } from "@/components/ui/chevron";
 import { IconButton } from "@/components/ui/data-view/datasheet-cells";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
-import { Menu, MenuButton } from "@/components/ui/menu";
 import { Panel } from "@/components/ui/panel";
+import { RowActions, type RowAction } from "@/components/ui/row-actions";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { rowAllows } from "@/lib/auth/actor-access";
@@ -16,6 +15,7 @@ import {
   actions as actionsMessages,
   feedback as feedbackMessages,
   lookupLists as lookupListsMessages,
+  rowActions,
 } from "@/lib/messages/common";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import * as actions from "../actions";
@@ -28,7 +28,6 @@ import { SprintDialog } from "./sprint-dialog";
 
 const M = boardsMessages;
 const U = M.ui;
-const ROW_MENU = "min-h-control min-w-control rounded-md text-ink-muted hover:bg-surface-sunken";
 
 type Direction = "up" | "down";
 type Mode = {
@@ -46,6 +45,27 @@ type Mode = {
   id?: number;
 };
 
+/** Edit and Delete at the end of a row: an icon there, the word in ⋮. */
+const editAction = (name: string, hidden: boolean, run: () => void): RowAction => ({
+  id: "edit",
+  label: actionsMessages.edit,
+  name: `${actionsMessages.edit} ${name}`,
+  icon: <EditIcon />,
+  iconOnly: true,
+  hidden,
+  run,
+});
+const deleteAction = (name: string, hidden: boolean, run: () => void): RowAction => ({
+  id: "delete",
+  label: actionsMessages.delete,
+  name: `${actionsMessages.delete} ${name}`,
+  icon: <BinIcon />,
+  iconOnly: true,
+  tone: "danger",
+  hidden,
+  run,
+});
+
 const dates = (start: Date | null, end: Date | null) =>
   start || end ? `${formatDate(start)} – ${formatDate(end)}` : "";
 
@@ -53,17 +73,19 @@ function Row({
   name,
   detail,
   move,
-  children,
+  actions: offered,
 }: {
   name: string;
   detail: string;
   move?: { first: boolean; last: boolean; disabled: boolean; onMove: (to: Direction) => void };
-  children?: React.ReactNode;
+  actions: readonly RowAction[];
 }) {
   return (
     <li className="flex min-h-control items-center gap-1 py-1">
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{name}</p>
+      <div className="min-w-24 flex-1">
+        <p className="truncate font-medium" title={name}>
+          {name}
+        </p>
         {detail ? <p className="text-sm text-ink-muted">{detail}</p> : null}
       </div>
       {move ? (
@@ -84,11 +106,7 @@ function Row({
           </IconButton>
         </>
       ) : null}
-      {children ? (
-        <Menu label={U.actionsFor(name)} trigger="⋮" triggerClassName={ROW_MENU}>
-          {children}
-        </Menu>
-      ) : null}
+      <RowActions actions={offered} look="row" moreLabel={rowActions.more(name)} />
     </li>
   );
 }
@@ -96,9 +114,12 @@ function Row({
 export function BoardManagement({
   board,
   projects,
+  tools,
 }: {
   board: BoardView;
   projects: ProjectOption[];
+  /** The bar's less-used tools, which give way to the board's own actions. */
+  tools: readonly RowAction[];
 }) {
   const { toast } = useToast();
   const panelId = useId();
@@ -143,44 +164,52 @@ export function BoardManagement({
       >
         {U.settings}
       </Button>
-      {create ? (
-        <Menu
-          label={U.create}
-          align="start"
-          trigger={
-            <>
-              {U.create}
-              <Chevron />
-            </>
-          }
-          triggerClassName={buttonClass("secondary")}
-        >
-          {board.columns.length < MAX_BOARD_COLUMNS ? (
-            <MenuButton onClick={() => setMode({ kind: "column" })}>{U.column}</MenuButton>
-          ) : null}
-          <MenuButton onClick={() => setMode({ kind: "phase" })}>{U.phase}</MenuButton>
-          <MenuButton onClick={() => setMode({ kind: "sprint" })}>{U.sprint}</MenuButton>
-        </Menu>
-      ) : null}
-      {edit || remove ? (
-        <Menu
-          label={U.boardActions}
-          trigger="⋮"
-          triggerClassName="min-h-control min-w-control rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
-        >
-          {edit ? (
-            <MenuButton onClick={() => setMode({ kind: "board" })}>{U.editBoard}</MenuButton>
-          ) : null}
-          {remove ? (
-            <>
-              <MenuButton onClick={() => setMode({ kind: "link" })}>{U.link}</MenuButton>
-              <MenuButton onClick={() => setMode({ kind: "delete-board" })}>
-                {U.deleteBoard}
-              </MenuButton>
-            </>
-          ) : null}
-        </Menu>
-      ) : null}
+      <RowActions
+        testId="board-actions"
+        className="max-w-max grow basis-28"
+        moreLabel={rowActions.more(board.header.Name)}
+        actions={[
+          {
+            id: "column",
+            label: U.newColumn,
+            hidden: !create || board.columns.length >= MAX_BOARD_COLUMNS,
+            run: () => setMode({ kind: "column" }),
+          },
+          {
+            id: "phase",
+            label: M.newPhase,
+            hidden: !create,
+            run: () => setMode({ kind: "phase" }),
+          },
+          {
+            id: "sprint",
+            label: M.newSprint,
+            hidden: !create,
+            run: () => setMode({ kind: "sprint" }),
+          },
+          {
+            id: "edit",
+            label: U.editBoard,
+            hidden: !edit,
+            run: () => setMode({ kind: "board" }),
+          },
+          ...tools,
+          {
+            id: "link",
+            label: U.link,
+            hidden: !remove,
+            run: () => setMode({ kind: "link" }),
+          },
+          {
+            id: "delete",
+            label: U.deleteBoard,
+            icon: <BinIcon />,
+            tone: "danger",
+            hidden: !remove,
+            run: () => setMode({ kind: "delete-board" }),
+          },
+        ]}
+      />
       <div id={panelId} hidden={!open} className="w-full" aria-busy={pending}>
         <ErrorSummary message={error} />
         <div className="grid gap-4 lg:grid-cols-3">
@@ -206,20 +235,15 @@ export function BoardManagement({
                         }
                       : undefined
                   }
-                >
-                  {edit ? (
-                    <MenuButton onClick={() => setMode({ kind: "column", id: c.BoardColumnId })}>
-                      {actionsMessages.edit}
-                    </MenuButton>
-                  ) : null}
-                  {remove && board.columns.length > 1 ? (
-                    <MenuButton
-                      onClick={() => setMode({ kind: "delete-column", id: c.BoardColumnId })}
-                    >
-                      {actionsMessages.delete}
-                    </MenuButton>
-                  ) : null}
-                </Row>
+                  actions={[
+                    editAction(c.Name, !edit, () =>
+                      setMode({ kind: "column", id: c.BoardColumnId }),
+                    ),
+                    deleteAction(c.Name, !remove || board.columns.length <= 1, () =>
+                      setMode({ kind: "delete-column", id: c.BoardColumnId }),
+                    ),
+                  ]}
+                />
               ))}
             </ul>
           </Panel>
@@ -241,20 +265,15 @@ export function BoardManagement({
                           }
                         : undefined
                     }
-                  >
-                    {edit ? (
-                      <MenuButton onClick={() => setMode({ kind: "phase", id: p.BoardPhaseId })}>
-                        {actionsMessages.edit}
-                      </MenuButton>
-                    ) : null}
-                    {remove ? (
-                      <MenuButton
-                        onClick={() => setMode({ kind: "delete-phase", id: p.BoardPhaseId })}
-                      >
-                        {actionsMessages.delete}
-                      </MenuButton>
-                    ) : null}
-                  </Row>
+                    actions={[
+                      editAction(p.Name, !edit, () =>
+                        setMode({ kind: "phase", id: p.BoardPhaseId }),
+                      ),
+                      deleteAction(p.Name, !remove, () =>
+                        setMode({ kind: "delete-phase", id: p.BoardPhaseId }),
+                      ),
+                    ]}
+                  />
                 ))}
               </ul>
             ) : (
@@ -276,41 +295,37 @@ export function BoardManagement({
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                  >
-                    {edit && s.State !== "completed" ? (
-                      <MenuButton onClick={() => setMode({ kind: "sprint", id: s.BoardSprintId })}>
-                        {actionsMessages.edit}
-                      </MenuButton>
-                    ) : null}
-                    {edit && s.State === "planned" && board.header.ActiveSprintId === null ? (
-                      <MenuButton
-                        onClick={() =>
+                    actions={[
+                      {
+                        id: "start",
+                        label: M.startSprint,
+                        name: `${M.startSprint}: ${s.Name}`,
+                        disabled: pending,
+                        hidden:
+                          !edit || s.State !== "planned" || board.header.ActiveSprintId !== null,
+                        run: () =>
                           run(() =>
                             actions.startBoardSprintAction({
                               boardSprintId: s.BoardSprintId,
                               rowVer: s.RowVer,
                             }),
-                          )
-                        }
-                      >
-                        {M.startSprint}
-                      </MenuButton>
-                    ) : null}
-                    {edit && s.State === "active" ? (
-                      <MenuButton
-                        onClick={() => setMode({ kind: "complete", id: s.BoardSprintId })}
-                      >
-                        {M.completeSprint}
-                      </MenuButton>
-                    ) : null}
-                    {remove && s.State === "planned" ? (
-                      <MenuButton
-                        onClick={() => setMode({ kind: "delete-sprint", id: s.BoardSprintId })}
-                      >
-                        {actionsMessages.delete}
-                      </MenuButton>
-                    ) : null}
-                  </Row>
+                          ),
+                      },
+                      {
+                        id: "complete",
+                        label: M.completeSprint,
+                        name: `${M.completeSprint}: ${s.Name}`,
+                        hidden: !edit || s.State !== "active",
+                        run: () => setMode({ kind: "complete", id: s.BoardSprintId }),
+                      },
+                      editAction(s.Name, !edit || s.State === "completed", () =>
+                        setMode({ kind: "sprint", id: s.BoardSprintId }),
+                      ),
+                      deleteAction(s.Name, !remove || s.State !== "planned", () =>
+                        setMode({ kind: "delete-sprint", id: s.BoardSprintId }),
+                      ),
+                    ]}
+                  />
                 ))}
               </ul>
             ) : (

@@ -1153,6 +1153,7 @@ export function NotebookWorkspace({
             }
             onRenameNote={renameTreeNote}
             onDeleteNotebook={(shelf) => setShelfToDelete(shelf)}
+            onDeleteNote={() => setConfirm("note")}
             onNoteTitle={(value) => {
               if (value === noteTitle) return;
               setNoteTitle(value);
@@ -1391,7 +1392,6 @@ export function NotebookWorkspace({
                 tab={drawer}
                 note={note}
                 notebooks={notebooks}
-                onDeleteNote={() => setConfirm("note")}
                 onMoveToNotebook={moveToNotebook}
                 notebook={notebook}
                 page={page}

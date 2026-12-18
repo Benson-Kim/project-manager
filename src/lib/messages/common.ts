@@ -55,11 +55,14 @@ export const home = {
   title: "Dashboard",
 } as const;
 
+/** A document's forms, as short words on its row; the long ones name them in full. */
 export const downloads = {
-  download: "Download",
-  word: "Word document",
+  word: "Word",
+  wordOf: (document: string) => `Word document of ${document}`,
   pdf: "PDF",
-  print: "Print view",
+  pdfOf: (document: string) => `PDF of ${document}`,
+  print: "Print",
+  printOf: (document: string) => `Print view of ${document}`,
 } as const;
 
 export const downloadRefused = {
@@ -84,6 +87,15 @@ export const actions = {
   confirm: "Confirm",
   fullscreen: "Full screen",
   exitFullscreen: "Exit full screen",
+} as const;
+
+/** A record's actions on its own row: a short word to read, and the whole of it to hear. */
+export const rowActions = {
+  new: "New",
+  rename: "Rename",
+  renameHint: "Double-click or press F2 to rename",
+  of: (action: string, what: string, name: string) => `${action} ${what} ${name}`,
+  more: (name: string) => `More actions for ${name}`,
 } as const;
 
 export const errors = {
@@ -431,6 +443,7 @@ export const commonMessages = {
   downloads,
   downloadRefused,
   actions,
+  rowActions,
   errors,
   auth,
   desktopBackup,

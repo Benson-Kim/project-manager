@@ -7,14 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { usePointerDrag } from "@/components/ui/drag/use-pointer-drag";
 import { Input } from "@/components/ui/form/inputs";
-import {
-  KanbanLanes,
-  kanbanReveal,
-  kanbanTitleClass,
-  type LaneTone,
-} from "@/components/ui/kanban/kanban-lanes";
+import { KanbanLanes, kanbanTitleClass, type LaneTone } from "@/components/ui/kanban/kanban-lanes";
 import { useLookupLists } from "@/components/ui/lookup-lists";
-import { Menu, MenuButton, MenuSeparator } from "@/components/ui/menu";
+import { MenuButton, MenuSeparator, MoreMenu } from "@/components/ui/menu";
 import { useToast } from "@/components/ui/toast";
 import { rowAllows } from "@/lib/auth/actor-access";
 import { notifySaved } from "@/lib/cross-window";
@@ -234,11 +229,7 @@ function TodoCard({
           </button>
         </h3>
         {canEditRow(row) ? (
-          <Menu
-            label={B.moveCard(title)}
-            trigger="⋮"
-            triggerClassName={`relative z-10 -my-1 flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink ${kanbanReveal}`}
-          >
+          <MoreMenu label={B.moveCard(title)} look="card">
             {columns
               .filter((c) => c !== status)
               .map((c) => (
@@ -246,7 +237,7 @@ function TodoCard({
                   {B.moveToStatus(labelOf(c))}
                 </MenuButton>
               ))}
-          </Menu>
+          </MoreMenu>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">

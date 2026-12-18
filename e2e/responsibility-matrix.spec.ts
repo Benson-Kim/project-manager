@@ -5,6 +5,7 @@ import { RESPONSIBILITY_FRAMEWORKS } from "../src/modules/stakeholders/schemas/r
 import { closeAlarmToast } from "./support/alarms";
 import { openListed } from "./support/datasheet";
 import { waitForRichTextEditors } from "./support/editor";
+import { action } from "./support/tools";
 
 /**
  * Responsibility matrix on project 2, as e2e-pm. Each test makes its own deliverable, people and
@@ -290,13 +291,14 @@ test("a matrix is renamed and deleted, and the empty state returns with the last
   await createMatrix(page, matrix);
 
   const renamed = `${matrix} renamed`;
-  await page.getByTestId("responsibility-matrix-rename").click();
+  // Renamed by double-clicking its name.
+  await matrixMenu(page).dblclick();
   const rename = dialogOf(page, R.renameTitle);
   await rename.getByRole("textbox", { name: R.name }).fill(renamed);
   await rename.getByRole("button", { name: messages.actions.save }).click();
   await expect(matrixMenu(page)).toContainText(renamed);
 
-  await page.getByTestId("responsibility-matrix-delete").click();
+  await (await action(page, "responsibility-matrix-delete")).click();
   const removal = dialogOf(page, R.deleteTitle(renamed));
   await expect(removal).toContainText(R.deleteBody);
   await removal.getByRole("button", { name: R.delete, exact: true }).click();
@@ -580,7 +582,7 @@ test("on a project with no stakeholders, Add new creates one in place and adds t
   const add = page.getByTestId("responsibility-add-member");
   await add.getByRole("combobox").fill("Nadia Newcomer");
   await add.getByTestId("combobox-add-new").click();
-  const quick = page.getByTestId("stakeholder-quick-create");
+  const quick = page.getByTestId("stakeholder-quick-form");
   await expect(quick.getByLabel(S.firstName)).toHaveValue("Nadia");
   await quick.getByRole("button", { name: messages.actions.save }).click();
   await expect(quick).toHaveCount(0);

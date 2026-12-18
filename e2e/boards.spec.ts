@@ -4,6 +4,7 @@ import { listedOptions } from "./support/picker";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
 import { escapeRegExp } from "./support/datasheet";
+import { action } from "./support/tools";
 
 /**
  * Boards (ADR-0038): a project board is created inside its project, takes a card, and imports
@@ -235,7 +236,7 @@ test("Kanban: a deliverable card, its stats, filters, JSON copy and drawer", asy
   await page.getByTestId("kanban-clear").click();
   await expect(page.getByTestId("kanban-count")).toHaveText(K.showing(1));
 
-  await page.getByTestId("kanban-copy-json").click();
+  await (await action(page, "kanban-copy-json")).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(JSON.parse(copied)).toEqual([expect.objectContaining({ kind: "deliverable" })]);
   await axe(page);

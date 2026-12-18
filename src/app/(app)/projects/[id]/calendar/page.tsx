@@ -26,11 +26,11 @@ export default async function ProjectCalendarPage({
   const raw = await searchParams;
   if (raw.view === "project") return <ProjectCalendarScreen projectId={projectId} raw={raw} />;
   return (
-    <>
-      <div className="mx-auto w-full max-w-7xl">
-        <ProjectCalendarTabs projectId={projectId} current="todos" />
-      </div>
-      <ProjectTodosScreen projectId={projectId} raw={raw} calendarOnly />
-    </>
+    <ProjectTodosScreen
+      projectId={projectId}
+      raw={raw}
+      calendarOnly
+      tabs={<ProjectCalendarTabs projectId={projectId} current="todos" />}
+    />
   );
 }

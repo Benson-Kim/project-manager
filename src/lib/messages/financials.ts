@@ -381,7 +381,6 @@ export const financials = {
   budgetTab: "Budget",
   monitoringTab: "Monitoring",
   pickFinancial: "Choose a financial",
-  switchFinancial: "Switch financial",
   sections: {
     operating: "Operating fund expenditures",
     capital: "Investments: capital fund",

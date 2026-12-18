@@ -2,11 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { buttonClass } from "@/components/ui/button-styles";
-import { Chevron } from "@/components/ui/chevron";
-import { Menu, MenuLink } from "@/components/ui/menu";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
 import { PrintLink } from "@/components/ui/print-link";
+import { RecordSwitcher } from "@/components/ui/record-switcher";
 import { EmptyState } from "@/components/ui/states";
 import { auth } from "@/lib/auth/provider";
 import { uploadsEnabled } from "@/lib/env";
@@ -187,29 +186,19 @@ export async function FinancialView({
         action={
           <div className="flex flex-wrap items-center gap-2">
             {rows.length > 1 ? (
-              <Menu
-                label={M.switchFinancial}
+              <RecordSwitcher
+                label={M.title}
                 testId="switch-financial"
-                triggerClassName={buttonClass("secondary")}
-                trigger={
-                  <>
-                    {M.switchFinancial}
-                    <Chevron />
-                  </>
-                }
-              >
-                {rows.map((row) => (
-                  <MenuLink
-                    key={row.FinancialId}
-                    href={financialTabHref(projectId, tab, row.FinancialId)}
-                  >
-                    {row.Title || messages.app.untitled}
-                  </MenuLink>
-                ))}
-              </Menu>
+                current={{ id: f.id, name: f.title || messages.app.untitled }}
+                records={rows.map((row) => ({
+                  id: row.FinancialId,
+                  name: row.Title || messages.app.untitled,
+                  href: financialTabHref(projectId, tab, row.FinancialId),
+                }))}
+              />
             ) : null}
-            <QuickCalculator />
             {newFinancial}
+            <QuickCalculator />
           </div>
         }
       />

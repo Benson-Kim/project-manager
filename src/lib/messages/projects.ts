@@ -529,9 +529,16 @@ export const stakeholders = {
 
 export const responsibility = {
   title: "Responsibility",
+  entity: "matrix",
   matrix: "Matrix",
-  empty: "No responsibility matrix yet.",
-  noRows: "No rows to assign yet.",
+  empty: "No responsibility matrix yet",
+  emptyBody: "Press New to make one.",
+  noRows: "No rows to assign yet",
+  noRowsBody: {
+    WbsItem: "Each WBS item becomes a row here. Add the items first.",
+    Decision: "Each decision becomes a row here. Add the decisions first.",
+  },
+  openRows: { WbsItem: "Open the WBS", Decision: "Open decisions" },
   name: "Name",
   framework: "Framework",
   rowKind: "Rows",
@@ -570,7 +577,6 @@ export const responsibility = {
   redo: "Redo",
   matrices: "Matrices",
   newMatrix: "New matrix",
-  deleteMatrix: "Delete matrix",
   historyLabel: "change to the matrix",
   drag: (name: string) => `Drag ${name}`,
   addPersonPlaceholder: "Add person…",

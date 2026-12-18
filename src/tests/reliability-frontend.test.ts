@@ -854,14 +854,17 @@ describe("frontend reliability & fault-injection regressions", () => {
       mocks.saveWhiteboardAction.mockResolvedValue({ ok: true, data: { RowVer: 4 } });
       mocks.saveDiagramAction.mockResolvedValue({ ok: true, data: { RowVer: 7 } });
 
-      const wb = mountHook(() =>
-        useWhiteboardSave(10, 2, { elements: [], appState: {}, files: {} } as never, true),
-      );
+      const stored = vi.fn();
+      const empty = { elements: [], appState: {}, files: {} } as never;
+      const wb = mountHook(() => useWhiteboardSave(10, 2, empty, true, stored));
       await wb.current.saveNow({ elements: [{ id: "a" }], appState: {}, files: {} } as never);
       expect(mocks.saveWhiteboardAction).toHaveBeenCalledWith(
         expect.objectContaining({ whiteboardId: 10, rowVer: 2 }),
       );
       expect(wb.current.rowVer()).toBe(4);
+      expect(stored).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ elements: [{ id: "a" }] }),
+      );
 
       hookRuntime.resetAll();
       const diag = mountHook(() => useDiagramSave(20, 3, { nodes: [], edges: [] } as never, true));

@@ -126,7 +126,6 @@ export const governance = {
     title: "Product register",
     intro: "What each product must meet to be accepted, who owns it and who approves it.",
     empty: "No product descriptions yet. Describe the first product of the plan.",
-    noMatches: "No product description matches these filters.",
     noProducts: "The plan has no products yet. Add them to the work breakdown first.",
     allDescribed: "Every product of this work package already has a description.",
     newItem: "New product description",

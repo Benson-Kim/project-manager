@@ -76,8 +76,7 @@ export default async function GlobalNotesPage({
     <>
       {/* The top bar shows the title; the page still needs its heading for assistive tech. */}
       <h1 className="sr-only">{messages.notes.title}</h1>
-      {newNote ? <div className="flex justify-end pt-3">{newNote}</div> : null}
-      <div className="mt-3 flex flex-col flex-1">
+      <div className="flex flex-1 flex-col">
         <NotesView
           rows={rows}
           totalCount={rows[0]?.TotalCount ?? 0}
@@ -91,6 +90,7 @@ export default async function GlobalNotesPage({
           notebookOptions={notebooks}
           emptyBody={messages.notes.emptyBodyAll}
           newItemAction={newNote}
+          newInBar
         />
       </div>
     </>
