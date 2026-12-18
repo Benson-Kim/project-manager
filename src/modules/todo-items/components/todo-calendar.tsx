@@ -305,7 +305,7 @@ export function TodoCalendar({
    */
   exportPath: string;
 }) {
-  const { searchParams, update } = useListUrlState();
+  const { searchParams, update } = useListUrlState({ keepScroll: true });
   const addOn = (day: string | null) => update({ id: "new", day });
   const filters = {
     q: searchParams.get("q"),

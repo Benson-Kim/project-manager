@@ -120,7 +120,7 @@ export function TodoPlanner({
   projectFilterOptions?: readonly { id: number; name: string }[];
 }) {
   const router = useRouter();
-  const { searchParams, update } = useListUrlState();
+  const { searchParams, update } = useListUrlState({ keepScroll: true });
   const filters = {
     q: searchParams.get("q"),
     status: searchParams.get("status"),

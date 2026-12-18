@@ -10,7 +10,7 @@ export type CalendarMode = "month" | "planner";
 
 /** `day`, "YYYY-MM-DD", is where the other view opens: its month, or the planner's first day. */
 export function CalendarModeSwitch({ mode, day }: { mode: CalendarMode; day: string }) {
-  const { update } = useListUrlState();
+  const { update } = useListUrlState({ keepScroll: true });
   const option = (value: CalendarMode, label: string) => (
     <button
       type="button"
