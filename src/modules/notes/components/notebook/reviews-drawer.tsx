@@ -71,7 +71,6 @@ export function ReviewsDrawer({
   canUpdate,
   canDelete,
   isExternal = false,
-  onDeleteNote,
   onMoveToNotebook,
   metadata,
   onMetadata,
@@ -91,7 +90,6 @@ export function ReviewsDrawer({
   canDelete: boolean;
   isExternal?: boolean;
   notebooks: NotebookWithNotes[];
-  onDeleteNote: () => void;
   onMoveToNotebook: (notebookId: number | null) => void;
   metadata: NoteMetadataFields;
   onMetadata: (fields: NoteMetadataFields, save: boolean) => void;
@@ -160,11 +158,9 @@ export function ReviewsDrawer({
           notebooks={notebooks}
           words={words}
           canUpdate={canUpdate}
-          canDelete={canDelete}
           isExternal={isExternal}
           metadata={metadata}
           onMetadata={onMetadata}
-          onDeleteNote={onDeleteNote}
           onMoveToNotebook={onMoveToNotebook}
         />
       )}
@@ -438,11 +434,9 @@ function Metadata({
   notebooks,
   words,
   canUpdate,
-  canDelete,
   isExternal,
   metadata,
   onMetadata,
-  onDeleteNote,
   onMoveToNotebook,
 }: {
   note: NoteRow;
@@ -450,11 +444,9 @@ function Metadata({
   notebooks: NotebookWithNotes[];
   words: number;
   canUpdate: boolean;
-  canDelete: boolean;
   isExternal: boolean;
   metadata: NoteMetadataFields;
   onMetadata: (fields: NoteMetadataFields, save: boolean) => void;
-  onDeleteNote: () => void;
   onMoveToNotebook: (notebookId: number | null) => void;
 }) {
   const [tag, setTag] = useState("");
@@ -627,19 +619,6 @@ function Metadata({
             <div className="text-slate-400">{M.lastSaved}</div>
           </div>
         </div>
-
-        {canDelete ? (
-          <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onDeleteNote}
-              data-testid="note-delete"
-              className="w-full rounded-lg border border-rose-200 px-3 py-1.5 text-[11px] font-medium text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
-            >
-              {M.deleteNote}
-            </button>
-          </div>
-        ) : null}
       </div>
     </div>
   );

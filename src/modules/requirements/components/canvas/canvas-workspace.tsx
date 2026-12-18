@@ -7,6 +7,7 @@ import { useFullPage } from "@/components/shell/use-full-page";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PrintButton } from "@/components/ui/print-button";
+import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
 import { PLAIN_STYLE } from "@/lib/connector-style";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { itemConnection, linksTouching, type BranchStart } from "../../canvas/board-model";
@@ -47,6 +48,7 @@ export function CanvasWorkspace({
   linkRules,
   canEdit,
   newRequirementHref,
+  picker,
   inspector,
 }: {
   userId: number;
@@ -58,6 +60,8 @@ export function CanvasWorkspace({
   linkRules: readonly LinkRule[];
   canEdit: boolean;
   newRequirementHref?: string;
+  /** Picks the canvas, at the start of the bar. */
+  picker: ReactNode;
   inspector?: ReactNode;
 }) {
   const router = useRouter();
@@ -185,39 +189,36 @@ export function CanvasWorkspace({
           : "fixed inset-0 z-(--z-fullscreen) flex flex-col bg-surface"
       }
     >
-      <div
-        role="toolbar"
-        aria-label={M.views}
-        className={`flex justify-end gap-1 px-2 py-1 print:hidden ${
-          view === "board" ? "border-t border-line" : ""
-        }`}
-      >
-        {view === "preview" ? (
-          <>
-            {printButton}
-            {viewButton("canvas-close-preview", M.closePreview, () => setView("board"))}
-          </>
-        ) : (
-          <>
-            {view === "full"
-              ? viewButton("canvas-exit-full-page", M.exitFullPage, () => setView("board"))
-              : viewButton("canvas-full-page", M.fullPage, () => setView("full"))}
-            {viewButton("canvas-preview", M.preview, () => setView("preview"))}
-            {canEdit &&
-              viewButton(
-                "canvas-swimlanes",
-                swim.lanes ? M.swimLanes.close : M.swimLanes.open,
-                swim.lanes ? swim.leave : swim.enter,
-              )}
-            {printButton}
-          </>
-        )}
-      </div>
+      <Toolbar label={M.views} framed={view !== "board"}>
+        {view === "preview" ? null : picker}
+        <ToolbarEnd>
+          {view === "preview" ? (
+            <>
+              {printButton}
+              {viewButton("canvas-close-preview", M.closePreview, () => setView("board"))}
+            </>
+          ) : (
+            <>
+              {view === "full"
+                ? viewButton("canvas-exit-full-page", M.exitFullPage, () => setView("board"))
+                : viewButton("canvas-full-page", M.fullPage, () => setView("full"))}
+              {viewButton("canvas-preview", M.preview, () => setView("preview"))}
+              {canEdit &&
+                viewButton(
+                  "canvas-swimlanes",
+                  swim.lanes ? M.swimLanes.close : M.swimLanes.open,
+                  swim.lanes ? swim.leave : swim.enter,
+                )}
+              {printButton}
+            </>
+          )}
+        </ToolbarEnd>
+      </Toolbar>
       <div
         data-canvas-panes
         className={`grid min-h-0 flex-1 grid-cols-1 ${
           view === "board"
-            ? "border-t border-line lg:h-[calc(100dvh-12.5rem)] lg:flex-none lg:grid-rows-[minmax(0,1fr)]"
+            ? "lg:h-[calc(100dvh-12.5rem)] lg:flex-none lg:grid-rows-[minmax(0,1fr)]"
             : ""
         } ${inspector ? "lg:grid-cols-[20rem_1fr_22rem]" : "lg:grid-cols-[20rem_1fr]"}`}
       >

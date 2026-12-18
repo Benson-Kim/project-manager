@@ -5,6 +5,7 @@ import { RESPONSIBILITY_FRAMEWORKS } from "../src/modules/stakeholders/schemas/r
 import { closeAlarmToast } from "./support/alarms";
 import { openListed } from "./support/datasheet";
 import { waitForRichTextEditors } from "./support/editor";
+import { action } from "./support/tools";
 
 /**
  * Responsibility matrix on project 2, as e2e-pm. Each test makes its own deliverable, people and
@@ -73,7 +74,7 @@ async function createMatrix(
   projectId = "2",
 ): Promise<void> {
   await page.goto(`/projects/${projectId}/responsibility`);
-  await page.getByTestId("responsibility-matrix-new").click();
+  await (await action(page, "responsibility-matrix-new")).click();
   const dialog = dialogOf(page, R.newMatrix);
   await dialog.getByTestId("responsibility-new-name").fill(name);
   await dialog.getByTestId("responsibility-new-framework").selectOption({ label: framework.label });
@@ -290,18 +291,18 @@ test("a matrix is renamed and deleted, and the empty state returns with the last
   await createMatrix(page, matrix);
 
   const renamed = `${matrix} renamed`;
-  await page.getByTestId("responsibility-matrix-rename").click();
+  await (await action(page, "responsibility-matrix-rename")).click();
   const rename = dialogOf(page, R.renameTitle);
   await rename.getByRole("textbox", { name: R.name }).fill(renamed);
   await rename.getByRole("button", { name: messages.actions.save }).click();
   await expect(matrixMenu(page)).toContainText(renamed);
 
-  await page.getByTestId("responsibility-matrix-delete").click();
+  await (await action(page, "responsibility-matrix-delete")).click();
   const removal = dialogOf(page, R.deleteTitle(renamed));
   await expect(removal).toContainText(R.deleteBody);
   await removal.getByRole("button", { name: R.delete, exact: true }).click();
   await expect(matrixMenu(page).filter({ hasText: renamed })).toHaveCount(0);
-  await expect(page.getByTestId("responsibility-matrix-new")).toBeVisible();
+  await expect(await action(page, "responsibility-matrix-new")).toBeVisible();
   if ((await matrixMenu(page).count()) > 0) await matrixMenu(page).click();
   await expect(
     page.getByTestId("responsibility-matrix-item").filter({ hasText: renamed }),

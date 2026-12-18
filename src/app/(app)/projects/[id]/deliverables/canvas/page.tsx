@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/states";
+import { Toolbar } from "@/components/ui/toolbar";
 import { auth } from "@/lib/auth/provider";
 import { parsePositiveInt32 } from "@/lib/parse-int32";
 import { flattenSearchParams } from "@/lib/list-params";
@@ -103,25 +104,21 @@ export default async function RequirementCanvasPage({
       ...extra,
     })}`;
 
+  const picker = (
+    <CanvasPicker
+      projectId={projectId}
+      listed={listed}
+      current={canvas}
+      filter={filter}
+      deliverableOptions={deliverableOptions}
+      can={{ create: canCreate, update: canEdit, delete: allows("requirements:delete") }}
+    />
+  );
+
   return (
     <>
-      <PageHeader
-        title={canvas?.Name ?? messages.requirements.canvas.title}
-        action={
-          canvases.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 print:hidden">
-              <CanvasPicker
-                projectId={projectId}
-                listed={listed}
-                current={canvas}
-                filter={filter}
-                deliverableOptions={deliverableOptions}
-                can={{ create: canCreate, update: canEdit, delete: allows("requirements:delete") }}
-              />
-            </div>
-          ) : undefined
-        }
-      />
+      <PageHeader title={canvas?.Name ?? messages.requirements.canvas.title} />
+      {!canvas && canvases.length > 0 ? <Toolbar>{picker}</Toolbar> : null}
       {canvas ? (
         <>
           <CanvasWorkspace
@@ -134,6 +131,7 @@ export default async function RequirementCanvasPage({
             links={links}
             linkRules={linkRules}
             canEdit={canEdit}
+            picker={picker}
             newRequirementHref={canCreate ? canvasHref({ id: "new" }) : undefined}
             inspector={
               inspected && inspectedLinks ? (
@@ -168,27 +166,29 @@ export default async function RequirementCanvasPage({
           />
         </>
       ) : (
-        <EmptyState
-          title={
-            canvases.length > 0
-              ? messages.requirements.canvas.noneForWbs
-              : messages.requirements.canvas.none
-          }
-          body={
-            canCreate && canvases.length === 0 ? messages.requirements.canvas.noneBody : undefined
-          }
-          action={
-            canCreate ? (
-              <div className="sm:w-80">
-                <CanvasForm
-                  projectId={projectId}
-                  deliverableOptions={deliverableOptions}
-                  defaultWbsId={defaultWbsFor(filter)}
-                />
-              </div>
-            ) : undefined
-          }
-        />
+        <div className="mt-3">
+          <EmptyState
+            title={
+              canvases.length > 0
+                ? messages.requirements.canvas.noneForWbs
+                : messages.requirements.canvas.none
+            }
+            body={
+              canCreate && canvases.length === 0 ? messages.requirements.canvas.noneBody : undefined
+            }
+            action={
+              canCreate ? (
+                <div className="sm:w-80">
+                  <CanvasForm
+                    projectId={projectId}
+                    deliverableOptions={deliverableOptions}
+                    defaultWbsId={defaultWbsFor(filter)}
+                  />
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
       )}
     </>
   );

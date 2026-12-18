@@ -13,3 +13,16 @@ export async function tool(page: Page, testId: string): Promise<Locator> {
   }
   return target;
 }
+
+/**
+ * One of a row's actions by its test id (ADR-0097): the button in the row, or the item in the
+ * row's ⋮ when the row is too narrow for it. Opens ⋮ first when that is where it is.
+ */
+export async function action(page: Page, testId: string): Promise<Locator> {
+  const target = page.getByTestId(testId);
+  await target.waitFor({ state: "attached" });
+  const row = page.locator('[data-row-actions="fitted"]').filter({ has: target });
+  await row.waitFor({ state: "attached" });
+  if (!(await target.isVisible())) await row.locator('button[aria-haspopup="menu"]').click();
+  return target;
+}

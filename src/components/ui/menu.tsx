@@ -21,7 +21,9 @@ const ITEM = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox
 export const CLOSES = '[role="menuitem"], [role="menuitemradio"]';
 
 export function menuItemsIn(root: HTMLElement | null) {
-  return Array.from(root?.querySelectorAll<HTMLElement>(ITEM) ?? []);
+  return Array.from(root?.querySelectorAll<HTMLElement>(ITEM) ?? []).filter(
+    (item) => !item.matches(":disabled"),
+  );
 }
 
 /** Up and down arrows move focus through the items, stopping at either end; Home and End jump to them. */
@@ -134,21 +136,32 @@ export function Menu({
   );
 }
 
-/** The ⋮ at the end of a bar: the view's less-used tools, in the same place on every list. */
+const MORE_LOOK = {
+  bar: "size-control border border-line",
+  row: "size-mini",
+  card: "relative z-10 -my-1 size-6",
+} as const;
+
+/**
+ * The ⋮ that holds what does not fit: at the end of a bar or a list's row, or on a card, where it
+ * is always in view (ADR-0097).
+ */
 export function MoreMenu({
   label = listMessages.more,
+  look = "bar",
   testId,
   children,
 }: {
   label?: string;
-  testId: string;
+  look?: keyof typeof MORE_LOOK;
+  testId?: string;
   children: React.ReactNode;
 }) {
   return (
     <Menu
       label={label}
       testId={testId}
-      triggerClassName="inline-flex size-control items-center justify-center rounded-md border border-line text-ink-muted transition-colors hover:bg-surface-raised hover:text-ink"
+      triggerClassName={`inline-flex cursor-pointer items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-raised hover:text-ink ${MORE_LOOK[look]}`}
       trigger={
         <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
           <circle cx="8" cy="3" r="1.4" />
@@ -162,45 +175,69 @@ export function MoreMenu({
   );
 }
 
-export const menuItemClass =
-  "flex min-h-control w-full items-center px-3 py-1.5 text-left text-sm text-ink first:rounded-t-lg last:rounded-b-lg transition-colors duration-(--duration-fast) hover:bg-hover";
+const menuItemBase =
+  "flex min-h-control w-full items-center px-3 py-1.5 text-left text-sm first:rounded-t-lg last:rounded-b-lg transition-colors duration-(--duration-fast) hover:bg-hover";
+
+export const menuItemClass = `${menuItemBase} text-ink`;
 
 export function MenuLink({
   href,
   download = false,
+  checked,
+  name,
+  icon,
   testId,
   children,
 }: {
   href: string;
   /** A file to save (an export) rather than a page to open. */
   download?: boolean;
+  /** One page of several, with the open one checked. */
+  checked?: boolean;
+  /** What a screen reader says, when the text alone is too short. */
+  name?: string;
+  icon?: React.ReactNode;
   testId?: string;
   children: React.ReactNode;
 }) {
+  const shared = {
+    role: checked === undefined ? "menuitem" : "menuitemradio",
+    "aria-checked": checked,
+    "aria-label": name,
+    tabIndex: -1,
+    href,
+    "data-testid": testId,
+    className: `${menuItemClass} gap-2 aria-checked:font-semibold`,
+  };
+  const content = (
+    <>
+      <MenuIcon>{icon}</MenuIcon>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+    </>
+  );
   return download ? (
-    <a
-      role="menuitem"
-      tabIndex={-1}
-      href={href}
-      download
-      data-testid={testId}
-      className={menuItemClass}
-    >
-      {children}
+    <a download {...shared}>
+      {content}
     </a>
   ) : (
-    <Link role="menuitem" tabIndex={-1} href={href} data-testid={testId} className={menuItemClass}>
-      {children}
-    </Link>
+    <Link {...shared}>{content}</Link>
   );
+}
+
+function MenuIcon({ children }: { children?: React.ReactNode }) {
+  return children ? (
+    <span className="flex size-4 shrink-0 items-center justify-center">{children}</span>
+  ) : null;
 }
 
 export function MenuButton({
   type = "button",
   onClick,
   checked,
+  name,
   icon,
   shortcut,
+  disabled,
   tone = "default",
   testId,
   children,
@@ -209,10 +246,13 @@ export function MenuButton({
   onClick?: () => void;
   /** One choice of several (a colour, a style): role=menuitemradio with aria-checked. */
   checked?: boolean;
+  /** What a screen reader says, when the text alone is too short. */
+  name?: string;
   /** A small icon before the text. */
   icon?: React.ReactNode;
   /** The key that does the same outside the menu, shown at the right, e.g. "F2" or "Del". */
   shortcut?: { label: string; keys: string };
+  disabled?: boolean;
   /** "danger" for an item that removes something. */
   tone?: "default" | "danger";
   testId?: string;
@@ -222,16 +262,16 @@ export function MenuButton({
     <button
       role={checked === undefined ? "menuitem" : "menuitemradio"}
       aria-checked={checked}
+      aria-label={name}
       aria-keyshortcuts={shortcut?.keys}
       tabIndex={-1}
       type={type}
+      disabled={disabled}
       onClick={onClick}
       data-testid={testId}
-      className={`${menuItemClass} gap-2 aria-checked:font-semibold ${tone === "danger" ? "text-danger" : ""}`}
+      className={`${menuItemBase} gap-2 aria-checked:font-semibold disabled:opacity-50 ${tone === "danger" ? "text-danger" : "text-ink"}`}
     >
-      {icon ? (
-        <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
-      ) : null}
+      <MenuIcon>{icon}</MenuIcon>
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {shortcut ? (
         <kbd aria-hidden="true" className="ml-4 shrink-0 font-sans text-xs text-ink-muted">

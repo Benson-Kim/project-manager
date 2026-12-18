@@ -32,7 +32,7 @@ test("viewer writes in the project-less shared space but cannot delete", async (
   await page.reload();
   await expect(page.getByTestId("note-title")).toHaveValue(unique);
   await expect(page.getByTestId("note-save")).toBeVisible();
-  await page.getByTestId("note-info").click();
+  await expect(page.getByTestId("note-print-preview")).toBeAttached();
   await expect(page.getByTestId("note-delete")).toHaveCount(0);
   await page.getByTestId("note-pages").click();
   await expect(page.getByTestId("note-page-delete")).toHaveCount(0);

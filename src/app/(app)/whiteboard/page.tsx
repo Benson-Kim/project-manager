@@ -54,17 +54,19 @@ export default async function SharedWhiteboardPage({
           can={can}
         />
       ) : (
-        <EmptyState
-          title={M.none}
-          body={can.create ? M.noneBodyAll : undefined}
-          action={
-            can.create ? (
-              <div className="sm:w-80">
-                <WhiteboardForm projectId={null} />
-              </div>
-            ) : undefined
-          }
-        />
+        <div className="mt-3">
+          <EmptyState
+            title={M.none}
+            body={can.create ? M.noneBodyAll : undefined}
+            action={
+              can.create ? (
+                <div className="sm:w-80">
+                  <WhiteboardForm projectId={null} />
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
       )}
     </>
   );

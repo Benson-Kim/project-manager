@@ -8,6 +8,7 @@ import { SectionHeading } from "@/components/ui/form/section-heading";
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { toDateInput } from "@/lib/format";
 import { financialControl } from "@/lib/messages/financials";
+import { datasheet } from "@/lib/messages/common";
 import { dailyActivities } from "@/lib/messages/projects";
 import type { AttachmentRow } from "@/modules/file-storage/schemas/attachment";
 import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
@@ -113,7 +114,7 @@ export function DailyActivityFormFields({
             name="activityStatusId"
             defaultValue={activity?.ActivityStatusId ? String(activity.ActivityStatusId) : ""}
           >
-            <option value="">{dailyActivities.noStatus}</option>
+            <option value="">{datasheet.noValue}</option>
           </ListSelect>
         </Field>
       </section>
@@ -157,7 +158,7 @@ export function DailyActivityFormFields({
               name="contactMethod"
               defaultValue={activity?.ContactMethod ?? ""}
             >
-              <option value="">{dailyActivities.noStatus}</option>
+              <option value="">{datasheet.noValue}</option>
             </ListSelect>
           </Field>
           <Field label={dailyActivities.taskType} name="taskType" errors={errors.taskType}>
@@ -167,7 +168,7 @@ export function DailyActivityFormFields({
               name="taskType"
               defaultValue={activity?.TaskType ?? ""}
             >
-              <option value="">{dailyActivities.allTaskTypes}</option>
+              <option value="">{datasheet.noValue}</option>
             </ListSelect>
           </Field>
         </div>

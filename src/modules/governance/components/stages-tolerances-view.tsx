@@ -1,5 +1,8 @@
 "use client";
 
+import { PageHeader } from "@/components/ui/page-header";
+import { EmptyState } from "@/components/ui/states";
+import { list as listMessages } from "@/lib/messages/common";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -435,6 +438,7 @@ export function StagesTolerancesView({
   canCreate,
   canEdit,
   canDelete,
+  transfer,
 }: {
   projectId: number;
   stages: ProjectStage[];
@@ -443,6 +447,8 @@ export function StagesTolerancesView({
   canCreate: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  /** Save a copy / Bring one in, beside New stage. */
+  transfer?: React.ReactNode;
 }) {
   const [stages, setStages] = useState(initialStages);
   const [tolerances, setTolerances] = useState(initialTolerances);
@@ -633,143 +639,156 @@ export function StagesTolerancesView({
   }
 
   return (
-    <div data-testid="stages-tolerances" className="flex flex-col gap-4">
-      <p className="text-sm text-ink-muted">{L.intro}</p>
-      <ErrorSummary message={error} />
-
-      <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
-        <h3 className="text-heading font-semibold tracking-tight text-ink">
-          {L.tolerance.projectScope}
-        </h3>
-        <TolerancePanel
-          tolerance={toleranceOf.get("project") ?? null}
-          reading={readingFor("project", null)}
-          open={editingToleranceFor === "project"}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          pending={pending}
-          onEdit={() => setEditingToleranceFor("project")}
-          onCancel={() => setEditingToleranceFor(null)}
-          onSave={(form) => saveTolerance("project", form)}
-          onRemove={removeTolerance}
-        />
-      </section>
-
-      {stages.length === 0 && !addingStage ? (
-        <p className="text-sm text-ink-muted">{L.empty}</p>
-      ) : null}
-
-      {stages.map((stage) => (
-        <section
-          key={stage.stageId}
-          data-testid="stage-card"
-          className="rounded-xl border border-line bg-surface p-pad shadow-sm"
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold text-ink-muted">
-              {L.stageNumber} {stage.stageNumber}
-            </span>
-            <h3 className="text-heading font-semibold tracking-tight text-ink">{stage.name}</h3>
-            <span className="text-xs text-ink-muted">{L.kinds[stage.stageKind]}</span>
-            <span className="text-xs text-ink-muted">{L.statuses[stage.status]}</span>
-            <span className="text-xs text-ink-muted">{L.workPackages(stage.workPackageCount)}</span>
-            {canEdit && editingStageId !== stage.stageId ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setEditingStageId(stage.stageId)}
-              >
-                {L.editStage}
-              </Button>
-            ) : null}
-            {canDelete ? (
-              <Button type="button" variant="ghost" onClick={() => removeStage(stage)}>
-                {L.deleteStage}
+    <>
+      <PageHeader
+        title={L.title}
+        action={
+          <div className="flex flex-wrap gap-2">
+            {transfer}
+            {canCreate && !addingStage ? (
+              <Button type="button" variant="secondary" onClick={() => setAddingStage(true)}>
+                {L.newStage}
               </Button>
             ) : null}
           </div>
+        }
+      />
+      <div data-testid="stages-tolerances" className="flex flex-col gap-3">
+        <p className="text-sm text-ink-muted">{L.intro}</p>
+        <ErrorSummary message={error} />
 
-          {editingStageId === stage.stageId ? (
-            <StageForm
-              initial={stageFormOf(stage)}
-              pending={pending}
-              onCancel={() => setEditingStageId(null)}
-              onSubmit={(form) => saveStage(stage, form)}
-            />
-          ) : (
-            <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.plannedStart}</dt>
-                <dd className="text-ink">{dateValue(stage.plannedStart) || L.tolerance.notSet}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-ink-muted">{L.plannedEnd}</dt>
-                <dd className="text-ink">{dateValue(stage.plannedEnd) || L.tolerance.notSet}</dd>
-              </div>
-            </dl>
-          )}
-
-          {canEdit ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <span className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
-                {L.gate.title}
-              </span>
-              <Select
-                aria-label={L.gate.decision}
-                value={stage.gateDecisionId == null ? "" : String(stage.gateDecisionId)}
-                onChange={(e) =>
-                  authorize(stage, e.target.value === "" ? null : Number(e.target.value))
-                }
-              >
-                <option value="">{L.gate.noDecision}</option>
-                {decisions.map((decision) => (
-                  <option key={decision.id} value={decision.id}>
-                    {decision.label}
-                  </option>
-                ))}
-              </Select>
-              <span className="text-xs text-ink-muted">
-                {stage.authorizedAtUtc
-                  ? `${L.gate.authorizedBy} ${dateValue(stage.authorizedAtUtc)}`
-                  : L.gate.notAuthorized}
-              </span>
-            </div>
-          ) : null}
-
+        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+          <h3 className="text-heading font-semibold tracking-tight text-ink">
+            {L.tolerance.projectScope}
+          </h3>
           <TolerancePanel
-            tolerance={toleranceOf.get(stage.stageId) ?? null}
-            reading={readingFor(stage.stageId, stage)}
-            open={editingToleranceFor === stage.stageId}
+            tolerance={toleranceOf.get("project") ?? null}
+            reading={readingFor("project", null)}
+            open={editingToleranceFor === "project"}
             canEdit={canEdit}
             canDelete={canDelete}
             pending={pending}
-            onEdit={() => setEditingToleranceFor(stage.stageId)}
+            onEdit={() => setEditingToleranceFor("project")}
             onCancel={() => setEditingToleranceFor(null)}
-            onSave={(form) => saveTolerance(stage.stageId, form)}
+            onSave={(form) => saveTolerance("project", form)}
             onRemove={removeTolerance}
           />
         </section>
-      ))}
 
-      {canCreate ? (
-        addingStage ? (
-          <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
-            <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newStage}</h3>
-            <StageForm
-              initial={emptyStageForm}
+        {stages.length === 0 && !addingStage ? (
+          <EmptyState title={listMessages.emptyTitle} body={L.empty} />
+        ) : null}
+
+        {stages.map((stage) => (
+          <section
+            key={stage.stageId}
+            data-testid="stage-card"
+            className="rounded-xl border border-line bg-surface p-pad shadow-sm"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-semibold text-ink-muted">
+                {L.stageNumber} {stage.stageNumber}
+              </span>
+              <h3 className="text-heading font-semibold tracking-tight text-ink">{stage.name}</h3>
+              <span className="text-xs text-ink-muted">{L.kinds[stage.stageKind]}</span>
+              <span className="text-xs text-ink-muted">{L.statuses[stage.status]}</span>
+              <span className="text-xs text-ink-muted">
+                {L.workPackages(stage.workPackageCount)}
+              </span>
+              {canEdit && editingStageId !== stage.stageId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setEditingStageId(stage.stageId)}
+                >
+                  {L.editStage}
+                </Button>
+              ) : null}
+              {canDelete ? (
+                <Button type="button" variant="ghost" onClick={() => removeStage(stage)}>
+                  {L.deleteStage}
+                </Button>
+              ) : null}
+            </div>
+
+            {editingStageId === stage.stageId ? (
+              <StageForm
+                initial={stageFormOf(stage)}
+                pending={pending}
+                onCancel={() => setEditingStageId(null)}
+                onSubmit={(form) => saveStage(stage, form)}
+              />
+            ) : (
+              <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.plannedStart}</dt>
+                  <dd className="text-ink">
+                    {dateValue(stage.plannedStart) || L.tolerance.notSet}
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-ink-muted">{L.plannedEnd}</dt>
+                  <dd className="text-ink">{dateValue(stage.plannedEnd) || L.tolerance.notSet}</dd>
+                </div>
+              </dl>
+            )}
+
+            {canEdit ? (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <span className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
+                  {L.gate.title}
+                </span>
+                <Select
+                  aria-label={L.gate.decision}
+                  value={stage.gateDecisionId == null ? "" : String(stage.gateDecisionId)}
+                  onChange={(e) =>
+                    authorize(stage, e.target.value === "" ? null : Number(e.target.value))
+                  }
+                >
+                  <option value="">{L.gate.noDecision}</option>
+                  {decisions.map((decision) => (
+                    <option key={decision.id} value={decision.id}>
+                      {decision.label}
+                    </option>
+                  ))}
+                </Select>
+                <span className="text-xs text-ink-muted">
+                  {stage.authorizedAtUtc
+                    ? `${L.gate.authorizedBy} ${dateValue(stage.authorizedAtUtc)}`
+                    : L.gate.notAuthorized}
+                </span>
+              </div>
+            ) : null}
+
+            <TolerancePanel
+              tolerance={toleranceOf.get(stage.stageId) ?? null}
+              reading={readingFor(stage.stageId, stage)}
+              open={editingToleranceFor === stage.stageId}
+              canEdit={canEdit}
+              canDelete={canDelete}
               pending={pending}
-              onCancel={() => setAddingStage(false)}
-              onSubmit={createStage}
+              onEdit={() => setEditingToleranceFor(stage.stageId)}
+              onCancel={() => setEditingToleranceFor(null)}
+              onSave={(form) => saveTolerance(stage.stageId, form)}
+              onRemove={removeTolerance}
             />
           </section>
-        ) : (
-          <div>
-            <Button type="button" onClick={() => setAddingStage(true)}>
-              {L.newStage}
-            </Button>
-          </div>
-        )
-      ) : null}
-    </div>
+        ))}
+
+        {canCreate ? (
+          addingStage ? (
+            <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+              <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newStage}</h3>
+              <StageForm
+                initial={emptyStageForm}
+                pending={pending}
+                onCancel={() => setAddingStage(false)}
+                onSubmit={createStage}
+              />
+            </section>
+          ) : null
+        ) : null}
+      </div>
+    </>
   );
 }

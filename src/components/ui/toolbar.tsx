@@ -1,20 +1,36 @@
 import { app as appMessages } from "@/lib/messages/common";
 
 /**
- * The one bar over every list (the to-do views' look): search and filters first, then the view
- * switch and ⋮ at the right end. One row where it fits, more where it does not, so no control is
+ * The one bar over every list and workspace (the to-do views' look): what picks and filters first,
+ * then the view tools at the right end (<ToolbarEnd>), lined up with the page title. One row where it fits, more where it does not, so no control is
  * drawn over another. Sticks under the app header, or at the top while a full-screen view hides
  * that header (app-shell.tsx).
  */
-export function Toolbar({ testId, children }: { testId?: string; children: React.ReactNode }) {
+export function Toolbar({
+  testId,
+  label = appMessages.filterAndSearch,
+  framed = false,
+  children,
+}: {
+  testId?: string;
+  label?: string;
+  /** In a full-page frame with no padding of its own, so there is none to reach over. */
+  framed?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <div
       role="toolbar"
-      aria-label={appMessages.filterAndSearch}
+      aria-label={label}
       data-testid={testId}
-      className="sticky top-shell z-(--z-nav) -mx-pad flex flex-wrap items-center gap-2 rounded-t-xl border-b border-line bg-surface px-pad py-2 print:hidden [:root:fullscreen_&]:top-0 [:root[data-canvas-fullscreen]_&]:top-0"
+      className={`sticky top-shell z-(--z-nav) flex flex-wrap items-center gap-2 rounded-t-xl border-b border-line bg-surface px-pad py-2 print:hidden [:root:fullscreen_&]:top-0 [:root[data-canvas-fullscreen]_&]:top-0 ${framed ? "" : "-mx-pad"}`}
     >
       {children}
     </div>
   );
+}
+
+/** The tools at the right end of the bar. */
+export function ToolbarEnd({ children }: { children: React.ReactNode }) {
+  return <div className="ml-auto flex flex-wrap items-center gap-2">{children}</div>;
 }

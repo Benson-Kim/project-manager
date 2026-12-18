@@ -784,7 +784,7 @@ export function TodoItemSheet({
                         defaultValue={todoItem?.Status ?? ""}
                         className="text-xs"
                       >
-                        <option value="">{todoItems.allStatuses}</option>
+                        <option value="">{datasheet.noValue}</option>
                       </ListSelect>
                     </Field>
                     <Field label={todoItems.priority} name="priority" labelClassName={compactLabel}>
@@ -795,7 +795,7 @@ export function TodoItemSheet({
                         defaultValue={todoItem?.Priority ?? ""}
                         className="text-xs"
                       >
-                        <option value="">{todoItems.allPriorities}</option>
+                        <option value="">{datasheet.noValue}</option>
                       </ListSelect>
                     </Field>
                     <Field
@@ -840,7 +840,7 @@ export function TodoItemSheet({
                       name="effortHours"
                       labelClassName={compactLabel}
                     >
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         {[0.5, 1, 2, 4].map((hours) => (
                           <button
                             key={hours}

@@ -1,6 +1,7 @@
 "use client";
 
-import { Menu, MenuButton, MenuCheckbox } from "@/components/ui/menu";
+import { Menu, MenuCheckbox } from "@/components/ui/menu";
+import { RowActions } from "@/components/ui/row-actions";
 import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import type { GanttDisplay } from "./gantt-layout";
 import type { GanttDisplaySettings } from "./use-gantt-display";
@@ -36,7 +37,7 @@ const icon =
   "size-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]";
 
 /**
- * The bar under the Gantt: Add (an item or a milestone), copy a text summary
+ * The bar under the Gantt: Add item, Add milestone, copy a text summary
  * of the plan, the Critical path toggle, and the Display menu of what the cards and chart show.
  */
 export function GanttTools({
@@ -55,26 +56,25 @@ export function GanttTools({
       data-testid="gantt-tools"
       className="flex h-auto min-h-control max-w-full flex-wrap items-center gap-1 rounded-xl border border-line bg-surface px-2 py-1.5 shadow-lg print:hidden"
     >
-      {addItem.hidden ? null : (
-        <Menu
-          label={B.add}
-          align="start"
-          testId="gantt-tools-add"
-          trigger={
-            <>
-              <span aria-hidden="true">+</span> {B.add} <span aria-hidden="true">▾</span>
-            </>
-          }
-          triggerClassName="flex h-control cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-coral disabled:opacity-50"
-        >
-          <MenuButton testId="gantt-tools-add-item" onClick={addItem.run}>
-            {W.addItem}
-          </MenuButton>
-          <MenuButton testId="gantt-tools-add-milestone" onClick={addMilestone.run}>
-            {W.addMilestone}
-          </MenuButton>
-        </Menu>
-      )}
+      <RowActions
+        testId="gantt-tools-add"
+        className="max-w-max grow basis-28"
+        actions={[
+          {
+            id: "item",
+            label: W.addItem,
+            tone: "primary",
+            testId: "gantt-tools-add-item",
+            ...addItem,
+          },
+          {
+            id: "milestone",
+            label: W.addMilestone,
+            testId: "gantt-tools-add-milestone",
+            ...addMilestone,
+          },
+        ]}
+      />
       <button
         type="button"
         aria-label={B.copySummary}

@@ -1,31 +1,21 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
-import { buttonClass } from "@/components/ui/button-styles";
-import { Chevron } from "@/components/ui/chevron";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { BinIcon } from "@/components/ui/action-icons";
 import { Dialog } from "@/components/ui/dialog";
-import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Select } from "@/components/ui/form/inputs";
-import { Menu, MenuButton } from "@/components/ui/menu";
-import {
-  actions as actionsMessages,
-  confirmDelete as confirmDeleteMessages,
-} from "@/lib/messages/common";
+import { DeleteRecordDialog, useRecordDialogs } from "@/components/ui/record-dialogs";
+import { RecordSwitcher } from "@/components/ui/record-switcher";
+import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
-import { firstError } from "@/lib/action-error";
 import { deleteCanvasAction } from "../../actions";
 import { defaultWbsFor, type WbsFilter, wbsFilterParam } from "../../canvas/canvas-filter";
 import type { CanvasSummary } from "../../schemas/canvas";
 import { CanvasForm, type WbsOption } from "./create-canvas-form";
-import { notifySaved } from "@/lib/cross-window";
 
 const M = requirementsMessages.canvas;
 
-type Open = "new" | "edit" | "delete" | null;
-
-/** Switches between the listed canvases, filters them by WBS item, and creates, edits or deletes one. */
+/** Filters the canvases by WBS item and switches between them; New, Edit and Delete sit beside the name. */
 export function CanvasPicker({
   projectId,
   listed,
@@ -44,11 +34,9 @@ export function CanvasPicker({
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const [open, setOpen] = useState<Open>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { show, close, dialog } = useRecordDialogs<"new" | "edit" | "delete">();
 
-  const go = (changes: Record<string, string | null>) => {
+  const hrefWith = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(params.toString());
     next.delete("inspect");
     for (const [key, value] of Object.entries(changes)) {
@@ -56,26 +44,8 @@ export function CanvasPicker({
       else next.set(key, value);
     }
     const query = next.toString();
-    router.push(query ? `${pathname}?${query}` : pathname);
+    return query ? `${pathname}?${query}` : pathname;
   };
-
-  const show = (which: Open) => {
-    setError(null);
-    setOpen(which);
-  };
-  const toggle = (which: Exclude<Open, null>) => (isOpen: boolean) => show(isOpen ? which : null);
-
-  const remove = (canvas: CanvasSummary) =>
-    startTransition(async () => {
-      const result = await deleteCanvasAction({
-        canvasId: canvas.RequirementCanvasId,
-        rowVer: canvas.RowVer,
-      });
-      if (!result.ok) return setError(firstError(result.error));
-      notifySaved();
-      setOpen(null);
-      go({ canvas: null });
-    });
 
   return (
     <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -85,7 +55,9 @@ export function CanvasPicker({
             aria-label={M.wbsFilter}
             data-testid="canvas-wbs-filter"
             value={wbsFilterParam(filter) ?? ""}
-            onChange={(event) => go({ wbs: event.target.value || null, canvas: null })}
+            onChange={(event) =>
+              router.push(hrefWith({ wbs: event.target.value || null, canvas: null }))
+            }
           >
             <option value="">{M.allWbs}</option>
             <option value="unfiled">{M.unfiled}</option>
@@ -97,78 +69,77 @@ export function CanvasPicker({
           </Select>
         </div>
       ) : null}
-      <Menu
+      <RecordSwitcher
         label={M.canvases}
-        align="end"
         testId="canvas-picker"
-        trigger={
-          <>
-            {M.canvases}
-            <Chevron />
-          </>
-        }
-        triggerClassName={buttonClass("secondary")}
-      >
-        {listed.map((each) => (
-          <MenuButton
-            key={each.RequirementCanvasId}
-            checked={each.RequirementCanvasId === current?.RequirementCanvasId}
-            testId="canvas-picker-item"
-            onClick={() => go({ canvas: String(each.RequirementCanvasId) })}
-          >
-            {each.Name}
-          </MenuButton>
-        ))}
-        {can.create ? (
-          <MenuButton testId="canvas-new" onClick={() => show("new")}>
-            {M.newCanvas}
-          </MenuButton>
-        ) : null}
-        {current && can.update ? (
-          <MenuButton testId="canvas-edit" onClick={() => show("edit")}>
-            {M.editCanvas}
-          </MenuButton>
-        ) : null}
-        {current && can.delete ? (
-          <MenuButton testId="canvas-delete" onClick={() => show("delete")}>
-            {M.deleteCanvas}
-          </MenuButton>
-        ) : null}
-      </Menu>
-      <Dialog open={open === "new"} onOpenChange={toggle("new")} title={M.newCanvas}>
-        {open === "new" ? (
-          <CanvasForm
-            projectId={projectId}
-            deliverableOptions={deliverableOptions}
-            defaultWbsId={defaultWbsFor(filter)}
-            onSaved={() => setOpen(null)}
-          />
-        ) : null}
+        itemTestId="canvas-picker-item"
+        current={current ? { id: current.RequirementCanvasId, name: current.Name } : null}
+        records={listed.map((each) => ({
+          id: each.RequirementCanvasId,
+          name: each.Name,
+          href: hrefWith({ canvas: String(each.RequirementCanvasId) }),
+        }))}
+        actions={[
+          {
+            id: "new",
+            label: rowActions.new,
+            name: M.newCanvas,
+            testId: "canvas-new",
+            hidden: !can.create,
+            run: () => show("new"),
+          },
+          {
+            id: "edit",
+            label: actionsMessages.edit,
+            name: rowActions.of(actionsMessages.edit, M.entity, current?.Name ?? ""),
+            testId: "canvas-edit",
+            hidden: !current || !can.update,
+            run: () => show("edit"),
+          },
+          {
+            id: "delete",
+            label: actionsMessages.delete,
+            name: rowActions.of(actionsMessages.delete, M.entity, current?.Name ?? ""),
+            icon: <BinIcon />,
+            tone: "danger",
+            testId: "canvas-delete",
+            hidden: !current || !can.delete,
+            run: () => show("delete"),
+          },
+        ]}
+      />
+      <Dialog {...dialog("new")} title={M.newCanvas}>
+        <CanvasForm
+          projectId={projectId}
+          deliverableOptions={deliverableOptions}
+          defaultWbsId={defaultWbsFor(filter)}
+          onSaved={close}
+        />
       </Dialog>
       {current ? (
         <>
-          <Dialog open={open === "edit"} onOpenChange={toggle("edit")} title={M.editCanvas}>
-            {open === "edit" ? (
-              <CanvasForm
-                key={`${current.RequirementCanvasId}:${current.RowVer}`}
-                projectId={projectId}
-                deliverableOptions={deliverableOptions}
-                canvas={current}
-                onSaved={() => setOpen(null)}
-              />
-            ) : null}
+          <Dialog {...dialog("edit")} title={M.editCanvas}>
+            <CanvasForm
+              key={`${current.RequirementCanvasId}:${current.RowVer}`}
+              projectId={projectId}
+              deliverableOptions={deliverableOptions}
+              canvas={current}
+              onSaved={close}
+            />
           </Dialog>
-          <ConfirmDialog
-            open={open === "delete"}
-            onOpenChange={toggle("delete")}
-            title={confirmDeleteMessages.title(M.entity, current.Name)}
+          <DeleteRecordDialog
+            {...dialog("delete")}
+            entity={M.entity}
+            name={current.Name}
             body={M.deleteBody}
-            confirmLabel={actionsMessages.delete}
-            onConfirm={() => remove(current)}
-            pending={pending}
-          >
-            <ErrorSummary message={error} />
-          </ConfirmDialog>
+            onDelete={() =>
+              deleteCanvasAction({
+                canvasId: current.RequirementCanvasId,
+                rowVer: current.RowVer,
+              })
+            }
+            onDeleted={() => router.push(hrefWith({ canvas: null }))}
+          />
         </>
       ) : null}
     </div>

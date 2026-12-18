@@ -7,16 +7,16 @@ import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { usePointerDrag } from "@/components/ui/drag/use-pointer-drag";
-import { KanbanLanes, kanbanReveal, kanbanTitleClass } from "@/components/ui/kanban/kanban-lanes";
+import { KanbanLanes, kanbanTitleClass } from "@/components/ui/kanban/kanban-lanes";
 import { useLookupLists } from "@/components/ui/lookup-lists";
-import { Menu, MenuButton } from "@/components/ui/menu";
+import { MenuButton, MoreMenu } from "@/components/ui/menu";
 import { ProjectLink } from "@/components/ui/project-link";
 import { useToast } from "@/components/ui/toast";
 import { AnchorSlot } from "@/modules/cross-links/components/anchor-slot";
 import type { ActionResult } from "@/lib/action";
 import { rowAllows } from "@/lib/auth/actor-access";
 import { boards as M } from "@/lib/messages/boards";
-import { actions, auth, errors, feedback } from "@/lib/messages/common";
+import { actions, auth, errors, feedback, rowActions } from "@/lib/messages/common";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import { deleteBoardCardAction, moveBoardCardAction, readBoardCardAction } from "../actions";
 import {
@@ -42,7 +42,7 @@ import { BoardConfirm } from "./board-confirm";
 import { BoardManagement } from "./board-management";
 import { CardDialog, CardMoveDialog } from "./card-dialog";
 import { KanbanCardBody, KanbanCardTags, hasCardTags } from "./kanban-card";
-import { CopyJsonButton, KanbanFilterBar, KanbanStatsRow } from "./kanban-toolbar";
+import { useCopyJson, KanbanFilterBar, KanbanStatsRow } from "./kanban-toolbar";
 import { FlowDrawer } from "./flow-drawer";
 import { PackageRequirementsButton } from "./package-requirements";
 import { notifySaved } from "@/lib/cross-window";
@@ -249,6 +249,7 @@ export function BoardWorkspace({
       sprints: new Map(board.sprints.map((s) => [s.BoardSprintId, s.Name])),
       assignees: assigneeNames,
     });
+  const copyAction = useCopyJson(json);
   return (
     <section className="flex min-w-0 flex-1 flex-col gap-3">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -277,7 +278,7 @@ export function BoardWorkspace({
       </header>
       {board.header.Description ? <p className="text-sm">{board.header.Description}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-auto">
+        <div className="mr-auto pr-4">
           <KanbanStatsRow stats={stats} top={topPriority} />
         </div>
         {canCreate ? (
@@ -290,12 +291,20 @@ export function BoardWorkspace({
           </Button>
         ) : null}
         {canCreate ? <PackageRequirementsButton board={board} projects={projects} /> : null}
-        <Button variant="secondary" onClick={() => router.refresh()} disabled={pending}>
-          {U.refresh}
-        </Button>
         <FlowDrawer boardId={board.header.BoardId} sprints={board.sprints} today={today} />
-        <CopyJsonButton copyJson={json} />
-        <BoardManagement board={board} projects={projects} />
+        <BoardManagement
+          board={board}
+          projects={projects}
+          tools={[
+            {
+              id: "refresh",
+              label: U.refresh,
+              disabled: pending,
+              run: () => router.refresh(),
+            },
+            copyAction,
+          ]}
+        />
       </div>
       <KanbanFilterBar
         filter={filter}
@@ -357,11 +366,7 @@ export function BoardWorkspace({
           const tagged = hasCardTags(card);
           const menu =
             canEdit || canDelete ? (
-              <Menu
-                label={U.cardActions}
-                trigger="⋮"
-                triggerClassName={`relative z-10 -my-1 flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink ${kanbanReveal}`}
-              >
+              <MoreMenu label={rowActions.more(cardLabel(card))} look="card">
                 <MenuButton onClick={() => open(card)}>{U.editCard}</MenuButton>
                 {canEdit ? (
                   <>
@@ -373,7 +378,7 @@ export function BoardWorkspace({
                 {canDelete ? (
                   <MenuButton onClick={() => setDeleting(card)}>{actions.delete}</MenuButton>
                 ) : null}
-              </Menu>
+              </MoreMenu>
             ) : null;
           return (
             <>

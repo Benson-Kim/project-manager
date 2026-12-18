@@ -141,7 +141,6 @@ export function KanbanCardBody({
 export {
   kanbanCardClass,
   kanbanDescriptionClass,
-  kanbanReveal,
   kanbanTitleClass,
 } from "@/components/ui/kanban/kanban-lanes";
 export { CardTags as KanbanCardTags };

@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 import { escapeRegExp } from "./support/datasheet";
+import { action } from "./support/tools";
 
 const M = messages.checklists;
 const B = messages.boards;
@@ -43,8 +44,7 @@ async function checklistWithItems(page: Page, name: string, items: string[]): Pr
 }
 
 async function makeBoard(page: Page, name: string, method: "kanban" | "scrum") {
-  await page.getByTestId("checklist-menu").click();
-  await page.getByTestId("checklist-board").click();
+  await (await action(page, "checklist-board")).click();
   const dialog = page.getByRole("dialog", { name: M.makeBoardTitle });
   await expect(dialog.getByTestId("checklist-board-name")).toHaveValue(name);
   await dialog.getByTestId(`checklist-board-${method}`).check();

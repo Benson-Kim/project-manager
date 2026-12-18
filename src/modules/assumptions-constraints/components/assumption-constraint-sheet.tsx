@@ -352,7 +352,7 @@ export function AssumptionConstraintSheet({
             </Field>
           </fieldset>
 
-          <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+          <div className="flex flex-wrap items-center gap-2 py-2">
             {canEdit ? (
               <Button type="submit" pending={pending} data-testid="assumption-constraint-save">
                 {actions.save}

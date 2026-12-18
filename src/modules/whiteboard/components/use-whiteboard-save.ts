@@ -9,11 +9,15 @@ export function useWhiteboardSave(
   initialRowVer: number,
   board: BoardScene,
   enabled: boolean,
+  onStored: (board: BoardScene) => void,
 ) {
   const write = useCallback(
-    (next: BoardScene, rowVer: number) =>
-      saveWhiteboardAction({ whiteboardId, board: next, rowVer }),
-    [whiteboardId],
+    async (next: BoardScene, rowVer: number) => {
+      const result = await saveWhiteboardAction({ whiteboardId, board: next, rowVer });
+      if (result.ok) onStored(next);
+      return result;
+    },
+    [whiteboardId, onStored],
   );
   return useDrawingSave({
     drawing: board,

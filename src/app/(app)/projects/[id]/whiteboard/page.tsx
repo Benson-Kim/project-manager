@@ -62,17 +62,19 @@ export default async function WhiteboardPage({
           can={can}
         />
       ) : (
-        <EmptyState
-          title={M.none}
-          body={can.create ? M.noneBody : undefined}
-          action={
-            can.create ? (
-              <div className="sm:w-80">
-                <WhiteboardForm projectId={projectId} />
-              </div>
-            ) : undefined
-          }
-        />
+        <div className="mt-3">
+          <EmptyState
+            title={M.none}
+            body={can.create ? M.noneBody : undefined}
+            action={
+              can.create ? (
+                <div className="sm:w-80">
+                  <WhiteboardForm projectId={projectId} />
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
       )}
     </>
   );

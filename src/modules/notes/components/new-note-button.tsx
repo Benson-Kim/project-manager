@@ -30,7 +30,7 @@ export function NewNoteButton({ projectId }: { projectId: number | null }) {
     });
 
   return (
-    <Button pending={pending} onClick={create} data-testid="new-note">
+    <Button variant="secondary" pending={pending} onClick={create} data-testid="new-note">
       {projectId === null ? notesMessages.newSharedNote : notesMessages.newNote}
     </Button>
   );

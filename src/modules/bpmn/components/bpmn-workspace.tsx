@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/conflict-recovery";
 import { useDragGesture } from "@/components/ui/drag/use-pointer-drag";
 import { SaveDot } from "@/components/ui/save-dot";
+import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
 import { HistoryButtons } from "@/components/undo/history-buttons";
 import { useLendHistory } from "@/components/undo/page-history";
 import { notifySaved } from "@/lib/cross-window";
@@ -272,18 +273,13 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
           : "fixed inset-0 z-(--z-fullscreen) flex flex-col bg-surface"
       }
     >
-      <div
-        role="toolbar"
-        aria-label={M.views}
-        className={`flex flex-wrap items-center gap-2 px-2 py-1 print:hidden ${view === "board" ? "border-t border-line" : ""}`}
-      >
+      <Toolbar label={M.views} framed={view !== "board"}>
         {view !== "preview" ? (
           <DiagramMenu
             projectId={projectId}
             diagrams={diagrams}
             current={row}
             can={can}
-            rowVer={saver.rowVer}
             withRowVer={saver.withRowVer}
           />
         ) : null}
@@ -305,7 +301,7 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
             ))}
           </div>
         ) : null}
-        <div className="ml-auto flex flex-wrap items-center gap-1">
+        <ToolbarEnd>
           {view === "preview" ? (
             <>
               {viewButton("bpmn-print", M.print, print)}
@@ -351,14 +347,14 @@ function Workspace({ projectId, row, diagrams, can }: WorkspaceProps) {
               {viewButton("bpmn-print", M.print, print)}
             </>
           )}
-        </div>
-      </div>
+        </ToolbarEnd>
+      </Toolbar>
       <div
         ref={panesRef}
         data-canvas-panes
         className={`grid min-h-0 flex-1 grid-cols-1 ${
           view === "board"
-            ? "border-t border-line lg:h-[calc(100dvh-var(--panes-top,12.5rem)-1rem)] lg:flex-none lg:grid-rows-[minmax(0,1fr)]"
+            ? "lg:h-[calc(100dvh-var(--panes-top,12.5rem)-1rem)] lg:flex-none lg:grid-rows-[minmax(0,1fr)]"
             : ""
         } ${palette ? "lg:grid-cols-[12rem_1fr_16rem]" : "lg:grid-cols-[1fr_16rem]"}`}
       >

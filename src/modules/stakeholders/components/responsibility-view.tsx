@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type KeyboardEvent, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-styles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DRAG_SOURCE } from "@/components/ui/drag/drag-look";
 import { moveBefore } from "@/components/ui/drag/pointer-drag";
@@ -11,6 +13,8 @@ import { Combobox } from "@/components/ui/form/combobox";
 import { Select } from "@/components/ui/form/inputs";
 import { useFlip } from "@/components/ui/motion/use-flip";
 import { SaveDot } from "@/components/ui/save-dot";
+import { EmptyState } from "@/components/ui/states";
+import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
 import { HistoryButtons } from "@/components/undo/history-buttons";
 import { type EditorHistory, useLendHistory } from "@/components/undo/page-history";
 import type { ActionResult } from "@/lib/action";
@@ -366,15 +370,13 @@ export function ResponsibilityView({
   return (
     <div
       className={
-        fullscreen.active ? `${FULLSCREEN_FRAME} flex flex-col gap-2 p-2` : "flex flex-col gap-2"
+        fullscreen.active
+          ? `${FULLSCREEN_FRAME} flex flex-col gap-2 px-pad pb-pad`
+          : "flex flex-col gap-2"
       }
       onKeyDown={onHistoryKey}
     >
-      <div
-        role="toolbar"
-        aria-label={t.matrix}
-        className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-1"
-      >
+      <Toolbar label={t.matrix}>
         <ResponsibilityMatrixMenu
           matrices={matrices}
           selected={selected}
@@ -396,13 +398,8 @@ export function ResponsibilityView({
             />
           </div>
         ) : null}
-        {selected && canEdit && addable.length === 0 ? (
-          <p className="text-xs text-ink-muted" data-testid="responsibility-no-one-to-add">
-            {stakeholders.length === 0 ? t.noOneToAdd : t.everyoneAdded}
-          </p>
-        ) : null}
         {selected && framework && grid ? (
-          <div className="ml-auto flex flex-wrap items-center gap-1">
+          <ToolbarEnd>
             {canEdit ? (
               <SaveDot
                 pending={saving}
@@ -430,12 +427,12 @@ export function ResponsibilityView({
             >
               {fullscreen.label}
             </Button>
-          </div>
+          </ToolbarEnd>
         ) : null}
-      </div>
+      </Toolbar>
 
       {selected && canEdit && quick.draft !== null ? (
-        <div className="max-w-xl px-2">
+        <div className="max-w-xl">
           <StakeholderQuickCreate
             projectId={projectId}
             typed={quick.draft}
@@ -449,23 +446,40 @@ export function ResponsibilityView({
       ) : null}
 
       {notice ? (
-        <p role="alert" className="px-2 text-xs text-danger">
+        <p role="alert" className="text-xs text-danger">
           {notice}
         </p>
       ) : null}
 
       {!selected || !framework || !grid ? (
-        <p className="px-2 text-sm text-ink-muted">{t.empty}</p>
+        <EmptyState title={t.empty} body={canCreate ? t.emptyBody : undefined} />
       ) : (
         <>
-          <div className="px-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <RoleChips framework={framework} />
+            {canEdit && addable.length === 0 ? (
+              <p className="text-xs text-ink-muted" data-testid="responsibility-no-one-to-add">
+                {stakeholders.length === 0 ? t.noOneToAdd : t.everyoneAdded}
+              </p>
+            ) : null}
           </div>
 
           {rows.length === 0 ? (
-            <p className="px-2 text-sm text-ink-muted">{t.noRows}</p>
+            <EmptyState
+              title={t.noRows}
+              body={t.noRowsBody[selected.rowKind]}
+              action={
+                <Link
+                  href={`/projects/${projectId}/${selected.rowKind === "WbsItem" ? "deliverables" : "decisions"}`}
+                  className={buttonClass("secondary")}
+                  data-testid="responsibility-rows-source"
+                >
+                  {t.openRows[selected.rowKind]}
+                </Link>
+              }
+            />
           ) : (
-            <div ref={tableRef} data-drag-container className="overflow-x-auto px-2">
+            <div ref={tableRef} data-drag-container className="overflow-x-auto">
               <table
                 data-testid="responsibility-matrix"
                 className="w-full border-collapse text-xs text-ink"

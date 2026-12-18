@@ -21,7 +21,7 @@ const POSTERS = [
   "src/modules/boards/components/board-workspace.tsx",
   "src/components/shell/use-drawing-save.ts",
   "src/modules/whiteboard/components/whiteboard-form.tsx",
-  "src/modules/whiteboard/components/whiteboard-menu.tsx",
+  "src/components/ui/record-dialogs.tsx",
   "src/modules/meetings/components/minutes-editor.tsx",
   "src/modules/meetings/components/minutes-forms.tsx",
   "src/modules/meetings/components/participants-panel.tsx",

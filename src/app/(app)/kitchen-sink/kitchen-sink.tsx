@@ -18,6 +18,7 @@ import { useZodForm } from "@/components/ui/form/use-zod-form";
 import { Menu, MenuButton, MenuLink } from "@/components/ui/menu";
 import { PageHeader } from "@/components/ui/page-header";
 import { LookupListsProvider } from "@/components/ui/lookup-lists";
+import { RecordSwitcher } from "@/components/ui/record-switcher";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { Toolbar } from "@/components/ui/toolbar";
 import { useToast } from "@/components/ui/toast";
@@ -292,6 +293,37 @@ export function KitchenSink({ richText }: { richText?: React.ReactNode }) {
               Menu action
             </MenuButton>
           </Menu>
+        </section>
+
+        <section aria-labelledby="ks-actions">
+          <h2 id="ks-actions" className="mb-3 text-base font-semibold text-ink">
+            Actions in view
+          </h2>
+          <div className="flex flex-col gap-3">
+            {["w-full", "w-72", "w-40"].map((width) => (
+              <div key={width} className={`flex max-w-full ${width}`}>
+                <RecordSwitcher
+                  label="Records"
+                  testId="ks-switcher"
+                  current={{ id: 1, name: "First record" }}
+                  records={[
+                    { id: 1, name: "First record", href: "/kitchen-sink?record=1" },
+                    { id: 2, name: "Second record", href: "/kitchen-sink?record=2" },
+                  ]}
+                  actions={[
+                    { id: "new", label: "New", run: () => announce("New") },
+                    { id: "rename", label: "Rename", run: () => announce("Rename") },
+                    {
+                      id: "remove",
+                      label: "Remove",
+                      tone: "danger",
+                      run: () => announce("Remove"),
+                    },
+                  ]}
+                />
+              </div>
+            ))}
+          </div>
         </section>
 
         <section aria-labelledby="ks-states">

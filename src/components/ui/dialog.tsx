@@ -2,7 +2,7 @@
 
 import * as RadixDialog from "@radix-ui/react-dialog";
 import { isToastInteraction } from "./toast";
-import { useCallback, useRef } from "react";
+import { useCallback, useInsertionEffect, useRef } from "react";
 import { actions as actionsMessages } from "@/lib/messages/common";
 import { Button } from "./button";
 import type { ButtonSize } from "./button-styles";
@@ -34,17 +34,19 @@ function Overlay() {
 /**
  * Focus return for CONTROLLED overlays (STANDARDS §8): Radix only restores
  * focus to its own <Dialog.Trigger>, which these wrappers do not use (openers
- * are arbitrary buttons, list rows, URL state). Capture the opener when focus
- * moves into the overlay and put focus back on close.
+ * are arbitrary buttons, list rows, URL state). Note the opener as the overlay opens and put
+ * focus back on it on close.
  */
-function useReturnFocusToOpener() {
+function useReturnFocusToOpener(open: boolean) {
   const openerRef = useRef<HTMLElement | null>(null);
 
-  const onOpenAutoFocus = useCallback(() => {
-    // Fires before focus moves into the content — activeElement is the opener.
+  // Before anything inside is there: a field or button with autoFocus takes the focus as it is
+  // added, earlier than Radix's onOpenAutoFocus or any layout effect could look.
+  useInsertionEffect(() => {
+    if (!open) return;
     openerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  }, []);
+  }, [open]);
 
   const onCloseAutoFocus = useCallback((event: Event) => {
     // preventDefault stops Radix focusing its (absent) Trigger.
@@ -53,7 +55,7 @@ function useReturnFocusToOpener() {
     openerRef.current = null;
   }, []);
 
-  return { onOpenAutoFocus, onCloseAutoFocus };
+  return { onCloseAutoFocus };
 }
 
 /**
@@ -155,7 +157,7 @@ export function Dialog({
   /** Nearly the whole window, its body filling what the title bar leaves (an editor). */
   full?: boolean;
 }) {
-  const focusReturn = useReturnFocusToOpener();
+  const focusReturn = useReturnFocusToOpener(open);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
@@ -272,7 +274,7 @@ export function Sheet({
   /** 500 px right inspector used by work-item/detail drawers (prototype parity). */
   inspector?: boolean;
 }) {
-  const focusReturn = useReturnFocusToOpener();
+  const focusReturn = useReturnFocusToOpener(open);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>

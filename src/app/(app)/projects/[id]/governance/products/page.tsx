@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { flattenSearchParams, parseListParams } from "@/lib/list-params";
 import { messages } from "@/lib/messages";
@@ -67,29 +66,24 @@ export default async function GovernanceProductsPage({
   );
 
   return (
-    <>
-      <PageHeader title={messages.governance.products.title} />
-      <div className="mt-3">
-        <ProductRegisterView
-          projectId={projectId}
-          rows={rows}
-          summary={summary}
-          totalCount={rows[0]?.totalCount ?? 0}
-          page={listParams.page}
-          pageSize={PRODUCT_PAGE_SIZE}
-          sort={{
-            sort: listParams.sort ?? PRODUCT_DESCRIPTION_SORT.default ?? undefined,
-            dir: listParams.dir,
-          }}
-          catalog={productCatalog(buildWbs(wbs.items))}
-          described={all.map((row) => row.keyDeliverableId)}
-          stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
-          filtersActive={filtersActive}
-          canCreate={allows("governance:create")}
-          canEdit={allows("governance:update")}
-          canDelete={allows("governance:delete")}
-        />
-      </div>
-    </>
+    <ProductRegisterView
+      projectId={projectId}
+      rows={rows}
+      summary={summary}
+      totalCount={rows[0]?.totalCount ?? 0}
+      page={listParams.page}
+      pageSize={PRODUCT_PAGE_SIZE}
+      sort={{
+        sort: listParams.sort ?? PRODUCT_DESCRIPTION_SORT.default ?? undefined,
+        dir: listParams.dir,
+      }}
+      catalog={productCatalog(buildWbs(wbs.items))}
+      described={all.map((row) => row.keyDeliverableId)}
+      stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
+      filtersActive={filtersActive}
+      canCreate={allows("governance:create")}
+      canEdit={allows("governance:update")}
+      canDelete={allows("governance:delete")}
+    />
   );
 }

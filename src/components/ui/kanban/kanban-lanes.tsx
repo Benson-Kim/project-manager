@@ -28,8 +28,8 @@ export const kanbanTitleClass =
   "line-clamp-3 min-h-6 w-full cursor-pointer py-1 text-left text-[13px] leading-snug font-semibold text-accent-strong";
 export const kanbanDescriptionClass = "line-clamp-2 text-[11px] leading-snug text-ink-muted";
 
-/** Shown on hover or focus where a pointer can hover; always on a touch screen. */
-export const kanbanReveal =
+/** The drag handle: shown on hover or focus where a pointer can hover; always on a touch screen. */
+const handleReveal =
   "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100";
 
 export function kanbanCardClass(dragging: boolean): string {
@@ -151,7 +151,7 @@ export function KanbanLanes<T>({
                         {draggable ? (
                           <DragHandle
                             label={dragLabel(item)}
-                            className={`absolute top-1/2 -left-px z-10 h-10 w-6 -translate-y-1/2 rounded-r-md ${kanbanReveal}`}
+                            className={`absolute top-1/2 -left-px z-10 h-10 w-6 -translate-y-1/2 rounded-r-md ${handleReveal}`}
                           />
                         ) : null}
                         {renderCard(item)}

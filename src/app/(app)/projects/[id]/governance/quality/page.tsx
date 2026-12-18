@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { messages } from "@/lib/messages";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
@@ -63,31 +62,26 @@ export default async function GovernanceQualityPage({
     ]);
 
   return (
-    <>
-      <PageHeader title={messages.governance.quality.title} />
-      <div className="mt-3">
-        <QualityRegisterView
-          projectId={projectId}
-          records={records}
-          descriptions={Object.fromEntries(
-            descriptions.map((row) => [row.keyDeliverableId, row.status]),
-          )}
-          review={review}
-          deliverables={deliverables}
-          stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
-          stakeholders={stakeholders.map((person) => ({
-            id: person.stakeholderId,
-            label: person.name,
-          }))}
-          issues={issues.map((issue) => ({
-            id: issue.RiskIssueId,
-            label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
-          }))}
-          canCreate={allows("governance:create")}
-          canEdit={allows("governance:update")}
-          canDelete={allows("governance:delete")}
-        />
-      </div>
-    </>
+    <QualityRegisterView
+      projectId={projectId}
+      records={records}
+      descriptions={Object.fromEntries(
+        descriptions.map((row) => [row.keyDeliverableId, row.status]),
+      )}
+      review={review}
+      deliverables={deliverables}
+      stages={stages.map((stage) => ({ id: stage.stageId, label: stage.name }))}
+      stakeholders={stakeholders.map((person) => ({
+        id: person.stakeholderId,
+        label: person.name,
+      }))}
+      issues={issues.map((issue) => ({
+        id: issue.RiskIssueId,
+        label: richTextToPlain(issue.Description) || String(issue.RiskIssueId),
+      }))}
+      canCreate={allows("governance:create")}
+      canEdit={allows("governance:update")}
+      canDelete={allows("governance:delete")}
+    />
   );
 }

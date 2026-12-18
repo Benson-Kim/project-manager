@@ -70,17 +70,19 @@ export default async function ChecklistsPage({
     return (
       <>
         <PageHeader title={M.title} />
-        <EmptyState
-          title={M.none}
-          body={M.noneBody}
-          action={
-            can.create ? (
-              <div className="sm:w-80">
-                <ChecklistForm projectId={projectId} />
-              </div>
-            ) : undefined
-          }
-        />
+        <div className="mt-3">
+          <EmptyState
+            title={M.none}
+            body={M.noneBody}
+            action={
+              can.create ? (
+                <div className="sm:w-80">
+                  <ChecklistForm projectId={projectId} />
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
       </>
     );
   }

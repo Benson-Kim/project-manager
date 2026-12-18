@@ -7,7 +7,8 @@ import { useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { BinIcon } from "@/components/ui/action-icons";
 import { Badge } from "@/components/ui/badge";
-import { DownloadMenu } from "@/components/ui/download-menu";
+import { documentActions } from "@/components/ui/document-actions";
+import { RowActions } from "@/components/ui/row-actions";
 import { Card } from "@/components/ui/card";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { PageHeader } from "@/components/ui/page-header";
@@ -21,7 +22,11 @@ import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes
 import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { dayInZone, resolveTimeZone } from "@/lib/local-time";
-import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
+import {
+  actions as actionsMessages,
+  errors as errorsMessages,
+  rowActions,
+} from "@/lib/messages/common";
 import { governance as governanceMessages } from "@/lib/messages/governance";
 import { visibility as visibilityMessages } from "@/lib/messages/projects";
 import type { VisibilityScope } from "@/lib/visibility";
@@ -225,7 +230,12 @@ export function GovernanceReportsHub({
         title={R.title}
         action={
           canCreate && !adding ? (
-            <Button type="button" data-testid="new-report" onClick={() => setAdding(true)}>
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="new-report"
+              onClick={() => setAdding(true)}
+            >
               {R.newReport}
             </Button>
           ) : null
@@ -426,10 +436,14 @@ export function GovernanceReportsHub({
               const href = `/projects/${projectId}/governance/reports/${report.reportId}`;
               const api = `/api/projects/${projectId}/governance/reports/${report.reportId}`;
               return (
-                <li key={report.reportId} className="flex items-center gap-3 px-4 py-2">
+                <li
+                  key={report.reportId}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:flex-nowrap"
+                >
                   <Link
                     href={href}
-                    className="min-w-0 flex-1 truncate text-sm text-ink hover:text-accent"
+                    className="min-w-full flex-1 truncate text-sm leading-6 text-ink hover:text-accent sm:min-w-32"
+                    title={report.title}
                   >
                     {report.title}
                   </Link>
@@ -442,26 +456,31 @@ export function GovernanceReportsHub({
                   <span className="w-20 shrink-0 text-xs text-ink-muted tabular-nums">
                     {report.reportDate ? formatDate(report.reportDate) : ""}
                   </span>
-                  <div className="flex w-36 shrink-0 items-center justify-end gap-1">
-                    <DownloadMenu
-                      size="mini"
+                  <div className="flex min-w-mini basis-48 shrink-9999 max-sm:grow">
+                    <RowActions
+                      look="row"
                       testId={`report-${report.reportId}-download`}
-                      word={`${api}/docx`}
-                      pdf={`${api}/pdf`}
-                      print={`${href}/print`}
+                      moreLabel={rowActions.more(report.title)}
+                      actions={[
+                        ...documentActions({
+                          title: report.title,
+                          testId: `report-${report.reportId}-download`,
+                          word: `${api}/docx`,
+                          pdf: `${api}/pdf`,
+                          print: `${href}/print`,
+                        }),
+                        {
+                          id: "delete",
+                          label: actionsMessages.delete,
+                          name: `${R.deleteReport}: ${report.title}`,
+                          icon: <BinIcon />,
+                          iconOnly: true,
+                          tone: "danger",
+                          hidden: !canDelete || final,
+                          run: () => setRemoving(report),
+                        },
+                      ]}
                     />
-                    {canDelete && !final ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="mini"
-                        aria-label={`${R.deleteReport}: ${report.title}`}
-                        className="text-ink-muted hover:text-danger"
-                        onClick={() => setRemoving(report)}
-                      >
-                        <BinIcon />
-                      </Button>
-                    ) : null}
                   </div>
                 </li>
               );

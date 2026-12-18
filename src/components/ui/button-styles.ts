@@ -1,9 +1,11 @@
 /**
  * primary = the main action, filled with the brand blue; secondary and ghost = neutral actions;
- * danger = a delete or remove action, red outline that fills on hover; destructive = the solid
- * red that confirms one (in the confirm dialog).
+ * danger = a delete or remove action, red outline that fills on hover; ghost-danger = the same
+ * inside a list row, red only on hover; destructive = the solid red that confirms one (in the
+ * confirm dialog).
  */
-export type ButtonVariant = "primary" | "secondary" | "danger" | "destructive" | "ghost";
+export type ButtonVariant =
+  "primary" | "secondary" | "danger" | "destructive" | "ghost" | "ghost-danger";
 /**
  * default = every ordinary button, as tall as the fields and filters beside it; mini = a list
  * row's actions. Both heights are named sizes from globals.css (ADR-0096).
@@ -27,6 +29,8 @@ const variants: Record<ButtonVariant, string> = {
     "border border-danger/40 bg-surface text-danger hover:border-danger hover:bg-danger-soft active:bg-danger-soft",
   destructive: "bg-danger text-on-danger shadow-sm hover:bg-danger-hover active:bg-danger-hover",
   ghost: "text-ink hover:bg-hover active:bg-hover",
+  "ghost-danger":
+    "text-ink-muted hover:bg-danger-soft hover:text-danger active:bg-danger-soft active:text-danger",
 };
 
 /** A button's classes, also for links that act as buttons (server or client). */

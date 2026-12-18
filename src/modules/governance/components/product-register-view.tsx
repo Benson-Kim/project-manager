@@ -1,5 +1,8 @@
 "use client";
 
+import { listEmptyState } from "@/components/ui/states";
+import { PageHeader } from "@/components/ui/page-header";
+import { Toolbar } from "@/components/ui/toolbar";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ListPager } from "@/components/ui/data-view/list-pager";
@@ -130,186 +133,204 @@ export function ProductRegisterView({
   const onSort = (token: string, dir: SortDir) => update({ sort: token, dir });
 
   return (
-    <div data-testid="product-register" className="flex flex-col gap-4">
-      <p className="text-sm text-ink-muted">{L.intro}</p>
+    <>
+      <PageHeader
+        title={L.title}
+        action={
+          canCreate ? (
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="new-product"
+              onClick={() => setEditing("new")}
+            >
+              {L.newItem}
+            </Button>
+          ) : undefined
+        }
+      />
+      <div data-testid="product-register" className="flex flex-col gap-3">
+        <p className="text-sm text-ink-muted">{L.intro}</p>
 
-      <section
-        aria-label={L.tiles.label}
-        className="grid gap-4 rounded-xl border border-line bg-surface-raised p-pad sm:grid-cols-2 lg:grid-cols-4"
-      >
-        {tiles.map((tile) => (
-          <div key={tile.key} data-testid={`product-tile-${tile.key}`} className="flex flex-col">
-            <span className="text-sm text-ink-muted">{tile.label}</span>
-            <span className="text-3xl font-light tabular-nums text-ink">{tile.value}</span>
-            <span className="text-sm text-ink-muted">{tile.note}</span>
+        <section
+          aria-label={L.tiles.label}
+          className="grid gap-4 rounded-xl border border-line bg-surface-raised p-pad sm:grid-cols-2 lg:grid-cols-4"
+        >
+          {tiles.map((tile) => (
+            <div key={tile.key} data-testid={`product-tile-${tile.key}`} className="flex flex-col">
+              <span className="text-sm text-ink-muted">{tile.label}</span>
+              <span className="text-3xl font-light tabular-nums text-ink">{tile.value}</span>
+              <span className="text-sm text-ink-muted">{tile.note}</span>
+            </div>
+          ))}
+        </section>
+
+        <Toolbar>
+          <SearchInput testId="product-search" placeholder={L.search} />
+          <UrlFilter
+            param="wp"
+            label={L.workPackage}
+            testId="product-filter-wp"
+            allLabel={L.allWorkPackages}
+          >
+            {() => (
+              <FixedOptions
+                options={catalog.workPackages.map((wp) => ({
+                  value: String(wp.id),
+                  label: wp.label,
+                }))}
+              />
+            )}
+          </UrlFilter>
+          <UrlFilter
+            param="status"
+            label={L.status}
+            testId="product-filter-status"
+            allLabel={L.allStatuses}
+          >
+            {() => (
+              <FixedOptions
+                options={PRODUCT_STATUSES.map((status) => ({
+                  value: status,
+                  label: L.statuses[status],
+                }))}
+              />
+            )}
+          </UrlFilter>
+          <UrlFilter
+            param="type"
+            label={L.productType}
+            testId="product-filter-type"
+            allLabel={L.allTypes}
+          >
+            {() => (
+              <FixedOptions
+                options={PRODUCT_TYPES.map((type) => ({ value: type, label: L.types[type] }))}
+              />
+            )}
+          </UrlFilter>
+          <UrlFilter
+            param="stage"
+            label={L.stage}
+            testId="product-filter-stage"
+            allLabel={L.allStages}
+          >
+            {() => (
+              <FixedOptions
+                options={stages.map((stage) => ({ value: String(stage.id), label: stage.label }))}
+              />
+            )}
+          </UrlFilter>
+        </Toolbar>
+
+        {rows.length === 0 ? (
+          <div data-testid="product-register-empty">
+            {listEmptyState(filtersActive, catalog.products.length === 0 ? L.noProducts : L.empty)}
           </div>
-        ))}
-      </section>
+        ) : (
+          <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-ink-muted uppercase">
+                  <SortableHeader
+                    label={L.product}
+                    token="ProductName"
+                    current={sort}
+                    onSort={onSort}
+                  />
+                  <SortableHeader
+                    label={L.productType}
+                    token="ProductType"
+                    current={sort}
+                    onSort={onSort}
+                  />
+                  <SortableHeader
+                    label={L.stage}
+                    token="StageName"
+                    current={sort}
+                    onSort={onSort}
+                  />
+                  <SortableHeader label={L.owner} token="Owner" current={sort} onSort={onSort} />
+                  <th scope="col" className="px-4 py-2 font-semibold">
+                    {L.approver}
+                  </th>
+                  <SortableHeader
+                    label={L.targetDate}
+                    token="TargetDate"
+                    current={sort}
+                    onSort={onSort}
+                  />
+                  <SortableHeader label={L.status} token="Status" current={sort} onSort={onSort} />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const name = labels.get(row.keyDeliverableId) ?? row.productName;
+                  const wp =
+                    row.workPackageId !== null ? workPackages.get(row.workPackageId) : null;
+                  return (
+                    <tr
+                      key={row.productDescriptionId}
+                      data-testid="product-row"
+                      className="border-t border-line align-top"
+                    >
+                      <td className="px-4 py-2">
+                        <button
+                          type="button"
+                          className="text-left font-medium text-ink underline-offset-2 hover:underline"
+                          aria-label={L.edit(name)}
+                          onClick={() => setEditing(row)}
+                        >
+                          {name}
+                        </button>
+                        {wp && wp !== name ? (
+                          <span className="block text-xs text-ink-muted">{wp}</span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-2 text-ink">{L.types[row.productType]}</td>
+                      <td className="px-4 py-2 text-ink">{row.stageName ?? L.noStage}</td>
+                      <td className="px-4 py-2 text-ink">
+                        {personLabel(row.ownerPersonName, row.ownerName) ?? L.notSet}
+                      </td>
+                      <td className="px-4 py-2 text-ink">
+                        {personLabel(row.approverPersonName, row.approverName) ?? L.noApprover}
+                      </td>
+                      <td className="px-4 py-2 whitespace-nowrap text-ink">
+                        {formatDate(row.targetDate) || L.notSet}
+                      </td>
+                      <td className="px-4 py-2">
+                        <span
+                          data-testid="product-status-pill"
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs leading-5 font-medium whitespace-nowrap ${STATUS_TONE[row.status]}`}
+                        >
+                          {L.statuses[row.status]}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchInput testId="product-search" placeholder={L.search} className="w-64" />
-        <UrlFilter
-          param="wp"
-          label={L.workPackage}
-          testId="product-filter-wp"
-          allLabel={L.allWorkPackages}
-        >
-          {() => (
-            <FixedOptions
-              options={catalog.workPackages.map((wp) => ({
-                value: String(wp.id),
-                label: wp.label,
-              }))}
-            />
-          )}
-        </UrlFilter>
-        <UrlFilter
-          param="status"
-          label={L.status}
-          testId="product-filter-status"
-          allLabel={L.allStatuses}
-        >
-          {() => (
-            <FixedOptions
-              options={PRODUCT_STATUSES.map((status) => ({
-                value: status,
-                label: L.statuses[status],
-              }))}
-            />
-          )}
-        </UrlFilter>
-        <UrlFilter
-          param="type"
-          label={L.productType}
-          testId="product-filter-type"
-          allLabel={L.allTypes}
-        >
-          {() => (
-            <FixedOptions
-              options={PRODUCT_TYPES.map((type) => ({ value: type, label: L.types[type] }))}
-            />
-          )}
-        </UrlFilter>
-        <UrlFilter
-          param="stage"
-          label={L.stage}
-          testId="product-filter-stage"
-          allLabel={L.allStages}
-        >
-          {() => (
-            <FixedOptions
-              options={stages.map((stage) => ({ value: String(stage.id), label: stage.label }))}
-            />
-          )}
-        </UrlFilter>
-        {canCreate ? (
-          <Button type="button" data-testid="new-product" onClick={() => setEditing("new")}>
-            {L.newItem}
-          </Button>
+        <ListPager page={page} pages={pages} />
+
+        {editing !== null ? (
+          <ProductDescriptionSheet
+            key={item?.productDescriptionId ?? "new"}
+            projectId={projectId}
+            item={item}
+            open
+            catalog={catalog}
+            described={describedSet}
+            stages={stages}
+            canEdit={item ? canEdit : canCreate}
+            canDelete={canDelete}
+            onClose={() => setEditing(null)}
+          />
         ) : null}
       </div>
-
-      {rows.length === 0 ? (
-        <p className="text-sm text-ink-muted" data-testid="product-register-empty">
-          {filtersActive ? L.noMatches : catalog.products.length === 0 ? L.noProducts : L.empty}
-        </p>
-      ) : (
-        <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-ink-muted uppercase">
-                <SortableHeader
-                  label={L.product}
-                  token="ProductName"
-                  current={sort}
-                  onSort={onSort}
-                />
-                <SortableHeader
-                  label={L.productType}
-                  token="ProductType"
-                  current={sort}
-                  onSort={onSort}
-                />
-                <SortableHeader label={L.stage} token="StageName" current={sort} onSort={onSort} />
-                <SortableHeader label={L.owner} token="Owner" current={sort} onSort={onSort} />
-                <th scope="col" className="px-4 py-2 font-semibold">
-                  {L.approver}
-                </th>
-                <SortableHeader
-                  label={L.targetDate}
-                  token="TargetDate"
-                  current={sort}
-                  onSort={onSort}
-                />
-                <SortableHeader label={L.status} token="Status" current={sort} onSort={onSort} />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const name = labels.get(row.keyDeliverableId) ?? row.productName;
-                const wp = row.workPackageId !== null ? workPackages.get(row.workPackageId) : null;
-                return (
-                  <tr
-                    key={row.productDescriptionId}
-                    data-testid="product-row"
-                    className="border-t border-line align-top"
-                  >
-                    <td className="px-4 py-2">
-                      <button
-                        type="button"
-                        className="text-left font-medium text-ink underline-offset-2 hover:underline"
-                        aria-label={L.edit(name)}
-                        onClick={() => setEditing(row)}
-                      >
-                        {name}
-                      </button>
-                      {wp && wp !== name ? (
-                        <span className="block text-xs text-ink-muted">{wp}</span>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-2 text-ink">{L.types[row.productType]}</td>
-                    <td className="px-4 py-2 text-ink">{row.stageName ?? L.noStage}</td>
-                    <td className="px-4 py-2 text-ink">
-                      {personLabel(row.ownerPersonName, row.ownerName) ?? L.notSet}
-                    </td>
-                    <td className="px-4 py-2 text-ink">
-                      {personLabel(row.approverPersonName, row.approverName) ?? L.noApprover}
-                    </td>
-                    <td className="px-4 py-2 whitespace-nowrap text-ink">
-                      {formatDate(row.targetDate) || L.notSet}
-                    </td>
-                    <td className="px-4 py-2">
-                      <span
-                        data-testid="product-status-pill"
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs leading-5 font-medium whitespace-nowrap ${STATUS_TONE[row.status]}`}
-                      >
-                        {L.statuses[row.status]}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <ListPager page={page} pages={pages} />
-
-      {editing !== null ? (
-        <ProductDescriptionSheet
-          key={item?.productDescriptionId ?? "new"}
-          projectId={projectId}
-          item={item}
-          open
-          catalog={catalog}
-          described={describedSet}
-          stages={stages}
-          canEdit={item ? canEdit : canCreate}
-          canDelete={canDelete}
-          onClose={() => setEditing(null)}
-        />
-      ) : null}
-    </div>
+    </>
   );
 }

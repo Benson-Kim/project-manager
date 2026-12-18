@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
+import { action } from "./support/tools";
 
 const M = messages.whiteboard;
 
@@ -31,10 +32,22 @@ async function openNewBoard(page: Page) {
   await expect(page.getByTestId("toolbar-rectangle")).toBeVisible({ timeout: 30_000 });
 }
 
-async function drawRectangle(page: Page) {
+/** The shapes on the board, counted in the drawing it would print. */
+async function shapesOn(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const board = document.querySelector('[data-testid="whiteboard-canvas"] .excalidraw');
+    const key = board && Object.keys(board).find((each) => each.startsWith("__reactFiber$"));
+    type Fiber = { return: Fiber | null; stateNode: { scene?: { getNonDeletedElements(): [] } } };
+    let fiber = key ? (board as unknown as Record<string, Fiber>)[key] : null;
+    while (fiber && !fiber.stateNode?.scene) fiber = fiber.return;
+    return fiber?.stateNode.scene?.getNonDeletedElements().length ?? -1;
+  });
+}
+
+async function drawRectangle(page: Page, shift = 0) {
   await page.getByTestId("toolbar-rectangle").locator("xpath=..").click();
   const frame = await canvasBox(page);
-  const start = { x: frame.x + frame.width / 3, y: frame.y + frame.height / 3 };
+  const start = { x: frame.x + frame.width / 3 + shift, y: frame.y + frame.height / 3 + shift };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 160, start.y + 100, { steps: 8 });
@@ -102,5 +115,125 @@ test.describe("Whiteboard", () => {
     await expect(fullscreen).toHaveAttribute("aria-pressed", "true");
     await fullscreen.click();
     await expect(fullscreen).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("its actions are in view, go into ⋮ on a narrow screen, and work by keyboard", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openNewBoard(page);
+    const ids = ["whiteboard-new", "whiteboard-rename", "whiteboard-delete"];
+    for (const id of ids) await expect(page.getByTestId(id)).toBeVisible();
+
+    // The name only picks a whiteboard.
+    await page.getByTestId("whiteboard-menu").click();
+    await expect(page.getByRole("menuitemradio")).toHaveCount(1);
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // A button in the row gets the focus back when its dialog closes.
+    const rename = page.getByTestId("whiteboard-rename");
+    await rename.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: M.renameBoard })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(rename).toBeFocused();
+
+    // Narrower: the action with the focus goes into ⋮, and the focus goes to ⋮ with it.
+    await page.getByTestId("whiteboard-delete").focus();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const more = page.getByTestId("whiteboard-menu-more");
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("End");
+    await expect(page.getByTestId("whiteboard-delete")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+  });
+
+  test("with view-only rights there is no action and no empty ⋮", async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const name = `E2E view-only ${Date.now()}`;
+    await page.goto("/projects/2/whiteboard");
+    const first = page.getByTestId("whiteboard-name");
+    await expect(first.or(page.getByTestId("whiteboard-menu"))).toBeVisible();
+    if (!(await first.isVisible())) await (await action(page, "whiteboard-new")).click();
+    await first.fill(name);
+    await page.getByTestId("whiteboard-save").click();
+    await expect(page.getByTestId("whiteboard-menu")).toContainText(name, { timeout: 30_000 });
+
+    const viewer = await browser.newContext({ storageState: "e2e/.auth/viewer.json" });
+    const viewerPage = await viewer.newPage();
+    await viewerPage.goto(page.url());
+    await expect(viewerPage.getByTestId("whiteboard-menu")).toContainText(name);
+    for (const each of ["new", "rename", "delete", "menu-more"]) {
+      await expect(viewerPage.getByTestId(`whiteboard-${each}`)).toHaveCount(0);
+    }
+    await viewer.close();
+
+    await (await action(page, "whiteboard-delete")).click();
+    const confirm = page.getByRole("dialog");
+    await confirm.getByRole("button", { name: messages.actions.delete, exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByText(name)).toHaveCount(0);
+  });
+
+  test("two screens on one whiteboard keep each other's drawing, without a reload", async ({
+    page,
+    context,
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    await openNewBoard(page);
+    const url = page.url();
+    const open = async (screen: Page) => {
+      await screen.goto(url);
+      await expect(screen.getByTestId("toolbar-rectangle")).toBeVisible({ timeout: 30_000 });
+      await screen.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+      return screen;
+    };
+    /** How many shapes the server holds, read as a fresh page would. */
+    const saved = async () => {
+      const fresh = await context.newPage();
+      await fresh.goto(url);
+      await expect(fresh.getByTestId("toolbar-rectangle")).toBeVisible({ timeout: 30_000 });
+      const count = await shapesOn(fresh);
+      await fresh.close();
+      return count;
+    };
+
+    // Another window of the same app.
+    const second = await open(await context.newPage());
+    await page.bringToFront();
+    await drawRectangle(page);
+    await second.bringToFront();
+    await expect.poll(() => shapesOn(second), { timeout: 20_000 }).toBe(1);
+
+    // Both draw before either hears of the other: both shapes stay, on both screens.
+    await Promise.all([drawRectangle(page, 60), drawRectangle(second, 120)]);
+    await expect.poll(() => shapesOn(second), { timeout: 30_000 }).toBe(3);
+    await page.bringToFront();
+    await expect.poll(() => shapesOn(page), { timeout: 30_000 }).toBe(3);
+    await expect(page.getByTestId("conflict-dialog")).toHaveCount(0);
+    await expect(second.getByTestId("conflict-dialog")).toHaveCount(0);
+
+    // Another computer is not told, so it asks.
+    const away = await browser.newContext({ storageState: "e2e/.auth/pm.json" });
+    const third = await open(await away.newPage());
+    await page.bringToFront();
+    await drawRectangle(page, 180);
+    await third.bringToFront();
+    await expect.poll(() => shapesOn(third), { timeout: 45_000 }).toBe(4);
+
+    for (const screen of [page, second, third]) {
+      expect(
+        await screen.evaluate(() => (window as unknown as { stayed?: boolean }).stayed ?? false),
+      ).toBe(screen !== page);
+    }
+    expect(await saved()).toBe(4);
+    await away.close();
   });
 });

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
@@ -13,7 +13,9 @@ import {
 } from "@/components/ui/conflict-recovery";
 import { usePrintWhenReady } from "@/components/ui/print-button";
 import { SaveDot } from "@/components/ui/save-dot";
+import { Toolbar, ToolbarEnd } from "@/components/ui/toolbar";
 import { notifySaved } from "@/lib/cross-window";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { conflictRecovery } from "@/lib/messages/common";
 import { whiteboard as M } from "@/lib/messages/diagrams";
 import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
@@ -42,6 +44,9 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   conflict: conflictRecovery.status,
   tooLarge: M.tooLarge,
 };
+
+/** How long another screen's drawing may take to arrive before the user is asked what to do. */
+const MERGE_WAIT_MS = 6_000;
 
 const keepPicture = () => {};
 
@@ -78,49 +83,68 @@ export function WhiteboardWorkspace({
   boards: readonly WhiteboardSummary[];
   can: { create: boolean; update: boolean; delete: boolean };
 }) {
-  const [shownRow, setShownRow] = useState(row);
-  const [canvasSeq, setCanvasSeq] = useState(0);
-  const [pendingReload, setPendingReload] = useState(false);
-  const [{ scene: initial, readable }, setParsedInitial] = useState(() =>
-    readBoardScene(row.BoardJson),
-  );
+  const { scene: stored, readable } = useMemo(() => readBoardScene(row.BoardJson), [row.BoardJson]);
+  const [opened, setOpened] = useState({ scene: stored, rowVer: row.RowVer, seq: 0 });
   const presence = useEditSession({
     entity: EDIT_SESSION_ENTITIES.whiteboard.name,
-    entityId: shownRow.WhiteboardId,
+    entityId: row.WhiteboardId,
     canEdit: can.update && readable,
   });
   const canEdit = can.update && readable && !presence.viewOnly;
-  const [scene, setScene] = useState(initial);
-  const saver = useWhiteboardSave(shownRow.WhiteboardId, shownRow.RowVer, scene, canEdit);
-  if (row !== shownRow && (pendingReload || saver.status === "saved")) {
-    const nextParsed = readBoardScene(row.BoardJson);
-    setShownRow(row);
-    setParsedInitial(nextParsed);
-    setScene(nextParsed.scene);
-    setCanvasSeq((seq) => seq + 1);
-    setPendingReload(false);
-  }
+  const [scene, setScene] = useState(stored);
+  // The last drawing this screen and the server both had: what a newer one is compared with.
+  const shared = useRef(stored);
+  const keepShared = useCallback((saved: BoardScene) => {
+    shared.current = saved;
+  }, []);
+  const saver = useWhiteboardSave(row.WhiteboardId, opened.rowVer, scene, canEdit, keepShared);
+  const [board, setBoard] = useState<BoardControls | null>(null);
   const router = useRouter();
   const unfilledCopy = useRef<WhiteboardSummary | null>(null);
-  const problem =
-    saver.status === "failed" || saver.status === "conflict" || saver.status === "tooLarge";
   const fullscreen = useFullscreen();
-  const [board, setBoard] = useState<BoardControls | null>(null);
   const printing = usePrintBoard(board);
   const drawn = (): BoardScene => board?.flush() ?? scene;
+  const { status, rowVer: heldRowVer, reset: resetSaver } = saver;
+
+  // Saved on another screen: this one takes it into the open drawing, whatever is being done here.
+  useEffect(() => {
+    if (!board || !readable || status === "saving" || row.RowVer <= heldRowVer()) return;
+    const merged = board.merge(shared.current, stored);
+    shared.current = stored;
+    resetSaver(stored, row.RowVer);
+    setScene(merged);
+  }, [board, readable, status, row.RowVer, heldRowVer, resetSaver, stored]);
+
+  // Both screens saved at once: fetch the other one's drawing, which the effect above takes in.
+  const conflict = status === "conflict";
+  const [unmerged, setUnmerged] = useState(false);
+  useEffect(() => {
+    if (!conflict) return;
+    router.refresh();
+    const timer = setTimeout(() => setUnmerged(true), MERGE_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      setUnmerged(false);
+    };
+  }, [conflict, router]);
+  const problem = status === "failed" || status === "tooLarge" || (conflict && unmerged);
+  // A window of this app tells the others when it saves; another computer has to be asked.
+  useVisibleInterval(() => router.refresh(), presence.others.length > 0 ? 5_000 : 20_000, {
+    enabled: status === "saved",
+    runOnResume: true,
+  });
+
   const discardAndReload = () => {
-    const clean = readBoardScene(shownRow.BoardJson);
-    setParsedInitial(clean);
-    setScene(clean.scene);
-    saver.reset(clean.scene, shownRow.RowVer);
-    setCanvasSeq((seq) => seq + 1);
-    setPendingReload(true);
+    shared.current = stored;
+    setOpened(({ seq }) => ({ scene: stored, rowVer: row.RowVer, seq: seq + 1 }));
+    setScene(stored);
+    resetSaver(stored, row.RowVer);
     router.refresh();
   };
   const recovery: ConflictRecovery = {
     discard: discardAndReload,
     unsavedCopy: () => ({
-      fileName: copyFileName(conflictRecovery.fileName(shownRow.Name), "json"),
+      fileName: copyFileName(conflictRecovery.fileName(row.Name), "json"),
       type: "application/json",
       content: JSON.stringify(drawn()),
     }),
@@ -130,7 +154,7 @@ export function WhiteboardWorkspace({
             create: () =>
               createWhiteboardAction({
                 projectId,
-                name: conflictRecovery.copyOf(shownRow.Name).slice(0, WHITEBOARD_NAME_MAX),
+                name: conflictRecovery.copyOf(row.Name).slice(0, WHITEBOARD_NAME_MAX),
               }),
             fill: (created) =>
               saveWhiteboardAction({
@@ -167,24 +191,19 @@ export function WhiteboardWorkspace({
         fullscreen.active ? `${FULLSCREEN_FRAME} flex flex-col` : "flex min-h-0 flex-1 flex-col"
       }
     >
-      <div
-        role="toolbar"
-        aria-label={M.title}
-        className="flex flex-wrap items-center gap-2 border-t border-line px-2 py-1 print:hidden"
-      >
+      <Toolbar label={M.title} framed={fullscreen.active}>
         <WhiteboardMenu
           projectId={projectId}
           boards={boards}
           current={row}
           can={can}
-          rowVer={saver.rowVer}
           withRowVer={saver.withRowVer}
         />
         {!canEdit && !presence.viewOnly ? (
           <p className="text-xs text-ink-muted">{M.readOnly}</p>
         ) : null}
         <EditPresence session={presence} />
-        <div className="ml-auto flex flex-wrap items-center gap-1">
+        <ToolbarEnd>
           {canEdit && problem ? (
             <p
               data-testid="whiteboard-save-status"
@@ -203,7 +222,7 @@ export function WhiteboardWorkspace({
             />
           ) : null}
           <ConflictRecoveryButton
-            conflict={saver.status === "conflict"}
+            conflict={conflict && unmerged}
             recovery={recovery}
             testId="whiteboard-reload"
           />
@@ -230,14 +249,14 @@ export function WhiteboardWorkspace({
               {M.save}
             </Button>
           ) : null}
-        </div>
-      </div>
+        </ToolbarEnd>
+      </Toolbar>
       <div
-        className={`border-t border-line print:hidden ${fullscreen.active ? "min-h-0 flex-1" : "h-[calc(100dvh-14rem)] min-h-96"}`}
+        className={`print:hidden ${fullscreen.active ? "min-h-0 flex-1" : "h-[calc(100dvh-14rem)] min-h-96"}`}
       >
         <WhiteboardCanvas
-          key={`${shownRow.WhiteboardId}:${canvasSeq}`}
-          initialScene={initial}
+          key={opened.seq}
+          initialScene={opened.scene}
           readOnly={!canEdit}
           onChange={setScene}
           onReady={setBoard}
