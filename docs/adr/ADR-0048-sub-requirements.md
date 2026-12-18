@@ -5,7 +5,7 @@
 - **Date:** 2026-10-27. **Amended:** 2026-11-04 (decisions 3, 4 and 8, the depth limit).
 - **Supersedes:** nothing. Extends ADR-0037 (the requirement register), ADR-0016 (paged lists) and
   ADR-0046 (the WBS/Gantt surface that also renders a requirement reference). Closes the one
-  correction ADR-0047 left open.
+  1.0.12 correction left open.
 - **Migrations:** 048_requirement_sub_requirements.sql
 
 ## Context
@@ -22,7 +22,7 @@ sub-requirement's **Type column reads "Sub-Requirement"** while its **Ref carrie
 letters** (`FR-1.1`), so the type is inherited rather than chosen; and "normally this does not
 going for long" is permission to cap the depth.
 
-ADR-0047 built every other correction on that sheet and stopped here deliberately. This is not a
+Every other 1.0.12 correction was built first, and this one stopped here deliberately. This is not a
 field, it is a tree: `(ProjectId, RequirementType, Number)` was the identity of a requirement, and
 `FR-3` was composed from two of those columns in eight places. The honest comparison is ADR-0046's
 milestones and dependencies, which took a session of its own and still shipped two defects that

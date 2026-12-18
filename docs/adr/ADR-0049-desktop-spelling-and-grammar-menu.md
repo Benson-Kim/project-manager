@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-28
-- **Supersedes:** nothing. Corrects item 8 of `docs/client-feedback-2026-10-23.md`, which said the
+- **Supersedes:** nothing. Corrects an earlier note that said the
   browser's own menu already offered spelling: Electron has no right-click menu of its own, so the
   desktop app showed nothing.
 
