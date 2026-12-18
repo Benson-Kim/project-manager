@@ -10,12 +10,43 @@ import { list as listMessages } from "@/lib/messages/common";
  */
 export const searchWidthClass = "w-full min-w-0 sm:w-auto sm:min-w-28 sm:max-w-56 sm:flex-1";
 
+/** The search box itself, for a list that filters in place (a window) rather than by the address. */
+export function SearchBox({
+  value,
+  onChange,
+  testId,
+  placeholder = listMessages.search,
+  className = searchWidthClass,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  testId?: string;
+  placeholder?: string;
+  /** The box's own width classes, in place of the default ones. */
+  className?: string;
+}) {
+  return (
+    <label className={`${className} print:hidden`}>
+      <span className="sr-only">{placeholder}</span>
+      <input
+        type="search"
+        autoComplete="off"
+        placeholder={placeholder}
+        data-testid={testId}
+        className="min-h-control w-full rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
+}
+
 /**
  * Controlled search input — debounces 250 ms, syncs to ?q= URL param.
  * Used inside module toolbars so all modules share the same behaviour.
  */
 export function SearchInput({
-  testId,
+  testId = "search-input",
   placeholder,
   className,
 }: {
@@ -44,19 +75,12 @@ export function SearchInput({
   };
 
   return (
-    <label className={`${className ?? searchWidthClass} print:hidden`}>
-      <span className="sr-only">{placeholder ?? listMessages.search}</span>
-      <input
-        type="search"
-        autoComplete="off"
-        placeholder={placeholder ?? listMessages.search}
-        data-testid={testId ?? "search-input"}
-        className={
-          "min-h-control w-full rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
-        }
-        value={query}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </label>
+    <SearchBox
+      value={query}
+      onChange={onChange}
+      testId={testId}
+      placeholder={placeholder}
+      className={className}
+    />
   );
 }

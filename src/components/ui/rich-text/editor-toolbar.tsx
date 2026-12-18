@@ -46,7 +46,7 @@ import {
   TextColorMenu,
   toolbarButtonClass as buttonClass,
 } from "./toolbar-menus";
-import { ToolbarHint } from "./toolbar-hint";
+import { ToolbarHint } from "@/components/ui/toolbar-hint";
 
 const t = richTextMessages;
 

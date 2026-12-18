@@ -2,14 +2,16 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { shiftIntoView } from "@/components/ui/popover-placement";
-import { hintText } from "./toolbar-model";
+import { hintText } from "@/components/ui/rich-text/toolbar-model";
 
 /**
- * The formatting toolbar's hover hints (ADR-0042): a control's name and shortcut, under it.
+ * The app's hover hints (ADR-0042): a control's name and shortcut, or its own `data-hint` words
+ * (the permissions window, ADR-0099), under it.
  * Shown after HINT_DELAY_MS of mouse hover (at once while another hint shows or just did) and
  * at once on keyboard focus. It stays while the pointer is over the control or the hint, and
  * Escape (eaten, so it never also closes the editor's panel), a click, Enter, Space or a
- * shortcut hides it (WCAG 1.4.13). aria-hidden: the control already carries the same name
+ * shortcut hides it (WCAG 1.4.13). So does scrolling its control: one reached by keys keeps its
+ * hint beside it while it is in view. aria-hidden: the control already carries the same name
  * (aria-label) and shortcut (aria-keyshortcuts). Clicks pass through it to the text below.
  */
 const HINT_DELAY_MS = 500;
@@ -37,6 +39,16 @@ export function overHint(x: number, y: number, control: Box, hint: Box): boolean
     x <= Math.max(control.right, hint.right) &&
     y >= Math.min(control.top, hint.top) &&
     y <= Math.max(control.bottom, hint.bottom)
+  );
+}
+
+/** Whether a control is wholly inside the area that scrolls it. */
+export function inArea(control: Box, area: Box): boolean {
+  return (
+    control.top >= area.top &&
+    control.bottom <= area.bottom &&
+    control.left >= area.left &&
+    control.right <= area.right
   );
 }
 
@@ -155,6 +167,17 @@ export function ToolbarHint({
       }
     };
 
+    const onScroll = (event: Event) => {
+      const current = shownRef.current;
+      const area = event.target;
+      if (!current || !(area instanceof Element) || !area.contains(current.control)) return;
+      const box = current.control.getBoundingClientRect();
+      if (current.focus && inArea(box, area.getBoundingClientRect())) {
+        update({ ...current, hover: false });
+      } else hide();
+    };
+
+    root.addEventListener("scroll", onScroll, true);
     root.addEventListener("pointerout", onPointerOut);
     root.addEventListener("focusin", onFocusIn);
     root.addEventListener("focusout", onFocusOut);
@@ -164,6 +187,7 @@ export function ToolbarHint({
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.clearTimeout(timer);
+      root.removeEventListener("scroll", onScroll, true);
       root.removeEventListener("pointerout", onPointerOut);
       root.removeEventListener("focusin", onFocusIn);
       root.removeEventListener("focusout", onFocusOut);
@@ -198,10 +222,11 @@ export function ToolbarHint({
       className="pointer-events-none absolute z-(--z-dropdown) rounded bg-ink px-2 py-1 text-xs whitespace-nowrap text-surface shadow-md"
     >
       {visible
-        ? hintText(
+        ? (visible.dataset.hint ??
+          hintText(
             visible.getAttribute("aria-label") ?? "",
             visible.getAttribute("aria-keyshortcuts"),
-          )
+          ))
         : null}
     </span>
   );

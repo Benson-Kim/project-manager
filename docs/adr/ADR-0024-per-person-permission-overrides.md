@@ -2,6 +2,8 @@
 
 Status: Accepted · Date: 2026-10-09 · Session: datasheet (client feedback)
 Amends ADR-0021 (per-project access levels) and ADR-0022 (managed lists).
+Amended by [ADR-0099](ADR-0099-permissions-window.md) (2026-12-18): the window, the `read` verb
+and the level saved with the overrides.
 
 ## Context
 
@@ -20,8 +22,9 @@ other dropdowns, and the team edited inline like the datasheets.
 - **Overrides on top of the level.**
   - `app.ProjectPermissionOverride` holds `(ProjectId, UserId, Module, Verb,
     Allowed)` (migration 021).
-  - `Verb` is `create`, `update` or `delete`. Reading always follows the level,
-    so visibility, lists and cross-project filters are unchanged.
+  - `Verb` is `read`, `create`, `update` or `delete`. A `read` override may only
+    deny: it hides the section, and no write may be allowed beside it. An allowed
+    `read` never raises access above the level.
   - Overrides apply only to the sections in `OVERRIDABLE_MODULES`
     (`src/lib/auth/rbac.ts`). The charter and the team (`projects`) never take
     overrides, so nobody can grant themselves team management.
@@ -47,13 +50,15 @@ other dropdowns, and the team edited inline like the datasheets.
   - The section list procs return `ActorGrants` / `ActorRevokes` per row
     (`dbo.ufn_Permission_Overrides`), and the datasheet's `rowAllows` reads them.
 - **Managing overrides.** The team grid has a ⚙ per member with an account. It
-  opens a section × Add/Edit/Delete matrix; each cell is "Default (yes/no)",
-  Allow or Deny. Only differences from the level are stored.
+  opens the Permissions window (ADR-0099): a section × View/Add/Edit/Delete grid
+  where each cell is the level's default, Allow or Deny. Only differences from the
+  level are stored. The window can also change the person's level, which is saved
+  with the overrides in one call and applied to all their titles in the project.
 
   | Proc | Rules |
   |---|---|
   | `usp_ProjectPermission_List` | Manager on the project. |
-  | `usp_ProjectPermission_Set` | Manager on the project. The target must be a live member with an account. A non-Admin can't change their own overrides. Audited. |
+  | `usp_ProjectPermission_Set` | Manager on the project. The target must be a live member with an account. A non-Admin can't change their own overrides. An optional `@AccessLevel` sets the person's level on every title they hold in the project, in the same transaction; the team change is audited beside the overrides. Audited. |
 
   `usp_ProjectAssignee_Set` deletes a person's overrides when they leave the
   team.

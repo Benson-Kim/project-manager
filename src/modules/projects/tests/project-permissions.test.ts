@@ -57,6 +57,25 @@ describe("team permission overrides (ADR-0024)", () => {
     expect(saved).toEqual([{ module: "keywords", verb: "delete", allowed: true }]);
   });
 
+  it("sends the access level only when one is given", async () => {
+    execProc.mockResolvedValue([]);
+    await setProjectPermissions({ projectId: 2, userId: 4, overrides: [] }, 3);
+    expect(execProc.mock.lastCall?.[1]).not.toHaveProperty("AccessLevel");
+    await setProjectPermissions(
+      { projectId: 2, userId: 4, overrides: [], accessLevel: "Viewer" },
+      3,
+    );
+    expect(execProc.mock.lastCall?.[1]).toMatchObject({ AccessLevel: "Viewer" });
+    await expect(
+      setProjectPermissions(
+        // @ts-expect-error — not an access level
+        { projectId: 2, userId: 4, overrides: [], accessLevel: "Owner" },
+        3,
+      ),
+    ).rejects.toThrow();
+    expect(execProc).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects a non-overridable section or a repeated cell before the database", async () => {
     await expect(
       setProjectPermissions(
@@ -116,17 +135,21 @@ describe("permission dialog state", () => {
     ]);
   });
 
-  it("denying read clears write grants and saves only the read deny override", () => {
+  it("denying read keeps the other choices for later and saves only the read denial", () => {
     const start = choicesFrom([
       { module: "financials", verb: "create", allowed: true },
       { module: "financials", verb: "update", allowed: true },
     ]);
     const denied = withChoice(start, "financials", "read", "deny");
     expect(isReadDenied(denied, "financials")).toBe(true);
-    expect(denied["financials:create"]).toBe("");
-    expect(denied["financials:update"]).toBe("");
     expect(overridesFrom("Contributor", denied)).toEqual([
       { module: "financials", verb: "read", allowed: false },
+    ]);
+
+    const again = withChoice(denied, "financials", "read", "");
+    expect(overridesFrom("Contributor", again)).toEqual([
+      { module: "financials", verb: "create", allowed: true },
+      { module: "financials", verb: "update", allowed: true },
     ]);
 
     expect(overridesFrom("Viewer", { "notes:read": "allow" })).toEqual([]);

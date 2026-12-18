@@ -27,8 +27,12 @@ import { setProjectAssigneesAction } from "../actions";
 import type { UserOption } from "../repository/user-options";
 import type { PermissionTemplate } from "../schemas/permission-template";
 import type { ProjectAssigneeRow } from "../schemas/project";
-import { syncExternalForUser } from "./permission-matrix";
-import { PermissionsDialog, type PermissionsTarget } from "./permissions-dialog";
+import { highestLevel, syncExternalForUser } from "./permission-matrix";
+import {
+  PermissionsDialog,
+  type PermissionsTarget,
+  type SavedPermissions,
+} from "./permissions-dialog";
 import { notifySaved } from "@/lib/cross-window";
 
 const TITLES = "project-assignee.title" as const;
@@ -219,6 +223,15 @@ export function AssigneesEditor({
     });
   };
 
+  /** A changed level is on every title the person holds, so the Access column follows. */
+  const permissionsSaved = (userId: number, saved: SavedPermissions) => {
+    const { overrides: theirs, accessLevel } = saved;
+    setOverrides((now) => ({ ...now, [userId]: theirs }));
+    if (accessLevel) {
+      setMembers((now) => now.map((m) => (m.userId === userId ? { ...m, accessLevel } : m)));
+    }
+  };
+
   /** Titles select: the managed list, plus "Edit list…" for Admins. */
   const titleSelect = (value: string, label: string, onChange: (title: string) => void) => (
     <select
@@ -389,8 +402,11 @@ export function AssigneesEditor({
                                 setPermissionsFor({
                                   userId: m.userId!,
                                   personName: m.personName,
-                                  accessLevel: m.accessLevel,
-                                  accessLabel: accessLabels[m.accessLevel],
+                                  accessLevel: highestLevel(
+                                    members
+                                      .filter((other) => other.userId === m.userId)
+                                      .map((other) => other.accessLevel),
+                                  ),
                                   isExternal: m.isExternal,
                                   overrides: memberOverrides,
                                 })
@@ -527,7 +543,7 @@ export function AssigneesEditor({
         target={permissionsFor}
         templates={templates}
         onClose={() => setPermissionsFor(null)}
-        onSaved={(userId, saved) => setOverrides((current) => ({ ...current, [userId]: saved }))}
+        onSaved={permissionsSaved}
       />
       {editingTitles ? (
         <ListEditorDialog

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hintPlacement, overHint } from "../rich-text/toolbar-hint";
+import { hintPlacement, inArea, overHint } from "../toolbar-hint";
 
 const box = (left: number, top: number, width: number, height: number) => ({
   left,
@@ -22,6 +22,18 @@ describe("toolbar hint placement (ADR-0042)", () => {
 
   it("moves inside the window at the left edge", () => {
     expect(hintPlacement(box(4, 104, 44, 44), { ...toolbar, left: 0 }, 120, 360).left).toBe(8);
+  });
+});
+
+describe("a control in an area that scrolls", () => {
+  const area = box(0, 100, 400, 200);
+
+  it("counts as in view only when all of it is", () => {
+    expect(inArea(box(10, 100, 80, 28), area)).toBe(true);
+    expect(inArea(box(10, 272, 80, 28), area)).toBe(true);
+    expect(inArea(box(10, 90, 80, 28), area)).toBe(false);
+    expect(inArea(box(10, 280, 80, 28), area)).toBe(false);
+    expect(inArea(box(330, 120, 80, 28), area)).toBe(false);
   });
 });
 

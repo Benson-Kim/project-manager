@@ -32,7 +32,7 @@ export async function listProjectPermissions(
   return byUser;
 }
 
-/** Replaces one person's overrides; returns them as saved. */
+/** Replaces one person's overrides, and sets their level when one is given; returns the overrides. */
 export async function setProjectPermissions(
   input: SetProjectPermissionsInput,
   actorUserId: number,
@@ -45,6 +45,7 @@ export async function setProjectPermissions(
     OverridesJson: JSON.stringify(parsed.overrides),
     ActorUserId: actorUserId,
     ...(ipAddress !== undefined ? { IpAddress: ipAddress } : {}),
+    ...(parsed.accessLevel ? { AccessLevel: parsed.accessLevel } : {}),
   });
   return toOverrides(rows.map((r) => listRowSchema.parse(r)));
 }

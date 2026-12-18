@@ -15,7 +15,7 @@ import { buttonClass } from "@/components/ui/button-styles";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { Menu, MenuButton, MenuSeparator } from "@/components/ui/menu";
 import { useToast } from "@/components/ui/toast";
-import { ToolbarHint } from "@/components/ui/rich-text/toolbar-hint";
+import { ToolbarHint } from "@/components/ui/toolbar-hint";
 import {
   ALIGNMENTS,
   alignMarks,

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { OVERRIDABLE_MODULES, OVERRIDE_VERBS } from "@/lib/auth/rbac";
+import { ACCESS_LEVELS } from "@/lib/auth/types";
 
 /**
  * One person's permission overrides in one project (ADR-0024), as the team's
- * cog saves them: only the differences from their access level. The proc
- * (dbo.usp_ProjectPermission_Set) checks the same rules and who may save.
+ * cog saves them: only the differences from their access level, and the level
+ * itself when that changed (ADR-0099). The proc (dbo.usp_ProjectPermission_Set) checks the same rules and who may save.
  */
 export const permissionOverrideInput = z.object({
   module: z.enum(OVERRIDABLE_MODULES),
@@ -19,6 +20,8 @@ export const setProjectPermissionsInput = z
     overrides: z
       .array(permissionOverrideInput)
       .max(OVERRIDABLE_MODULES.length * OVERRIDE_VERBS.length),
+    /** The new level for every title the person holds here; left out, no title is touched. */
+    accessLevel: z.enum(ACCESS_LEVELS).optional(),
   })
   .refine(
     (input) =>

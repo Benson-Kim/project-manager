@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Chevron } from "@/components/ui/chevron";
 import { usePopoverPlacement } from "@/components/ui/popover-placement";
-import { ToolbarHint } from "@/components/ui/rich-text/toolbar-hint";
+import { ToolbarHint } from "@/components/ui/toolbar-hint";
 import { markup as markupMessages } from "@/lib/messages/diagrams";
 import {
   GALLERY,

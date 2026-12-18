@@ -263,7 +263,7 @@ instructions — anywhere. Clarity comes from: visible labels, sensible defaults
 logical grouping, empty states that state the one next action, and immediate
 validation feedback. If a screen needs explanation, redesign the screen.
 
-Four documented exceptions, all requested by the client:
+Five documented exceptions, all requested by the client:
 
 - [ADR-0023](adr/ADR-0023-dataview-datasheet-mode.md): the datasheet's empty
   new-entry cells show ghost placeholders ("[New project name…]", from
@@ -280,6 +280,11 @@ Four documented exceptions, all requested by the client:
 - Client feedback on 1.0.12 (2026-10-26): a requirement on a WBS box keeps to one
   line, and hovering or focusing it shows its whole wording in a bubble. The
   bubble repeats the requirement, never explains it.
+- [ADR-0099](adr/ADR-0099-permissions-window.md) (the permissions window design, 2026-12-18):
+  in the project team's Permissions window, the same `ToolbarHint` names what a cell's ✕ / Auto /
+  ✓ and a row's Full, Read and Hide do ("Allow View only"), says "Needs View" on a locked cell
+  and "Has custom permissions" on a changed row's dot, and shows a cut-off section name in full.
+  Short names of an effect, never instructions, and only in that window.
 
 ### 5.2 Design tokens
 
@@ -509,7 +514,7 @@ Copy-paste checklist — also embedded in each module issue:
       states, view preference persisted; card fields + column priorities per issue
 - [ ] Detail/edit per issue pattern (Sheet or decided full route); ConfirmDialog for
       destructive ops; unsaved-changes guard
-- [ ] Copy added to src/lib/messages.ts only; no hints/tooltips/helper text (except §5.1's two)
+- [ ] Copy added to src/lib/messages.ts only; no hints/tooltips/helper text (except §5.1's exceptions)
 - [ ] A11y: labels, focus management, axe scan clean (serious/critical = 0)
 - [ ] Tests: Vitest (schemas, repository w/ mocked db, action success+failure),
       Playwright (happy path, validation failure, RBAC denial, axe), coverage ≥ 80 %
