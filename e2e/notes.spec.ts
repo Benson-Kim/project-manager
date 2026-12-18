@@ -548,6 +548,8 @@ test("the reviews drawer raises a comment on a page, replies to it and closes it
   page,
 }) => {
   await newNotebook(page);
+  // Post ends the drawer, in the corner where alarm toasts stand.
+  await closeAlarmToast(page);
   await rename(page, `Reviewed ${Date.now()}`);
   await editor(page).click();
   await page.keyboard.type("The budget needs a second look");
@@ -777,6 +779,8 @@ async function statusOf(page: Page, url: string) {
 }
 
 async function deleteNotebook(page: Page) {
+  // Delete ends the panel, in the corner where alarm toasts stand.
+  await closeAlarmToast(page);
   await (await action(page, "note-delete")).click();
   const dialog = page.getByRole("dialog", { name: M.deleteNote });
   await dialog.getByRole("button", { name: messages.actions.delete }).click();

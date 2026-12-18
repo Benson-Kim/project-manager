@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TONES } from "@/components/ui/tones";
 import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import {
@@ -229,6 +229,11 @@ export function AddRequirementField({
   const [meetsId, setMeetsId] = useState<number | null>(null);
   // Stops the closing blur from adding what Escape dropped.
   const cancelled = useRef(false);
+  // The form opens under its box; bring all of it into view, its chips too, not just the text.
+  const formRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, []);
   const id = node.item.id;
   const requirements = node.item.requirements;
   const outline = requirementOutline(requirements).filter((e) => e.requirement.id > 0);
@@ -247,6 +252,7 @@ export function AddRequirementField({
 
   return (
     <span
+      ref={formRef}
       data-testid={`wbs-quick-add-${id}`}
       className="flex w-full min-w-0 flex-col gap-1 rounded-sm border border-line bg-surface p-1"
       // Picking a chip keeps the form open; only leaving it closes it.
