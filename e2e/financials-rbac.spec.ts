@@ -33,7 +33,7 @@ test("viewer reads financials without write controls", async ({ page }) => {
   await page.goto("/projects/2/financials/1?tab=settings");
   await expect(page.getByTestId("save-breakdown")).toHaveCount(0);
   await expect(page.getByTestId("delete-financial")).toHaveCount(0);
-  await expect(page.getByLabel(M.titleLabel)).toBeDisabled();
+  await expect(page.getByLabel(M.titleLabel, { exact: true })).toBeDisabled();
 });
 
 test("viewer reads the document checklist without write controls", async ({ page }) => {

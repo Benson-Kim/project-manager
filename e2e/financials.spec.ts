@@ -59,6 +59,12 @@ function yearCell(page: Page, year: string, name: string) {
 }
 
 async function axe(page: Page) {
+  // Scanned from the top: a row scrolled under the sticky app header reads as a covered target.
+  await page.evaluate(() => {
+    for (const box of [document.scrollingElement, ...document.querySelectorAll("*")]) {
+      if (box && box.scrollTop > 0) box.scrollTop = 0;
+    }
+  });
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
     .analyze();
