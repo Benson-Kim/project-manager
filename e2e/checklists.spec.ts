@@ -224,6 +224,28 @@ test.describe("checklists (ADR-0066)", () => {
     await expect(page.getByText(title).filter({ visible: true })).toBeVisible({ timeout: 30_000 });
   });
 
+  test("an empty checklist on a phone keeps its toolbar, and the list takes the first item", async ({
+    page,
+  }) => {
+    const projectId = await createProject(page);
+    const name = `Phone ${Date.now()}`;
+    await createChecklist(page, projectId, name);
+    const url = page.url().replace(/&view=list$/, "");
+
+    // A phone opens the grid first. With nothing in it yet, the page's tools stay in view.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(url);
+    await expect(page.getByText(M.emptyBody)).toBeVisible();
+    await expect(page.getByTestId("checklist-menu")).toBeVisible();
+    await expect(page.getByTestId("checklist-search")).toBeVisible();
+
+    const toList = page.getByTestId("view-list");
+    await waitForHydrated(toList);
+    await toList.click();
+    await expect(page.getByTestId("datasheet-add-row")).toBeVisible();
+    await addItem(page, "Pack the chairs");
+  });
+
   test("search finds items by title and deleting a column asks first", async ({ page }) => {
     const projectId = await createProject(page);
     await createChecklist(page, projectId, `Search ${Date.now()}`);
