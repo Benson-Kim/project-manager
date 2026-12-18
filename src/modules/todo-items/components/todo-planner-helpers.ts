@@ -22,15 +22,16 @@ export const QUARTERS = Array.from({ length: DAY_MINUTES / SLOT_MINUTES }, (_, i
 export const MIN_BLOCK_HEIGHT = 24;
 
 export const navButton =
-  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-line px-3 text-sm text-ink hover:bg-surface-raised disabled:opacity-50";
+  "inline-flex min-h-control min-w-control items-center justify-center rounded-md border border-line px-3 text-sm text-ink hover:bg-surface-raised disabled:opacity-50";
 export const accentButton =
-  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-accent/40 bg-accent-soft px-3 text-sm font-medium text-accent disabled:opacity-50";
+  "inline-flex min-h-control min-w-control items-center justify-center rounded-md border border-accent/40 bg-accent-soft px-3 text-sm font-medium text-accent disabled:opacity-50";
 /** The planner header's day fields and its to-do panel toggle, in the bar's 32 px row. */
 export const headerField =
-  "h-8 rounded-md border border-line bg-surface px-2 text-xs tabular-nums text-ink";
+  "h-control rounded-md border border-line bg-surface px-2 text-xs tabular-nums text-ink";
 export const toggleButton =
-  "inline-flex h-8 items-center justify-center rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised";
-export const fieldClass = "min-h-11 rounded-md border border-line bg-surface px-2 text-sm text-ink";
+  "inline-flex h-control items-center justify-center rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised";
+export const fieldClass =
+  "min-h-control rounded-md border border-line bg-surface px-2 text-sm text-ink";
 export const labelClass = "flex flex-col gap-1 text-xs text-ink-muted";
 export const columnsClass = "grid grid-cols-[3.5rem_repeat(3,minmax(0,1fr))]";
 

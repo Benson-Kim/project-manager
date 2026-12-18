@@ -8,7 +8,7 @@ import { useFieldAria } from "./field";
  * UX. All pick up id/aria wiring from the surrounding <Field>.
  */
 export const inputBase =
-  "min-h-10 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink " +
+  "min-h-control w-full rounded-md border border-line bg-surface px-2.5 text-sm text-ink " +
   "aria-invalid:border-danger";
 
 /**
@@ -21,7 +21,7 @@ export function fieldClass(base: string, className?: string): string {
   if (!className) return base;
   let own = base;
   if (/(^|\s)w-/.test(className)) own = own.replace(/(^|\s)w-full(?=\s|$)/, "$1");
-  if (/(^|\s)min-h-/.test(className)) own = own.replace(/(^|\s)min-h-10(?=\s|$)/, "$1");
+  if (/(^|\s)min-h-/.test(className)) own = own.replace(/(^|\s)min-h-control(?=\s|$)/, "$1");
   return `${own} ${className}`;
 }
 
@@ -53,7 +53,7 @@ export const Textarea = forwardRef<
       rows={props.rows ?? 4}
       spellCheck={spellCheck}
       className={fieldClass(
-        "w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink aria-invalid:border-danger",
+        "w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink aria-invalid:border-danger",
         className,
       )}
       {...aria}
@@ -95,7 +95,7 @@ export const Switch = forwardRef<HTMLInputElement, SwitchProps>(function Switch(
 ) {
   return (
     <label
-      className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 ${className ?? ""}`}
+      className={`flex min-h-control cursor-pointer items-center justify-between gap-3 ${className ?? ""}`}
     >
       <span className="text-sm text-ink">{label}</span>
       <span className="relative inline-flex">

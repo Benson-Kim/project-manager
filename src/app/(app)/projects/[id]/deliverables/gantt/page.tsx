@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -81,13 +82,13 @@ export default async function DeliverablesGanttPage({
               label={messages.keyDeliverables.print}
               testId="gantt-print"
               variant="secondary"
-              className="min-h-10"
+              className="min-h-control"
             />
             <CanvasLink projectId={projectId} />
             <Link
               href={`/projects/${projectId}/deliverables`}
               data-testid="list-link"
-              className="inline-flex min-h-10 items-center rounded-md border border-line px-6 text-sm font-medium text-ink"
+              className={buttonClass("secondary")}
             >
               {messages.keyDeliverables.listLink}
             </Link>

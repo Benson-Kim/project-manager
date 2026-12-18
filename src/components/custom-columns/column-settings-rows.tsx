@@ -81,7 +81,7 @@ export function ColumnRow({
       className="flex flex-col gap-1 rounded-md border border-line px-2 py-1"
       data-testid={testId}
     >
-      <div className="flex min-h-10 items-center gap-1">
+      <div className="flex min-h-control items-center gap-1">
         <span className="w-6 shrink-0 text-xs text-ink-muted" aria-hidden="true">
           {place ?? "–"}
         </span>
@@ -102,7 +102,7 @@ export function ColumnRow({
         {onDelete ? (
           <button
             type="button"
-            className={buttonClass("danger", "compact")}
+            className={buttonClass("danger")}
             aria-label={`${C.deleteColumn}: ${header}`}
             data-testid="register-column-delete"
             onClick={onDelete}
@@ -117,7 +117,7 @@ export function ColumnRow({
           {canRename ? (
             <button
               type="button"
-              className={buttonClass("ghost", "compact")}
+              className={buttonClass("ghost")}
               aria-label={M.resetLabel(header)}
               data-testid={testId ? `${testId}-reset` : undefined}
               onClick={() => onRename(defaultName)}
@@ -198,7 +198,7 @@ export function AddedColumnDetails({
                 {can.delete ? (
                   <button
                     type="button"
-                    className={buttonClass("ghost", "compact")}
+                    className={buttonClass("ghost")}
                     aria-label={M.deleteChoice(option.label)}
                     onClick={() =>
                       change((now) => ({
@@ -230,7 +230,7 @@ export function AddedColumnDetails({
           {can.create ? (
             <button
               type="button"
-              className={`${buttonClass("secondary", "compact")} self-start`}
+              className={`${buttonClass("secondary")} self-start`}
               disabled={added.some((label) => label.trim() === "")}
               onClick={() => setAdded([...added, ""])}
             >
@@ -259,10 +259,10 @@ export function NewColumnFields({
       data-testid="register-column-new"
     >
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-ink">{C.addColumnTitle}</h3>
+        <h3 className="text-heading font-semibold text-ink">{C.addColumnTitle}</h3>
         <button
           type="button"
-          className={buttonClass("ghost", "compact")}
+          className={buttonClass("ghost")}
           aria-label={C.dropNewColumn}
           onClick={onRemove}
         >

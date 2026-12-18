@@ -76,7 +76,7 @@ export function AddColumnButton({
     <>
       <button
         type="button"
-        className={buttonClass("secondary", "compact")}
+        className={buttonClass("secondary")}
         data-testid="add-column"
         onClick={() => {
           reset();
@@ -196,7 +196,7 @@ export function ColumnsButton({
     <>
       <button
         type="button"
-        className={buttonClass("secondary", "compact")}
+        className={buttonClass("secondary")}
         data-testid="manage-columns"
         onClick={() => {
           setNames({});
@@ -238,7 +238,7 @@ export function ColumnsButton({
                 </span>
                 <button
                   type="button"
-                  className={buttonClass("ghost", "compact")}
+                  className={buttonClass("ghost")}
                   aria-label={`${M.moveLeft}: ${column.name}`}
                   disabled={pending || index === 0}
                   onClick={() => run(() => onMove(column, -1))}
@@ -247,7 +247,7 @@ export function ColumnsButton({
                 </button>
                 <button
                   type="button"
-                  className={buttonClass("ghost", "compact")}
+                  className={buttonClass("ghost")}
                   aria-label={`${M.moveRight}: ${column.name}`}
                   disabled={pending || index === columns.length - 1}
                   onClick={() => run(() => onMove(column, 1))}
@@ -257,7 +257,7 @@ export function ColumnsButton({
                 {canDelete ? (
                   <button
                     type="button"
-                    className={buttonClass("danger", "compact")}
+                    className={buttonClass("danger")}
                     aria-label={`${M.deleteColumn}: ${column.name}`}
                     disabled={pending}
                     data-testid="columns-dialog-delete"

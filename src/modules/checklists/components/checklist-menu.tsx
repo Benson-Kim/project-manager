@@ -69,7 +69,7 @@ export function ChecklistMenu({
             <Chevron />
           </>
         }
-        triggerClassName={buttonClass("secondary", "compact")}
+        triggerClassName={buttonClass("secondary")}
       >
         {checklists.map((each) => (
           <MenuButton

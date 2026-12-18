@@ -97,7 +97,6 @@ export function FindBar({ editor, request, onClose }: FindBarProps) {
       >
         <Button
           variant="ghost"
-          size="compact"
           aria-pressed={replaceOpen}
           onClick={() => setReplaceOpen((open) => !open)}
         >
@@ -125,7 +124,6 @@ export function FindBar({ editor, request, onClose }: FindBarProps) {
           />
           <Button
             variant="secondary"
-            size="compact"
             disabled={!total}
             onClick={() => replaceCurrent(editor.view, replacement)}
           >
@@ -133,7 +131,6 @@ export function FindBar({ editor, request, onClose }: FindBarProps) {
           </Button>
           <Button
             variant="secondary"
-            size="compact"
             disabled={!total}
             onClick={() => replaceAll(editor.view, replacement)}
           >

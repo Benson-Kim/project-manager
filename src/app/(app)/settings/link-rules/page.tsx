@@ -20,15 +20,15 @@ export default async function LinkRulesPage() {
   const rules = await listLinkRules(session.userId);
 
   return (
-    <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
+    <section className="mx-auto w-full max-w-6xl pb-8 pt-3">
       <header className="mb-6 flex items-start gap-3">
         <SettingsIconTile name="link" />
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-ink">{L.title}</h1>
+          <h1 className="text-base font-medium text-ink">{L.title}</h1>
           <p className="mt-1 max-w-2xl text-sm text-ink-muted">{L.intro}</p>
         </div>
       </header>
-      <div className="overflow-hidden rounded-2xl border border-line bg-surface p-5 shadow-sm">
+      <div className="overflow-hidden rounded-xl border border-line bg-surface p-pad shadow-sm">
         <LinkRulesMatrix rules={rules} />
       </div>
     </section>

@@ -83,7 +83,7 @@ export function DiagramMenu({
             <Chevron />
           </>
         }
-        triggerClassName={buttonClass("secondary", "compact")}
+        triggerClassName={buttonClass("secondary")}
       >
         {diagrams.map((each) => (
           <MenuButton

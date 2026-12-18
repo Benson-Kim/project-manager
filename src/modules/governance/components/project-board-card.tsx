@@ -18,9 +18,9 @@ export function ProjectBoardCard({
   return (
     <section
       data-testid="project-board-card"
-      className="rounded-2xl border border-line bg-surface p-5 shadow-sm"
+      className="rounded-xl border border-line bg-surface p-pad shadow-sm"
     >
-      <h2 className="text-sm font-semibold tracking-tight text-ink">{L.title}</h2>
+      <h2 className="text-heading font-semibold tracking-tight text-ink">{L.title}</h2>
       <p className="mt-1 text-xs text-ink-muted">{L.intro}</p>
       <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
         {seats.map((seat) => (

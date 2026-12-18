@@ -531,7 +531,7 @@ export function MinutesEditor({
               id="agenda-heading"
               tabIndex={-1}
               data-focus-key="agenda-heading"
-              className="text-sm font-medium text-ink focus:outline-none"
+              className="text-heading font-medium text-ink focus:outline-none"
             >
               {title}
             </h3>
@@ -565,7 +565,7 @@ export function MinutesEditor({
               <Button
                 type="button"
                 variant="secondary"
-                className="min-h-11"
+                className="min-h-control"
                 data-focus-key="agenda-add"
                 onClick={() => setAdding(true)}
               >
@@ -583,14 +583,14 @@ export function MinutesEditor({
       <section
         aria-labelledby="carried-over-heading"
         data-testid="carried-over"
-        className="flex flex-col gap-2 rounded-md border border-accent bg-accent-soft p-4"
+        className="flex flex-col gap-2 rounded-md border border-accent bg-accent-soft p-pad"
       >
         <div className="flex flex-col gap-0.5">
           <SectionHeading
             sectionKey="CarryOver"
             fallback={M.carriedOver}
             heading={(title) => (
-              <h3 id="carried-over-heading" className="text-sm font-medium text-ink">
+              <h3 id="carried-over-heading" className="text-heading font-medium text-ink">
                 {title}
               </h3>
             )}
@@ -646,14 +646,13 @@ export function MinutesEditor({
 
   return (
     <MinutesContext.Provider value={context}>
-      <div className="flex flex-col gap-6" data-testid="minutes" data-minutes-mode={mode}>
+      <div className="flex flex-col gap-4" data-testid="minutes" data-minutes-mode={mode}>
         {print ? (
           <div role="group" aria-label={P.modes} className="flex flex-wrap gap-1 print:hidden">
             {(["editor", "print"] as const).map((each) => (
               <Button
                 key={each}
                 type="button"
-                size="compact"
                 variant={mode === each ? "primary" : "secondary"}
                 aria-pressed={mode === each}
                 data-testid={`minutes-mode-${each}`}

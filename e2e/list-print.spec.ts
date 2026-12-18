@@ -76,13 +76,13 @@ for (const register of ["objectives", "stakeholders"] as const) {
   }) => {
     await recordPrints(page);
     await page.goto(`/projects/2/${register}?view=list`);
-    await expect(page.getByTestId(`${register}-print`)).toBeVisible();
+    await expect(await tool(page, `${register}-print`)).toBeVisible();
     const pages = await pageCount(page);
     const start = pages > 1 ? 2 : 1;
     if (start > 1) await page.goto(`/projects/2/${register}?view=list&page=2`);
     const shown = await page.locator(ROWS).count();
 
-    await page.getByTestId(`${register}-print`).click();
+    await (await tool(page, `${register}-print`)).click();
     await expect.poll(() => printJobs(page).then((jobs) => jobs.length)).toBe(1);
     const [job] = await printJobs(page);
     expect(job?.search).toContain("print=all");
@@ -154,7 +154,7 @@ for (const register of ["objectives", "stakeholders"] as const) {
     page,
   }) => {
     await page.goto(`/projects/2/${register}?view=list`);
-    await expect(page.getByTestId(`${register}-print`)).toBeVisible();
+    await expect(await tool(page, `${register}-print`)).toBeVisible();
     await page.emulateMedia({ media: "print" });
 
     const printed = await readPrintedPage(page);
@@ -169,22 +169,17 @@ for (const register of ["objectives", "stakeholders"] as const) {
 
 test("the stakeholder register goes full screen and back", async ({ page }) => {
   await page.goto("/projects/2/stakeholders");
-  const button = page.getByTestId("stakeholders-fullscreen");
-  const frame = button.locator(
-    "xpath=ancestor::div[contains(concat(' ', @class, ' '), ' inset-0 ')]",
-  );
-  await expect(button).toHaveText(messages.actions.fullscreen);
-  await expect(button).toHaveAttribute("aria-pressed", "false");
-  await expect(frame).toHaveCount(0);
+  const list = page.getByTestId("data-view");
+  const button = () => tool(page, "stakeholders-fullscreen");
+  await expect(await button()).toHaveText(messages.actions.fullscreen);
+  await expect(list).not.toHaveCSS("position", "fixed");
 
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", "true");
-  await expect(button).toHaveText(messages.actions.exitFullscreen);
-  await expect(frame).toHaveCSS("position", "fixed");
+  await (await button()).click();
+  await expect(list).toHaveCSS("position", "fixed");
+  await expect(await button()).toHaveText(messages.actions.exitFullscreen);
   await expect(page.getByTestId("stakeholders-print")).toBeVisible();
 
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", "false");
-  await expect(button).toHaveText(messages.actions.fullscreen);
-  await expect(frame).toHaveCount(0);
+  await (await button()).click();
+  await expect(list).not.toHaveCSS("position", "fixed");
+  await expect(await button()).toHaveText(messages.actions.fullscreen);
 });

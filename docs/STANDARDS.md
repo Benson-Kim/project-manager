@@ -293,18 +293,29 @@ system/light/dark via `ThemeProvider`, applied pre-paint (no flash).
 ### 5.3 Layout rules
 
 - Design at 360 px first; enhance upward (`sm/md/lg`). Test at 360/768/1280.
-- Button-like controls use `px-6` + `min-h-10` (40 px minimum hit target — product
-  owner sizing); icon-only buttons stay square with `min-h-10 min-w-9`
-  (the `px-6` rule does not apply to them). Non-button interactive rows keep
-  `min-h-11`. Accent token: `#102542` light / `#a9c4e8` dark (WCAG AA-verified
-  pairings in `src/app/globals.css`).
-- Dense view toolbars may use the 32 px compact scale (`h-8`, small text), as the
-  boards' tool row does. The to-do views' shared bar and their calendar and planner header
-  rows follow the prototype this way (product owner, 2026-12-11). Less-used tools sit
-  behind one ⋯ menu, whose items keep the 40 px row.
-- Nav/shell controls (sidebar items, project section nav pills, header actions) use
-  the 40 px shell scale (`min-h-10`); the 44 px `min-h-11` rule
-  applies to non-button interactive rows in content, not to navigation chrome.
+- Sizes have names, set once in `src/app/globals.css` and switched there for touch screens,
+  windows under 768 px and paper ([ADR-0096](adr/ADR-0096-compact-sizes-everywhere.md)). Use the
+  name, never a fixed height such as `min-h-10` (guardrail
+  `src/tests/compact-ui-guardrails.test.ts`):
+
+  | Name | Used for | Computer | Phone / touch |
+  | --- | --- | --- | --- |
+  | `min-h-control`, `size-control` | buttons, inputs, filters, tabs, menu items | 32 px | 40 px |
+  | `min-h-mini`, `size-mini` | small actions inside a row | 28 px | 36 px |
+  | `min-h-nav`, `text-nav` | left menu rows | 36 px, 13 px text | 44 px, 16 px text |
+  | `h-shell`, `top-shell` | top header, and what sticks under it | 48 px | 56 px |
+  | `p-pad`, `px-pad` | cards, panels, drawers, page edges | 12 px | 16 px |
+  | `text-sm` | control, table and form text | 12 px | 14 px |
+  | `text-base` | page titles | 14 px | 16 px |
+  | `text-heading` | section titles | 13 px | 14 px |
+
+  Table rows are 36 px (44 px on touch) unless the reader saved another height. Nothing anyone
+  clicks is under 24 px. Long written text stays 14 px. A sheet of paper drawn on screen is marked
+  `data-paper` and keeps the print text sizes.
+- Buttons come from `Button` / `buttonClass`. Accent token: `#102542` light / `#a9c4e8` dark (WCAG
+  AA-verified pairings in `src/app/globals.css`).
+- Every list has one bar: `Toolbar` with search, filters, List / Grid (`Segmented`), then ⋮
+  (`MoreMenu`) with Table layout, Full screen, Print and the list's own exports (`moreItems`).
 - Safe-area insets respected (`pb-[env(safe-area-inset-bottom)]` on bottom nav/sticky
   bars); PWA display standalone.
 - ONE navigation pattern: desktop sidebar (≥ md: logo, New project,

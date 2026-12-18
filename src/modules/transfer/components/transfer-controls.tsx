@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonClass } from "@/components/ui/button-styles";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -113,7 +114,7 @@ export function TransferControls({
   return (
     <>
       <a
-        className="inline-flex min-h-10 items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-raised"
+        className={buttonClass("secondary")}
         href={transferDownloadHref(projectId, module)}
         data-testid="transfer-save-copy"
       >

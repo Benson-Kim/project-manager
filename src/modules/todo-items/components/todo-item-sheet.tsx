@@ -603,7 +603,7 @@ export function TodoItemSheet({
               role="tablist"
               aria-label={todoItems.drawerTabs}
               data-testid="todo-drawer-tabs"
-              className="flex items-center gap-4 px-5 pt-2.5 text-xs font-medium"
+              className="flex items-center gap-4 px-pad pt-2 text-xs font-medium"
               onKeyDown={(event) => {
                 if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
                 event.preventDefault();
@@ -656,7 +656,7 @@ export function TodoItemSheet({
                 download
                 onClick={() => setAddedToCalendar(todoItem.TodoItemId)}
                 data-testid="todo-add-to-calendar"
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-ink-muted transition-colors hover:bg-hover hover:text-accent print:hidden"
+                className="inline-flex min-h-control items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-ink-muted transition-colors hover:bg-hover hover:text-accent print:hidden"
               >
                 <CalendarAddIcon />
                 {todoItems.addToCalendar}
@@ -665,7 +665,7 @@ export function TodoItemSheet({
           </div>
         ) : null}
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+          <div className="min-h-0 flex-1 overflow-y-auto p-pad">
             {/* To-do item form */}
             <form
               key={`${todoItem?.TodoItemId ?? "new"}:${itemFormSeq}`}
@@ -725,7 +725,7 @@ export function TodoItemSheet({
                     <Input
                       name="todoItem"
                       placeholder="Enter task title..."
-                      className="rounded-lg px-3 py-2 text-sm font-medium"
+                      className="rounded-lg px-3 text-sm font-medium"
                       defaultValue={todoItem?.TodoItem ?? ""}
                     />
                   </Field>
@@ -937,7 +937,6 @@ export function TodoItemSheet({
                             <Button
                               key={minutes}
                               type="button"
-                              size="compact"
                               variant="secondary"
                               pending={snoozePending}
                               data-testid={`snooze-${minutes}`}
@@ -949,7 +948,6 @@ export function TodoItemSheet({
                       : null}
                     <Button
                       type="button"
-                      size="compact"
                       variant="secondary"
                       pending={snoozePending}
                       data-testid="dismiss-alert"
@@ -1166,7 +1164,7 @@ export function TodoItemSheet({
                                 {snoozePresets.map((preset) => (
                                   <span
                                     key={preset}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface-raised pr-1.5 pl-3 text-[11px] font-medium text-ink"
+                                    className="inline-flex h-control items-center gap-1.5 rounded-full border border-line bg-surface-raised pr-1.5 pl-3 text-[11px] font-medium text-ink"
                                   >
                                     {preset}
                                     <button
@@ -1199,14 +1197,9 @@ export function TodoItemSheet({
                                     event.preventDefault();
                                     addSnoozePreset();
                                   }}
-                                  className="h-8 min-h-8 w-24 text-xs"
+                                  className="h-control w-24 text-xs"
                                 />
-                                <Button
-                                  type="button"
-                                  size="compact"
-                                  variant="secondary"
-                                  onClick={addSnoozePreset}
-                                >
+                                <Button type="button" variant="secondary" onClick={addSnoozePreset}>
                                   {RT.add}
                                 </Button>
                               </div>
@@ -1233,7 +1226,7 @@ export function TodoItemSheet({
                                       ? String(todoAlert.MaxSnoozeCount)
                                       : ""
                                   }
-                                  className="h-8 min-h-8 w-16 text-xs tabular-nums"
+                                  className="h-control w-16 text-xs tabular-nums"
                                 />
                               </Field>
                             </div>
@@ -1247,7 +1240,6 @@ export function TodoItemSheet({
                   <div className="border-t border-line pt-3">
                     <Button
                       type="button"
-                      size="compact"
                       variant="danger"
                       data-testid="todo-alert-remove"
                       onClick={() => setConfirmRemoveAlert(true)}
@@ -1275,15 +1267,14 @@ export function TodoItemSheet({
           </div>
           <div
             data-testid="todo-inspector-footer"
-            className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-surface-raised px-5 py-3"
+            className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-surface-raised px-pad py-2"
           >
             <div className="flex items-center gap-2">
               {todoItem && canDelete ? (
                 <Button
                   type="button"
                   variant="danger"
-                  size="compact"
-                  className="px-3 py-2 text-xs"
+                  className="px-3 text-xs"
                   data-testid="todo-item-delete"
                   onClick={() => setConfirmDelete(true)}
                 >
@@ -1295,8 +1286,7 @@ export function TodoItemSheet({
               <Button
                 type="button"
                 variant="secondary"
-                size="compact"
-                className="px-3.5 py-2 text-xs"
+                className="px-3 text-xs"
                 onClick={requestClose}
               >
                 {actions.cancel}
@@ -1310,8 +1300,7 @@ export function TodoItemSheet({
                       ? "submit"
                       : "button"
                   }
-                  size="compact"
-                  className="px-4 py-2 text-xs"
+                  className="px-3.5 text-xs"
                   pending={itemPending || alertPending}
                   data-testid={
                     drawerTab === "details"

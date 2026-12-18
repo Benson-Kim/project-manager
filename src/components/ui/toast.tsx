@@ -101,13 +101,13 @@ export function Toaster({ children }: { children: React.ReactNode }) {
           <div
             key={t.id}
             data-testid={`toast-${t.variant}`}
-            className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-md border-l-4 p-3 shadow-lg ${variantStyles[t.variant]}`}
+            className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-md border-l-4 p-2 pl-3 shadow-lg ${variantStyles[t.variant]}`}
           >
             <p className="flex-1 text-sm">{t.title}</p>
             {t.action ? (
               <button
                 type="button"
-                className="min-h-10 px-2 text-sm font-medium text-accent"
+                className="min-h-control px-2 text-sm font-medium text-accent"
                 onClick={() => {
                   t.action?.onAction();
                   dismiss(t.id);
@@ -119,7 +119,7 @@ export function Toaster({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               aria-label={actionsMessages.close}
-              className="flex size-11 items-center justify-center text-ink-muted"
+              className="flex size-control items-center justify-center text-ink-muted"
               onClick={() => dismiss(t.id)}
             >
               <svg viewBox="0 0 16 16" className="size-4" fill="none" aria-hidden="true">

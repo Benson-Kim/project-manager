@@ -93,7 +93,7 @@ function TableLayoutEditor({
           return (
             <li
               key={key}
-              className="flex min-h-10 items-center gap-1 rounded-md border border-line bg-surface px-3"
+              className="flex min-h-control items-center gap-1 rounded-md border border-line bg-surface px-3"
             >
               <span className="w-6 text-xs text-ink-muted" aria-hidden="true">
                 {index + 1}

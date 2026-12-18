@@ -105,7 +105,7 @@ export function SettingsPanel({
   canEditTax: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-6" data-testid="settings-panel">
+    <div className="flex flex-col gap-4" data-testid="settings-panel">
       <BreakdownForm sheet={sheet} canEdit={canEdit} />
       <TaxProfilesForm sheet={sheet} canEdit={canEditTax} />
       {canDelete ? <DeleteFinancial sheet={sheet} /> : null}
@@ -198,7 +198,7 @@ function BreakdownForm({ sheet, canEdit }: { sheet: SheetDto; canEdit: boolean }
           {M.reload}
         </Button>
       ) : null}
-      <fieldset disabled={!canEdit || action.pending} className="flex flex-col gap-6">
+      <fieldset disabled={!canEdit || action.pending} className="flex flex-col gap-4">
         <Panel id="fin-breakdown" title={M.breakdown}>
           {text("title", M.titleLabel, { maxLength: 150 })}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -258,7 +258,7 @@ function BreakdownForm({ sheet, canEdit }: { sheet: SheetDto; canEdit: boolean }
             {text("escalationRate", M.escalationRate, { inputMode: "decimal" })}
             {text("flagThresholdRate", M.flagThreshold, { inputMode: "decimal" })}
           </div>
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2">
             <LabelListEditor
               legend={M.costCategories}
               labels={f.costCategories}
@@ -478,7 +478,7 @@ export function TaxProfilesForm({
                                 aria-label={M.rateFor(label)}
                                 value={p.rates[k] ?? ""}
                                 onChange={(e) => changeRate(i, k, e.target.value)}
-                                className="min-h-10 w-full bg-transparent px-2 text-sm text-ink tabular-nums"
+                                className="min-h-control w-full bg-transparent px-2 text-sm text-ink tabular-nums"
                               />
                             </td>
                           </tr>

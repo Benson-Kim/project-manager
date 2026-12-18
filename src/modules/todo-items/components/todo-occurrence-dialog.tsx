@@ -96,7 +96,7 @@ function OccurrenceChoices({
     <div className="flex flex-col gap-4" data-testid="occurrence-dialog">
       <ErrorSummary message={summary} />
       <section className="flex flex-col gap-2" aria-labelledby="occurrence-this-one">
-        <h3 id="occurrence-this-one" className="text-sm font-semibold text-ink">
+        <h3 id="occurrence-this-one" className="text-heading font-semibold text-ink">
           {C.thisOne}
         </h3>
         {occurrence.isSkipped ? (
@@ -160,7 +160,7 @@ function OccurrenceChoices({
         className="flex flex-col gap-2 border-t border-line pt-3"
         aria-labelledby="occurrence-series"
       >
-        <h3 id="occurrence-series" className="text-sm font-semibold text-ink">
+        <h3 id="occurrence-series" className="text-heading font-semibold text-ink">
           {C.series}
         </h3>
         <Button

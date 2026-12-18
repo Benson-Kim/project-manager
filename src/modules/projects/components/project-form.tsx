@@ -201,7 +201,7 @@ export function ProjectForm({
       onSubmit={onSubmit}
       onChange={canEdit ? () => setIsDirty(true) : undefined}
       data-testid="project-form"
-      className="flex flex-col gap-6 pb-8"
+      className="flex flex-col gap-4 pb-8"
     >
       <ErrorSummary message={summary} />
       {conflict ? (
@@ -226,7 +226,7 @@ export function ProjectForm({
       ) : null}
 
       <SharedToolbarScope>
-        <fieldset disabled={!canEdit} className="flex flex-col gap-6">
+        <fieldset disabled={!canEdit} className="flex flex-col gap-4">
           <SharedEditorToolbar />
           <Panel id="charter-heading" title="Project Identity">
             <Field

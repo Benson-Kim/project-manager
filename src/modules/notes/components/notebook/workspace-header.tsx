@@ -158,7 +158,7 @@ export function WorkspaceHeader({
   const dotClass = saving ? "bg-amber-400" : dirty ? "bg-amber-500/80" : "bg-emerald-500/80";
 
   return (
-    <header className="nb-no-print z-30 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-slate-200/60 bg-white/95 px-4 py-2.5 backdrop-blur-md sm:px-6 dark:border-slate-800/70 dark:bg-[#0F1420]/95">
+    <header className="nb-no-print z-30 flex h-shell shrink-0 items-center justify-between gap-3 border-b border-slate-200/60 bg-white/95 px-pad backdrop-blur-md dark:border-slate-800/70 dark:bg-[#0F1420]/95">
       <div className="flex min-w-0 items-center gap-2">
         <Link
           href={notesListHref(note.ProjectId)}
@@ -190,7 +190,7 @@ export function WorkspaceHeader({
             aria-label={`${M.notebook}: ${notebook?.Title ?? M.ungrouped}`}
             aria-expanded={showing}
             title={M.switchNotebooks}
-            className="inline-flex min-h-7 items-center gap-1.5 rounded-lg bg-slate-100/80 px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700"
+            className="inline-flex min-h-mini items-center gap-1.5 rounded-lg bg-slate-100/80 px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200/70 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700"
           >
             <svg
               className="h-3.5 w-3.5 shrink-0 text-brand-600 dark:text-brand-400"
@@ -383,7 +383,7 @@ export function WorkspaceHeader({
                   type="button"
                   onClick={onNewNotebook}
                   data-testid="switcher-new-notebook"
-                  className="flex min-h-7 w-full items-center gap-1.5 rounded-lg border-t border-slate-200/70 px-2 pt-2.5 pb-1 text-[11px] font-semibold text-brand-600 hover:underline dark:border-slate-700/70 dark:text-brand-400"
+                  className="flex min-h-mini w-full items-center gap-1.5 rounded-lg border-t border-slate-200/70 px-2 pt-2.5 pb-1 text-[11px] font-semibold text-brand-600 hover:underline dark:border-slate-700/70 dark:text-brand-400"
                 >
                   <svg
                     className="h-3.5 w-3.5 shrink-0"
@@ -443,7 +443,7 @@ export function WorkspaceHeader({
             type="button"
             onClick={onSave}
             data-testid="note-save"
-            className="min-h-7 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="min-h-mini rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             {M.saveSnapshot}
           </button>
@@ -453,7 +453,7 @@ export function WorkspaceHeader({
           type="button"
           onClick={onPrint}
           data-testid="note-print-preview"
-          className="hidden min-h-7 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 sm:inline-flex dark:text-slate-300 dark:hover:bg-slate-800"
+          className="hidden min-h-mini items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 sm:inline-flex dark:text-slate-300 dark:hover:bg-slate-800"
         >
           {M.print}
         </button>
@@ -464,7 +464,7 @@ export function WorkspaceHeader({
           aria-label={`${M.reviewsAndComments} (${openComments})`}
           title={M.reviewsAndComments}
           data-testid="note-reviews"
-          className="inline-flex min-h-7 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          className="inline-flex min-h-mini items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
         >
           <svg
             className="h-3.5 w-3.5 text-slate-400"
@@ -487,7 +487,7 @@ export function WorkspaceHeader({
           aria-label={M.documentInfo}
           title={M.documentInfo}
           data-testid="note-info"
-          className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+          className="inline-flex min-h-mini min-w-mini items-center justify-center rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
         >
           <svg
             className="h-4 w-4"

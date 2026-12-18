@@ -1,5 +1,6 @@
 "use client";
 
+import { segmentTrayClass } from "@/components/ui/segmented";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -57,11 +58,7 @@ export function AlertTriage({
       flush
       action={
         <>
-          <div
-            role="tablist"
-            aria-label={T.title}
-            className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-sunken p-0.5"
-          >
+          <div role="tablist" aria-label={T.title} className={segmentTrayClass}>
             {TRIAGE_BUCKETS.map((bucket) => {
               const active = tab === bucket;
               const tone = BUCKET_TONES[bucket];
@@ -96,7 +93,7 @@ export function AlertTriage({
               aria-expanded={expanded}
               data-testid="triage-show-all"
               onClick={() => setExpanded((v) => !v)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs font-medium text-ink-muted transition-colors duration-(--duration-fast) hover:bg-surface-raised hover:text-ink"
+              className="inline-flex h-control items-center gap-1.5 rounded-md border border-line px-2.5 text-xs font-medium text-ink-muted transition-colors duration-(--duration-fast) hover:bg-surface-raised hover:text-ink"
             >
               {expanded ? T.showFewer : T.showAll(all.length)}
               <Chevron open={expanded} />

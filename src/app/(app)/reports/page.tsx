@@ -78,7 +78,7 @@ async function tabBody(tab: ReturnType<typeof parseReportTab>, userId: number) {
   if (rows === null) return <Unavailable />;
   if (tab === "capacity") {
     return (
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4">
         <CapacityReport actorUserId={userId} today={today} weeks={8} testId="capacity-heatmap" />
         <WorkloadView rows={rows} />
       </div>

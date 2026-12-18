@@ -16,7 +16,7 @@ export function PrintButton({
   testId,
   variant,
   onPrint,
-  className = "min-h-11",
+  className = "",
 }: {
   label: string;
   testId: string;

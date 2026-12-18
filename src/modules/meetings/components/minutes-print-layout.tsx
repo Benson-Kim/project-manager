@@ -116,7 +116,7 @@ function SectionsEditor({
                 drag.dragging === id ? DRAG_SOURCE : "border-line bg-surface"
               }`}
             >
-              <DragHandle label={P.drag(name)} className="size-8 rounded-md" />
+              <DragHandle label={P.drag(name)} className="size-control rounded-md" />
               <Switch
                 label={name}
                 aria-label={P.show(name)}
@@ -142,7 +142,6 @@ function SectionsEditor({
               />
               <Button
                 type="button"
-                size="compact"
                 variant="secondary"
                 aria-label={P.moveUp(name)}
                 disabled={index === 0}
@@ -156,7 +155,6 @@ function SectionsEditor({
               </Button>
               <Button
                 type="button"
-                size="compact"
                 variant="secondary"
                 aria-label={P.moveDown(name)}
                 disabled={index === shown.length - 1}
@@ -501,13 +499,11 @@ export function MinutesLayoutStatus({
       <ConflictRecoveryButton
         conflict={status === "conflict"}
         recovery={state.recovery}
-        size="compact"
         testId="print-layout-conflict"
       />
       {canEdit && source.kind === "meeting" ? (
         <Button
           type="button"
-          size="compact"
           variant="secondary"
           data-testid="print-layout-use-default"
           onClick={() => void state.restoreDefault()}
@@ -633,7 +629,6 @@ export function MinutesPrintLayout({
                   {canEdit && block ? (
                     <Button
                       type="button"
-                      size="compact"
                       variant="secondary"
                       className="absolute top-0 right-0"
                       aria-label={P.editSection(name)}

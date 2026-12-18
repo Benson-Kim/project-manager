@@ -133,19 +133,14 @@ export function ProjectAuditDrawer({ projectId }: { projectId: number }) {
 
   return (
     <>
-      <Button
-        variant="secondary"
-        size="compact"
-        onClick={openDrawer}
-        data-testid="project-audit-trigger"
-      >
+      <Button variant="secondary" onClick={openDrawer} data-testid="project-audit-trigger">
         {M.trigger}
       </Button>
       <Sheet open={open} onOpenChange={setOpen} title={M.title} description={M.subtitle} wide>
         {selected ? (
           <div className="flex flex-col gap-4" data-testid="project-audit-detail">
             <div className="flex items-center justify-between gap-2">
-              <Button variant="secondary" size="compact" onClick={() => setSelected(null)}>
+              <Button variant="secondary" onClick={() => setSelected(null)}>
                 {M.back}
               </Button>
               <span className="text-xs text-ink-muted tabular-nums">
@@ -220,13 +215,13 @@ export function ProjectAuditDrawer({ projectId }: { projectId: number }) {
                 placeholder={M.search}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="min-h-9 min-w-40 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-ink focus:border-accent focus:outline-none"
+                className="min-h-control min-w-40 flex-1 rounded-md border border-line bg-surface px-3 text-sm text-ink focus:border-accent focus:outline-none"
               />
               <select
                 aria-label={M.actionFilter}
                 value={actionFilter}
                 onChange={(e) => applyFilters({ action: e.target.value, page: 1 })}
-                className="min-h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
+                className="min-h-control rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
               >
                 <option value="">{M.allActions}</option>
                 {ACTION_OPTIONS.map((a) => (
@@ -239,7 +234,7 @@ export function ProjectAuditDrawer({ projectId }: { projectId: number }) {
                 aria-label={M.entityFilter}
                 value={entityFilter}
                 onChange={(e) => applyFilters({ entityName: e.target.value, page: 1 })}
-                className="min-h-9 rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
+                className="min-h-control rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
               >
                 <option value="">{M.allEntities}</option>
                 {ENTITY_OPTIONS.map((ent) => (
@@ -248,13 +243,12 @@ export function ProjectAuditDrawer({ projectId }: { projectId: number }) {
                   </option>
                 ))}
               </select>
-              <Button type="submit" size="compact" variant="secondary">
+              <Button type="submit" variant="secondary">
                 {M.applyFilter}
               </Button>
               {search || actionFilter || entityFilter ? (
                 <Button
                   type="button"
-                  size="compact"
                   variant="ghost"
                   onClick={() => applyFilters({ search: "", action: "", entityName: "", page: 1 })}
                 >
@@ -304,7 +298,6 @@ export function ProjectAuditDrawer({ projectId }: { projectId: number }) {
                         </td>
                         <td className="border-b border-line px-3 py-2 text-right">
                           <Button
-                            size="compact"
                             variant="ghost"
                             disabled={detailLoading}
                             onClick={() => void inspectEntry(row.AuditLogId)}
@@ -324,7 +317,6 @@ export function ProjectAuditDrawer({ projectId }: { projectId: number }) {
                 <span>{M.pageSummary(page, totalPages)}</span>
                 <div className="flex gap-2">
                   <Button
-                    size="compact"
                     variant="secondary"
                     disabled={page <= 1 || loading}
                     onClick={() => applyFilters({ page: page - 1 })}
@@ -332,7 +324,6 @@ export function ProjectAuditDrawer({ projectId }: { projectId: number }) {
                     {M.previousPage}
                   </Button>
                   <Button
-                    size="compact"
                     variant="secondary"
                     disabled={page >= totalPages || loading}
                     onClick={() => applyFilters({ page: page + 1 })}

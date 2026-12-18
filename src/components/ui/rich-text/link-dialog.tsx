@@ -134,23 +134,21 @@ function LinkFields({
       </Field>
       {canPick ? (
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="compact" onClick={() => choose("folder")}>
+          <Button variant="secondary" onClick={() => choose("folder")}>
             {richTextMessages.chooseFolder}
           </Button>
-          <Button variant="secondary" size="compact" onClick={() => choose("file")}>
+          <Button variant="secondary" onClick={() => choose("file")}>
             {richTextMessages.chooseFile}
           </Button>
         </div>
       ) : null}
-      <DialogActions onCancel={onCancel} size="compact">
+      <DialogActions onCancel={onCancel}>
         {initialHref ? (
-          <Button variant="secondary" size="compact" onClick={onRemove}>
+          <Button variant="secondary" onClick={onRemove}>
             {richTextMessages.removeLink}
           </Button>
         ) : null}
-        <Button size="compact" onClick={apply}>
-          {richTextMessages.applyLink}
-        </Button>
+        <Button onClick={apply}>{richTextMessages.applyLink}</Button>
       </DialogActions>
     </div>
   );

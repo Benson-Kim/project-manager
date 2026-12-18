@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
@@ -37,7 +38,7 @@ export function ProjectCalendarTabs({
       href={href}
       aria-current={current === value ? "page" : undefined}
       data-testid={`project-calendar-tab-${value}`}
-      className={`inline-flex min-h-10 items-center border-b-2 px-3 text-sm ${
+      className={`inline-flex min-h-control items-center border-b-2 px-3 text-sm ${
         current === value
           ? "border-accent font-medium text-ink"
           : "border-transparent text-ink-muted hover:text-ink"
@@ -106,7 +107,7 @@ export async function ProjectCalendarScreen({
   ]);
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 sm:px-6">
+    <div className="mx-auto w-full max-w-7xl">
       <ProjectCalendarTabs projectId={projectId} current="project" />
       <PageHeader
         title={C.heading}
@@ -114,7 +115,7 @@ export async function ProjectCalendarScreen({
           <a
             href={`/api/projects/${projectId}/calendar.ics`}
             download
-            className="inline-flex min-h-10 items-center rounded-md border border-line px-3 text-sm hover:bg-hover"
+            className={buttonClass("secondary")}
             data-testid="project-calendar-download"
           >
             {C.download}

@@ -174,10 +174,15 @@ export function MinutesForm<S extends z.ZodType>({
       ) : null}
       {children(form.errors, changed)}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" pending={pending} className="min-h-11" data-testid="minutes-save">
+        <Button
+          type="submit"
+          pending={pending}
+          className="min-h-control"
+          data-testid="minutes-save"
+        >
           {actions.save}
         </Button>
-        <Button type="button" variant="secondary" className="min-h-11" onClick={close}>
+        <Button type="button" variant="secondary" className="min-h-control" onClick={close}>
           {actions.cancel}
         </Button>
       </div>

@@ -165,7 +165,7 @@ export function CanvasWorkspace({
       label={M.print}
       testId="canvas-print"
       variant="secondary"
-      className="min-h-10"
+      className="min-h-control"
       onPrint={print}
     />
   );

@@ -389,13 +389,13 @@ export function TemplateEditor({
       className="flex flex-col pb-8"
       data-testid="template-editor"
     >
-      <header className="sticky top-14 z-(--z-nav) -mx-4 mb-5 border-b border-line bg-canvas/95 px-4 py-4 backdrop-blur">
+      <header className="sticky top-shell z-(--z-nav) -mx-pad mb-3 border-b border-line bg-canvas/95 px-pad py-2 backdrop-blur">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
             <Link
               href="/settings/financial-templates"
               aria-label={T.title}
-              className="mt-1 flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className="mt-1 flex size-control shrink-0 items-center justify-center rounded-md border border-line bg-surface text-ink-muted transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <svg
                 aria-hidden="true"
@@ -418,7 +418,7 @@ export function TemplateEditor({
                 </Link>
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-lg font-semibold tracking-tight text-ink sm:text-xl">
+                <h1 className="truncate text-base font-medium text-ink">
                   {template?.name || T.newTemplate}
                 </h1>
                 {template?.isDefault ? <Badge value={T.defaultBadge} /> : null}
@@ -503,7 +503,7 @@ export function TemplateEditor({
                     type="button"
                     aria-current={isActive ? "step" : undefined}
                     onClick={() => setActiveSection(section.id)}
-                    className={`flex min-h-10 shrink-0 items-center gap-2.5 rounded-md px-3 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-focus lg:w-full ${
+                    className={`flex min-h-control shrink-0 items-center gap-2.5 rounded-md px-3 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-focus lg:w-full ${
                       isActive
                         ? "bg-accent-soft text-accent-strong"
                         : "text-ink-muted hover:bg-hover hover:text-ink"
@@ -530,7 +530,7 @@ export function TemplateEditor({
 
           <section
             aria-labelledby="template-summary-heading"
-            className="hidden rounded-lg border border-line bg-surface p-4 shadow-sm lg:block"
+            className="hidden rounded-lg border border-line bg-surface p-pad shadow-sm lg:block"
           >
             <div className="flex items-center justify-between">
               <h2
@@ -659,8 +659,8 @@ export function TemplateEditor({
                   </p>
                 ) : null}
                 {state.profiles.length === 0 ? (
-                  <div className="px-6 py-10 text-center">
-                    <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl bg-surface-raised text-ink-muted">
+                  <div className="px-pad py-8 text-center">
+                    <span className="mx-auto mb-3 flex size-control items-center justify-center rounded-xl bg-surface-raised text-ink-muted">
                       <SectionIcon name="tax" />
                     </span>
                     <p className="text-sm font-medium text-ink">{T.noTaxProfiles}</p>

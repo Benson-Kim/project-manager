@@ -163,7 +163,7 @@ function PermissionsEditor({
               value={selectedPresetId}
               disabled={pending}
               onChange={(e) => applyPreset(e.target.value)}
-              className="h-9 min-w-52 rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
+              className="h-control min-w-52 rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
             >
               <option value="">{P.presetPlaceholder}</option>
               {templates.map((t) => (
@@ -254,7 +254,7 @@ function PermissionsEditor({
                               withChoice(current, module, verb, e.target.value as Choice),
                             );
                           }}
-                          className={`h-10 w-full min-w-28 border-0 bg-transparent px-2 text-sm text-inherit ${
+                          className={`h-control w-full min-w-28 border-0 bg-transparent px-2 text-sm text-inherit ${
                             disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
                           } ${tone}`}
                         >

@@ -167,7 +167,7 @@ export function SignOffCell({
   return canEdit ? (
     <button
       type="button"
-      className={buttonClass("secondary", "compact")}
+      className={buttonClass("secondary")}
       disabled={pending}
       data-testid="custom-cell-signoff"
       onClick={() => run(() => onSet(true))}
@@ -202,7 +202,7 @@ export function TodoCell({
   return canRun ? (
     <button
       type="button"
-      className={buttonClass("secondary", "compact")}
+      className={buttonClass("secondary")}
       disabled={pending}
       data-testid="custom-cell-todo"
       onClick={() => run(onRun)}

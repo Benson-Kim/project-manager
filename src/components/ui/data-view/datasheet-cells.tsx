@@ -41,7 +41,8 @@ import { priorityClass, type DataViewColumn } from "./types";
  * Grid borders and spacious cells for every list table.
  * Rows follow the user's row height: DataView sets --row-h on the table.
  */
-export const cellClass = "h-(--row-h) border border-line px-3 py-2 align-middle print:h-auto";
+export const cellClass =
+  "h-(--row-h) border border-line px-2.5 py-1 align-middle print:h-auto print:px-3 print:py-2";
 
 /**
  * A header cell, stuck to the top of the table's scroll box. `sticky` sits on
@@ -60,7 +61,7 @@ export const editableCellClass = "h-(--row-h) border border-line p-0 align-middl
  * white input. Text inherits the row's colour (a tinted row, migration 020).
  */
 const controlLook =
-  "w-full min-w-0 border-0 bg-transparent px-3 text-sm text-inherit " +
+  "w-full min-w-0 border-0 bg-transparent px-2.5 text-sm text-inherit " +
   "hover:bg-surface-sunken focus:bg-surface focus:text-ink placeholder:text-ink-muted " +
   "aria-invalid:bg-danger-soft disabled:opacity-60";
 const controlClass = `h-(--row-h) ${controlLook}`;
@@ -71,8 +72,8 @@ const controlClass = `h-(--row-h) ${controlLook}`;
  * field-sizing scroll inside the cell instead.
  */
 const textControlClass =
-  "block min-h-(--row-h) resize-none py-[min(0.875rem,calc((var(--row-h)_-_1.25rem)/2))] " +
-  `leading-5 field-sizing-content wrap-anywhere ${controlLook}`;
+  "block min-h-(--row-h) resize-none py-[min(0.875rem,calc((var(--row-h)_-_1lh)/2))] " +
+  `leading-snug field-sizing-content wrap-anywhere ${controlLook}`;
 
 interface CellControlProps<Row> {
   editor: CellEditor<Row>;
@@ -480,7 +481,7 @@ export function DatasheetAddRow<Row>({
           </td>
         );
       })}
-      <td className={`${cellClass} whitespace-nowrap py-1`}>
+      <td className={`${cellClass} whitespace-nowrap`}>
         <div className="flex items-center gap-1">
           <IconButton
             label={datasheet.addEntry}
@@ -566,7 +567,7 @@ function SortButton({
         e.stopPropagation();
         onSort();
       }}
-      className="flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-sunken print:hidden"
+      className="flex min-h-mini min-w-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-sunken print:hidden"
     >
       <SortArrows state={state} />
     </button>
@@ -637,9 +638,9 @@ export function HeaderCell<Row>({
       // border-collapse the collapsed borders belong to the table and scroll
       // away with it, so a stuck row would lose its grid lines. The inset
       // shadow redraws the edges the stuck row needs to read as a header.
-      className={`${headerCellClass} px-3 py-2 text-left font-medium text-ink-muted ${drag ? "cursor-grab active:cursor-grabbing" : ""} ${drag?.over ? "bg-accent-soft" : "bg-surface-raised"} ${drag?.dragging ? "opacity-50" : ""} ${column.edit && !width ? CELL_WIDTH[cellWidthKind(column.edit)] : ""} ${priorityClass[column.priority]}`}
+      className={`${headerCellClass} px-2.5 py-0.5 text-left print:px-3 print:py-2 font-medium text-ink-muted ${drag ? "cursor-grab active:cursor-grabbing" : ""} ${drag?.over ? "bg-accent-soft" : "bg-surface-raised"} ${drag?.dragging ? "opacity-50" : ""} ${column.edit && !width ? CELL_WIDTH[cellWidthKind(column.edit)] : ""} ${priorityClass[column.priority]}`}
     >
-      <div className="flex min-h-10 items-center justify-between gap-1">
+      <div className="flex min-h-control items-center justify-between gap-1">
         <span className="wrap-break-word">{column.header}</span>
         {sort && onSort ? (
           <SortButton header={column.header} testId={column.key} state={sort} onSort={onSort} />
@@ -774,7 +775,7 @@ export function IconButton({
         e.stopPropagation();
         onClick();
       }}
-      className={`flex min-h-10 min-w-9 items-center justify-center rounded-md hover:bg-surface-sunken disabled:opacity-40 print:hidden ${className ?? "text-ink-muted"}`}
+      className={`flex min-h-mini min-w-mini items-center justify-center rounded-md hover:bg-surface-sunken disabled:opacity-40 print:hidden ${className ?? "text-ink-muted"}`}
     >
       <svg
         viewBox="0 0 16 16"

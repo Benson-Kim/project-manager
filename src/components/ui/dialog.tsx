@@ -74,8 +74,8 @@ function CloseButton({ inspector = false }: { inspector?: boolean }) {
       aria-label={actionsMessages.close}
       className={
         inspector
-          ? "absolute top-3 right-5 flex size-7 items-center justify-center rounded-lg text-ink-muted hover:bg-hover"
-          : "absolute top-0.5 right-1 flex size-11 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
+          ? "absolute top-1/2 right-4 flex size-mini -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted hover:bg-hover"
+          : "absolute top-1/2 right-2 flex size-mini -translate-y-1/2 items-center justify-center rounded-md text-ink-muted hover:bg-hover"
       }
     >
       <svg viewBox="0 0 16 16" className="size-4" fill="none" aria-hidden="true">
@@ -98,10 +98,10 @@ function Header({
   return (
     <div
       data-sticky-area-skip=""
-      className={`relative flex items-center border-b border-line bg-surface-raised py-3 pr-14 pl-4 ${className}`}
+      className={`relative flex items-center border-b border-line bg-surface-raised py-2.5 pr-12 pl-pad ${className}`}
     >
       <div className="flex min-w-0 flex-col">
-        <RadixDialog.Title className="truncate text-sm font-semibold text-ink">
+        <RadixDialog.Title className="truncate text-heading font-semibold text-ink">
           {title}
         </RadixDialog.Title>
         {description ? (
@@ -127,7 +127,7 @@ export function DialogActions({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mt-4 flex flex-wrap justify-end gap-2">
+    <div className="mt-3 flex flex-wrap justify-end gap-2">
       {onCancel ? (
         <Button type="button" variant="secondary" size={size} onClick={onCancel}>
           {actionsMessages.cancel}
@@ -173,7 +173,7 @@ export function Dialog({
               className={
                 full
                   ? "flex min-h-0 flex-1 flex-col"
-                  : "max-h-[calc(100dvh-9rem)] overflow-y-auto p-4"
+                  : "max-h-[calc(100dvh-9rem)] overflow-y-auto p-pad"
               }
             >
               {children}
@@ -285,8 +285,8 @@ export function Sheet({
             inspector
               ? "p-0 pb-[env(safe-area-inset-bottom)] md:flex md:w-1/3 md:max-w-none md:flex-col md:overflow-hidden"
               : wide
-                ? "p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:w-[640px]"
-                : "p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:w-[480px]"
+                ? "p-pad pb-[calc(env(safe-area-inset-bottom)+1rem)] md:w-[640px]"
+                : "p-pad pb-[calc(env(safe-area-inset-bottom)+1rem)] md:w-[480px]"
           }`}
         >
           <Header
@@ -295,8 +295,8 @@ export function Sheet({
             inspector={inspector}
             className={
               inspector
-                ? "h-14 shrink-0 rounded-t-lg px-5 py-0 md:rounded-none"
-                : "-mx-4 -mt-4 mb-4 rounded-t-lg md:rounded-none"
+                ? "h-shell shrink-0 rounded-t-lg px-4 py-0 md:rounded-none"
+                : "-mx-pad -mt-pad mb-3 rounded-t-lg md:rounded-none"
             }
           />
           <div className={inspector ? "min-h-0 flex-1 md:flex md:flex-col" : undefined}>

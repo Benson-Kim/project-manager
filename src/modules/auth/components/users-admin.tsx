@@ -179,7 +179,6 @@ function TemporaryPasswordField({ errors }: { errors?: string[] }) {
           <Button
             type="button"
             variant="secondary"
-            size="compact"
             data-testid="generate-temporary-password"
             onClick={() => {
               setValue(generateTemporaryPassword());
@@ -191,7 +190,6 @@ function TemporaryPasswordField({ errors }: { errors?: string[] }) {
           <Button
             type="button"
             variant="ghost"
-            size="compact"
             aria-pressed={visible}
             onClick={() => setVisible((current) => !current)}
           >
@@ -314,18 +312,17 @@ export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean
 
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <Button variant="secondary" size="compact" onClick={() => setOpen("edit")}>
+      <Button variant="secondary" onClick={() => setOpen("edit")}>
         {U.edit}
       </Button>
       {!isSelf ? (
-        <Button variant="secondary" size="compact" onClick={() => setOpen("reset")}>
+        <Button variant="secondary" onClick={() => setOpen("reset")}>
           {U.resetPassword}
         </Button>
       ) : null}
       {!isSelf && user.isLocked ? (
         <Button
           variant="secondary"
-          size="compact"
           pending={busy}
           data-testid="unlock-user"
           onClick={() =>
@@ -340,14 +337,13 @@ export function UserActions({ user, isSelf }: { user: AdminUser; isSelf: boolean
         </Button>
       ) : null}
       {!isSelf && user.isActive ? (
-        <Button variant="secondary" size="compact" onClick={() => setOpen("deactivate")}>
+        <Button variant="secondary" onClick={() => setOpen("deactivate")}>
           {U.deactivate}
         </Button>
       ) : null}
       {!user.isActive ? (
         <Button
           variant="secondary"
-          size="compact"
           pending={busy}
           onClick={() =>
             toggleActive(

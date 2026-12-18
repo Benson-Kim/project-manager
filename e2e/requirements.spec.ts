@@ -4,6 +4,7 @@ import { listedOptions } from "./support/picker";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
 import { escapeRegExp, expectListed } from "./support/datasheet";
+import { tool } from "./support/tools";
 
 /**
  * The requirement register (ADR-0037) on project 2, as e2e-pm (project Manager). One story:
@@ -266,28 +267,32 @@ test("the register fits a 360 px screen", async ({ page }) => {
   expect(width).toBeLessThanOrEqual(360);
 });
 
-test("the register opens full page over the app header, and Escape brings it back", async ({
+test("the register opens full screen over the app header, and Escape brings it back", async ({
   page,
 }) => {
+  // Where the browser may not go full screen the list is pinned over the app, and Escape is ours.
+  await page.addInitScript(() =>
+    Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false }),
+  );
   await page.goto(REGISTER);
   await closeAlarmToast(page);
-  const register = page.getByTestId("requirements-register");
-  const toggle = page.getByTestId("requirements-full-page");
+  const register = page.getByTestId("requirements-register").getByTestId("data-view");
+  const toggle = () => tool(page, "requirements-fullscreen");
   const appHeader = page.getByRole("banner");
   await expect(appHeader).toBeVisible();
 
-  await toggle.click();
+  await (await toggle()).click();
   await expect(register).toHaveCSS("position", "fixed");
   await expect(appHeader).toBeHidden();
-  await expect(toggle).toHaveText(M.canvas.exitFullPage);
 
   await page.keyboard.press("Escape");
   await expect(register).not.toHaveCSS("position", "fixed");
   await expect(appHeader).toBeVisible();
 
-  await toggle.click();
-  await toggle.click();
-  await expect(toggle).toHaveText(M.canvas.fullPage);
+  await (await toggle()).click();
+  await expect(await toggle()).toHaveText(messages.actions.exitFullscreen);
+  await (await toggle()).click();
+  await expect(await toggle()).toHaveText(messages.actions.fullscreen);
   await expect(appHeader).toBeVisible();
 });
 
@@ -307,7 +312,7 @@ test("full page keeps the column headers in view while a long register scrolls",
   for (let i = 1; i <= 8; i++) await enterRequirement(page, "BR", `${text} ${i}`);
   await page.reload();
   await closeAlarmToast(page);
-  const register = page.getByTestId("requirements-register");
+  const register = page.getByTestId("requirements-register").getByTestId("data-view");
   const scroller = register.getByTestId("data-view-scroller");
   const header = register.locator("thead").getByText(M.requirement, { exact: true });
   const saved = new RegExp(`^${escapeRegExp(messages.datasheet.cellLabel(M.requirement, text))} `);
@@ -315,7 +320,7 @@ test("full page keeps the column headers in view while a long register scrolls",
 
   // A click before hydration does nothing, so it is retried until the register is pinned.
   await expect(async () => {
-    await page.getByTestId("requirements-full-page").click();
+    await (await tool(page, "requirements-fullscreen")).click();
     await expect(register).toHaveCSS("position", "fixed", { timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
   await page.setViewportSize({ width: 1280, height: 420 });

@@ -60,7 +60,7 @@ export function BoardsList({
         onOpen={(r) => router.push(boardHref(r.BoardId))}
         renderCard={(r) => (
           <div>
-            <Link className="text-lg font-semibold text-accent" href={boardHref(r.BoardId)}>
+            <Link className="text-base font-medium text-accent" href={boardHref(r.BoardId)}>
               {r.Name}
             </Link>
             <p className="text-sm text-ink-muted">

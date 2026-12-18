@@ -28,13 +28,13 @@ export function Card({
       data-testid={testId}
       className={`min-w-0 rounded-xl border border-line bg-surface ${className ?? ""}`}
     >
-      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
-        <h2 id={id} className="text-sm font-semibold text-ink">
+      <div className="flex min-h-control flex-wrap items-center justify-between gap-2 border-b border-line px-pad py-1">
+        <h2 id={id} className="text-heading font-semibold text-ink">
           {title}
         </h2>
         {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
       </div>
-      {flush ? children : <div className="px-4 py-3">{children}</div>}
+      {flush ? children : <div className="px-pad py-2.5">{children}</div>}
     </section>
   );
 }

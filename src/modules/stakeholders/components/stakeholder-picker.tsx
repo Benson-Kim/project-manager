@@ -73,7 +73,7 @@ export function StakeholderMultiSelect({
           </span>
           <Link
             href={`/projects/${projectId}/stakeholders`}
-            className="inline-flex min-h-11 items-center font-medium text-accent"
+            className="inline-flex min-h-control items-center font-medium text-accent"
           >
             {stakeholdersMessages.viewStakeholders}
           </Link>
@@ -86,7 +86,7 @@ export function StakeholderMultiSelect({
       {selected.length > 0 ? (
         <ul className="m-0 list-none divide-y divide-line rounded-md border border-line bg-surface p-0">
           {selected.map((s) => (
-            <li key={s.id} className="flex min-h-10 items-center gap-2 pl-3 text-sm text-ink">
+            <li key={s.id} className="flex min-h-control items-center gap-2 pl-3 text-sm text-ink">
               <input type="hidden" name={inputName} value={s.id} />
               <span className="min-w-0 flex-1 truncate">{s.name}</span>
               {disabled ? null : (

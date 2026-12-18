@@ -44,7 +44,7 @@ import { useEditGate } from "@/modules/edit-sessions/components/edit-presence";
 
 const M = meetings;
 const NO_CHOICES: Choices = new Map();
-const INPUT = "min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink";
+const INPUT = "min-h-control w-full rounded-md border border-line bg-surface px-3 text-sm text-ink";
 
 /**
  * The workspace's participant panel (checklist rows 13 and 54): every
@@ -312,7 +312,7 @@ export function ParticipantsPanel({
               variant="secondary"
               pending={importPending}
               onClick={handleImportFromLast}
-              className="min-h-7 px-2.5 py-0.5 text-xs font-semibold"
+              className="min-h-mini px-2.5 py-0.5 text-xs font-semibold"
             >
               ⬆ {M.importFromLast}
             </Button>
@@ -324,7 +324,7 @@ export function ParticipantsPanel({
                 el?.focus();
                 el?.scrollIntoView({ behavior: "smooth", block: "center" });
               }}
-              className="min-h-7 px-2.5 py-0.5 text-xs font-semibold"
+              className="min-h-mini px-2.5 py-0.5 text-xs font-semibold"
             >
               + {M.guest.split(",")[0]}
             </Button>
@@ -334,14 +334,14 @@ export function ParticipantsPanel({
                 variant="secondary"
                 onClick={() => setAddingMember(true)}
                 data-testid="participants-add-member"
-                className="min-h-7 px-2.5 py-0.5 text-xs font-semibold"
+                className="min-h-mini px-2.5 py-0.5 text-xs font-semibold"
               >
                 + {M.member}
               </Button>
             ) : (
               <Link
                 href={`/projects/${projectId}/stakeholders`}
-                className="inline-flex min-h-7 items-center rounded-md border border-line bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-soft"
+                className="inline-flex min-h-mini items-center rounded-md border border-line bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-soft"
               >
                 + {M.member}
               </Link>
@@ -377,7 +377,7 @@ export function ParticipantsPanel({
             <p>{M.noStakeholders}</p>
             <Link
               href={`/projects/${projectId}/stakeholders`}
-              className="inline-flex min-h-11 items-center font-medium text-accent"
+              className="inline-flex min-h-control items-center font-medium text-accent"
             >
               {stakeholders.viewStakeholders}
             </Link>
@@ -685,7 +685,7 @@ function ParticipantRow({
             return (
               <label
                 key={value}
-                className={`relative flex min-h-7 cursor-pointer items-center justify-center px-2.5 py-1 text-xs border-r border-line last:border-r-0 transition-colors has-focus-visible:z-10 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus ${activeStyle}`}
+                className={`relative flex min-h-mini cursor-pointer items-center justify-center px-2.5 py-1 text-xs border-r border-line last:border-r-0 transition-colors has-focus-visible:z-10 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus ${activeStyle}`}
               >
                 <input
                   type="radio"
@@ -707,7 +707,7 @@ function ParticipantRow({
             onClick={() => onRemove(entry)}
             aria-label={`${actions.delete} ${displayName}`}
             title={actions.delete}
-            className="flex size-7 items-center justify-center rounded text-base leading-none text-ink-muted opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus:opacity-100 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+            className="flex size-mini items-center justify-center rounded text-base leading-none text-ink-muted opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger focus:opacity-100 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
           >
             ×
           </button>

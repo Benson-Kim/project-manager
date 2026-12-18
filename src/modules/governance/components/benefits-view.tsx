@@ -629,8 +629,8 @@ export function BenefitsView({
       </div>
 
       {addingBenefit ? (
-        <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-          <h3 className="text-sm font-semibold tracking-tight text-ink">{L.newBenefit}</h3>
+        <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+          <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newBenefit}</h3>
           <BenefitForm
             initial={emptyBenefitForm}
             objectives={objectives}
@@ -650,10 +650,10 @@ export function BenefitsView({
         <section
           key={benefit.benefitId}
           data-testid="benefit-card"
-          className="rounded-2xl border border-line bg-surface p-5 shadow-sm"
+          className="rounded-xl border border-line bg-surface p-pad shadow-sm"
         >
           <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-sm font-semibold tracking-tight text-ink">{benefit.title}</h3>
+            <h3 className="text-heading font-semibold tracking-tight text-ink">{benefit.title}</h3>
             <span className="text-xs text-ink-muted">{L.categories[benefit.category]}</span>
             <span className="text-xs text-ink-muted">{L.statuses[benefit.status]}</span>
             <span className="text-xs text-ink-muted">{benefit.ownerName ?? L.noOwner}</span>
@@ -705,8 +705,8 @@ export function BenefitsView({
         </section>
       ))}
 
-      <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
-        <h3 className="text-sm font-semibold tracking-tight text-ink">{F.title}</h3>
+      <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
+        <h3 className="text-heading font-semibold tracking-tight text-ink">{F.title}</h3>
         <p className="mt-1 text-sm text-ink-muted">{F.intro}</p>
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -755,7 +755,7 @@ export function BenefitsView({
             className="mt-4 border-t border-line pt-4"
           >
             <div className="flex flex-wrap items-center gap-3">
-              <h4 className="text-sm font-semibold tracking-tight text-ink">{action.title}</h4>
+              <h4 className="text-heading font-semibold tracking-tight text-ink">{action.title}</h4>
               <span className="text-xs text-ink-muted">{F.statuses[action.status]}</span>
               <span className="text-xs text-ink-muted">{action.assignedOwner ?? F.noOwner}</span>
               <span className="text-xs text-ink-muted">

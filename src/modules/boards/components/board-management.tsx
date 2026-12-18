@@ -28,7 +28,7 @@ import { SprintDialog } from "./sprint-dialog";
 
 const M = boardsMessages;
 const U = M.ui;
-const ROW_MENU = "min-h-10 min-w-9 rounded-md text-ink-muted hover:bg-surface-sunken";
+const ROW_MENU = "min-h-control min-w-control rounded-md text-ink-muted hover:bg-surface-sunken";
 
 type Direction = "up" | "down";
 type Mode = {
@@ -61,7 +61,7 @@ function Row({
   children?: React.ReactNode;
 }) {
   return (
-    <li className="flex min-h-12 items-center gap-1 py-1.5">
+    <li className="flex min-h-control items-center gap-1 py-1">
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{name}</p>
         {detail ? <p className="text-sm text-ink-muted">{detail}</p> : null}
@@ -137,7 +137,6 @@ export function BoardManagement({
     <>
       <Button
         variant="secondary"
-        size="compact"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
@@ -154,7 +153,7 @@ export function BoardManagement({
               <Chevron />
             </>
           }
-          triggerClassName={buttonClass("secondary", "compact")}
+          triggerClassName={buttonClass("secondary")}
         >
           {board.columns.length < MAX_BOARD_COLUMNS ? (
             <MenuButton onClick={() => setMode({ kind: "column" })}>{U.column}</MenuButton>
@@ -167,7 +166,7 @@ export function BoardManagement({
         <Menu
           label={U.boardActions}
           trigger="⋮"
-          triggerClassName="min-h-8 min-w-8 rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
+          triggerClassName="min-h-control min-w-control rounded-md border border-line text-ink-muted hover:bg-surface-sunken"
         >
           {edit ? (
             <MenuButton onClick={() => setMode({ kind: "board" })}>{U.editBoard}</MenuButton>

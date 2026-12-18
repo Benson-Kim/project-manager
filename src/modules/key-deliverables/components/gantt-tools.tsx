@@ -31,7 +31,7 @@ export interface GanttToolsProps {
 }
 
 const iconButton =
-  "flex size-9 cursor-pointer items-center justify-center rounded-lg text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-coral";
+  "flex size-control cursor-pointer items-center justify-center rounded-lg text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-coral";
 const icon =
   "size-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]";
 
@@ -53,7 +53,7 @@ export function GanttTools({
       role="group"
       aria-label={B.tools}
       data-testid="gantt-tools"
-      className="flex h-auto min-h-12 max-w-full flex-wrap items-center gap-1 rounded-xl border border-line bg-surface px-2 py-1.5 shadow-lg print:hidden"
+      className="flex h-auto min-h-control max-w-full flex-wrap items-center gap-1 rounded-xl border border-line bg-surface px-2 py-1.5 shadow-lg print:hidden"
     >
       {addItem.hidden ? null : (
         <Menu
@@ -65,7 +65,7 @@ export function GanttTools({
               <span aria-hidden="true">+</span> {B.add} <span aria-hidden="true">▾</span>
             </>
           }
-          triggerClassName="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-coral disabled:opacity-50"
+          triggerClassName="flex h-control cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-coral disabled:opacity-50"
         >
           <MenuButton testId="gantt-tools-add-item" onClick={addItem.run}>
             {W.addItem}
@@ -114,7 +114,7 @@ export function GanttTools({
         aria-pressed={display.criticalPath}
         data-testid="gantt-tools-critical-path"
         onClick={() => onDisplay({ criticalPath: !display.criticalPath })}
-        className={`flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs focus-visible:outline-2 focus-visible:outline-coral ${
+        className={`flex h-control cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs focus-visible:outline-2 focus-visible:outline-coral ${
           display.criticalPath
             ? "border-danger bg-danger-soft font-semibold text-danger"
             : "border-transparent text-ink hover:bg-surface-raised"
@@ -131,7 +131,7 @@ export function GanttTools({
           aria-pressed={display.branchSlack}
           data-testid="gantt-tools-branch-slack"
           onClick={() => onDisplay({ branchSlack: !display.branchSlack })}
-          className={`flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs focus-visible:outline-2 focus-visible:outline-coral ${
+          className={`flex h-control cursor-pointer items-center rounded-lg border px-2.5 text-xs focus-visible:outline-2 focus-visible:outline-coral ${
             display.branchSlack
               ? "border-warning bg-warning-soft font-semibold text-ink"
               : "border-transparent text-ink hover:bg-surface-raised"

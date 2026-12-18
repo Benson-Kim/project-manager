@@ -368,7 +368,7 @@ export function LineSheet({
                       />
                     </Field>
                     <p
-                      className="min-h-10 py-2 text-right text-sm text-ink-muted tabular-nums"
+                      className="min-h-control py-2 text-right text-sm text-ink-muted tabular-nums"
                       aria-live="polite"
                     >
                       {cell && cell.source !== "none"

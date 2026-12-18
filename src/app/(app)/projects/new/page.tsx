@@ -20,7 +20,7 @@ export default async function NewProjectPage() {
   const lists = await loadLookupLists(PROJECT_LISTS, session);
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className="mx-auto w-full max-w-3xl pt-2">
       <PageHeader title={messages.projects.newProject} />
       <LookupListsScope {...lists}>
         <ProjectForm canEdit canDelete={false} />

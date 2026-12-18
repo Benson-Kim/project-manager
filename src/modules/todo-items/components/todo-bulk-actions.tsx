@@ -96,7 +96,7 @@ export function TodoBulkActions({
             disabled={pending}
             data-testid="todo-bulk-status"
             onChange={(e) => e.target.value && setField("status", e.target.value)}
-            className="min-h-10 w-auto"
+            className="min-h-control w-auto"
           >
             <option value="">{M.setStatus}</option>
             {lists["todo-item.status"]?.options.map((o) => (
@@ -111,7 +111,7 @@ export function TodoBulkActions({
             disabled={pending}
             data-testid="todo-bulk-priority"
             onChange={(e) => e.target.value && setField("priority", e.target.value)}
-            className="min-h-10 w-auto"
+            className="min-h-control w-auto"
           >
             <option value="">{M.setPriority}</option>
             {lists["todo-item.priority"]?.options.map((o) => (

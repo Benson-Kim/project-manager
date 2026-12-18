@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { list as listMessages } from "@/lib/messages/common";
 import { usePopoverPlacement } from "./popover-placement";
 
 /**
@@ -133,8 +134,36 @@ export function Menu({
   );
 }
 
+/** The ⋮ at the end of a bar: the view's less-used tools, in the same place on every list. */
+export function MoreMenu({
+  label = listMessages.more,
+  testId,
+  children,
+}: {
+  label?: string;
+  testId: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Menu
+      label={label}
+      testId={testId}
+      triggerClassName="inline-flex size-control items-center justify-center rounded-md border border-line text-ink-muted transition-colors hover:bg-surface-raised hover:text-ink"
+      trigger={
+        <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
+          <circle cx="8" cy="3" r="1.4" />
+          <circle cx="8" cy="8" r="1.4" />
+          <circle cx="8" cy="13" r="1.4" />
+        </svg>
+      }
+    >
+      {children}
+    </Menu>
+  );
+}
+
 export const menuItemClass =
-  "flex min-h-10 w-full items-center px-4 py-2.5 text-left text-sm text-ink first:rounded-t-lg last:rounded-b-lg transition-colors duration-(--duration-fast) hover:bg-hover";
+  "flex min-h-control w-full items-center px-3 py-1.5 text-left text-sm text-ink first:rounded-t-lg last:rounded-b-lg transition-colors duration-(--duration-fast) hover:bg-hover";
 
 export function MenuLink({
   href,

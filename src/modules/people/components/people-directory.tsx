@@ -43,7 +43,7 @@ export function PeopleDirectory({
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
+        <label className="flex min-h-control items-center gap-2 text-sm text-ink">
           <input
             type="checkbox"
             checked={showingLeft}
@@ -74,7 +74,7 @@ export function PeopleDirectory({
               <li
                 key={person.personId}
                 data-testid="person-card"
-                className="flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-5 shadow-sm"
+                className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-pad shadow-sm"
               >
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="min-w-0 truncate text-base font-semibold text-ink">
@@ -119,7 +119,6 @@ export function PeopleDirectory({
                     <Button
                       type="button"
                       variant="secondary"
-                      size="compact"
                       data-testid="person-edit"
                       onClick={() => setOpen({ kind: "edit", person })}
                     >
@@ -130,7 +129,6 @@ export function PeopleDirectory({
                         <Button
                           type="button"
                           variant="secondary"
-                          size="compact"
                           data-testid="person-merge"
                           onClick={() => setOpen({ kind: "merge", person })}
                         >
@@ -139,7 +137,6 @@ export function PeopleDirectory({
                         <Button
                           type="button"
                           variant="secondary"
-                          size="compact"
                           data-testid="person-offboard"
                           onClick={() => setOpen({ kind: "offboard", person })}
                         >

@@ -129,7 +129,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const milestones = wbs ? milestoneStrip(buildWbs(wbs.items), new Date()) : null;
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 sm:px-6">
+    <div className="mx-auto w-full max-w-7xl">
       {/* Like every other project section, the page names itself (ADR-0019). */}
       <PageHeader
         title={messages.projects.charterSection}
@@ -159,7 +159,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           />
         </div>
       ) : null}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_30rem]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_30rem]">
         <div className="min-w-0">
           {isPrince2 ? (
             <div className="mb-6 flex flex-col gap-4">

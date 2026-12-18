@@ -202,7 +202,7 @@ export function PersonFormDialog({
                   </Field>
                 ) : null}
               </div>
-              <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
+              <label className="flex min-h-control items-center gap-2 text-sm text-ink">
                 <input
                   type="checkbox"
                   name="isExternal"

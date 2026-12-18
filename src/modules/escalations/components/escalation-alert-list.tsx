@@ -52,10 +52,10 @@ export function EscalationAlertList({
       data-testid="escalation-alerts"
       className="border-t border-line py-1 first:border-t-0"
     >
-      <p className="px-6 pt-1.5 text-xs font-semibold text-warning">{E.bellHeading}</p>
+      <p className="px-pad pt-1.5 text-xs font-semibold text-warning">{E.bellHeading}</p>
       <ul>
         {shown.map((alert) => (
-          <li key={alert.id} className="flex items-start gap-2 px-6 py-1.5">
+          <li key={alert.id} className="flex items-start gap-2 px-pad py-1.5">
             <Link
               href={alert.href}
               onClick={onNavigate}

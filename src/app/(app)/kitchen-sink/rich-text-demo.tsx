@@ -68,9 +68,9 @@ export function RichTextDemo({
           />
         </Field>
       </fieldset>
-      <h3 className="mt-6 mb-2 text-sm font-semibold text-ink">Saved and rendered</h3>
+      <h3 className="mt-6 mb-2 text-heading font-semibold text-ink">Saved and rendered</h3>
       <div className="max-w-2xl rounded-md border border-line p-3">{preview}</div>
-      <h3 className="mt-6 mb-2 text-sm font-semibold text-ink">Access value, converted</h3>
+      <h3 className="mt-6 mb-2 text-heading font-semibold text-ink">Access value, converted</h3>
       <div className="max-w-2xl rounded-md border border-line p-3">{legacy}</div>
     </section>
   );

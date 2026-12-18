@@ -58,7 +58,7 @@ export async function MyWorkPanel({ userId, today }: { userId: number; today: st
                 <li key={item.assignmentId} className="py-1.5">
                   <Link
                     href={assignmentHref(item)}
-                    className="flex min-h-11 flex-col justify-center text-sm"
+                    className="flex min-h-control flex-col justify-center text-sm"
                     data-testid="my-work-row"
                   >
                     <span className="font-medium text-accent wrap-anywhere">{item.workTitle}</span>

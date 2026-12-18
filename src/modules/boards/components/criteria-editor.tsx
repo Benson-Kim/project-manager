@@ -33,7 +33,7 @@ export function CriteriaEditor({
         {canEdit ? (
           <Button
             variant="ghost"
-            className="min-h-8 px-2 text-xs"
+            className="min-h-control px-2 text-xs"
             disabled={disabled}
             onClick={() => setDraft(value ?? "")}
           >
@@ -54,7 +54,7 @@ export function CriteriaEditor({
       />
       <div className="flex gap-2">
         <Button
-          className="min-h-8 px-3 text-xs"
+          className="min-h-control px-3 text-xs"
           disabled={disabled}
           onClick={() => {
             onSave(draft);
@@ -63,7 +63,11 @@ export function CriteriaEditor({
         >
           {D.saveCriteria}
         </Button>
-        <Button variant="secondary" className="min-h-8 px-3 text-xs" onClick={() => setDraft(null)}>
+        <Button
+          variant="secondary"
+          className="min-h-control px-3 text-xs"
+          onClick={() => setDraft(null)}
+        >
           {actionsMessages.cancel}
         </Button>
       </div>

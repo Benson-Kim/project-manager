@@ -1,5 +1,6 @@
 "use client";
 
+import { MenuLink } from "@/components/ui/menu";
 import { Badge } from "@/components/ui/badge";
 import { DataView } from "@/components/ui/data-view/data-view";
 import { listColumn, textColumn } from "@/components/ui/data-view/columns";
@@ -162,7 +163,6 @@ export function StakeholdersView({
   return (
     <DataView
       moduleKey="stakeholders"
-      fullscreen
       rows={rows}
       totalCount={totalCount}
       page={page}
@@ -173,9 +173,16 @@ export function StakeholdersView({
       onOpen={(row) =>
         update({ id: String(row.StakeholderId), page: searchParams.get("page") ?? null })
       }
-      renderToolbar={(viewToggle) => (
-        <StakeholdersToolbar projectId={projectId}>{viewToggle}</StakeholdersToolbar>
-      )}
+      renderToolbar={(viewToggle) => <StakeholdersToolbar>{viewToggle}</StakeholdersToolbar>}
+      moreItems={
+        <MenuLink
+          href={`/projects/${projectId}/stakeholders/export`}
+          download
+          testId="stakeholders-export-csv"
+        >
+          {stakeholdersMessages.exportCsv}
+        </MenuLink>
+      }
       renderCard={(row) => (
         <div className="flex flex-col gap-2">
           <p className="text-sm font-semibold text-ink">{fullName(row)}</p>

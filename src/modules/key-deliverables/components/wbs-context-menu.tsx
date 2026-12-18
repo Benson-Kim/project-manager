@@ -58,7 +58,7 @@ export interface StatusChoice {
 const EDGE = 8;
 
 const itemClass =
-  "flex min-h-10 w-full cursor-pointer items-center gap-2 px-4 text-left text-sm text-ink " +
+  "flex min-h-control w-full cursor-pointer items-center gap-2 px-4 text-left text-sm text-ink " +
   "hover:bg-surface-sunken focus:bg-surface-sunken focus:outline-none disabled:cursor-default disabled:opacity-50";
 
 function enabledItems(root: HTMLElement | null): HTMLElement[] {

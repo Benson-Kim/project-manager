@@ -76,7 +76,6 @@ export function FindControls({
       </span>
       <Button
         variant="ghost"
-        size="compact"
         aria-label={M.previousMatch}
         title={M.previousMatch}
         disabled={!canStep}
@@ -87,7 +86,6 @@ export function FindControls({
       </Button>
       <Button
         variant="ghost"
-        size="compact"
         aria-label={M.nextMatch}
         title={M.nextMatch}
         disabled={!canStep}
@@ -99,7 +97,6 @@ export function FindControls({
       {children}
       <Button
         variant="ghost"
-        size="compact"
         aria-label={M.closeFind}
         title={M.closeFind}
         data-testid={testIds.close}

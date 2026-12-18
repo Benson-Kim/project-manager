@@ -40,7 +40,7 @@ function getCreateAction(
 }
 
 const navLinkClass = (current: boolean, centred: string) =>
-  `flex items-center gap-3 rounded-xl p-3 text-base leading-6 font-medium transition-colors duration-(--duration-fast) ${centred} ${
+  `flex min-h-nav items-center gap-2.5 rounded-lg px-2.5 text-nav font-medium transition-colors duration-(--duration-fast) ${centred} ${
     current
       ? "bg-accent-soft font-semibold text-accent"
       : "text-ink-muted hover:bg-hover hover:text-ink"
@@ -95,15 +95,15 @@ export function SidebarContent({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={`mb-4 flex items-center gap-1 ${rail ? "rail:flex-col" : ""}`}>
+      <div className={`mb-2 flex items-center gap-1 ${rail ? "rail:flex-col" : ""}`}>
         <Link
           href="/"
           onClick={onNavigate}
           title={titleOf(appMessages.name)}
-          className={`flex flex-1 items-center gap-2 px-3 py-4 ${rail ? "rail:flex-none" : ""}`}
+          className={`flex flex-1 items-center gap-2 px-2 py-2 ${rail ? "rail:flex-none" : ""}`}
         >
           <LogoMark />
-          <span className={`text-sm font-semibold text-ink ${label}`}>{appMessages.name}</span>
+          <span className={`text-nav font-semibold text-ink ${label}`}>{appMessages.name}</span>
         </Link>
         {rail ? (
           <SidebarToggle
@@ -121,13 +121,13 @@ export function SidebarContent({
           data-testid={
             createAction.href === "/projects/new" ? "shell-new-project" : "shell-new-action"
           }
-          className={`flex items-center gap-3 rounded-xl p-3 text-base leading-6 font-medium bg-primary text-on-primary shadow-sm shadow-primary/25 transition-colors duration-(--duration-fast) hover:bg-primary-hover active:bg-primary-active mb-2 ${centred}`}
+          className={`flex min-h-nav items-center gap-2.5 rounded-lg px-2.5 text-nav font-medium bg-primary text-on-primary shadow-sm shadow-primary/25 transition-colors duration-(--duration-fast) hover:bg-primary-hover active:bg-primary-active mb-2 ${centred}`}
         >
           <SidebarIcon name="add" />
           <span className={label}>{createAction.label}</span>
         </Link>
       ) : null}
-      <ul data-testid="nav-primary" className="flex flex-1 flex-col gap-2 overflow-y-auto">
+      <ul data-testid="nav-primary" className="flex flex-1 flex-col gap-1 overflow-y-auto">
         {navItems.map((item) => (
           <li key={item.href}>
             <Link
@@ -161,7 +161,7 @@ export function SidebarContent({
             <button
               type="submit"
               title={titleOf(authMessages.signOut)}
-              className={`flex w-full items-center gap-3 rounded-xl p-3 text-left text-base leading-6 font-medium text-ink-muted transition-colors duration-(--duration-fast) hover:bg-hover hover:text-ink ${centred}`}
+              className={`flex min-h-nav w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-nav font-medium text-ink-muted transition-colors duration-(--duration-fast) hover:bg-hover hover:text-ink ${centred}`}
             >
               <SidebarIcon name="logout" />
               <span className={label}>{authMessages.signOut}</span>

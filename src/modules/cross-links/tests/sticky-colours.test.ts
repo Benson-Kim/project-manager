@@ -62,7 +62,7 @@ describe("sticky note colours", () => {
   it("keeps the same paper in the dark theme and in print", () => {
     const overridden = css.match(/\[data-theme="dark"\]\s*\{[^}]*--sticky-/);
     expect(overridden).toBeNull();
-    const printBlocks = css.split("@media print").slice(1).join("\n");
+    const printBlocks = css.split("@media print {").slice(1).join("\n");
     expect(printBlocks).not.toContain("--sticky-");
   });
 });

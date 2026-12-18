@@ -42,7 +42,7 @@ export function ChipTag<T extends string | number>({
   onRemove: (id: T) => void;
 }) {
   return (
-    <span className="inline-flex h-7 max-w-full items-center gap-0.5 rounded-full border border-line bg-surface-raised pr-0.5 pl-2.5 text-xs text-ink">
+    <span className="inline-flex h-6 max-w-full items-center gap-0.5 rounded-full border border-line bg-surface-raised pr-0.5 pl-2.5 text-xs text-ink">
       <input type="hidden" name={inputName} value={id} />
       <span className="truncate">{label}</span>
       {!disabled && (
@@ -208,7 +208,7 @@ export function MultiSelectField({
     <div ref={fieldRef} className="relative">
       {/* The chips sit inside the box, before the text, like an e-mail's recipients. */}
       <div
-        className={`flex min-h-11 flex-wrap items-center gap-1.5 rounded-md border border-line px-2 py-1 ${disabled ? "bg-surface-sunken" : "bg-surface"} focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-focus`}
+        className={`flex min-h-control flex-wrap items-center gap-1 rounded-md border border-line px-1.5 py-0.5 ${disabled ? "bg-surface-sunken" : "bg-surface"} focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-focus`}
         onMouseDown={(e) => {
           if (e.target !== e.currentTarget) return;
           e.preventDefault();
@@ -247,7 +247,7 @@ export function MultiSelectField({
             aria-describedby={fieldCtx?.invalid ? fieldCtx.errorId : undefined}
             autoComplete="off"
             placeholder={options.length === 0 ? emptyPlaceholder : ""}
-            className="min-h-8 min-w-24 flex-1 bg-transparent px-1 text-sm text-ink"
+            className="min-h-6 min-w-24 flex-1 bg-transparent px-1 text-sm text-ink"
             // The box draws the focus ring; the global :focus-visible rule is unlayered, so only an
             // inline style keeps the input from drawing a second one inside it.
             style={{ outline: "none" }}
@@ -279,7 +279,7 @@ export function MultiSelectField({
               role="option"
               aria-selected={false}
               data-testid="combobox-add-new"
-              className={`flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium text-accent first:rounded-t-md last:rounded-b-md ${
+              className={`flex min-h-control cursor-pointer items-center gap-2 px-3 text-sm font-medium text-accent first:rounded-t-md last:rounded-b-md ${
                 filtered.length > 0 ? "border-b border-line" : ""
               } ${onAddNew ? "bg-accent-soft" : ""}`}
               onMouseDown={(e) => {
@@ -298,7 +298,7 @@ export function MultiSelectField({
               id={`${listboxId}-${option.value}`}
               role="option"
               aria-selected={false}
-              className={`flex min-h-11 cursor-pointer items-center px-3 text-sm first:rounded-t-md last:rounded-b-md ${
+              className={`flex min-h-control cursor-pointer items-center px-3 text-sm first:rounded-t-md last:rounded-b-md ${
                 idx === activeIndex ? "bg-accent-soft" : ""
               } ${rank < NO_MATCH ? "text-ink" : "text-ink-muted"}`}
               onMouseDown={(e) => {

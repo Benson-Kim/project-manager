@@ -106,7 +106,6 @@ export function StepInspector({
         {shape && canEdit ? (
           <Button
             type="button"
-            size="compact"
             variant="danger"
             data-testid="bpmn-inspector-delete"
             aria-label={I.deleteStep}

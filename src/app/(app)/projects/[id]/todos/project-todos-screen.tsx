@@ -1,3 +1,4 @@
+import { buttonClass } from "@/components/ui/button-styles";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { todoColumns } from "@/modules/todo-items/repository/columns";
@@ -183,7 +184,7 @@ export async function ProjectTodosScreen({
     <Link
       href={buildNewEntityHref(`/projects/${projectId}/todos`, flat)}
       data-testid="new-todo-item"
-      className="inline-flex min-h-10 items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-raised"
+      className={buttonClass("secondary")}
     >
       {messages.todoItems.newTodoItem}
     </Link>

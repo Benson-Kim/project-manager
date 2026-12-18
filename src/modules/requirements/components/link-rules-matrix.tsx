@@ -76,7 +76,7 @@ export function LinkRulesMatrix({ rules }: { rules: readonly LinkRule[] }) {
                 </th>
                 {LINK_UPSTREAM_TYPES.map((upstreamType) => (
                   <td key={upstreamType} className="px-2">
-                    <label className="flex min-h-11 cursor-pointer items-center justify-center">
+                    <label className="flex min-h-control cursor-pointer items-center justify-center">
                       <input
                         type="checkbox"
                         aria-label={L.cell(typeLabel(downstreamType), upstreamLabel(upstreamType))}

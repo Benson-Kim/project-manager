@@ -48,10 +48,10 @@ export default async function PeoplePage({
   const canAdd = isAdmin || projects.some((project) => project.access === "Manager");
 
   return (
-    <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
+    <section className="mx-auto w-full max-w-6xl pb-8 pt-3">
       <header className="mb-6 flex min-w-0 items-center gap-3">
         <SettingsIconTile name="users" />
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{P.title}</h1>
+        <h1 className="text-base font-medium text-ink">{P.title}</h1>
       </header>
       <div className="mb-5">
         <SearchInput testId="people-search" placeholder={P.search} />

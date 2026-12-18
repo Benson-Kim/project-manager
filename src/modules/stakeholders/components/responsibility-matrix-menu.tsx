@@ -75,7 +75,7 @@ export function ResponsibilityMatrixMenu({
                 <Chevron />
               </>
             }
-            triggerClassName={buttonClass("secondary", "compact")}
+            triggerClassName={buttonClass("secondary")}
           >
             {matrices.map((each) => (
               <MenuButton
@@ -92,7 +92,6 @@ export function ResponsibilityMatrixMenu({
         {can.create ? (
           <Button
             variant="secondary"
-            size="compact"
             data-testid="responsibility-matrix-new"
             onClick={() => setOpen("new")}
           >
@@ -102,7 +101,6 @@ export function ResponsibilityMatrixMenu({
         {canRename ? (
           <Button
             variant="secondary"
-            size="compact"
             data-testid="responsibility-matrix-rename"
             onClick={() => setOpen("rename")}
           >
@@ -112,7 +110,6 @@ export function ResponsibilityMatrixMenu({
         {canDelete ? (
           <Button
             variant="danger"
-            size="compact"
             data-testid="responsibility-matrix-delete"
             onClick={() => setOpen("delete")}
           >

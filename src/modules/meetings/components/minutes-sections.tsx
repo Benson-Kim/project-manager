@@ -259,12 +259,12 @@ export function CustomSections({ sections }: { sections: WorkspaceSection[] }) {
             key={id}
             aria-labelledby={`section-${id}-heading`}
             data-testid="custom-section"
-            className="flex flex-col gap-2 rounded-md border border-line p-4"
+            className="flex flex-col gap-2 rounded-md border border-line p-pad"
           >
             <div className="flex flex-wrap items-center gap-1">
               <h3
                 id={`section-${id}-heading`}
-                className="text-sm font-medium text-ink wrap-anywhere"
+                className="text-heading font-medium text-ink wrap-anywhere"
               >
                 {canEdit ? (
                   <TitleTrigger

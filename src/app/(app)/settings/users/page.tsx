@@ -39,11 +39,11 @@ export default async function UsersPage({
   const now = Date.now();
 
   return (
-    <section className="mx-auto w-full max-w-6xl p-5 pb-8 sm:p-7 lg:p-8">
+    <section className="mx-auto w-full max-w-6xl pb-8 pt-3">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <SettingsIconTile name="users" />
-          <h1 className="text-xl font-semibold tracking-tight text-ink">{U.title}</h1>
+          <h1 className="text-base font-medium text-ink">{U.title}</h1>
         </div>
         <AddUserButton />
       </header>
@@ -67,7 +67,7 @@ export default async function UsersPage({
             <article
               key={user.UserId}
               role="row"
-              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-2xl border border-line bg-surface p-5 shadow-sm"
+              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-xl border border-line bg-surface p-pad shadow-sm"
             >
               <div role="cell" className="col-span-2 flex items-start gap-3">
                 <SettingsIconTile name="users" />

@@ -113,7 +113,6 @@ export function DurationCard({
                 onClick={() => update({ workingDaysOnly: mode.working })}
                 className={buttonClass(
                   form.workingDaysOnly === mode.working ? "primary" : "secondary",
-                  "compact",
                 )}
               >
                 {mode.text}

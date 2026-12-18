@@ -56,13 +56,7 @@ export function EditPresence({ session }: { session: EditSession }) {
           className="flex flex-wrap items-center gap-2 rounded-md border border-accent bg-accent-soft px-3 py-1 text-sm text-ink"
         >
           <span>{M.someoneEditing(namesOf(editors))}</span>
-          <Button
-            type="button"
-            size="compact"
-            variant="secondary"
-            data-testid="edit-anyway"
-            onClick={editAnyway}
-          >
+          <Button type="button" variant="secondary" data-testid="edit-anyway" onClick={editAnyway}>
             {M.editAnyway}
           </Button>
         </div>

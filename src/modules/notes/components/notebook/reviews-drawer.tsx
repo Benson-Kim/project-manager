@@ -111,7 +111,7 @@ export function ReviewsDrawer({
             type="button"
             aria-pressed={tab === "reviews"}
             onClick={() => onTab("reviews")}
-            className={`min-h-7 border-b-2 pb-2.5 text-xs ${
+            className={`min-h-mini border-b-2 pb-2.5 text-xs ${
               tab === "reviews"
                 ? "border-brand-600 font-semibold text-slate-900 dark:text-white"
                 : "border-transparent font-medium text-slate-400"
@@ -123,7 +123,7 @@ export function ReviewsDrawer({
             type="button"
             aria-pressed={tab === "metadata"}
             onClick={() => onTab("metadata")}
-            className={`min-h-7 border-b-2 pb-2.5 text-xs ${
+            className={`min-h-mini border-b-2 pb-2.5 text-xs ${
               tab === "metadata"
                 ? "border-brand-600 font-semibold text-slate-900 dark:text-white"
                 : "border-transparent font-medium text-slate-400"
@@ -137,7 +137,7 @@ export function ReviewsDrawer({
           onClick={onClose}
           aria-label={M.closePanel}
           title={M.closePanel}
-          className="-mt-2 inline-flex size-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          className="-mt-2 inline-flex size-mini items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
         >
           ×
         </button>
@@ -353,7 +353,7 @@ function Reviews({
                       );
                     }}
                     data-testid="note-reply-post"
-                    className="min-h-7 rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-medium text-white dark:bg-brand-600"
+                    className="min-h-mini rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-medium text-white dark:bg-brand-600"
                   >
                     {M.postComment}
                   </button>
@@ -421,7 +421,7 @@ function Reviews({
                 );
               }}
               data-testid="note-comment-post"
-              className="min-h-7 rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-medium text-white hover:opacity-90 dark:bg-brand-600"
+              className="min-h-mini rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-medium text-white hover:opacity-90 dark:bg-brand-600"
             >
               {M.postComment}
             </button>
