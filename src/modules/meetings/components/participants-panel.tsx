@@ -636,7 +636,7 @@ function ParticipantRow({
         ) : null}
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
         {onChair ? (
           <button
             type="button"
