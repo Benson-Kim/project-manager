@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { execProc } from "@/lib/db";
+import { AppError } from "@/lib/errors";
 import { fetchAllOptionPages } from "@/lib/paginated-options";
 import { stakeholderOption } from "../names";
 
@@ -49,4 +50,23 @@ export async function listStakeholderOptions(
     },
   });
   return rows.map(stakeholderOption);
+}
+
+/**
+ * The stakeholder picker on another section's page (decisions, checklists,
+ * deliverables, governance). When Stakeholders is hidden from the actor the
+ * list proc refuses with FORBIDDEN_ROW; the picker is then empty rather than
+ * failing the whole page. A project the actor cannot open still fails the
+ * page's own list, which shows not-found.
+ */
+export async function listStakeholderPickerOptions(
+  projectId: number,
+  actorUserId: number,
+): Promise<StakeholderOption[]> {
+  try {
+    return await listStakeholderOptions(projectId, actorUserId);
+  } catch (err) {
+    if (err instanceof AppError && err.code === "FORBIDDEN_ROW") return [];
+    throw err;
+  }
 }

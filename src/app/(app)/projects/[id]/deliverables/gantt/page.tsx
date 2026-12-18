@@ -22,7 +22,7 @@ import {
 } from "@/modules/key-deliverables/repository/key-deliverables";
 import { CanvasLink } from "@/modules/requirements/components/canvas/canvas-link";
 import { listNeedOptions } from "@/modules/requirements/repository/requirements";
-import { listStakeholderOptions } from "@/modules/stakeholders/repository/stakeholder-options";
+import { listStakeholderPickerOptions } from "@/modules/stakeholders/repository/stakeholder-options";
 import { KEY_DELIVERABLE_LISTS } from "@/modules/key-deliverables/schemas/key-deliverable";
 import { parseDay, todayUtc } from "@/modules/key-deliverables/schemas/wbs";
 import { listBaselines } from "@/modules/key-deliverables/repository/baselines";
@@ -61,7 +61,7 @@ export default async function DeliverablesGanttPage({
       orNotFound(getProjectCached(projectId, session.userId)),
       orNotFound(getWbs(projectId, session.userId)),
       getProjectAccessInfo(projectId, session.userId),
-      listStakeholderOptions(projectId, session.userId),
+      listStakeholderPickerOptions(projectId, session.userId),
       listNeedOptions(projectId, session.userId),
       openId ? orNull(getKeyDeliverableById(openId, session.userId)) : null,
       loadLookupLists(KEY_DELIVERABLE_LISTS, session),

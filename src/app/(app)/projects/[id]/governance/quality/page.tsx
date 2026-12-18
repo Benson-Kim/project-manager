@@ -14,7 +14,7 @@ import { listProjectStages } from "@/modules/governance/repository/stages-tolera
 import { listDeliverableOptions } from "@/modules/key-deliverables/repository/key-deliverables";
 import { getProjectPermissions } from "@/modules/projects/repository/project-access";
 import { listRiskIssues } from "@/modules/risks-issues/repository/risk-issues";
-import { listStakeholderOptions } from "@/modules/stakeholders/repository/stakeholder-options";
+import { listStakeholderPickerOptions } from "@/modules/stakeholders/repository/stakeholder-options";
 import { getProjectCached } from "../../get-project";
 import { parseProjectId } from "../../project-id";
 
@@ -49,7 +49,7 @@ export default async function GovernanceQualityPage({
       listReviewOfProducts(projectId, session.userId),
       listProjectStages(projectId, session.userId),
       listDeliverableOptions(projectId, session.userId),
-      listStakeholderOptions(projectId, session.userId),
+      listStakeholderPickerOptions(projectId, session.userId),
       listRiskIssues(
         { q: undefined, dir: "asc", page: 1 },
         session.userId,
