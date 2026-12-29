@@ -18,6 +18,8 @@ import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
 import { getCalendarFeed } from "@/modules/calendar-sync/repository/calendar-feed";
 import { DEFAULT_DUE_SOON_DAYS } from "@/modules/todo-items/schemas/todo-item";
 import { DueSoonSetting } from "@/modules/todo-items/components/due-soon-setting";
+import { LicenceSetting } from "@/components/shell/licence-setting";
+import { gateEnv } from "@/lib/licence/gate";
 import { SettingsIconTile } from "./settings-primitives";
 
 export const metadata: Metadata = { title: messages.nav.settings };
@@ -90,6 +92,12 @@ export default async function Page({
         <PreferenceCard id="settings-sign-in" title={messages.settings.signIn.title} icon="lock">
           <IdleTimeoutSetting idleTimeoutMinutes={preference.idleTimeoutMinutes} />
         </PreferenceCard>
+
+        {gateEnv().enforce ? (
+          <PreferenceCard id="settings-licence" title={messages.settings.licence.title} icon="lock">
+            <LicenceSetting />
+          </PreferenceCard>
+        ) : null}
 
         {feed !== undefined ? (
           <PreferenceCard

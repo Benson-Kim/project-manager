@@ -22,6 +22,11 @@ export const settings = {
             : `After ${minutes / 60} hours`,
   },
   administration: "Administration",
+  licence: {
+    title: "Licence",
+    enter: "Enter a licence code",
+    unavailable: "The licence could not be read. Restart Modulus and try again.",
+  },
   linkRules: {
     title: "Link rules",
     intro:

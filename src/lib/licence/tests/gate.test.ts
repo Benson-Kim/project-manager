@@ -8,7 +8,7 @@ import {
   licenceStatus,
   type GateEnv,
 } from "../gate";
-import { sealMark, sealStateMac, sealUsage } from "../policy";
+import { sealMark, sealStateMac, sealUsage, trustedNow } from "../policy";
 import type { StoredLicence } from "../repository";
 
 vi.mock("@/lib/db", () => ({ execProc: vi.fn() }));
@@ -330,6 +330,70 @@ describe("licence status from the environment", () => {
       expect(status).toBe("reconnect");
     },
   );
+});
+
+describe("cracker break-tests", () => {
+  const signWith = (privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"], kid: string, body: object) => {
+    const claims = {
+      typ: "nonce" in body ? "checkin" : "licence",
+      aud: "modulus-desktop",
+      iss: "modulus-licence-service",
+    };
+    const payload = Buffer.from(JSON.stringify({ v: 1, ...claims, ...body })).toString("base64url");
+    return { kid, payload, sig: sign(null, Buffer.from(payload, "ascii"), privateKey).toString("base64url") };
+  };
+  const perpetualFull = {
+    licenceId,
+    kind: "full",
+    machineHash: machine,
+    startsAt: START,
+    expiresAt: null,
+    updatesUntil: null,
+  };
+
+  it("ignores a self-issued perpetual full licence signed by another key", async () => {
+    const attacker = generateKeyPairSync("ed25519");
+    const forged = signWith(attacker.privateKey, "k1", perpetualFull);
+    expect(
+      await gate({ licence: forged, checkIn: null, mark: null }, () => START + 999 * DAY).status(),
+    ).toBe("unlicensed");
+  });
+
+  it("ignores a fake server that signs with its own key id", async () => {
+    const attacker = generateKeyPairSync("ed25519");
+    const forged = signWith(attacker.privateKey, "evil", perpetualFull);
+    expect(
+      await gate({ licence: forged, checkIn: null, mark: null }, () => START).status(),
+    ).toBe("unlicensed");
+  });
+
+  it("ignores a genuinely signed licence copied onto another machine", async () => {
+    const elsewhere = signDoc({ ...perpetualFull, machineHash: "c".repeat(64) });
+    expect(
+      await gate({ licence: elsewhere, checkIn: null, mark: null }, () => START).status(),
+    ).toBe("unlicensed");
+  });
+
+  it("keeps the trusted clock from falling below the monotonic anchor", () => {
+    const anchor = { serverTime: START + 10 * DAY, monotonicAt: 1_000 };
+    const now = trustedNow({
+      wall: START - 50 * DAY,
+      monotonic: 1_000 + 5 * 60_000,
+      anchor,
+      floors: [START + 9 * DAY],
+    });
+    expect(now).toBe(START + 10 * DAY + 5 * 60_000);
+  });
+
+  it("keeps the trusted clock at the highest floor when there is no anchor", () => {
+    const now = trustedNow({
+      wall: START - 50 * DAY,
+      monotonic: 0,
+      anchor: null,
+      floors: [START + 12 * DAY, START + 3 * DAY],
+    });
+    expect(now).toBe(START + 12 * DAY);
+  });
 });
 
 describe("allowsChanges", () => {

@@ -85,6 +85,18 @@ describe("packaged app files (app.asar)", () => {
     expect(loaded.filter((f) => !staged.includes(f))).toEqual([]);
   });
 
+  it("pages inside app.asar never load over file://, which the fuses stop from reading an asar", () => {
+    const { electronFuses } = require(CONFIG);
+    expect(electronFuses.grantFileProtocolExtraPrivileges).toBe(false);
+    const callers = electronSources(".ts").filter(({ source }) => /\.loadFile\(/.test(source));
+    // The print preview opens a PDF from a temporary folder, outside app.asar.
+    expect(callers.map(({ name }) => name)).toEqual(["print-preview.ts"]);
+    const { source } = electronSources(".ts").find(({ name }) => name === "bundled-page.ts");
+    const served = [...source.matchAll(/^\s*"([\w.-]+\.(?:html|png))":/gm)].map((m) => m[1]);
+    expect(served).toEqual(expect.arrayContaining(["licence.html", "splash.html"]));
+    expect(served.filter((f) => !staged.includes(f))).toEqual([]);
+  });
+
   it("every asset a staged page loads is staged too", () => {
     const pages = electronSources(".html").filter(({ name }) => staged.includes(name));
     expect(pages.map(({ name }) => name)).toContain("splash.html");
