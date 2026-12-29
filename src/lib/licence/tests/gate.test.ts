@@ -333,14 +333,22 @@ describe("licence status from the environment", () => {
 });
 
 describe("cracker break-tests", () => {
-  const signWith = (privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"], kid: string, body: object) => {
+  const signWith = (
+    privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"],
+    kid: string,
+    body: object,
+  ) => {
     const claims = {
       typ: "nonce" in body ? "checkin" : "licence",
       aud: "modulus-desktop",
       iss: "modulus-licence-service",
     };
     const payload = Buffer.from(JSON.stringify({ v: 1, ...claims, ...body })).toString("base64url");
-    return { kid, payload, sig: sign(null, Buffer.from(payload, "ascii"), privateKey).toString("base64url") };
+    return {
+      kid,
+      payload,
+      sig: sign(null, Buffer.from(payload, "ascii"), privateKey).toString("base64url"),
+    };
   };
   const perpetualFull = {
     licenceId,
@@ -362,9 +370,9 @@ describe("cracker break-tests", () => {
   it("ignores a fake server that signs with its own key id", async () => {
     const attacker = generateKeyPairSync("ed25519");
     const forged = signWith(attacker.privateKey, "evil", perpetualFull);
-    expect(
-      await gate({ licence: forged, checkIn: null, mark: null }, () => START).status(),
-    ).toBe("unlicensed");
+    expect(await gate({ licence: forged, checkIn: null, mark: null }, () => START).status()).toBe(
+      "unlicensed",
+    );
   });
 
   it("ignores a genuinely signed licence copied onto another machine", async () => {
