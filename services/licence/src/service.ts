@@ -27,6 +27,17 @@ const DAY = 24 * HOUR;
 
 export const TRIAL_LENGTH = 14 * DAY;
 export const TRIAL_USAGE_LIMIT = 112 * HOUR;
+
+/** How long a trial lasts by the calendar, and how much use it allows. */
+export interface TrialTerms {
+  lengthMs: number;
+  usageLimitMs: number;
+}
+
+export const DEFAULT_TRIAL: TrialTerms = Object.freeze({
+  lengthMs: TRIAL_LENGTH,
+  usageLimitMs: TRIAL_USAGE_LIMIT,
+});
 export const FREE_UPDATES = 365 * DAY;
 export const CODE_LIFETIME = 10 * MINUTE;
 export const CODE_ATTEMPTS = 5;
@@ -68,6 +79,8 @@ export interface ServiceDeps {
   clock: Clock;
   signer: Signer;
   mailTimeoutMs?: number;
+  /** Left out, a trial is 14 days and 112 hours of use. */
+  trial?: TrialTerms;
 }
 
 export function normaliseEmail(email: string): string {
@@ -80,6 +93,10 @@ export function hashEmail(email: string): Promise<string> {
 
 export class LicenceService {
   constructor(private readonly deps: ServiceDeps) {}
+
+  get trial(): TrialTerms {
+    return this.deps.trial ?? DEFAULT_TRIAL;
+  }
 
   async startTrial(
     email: string,
@@ -168,7 +185,7 @@ export class LicenceService {
       machineHash,
       issuedAt: now,
       startsAt: now,
-      expiresAt: now + TRIAL_LENGTH,
+      expiresAt: now + this.trial.lengthMs,
       updatesUntil: null,
       redeemCodeHash: null,
     };
@@ -193,11 +210,12 @@ export class LicenceService {
     }
     const record = await this.boundLicence(licenceId, machineHash);
     if (!record) return fail("unknown_licence");
-    const boundedUsed = Math.min(Math.max(0, usedMs), TRIAL_USAGE_LIMIT);
+    // The proof covers the hours as the PC sent them; only then are they capped at today's limit,
+    // so a PC whose licence allowed more (issued before the trial was shortened) can still check in.
     if (
       !(await this.verifyProof(
         record,
-        `checkin:${licenceId}:${machineHash}:${nonce}:${boundedUsed}`,
+        `checkin:${licenceId}:${machineHash}:${nonce}:${usedMs}`,
         proof,
       ))
     ) {
@@ -206,6 +224,7 @@ export class LicenceService {
     if (!(await this.allow(`checkin:${licenceId}:${machineHash}`, LIMITS.checkin))) {
       return fail("rate_limited");
     }
+    const boundedUsed = Math.min(Math.max(0, usedMs), this.trial.usageLimitMs);
     const licence = await this.signLicence(record);
     const highest = await this.deps.store.raiseUsage(licenceId, boundedUsed);
     return ok(
@@ -387,7 +406,7 @@ export class LicenceService {
       startsAt: record.startsAt,
       expiresAt: record.expiresAt,
       updatesUntil: record.updatesUntil,
-      usageLimitMs: record.kind === "trial" ? TRIAL_USAGE_LIMIT : null,
+      usageLimitMs: record.kind === "trial" ? this.trial.usageLimitMs : null,
       pop: await this.popKey(record),
     });
   }

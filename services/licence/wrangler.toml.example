@@ -17,3 +17,10 @@ SIGNING_KID = "2026-11"
 MAIL_FROM = "Modulus <trial@example.com>"
 # Set to "1" (or "true") behind Cloudflare to fail closed with 400 when cf-connecting-ip is missing/invalid.
 STRICT_CF_IP = "1"
+# Trial length. Left out, 14 days and 112 hours of use; see "Trial length" in README.md.
+# TRIAL_DAYS = "14"
+# TRIAL_HOURS = "112"
+# Selling through Paddle. Leave PADDLE_ENVIRONMENT out and the buy page and webhook do not exist.
+# PADDLE_ENVIRONMENT = "sandbox" # or "live"
+# PADDLE_CLIENT_TOKEN = "test_..." # public: the buy page uses it
+# PADDLE_PRICES = '{"perpetual":"pri_...","monthly":"pri_...","yearly":"pri_..."}' # any of the three

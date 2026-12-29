@@ -77,6 +77,35 @@ export interface LicenceStore {
   ping(): Promise<void>;
 }
 
+export type PurchaseKind = "perpetual" | "subscription";
+
+/** What one Paddle transaction (perpetual) or subscription entitles its buyer to. */
+export interface PurchaseRecord {
+  sourceId: string;
+  kind: PurchaseKind;
+  customerId: string;
+  quantity: number;
+  expiresAt: number | null;
+  /** When Paddle reached this state; an older state never replaces a newer one. */
+  stateAt: number;
+}
+
+export interface PurchaseSeat {
+  licenceId: string;
+  redeemCodeHash: string;
+}
+
+export interface PurchaseStore {
+  /** Records the state, adds the seats that are missing and moves every seat's end date. */
+  applyPurchase(record: PurchaseRecord, seats: PurchaseSeat[]): Promise<void>;
+  getPurchase(sourceId: string): Promise<(PurchaseRecord & { mailedQuantity: number }) | null>;
+  markMailed(sourceId: string, quantity: number): Promise<void>;
+}
+
+export interface PurchaseMailer {
+  sendLicences(email: string, kind: PurchaseKind, codes: string[]): Promise<void>;
+}
+
 export interface Mailer {
   sendCode(email: string, code: string): Promise<void>;
 }

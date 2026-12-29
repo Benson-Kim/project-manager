@@ -26,6 +26,8 @@ export interface LicenceIpcDeps {
   logError(message: string, error: unknown): void;
   /** Told the new status once a trial verify or a redeem has installed a licence. */
   onChanged(status: LicenceStatus): void;
+  /** Opens the buy page in the browser; left out when this build has no licence service. */
+  openBuyPage?: () => Promise<void>;
   /** Minimum interval between mutating/network IPC requests per channel (default 1000ms). */
   cooldownMs?: number;
   now?: () => number;
@@ -119,7 +121,7 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
   };
 
   on(LICENCE_CHANNELS.state, () => ({
-    exec: async () => licenceView(manager),
+    exec: async () => ({ ...licenceView(manager), canBuy: deps.openBuyPage !== undefined }),
   }));
   on(
     LICENCE_CHANNELS.trialRequest,
@@ -149,6 +151,17 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
   on(
     LICENCE_CHANNELS.reconnect,
     () => ({ exec: async () => ({ ok: true, status: await manager.checkIn() }) }),
+    { throttle: true },
+  );
+  on(
+    LICENCE_CHANNELS.buy,
+    () => ({
+      exec: async () => {
+        if (!deps.openBuyPage) return { ok: false, reason: "offline" };
+        await deps.openBuyPage();
+        return { ok: true };
+      },
+    }),
     { throttle: true },
   );
   on(

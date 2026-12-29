@@ -54,10 +54,13 @@ export async function ed25519Signer(kid: string, pkcs8: Uint8Array): Promise<Sig
 
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return toHex(new Uint8Array(digest));
 }
 
-export async function hmacSha256Base64Url(secret: string, data: string): Promise<string> {
+const toHex = (bytes: Uint8Array): string =>
+  [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function hmacSha256(secret: string, data: string): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
@@ -65,8 +68,15 @@ export async function hmacSha256Base64Url(secret: string, data: string): Promise
     false,
     ["sign"],
   );
-  const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(data));
-  return toBase64Url(new Uint8Array(sig));
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(data)));
+}
+
+export async function hmacSha256Base64Url(secret: string, data: string): Promise<string> {
+  return toBase64Url(await hmacSha256(secret, data));
+}
+
+export async function hmacSha256Hex(secret: string, data: string): Promise<string> {
+  return toHex(await hmacSha256(secret, data));
 }
 
 export function randomToken(bytes = 16): string {

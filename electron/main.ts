@@ -366,6 +366,31 @@ function keepTitlesShort(win: BrowserWindow): void {
   });
 }
 
+/** The one way out of the app: web and mail addresses only, opened by the system. */
+function openExternally(target: string): void {
+  if (/[\u0000-\u0020\u007f-\u009f]/.test(target)) return;
+  try {
+    const parsed = new URL(target);
+    if (
+      (parsed.protocol !== "http:" &&
+        parsed.protocol !== "https:" &&
+        parsed.protocol !== "mailto:") ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      ((parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.hostname)
+    ) {
+      return;
+    }
+  } catch {
+    return;
+  }
+  void (calendarSignIn?.watch(target) ?? Promise.resolve(true)).then((ready) => {
+    if (!ready) return;
+    if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
+      shell.openExternal(target).catch(() => undefined);
+  });
+}
+
 /**
  * Only our own local server is shown in-app; anything else opens in the browser.
  * A page of ours asking for a new window ("Open in new window", Shift/Ctrl-click)
@@ -378,29 +403,6 @@ function guardContents(contents: WebContents, origin: string): void {
     } catch {
       return false;
     }
-  };
-  const openExternally = (target: string) => {
-    if (/[\u0000-\u0020\u007f-\u009f]/.test(target)) return;
-    try {
-      const parsed = new URL(target);
-      if (
-        (parsed.protocol !== "http:" &&
-          parsed.protocol !== "https:" &&
-          parsed.protocol !== "mailto:") ||
-        parsed.username !== "" ||
-        parsed.password !== "" ||
-        ((parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.hostname)
-      ) {
-        return;
-      }
-    } catch {
-      return;
-    }
-    void (calendarSignIn?.watch(target) ?? Promise.resolve(true)).then((ready) => {
-      if (!ready) return;
-      if (/^https?:\/\//i.test(target) || /^mailto:/i.test(target))
-        shell.openExternal(target).catch(() => undefined);
-    });
   };
   let placement: Placement | null = null;
   contents.setWindowOpenHandler(({ url: target }) => {
@@ -1815,6 +1817,7 @@ async function bootstrap(): Promise<void> {
         appVersion: app.getVersion(),
         logError: (text, err) => log.error(`[licence] ${text}`, err),
         onChanged: onLicenceStatus,
+        openBuyPage: licence.buyUrl ? async () => openExternally(licence.buyUrl!) : undefined,
       });
     }
     const calendarPort = await pickCalendarPort();

@@ -8,6 +8,10 @@ import type {
   LicenceRecord,
   LicenceStore,
   PendingCode,
+  PurchaseKind,
+  PurchaseRecord,
+  PurchaseSeat,
+  PurchaseStore,
   TesterSummary,
 } from "./ports";
 
@@ -68,7 +72,7 @@ const toConsent = (r: ConsentRow): ConsentRecord => ({
   at: r.at,
 });
 
-export class D1Store implements LicenceStore {
+export class D1Store implements LicenceStore, PurchaseStore {
   constructor(private readonly db: D1Like) {}
 
   async findByIdentity(emailHash: string, machineHash: string): Promise<LicenceRecord[]> {
@@ -324,6 +328,76 @@ export class D1Store implements LicenceStore {
       body: r.body,
       at: r.at,
     }));
+  }
+
+  async applyPurchase(p: PurchaseRecord, seats: PurchaseSeat[]): Promise<void> {
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO purchase (source_id, kind, customer_id, quantity, expires_at, state_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (source_id) DO UPDATE SET quantity = excluded.quantity,
+             expires_at = excluded.expires_at, state_at = excluded.state_at
+           WHERE excluded.state_at >= purchase.state_at`,
+        )
+        .bind(p.sourceId, p.kind, p.customerId, p.quantity, p.expiresAt, p.stateAt),
+      ...seats.map((seat, index) =>
+        this.db
+          .prepare(
+            `INSERT INTO licence (licence_id, kind, issued_at, starts_at, redeem_code_hash, source_id, seat)
+             SELECT ?1, 'full', state_at, state_at, ?2, source_id, ?3 FROM purchase
+             WHERE source_id = ?4 AND ?3 < quantity
+             ON CONFLICT DO NOTHING`,
+          )
+          .bind(seat.licenceId, seat.redeemCodeHash, index, p.sourceId),
+      ),
+      this.db
+        .prepare(
+          `UPDATE licence SET expires_at = (
+             SELECT CASE WHEN licence.seat < p.quantity THEN p.expires_at ELSE p.state_at END
+             FROM purchase p WHERE p.source_id = licence.source_id
+           ) WHERE source_id = ?`,
+        )
+        .bind(p.sourceId),
+    ]);
+  }
+
+  async getPurchase(sourceId: string) {
+    const row = await this.db
+      .prepare(
+        `SELECT source_id, kind, customer_id, quantity, expires_at, state_at, mailed_quantity
+         FROM purchase WHERE source_id = ?`,
+      )
+      .bind(sourceId)
+      .first<{
+        source_id: string;
+        kind: PurchaseKind;
+        customer_id: string;
+        quantity: number;
+        expires_at: number | null;
+        state_at: number;
+        mailed_quantity: number;
+      }>();
+    return row
+      ? {
+          sourceId: row.source_id,
+          kind: row.kind,
+          customerId: row.customer_id,
+          quantity: row.quantity,
+          expiresAt: row.expires_at,
+          stateAt: row.state_at,
+          mailedQuantity: row.mailed_quantity,
+        }
+      : null;
+  }
+
+  async markMailed(sourceId: string, quantity: number): Promise<void> {
+    await this.db
+      .prepare(
+        "UPDATE purchase SET mailed_quantity = MAX(mailed_quantity, ?2) WHERE source_id = ?1",
+      )
+      .bind(sourceId, quantity)
+      .run();
   }
 
   async prune(before: number): Promise<void> {

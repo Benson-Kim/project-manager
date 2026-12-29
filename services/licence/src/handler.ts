@@ -1,4 +1,7 @@
+import { buyCsp } from "./buy-page";
 import { sameSecret } from "./crypto";
+import { verifyPaddleSignature } from "./paddle";
+import type { PurchaseService } from "./purchases";
 import { TRIAL_USAGE_LIMIT, type LicenceService, type Outcome, type ServiceError } from "./service";
 
 export type LogEvent = Record<string, string | number | boolean | null>;
@@ -9,6 +12,12 @@ export interface HandlerDeps {
   readToken?: string;
   log?: (event: LogEvent) => void;
   adminPage: { html: string; script: string };
+  /** Selling through Paddle; left out, the buy page and the webhook do not exist. */
+  paddle?: {
+    purchases: PurchaseService;
+    webhookSecret: string;
+    buyPage: { html: string; script: string };
+  };
   strictClientIp?: boolean;
   healthCacheMs?: number;
   now?: () => number;
@@ -19,6 +28,7 @@ type Route = (body: Body, client: string | null) => Promise<Response>;
 type Scope = "read" | "mint";
 
 const MAX_BODY = 16_384;
+const MAX_WEBHOOK_BODY = 524_288;
 const MAX_IP_LENGTH = 45;
 const DEFAULT_HEALTH_CACHE_MS = 30_000;
 const utf8Decoder = new TextDecoder();
@@ -61,6 +71,7 @@ const PATTERNS = {
   machineHash: /^[0-9a-f]{64}$/,
   code: /^\d{6}$/,
   id: /^[A-Za-z0-9_-]{22}$/,
+  purchase: /^(txn|sub)_[a-z0-9]{26}$/,
   nonce: /^[A-Za-z0-9_-]{16,64}$/,
   version: /^[0-9A-Za-z.+-]{1,32}$/,
   proof: /^[A-Za-z0-9_-]{43}$/,
@@ -83,8 +94,6 @@ const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
 };
-
-const MAX_USED_MS = TRIAL_USAGE_LIMIT;
 
 class InvalidRequest extends Error {}
 
@@ -139,15 +148,15 @@ function exact(body: Body, fields: readonly string[]): void {
   for (const key of Object.keys(body)) if (!fields.includes(key)) throw new InvalidRequest(key);
 }
 
-async function readLimitedText(request: Request): Promise<string> {
+async function readLimitedText(request: Request, max = MAX_BODY): Promise<string> {
   const declared = request.headers.get("content-length");
   if (declared !== null) {
     const length = Number(declared);
-    if (Number.isFinite(length) && length > MAX_BODY) throw new InvalidRequest("size");
+    if (Number.isFinite(length) && length > max) throw new InvalidRequest("size");
   }
   if (!request.body) {
     const raw = await request.text();
-    if (raw.length > MAX_BODY) throw new InvalidRequest("size");
+    if (raw.length > max) throw new InvalidRequest("size");
     return raw;
   }
   const reader = request.body.getReader();
@@ -159,7 +168,7 @@ async function readLimitedText(request: Request): Promise<string> {
       if (done) break;
       if (!value) continue;
       total += value.byteLength;
-      if (total > MAX_BODY) {
+      if (total > max) {
         await reader.cancel().catch(() => undefined);
         throw new InvalidRequest("size");
       }
@@ -197,6 +206,9 @@ async function readBody(request: Request): Promise<Body> {
 export function createHandler(deps: HandlerDeps): (request: Request) => Promise<Response> {
   const { service } = deps;
   const kinds = ["free", "full"] as const;
+  // Never below the standard limit: a PC holding a licence issued before the trial was shortened
+  // must still be able to check in, and the service caps what it records at the current limit.
+  const maxUsedMs = Math.max(TRIAL_USAGE_LIMIT, service.trial.usageLimitMs);
 
   const strict =
     (fields: readonly string[], route: Route): Route =>
@@ -234,7 +246,7 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
             match(b, "licenceId", PATTERNS.id),
             match(b, "machineHash", PATTERNS.machineHash),
             match(b, "nonce", PATTERNS.nonce),
-            duration(b, "usedMs", MAX_USED_MS),
+            duration(b, "usedMs", maxUsedMs),
             match(b, "proof", PATTERNS.proof),
             client,
           ),
@@ -337,6 +349,14 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
         return { response: reply(outcome), audited: outcome.ok };
       },
     },
+    "/v1/admin/purchase/resend": {
+      scope: "mint",
+      run: async (b) => {
+        exact(b, ["purchaseId"]);
+        const sent = await deps.paddle?.purchases.resend(match(b, "purchaseId", PATTERNS.purchase));
+        return { response: sent ? json(200, {}) : json(404, { error: "not_found" }) };
+      },
+    },
   };
 
   const log = (event: LogEvent) => deps.log?.(event);
@@ -356,6 +376,10 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     const detail: Record<string, string> = {};
     const id = body.licenceId;
     if (typeof id === "string" && PATTERNS.id.test(id)) detail.licenceId = id;
+    const purchase = body.purchaseId;
+    if (typeof purchase === "string" && PATTERNS.purchase.test(purchase)) {
+      detail.purchaseId = purchase;
+    }
     if (body.kind === "free" || body.kind === "full") detail.kind = body.kind;
     return Object.keys(detail).length > 0 ? JSON.stringify(detail) : null;
   }
@@ -415,6 +439,27 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
     return response;
   }
 
+  async function paddleWebhook(
+    request: Request,
+    paddle: NonNullable<HandlerDeps["paddle"]>,
+  ): Promise<Response> {
+    if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
+    const raw = await readLimitedText(request, MAX_WEBHOOK_BODY);
+    const signature = request.headers.get("paddle-signature");
+    if (!(await verifyPaddleSignature(raw, signature, paddle.webhookSecret, clockNow()))) {
+      log({ event: "paddle_signature_refused" });
+      return json(401, { error: "unauthorised" });
+    }
+    let event: unknown;
+    try {
+      event = JSON.parse(raw);
+    } catch {
+      throw new InvalidRequest("json");
+    }
+    log({ event: "paddle_event", ...(await paddle.purchases.handle(event)) });
+    return json(200, {});
+  }
+
   const healthCacheMs = deps.healthCacheMs ?? DEFAULT_HEALTH_CACHE_MS;
   const clockNow = deps.now ?? (() => Date.now());
   let lastHealthyAt = -Infinity;
@@ -446,6 +491,15 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       if (request.method === "GET" && pathname === "/admin.js") {
         return adminAsset(deps.adminPage.script, "text/javascript");
       }
+      if (deps.paddle) {
+        if (pathname === "/v1/paddle/webhook") return await paddleWebhook(request, deps.paddle);
+        if (request.method === "GET" && pathname === "/buy") {
+          return pageAsset(deps.paddle.buyPage.html, "text/html", buyCsp);
+        }
+        if (request.method === "GET" && pathname === "/buy.js") {
+          return pageAsset(deps.paddle.buyPage.script, "text/javascript", buyCsp);
+        }
+      }
       const publicRoute = publicRoutes[pathname];
       const adminRoute = adminRoutes[pathname];
       if (!publicRoute && !adminRoute) return json(404, { error: "not_found" });
@@ -471,14 +525,20 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
   };
 }
 
+const adminCsp =
+  "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
 function adminAsset(body: string, type: string): Response {
+  return pageAsset(body, type, adminCsp);
+}
+
+function pageAsset(body: string, type: string, csp: string): Response {
   return new Response(body, {
     status: 200,
     headers: {
       ...SECURITY_HEADERS,
       "content-type": `${type}; charset=utf-8`,
-      "content-security-policy":
-        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      "content-security-policy": csp,
       "x-frame-options": "DENY",
     },
   });

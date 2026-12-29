@@ -20,7 +20,9 @@ import {
   LicenceService,
   TRIAL_LENGTH,
   TRIAL_USAGE_LIMIT,
+  type TrialTerms,
 } from "../src/service";
+import { trialTerms } from "../src/worker";
 
 const DAY = 86_400_000;
 const START = Date.UTC(2026, 10, 17);
@@ -37,6 +39,7 @@ async function setup(
     readToken?: string;
     strictClientIp?: boolean;
     healthCacheMs?: number;
+    trial?: TrialTerms;
   } = {},
 ) {
   const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
@@ -57,6 +60,7 @@ async function setup(
     clock,
     signer,
     mailTimeoutMs: options.mailTimeoutMs,
+    trial: options.trial,
   });
   const logged: Record<string, unknown>[] = [];
   const handle = createHandler({
@@ -552,6 +556,74 @@ describe("licence service HTTP surface", () => {
   });
 });
 
+describe("a short test trial", () => {
+  const HOUR = 3_600_000;
+  const short = { lengthMs: 2 * DAY, usageLimitMs: 8 * HOUR };
+
+  it("signs the configured length and hours into the licence", async () => {
+    const t = await setup({ trial: short });
+    const licence = await t.open((await t.trial()).body);
+    expect(licence.expiresAt).toBe(START + 2 * DAY);
+    expect(licence.usageLimitMs).toBe(8 * HOUR);
+  });
+
+  it("records no more than the configured hours", async () => {
+    const t = await setup({ trial: short });
+    const doc = (await t.trial()).body;
+    const { licenceId } = (await t.open(doc)) as { licenceId: string };
+    const res = await t.checkInCall(doc, {
+      licenceId,
+      machineHash: machineA,
+      nonce: "n".repeat(24),
+      usedMs: 9 * HOUR,
+    });
+    expect(res.status).toBe(200);
+    expect((await t.open(res.body)).usedMs).toBe(8 * HOUR);
+  });
+
+  it("still lets a PC with a longer, older trial check in", async () => {
+    const t = await setup({ trial: short });
+    const doc = (await t.trial()).body;
+    const { licenceId } = (await t.open(doc)) as { licenceId: string };
+    const res = await t.checkInCall(doc, {
+      licenceId,
+      machineHash: machineA,
+      nonce: "m".repeat(24),
+      usedMs: 100 * HOUR,
+    });
+    expect(res.status).toBe(200);
+    const reply = await t.open(res.body);
+    expect(reply.usedMs).toBe(8 * HOUR);
+    expect((await t.open(reply.licence)).usageLimitMs).toBe(8 * HOUR);
+  });
+});
+
+describe("trial settings on the worker", () => {
+  it("defaults to 14 days and 112 hours", () => {
+    expect(trialTerms({})).toEqual({ lengthMs: TRIAL_LENGTH, usageLimitMs: TRIAL_USAGE_LIMIT });
+    expect(trialTerms({ TRIAL_DAYS: " ", TRIAL_HOURS: "" })).toEqual({
+      lengthMs: TRIAL_LENGTH,
+      usageLimitMs: TRIAL_USAGE_LIMIT,
+    });
+  });
+
+  it("reads days and hours, fractions included", () => {
+    expect(trialTerms({ TRIAL_DAYS: "2", TRIAL_HOURS: "8" })).toEqual({
+      lengthMs: 2 * DAY,
+      usageLimitMs: 8 * 3_600_000,
+    });
+    expect(trialTerms({ TRIAL_HOURS: "0.25" }).usageLimitMs).toBe(15 * 60_000);
+  });
+
+  it.each(["0", "-1", "abc", "Infinity", "9999"])("refuses TRIAL_DAYS=%s", (value) => {
+    expect(() => trialTerms({ TRIAL_DAYS: value })).toThrow("TRIAL_DAYS");
+  });
+
+  it.each(["0", "-8", "eight", "10000"])("refuses TRIAL_HOURS=%s", (value) => {
+    expect(() => trialTerms({ TRIAL_HOURS: value })).toThrow("TRIAL_HOURS");
+  });
+});
+
 describe("licence service limits and atomicity", () => {
   type Fixture = Awaited<ReturnType<typeof setup>>;
 
@@ -834,7 +906,7 @@ describe("licence service hardening", () => {
 
     const proof = await t.proofFor(
       trialRes.body,
-      `checkin:${licenceId}:${machineA}:${nonce}:${TRIAL_USAGE_LIMIT}`,
+      `checkin:${licenceId}:${machineA}:${nonce}:${TRIAL_USAGE_LIMIT * 2}`,
     );
     const out = await t.service.checkIn(licenceId, machineA, nonce, TRIAL_USAGE_LIMIT * 2, proof);
     expect(out.ok).toBe(true);

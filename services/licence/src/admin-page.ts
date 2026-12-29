@@ -6,6 +6,7 @@ export const adminHtml = `<!doctype html>
 <form id="auth"><label>Admin token <input id="token" type="password" autocomplete="off" required minlength="32"></label> <button>Load testers</button></form>
 <p id="status" role="status"></p>
 <p><button id="issue-free" type="button">Issue free licence code</button> <button id="issue-full" type="button">Issue full licence code</button> <output id="issued"></output></p>
+<form id="resend"><label>Paddle transaction or subscription ID <input id="purchase" autocomplete="off" required pattern="(txn|sub)_[a-z0-9]{26}"></label> <button>Email the codes again</button></form>
 <table><thead><tr><th>Email</th><th>Kind</th><th>Started</th><th>Expires</th><th>Feedback</th><th>Testimonial</th><th>Name</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
 <h2 id="feedback-title"></h2><ul id="feedback"></ul>
 <script src="/admin.js"></script>
@@ -140,6 +141,14 @@ export function adminScript(): void {
     event.preventDefault();
     token = (byId("token") as HTMLInputElement).value;
     void run(load);
+  });
+  byId("resend").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const purchaseId = (byId("purchase") as HTMLInputElement).value.trim();
+    void run(async () => {
+      await post("/v1/admin/purchase/resend", { purchaseId });
+      say("The codes were emailed to the buyer.");
+    });
   });
   byId("issue-free").addEventListener("click", () => void run(() => issue("free")));
   byId("issue-full").addEventListener("click", () => void run(() => issue("full")));

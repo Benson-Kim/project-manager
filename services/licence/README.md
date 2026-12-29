@@ -49,6 +49,65 @@ signed with Ed25519; the desktop app holds only the public key.
    `PM_LICENCE_SERVICE_URL` to the `https://` address the deploy printed. The build bakes both into
    the app; with `PM_LICENSING` set to `enforce`, it stops when either is missing. `PM_LICENCE_URL` overrides it for local testing only.
 
+## Trial length
+
+A trial lasts 14 days by the calendar and allows 112 hours of use, whichever runs out first. The app
+counts use only while its window is in front and the PC has been used in the last 5 minutes. To change
+both, set these in `wrangler.toml` `[vars]`:
+
+```toml
+TRIAL_DAYS = "2"   # calendar days; decimals allowed, at most 365
+TRIAL_HOURS = "8"  # hours of use; decimals allowed ("0.25" is 15 minutes), at most 8760
+```
+
+A value that is not a positive number stops the worker from starting. The days apply to trials started
+after the change. The hours apply to every trial at its next check-in, because the limit is signed into the
+licence each time.
+
+### Trying a short trial
+
+Use a separate worker and database, so real testers keep the full trial:
+
+1. Copy `wrangler.toml.example` to `wrangler.trial-test.toml` (not committed). Set `name` and
+   `database_name` to `modulus-licence-trial-test`, set `TRIAL_DAYS` and `TRIAL_HOURS`, and leave Paddle
+   out.
+2. Follow the deploy steps above with `--config wrangler.trial-test.toml` on every `wrangler` command and
+   its own signing key pair, with a `SIGNING_KID` such as `trial-test-1`.
+3. Build the desktop app with `PM_CHANNEL=beta`, `PM_LICENSING=enforce`, `PM_LICENCE_SERVICE_URL` set to
+   that worker, and `PM_LICENCE_PUBLIC_KEYS` holding its public key. That build trusts only the test
+   worker, so never ship it as a release.
+4. Try it on your own PC first with `TRIAL_HOURS = "0.25"`, then set the real test value and deploy again.
+
+## Selling through Paddle
+
+`/buy` takes the payment in Paddle's checkout. Paddle then calls `/v1/paddle/webhook`, and the service
+emails the buyer one licence code per PC (ADR-0100). Set it up in the Paddle **sandbox** first, with its own
+worker and D1 database, then repeat the steps in the live account.
+
+1. Catalog: create the product with up to three prices: one-off, monthly and yearly. Allow a quantity of
+   1 to 100 on each. Put the `pri_` IDs in `PADDLE_PRICES`.
+2. Developer tools > Authentication: create a client-side token (`PADDLE_CLIENT_TOKEN`) and an API key with
+   only `customer.read` and `subscription.read`.
+3. Developer tools > Notifications: add the destination `https://<worker>/v1/paddle/webhook` with the events
+   `transaction.completed`, `adjustment.created`, `adjustment.updated` and every `subscription.*` event.
+4. Checkout settings: set the default payment link to `https://<worker>/buy`. In the live account the
+   domain must be approved by Paddle first.
+5. Set `PADDLE_ENVIRONMENT` and store the secrets:
+
+   ```bash
+   npx wrangler secret put PADDLE_API_KEY
+   npx wrangler secret put PADDLE_WEBHOOK_SECRET
+   npx wrangler secret put PURCHASE_CODE_KEY
+   ```
+
+   `PURCHASE_CODE_KEY` is 32 or more random characters (`openssl rand -base64 32`). Licence codes are derived
+   from it: keep a copy in the password manager and never change it after the first sale, or codes can no
+   longer be emailed again.
+6. Apply the migrations, then deploy. The worker refuses to start when a setting is missing.
+
+The desktop app's Licence window opens `/buy`, so set Paddle up before shipping a build that enforces
+licensing. A buyer who lost the email: open `/admin` and enter the `txn_` or `sub_` ID shown in Paddle.
+
 ## Rotating the signing key
 
 Generate a new pair, add the new public key to the app under a new kid and ship that release. Once installs

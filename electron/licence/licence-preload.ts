@@ -16,7 +16,9 @@ async function refresh(): Promise<void> {
   const view = await call<LicenceView | Reply>(LICENCE_CHANNELS.state);
   if (!("status" in view)) return void say(reasonText("failed"));
   byId("status").textContent = statusText(view);
-  byId("reconnect").hidden = view.status !== "reconnect";
+  const paid = view.kind === "full";
+  byId("reconnect").hidden = !(view.status === "reconnect" || (paid && view.status === "expired"));
+  byId("buy").hidden = !view.canBuy || (paid && view.status === "active");
   byId("start").hidden = view.kind !== null;
 }
 
@@ -71,6 +73,15 @@ function wireActivation(): void {
   });
 }
 
+function wireBuy(): void {
+  byId("buy-button").addEventListener("click", () => {
+    say("");
+    void call(LICENCE_CHANNELS.buy).then((reply) => {
+      if (!reply.ok) say(reasonText(reply.reason));
+    });
+  });
+}
+
 function wireFeedback(): void {
   onSubmit("feedback-form", async (data, form) => {
     const reply = await call(LICENCE_CHANNELS.feedbackSend, { body: value(data, "body") });
@@ -113,6 +124,7 @@ window.addEventListener("DOMContentLoaded", () => {
   if (feedback) wireFeedback();
   else {
     wireActivation();
+    wireBuy();
     void refresh();
   }
 });

@@ -8,7 +8,7 @@ const done = { ok: true, status: "active" } as const;
 function setup(
   overrides: Record<string, unknown> = {},
   onChanged = vi.fn(),
-  opts: { cooldownMs?: number; now?: () => number } = {},
+  opts: { cooldownMs?: number; now?: () => number; openBuyPage?: () => Promise<void> } = {},
 ) {
   const handlers = new Map<
     string,
@@ -37,6 +37,7 @@ function setup(
     onChanged,
     cooldownMs: opts.cooldownMs ?? 0,
     now: opts.now,
+    openBuyPage: opts.openBuyPage,
   });
   const call = (channel: string, input?: unknown, sender: unknown = WINDOW) =>
     handlers.get(channel)!({ sender }, input);
@@ -170,6 +171,15 @@ describe("licence IPC", () => {
     expect(manager.setConsent).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the buy page only when there is one, and never takes an address from the window", async () => {
+    expect(await setup().call(LICENCE_CHANNELS.buy)).toEqual({ ok: false, reason: "offline" });
+    const openBuyPage = vi.fn(async () => undefined);
+    const { call } = setup({}, vi.fn(), { openBuyPage });
+    expect(await call(LICENCE_CHANNELS.state)).toMatchObject({ canBuy: true });
+    expect(await call(LICENCE_CHANNELS.buy, { url: "https://evil.test" })).toEqual({ ok: true });
+    expect(openBuyPage).toHaveBeenCalledExactlyOnceWith();
+  });
+
   it("reports state and reconnect results", async () => {
     const { call } = setup();
     expect(await call(LICENCE_CHANNELS.state)).toEqual({
@@ -180,6 +190,7 @@ describe("licence IPC", () => {
       updatesUntil: null,
       now: 1_800_000_000_000,
       allowance: null,
+      canBuy: false,
     });
     expect(await call(LICENCE_CHANNELS.reconnect)).toEqual({ ok: true, status: "active" });
   });

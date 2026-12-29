@@ -19,6 +19,7 @@ export const LICENCE_CHANNELS = {
   trialVerify: "licence:trial-verify",
   redeem: "licence:redeem",
   reconnect: "licence:reconnect",
+  buy: "licence:buy",
   feedbackSend: "feedback:send",
   feedbackConsent: "feedback:consent",
 } as const;

@@ -24,6 +24,7 @@ export interface ServerLicence {
 export interface LicenceSetup {
   manager: LicenceManager | null;
   server: ServerLicence;
+  buyUrl: string | null;
   stop: () => void;
 }
 
@@ -64,6 +65,7 @@ export async function startLicence(opts: {
       publicKeys,
       markKey: randomBytes(32).toString("base64url"),
     },
+    buyUrl: null,
     stop: () => undefined,
   };
   if (!enforce) return closed;
@@ -99,6 +101,7 @@ export async function startLicence(opts: {
     return {
       manager,
       server: { enforce, machineHash, publicKeys, markKey: manager.markKey, userKey },
+      buyUrl: base ? new URL("/buy", base).href : null,
       stop: combine(
         manager.schedule(notify),
         startUsageMeter({

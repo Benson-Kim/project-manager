@@ -8,6 +8,7 @@ export interface LicenceView {
   updatesUntil: number | null;
   now: number;
   allowance?: { usedMs: number; limitMs: number } | null;
+  canBuy?: boolean;
 }
 
 export interface LicenceSummary {
@@ -55,6 +56,9 @@ function activeText(view: LicenceView): string {
     const dayText = count(daysLeft(view.expiresAt, view.now), "day");
     if (!view.allowance) return `Trial: ${dayText} left.`;
     return `Trial: ${count(hoursLeft(view.allowance), "hour")} of use left over the next ${dayText}.`;
+  }
+  if (view.expiresAt !== null) {
+    return `Subscription active. This PC must go online by ${day(view.expiresAt)} to renew it.`;
   }
   const updates = view.updatesUntil === null ? "" : ` Updates until ${day(view.updatesUntil)}.`;
   return `${view.kind === "full" ? "Licensed." : "Free licence."}${updates}`;
