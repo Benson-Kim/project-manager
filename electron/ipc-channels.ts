@@ -7,6 +7,12 @@ export const CROSS_LINK_COMPLETE_CHANNEL = "page:complete-cross-link";
 export const OPEN_LOCAL_PATH_CHANNEL = "page:open-local-path";
 export const PICK_LOCAL_PATH_CHANNEL = "page:pick-local-path";
 
+export const LICENCE_APP_CHANNELS = {
+  summary: "licence-app:summary",
+  open: "licence-app:open",
+  changed: "licence-app:changed",
+} as const;
+
 export const LICENCE_CHANNELS = {
   state: "licence:state",
   trialRequest: "licence:trial-request",

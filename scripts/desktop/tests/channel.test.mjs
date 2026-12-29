@@ -27,8 +27,8 @@ describe("channelConfig", () => {
       installerName: "Modulus-Beta-Setup-1.2.3.exe",
       builderArgs: [
         "-c.appId=com.eliandigitalsolutions.modulus.beta",
-        '-c.productName="Modulus Beta"',
-        '-c.nsis.shortcutName="Modulus Beta"',
+        "-c.productName=Modulus Beta",
+        "-c.nsis.shortcutName=Modulus Beta",
         "-c.win.artifactName=Modulus-Beta-Setup-1.2.3.exe",
       ],
       manifest: { name: "modulus-beta", channel: "beta" },
@@ -37,6 +37,10 @@ describe("channelConfig", () => {
     expect(channelConfig({ PM_CHANNEL: "beta" }, { ...beta, full: true }).installerName).toBe(
       "Modulus-Beta-Setup-Full-1.2.3.exe",
     );
+    // Each override is one argv element (no shell); a literal quote reaches NSIS and breaks `Name`.
+    for (const arg of channelConfig({ PM_CHANNEL: "beta" }, beta).builderArgs) {
+      expect(arg, arg).not.toContain('"');
+    }
   });
 
   it("refuses enforcement outside the beta channel", () => {

@@ -9,6 +9,7 @@ import { useAlertPoller } from "@/modules/todo-items/components/use-alert-poller
 import { useAnnouncer } from "../ui/announcer";
 import { PageHistoryProvider } from "../undo/page-history";
 import { UndoButtons } from "../undo/undo-buttons";
+import { LicenceBadge } from "./licence-badge";
 import {
   AvatarMenu,
   HeaderSearch,
@@ -152,6 +153,7 @@ export function AppShell({
                   </p>
                 )}
                 <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
+                  <LicenceBadge />
                   <HeaderSearch pathname={pathname} />
                   <UndoButtons />
                   <NewWindowButton />

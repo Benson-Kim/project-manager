@@ -3,12 +3,14 @@ import {
   CROSS_LINK_COMPLETE_CHANNEL,
   CROSS_LINK_START_CHANNEL,
   DATABASE_READY_CHANNEL,
+  LICENCE_APP_CHANNELS,
   OPEN_LOCAL_PATH_CHANNEL,
   PICK_LOCAL_PATH_CHANNEL,
   PAGE_NOTE_OPEN_CHANNEL,
   PRINT_PREVIEW_CHANNEL,
   SAVE_WORK_CHANNEL,
 } from "./ipc-channels";
+import type { LicenceSummary } from "./licence/licence-text";
 import type { LocalTargetKind, OpenLocalPathResult, PickLocalPathResult } from "./local-path";
 
 function subscribe(channel: string, listener: () => void): () => void {
@@ -31,4 +33,9 @@ contextBridge.exposeInMainWorld("desktop", {
     ipcRenderer.invoke(OPEN_LOCAL_PATH_CHANNEL, folder),
   pickLocalPath: (kind: LocalTargetKind): Promise<PickLocalPathResult> =>
     ipcRenderer.invoke(PICK_LOCAL_PATH_CHANNEL, kind),
+  licenceSummary: (): Promise<LicenceSummary | null> =>
+    ipcRenderer.invoke(LICENCE_APP_CHANNELS.summary),
+  openLicence: (): Promise<void> => ipcRenderer.invoke(LICENCE_APP_CHANNELS.open),
+  onLicenceChanged: (listener: () => void): (() => void) =>
+    subscribe(LICENCE_APP_CHANNELS.changed, listener),
 });

@@ -7,6 +7,7 @@ import {
   Menu,
   powerMonitor,
   powerSaveBlocker,
+  protocol,
   safeStorage,
   screen,
   session,
@@ -75,16 +76,19 @@ import { registerDatabaseIpc } from "./database-ipc";
 import { registerLocalPathIpc, registerPickLocalPathIpc } from "./local-path";
 import { hasRemoteReparseTargetFs, isRemoteDriveWin32, lstatKindFs } from "./local-path-win";
 import { mainFrameFromApp } from "./sender-gate";
+import { bundledPageUrl, registerBundledPageScheme, serveBundledPages } from "./bundled-page";
 import { contextMenuTemplate, type ContextMenuPageExtras } from "./context-menu";
 import { createExclusive } from "./exclusive";
 import { GrammarChecker } from "./grammar";
 import {
   CROSS_LINK_COMPLETE_CHANNEL,
   CROSS_LINK_START_CHANNEL,
+  LICENCE_APP_CHANNELS,
   PAGE_NOTE_OPEN_CHANNEL,
   PRINT_PREVIEW_CHANNEL,
   SAVE_WORK_CHANNEL,
 } from "./ipc-channels";
+import { registerLicenceAppIpc } from "./licence/app-ipc";
 import { registerLicenceIpc } from "./licence/ipc";
 import type { LicenceStatus } from "./licence/policy";
 import { startLicence, type LicenceSetup } from "./licence/start";
@@ -334,7 +338,9 @@ function createSplash(): BrowserWindow {
   win.on("closed", () => {
     if (splash === win) splash = null;
   });
-  win.loadFile(paths.splash).catch(() => undefined);
+  win
+    .loadURL(bundledPageUrl("splash.html"))
+    .catch((err) => log.warn(`[splash] load failed: ${describeError(err)}`));
   return win;
 }
 
@@ -631,11 +637,14 @@ function showMain(): void {
 }
 
 function openLicenceWindow(view?: "feedback"): void {
-  const options = view ? { query: { view } } : {};
+  const url = bundledPageUrl("licence.html", view ? { view } : {});
   const load = (win: BrowserWindow) =>
-    win
-      .loadFile(paths.licenceHtml, options)
-      .catch((err) => log.error("[licence] load failed", err));
+    win.loadURL(url).catch((err) => {
+      log.error("[licence] load failed", err);
+      if (win.isDestroyed()) return;
+      win.destroy();
+      void message("error", APP_NAME, "The licence window could not be opened.");
+    });
   if (licenceWindow) {
     void load(licenceWindow);
     if (licenceWindow.isMinimized()) licenceWindow.restore();
@@ -678,6 +687,7 @@ const LICENCE_NEEDS_ACTION: ReadonlySet<LicenceStatus> = new Set([
 
 function onLicenceStatus(status: LicenceStatus): void {
   setTrayLicensed(status !== "unlicensed" && status !== "off");
+  for (const win of appWindows) win.webContents.send(LICENCE_APP_CHANNELS.changed);
   if (!LICENCE_NEEDS_ACTION.has(status)) {
     if (licencePrompt === "due" && mainWindow) licencePrompt = "live";
     return;
@@ -2017,6 +2027,12 @@ if (wantsDatabaseDeploy(process.argv)) {
     ensureReady: ensureRuntimeDatabase,
     log,
   });
+  registerLicenceAppIpc({
+    handle: (channel, handler) => ipcMain.handle(channel, handler),
+    serverUrl: () => server?.url,
+    manager: () => licenceSetup?.manager ?? null,
+    openWindow: () => openLicenceWindow(),
+  });
   registerLocalPathIpc({
     handle: (channel, handler) => ipcMain.handle(channel, handler),
     serverUrl: () => server?.url,
@@ -2050,5 +2066,9 @@ if (wantsDatabaseDeploy(process.argv)) {
       return picked.canceled ? null : (picked.filePaths[0] ?? null);
     },
   });
-  app.whenReady().then(bootstrap);
+  registerBundledPageScheme(protocol);
+  app.whenReady().then(() => {
+    serveBundledPages(protocol, paths.bundleDir, (file) => fs.promises.readFile(file));
+    return bootstrap();
+  });
 }

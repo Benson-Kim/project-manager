@@ -2,6 +2,7 @@ import { LICENCE_CHANNELS } from "../ipc-channels";
 import type { ConsentChoice } from "./consent";
 import type { LicenceManager, LicenceReply } from "./manager";
 import type { LicenceStatus } from "./policy";
+import { licenceView } from "./view";
 
 type Handler = (event: { sender: unknown }, input?: unknown) => Promise<unknown>;
 
@@ -118,18 +119,7 @@ export function registerLicenceIpc(deps: LicenceIpcDeps): void {
   };
 
   on(LICENCE_CHANNELS.state, () => ({
-    exec: async () => {
-      const licence = manager.licence();
-      return {
-        ok: true,
-        status: manager.status(),
-        kind: licence?.kind ?? null,
-        expiresAt: licence?.expiresAt ?? null,
-        updatesUntil: licence?.updatesUntil ?? null,
-        now: manager.now(),
-        allowance: manager.allowance(),
-      };
-    },
+    exec: async () => licenceView(manager),
   }));
   on(
     LICENCE_CHANNELS.trialRequest,

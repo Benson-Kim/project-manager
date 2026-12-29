@@ -25,9 +25,12 @@ function channelConfig(env, { enforce, version, full }) {
   const installerName = `${beta ? "Modulus-Beta" : "Modulus"}-Setup-${full ? "Full-" : ""}${version}.exe`;
   const builderArgs = beta
     ? [
+        // Each is one argv element to electron-builder (no shell), so a value with a space needs
+        // no quoting. Embedding quotes made NSIS receive a literal `"Modulus Beta"` and emit
+        // `Name ""Modulus Beta""`, which it reads as four tokens and refuses.
         `-c.appId=${BETA_APP_ID}`,
-        `-c.productName="${productName}"`,
-        `-c.nsis.shortcutName="${productName}"`,
+        `-c.productName=${productName}`,
+        `-c.nsis.shortcutName=${productName}`,
         `-c.win.artifactName=${installerName}`,
       ]
     : [];

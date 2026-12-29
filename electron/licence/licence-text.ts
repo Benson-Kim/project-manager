@@ -10,6 +10,11 @@ export interface LicenceView {
   allowance?: { usedMs: number; limitMs: number } | null;
 }
 
+export interface LicenceSummary {
+  text: string;
+  badge: string | null;
+}
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const OFFLINE = "Couldn't reach the licence service. Check the connection and try again.";
@@ -36,14 +41,20 @@ export function updateNotIncludedText(version: string, updatesUntil: number): st
   return `Modulus ${version} is not included with your licence, which covers updates released until ${day(updatesUntil)}.`;
 }
 
+const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+const daysLeft = (expiresAt: number, now: number) =>
+  Math.max(1, Math.ceil((expiresAt - now) / DAY));
+const hoursLeft = ({ usedMs, limitMs }: { usedMs: number; limitMs: number }) =>
+  Math.max(1, Math.ceil((limitMs - usedMs) / HOUR));
+
+/** The hours of use take over from the days once less than a working day of them is left. */
+const LOW_HOURS = 8;
+
 function activeText(view: LicenceView): string {
   if (view.kind === "trial" && view.expiresAt !== null) {
-    const days = Math.max(1, Math.ceil((view.expiresAt - view.now) / DAY));
-    const dayText = `${days} ${days === 1 ? "day" : "days"}`;
+    const dayText = count(daysLeft(view.expiresAt, view.now), "day");
     if (!view.allowance) return `Trial: ${dayText} left.`;
-    const left = view.allowance.limitMs - view.allowance.usedMs;
-    const hours = Math.max(1, Math.ceil(left / HOUR));
-    return `Trial: ${hours} ${hours === 1 ? "hour" : "hours"} of use left over the next ${dayText}.`;
+    return `Trial: ${count(hoursLeft(view.allowance), "hour")} of use left over the next ${dayText}.`;
   }
   const updates = view.updatesUntil === null ? "" : ` Updates until ${day(view.updatesUntil)}.`;
   return `${view.kind === "full" ? "Licensed." : "Free licence."}${updates}`;
@@ -61,5 +72,25 @@ export function statusText(view: LicenceView): string {
       return "Start a 14-day trial, or enter a licence code.";
     case "off":
       return "";
+  }
+}
+
+export function badgeText(view: LicenceView): string | null {
+  switch (view.status) {
+    case "active": {
+      if (view.kind !== "trial" || view.expiresAt === null) return null;
+      const hours = view.allowance ? hoursLeft(view.allowance) : Infinity;
+      return hours <= LOW_HOURS
+        ? `${count(hours, "hour")} of use left`
+        : `${count(daysLeft(view.expiresAt, view.now), "day")} left`;
+    }
+    case "expired":
+      return view.kind === "trial" ? "Trial ended" : "Licence ended";
+    case "reconnect":
+      return "Connect to the internet";
+    case "unlicensed":
+      return "Enter licence";
+    case "off":
+      return null;
   }
 }
