@@ -200,6 +200,8 @@ const VERBS: Record<string, string> = {
 
 /** Procs that legitimately call no access helper, and why. */
 const EXEMPT: Record<string, string> = {
+  usp_Project_GetCreateRoom:
+    "tells the actor whether they may create one more project: about themselves, names no project",
   usp_TodoItem_AssertSlot:
     "internal: runs inside the to-do create and schedule procs, after their access check",
   usp_RequirementColumn_AssertName:

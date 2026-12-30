@@ -3,6 +3,8 @@
 -- Row-level access via dbo.usp_Project_AssertAccess: NOT_FOUND (50001) vs FORBIDDEN_ROW (50003);
 --   Admin bypass; project-less rows are refused for non-Admins.
 -- SubItemCount: how many items below it in the work breakdown (ADR-0027) a delete would also remove.
+-- PercentComplete: stated, or on an item with sub-items worked out from those this actor may see;
+--   so are its dates (dbo.ufn_KeyDeliverable_DatesFor).
 -- Budget and Note: the item's own (ADR-0052); a parent's budget is its sub-items' sum, derived in the app.
 -- Entity app.KeyDeliverable (source: tblKeyRequirementsDeliverable). Module: key-deliverables (#9).
 USE ProjectManager;
@@ -38,22 +40,22 @@ BEGIN
            kd.SortOrder,
            kd.[KeyRequirement],
            kd.[RequestedDate],
-           kd.StartDate,
-           kd.[Deadline],
+           dt.StartDate,
+           dt.[Deadline],
            kd.[ActualDate],
            kd.[Priority],
            kd.[Status],
            kd.Color,
            kd.[IsMilestone],
            kd.Budget,
-           kd.PercentComplete,
+           CASE WHEN sub.HasChildren = 0 THEN kd.PercentComplete
+                ELSE (SELECT CAST(ROUND(pr.Progress, 2) AS DECIMAL(5, 2))
+                      FROM dbo.ufn_KeyDeliverable_ProgressFor(@RowProjectId, @ActorRole, @ActorUserId, 0) AS pr
+                      WHERE pr.KeyDeliverableId = kd.KeyDeliverableId) END AS PercentComplete,
            kd.PlannedHours,
            kd.Note,
            kd.VisibilityScope,
-           CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
-                                  WHERE ch.ParentKeyDeliverableId = kd.KeyDeliverableId
-                                    AND ch.IsDeleted = 0)
-                     THEN 1 ELSE 0 END AS BIT) AS HasChildren,
+           sub.HasChildren,
            (SELECT COUNT(*) FROM dbo.ufn_KeyDeliverable_Branch(kd.KeyDeliverableId) AS b
             WHERE b.Depth > 0) AS SubItemCount,
            kd.CreatedAtUtc,
@@ -79,6 +81,14 @@ BEGIN
                FOR JSON PATH
            ) AS AssigneesJson
     FROM app.KeyDeliverable AS kd
+    CROSS APPLY (
+        SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
+                                      WHERE ch.ParentKeyDeliverableId = kd.KeyDeliverableId
+                                        AND ch.IsDeleted = 0)
+                         THEN 1 ELSE 0 END AS BIT) AS HasChildren
+    ) AS sub
+    CROSS APPLY dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, @RowProjectId, kd.KeyDeliverableId,
+                                                kd.StartDate, kd.[Deadline], 0) AS dt
     WHERE kd.KeyDeliverableId = @KeyDeliverableId AND kd.IsDeleted = 0;
 END;
 GO

@@ -435,6 +435,7 @@ export const financials = {
   grandTotalWithTax: "Total tax included",
   overAuthorised: (amount: string) => `Planned total exceeds the authorised budget by ${amount}`,
   amountInvalid: "Enter an amount such as 1,250.00",
+  amountTooLarge: "Enter an amount no larger than 999,999,999.99",
   amountNegative: "Enter zero or more",
   amountZero: "Enter an amount other than zero",
   percentInvalid: "Enter a percentage from 0 to 100 with up to 4 decimals",

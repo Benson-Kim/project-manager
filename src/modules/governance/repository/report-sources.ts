@@ -8,6 +8,7 @@ import { listAllProductDescriptions } from "./product-descriptions";
 import { listProjectStages, listTolerances } from "./stages-tolerances";
 import { listProjectAssignees } from "@/modules/projects/repository/project-assignees";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
+import type { VisibilityScope } from "@/lib/visibility";
 import { readAllPages } from "./paging";
 import { managementTeamRoles } from "../domain/project-board";
 import { summariseTolerance } from "../domain/tolerance-calc";
@@ -117,6 +118,8 @@ export interface ReportScope {
   workPackageIds: readonly number[];
   periodStart: string | null;
   periodEnd: string | null;
+  /** Who may read the report: one shared with external members is drafted without Internal records. */
+  visibilityScope: VisibilityScope;
 }
 
 /** Read everything a draft of this report type needs. */
@@ -164,7 +167,9 @@ export async function gatherReportSources(
     governed ? listAllProductDescriptions(projectId, actorUserId) : none,
   ]);
 
-  const tree = buildWbs(wbs.items);
+  const readable = (record: { visibilityScope?: VisibilityScope }) =>
+    scope.visibilityScope === "Internal" || record.visibilityScope !== "Internal";
+  const tree = buildWbs(wbs.items.filter(readable));
   const rollup = {
     mode: wbs.rollupMode,
     calendar: calendarFor(
@@ -210,7 +215,9 @@ export async function gatherReportSources(
   });
   const deliverables = withinWorkPackages(everyItem, scope.workPackageIds);
 
-  const registerEntries = issues.map(toRegisterEntry);
+  const registerEntries = issues
+    .filter((row) => readable({ visibilityScope: row.VisibilityScope }))
+    .map(toRegisterEntry);
   const stage = stages.find((row) => row.stageId === scope.stageId) ?? null;
   const stageTolerance =
     stage === null ? null : (tolerances.find((row) => row.stageId === stage.stageId) ?? null);

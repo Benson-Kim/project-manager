@@ -109,7 +109,7 @@ and prints `N passed, M failed`.
   belong to the report's project (a link kept from before its target was deleted still saves), only
   a final report is the project's latest, a read-deny turns that module's health figures NULL, an
   external member never reads an Internal report or counts an Internal item, the Shared-only
-  health leaves them out, a restored report's number is refused or renamed `-R1`, and only an
+  health leaves them out, the health's progress is the plan's own as each reader sees it, a restored report's number is refused or renamed `-R1`, and only an
   Admin saves the settings, never with a pattern that can outgrow a document number.
 
 - `people-procs.cjs` — the people directory and the work it indexes (ADR-0083, ADR-0090): only an

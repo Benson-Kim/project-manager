@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
@@ -79,7 +80,7 @@ export function StakeholderSheet({
   });
   const schema = stakeholder ? updateStakeholderFormSchema : stakeholderFormSchema;
   const form = useZodForm(schema);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);

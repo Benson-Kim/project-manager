@@ -1,15 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useId,
-  useRef,
-  useState,
-  useTransition,
-} from "react";
+import { createContext, useCallback, useContext, useId, useRef, useState } from "react";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -146,7 +139,7 @@ export function MeetingFormScope({
   const pageHistory = usePageHistory();
   const form = useZodForm(updateMeetingFormSchema);
   const forms = useRef<Partial<Record<Part, HTMLFormElement | null>>>({});
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
   const [summary, setSummary] = useState<MeetingForm["summary"]>(null);
   const [conflict, setConflict] = useState(false);
   const [isDirty, setIsDirty] = useState(false);

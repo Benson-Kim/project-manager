@@ -100,7 +100,7 @@ export function PortfolioHealthView({
         </div>
       </div>
       {shown.length === 0 ? (
-        <p className="text-sm text-ink-muted">{P.emptyFiltered}</p>
+        <p className="text-sm text-ink-muted">{P.emptySearch}</p>
       ) : (
         <PortfolioTable rows={shown} caption={H.tabs.portfolioHealth} testId="portfolio-table" />
       )}

@@ -4,8 +4,9 @@ import {
   DeliverableCombobox,
   type AddedDeliverable,
 } from "@/components/ui/form/deliverable-combobox";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -82,9 +83,12 @@ export function ProductDescriptionSheet({
   const { toast } = useToast();
   const { announce } = useAnnouncer();
   const form = useZodForm(item ? updateProductDescriptionInput : createProductDescriptionInput);
-  const [pending, startTransition] = useTransition();
   const [summary, setSummary] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pending, startTransition] = useSingleSave(() => {
+    setConfirmDelete(false);
+    setSummary(errorsMessages.notReached);
+  });
   const [showUnsaved, setShowUnsaved] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const { markClean } = useUnsavedChangesGuard(isDirty);

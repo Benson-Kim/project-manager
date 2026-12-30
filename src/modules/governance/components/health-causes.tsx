@@ -8,6 +8,7 @@ import { formatDate } from "@/lib/format";
 import { errors as errorsMessages } from "@/lib/messages/common";
 import { governance } from "@/lib/messages/governance";
 import { projectOverviewHref } from "@/lib/project-links";
+import { richTextToPlain } from "@/lib/rich-text/plain-text";
 import { listHealthCausesAction } from "../actions";
 import { HEALTH_CAUSES, type HealthCause, type HealthRag } from "../schemas/portfolio";
 import { formatAmountIn, formatPct } from "./portfolio-health";
@@ -17,6 +18,7 @@ import { governanceReportHref } from "./report-links";
 const M = governance.causes;
 /** A busy database can take half a minute to answer; past this the wait says so. */
 const SLOW_AFTER_MS = 5_000;
+const TITLE_MAX = 255;
 
 interface CauseLink {
   href: string;
@@ -27,7 +29,7 @@ interface CauseLink {
 /** The record or records behind one cause, each with its address. */
 export function causeLinks(projectId: number, cause: HealthCause): CauseLink[] {
   const home = projectOverviewHref(projectId);
-  const title = cause.RecordTitle?.trim() || M.untitled;
+  const title = richTextToPlain(cause.RecordTitle).slice(0, TITLE_MAX) || M.untitled;
   const date = cause.RecordDate ? formatDate(cause.RecordDate) : null;
   const money = (value: number | null) => formatAmountIn(value, cause.CurrencyCode);
   const financials = `${home}/financials${cause.RecordId === null ? "" : `/${cause.RecordId}`}`;

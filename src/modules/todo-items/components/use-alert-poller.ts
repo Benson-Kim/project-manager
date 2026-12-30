@@ -109,7 +109,7 @@ async function registerPush(): Promise<void> {
  */
 export function useAlertPoller(): DueAlarm[] {
   const router = useRouter();
-  const { toast } = useToast();
+  const { toast, clear } = useToast();
   const [due, setDue] = useState<DueAlarm[]>([]);
   const [authExpired, setAuthExpired] = useState(false);
   const announcedRef = useRef<Set<number> | null>(null);
@@ -168,6 +168,9 @@ export function useAlertPoller(): DueAlarm[] {
       mountedRef.current = false;
     };
   }, [poll]);
+
+  // The signed-in shell going away is a sign-out: its alerts name this person's own work.
+  useEffect(() => clear, [clear]);
 
   useVisibleInterval(poll, POLL_INTERVAL_MS, {
     enabled: !authExpired,

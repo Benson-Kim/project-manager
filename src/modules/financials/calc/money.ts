@@ -40,11 +40,20 @@ const MONEY_TEXT = /^(-)?(\d{1,3}(?:[ , ]\d{3})+|\d+)(?:\.(\d{1,2}))?$/;
  * not an amount with at most two decimals or is out of range.
  */
 export function parseMoney(text: string): bigint | null {
+  const cents = typedCents(text);
+  return cents === null || (cents < 0n ? -cents : cents) > MONEY_MAX_CENTS ? null : cents;
+}
+
+/** Whether the text is an amount, but one larger than a cell may hold. */
+export function isTooLarge(text: string): boolean {
+  return parseMoney(text) === null && typedCents(text) !== null;
+}
+
+function typedCents(text: string): bigint | null {
   const match = MONEY_TEXT.exec(text.trim());
   if (!match) return null;
   const [, minus, whole, fraction = ""] = match;
   const cents = BigInt(whole!.replace(/[ , ]/g, "")) * 100n + BigInt(fraction.padEnd(2, "0"));
-  if (cents > MONEY_MAX_CENTS) return null;
   return minus ? -cents : cents;
 }
 

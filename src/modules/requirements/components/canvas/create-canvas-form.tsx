@@ -2,10 +2,11 @@
 
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { useCanAddDeliverable } from "@/components/ui/form/add-rights";
 import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
@@ -40,7 +41,7 @@ export function CanvasForm({
   const [wbsId, setWbsId] = useState(canvas ? canvas.KeyDeliverableId : defaultWbsId);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
 
   const serverKey = `${canvas?.RequirementCanvasId ?? "new"}:${canvas?.RowVer ?? 0}:${canvas?.Name ?? ""}:${canvas?.KeyDeliverableId ?? defaultWbsId ?? ""}`;
   const [fromServerKey, setFromServerKey] = useState(serverKey);

@@ -49,6 +49,51 @@ test("a project's health colour lists its causes, and a cause opens its record",
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
+test("a figure explains itself on hover, on press and by keyboard, every time", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await closeAlarmToast(page);
+  const help = messages.governance.portfolio.help;
+  const list = page.getByTestId("portfolio-watchlist");
+  const hint = page.getByTestId("app-hint");
+  const progress = list.getByRole("button", { name: help.progress });
+  const away = () => page.mouse.move(2, 2);
+  await expect(list.getByRole("columnheader", { name: "Progress", exact: true })).toBeVisible();
+
+  await progress.scrollIntoViewIfNeeded();
+  // The first hover can land before the page listens for it.
+  await expect(async () => {
+    await away();
+    await progress.hover();
+    await expect(hint).toHaveText(help.progress, { timeout: 1500 });
+  }).toPass();
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeHidden();
+  await away();
+  await progress.hover();
+  await expect(hint).toBeVisible();
+  await away();
+  await expect(hint).toBeHidden();
+
+  // Passing over it on the way elsewhere opens nothing later.
+  await page.waitForTimeout(400);
+  await progress.hover();
+  await away();
+  await page.waitForTimeout(700);
+  await expect(hint).toBeHidden();
+
+  await progress.click();
+  await expect(hint).toBeVisible();
+  await progress.click();
+  await expect(hint).toBeHidden();
+
+  await away();
+  await progress.focus();
+  await page.keyboard.press("Tab");
+  await expect(hint).toHaveText(help.overdue);
+});
+
 test("health causes that cannot be read say so, and Try again reads them", async ({ page }) => {
   await page.goto("/");
   await closeAlarmToast(page);

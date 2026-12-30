@@ -72,6 +72,7 @@ BEGIN
     JOIN app.KeyDeliverable AS kd ON kd.ProjectId = r.ProjectId AND kd.IsDeleted = 0
     WHERE kd.Deadline IS NOT NULL
       AND ISNULL(kd.[Status], N'') NOT IN (N'Completed', N'Cancelled')
+      AND ISNULL(kd.PercentComplete, 0) < 100
       AND ((r.RuleKind = N'milestone_overdue' AND kd.IsMilestone = 1
             AND CAST(kd.Deadline AS DATE) < DATEADD(DAY, -r.ThresholdDays, @Today))
            OR (r.RuleKind = N'deliverable_due_soon' AND kd.IsMilestone = 0

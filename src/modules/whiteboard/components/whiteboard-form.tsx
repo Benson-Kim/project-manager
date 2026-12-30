@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
@@ -30,7 +31,7 @@ export function WhiteboardForm({
   const router = useRouter();
   const [name, setName] = useState(rename?.name ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

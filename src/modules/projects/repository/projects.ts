@@ -91,6 +91,12 @@ function scheduleParams(input: CreateProjectParsed) {
   };
 }
 
+/** False when this person already holds as many projects as they may create. */
+export async function hasRoomForProject(actorUserId: number): Promise<boolean> {
+  const rows = await execProc("usp_Project_GetCreateRoom", { ActorUserId: actorUserId });
+  return z.object({ HasRoom: z.boolean() }).parse(rows[0]).HasRoom;
+}
+
 export async function createProject(
   input: CreateProjectInput,
   actorUserId: number,

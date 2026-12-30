@@ -5,6 +5,7 @@
 export const decisionRef = (number: number) => `DEC-${String(number).padStart(3, "0")}`;
 
 export const projects = {
+  limitTitle: "There is no room for another project",
   limitReached: (limit: number) =>
     `You already have ${limit} active projects. Delete one, or ask an administrator.`,
   placeholders: {

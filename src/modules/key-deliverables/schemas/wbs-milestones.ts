@@ -1,6 +1,6 @@
 import { messages } from "@/lib/messages";
 import { isOverdue } from "./key-deliverable";
-import { DONE_STATUS, utcDay, type Wbs, type WbsItem } from "./wbs";
+import { DONE_STATUS, ownProgress, utcDay, type Wbs, type WbsItem } from "./wbs";
 
 /**
  * Where a milestone stands. Reached is a fact: somebody recorded the day it happened (migration
@@ -58,9 +58,10 @@ export interface MilestoneChip {
 /** Overdue is the register's own rule, so the strip and the badges agree on the word. */
 function stateOf(item: WbsItem, today: Date): MilestoneState {
   if (item.actualDate !== null) return "reached";
-  if (item.start !== null && isOverdue(utcDay(item.start), item.status, utcDay(today)))
-    return "overdue";
-  return "upcoming";
+  if (item.start === null) return "upcoming";
+  return isOverdue(utcDay(item.start), item.status, utcDay(today), ownProgress(item))
+    ? "overdue"
+    : "upcoming";
 }
 
 /** The breakdown's milestones by date, the undated last, each in breakdown order among equals. */

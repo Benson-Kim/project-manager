@@ -127,7 +127,10 @@ export function SidebarContent({
           <span className={label}>{createAction.label}</span>
         </Link>
       ) : null}
-      <ul data-testid="nav-primary" className="flex flex-1 flex-col gap-1 overflow-y-auto">
+      <ul
+        data-testid="nav-primary"
+        className="flex flex-1 flex-col gap-1 overflow-x-clip overflow-y-auto"
+      >
         {navItems.map((item) => (
           <li key={item.href}>
             <Link

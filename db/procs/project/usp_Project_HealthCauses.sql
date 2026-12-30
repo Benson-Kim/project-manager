@@ -12,6 +12,7 @@
 --   budget-drift, report-amber (Amber). A Green project returns no rows. At most 50 records of a
 --   cause come back; CauseCount is how many there are.
 -- RecordId: the deliverable, risk or report; for money, the financial when the project has one.
+-- RecordTitle: a risk's is its description as stored, rich text, for the app to show as plain text.
 -- @Today is the viewer's day; NULL falls back to the server's date.
 USE ProjectManager;
 GO
@@ -65,18 +66,17 @@ BEGIN
                RecordId    = d.KeyDeliverableId,
                RecordTitle = CAST(LEFT(LTRIM(RTRIM(d.KeyRequirement)), 255) AS NVARCHAR(255)),
                RecordDate  = CAST(d.Deadline AS DATE)
-        FROM app.KeyDeliverable AS d
-        CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, d.VisibilityScope) AS v
+        FROM dbo.ufn_KeyDeliverable_ProgressFor(@ProjectId, @ActorRole, @ActorUserId, 0) AS pr
+        JOIN app.KeyDeliverable AS d ON d.KeyDeliverableId = pr.KeyDeliverableId
         WHERE @CanReadDeliverables = 1
-          AND d.ProjectId = @ProjectId AND d.IsDeleted = 0
-          AND v.CanSee = 1
+          AND ROUND(pr.Progress, 6) < 100
           AND ISNULL(d.[Status], N'') NOT IN (N'Cancelled', N'Completed')
           AND CAST(d.Deadline AS DATE) < @Today
           AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS c
                           WHERE c.ParentKeyDeliverableId = d.KeyDeliverableId AND c.IsDeleted = 0)
         UNION ALL
         SELECT 'high-risk', r.RiskIssueId,
-               CAST(LEFT(LTRIM(RTRIM(r.[Description])), 255) AS NVARCHAR(255)), CAST(r.DueDate AS DATE)
+               CAST(LEFT(LTRIM(RTRIM(r.[Description])), 4000) AS NVARCHAR(4000)), CAST(r.DueDate AS DATE)
         FROM app.RiskIssue AS r
         CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, r.VisibilityScope) AS v
         WHERE @CanReadRisks = 1

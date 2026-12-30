@@ -23,6 +23,10 @@ interface Toast extends ToastInput {
 
 interface ToastContextValue {
   toast: (input: ToastInput) => void;
+  /** Takes every toast down, as when the person signs out. */
+  clear: () => void;
+  /** Takes the errors down, as when the person leaves the page they were about; alarms stay. */
+  clearErrors: () => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -74,7 +78,12 @@ export function Toaster({ children }: { children: React.ReactNode }) {
     [dismiss],
   );
 
-  const value = useMemo(() => ({ toast }), [toast]);
+  const clear = useCallback(() => setToasts([]), []);
+  const clearErrors = useCallback(
+    () => setToasts((current) => current.filter((t) => t.variant !== "error" || t.persist)),
+    [],
+  );
+  const value = useMemo(() => ({ toast, clear, clearErrors }), [toast, clear, clearErrors]);
 
   return (
     <ToastContext.Provider value={value}>
@@ -101,7 +110,7 @@ export function Toaster({ children }: { children: React.ReactNode }) {
           <div
             key={t.id}
             data-testid={`toast-${t.variant}`}
-            className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-md border-l-4 p-2 pl-3 shadow-lg ${variantStyles[t.variant]}`}
+            className={`pointer-events-auto flex w-full max-w-sm max-sm:not-last:hidden items-center gap-3 rounded-md border-l-4 p-2 pl-3 shadow-lg ${variantStyles[t.variant]}`}
           >
             <p className="flex-1 text-sm">{t.title}</p>
             {t.action ? (

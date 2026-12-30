@@ -7,6 +7,7 @@ import { listChoice } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
 import { visibilityScopeSchema, type VisibilityScope } from "@/lib/visibility";
 import {
+  MAX_ITEM_NAME_LENGTH,
   percentCompleteSchema,
   plannedHoursSchema,
   type KeyDeliverableRow,
@@ -56,7 +57,11 @@ const assigneeIdEntry = z
 
 const keyDeliverableFields = z.object({
   projectId: z.coerce.number().int().positive(),
-  keyRequirement: z.string().trim().min(1, messages.keyDeliverables.deliverableRequired).max(4000),
+  keyRequirement: z
+    .string()
+    .trim()
+    .min(1, messages.keyDeliverables.deliverableRequired)
+    .max(MAX_ITEM_NAME_LENGTH),
   requestedDate: dateInput,
   startDate: requiredDateInput,
   deadline: dateInput,
@@ -94,7 +99,9 @@ const deliverableDates = datesInOrder(
   },
 );
 
-function toDeliverableInput(raw: z.output<typeof keyDeliverableFields>) {
+function toDeliverableInput(
+  raw: Omit<z.output<typeof keyDeliverableFields>, "startDate"> & { startDate: Date | null },
+) {
   const raw_ = raw["assigneeIds[]"];
   // After validation each entry is already number | null; flatten single → array.
   const entries: (number | null)[] = raw_ === undefined ? [] : Array.isArray(raw_) ? raw_ : [raw_];
@@ -123,8 +130,23 @@ export const keyDeliverableFormSchema = keyDeliverableFields
 
 export type KeyDeliverableFormValues = z.output<typeof keyDeliverableFormSchema>;
 
+/** An item that has no start keeps none: a parent's dates are not the form's to fill in. */
+function startKept(
+  values: { startDate: Date | null; startDateWas?: string },
+  ctx: z.RefinementCtx,
+) {
+  if (values.startDate === null && values.startDateWas !== "") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["startDate"],
+      message: messages.keyDeliverables.startDateRequired,
+    });
+  }
+}
+
 export const updateKeyDeliverableFormSchema = keyDeliverableFields
-  .extend(datesWere("requestedDate", "startDate", "deadline"))
+  .extend({ startDate: dateInput, ...datesWere("requestedDate", "startDate", "deadline") })
+  .superRefine(startKept)
   .superRefine(deliverableDates)
   .transform(toDeliverableInput)
   .and(

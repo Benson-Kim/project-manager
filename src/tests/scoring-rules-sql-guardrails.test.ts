@@ -1,0 +1,41 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { governance } from "@/lib/messages/governance";
+import { HEALTH_AREAS, HEALTH_CAUSES } from "@/modules/governance/schemas/portfolio";
+import { STATUS_COMPLETION } from "@/modules/key-deliverables/schemas/wbs";
+
+const code = (path: string) =>
+  readFileSync(path, "utf8")
+    .replace(/--[^\n]*/g, "")
+    .replace(/\s+/g, " ");
+
+/** Settings > Progress and health says what the database works by. */
+describe("progress and health rules shown in Settings", () => {
+  it("counts exactly the statuses the database counts, at the same percent", () => {
+    const body = code("db/procs/key-deliverable/ufn_KeyDeliverable_ProgressFor.sql");
+    const rule = /CASE kd\.\[Status\] (.*?) ELSE 0e0 END/.exec(body)?.[1] ?? "";
+    const found = [...rule.matchAll(/WHEN N'([^']+)' THEN (\d+)e0/g)].map((m) => ({
+      status: m[1],
+      percent: Number(m[2]),
+    }));
+    expect(found).toEqual(STATUS_COMPLETION);
+  });
+
+  it("puts every health cause in one area, under the colour the database gives it", () => {
+    const red = HEALTH_AREAS.flatMap((a): string[] => [...a.red]);
+    const amber = HEALTH_AREAS.flatMap((a): string[] => [...a.amber]);
+    expect([...red, ...amber].sort()).toEqual([...HEALTH_CAUSES].sort());
+    const body = code("db/procs/project/usp_Project_HealthCauses.sql");
+    const reds = /c\.Cause IN \(([^)]*)\) THEN 'Red' ELSE 'Amber'/.exec(body)?.[1] ?? "";
+    expect([...reds.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()).toEqual(red.sort());
+  });
+
+  it("names the budget limits the health colour uses", () => {
+    const body = code("db/procs/project/ufn_Project_HealthMetrics.sql");
+    expect(body).toContain("m.BurnPct > 100 OR");
+    const burn = /m\.BurnPct > (\d+) OR m\.OpenHighRisksCount/.exec(body)?.[1];
+    const drift = /MAX\(x\.Amount\) \* 0\.(\d+)/.exec(body)?.[1];
+    expect(governance.causes.kinds["high-burn"]).toContain(`${Number(burn)}%`);
+    expect(governance.causes.kinds["budget-drift"]).toContain(`${Number(drift)}%`);
+  });
+});

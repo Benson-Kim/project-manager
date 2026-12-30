@@ -33,8 +33,8 @@ RETURN
            CASE WHEN v.Visible = 1 THEN kd.[Status] END AS DeliverableStatus,
            CASE WHEN v.Visible = 1 THEN kd.[Priority] END AS DeliverablePriority,
            CASE WHEN v.Visible = 1 THEN kd.Color END AS DeliverableColor,
-           CASE WHEN v.Visible = 1 THEN kd.StartDate END AS DeliverableStartDate,
-           CASE WHEN v.Visible = 1 THEN kd.[Deadline] END AS DeliverableDeadline,
+           CASE WHEN v.Visible = 1 THEN dt.StartDate END AS DeliverableStartDate,
+           CASE WHEN v.Visible = 1 THEN dt.[Deadline] END AS DeliverableDeadline,
            CASE WHEN v.Visible = 1 THEN ISNULL(rc.RequirementCount, 0) END AS DeliverableRequirementCount,
            CASE WHEN v.Visible = 1 THEN ISNULL(rc.MetCount, 0) END AS DeliverableMetCount,
            CASE WHEN v.Visible = 1 THEN ISNULL(rc.MustCount, 0) END AS DeliverableMustCount,
@@ -52,6 +52,8 @@ RETURN
                                   AND ISNULL(dvis.CanSee, 1) = 1
                                   AND kd.IsDeleted = 0
                              THEN 1 ELSE 0 END AS Visible) AS v
+    OUTER APPLY dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, kd.ProjectId, kd.KeyDeliverableId,
+                                                kd.StartDate, kd.[Deadline], 0) AS dt
     OUTER APPLY (
         SELECT COUNT(*) AS RequirementCount,
                SUM(CASE WHEN r.IsMet = 1 THEN 1 ELSE 0 END) AS MetCount,
