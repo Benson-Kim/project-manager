@@ -690,7 +690,13 @@ test.describe("a health colour on a row only partly on screen", () => {
 
   test("arrow keys still bring the next row into view", async ({ page }) => {
     await openProjects(page, "list");
-    const rows = page.locator("table tbody tr");
+    const rows = page.locator('table tbody tr[data-cl-anchor="record"]');
+    const scroller = page.locator("table").first().locator("..");
+    // Low enough that the few seeded projects do not all fit.
+    await scroller.evaluate((box) => {
+      box.style.minHeight = "0";
+      box.style.maxHeight = "130px";
+    });
     await rows.first().focus();
     const count = Math.min(await rows.count(), 8);
     for (let next = 1; next < count; next += 1) {
@@ -709,5 +715,6 @@ test.describe("a health colour on a row only partly on screen", () => {
         )
         .toBeGreaterThan(0.9);
     }
+    expect(await scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
   });
 });
