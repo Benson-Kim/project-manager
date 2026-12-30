@@ -272,6 +272,7 @@ export const governance = {
     documentLink: "Document link",
     overallRag: "Overall status",
     typeNotOffered: "A project run without PRINCE2 can only issue status packs.",
+    tooLarge: "This report is too large. Choose fewer work packages, or shorten its text.",
     statusPackAreas: "Status by area",
     version: "Version",
     release: "Release",
