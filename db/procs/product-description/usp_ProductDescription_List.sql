@@ -56,7 +56,7 @@ BEGIN
            d.ProjectId,
            d.KeyDeliverableId,
            k.KeyRequirement AS ProductName,
-           k.Deadline AS PlannedDate,
+           dt.Deadline AS PlannedDate,
            pk.WorkPackageId,
            d.ProductType,
            d.StageId,
@@ -86,6 +86,8 @@ BEGIN
     OUTER APPLY (SELECT lp.DisplayName AS OwnerLinkedName FROM app.Person AS lp WHERE lp.PersonId = d.OwnerPersonId) AS ownerp
     OUTER APPLY (SELECT lp.DisplayName AS ApproverLinkedName FROM app.Person AS lp WHERE lp.PersonId = d.ApproverPersonId) AS approverp
     CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, k.ProjectId, k.VisibilityScope) AS vis
+    CROSS APPLY dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, k.ProjectId, k.KeyDeliverableId,
+                                                k.StartDate, k.Deadline, 0) AS dt
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, d.ProjectId, 0) AS acc
     CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, d.ProjectId, N'governance') AS cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, d.ProjectId, N'governance') AS ov

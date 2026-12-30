@@ -207,6 +207,8 @@ export const keyDeliverableListRowSchema = keyDeliverableRowSchema.and(
     TotalCount: z.number().int(),
     /** "1.2.3", the item's number in its project's breakdown. */
     WbsCode: z.string().nullable().optional(),
+    /** Percent done, stated or worked out; at 100 the item is not overdue. */
+    Progress: z.number().min(0).max(100).nullable().optional(),
     ...actorAccessFields,
   }),
 );
@@ -623,13 +625,14 @@ export const keyDeliverableFiltersSchema = z.object({
 
 export type KeyDeliverableFilters = z.infer<typeof keyDeliverableFiltersSchema>;
 
-/** Overdue = past deadline and not in a terminal status (danger badge, both views). */
+/** Overdue = past deadline, not in a terminal status and not at 100 % (danger badge, both views). */
 export function isOverdue(
   deadline: Date | null,
   status: string | null,
   now: Date = new Date(),
+  percent: number | null = null,
 ): boolean {
-  if (!deadline) return false;
+  if (!deadline || (percent !== null && percent >= 100)) return false;
   if (status === "Completed" || status === "Cancelled") return false;
   return deadline.getTime() < now.getTime();
 }

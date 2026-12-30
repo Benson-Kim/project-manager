@@ -119,16 +119,18 @@ BEGIN
             SELECT CASE WHEN kd.IsMilestone = 1 THEN N'milestone' ELSE N'deliverable' END AS Kind,
                    kd.KeyDeliverableId,
                    LEFT(kd.KeyRequirement, 300) AS Title,
-                   CAST(CASE WHEN kd.IsMilestone = 1 THEN kd.Deadline
-                             ELSE COALESCE(kd.StartDate, kd.Deadline) END AS DATE) AS StartDay,
-                   CAST(COALESCE(kd.Deadline, kd.StartDate) AS DATE) AS EndDay,
+                   CAST(CASE WHEN kd.IsMilestone = 1 THEN dt.Deadline
+                             ELSE COALESCE(dt.StartDate, dt.Deadline) END AS DATE) AS StartDay,
+                   CAST(COALESCE(dt.Deadline, dt.StartDate) AS DATE) AS EndDay,
                    LEFT(kd.[Status], 50) AS [Status],
                    CAST(kd.VisibilityScope AS NVARCHAR(20)) AS VisibilityScope
             FROM app.KeyDeliverable AS kd
+            CROSS APPLY dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, @ProjectId, kd.KeyDeliverableId,
+                                                        kd.StartDate, kd.Deadline, 0) AS dt
             WHERE kd.ProjectId = @ProjectId AND kd.IsDeleted = 0
               AND (kd.VisibilityScope <> 'Internal' OR @SeeInternal = 1)
-              AND COALESCE(kd.StartDate, kd.Deadline) IS NOT NULL
-              AND (kd.IsMilestone = 0 OR kd.Deadline IS NOT NULL)
+              AND COALESCE(dt.StartDate, dt.Deadline) IS NOT NULL
+              AND (kd.IsMilestone = 0 OR dt.Deadline IS NOT NULL)
         ) AS x
         JOIN @Want AS w ON w.Kind = x.Kind
         WHERE x.StartDay <= @To

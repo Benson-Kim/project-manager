@@ -93,7 +93,7 @@ describe("schedule truth SQL guardrails", () => {
   });
 
   it("reads progress from a status as the app does, leaving the cancelled out", () => {
-    const body = code(`${KD}/ufn_KeyDeliverable_Progress.sql`);
+    const body = code(`${KD}/ufn_KeyDeliverable_ProgressFor.sql`);
     expect(body).toContain(`WHEN N'Completed' THEN ${statusToCompletion("Completed")}e0`);
     expect(body).toContain(`WHEN N'In Progress' THEN ${statusToCompletion("In Progress")}e0`);
     expect(body).toContain(`WHEN N'On Hold' THEN ${statusToCompletion("On Hold")}e0`);
@@ -102,6 +102,28 @@ describe("schedule truth SQL guardrails", () => {
     for (const mode of PROGRESS_ROLLUP_MODES.filter((m) => m !== DEFAULT_ROLLUP_MODE)) {
       expect(body).toMatch(new RegExp(`WHEN '${mode}'\\s+THEN`));
     }
+  });
+
+  it("has one progress rule, read for the project's health as the reader sees the plan", () => {
+    expect(code(`${KD}/ufn_KeyDeliverable_Progress.sql`)).toContain(
+      "FROM dbo.ufn_KeyDeliverable_ProgressFor(@ProjectId, N'Admin', NULL, 0)",
+    );
+    const health = code(`${PROJECT}/ufn_Project_HealthMetrics.sql`);
+    expect(health).toContain(
+      "dbo.ufn_KeyDeliverable_ProgressFor(planned.ProjectId, @ActorRole, @ActorUserId, @SharedOnly)",
+    );
+    expect(health).toContain("k.ProjectId = @ProjectId AND k.IsDeleted = 0) AS planned");
+    expect(health).not.toMatch(/WHEN N'In Progress'\s+THEN 50/);
+    const rule = code(`${KD}/ufn_KeyDeliverable_ProgressFor.sql`);
+    expect(rule).toContain("dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId,");
+    expect(rule).toContain("@SharedOnly = 0 OR k.VisibilityScope <> 'Internal'");
+    expect(rule).toContain("N'requirements') AS cr");
+    expect(rule).toMatch(
+      /SET Stated = NULL\s+FROM @Item AS i\s+JOIN app\.KeyDeliverable AS ch ON ch\.ParentKeyDeliverableId = i\.KeyDeliverableId AND ch\.IsDeleted = 0;/,
+    );
+    expect(code(`${KD}/usp_KeyDeliverable_GanttData.sql`)).toMatch(
+      /CASE WHEN NOT EXISTS \(SELECT 1 FROM app\.KeyDeliverable AS ch\s+WHERE ch\.ParentKeyDeliverableId = kd\.KeyDeliverableId AND ch\.IsDeleted = 0\)\s+THEN kd\.PercentComplete END/,
+    );
   });
 
   it("rolls progress up wherever an input to it changes", () => {

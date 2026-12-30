@@ -50,7 +50,7 @@ function StatusCell({ row }: { row: Row }) {
   return (
     <span className="inline-flex flex-wrap gap-1.5">
       <Badge value={row.Status} />
-      {isOverdue(row.Deadline, row.Status) ? (
+      {isOverdue(row.Deadline, row.Status, undefined, row.Progress) ? (
         <Badge value={keyDeliverablesMessages.overdue} />
       ) : null}
     </span>
@@ -131,7 +131,7 @@ const columns: DataViewColumn<Row>[] = [
     placeholder: keyDeliverablesMessages.schedule.notStated,
     min: 0,
     max: 100,
-    render: (r) => (r.PercentComplete == null ? "" : `${r.PercentComplete}%`),
+    render: (r) => (r.PercentComplete == null ? "" : `${Math.round(r.PercentComplete)}%`),
     editable: (r) => !r.HasChildren,
   }),
   numberColumn({
@@ -228,7 +228,7 @@ export function DeliverablesView({
             <div className="flex flex-wrap gap-1.5">
               <Badge value={row.Status} />
               <Badge value={row.Priority} />
-              {isOverdue(row.Deadline, row.Status) ? (
+              {isOverdue(row.Deadline, row.Status, undefined, row.Progress) ? (
                 <Badge value={keyDeliverablesMessages.overdue} />
               ) : null}
             </div>

@@ -4,7 +4,7 @@
 --        financial's own basis (tax included when BudgetIncludesTax) (BacSource 'financial').
 --   EV   BAC x the work done: the live leaf WBS items (Cancelled left out) weighted by budget (the
 --        baseline's PlannedBudget where the item has one, else its Budget), or by span in days when
---        no item has a budget; each item counts its progress from dbo.ufn_KeyDeliverable_Progress,
+--        no item has a budget; each item counts its progress from dbo.ufn_KeyDeliverable_ProgressFor,
 --        the figure the Gantt shows (stated %, else its requirements, else its status).
 --   PV   BAC x the work planned by @AsOfDate. With a baseline (PvSource 'baseline'): its leaf items,
 --        weighted as for EV, each planned linearly by calendar day from PlannedStart to PlannedEnd.
@@ -153,12 +153,14 @@ BEGIN
                 THEN (SELECT SUM(da.TimeSpent) FROM app.DailyActivity AS da
                       WHERE da.KeyDeliverableId = k.KeyDeliverableId AND da.ProjectId = @ProjectId
                         AND da.IsDeleted = 0) END
-    FROM dbo.ufn_KeyDeliverable_Progress(@ProjectId) AS pr
+    FROM dbo.ufn_KeyDeliverable_ProgressFor(@ProjectId, @ActorRole, @ActorUserId, 0) AS pr
     JOIN app.KeyDeliverable AS k ON k.KeyDeliverableId = pr.KeyDeliverableId
     CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, k.VisibilityScope) AS v
     LEFT JOIN app.KeyDeliverableBaseline AS kb
       ON kb.ProjectBaselineId = @BaselineId AND kb.KeyDeliverableId = k.KeyDeliverableId
-    WHERE @CanReadDeliverables = 1 AND pr.IsSummary = 0
+    WHERE @CanReadDeliverables = 1
+      AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
+                      WHERE ch.ParentKeyDeliverableId = k.KeyDeliverableId AND ch.IsDeleted = 0)
       AND k.ProjectId = @ProjectId AND k.IsDeleted = 0 AND v.CanSee = 1
       AND ISNULL(k.[Status], N'') <> N'Cancelled';
 

@@ -3,6 +3,8 @@
 -- start and finish variance. An item the actor may not see now (ufn_Visibility_CanSee) is left out,
 -- as the Gantt leaves it out; an item deleted since is still returned, so the variance can say it
 -- went. PlannedHours and PlannedBudget are NULL on an item that had sub-items (IsSummary = 1).
+--   So is PercentComplete, which was made from all its sub-items, seen by this actor or not; and on
+--   every item when the actor may not read requirements, whose ticks it can come from.
 -- Row-level access: Viewer + key-deliverables:read on the baseline's project
 --   (dbo.usp_Project_AssertAccess, FORBIDDEN_ROW 50003; Admin bypass); NOT_FOUND when the baseline,
 --   or its project, is gone.
@@ -39,12 +41,13 @@ BEGIN
            kb.PlannedBudget,
            kb.IsMilestone,
            kb.IsSummary,
-           kb.PercentComplete,
+           CASE WHEN kb.IsSummary = 0 AND cr.CanRead = 1 THEN kb.PercentComplete END AS PercentComplete,
            kd.IsDeleted AS IsDeletedSince
     FROM app.KeyDeliverableBaseline AS kb
     JOIN app.KeyDeliverable AS kd
         ON kd.KeyDeliverableId = kb.KeyDeliverableId AND kd.ProjectId = @ProjectId
     CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) AS vis
+    CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, kd.ProjectId, N'requirements') AS cr
     WHERE kb.ProjectBaselineId = @ProjectBaselineId
       AND vis.CanSee = 1
     ORDER BY kb.KeyDeliverableId;

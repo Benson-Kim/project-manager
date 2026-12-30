@@ -30,8 +30,8 @@ BEGIN
            k.SortOrder,
            k.KeyRequirement,
            CONVERT(CHAR(10), k.RequestedDate, 23) AS RequestedDate,
-           CONVERT(CHAR(10), k.StartDate, 23) AS StartDate,
-           CONVERT(CHAR(10), k.Deadline, 23) AS Deadline,
+           CONVERT(CHAR(10), dt.StartDate, 23) AS StartDate,
+           CONVERT(CHAR(10), dt.Deadline, 23) AS Deadline,
            CONVERT(CHAR(10), k.ActualDate, 23) AS ActualDate,
            k.Priority,
            k.[Status],
@@ -52,6 +52,8 @@ BEGIN
             WHERE a.KeyDeliverableId = k.KeyDeliverableId) AS AssigneeIds
     FROM app.KeyDeliverable AS k
     CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, k.ProjectId, k.VisibilityScope) kvis
+    CROSS APPLY dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, k.ProjectId, k.KeyDeliverableId,
+                                                k.StartDate, k.Deadline, 0) AS dt
     LEFT JOIN app.KeyDeliverable AS p
         ON p.KeyDeliverableId = k.ParentKeyDeliverableId AND p.ProjectId = k.ProjectId
     OUTER APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, p.ProjectId, p.VisibilityScope) pvis

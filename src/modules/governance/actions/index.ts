@@ -347,6 +347,7 @@ export const startGovernanceReportAction = action({
       workPackageIds: input.workPackageIds,
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
+      visibilityScope: input.visibilityScope,
     });
     const body = buildReportDraftFromRegisters(input.reportType, sources);
     return createGovernanceReport(

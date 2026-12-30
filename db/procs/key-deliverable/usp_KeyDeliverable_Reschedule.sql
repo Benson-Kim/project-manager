@@ -67,6 +67,11 @@ BEGIN
     IF @IsMilestone = 1 AND DATEDIFF(DAY, @StartDate, @Deadline) <> 0
         THROW 50004, N'VALIDATION:A milestone is one day, so it can be moved, not stretched', 1;
 
+    -- The move is counted from the dates this actor was shown.
+    SELECT @CurrentStart = dt.StartDate, @CurrentEnd = dt.Deadline
+    FROM dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, @RowProjectId, @KeyDeliverableId,
+                                         @CurrentStart, @CurrentEnd, 0) AS dt;
+
     DECLARE @Changed TABLE (
         KeyDeliverableId INT PRIMARY KEY,
         OldStart DATETIME2 NULL, OldEnd DATETIME2 NULL,

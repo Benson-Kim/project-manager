@@ -20,12 +20,21 @@ const PM = 3;
 const CONTRIB = 4;
 const VIEWER = 5;
 
+const created = [];
 async function project(name) {
   const row = await one("usp_Project_Create", {
     ProjectName: name, A1: 0, DA: 0, DAS: 0, DO: 0,
     PurchaseEquipment: 0, SimilarProject: 0, ActorUserId: PM,
   });
+  created.push(row.ProjectId);
   return row.ProjectId;
+}
+/** Frees the project manager's room for new projects, which every run would otherwise use up. */
+async function deleteProjects() {
+  for (const projectId of created) {
+    const { RowVer } = await one("usp_Project_GetById", { ProjectId: projectId, ActorUserId: ADMIN });
+    await exec("usp_Project_Delete", { ProjectId: projectId, RowVer, ActorUserId: ADMIN });
+  }
 }
 const members = (projectId, assignees) =>
   exec("usp_ProjectAssignee_Set", {
@@ -329,4 +338,167 @@ run(async () => {
   ok(h6.HasBudgetDrift === true && Number(drift.AuthorisedBudget) === 1000 && Number(drift.WbsTotalBudget) === 1500
     && drift.RecordId !== null, "budgets that differ come with their figures and the financial");
   await expectCode(50003, "a non-member reads no causes", () => causes(P2, VIEWER));
-});
+
+  // ---- the health's progress is the plan's own, as each reader sees the plan --------------------
+  const P7 = await project(`${stamp}-p7`);
+  await members(P7, [
+    { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+    { role: "Team member", personName: "v", userId: VIEWER, accessLevel: "Viewer" },
+    { role: "Stakeholder", personName: "c", userId: CONTRIB, accessLevel: "Contributor", isExternal: true },
+  ]);
+  const progress = async (actor, sharedOnly) => {
+    const { WeightedProgressPct: pct } = await health(P7, actor, sharedOnly);
+    return pct === null ? null : Number(pct);
+  };
+  const item = (name, extra) =>
+    one("usp_KeyDeliverable_Create", { ProjectId: P7, KeyRequirement: name, ActorUserId: PM, ...extra });
+  ok((await progress(PM)) === null, "a project without items has no progress");
+  await item("Dropped", { StartDate: "2026-12-01", Deadline: "2026-12-10", Status: "Cancelled" });
+  ok((await progress(PM)) === 0, "a plan of cancelled items reads 0, as its page does");
+  await item("Stated", {
+    StartDate: "2026-12-01", Deadline: "2026-12-10", Status: "In Progress", PercentComplete: 20,
+  });
+  ok((await progress(PM)) === 20, "a stated percent counts, not the status");
+  await item("Inside", {
+    StartDate: "2026-12-01", Deadline: "2026-12-30", PercentComplete: 100, VisibilityScope: "Internal",
+  });
+  ok((await progress(PM)) === 80, "each item weighs its days");
+  ok((await progress(CONTRIB)) === 20, "an external member's progress leaves the Internal item out");
+  ok((await progress(PM, 1)) === 20, "the shared-only progress leaves the Internal item out");
+  const ticked = await item("Ticked", { StartDate: "2026-12-01", Deadline: "2026-12-10" });
+  await one("usp_Requirement_Create", {
+    ProjectId: P7, RequirementType: "FR", Requirement: "Done", IsMet: 1,
+    KeyDeliverableIds: JSON.stringify([ticked.KeyDeliverableId]), ActorUserId: PM,
+  });
+  ok((await progress(CONTRIB)) === 60, "a met requirement counts as progress");
+  const deny = (module) =>
+    exec("usp_ProjectPermission_Set", {
+      ProjectId: P7, UserId: VIEWER,
+      OverridesJson: JSON.stringify([{ module, verb: "read", allowed: false }]), ActorUserId: PM,
+    });
+  const P8 = await project(`${stamp}-p8`);
+  await members(P8, [
+    { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+    { role: "Stakeholder", personName: "c", userId: CONTRIB, accessLevel: "Contributor", isExternal: true },
+  ]);
+  const nested = (name, extra) =>
+    one("usp_KeyDeliverable_Create", { ProjectId: P8, KeyRequirement: name, ActorUserId: PM, ...extra });
+  const planOf = async (actor, sharedOnly) => Number((await health(P8, actor, sharedOnly)).WeightedProgressPct);
+  const phase = await nested("Phase", { Status: "In Progress" });
+  const under = { ParentKeyDeliverableId: phase.KeyDeliverableId, StartDate: "2026-12-01", VisibilityScope: "Internal" };
+  await nested("Hidden, done", { ...under, Deadline: "2026-12-09", PercentComplete: 100 });
+  await nested("Hidden, not started", { ...under, Deadline: "2026-12-01", PercentComplete: 0 });
+  ok((await planOf(PM)) === 90, "a parent weighs its sub-items by their days");
+  ok((await planOf(CONTRIB)) === 50, "a parent whose sub-items are all hidden reads its status, not their progress");
+  ok((await planOf(PM, 1)) === 50, "the shared-only progress reads that parent the same way");
+  const [plan] = await exec("usp_KeyDeliverable_GanttData", { ProjectId: P8, ActorUserId: CONTRIB });
+  ok(plan.length === 1 && plan[0].PercentComplete === null, "the plan itself does not carry that parent's rolled-up percent");
+  await nested("Visible, half", { ...under, Deadline: "2026-12-10", PercentComplete: 50, VisibilityScope: "Shared" });
+  await nested("Dropped", { ...under, Deadline: "2026-12-31", Status: "Cancelled", VisibilityScope: "Shared" });
+  ok((await planOf(PM)) === 70, "a cancelled sub-item takes no part in its parent");
+  ok((await planOf(CONTRIB)) === 50, "a parent with one visible sub-item reads that one");
+
+  await deny("requirements");
+  ok((await progress(VIEWER)) === 64, "a requirements read-deny leaves the ticks out");
+  await deny("key-deliverables");
+  ok((await progress(VIEWER)) === null, "a deliverables read-deny hides the progress");
+
+  // ---- an external member reads no date, percent or word that comes from an Internal item --------
+  const P9 = await project(`${stamp}-p9`);
+  await members(P9, [
+    { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+    { role: "Stakeholder", personName: "c", userId: CONTRIB, accessLevel: "Manager", isExternal: true },
+  ]);
+  const add = (projectId, name, extra) =>
+    one("usp_KeyDeliverable_Create", { ProjectId: projectId, KeyRequirement: name, ActorUserId: PM, ...extra });
+  const itemOf = (id, actor) => one("usp_KeyDeliverable_GetById", { KeyDeliverableId: id, ActorUserId: actor });
+  const dayOf = (date) => (date === null ? null : new Date(date).toISOString().slice(0, 10));
+  const datesOf = (row) => `${dayOf(row.StartDate)}..${dayOf(row.Deadline)}`;
+  const top = await add(P9, "Phase", { Status: "In Progress" });
+  const below = { ParentKeyDeliverableId: top.KeyDeliverableId };
+  await add(P9, "Seen", { ...below, StartDate: "2026-12-05", Deadline: "2026-12-08", PercentComplete: 40 });
+  const inside = await add(P9, "Inside", {
+    ...below, StartDate: "2026-12-01", Deadline: "2026-12-30", PercentComplete: 100, VisibilityScope: "Internal",
+  });
+  ok(datesOf(await itemOf(top.KeyDeliverableId, PM)) === "2026-12-01..2026-12-30", "a parent spans its sub-items");
+  const shown = await itemOf(top.KeyDeliverableId, CONTRIB);
+  ok(datesOf(shown) === "2026-12-05..2026-12-08", "an external member's parent spans the sub-items they see");
+  ok(Number(shown.PercentComplete) === 40, "and carries only their percent");
+  for (const [proc, params] of [
+    ["usp_KeyDeliverable_List", { Page: 1, PageSize: 50 }],
+    ["usp_KeyDeliverable_GanttData", {}],
+    ["usp_KeyDeliverable_ListForTransfer", {}],
+  ]) {
+    const [rows] = await exec(proc, { ProjectId: P9, ActorUserId: CONTRIB, ...params });
+    const parent = rows.find((r) => r.KeyDeliverableId === top.KeyDeliverableId);
+    ok(parent !== undefined && datesOf(parent) === "2026-12-05..2026-12-08", `${proc} gives the same dates`);
+    ok(!rows.some((r) => r.KeyDeliverableId === inside.KeyDeliverableId), `${proc} leaves the Internal item out`);
+  }
+  const saved = await one("usp_KeyDeliverable_Update", {
+    KeyDeliverableId: top.KeyDeliverableId, KeyRequirement: "Phase one", Status: "In Progress",
+    StartDate: shown.StartDate, Deadline: shown.Deadline, PercentComplete: shown.PercentComplete,
+    PercentCompleteSet: 1, RowVer: shown.RowVer, ActorUserId: CONTRIB,
+  });
+  ok(saved.KeyRequirement === "Phase one", "they can rename that parent, sending back the dates they were shown");
+  ok(datesOf(await itemOf(top.KeyDeliverableId, PM)) === "2026-12-01..2026-12-30", "which leaves its real dates alone");
+
+  // ---- finished work is not overdue, whatever its status says -----------------------------------
+  const P10 = await project(`${stamp}-p10`);
+  await members(P10, [{ role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" }]);
+  const late = { StartDate: "2026-12-01", Deadline: "2026-12-05", Status: "In Progress" };
+  await add(P10, "All done", { ...late, PercentComplete: 100 });
+  await add(P10, "Nearly", { ...late, PercentComplete: 99 });
+  ok((await health(P10, PM)).OverdueDeliverablesCount === 1, "an item at 100% is not counted as overdue");
+  ok((await causes(P10, PM)).filter((c) => c.Cause === "overdue-item").length === 1, "nor listed as overdue");
+
+  // ---- what weighs in the progress --------------------------------------------------------------
+  const P11 = await project(`${stamp}-p11`);
+  await members(P11, [{ role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" }]);
+  const pctOf = async () => Number((await health(P11, PM)).WeightedProgressPct);
+  const need = (type, extra) =>
+    one("usp_Requirement_Create", { ProjectId: P11, RequirementType: type, Requirement: type, ActorUserId: PM, ...extra });
+  const group = await add(P11, "Group", {});
+  const work = await add(P11, "Work", {
+    ParentKeyDeliverableId: group.KeyDeliverableId, StartDate: "2026-12-01", Deadline: "2026-12-10", Status: "In Progress",
+  });
+  const on = { KeyDeliverableIds: JSON.stringify([work.KeyDeliverableId]) };
+  await need("BR", on);
+  ok((await pctOf()) === 50, "a need, which cannot be met, leaves the item to its status");
+  await need("FR", { ...on, IsMet: 1 });
+  const open = await need("FR", on);
+  ok((await pctOf()) === 50, "only requirements that can be met are counted");
+  const stored = async () => Number((await itemOf(group.KeyDeliverableId, PM)).PercentComplete);
+  await exec("usp_Requirement_Delete", { RequirementId: open.RequirementId, RowVer: open.RowVer, ActorUserId: PM });
+  ok((await pctOf()) === 100 && (await stored()) === 100, "deleting an open requirement moves the progress, the parent's too");
+
+  // ---- burn sets like against like ----------------------------------------------------------------
+  const P12 = await project(`${stamp}-p12`);
+  await members(P12, [{ role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" }]);
+  const fin = await one("usp_Financial_Create", { ProjectId: P12, Title: "A", FirstFiscalYear: 2026, ActorUserId: PM });
+  const taxed = (row, includesTax) =>
+    one("usp_Financial_Update", {
+      FinancialId: row.FinancialId, Title: row.Title, Budget: "1000.00", FirstFiscalYear: 2026, HorizonYears: 5,
+      FiscalYearStartMonth: 4, EscalationRate: "0", FlagThresholdRate: "0.1", CurrencyCode: "CAD",
+      BudgetIncludesTax: includesTax, RowVer: row.RowVer, ActorUserId: PM,
+    });
+  const withTax = await taxed(fin, 1);
+  await exec("usp_FinancialTaxProfile_Set", {
+    FinancialId: fin.FinancialId, ProfilesJson: JSON.stringify([{ id: null, name: "Tax", rate: "0.1" }]),
+    RowVer: withTax.RowVer, ActorUserId: PM,
+  });
+  const [[sheet], [tax]] = await exec("usp_Financial_GetSheet", { FinancialId: fin.FinancialId, ActorUserId: PM });
+  const line = await one("usp_FinancialLine_Create", {
+    FinancialId: fin.FinancialId, Section: "other", Description: "Licences",
+    FinancialTaxProfileId: tax.FinancialTaxProfileId, ActorUserId: PM,
+  });
+  await exec("usp_FinancialTransaction_Create", {
+    FinancialLineId: line.FinancialLineId, TransactionDate: "2026-12-01", Amount: "100.00", ActorUserId: PM,
+  });
+  const burn = async () => {
+    const h = await health(P12, PM);
+    return `${Number(h.ActualSpent)} ${Number(h.BurnPct)}`;
+  };
+  ok((await burn()) === "110 11", "a budget with tax is burnt by invoices with tax");
+  await taxed(sheet, 0);
+  ok((await burn()) === "100 10", "a budget before tax is burnt by invoices before tax");
+}, deleteProjects);

@@ -4,6 +4,10 @@
 -- Work breakdown (ADR-0027): WbsCode is the item's number in its project's breakdown ("1.2.3",
 --   each part the item's place among its live siblings) and the Wbs sort follows it, so the list
 --   reads in breakdown order. HasChildren marks items whose dates come from their sub-items.
+-- PercentComplete: stated on an item without sub-items; on one with them, worked out from the
+--   sub-items this actor may see (dbo.ufn_KeyDeliverable_ProgressFor), NULL across projects. Its
+--   dates likewise leave out what they may not see (dbo.ufn_KeyDeliverable_DatesFor).
+-- Progress: how far along any item is, stated or worked out: at 100 it is not overdue.
 -- Row-level access: a supplied @ProjectId must be accessible (dbo.usp_Project_AssertAccess ->
 --   FORBIDDEN_ROW 50003); cross-project reads (@ProjectId NULL) return only rows of projects the
 --   actor is assigned to (Admin sees all). LIKE wildcards in @Search are escaped.
@@ -51,20 +55,19 @@ BEGIN
            w.WbsCode,
            kd.[KeyRequirement],
            kd.[RequestedDate],
-           kd.StartDate,
-           kd.[Deadline],
+           dt.StartDate,
+           dt.[Deadline],
            kd.[ActualDate],
            kd.[Priority],
            kd.[Status],
            kd.Color,
            kd.[IsMilestone],
-           kd.PercentComplete,
+           CASE WHEN sub.HasChildren = 1 THEN CAST(ROUND(pr.Progress, 2) AS DECIMAL(5, 2))
+                ELSE kd.PercentComplete END AS PercentComplete,
+           CAST(ROUND(pr.Progress, 2) AS DECIMAL(5, 2)) AS Progress,
            kd.PlannedHours,
            kd.VisibilityScope,
-           CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
-                                  WHERE ch.ParentKeyDeliverableId = kd.KeyDeliverableId
-                                    AND ch.IsDeleted = 0)
-                     THEN 1 ELSE 0 END AS BIT) AS HasChildren,
+           sub.HasChildren,
            kd.CreatedAtUtc,
            kd.UpdatedAtUtc,
            CAST(kd.RowVer AS BIGINT) AS RowVer,
@@ -94,6 +97,16 @@ BEGIN
     FROM app.KeyDeliverable AS kd
     LEFT JOIN dbo.ufn_KeyDeliverable_WbsCode(@ProjectId) AS w
         ON w.KeyDeliverableId = kd.KeyDeliverableId
+    LEFT JOIN dbo.ufn_KeyDeliverable_ProgressFor(@ProjectId, @ActorRole, @ActorUserId, 0) AS pr
+        ON pr.KeyDeliverableId = kd.KeyDeliverableId
+    CROSS APPLY (
+        SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
+                                      WHERE ch.ParentKeyDeliverableId = kd.KeyDeliverableId
+                                        AND ch.IsDeleted = 0)
+                         THEN 1 ELSE 0 END AS BIT) AS HasChildren
+    ) AS sub
+    CROSS APPLY dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, kd.ProjectId, kd.KeyDeliverableId,
+                                                kd.StartDate, kd.[Deadline], 0) AS dt
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, kd.ProjectId, 0) acc
     CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, kd.ProjectId, N'key-deliverables') cr
     CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) vis
@@ -109,10 +122,10 @@ BEGIN
     ORDER BY
         CASE WHEN @SortBy = N'Wbs' AND @SortDir = 'asc'  THEN w.WbsKey END ASC,
         CASE WHEN @SortBy = N'Wbs' AND @SortDir = 'desc' THEN w.WbsKey END DESC,
-        CASE WHEN @SortBy = N'StartDate' AND @SortDir = 'asc'  THEN kd.StartDate END ASC,
-        CASE WHEN @SortBy = N'StartDate' AND @SortDir = 'desc' THEN kd.StartDate END DESC,
-        CASE WHEN @SortBy = N'Deadline' AND @SortDir = 'asc'  THEN kd.[Deadline] END ASC,
-        CASE WHEN @SortBy = N'Deadline' AND @SortDir = 'desc' THEN kd.[Deadline] END DESC,
+        CASE WHEN @SortBy = N'StartDate' AND @SortDir = 'asc'  THEN dt.StartDate END ASC,
+        CASE WHEN @SortBy = N'StartDate' AND @SortDir = 'desc' THEN dt.StartDate END DESC,
+        CASE WHEN @SortBy = N'Deadline' AND @SortDir = 'asc'  THEN dt.[Deadline] END ASC,
+        CASE WHEN @SortBy = N'Deadline' AND @SortDir = 'desc' THEN dt.[Deadline] END DESC,
         CASE WHEN @SortBy = N'Priority' AND @SortDir = 'asc'  THEN kd.[Priority] END ASC,
         CASE WHEN @SortBy = N'Priority' AND @SortDir = 'desc' THEN kd.[Priority] END DESC,
         CASE WHEN @SortBy = N'Status' AND @SortDir = 'asc'  THEN kd.[Status] END ASC,

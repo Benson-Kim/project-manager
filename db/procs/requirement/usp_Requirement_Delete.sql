@@ -1,5 +1,5 @@
 -- usp_Requirement_Delete — soft-delete a requirement and remove every link to and from it and
--- every allocation (ADR-0037); renumber each deliverable that loses one.
+-- every allocation (ADR-0037); renumber each deliverable that loses one, and roll progress up again.
 -- Access: Manager + requirements:delete. CONFLICT 50002 on a stale RowVer.
 -- BeforeJson keeps the links and allocations so the change can be read back. Answers with the
 --   project id. Deliverables stay; only this requirement leaves the register.
@@ -174,6 +174,9 @@ BEGIN
     SELECT @ActorUserId, @RowProjectId, N'Delete', N'app.Requirement',
            CAST(b.RequirementId AS NVARCHAR(64)), b.DisplayName, b.BeforeJson
     FROM @Before AS b;
+
+    IF EXISTS (SELECT 1 FROM @Touched)
+        EXEC internal.usp_KeyDeliverable_RollUp @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId;
 
     EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @RowProjectId;
 

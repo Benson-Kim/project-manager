@@ -21,7 +21,9 @@
 --   (usp_KeyDeliverable_SetNote) because it autosaves while the rest of the form is open.
 -- PercentComplete and PlannedHours (migration 131) follow the @BudgetSet pattern: @...Set = 0 keeps
 --   the stored value. An item with sub-items takes both from them (internal.usp_KeyDeliverable_RollUp
---   keeps its progress), so a different value for it is VALIDATION.
+--   keeps its progress), so a different value for it is VALIDATION. What the actor was shown for it
+--   (ufn_KeyDeliverable_DatesFor, ufn_KeyDeliverable_ProgressFor) may differ from what is stored, and
+--   sending that back changes nothing.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_KeyDeliverable_Update
@@ -108,6 +110,24 @@ BEGIN
 
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:KeyDeliverable was modified by someone else', 1;
+
+    IF EXISTS (SELECT 1 FROM app.KeyDeliverable
+               WHERE ParentKeyDeliverableId = @KeyDeliverableId AND IsDeleted = 0)
+    BEGIN
+        SELECT @StartDate = CASE WHEN CAST(@StartDate AS DATE) = CAST(dt.StartDate AS DATE)
+                                 THEN @CurrentStart ELSE @StartDate END,
+               @Deadline  = CASE WHEN ISNULL(CAST(@Deadline AS DATE), '00010101')
+                                      = ISNULL(CAST(dt.Deadline AS DATE), '00010101')
+                                 THEN @CurrentEnd ELSE @Deadline END
+        FROM dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, @RowProjectId, @KeyDeliverableId,
+                                             @CurrentStart, @CurrentEnd, 0) AS dt;
+        IF @PercentCompleteSet = 1
+           AND EXISTS (SELECT 1
+                       FROM dbo.ufn_KeyDeliverable_ProgressFor(@RowProjectId, @ActorRole, @ActorUserId, 0) AS pr
+                       WHERE pr.KeyDeliverableId = @KeyDeliverableId
+                         AND CAST(ROUND(pr.Progress, 2) AS DECIMAL(5, 2)) = @PercentComplete)
+            SET @PercentCompleteSet = 0;
+    END;
 
     EXEC dbo.usp_LookupList_AssertLabel
          @ListKey = N'key-deliverable.priority', @Label = @Priority OUTPUT,

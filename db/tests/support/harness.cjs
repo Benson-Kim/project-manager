@@ -49,7 +49,8 @@ async function expectCode(code, label, fn, text) {
   ok(false, `${label}: expected ${code}, got success`);
 }
 
-async function run(suite) {
+/** Runs the suite, then `cleanUp` whether it finished or not, so a rerun starts from the same state. */
+async function run(suite, cleanUp) {
   let finished = false;
   try {
     pool = await sql.connect({
@@ -68,6 +69,12 @@ async function run(suite) {
   } catch (e) {
     console.error(e);
     if (lastCall) console.error(`Last procedure called: ${lastCall.proc}`, JSON.stringify(lastCall.params));
+  }
+  try {
+    if (pool && cleanUp) await cleanUp();
+  } catch (e) {
+    finished = false;
+    console.error("The clean-up failed.", e);
   }
   console.log(`${passes} passed, ${failures} failed${finished ? "" : " before the error above"}`);
   if (pool) await pool.close().catch(() => undefined);
