@@ -339,6 +339,65 @@ run(async () => {
     && drift.RecordId !== null, "budgets that differ come with their figures and the financial");
   await expectCode(50003, "a non-member reads no causes", () => causes(P2, VIEWER));
 
+  // Every rule that colours a project has a cause under the same colour.
+  const P13 = await project(`${stamp}-p13`);
+  await members(P13, [{ role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" }]);
+  const kinds = async () => (await causes(P13, PM)).map((c) => `${c.Rag}:${c.Cause}`);
+  const amberReport = await draft(P13, PM, { OverallRag: "Amber" });
+  await finalize(amberReport, PM);
+  ok((await health(P13, PM)).ComputedHealthRag === "Amber" && (await kinds()).join() === "Amber:report-amber",
+    "an amber report is its own cause");
+  await one("usp_KeyDeliverable_Create", {
+    ProjectId: P13, KeyRequirement: "Sign-off", Deadline: "2026-12-01", IsMilestone: 1, ActorUserId: PM,
+  });
+  ok((await health(P13, PM)).ComputedHealthRag === "Red" && (await kinds()).includes("Red:overdue-milestone"),
+    "an overdue milestone is a red cause");
+  const spending = await one("usp_Financial_Create", { ProjectId: P13, Title: "A", FirstFiscalYear: 2026, ActorUserId: PM });
+  await setCurrency(spending, "CAD");
+  const spentOn = await one("usp_FinancialLine_Create", {
+    FinancialId: spending.FinancialId, Section: "other", Description: "Works",
+    ActorUserId: PM,
+  });
+  const invoice = (amount) =>
+    exec("usp_FinancialTransaction_Create", {
+      FinancialLineId: spentOn.FinancialLineId, TransactionDate: "2026-12-01", Amount: amount, ActorUserId: PM,
+    });
+  await invoice("950.00");
+  ok((await kinds()).includes("Amber:high-burn"), "more than 90% spent is an amber cause");
+  await invoice("200.00");
+  const spent = await kinds();
+  ok(spent.includes("Red:over-budget") && !spent.includes("Amber:high-burn"), "over budget is a red cause");
+
+  // No cause is left off the list.
+  const P14 = await project(`${stamp}-p14`);
+  await members(P14, [{ role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" }]);
+  for (let i = 0; i < 51; i += 1) await risk(P14, `${stamp} many ${i}`);
+  const many = await causes(P14, PM);
+  ok(many.length === 51 && many.every((c) => c.CauseCount === 51), "every one of 51 high risks is listed");
+
+  // Hidden causes and no causes read the same to an external member.
+  const outsider = [
+    { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+    { role: "Stakeholder", personName: "c", userId: CONTRIB, accessLevel: "Contributor", isExternal: true },
+  ];
+  const Bare = await project(`${stamp}-bare`);
+  const Veiled = await project(`${stamp}-veiled`);
+  await members(Bare, outsider);
+  await members(Veiled, outsider);
+  await one("usp_KeyDeliverable_Create", {
+    ProjectId: Veiled, KeyRequirement: "Inside", Deadline: "2026-12-01", VisibilityScope: "Internal", ActorUserId: PM,
+  });
+  await risk(Veiled, `${stamp} inside only`, { VisibilityScope: "Internal" });
+  const unseen = await draft(Veiled, PM, { OverallRag: "Red", VisibilityScope: "Internal" });
+  await finalize(unseen, PM);
+  ok((await health(Veiled, PM)).ComputedHealthRag === "Red", "the hidden records do colour it for the team");
+  const seen = async (projectId) => {
+    const figures = { ...(await health(projectId, CONTRIB)) };
+    for (const own of ["ProjectId", "ProjectCode", "ProjectName"]) delete figures[own];
+    return JSON.stringify([figures, await causes(projectId, CONTRIB)]);
+  };
+  ok((await seen(Veiled)) === (await seen(Bare)), "an external member is answered as for a project with none");
+
   // ---- the health's progress is the plan's own, as each reader sees the plan --------------------
   const P7 = await project(`${stamp}-p7`);
   await members(P7, [
@@ -501,4 +560,42 @@ run(async () => {
   ok((await burn()) === "110 11", "a budget with tax is burnt by invoices with tax");
   await taxed(sheet, 0);
   ok((await burn()) === "100 10", "a budget before tax is burnt by invoices before tax");
+
+  // ---- quality checks of an Internal deliverable do not exist for an external member -----------
+  const Q = await project(`${stamp}-quality`);
+  await members(Q, [
+    { role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" },
+    { role: "Stakeholder", personName: "c", userId: CONTRIB, accessLevel: "Manager", isExternal: true },
+  ]);
+  const checked = async (name) => {
+    const kd = await one("usp_KeyDeliverable_Create", { ProjectId: Q, KeyRequirement: name, ActorUserId: PM });
+    await exec("usp_QualityRecord_Create", {
+      ProjectId: Q, KeyDeliverableId: kd.KeyDeliverableId, QualityMethod: `${name} review`, ActorUserId: PM,
+    });
+    return kd.KeyDeliverableId;
+  };
+  await checked("open");
+  const hiddenId = await checked("hidden");
+  await exec("sys.sp_executesql", {
+    stmt: `UPDATE app.KeyDeliverable SET VisibilityScope = 'Internal' WHERE KeyDeliverableId = ${hiddenId}`,
+  });
+  const register = async (actor, extra = {}) =>
+    (await exec("usp_QualityRecord_List", { ProjectId: Q, ActorUserId: actor, ...extra }))[0];
+  const outside = await register(CONTRIB);
+  ok(outside.length === 1 && outside[0].ProductName === "open" && Number(outside[0].TotalCount) === 1,
+    "the register leaves out the hidden deliverable's check, and the count drops with it");
+  ok((await register(CONTRIB, { Search: "hidden" })).length === 0, "nor can a search find it");
+  ok((await register(CONTRIB, { KeyDeliverableId: hiddenId })).length === 0 &&
+    (await register(CONTRIB, { KeyDeliverableId: 2147483000 })).length === 0,
+    "asking for that deliverable answers as for one that does not exist");
+  ok((await register(CONTRIB, { ProjectId: null, Search: "hidden" })).every((r) => r.ProjectId !== Q),
+    "nor does the list across projects");
+  const [rollUp] = await exec("usp_QualityRecord_ReviewOfProducts", { ProjectId: Q, ActorUserId: CONTRIB });
+  ok(rollUp.length === 1 && rollUp[0].ProductName === "open", "the roll-up of products leaves it out");
+  const [transfer] = await exec("usp_QualityRecord_ListForTransfer", { ProjectId: Q, ActorUserId: CONTRIB });
+  ok(transfer.length === 1 && transfer[0].QualityMethod === "open review", "the export leaves it out");
+  const [team] = await exec("usp_QualityRecord_ReviewOfProducts", { ProjectId: Q, ActorUserId: PM });
+  const [teamTransfer] = await exec("usp_QualityRecord_ListForTransfer", { ProjectId: Q, ActorUserId: PM });
+  ok((await register(PM)).length === 2 && team.length === 2 && teamTransfer.length === 2,
+    "an internal member still sees both");
 }, deleteProjects);

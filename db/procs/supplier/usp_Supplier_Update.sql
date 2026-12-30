@@ -27,7 +27,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Supplier_Update
     @PostalCode NVARCHAR(255) = NULL,
     @City NVARCHAR(255) = NULL,
     @RowVer BIGINT,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @ContactPersonId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -60,6 +61,12 @@ BEGIN
 
     BEGIN TRAN;
 
+    DECLARE @OldContactPersonId INT, @OldContactPerson NVARCHAR(255);
+    SELECT @OldContactPersonId = ContactPersonId, @OldContactPerson = [ContactPerson]
+    FROM app.Supplier WHERE SupplierId = @SupplierId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ContactPersonId OUTPUT, @Text = @ContactPerson OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldContactPersonId, @StoredText = @OldContactPerson, @KeepText = 1;
+
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT SupplierId, [ProjectId], [SupplierName], [ContactPerson], [EmailAddress], [ContractStartDate], [ContractEndDate], [Rating], [Address], [ProvinceOrState], [Country], [PostalCode], [City]
          FROM app.Supplier WHERE SupplierId = @SupplierId
@@ -71,6 +78,7 @@ BEGIN
         [ProjectId] = @ProjectId,
         [SupplierName] = @SupplierName,
         [ContactPerson] = @ContactPerson,
+        ContactPersonId = @ContactPersonId,
         [EmailAddress] = @EmailAddress,
         [ContractStartDate] = @ContractStartDate,
         [ContractEndDate] = @ContractEndDate,
@@ -103,6 +111,7 @@ BEGIN
            [ProjectId],
            [SupplierName],
            [ContactPerson],
+           ContactPersonId,
            [EmailAddress],
            [ContractStartDate],
            [ContractEndDate],

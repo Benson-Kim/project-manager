@@ -17,7 +17,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_RiskIssue_LinkDecision
     @DecisionDate    DATE           = NULL,
     @ApprovedBy      NVARCHAR(255)  = NULL,
     @RowVer          BIGINT,
-    @ActorUserId     INT
+    @ActorUserId     INT,
+    @ApprovedByPersonId INT         = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -69,6 +70,15 @@ BEGIN
                          AND ProjectId = @RowProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:Decision not found', 1;
 
+    DECLARE @OldApprovedByPersonId INT, @OldApprovedBy NVARCHAR(255);
+    SELECT @OldApprovedByPersonId = ApprovedByPersonId, @OldApprovedBy = [ApprovedBy]
+    FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId;
+    IF @ApprovedBy IS NULL
+        SET @ApprovedByPersonId = NULL;
+    ELSE
+        EXEC internal.usp_Person_AssertPick @PersonId = @ApprovedByPersonId OUTPUT, @Text = @ApprovedBy OUTPUT,
+             @ActorUserId = @ActorUserId, @StoredPersonId = @OldApprovedByPersonId, @StoredText = @OldApprovedBy, @KeepText = 1;
+
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT RiskIssueId, [ProjectId], [DecisionId], [DecisionSummary], [DecisionDate], [ApprovedBy]
          FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId
@@ -80,6 +90,7 @@ BEGIN
         [DecisionSummary] = @DecisionSummary,
         [DecisionDate]    = @DecisionDate,
         [ApprovedBy]      = @ApprovedBy,
+        ApprovedByPersonId = @ApprovedByPersonId,
         UpdatedAtUtc      = SYSUTCDATETIME(),
         UpdatedBy         = @ActorUserId
     WHERE RiskIssueId = @RiskIssueId AND IsDeleted = 0

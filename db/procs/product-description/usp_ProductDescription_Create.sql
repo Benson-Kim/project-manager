@@ -45,8 +45,8 @@ BEGIN
          @KeyDeliverableId = @KeyDeliverableId, @StageId = @StageId,
          @ProductType = @ProductType OUTPUT, @Status = @Status OUTPUT,
          @AcceptanceCriteria = @AcceptanceCriteria OUTPUT, @QualityMethod = @QualityMethod OUTPUT,
-         @OwnerPersonId = @OwnerPersonId, @OwnerName = @OwnerName OUTPUT,
-         @ApproverPersonId = @ApproverPersonId, @ApproverName = @ApproverName OUTPUT;
+         @OwnerPersonId = @OwnerPersonId OUTPUT, @OwnerName = @OwnerName OUTPUT,
+         @ApproverPersonId = @ApproverPersonId OUTPUT, @ApproverName = @ApproverName OUTPUT;
 
     INSERT INTO app.ProductDescription
         (ProjectId, KeyDeliverableId, ProductType, StageId, OwnerPersonId, OwnerName,

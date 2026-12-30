@@ -47,7 +47,11 @@ BEGIN
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
     -- Atomic update: RowVer in the WHERE predicate eliminates the TOCTOU window.
-    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId, @Text = @AssignedTo OUTPUT;
+    DECLARE @OldAssignedToPersonId INT, @OldAssignedTo NVARCHAR(255);
+    SELECT @OldAssignedToPersonId = AssignedToPersonId, @OldAssignedTo = [AssignedTo]
+    FROM app.QuestionAnswer WHERE QuestionAnswerId = @QuestionAnswerId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId OUTPUT, @Text = @AssignedTo OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldAssignedToPersonId, @StoredText = @OldAssignedTo;
 
     UPDATE app.QuestionAnswer SET
         Question         = @Question,

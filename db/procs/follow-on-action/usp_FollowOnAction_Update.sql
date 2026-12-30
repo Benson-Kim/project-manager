@@ -15,7 +15,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_FollowOnAction_Update
     @TargetDate       DATE          = NULL,
     @Status           NVARCHAR(30)  = N'Open',
     @HandoverNotes    NVARCHAR(MAX) = NULL,
-    @ActorUserId      INT
+    @ActorUserId      INT,
+    @OwnerPersonId    INT           = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -72,7 +73,14 @@ BEGIN
          FROM app.FollowOnAction WHERE FollowOnActionId = @FollowOnActionId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
+    DECLARE @OldOwnerPersonId INT, @OldOwner NVARCHAR(255);
+    SELECT @OldOwnerPersonId = OwnerPersonId, @OldOwner = AssignedOwner
+    FROM app.FollowOnAction WHERE FollowOnActionId = @FollowOnActionId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @AssignedOwner OUTPUT, @ActorUserId = @ActorUserId,
+         @StoredPersonId = @OldOwnerPersonId, @StoredText = @OldOwner, @KeepText = 1;
+
     UPDATE app.FollowOnAction SET
+        OwnerPersonId = @OwnerPersonId,
         StageId       = @StageId,
         RiskIssueId   = @RiskIssueId,
         Title         = TRIM(@Title),
@@ -101,6 +109,8 @@ BEGIN
              FROM app.FollowOnAction WHERE FollowOnActionId = @FollowOnActionId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.FollowOnAction', @EntityId = @FollowOnActionId;
+
     COMMIT;
 
     SELECT f.FollowOnActionId,
@@ -117,7 +127,8 @@ BEGIN
            f.HandoverNotes,
            f.CreatedAtUtc,
            f.UpdatedAtUtc,
-           CAST(f.RowVer AS BIGINT) AS RowVer
+           CAST(f.RowVer AS BIGINT) AS RowVer,
+           f.OwnerPersonId
     FROM app.FollowOnAction AS f
     LEFT JOIN app.ProjectStage s ON s.StageId = f.StageId AND s.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = f.RiskIssueId AND r.IsDeleted = 0

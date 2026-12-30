@@ -22,6 +22,9 @@ BEGIN
         WHERE f.UserId = @ActorUserId AND f.RevokedAtUtc IS NULL AND f.LastUsedAtUtc IS NOT NULL)
         THEN 1 ELSE 0 END;
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
     SELECT TodoItemId,
            [ProjectId],
            [DailyActivityId],
@@ -51,7 +54,9 @@ BEGIN
                                  WHERE a.TodoItemId = t.TodoItemId AND a.UserId = @ActorUserId
                                    AND a.AddedAtUtc >= COALESCE(t.UpdatedAtUtc, t.CreatedAtUtc)) THEN 1
                     ELSE 0
-                END AS BIT) AS InMyCalendar
+                END AS BIT) AS InMyCalendar,
+           (SELECT acc.AccessLevel
+            FROM dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc) AS ActorAccess
     FROM app.TodoItem t
     WHERE t.TodoItemId = @TodoItemId AND t.IsDeleted = 0;
 END;

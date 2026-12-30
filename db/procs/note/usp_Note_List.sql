@@ -50,6 +50,7 @@ BEGIN
            nb.[Title] AS NotebookName,
            n.[Title],
            n.OwnerName,
+           n.OwnerPersonId,
            n.StatusKey,
            n.TargetDate,
            n.TagsJson,

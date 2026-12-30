@@ -49,15 +49,20 @@ BEGIN
     FROM app.TodoAlert AS a
     INNER JOIN app.TodoItem AS t
         ON t.TodoItemId = a.TodoItemId AND t.IsDeleted = 0
-    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) acc
     CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-alerts') cr
     WHERE a.IsDeleted = 0
       AND (@TodoItemId IS NULL OR a.[TodoItemId] = @TodoItemId)
       -- Visibility = the to-do rule (ADR-0021): Admin sees all; otherwise your own to-dos outside
       -- any project or in projects you are assigned to, plus every to-do of the projects you manage.
       AND acc.AccessLevel IS NOT NULL
+      AND (ISNULL(a.RecipientUserId, a.CreatedBy) = @ActorUserId
+           OR (acc.IsAssigneeOnly = 0
+               AND (a.RecipientUserId IS NULL OR a.RecipientUserId = t.CreatedBy)))
       AND cr.CanRead = 1
     ORDER BY
+        -- On one to-do the caller takes the first: the actor's own comes before the shared one.
+        CASE WHEN @TodoItemId IS NOT NULL AND a.RecipientUserId = @ActorUserId THEN 0 ELSE 1 END,
         CASE WHEN @SortBy = N'AlertDay' AND @SortDir = 'asc'  THEN a.[AlertDay] END ASC,
         CASE WHEN @SortBy = N'AlertDay' AND @SortDir = 'desc' THEN a.[AlertDay] END DESC,
         a.TodoAlertId ASC

@@ -135,7 +135,16 @@ run(async () => {
   const alertA = await makeAlert("a");
   const alertB = await makeAlert("b");
   const due = async () => {
-    const [rows] = await exec("usp_TodoAlert_ListPushDeliveries", { LocalNow: new Date() });
+    // Every page, so deliveries other runs left pending cannot push these off the first one.
+    const rows = [];
+    for (let last = null; ; last = rows.at(-1)) {
+      const [batch] = await exec("usp_TodoAlert_ListPushDeliveries", {
+        LocalNow: new Date(), BatchSize: 500,
+        AfterTodoAlertId: last?.TodoAlertId ?? null, AfterAlertSubscriptionId: last?.AlertSubscriptionId ?? null,
+      });
+      rows.push(...batch);
+      if (batch.length < 500) break;
+    }
     return rows.filter(
       (r) =>
         r.AlertSubscriptionId === sub.AlertSubscriptionId &&

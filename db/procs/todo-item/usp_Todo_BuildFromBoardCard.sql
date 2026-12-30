@@ -2,7 +2,8 @@
 -- Copies the card's label → TodoItem, DueDate → DueDate and AlertDay; ProjectId is the board's.
 -- Label: the card's Title, else its deliverable's title when the actor can see it, else its
 --   requirement's text when the actor can see it (the same redaction as usp_BoardCard_GetById),
---   else '(untitled card)'.
+--   else '(untitled card)'. The to-do belongs to the card's assignee, so a borrowed title they may
+--   not see is left as '(untitled card)'.
 -- Write order (ADR-0038): lock the board row, THEN assert access, THEN read the card under the
 --   lock, so a board moving project or a card being deleted cannot slip between check and write.
 -- A card holds at most one live to-do (migration 069): when it already has one, nothing is written
@@ -63,8 +64,9 @@ BEGIN
     IF @DueDate IS NULL
         THROW 50001, N'NOT_FOUND:The card has no due date', 1;
 
-    DECLARE @Id INT, @ItemProjectId INT, @OwnerUserId INT;
-    SELECT @Id = TodoItemId, @ItemProjectId = ProjectId, @OwnerUserId = CreatedBy
+    DECLARE @Id INT, @ItemProjectId INT, @OwnerUserId INT, @AssigneePersonId INT;
+    SELECT @Id = TodoItemId, @ItemProjectId = ProjectId, @OwnerUserId = CreatedBy,
+           @AssigneePersonId = AssigneePersonId
     FROM app.TodoItem WITH (UPDLOCK, HOLDLOCK)
     WHERE BoardCardId = @BoardCardId AND IsDeleted = 0;
 
@@ -74,12 +76,43 @@ BEGIN
         SELECT CASE WHEN a.AccessLevel IS NOT NULL THEN @Id END AS TodoItemId,
                CAST(1 AS BIT) AS Existed
         FROM (SELECT 1 AS One) o
-        OUTER APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ItemProjectId, @OwnerUserId) a;
+        OUTER APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ItemProjectId, @OwnerUserId, @AssigneePersonId) a;
         RETURN;
     END;
 
-    INSERT INTO app.TodoItem ([ProjectId], [BoardCardId], [TodoItem], [DueDate], [Status], CreatedBy)
-    VALUES (@ProjectId, @BoardCardId, LEFT(@Label, 255), @DueDate, N'Not Started', @ActorUserId);
+    DECLARE @HolderId INT, @Holder NVARCHAR(255);
+    SELECT @HolderId = PersonId, @Holder = DisplayName
+    FROM dbo.ufn_TodoItem_SourcePerson(N'app.BoardCard', @BoardCardId);
+
+    -- The holder reads the label too, so a borrowed title must be one they may see.
+    DECLARE @HolderUserId INT =
+        (SELECT u.UserId FROM app.Person AS p
+         JOIN auth.[User] AS u ON u.UserId = p.UserId AND u.IsActive = 1 AND u.IsDeleted = 0
+         WHERE p.PersonId = @HolderId);
+    IF @HolderUserId IS NOT NULL AND @HolderUserId <> @ActorUserId
+    BEGIN
+        DECLARE @HolderRole NVARCHAR(50);
+        EXEC dbo.usp_User_GetActorRole @UserId = @HolderUserId, @Role = @HolderRole OUTPUT;
+
+        SELECT @Label = N'(untitled card)'
+        FROM app.BoardCard c
+        LEFT JOIN app.Requirement rq ON rq.RequirementId = c.RequirementId
+        OUTER APPLY dbo.ufn_AccessLevel_Resolve(@HolderRole, @HolderUserId, rq.ProjectId, 0) ra
+        OUTER APPLY dbo.ufn_Permission_CanRead(@HolderRole, @HolderUserId, rq.ProjectId, N'requirements') rcr
+        CROSS APPLY dbo.ufn_BoardCard_Deliverable(c.KeyDeliverableId, @HolderRole, @HolderUserId) dv
+        WHERE c.BoardCardId = @BoardCardId
+          AND NULLIF(LTRIM(RTRIM(c.Title)), N'') IS NULL
+          AND @Label <> COALESCE(
+                  CASE WHEN dv.DeliverableState = 'live'
+                       THEN NULLIF(LTRIM(RTRIM(dv.DeliverableTitle)), N'') END,
+                  CASE WHEN ra.AccessLevel IS NOT NULL AND rcr.CanRead = 1 AND rq.IsDeleted = 0
+                       THEN NULLIF(LTRIM(RTRIM(rq.Requirement)), N'') END,
+                  N'(untitled card)');
+    END;
+
+    INSERT INTO app.TodoItem
+        ([ProjectId], [BoardCardId], [TodoItem], [DueDate], [Status], AssigneePersonId, [Assignee], CreatedBy)
+    VALUES (@ProjectId, @BoardCardId, LEFT(@Label, 255), @DueDate, N'Not Started', @HolderId, @Holder, @ActorUserId);
     SET @Id = SCOPE_IDENTITY();
 
     INSERT INTO app.TodoAlert ([TodoItemId], [AlertDay], [IsDismissed], CreatedBy)
@@ -89,7 +122,7 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, @ProjectId, N'BuildFromBoardCard', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
             NULLIF(LEFT(LTRIM(RTRIM(@Label)), 255), N''),
-            (SELECT TodoItemId, [ProjectId], [BoardCardId], [TodoItem], [DueDate], [Status]
+            (SELECT TodoItemId, [ProjectId], [BoardCardId], [TodoItem], [DueDate], [Status], AssigneePersonId
              FROM app.TodoItem WHERE TodoItemId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)),
            (@ActorUserId, @ProjectId, N'Create', N'app.TodoAlert', CAST(@AlertId AS NVARCHAR(64)),
@@ -99,6 +132,7 @@ BEGIN
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @Id;
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @Id;
 
     COMMIT;
 

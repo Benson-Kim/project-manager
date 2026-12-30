@@ -36,12 +36,23 @@ BEGIN
     IF @LockedTodo IS NULL
         THROW 50001, N'NOT_FOUND:To-do item not found', 1;
 
+    -- An assignee's alert is their own: without a recipient it would go to the to-do's creator.
+    DECLARE @Role NVARCHAR(50), @Recipient INT, @TodoCreator INT;
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @Role OUTPUT;
+    SELECT @Recipient = CASE WHEN acc.IsAssigneeOnly = 1 THEN @ActorUserId END,
+           @TodoCreator = t.CreatedBy
+    FROM app.TodoItem AS t
+    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@Role, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc
+    WHERE t.TodoItemId = @TodoItemId;
+
+    -- One each: the shared alert is the creator's, whether or not it names them.
     IF EXISTS (SELECT 1 FROM app.TodoAlert WITH (UPDLOCK, HOLDLOCK)
-               WHERE TodoItemId = @TodoItemId AND IsDeleted = 0)
+               WHERE TodoItemId = @TodoItemId AND IsDeleted = 0
+                 AND ISNULL(RecipientUserId, @TodoCreator) = ISNULL(@Recipient, @TodoCreator))
         THROW 50005, N'DUPLICATE:An alert already exists for this to-do', 1;
 
-    INSERT INTO app.TodoAlert ([TodoItemId], [AlertDay], [AlertTime], [RepeatUnit], [RepeatInterval], [CurrentRepeatInterval], [SnoozeCount], [LastSnoozeTime], [MaxSnoozeCount], [SnoozeOptions], [IsDismissed], CreatedBy)
-    VALUES (@TodoItemId, @AlertDay, @AlertTime, @RepeatUnit, @RepeatInterval, @CurrentRepeatInterval, @SnoozeCount, @LastSnoozeTime, @MaxSnoozeCount, @SnoozeOptions, @IsDismissed, @ActorUserId);
+    INSERT INTO app.TodoAlert ([TodoItemId], [AlertDay], [AlertTime], [RepeatUnit], [RepeatInterval], [CurrentRepeatInterval], [SnoozeCount], [LastSnoozeTime], [MaxSnoozeCount], [SnoozeOptions], [IsDismissed], RecipientUserId, CreatedBy)
+    VALUES (@TodoItemId, @AlertDay, @AlertTime, @RepeatUnit, @RepeatInterval, @CurrentRepeatInterval, @SnoozeCount, @LastSnoozeTime, @MaxSnoozeCount, @SnoozeOptions, @IsDismissed, @Recipient, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 

@@ -85,7 +85,7 @@ BEGIN
     COMMIT;
 
     SELECT NoteId, [ProjectId], NotebookId, [Title],
-           OwnerName, StatusKey, TargetDate, TagsJson, VisibilityScope,
+           OwnerName, OwnerPersonId, StatusKey, TargetDate, TagsJson, VisibilityScope,
            CreatedAtUtc, UpdatedAtUtc,
            CAST(RowVer AS BIGINT) AS RowVer
     FROM app.Note WHERE NoteId = @NoteId;

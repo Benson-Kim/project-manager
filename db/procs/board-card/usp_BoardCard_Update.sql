@@ -122,7 +122,11 @@ BEGIN
                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES)
         FROM app.TodoAlert a
         WHERE a.TodoItemId = @TodoItemId AND a.IsDeleted = 0
-          AND (a.IsDismissed = 1 OR EXISTS (SELECT a.AlertDay EXCEPT SELECT @DueDate));
+          AND (a.IsDismissed = 1 OR EXISTS (SELECT a.AlertDay EXCEPT SELECT @DueDate))
+          -- Not one somebody set for themselves on another's to-do.
+          AND NOT EXISTS (SELECT 1 FROM app.TodoItem AS own
+                          WHERE own.TodoItemId = a.TodoItemId AND a.RecipientUserId = a.CreatedBy
+                            AND a.RecipientUserId <> own.CreatedBy);
 
         UPDATE app.TodoItem SET
             DueDate = @DueDate, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
@@ -150,6 +154,8 @@ BEGIN
     END;
 
     EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.BoardCard', @EntityId = @BoardCardId;
+    IF @TodoItemId IS NOT NULL
+        EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @TodoItemId;
 
     EXEC internal.usp_SearchDocument_Sync @EntityName = N'board-card', @EntityId = @BoardCardId;
 

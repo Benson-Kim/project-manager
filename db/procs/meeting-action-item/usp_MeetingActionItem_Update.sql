@@ -26,7 +26,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_MeetingActionItem_Update
     @Status                  VARCHAR(12)   = 'in-progress',
     @OnHoldReason            NVARCHAR(500) = NULL,
     @RowVer                  BIGINT,
-    @ActorUserId             INT
+    @ActorUserId             INT,
+    @AssigneePersonId        INT           = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -82,7 +83,16 @@ BEGIN
          FROM app.MeetingActionItem WHERE MeetingActionItemId = @MeetingActionItemId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
+    IF @AssignedToStakeholderId IS NOT NULL
+        SET @AssigneePersonId = NULL;
+    DECLARE @OldPersonId INT, @OldOther NVARCHAR(255);
+    SELECT @OldPersonId = AssigneePersonId, @OldOther = AssigneeOther
+    FROM app.MeetingActionItem WHERE MeetingActionItemId = @MeetingActionItemId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssigneePersonId OUTPUT, @Text = @AssigneeOther OUTPUT, @ActorUserId = @ActorUserId,
+         @StoredPersonId = @OldPersonId, @StoredText = @OldOther, @KeepText = 1;
+
     UPDATE app.MeetingActionItem SET
+        [AssigneePersonId]        = @AssigneePersonId,
         [Action]                  = @Action,
         [AssignedToStakeholderId] = @AssignedToStakeholderId,
         [AssigneeOther]           = @AssigneeOther,

@@ -43,7 +43,8 @@ RETURN
 
     UNION ALL
 
-    SELECT N'app.MeetingActionItem', mai.MeetingActionItemId, m.ProjectId, s.PersonId,
+    SELECT N'app.MeetingActionItem', mai.MeetingActionItemId, m.ProjectId,
+           CASE WHEN mai.AssignedToStakeholderId IS NULL THEN mai.AssigneePersonId ELSE s.PersonId END,
            mai.AssignedToStakeholderId, LEFT(mai.[Action], 300), CAST(mai.DueDate AS DATE),
            CASE mai.[Status] WHEN 'completed' THEN N'Done' WHEN 'on-hold' THEN N'OnHold' ELSE N'Open' END,
            NULL, NULL
@@ -57,7 +58,7 @@ RETURN
     WHERE (@EntityName IS NULL OR @EntityName = N'app.MeetingActionItem')
       AND (@EntityId IS NULL OR mai.MeetingActionItemId = @EntityId)
       AND (@ProjectId IS NULL OR m.ProjectId = @ProjectId)
-      AND mai.IsDeleted = 0 AND mai.AssignedToStakeholderId IS NOT NULL
+      AND mai.IsDeleted = 0 AND (mai.AssignedToStakeholderId IS NOT NULL OR mai.AssigneePersonId IS NOT NULL)
       AND (mai.AgendaItemId IS NULL OR ag.IsDeleted = 0)
       AND (mai.DiscussionPointId IS NULL OR dp.IsDeleted = 0)
 
@@ -141,7 +142,8 @@ RETURN
 
     UNION ALL
 
-    SELECT N'app.ParkingLotItem', pl.ParkingLotItemId, pl.ProjectId, s.PersonId, pl.StakeholderId,
+    SELECT N'app.ParkingLotItem', pl.ParkingLotItemId, pl.ProjectId,
+           CASE WHEN pl.StakeholderId IS NULL THEN pl.OwnerPersonId ELSE s.PersonId END, pl.StakeholderId,
            LEFT(pl.ParkingLotItem, 300), NULL,
            CASE WHEN pl.[Status] = N'Resolved' OR pl.IsStrikethrough = 1 THEN N'Done' ELSE N'Open' END, NULL, NULL
     FROM app.ParkingLotItem AS pl
@@ -150,7 +152,7 @@ RETURN
     WHERE (@EntityName IS NULL OR @EntityName = N'app.ParkingLotItem')
       AND (@EntityId IS NULL OR pl.ParkingLotItemId = @EntityId)
       AND (@ProjectId IS NULL OR pl.ProjectId = @ProjectId)
-      AND pl.IsDeleted = 0 AND pl.StakeholderId IS NOT NULL
+      AND pl.IsDeleted = 0 AND (pl.StakeholderId IS NOT NULL OR pl.OwnerPersonId IS NOT NULL)
 
     UNION ALL
 
@@ -169,7 +171,8 @@ RETURN
 
     SELECT N'app.TodoItem', t.TodoItemId, t.ProjectId, pe.PersonId, NULL,
            LEFT(t.TodoItem, 300), CAST(t.DueDate AS DATE),
-           CASE WHEN t.[Status] IN (N'Completed', N'Cancelled') THEN N'Done' ELSE N'Open' END, NULL, NULL
+           CASE WHEN t.[Status] IN (N'Completed', N'Cancelled') THEN N'Done' ELSE N'Open' END,
+           t.EffortHours, NULL
     FROM app.TodoItem AS t
     JOIN app.Person AS pe ON pe.PersonId = t.AssigneePersonId AND pe.IsDeleted = 0
     LEFT JOIN app.Project AS p ON p.ProjectId = t.ProjectId
@@ -205,5 +208,31 @@ RETURN
     WHERE (@EntityName IS NULL OR @EntityName = N'app.QuestionAnswer')
       AND (@EntityId IS NULL OR qa.QuestionAnswerId = @EntityId)
       AND (@ProjectId IS NULL OR qa.ProjectId = @ProjectId)
-      AND qa.IsDeleted = 0;
+      AND qa.IsDeleted = 0
+
+    UNION ALL
+
+    SELECT N'app.FollowOnAction', f.FollowOnActionId, f.ProjectId, pe.PersonId, NULL,
+           LEFT(f.Title, 300), f.TargetDate,
+           CASE WHEN f.[Status] = N'Completed' THEN N'Done' ELSE N'Open' END, NULL, NULL
+    FROM app.FollowOnAction AS f
+    JOIN app.Project AS p ON p.ProjectId = f.ProjectId AND p.IsDeleted = 0
+    JOIN app.Person AS pe ON pe.PersonId = f.OwnerPersonId AND pe.IsDeleted = 0
+    WHERE (@EntityName IS NULL OR @EntityName = N'app.FollowOnAction')
+      AND (@EntityId IS NULL OR f.FollowOnActionId = @EntityId)
+      AND (@ProjectId IS NULL OR f.ProjectId = @ProjectId)
+      AND f.IsDeleted = 0
+
+    UNION ALL
+
+    SELECT N'app.Lesson', l.LessonId, l.ProjectId, pe.PersonId, NULL,
+           LEFT(COALESCE(NULLIF(LTRIM(RTRIM(l.Recommendations)), N''), CONCAT(N'Lesson #', l.LessonId)), 300), NULL,
+           CASE WHEN l.ActionStatus IN (N'Embedded', N'Closed') THEN N'Done' ELSE N'Open' END, NULL, NULL
+    FROM app.Lesson AS l
+    JOIN app.Project AS p ON p.ProjectId = l.ProjectId AND p.IsDeleted = 0
+    JOIN app.Person AS pe ON pe.PersonId = l.ActionOwnerPersonId AND pe.IsDeleted = 0
+    WHERE (@EntityName IS NULL OR @EntityName = N'app.Lesson')
+      AND (@EntityId IS NULL OR l.LessonId = @EntityId)
+      AND (@ProjectId IS NULL OR l.ProjectId = @ProjectId)
+      AND l.IsDeleted = 0;
 GO

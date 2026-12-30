@@ -163,9 +163,19 @@ BEGIN
          FROM app.Project WHERE ProjectId = @ProjectId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
-    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectManagerPersonId, @Text = @ProjectManager OUTPUT;
-    EXEC internal.usp_Person_AssertPick @PersonId = @BusinessAnalystPersonId, @Text = @BusinessAnalyst OUTPUT;
-    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectSponsorPersonId, @Text = @ProjectSponsor OUTPUT;
+    DECLARE @OldProjectManagerPersonId INT, @OldProjectManager NVARCHAR(255),
+            @OldBusinessAnalystPersonId INT, @OldBusinessAnalyst NVARCHAR(255),
+            @OldProjectSponsorPersonId INT, @OldProjectSponsor NVARCHAR(255);
+    SELECT @OldProjectManagerPersonId = ProjectManagerPersonId, @OldProjectManager = [ProjectManager],
+           @OldBusinessAnalystPersonId = BusinessAnalystPersonId, @OldBusinessAnalyst = [BusinessAnalyst],
+           @OldProjectSponsorPersonId = ProjectSponsorPersonId, @OldProjectSponsor = [ProjectSponsor]
+    FROM app.Project WHERE ProjectId = @ProjectId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectManagerPersonId OUTPUT, @Text = @ProjectManager OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldProjectManagerPersonId, @StoredText = @OldProjectManager;
+    EXEC internal.usp_Person_AssertPick @PersonId = @BusinessAnalystPersonId OUTPUT, @Text = @BusinessAnalyst OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldBusinessAnalystPersonId, @StoredText = @OldBusinessAnalyst;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectSponsorPersonId OUTPUT, @Text = @ProjectSponsor OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldProjectSponsorPersonId, @StoredText = @OldProjectSponsor;
 
     UPDATE app.Project SET
         [ProjectName] = @ProjectName,

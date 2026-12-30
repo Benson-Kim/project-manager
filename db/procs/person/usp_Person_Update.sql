@@ -26,8 +26,8 @@ BEGIN
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
-    DECLARE @LinkedUserId INT, @CreatedBy INT, @Found BIT = 0;
-    SELECT @LinkedUserId = UserId, @CreatedBy = CreatedBy, @Found = 1
+    DECLARE @LinkedUserId INT, @CreatedBy INT, @Found BIT = 0, @OldName NVARCHAR(200), @Unverified BIT;
+    SELECT @LinkedUserId = UserId, @CreatedBy = CreatedBy, @Found = 1, @OldName = DisplayName, @Unverified = NameUnverified
     FROM app.Person WHERE PersonId = @PersonId AND IsDeleted = 0;
     IF @Found = 0
         THROW 50001, N'NOT_FOUND:Person not found', 1;
@@ -57,8 +57,20 @@ BEGIN
          FROM app.Person WHERE PersonId = @PersonId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES);
 
+    DECLARE @Renamed BIT = CASE WHEN @OldName = @DisplayName COLLATE Latin1_General_100_BIN2 THEN 0 ELSE 1 END;
+
+    -- An administrator saving somebody else vouches for the name as it stands.
+    DECLARE @Vouched BIT = CASE WHEN @ActorRole = N'Admin' AND @Self = 0 THEN 1 ELSE 0 END;
+
+    -- A new name can claim stored records only for someone who signs in with it.
+    DECLARE @Claimable BIT = CASE WHEN @Renamed = 1 AND @ActorRole <> N'Admin'
+                                   AND (@Self = 1 OR @LinkedUserId IS NOT NULL) THEN 1 ELSE 0 END;
+
     UPDATE app.Person
-    SET DisplayName = @DisplayName,
+    SET NameUnverified = CASE WHEN @Vouched = 1 THEN 0
+                              WHEN @Claimable = 1 THEN 1
+                              ELSE NameUnverified END,
+        DisplayName = @DisplayName,
         Email = @Email,
         IsExternal = ISNULL(@IsExternal, 0),
         RoleTitle = @RoleTitle,
@@ -72,10 +84,6 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:This person was changed by someone else. Open them again', 1;
 
-    -- Their to-dos show the new name.
-    UPDATE app.TodoItem SET Assignee = @DisplayName
-    WHERE AssigneePersonId = @PersonId AND IsDeleted = 0 AND ISNULL(Assignee, N'') <> @DisplayName;
-
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'Update', N'app.Person', CAST(@PersonId AS NVARCHAR(64)), @DisplayName, @Before,
             (SELECT PersonId, DisplayName, Email, IsExternal, RoleTitle, Department, DefaultWeeklyHours,
@@ -83,6 +91,16 @@ BEGIN
              FROM app.Person WHERE PersonId = @PersonId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
+    COMMIT;
+
+    -- After the commit, one statement at a time: a save holds its record while it reads the
+    -- person, so writing records while the person is held would deadlock with it.
+    EXEC internal.usp_Person_SyncNames @PersonId = @PersonId;
+
+    BEGIN TRAN;
+    IF (@Vouched = 1 AND (@Renamed = 1 OR @Unverified = 1))
+       OR (@Renamed = 1 AND @ActorRole <> N'Admin' AND @Claimable = 0)
+        EXEC internal.usp_Person_LinkNames @ActorUserId = @ActorUserId, @Name = @DisplayName;
     COMMIT;
 
     SELECT PersonId, CAST(RowVer AS BIGINT) AS RowVer FROM app.Person WHERE PersonId = @PersonId;

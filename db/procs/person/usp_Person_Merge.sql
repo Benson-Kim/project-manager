@@ -86,6 +86,20 @@ BEGIN
     UPDATE app.ProductDescription SET OwnerPersonId = @TargetPersonId WHERE OwnerPersonId = @SourcePersonId;
     UPDATE app.ProductDescription SET ApproverPersonId = @TargetPersonId WHERE ApproverPersonId = @SourcePersonId;
 
+    UPDATE app.RiskIssue SET RaisedByPersonId = @TargetPersonId WHERE RaisedByPersonId = @SourcePersonId;
+    UPDATE app.RiskIssue SET ReportAuthorPersonId = @TargetPersonId WHERE ReportAuthorPersonId = @SourcePersonId;
+    UPDATE app.RiskIssue SET ApprovedByPersonId = @TargetPersonId WHERE ApprovedByPersonId = @SourcePersonId;
+    UPDATE app.GovernanceReport SET OwnerPersonId = @TargetPersonId WHERE OwnerPersonId = @SourcePersonId;
+    UPDATE app.GovernanceReportApproval SET PersonId = @TargetPersonId WHERE PersonId = @SourcePersonId;
+    UPDATE app.GovernanceReportDistribution SET PersonId = @TargetPersonId WHERE PersonId = @SourcePersonId;
+    UPDATE app.FollowOnAction SET OwnerPersonId = @TargetPersonId WHERE OwnerPersonId = @SourcePersonId;
+    UPDATE app.Lesson SET ActionOwnerPersonId = @TargetPersonId WHERE ActionOwnerPersonId = @SourcePersonId;
+    UPDATE app.Lesson SET LoggedByPersonId = @TargetPersonId WHERE LoggedByPersonId = @SourcePersonId;
+    UPDATE app.ParkingLotItem SET OwnerPersonId = @TargetPersonId WHERE OwnerPersonId = @SourcePersonId;
+    UPDATE app.MeetingActionItem SET AssigneePersonId = @TargetPersonId WHERE AssigneePersonId = @SourcePersonId;
+    UPDATE app.MeetingParticipant SET GuestPersonId = @TargetPersonId WHERE GuestPersonId = @SourcePersonId;
+    UPDATE app.Supplier SET ContactPersonId = @TargetPersonId WHERE ContactPersonId = @SourcePersonId;
+
     UPDATE d SET IsDeleted = 1, DeletedAtUtc = @Now, DeletedBy = @ActorUserId
     FROM app.NonWorkingDay AS d
     WHERE d.PersonId = @SourcePersonId AND d.IsDeleted = 0
@@ -112,6 +126,15 @@ BEGIN
              FROM app.Person WHERE PersonId = @TargetPersonId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES));
 
+    COMMIT;
+
+    -- After the commit, one statement at a time: a save holds its record while it reads the
+    -- person, so writing records while the person is held would deadlock with it.
+    EXEC internal.usp_Person_SyncNames @PersonId = @TargetPersonId;
+
+    BEGIN TRAN;
+    -- One person fewer can leave a name that is one person's again.
+    EXEC internal.usp_Person_LinkNames @ActorUserId = @ActorUserId, @Name = @TargetName;
     COMMIT;
 
     SELECT PersonId, CAST(RowVer AS BIGINT) AS RowVer FROM app.Person WHERE PersonId = @TargetPersonId;

@@ -19,9 +19,11 @@ async function project(name) {
   });
   return row.ProjectId;
 }
+// A name two people share is refused, so every name carries this run's own mark.
+const RUN = Date.now().toString(36);
 const create = async (projectId, first, last, extra = {}) =>
   (await exec("usp_Stakeholder_Create", {
-    ProjectId: projectId, FirstName: first, LastName: last, ActorUserId: PM, ...extra,
+    ProjectId: projectId, FirstName: first, LastName: `${last} ${RUN}`, ActorUserId: PM, ...extra,
   }))[0][0];
 const get = async (id, actor = PM) =>
   (await exec("usp_Stakeholder_GetById", { StakeholderId: id, ActorUserId: actor }))[0][0];

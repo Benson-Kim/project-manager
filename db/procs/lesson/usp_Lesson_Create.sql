@@ -23,7 +23,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_Lesson_Create
     @ActionStatus     NVARCHAR(30)  = N'Open',
     -- The key a transfer file gave the row; NULL takes a fresh one. It is written here only.
     @ExportUid        UNIQUEIDENTIFIER = NULL,
-    @ActorUserId      INT
+    @ActorUserId      INT,
+    @ActionOwnerPersonId INT       = NULL,
+    @LoggedByPersonId INT          = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -80,12 +82,19 @@ BEGIN
                          AND ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:That register entry was not found in this project', 1;
 
+    -- A transfer file's name two people share is kept as text rather than refusing the file.
+    DECLARE @FromFile BIT = CASE WHEN @ExportUid IS NULL THEN 0 ELSE 1 END;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ActionOwnerPersonId OUTPUT, @Text = @ActionOwner OUTPUT, @ActorUserId = @ActorUserId,
+         @KeepText = 1, @KeepAmbiguous = @FromFile;
+    EXEC internal.usp_Person_AssertPick @PersonId = @LoggedByPersonId OUTPUT, @Text = @LoggedBy OUTPUT, @ActorUserId = @ActorUserId,
+         @KeepText = 1, @KeepAmbiguous = @FromFile;
+
     INSERT INTO app.Lesson
-        ([ProjectId], StageId, DateLogged, LoggedBy, Audience, Polarity, EventText, EffectText,
+        (ActionOwnerPersonId, LoggedByPersonId, [ProjectId], StageId, DateLogged, LoggedBy, Audience, Polarity, EventText, EffectText,
          CausesTrigger, EarlyWarnings, IdentifiedAsRisk, RiskIssueId, Recommendations, ActionOwner,
          ActionStatus, ExportUid, CreatedAtUtc, CreatedBy)
     VALUES
-        (@ProjectId, @StageId, @DateLogged, TRIM(@LoggedBy), @Audience, @Polarity,
+        (@ActionOwnerPersonId, @LoggedByPersonId, @ProjectId, @StageId, @DateLogged, TRIM(@LoggedBy), @Audience, @Polarity,
          @EventText, @EffectText, @CausesTrigger, @EarlyWarnings, @IdentifiedAsRisk, @RiskIssueId,
          @Recommendations, @ActionOwner, @ActionStatus, ISNULL(@ExportUid, NEWID()),
          @Now, @ActorUserId);
@@ -98,6 +107,8 @@ BEGIN
                     IdentifiedAsRisk, RiskIssueId, ActionOwner, ActionStatus
              FROM app.Lesson WHERE LessonId = @LessonId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Lesson', @EntityId = @LessonId;
 
     COMMIT;
 
@@ -121,7 +132,9 @@ BEGIN
            l.ActionStatus,
            l.CreatedAtUtc,
            l.UpdatedAtUtc,
-           CAST(l.RowVer AS BIGINT) AS RowVer
+           CAST(l.RowVer AS BIGINT) AS RowVer,
+           l.ActionOwnerPersonId,
+           l.LoggedByPersonId
     FROM app.Lesson AS l
     LEFT JOIN app.ProjectStage s ON s.StageId = l.StageId AND s.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = l.RiskIssueId AND r.IsDeleted = 0

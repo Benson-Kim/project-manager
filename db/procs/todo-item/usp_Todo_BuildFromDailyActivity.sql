@@ -42,23 +42,29 @@ BEGIN
     )
         THROW 50005, N'DUPLICATE:A to-do item already exists for this activity', 1;
 
+    DECLARE @HolderId INT, @Holder NVARCHAR(255);
+    SELECT @HolderId = PersonId, @Holder = DisplayName
+    FROM dbo.ufn_TodoItem_SourcePerson(N'app.DailyActivity', @DailyActivityId);
+
     INSERT INTO app.TodoItem
-        ([ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem], [StartDate], [Status], CreatedBy)
+        ([ProjectId], [DailyActivityId], [ProjectOrActivity], [TodoItem], [StartDate], [Status],
+         AssigneePersonId, [Assignee], CreatedBy)
     VALUES
         (@ProjectId, @DailyActivityId, N'Daily Activity',
          ISNULL(NULLIF(LEFT(LTRIM(RTRIM(@Task)), 255), N''), N'(no task)'),
-         @RequestDate, N'Not Started', @ActorUserId);
+         @RequestDate, N'Not Started', @HolderId, @Holder, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
     INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, @ProjectId, N'BuildFromDailyActivity', N'app.TodoItem', CAST(@Id AS NVARCHAR(64)),
             ISNULL(NULLIF(LTRIM(RTRIM(LEFT(@Task, 255))), N''), N'(no task)'),
-            (SELECT TodoItemId, [ProjectId], [DailyActivityId], [TodoItem], [Status]
+            (SELECT TodoItemId, [ProjectId], [DailyActivityId], [TodoItem], [Status], AssigneePersonId
              FROM app.TodoItem WHERE TodoItemId = @Id
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
     EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @Id;
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @Id;
 
     COMMIT;
 

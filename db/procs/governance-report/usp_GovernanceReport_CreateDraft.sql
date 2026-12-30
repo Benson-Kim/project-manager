@@ -34,7 +34,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_CreateDraft
     @VisibilityScope          VARCHAR(10)   = 'Shared',
     -- The key a transfer file gave the row; NULL takes a fresh one. It is written here only.
     @ExportUid                UNIQUEIDENTIFIER = NULL,
-    @ActorUserId              INT
+    @ActorUserId              INT,
+    @OwnerPersonId            INT           = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -99,6 +100,9 @@ BEGIN
         THROW 50001, N'NOT_FOUND:Author not found', 1;
 
     BEGIN TRAN;
+
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @OwnerName OUTPUT,
+         @ActorUserId = @ActorUserId, @KeepText = 1, @KeepAmbiguous = 1;
 
     DECLARE @Locked INT;
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
@@ -195,12 +199,12 @@ BEGIN
     INSERT INTO app.GovernanceReport
         ([ProjectId], ReportType, StageId, RiskIssueId, Title,
          DocumentNumber, VersionLabel, ReleaseState, ReportDate, PeriodStart, PeriodEnd,
-         NextRevisionDate, AuthorUserId, AuthorName, OwnerName, ClientName, DocumentLink,
+         NextRevisionDate, AuthorUserId, AuthorName, OwnerName, OwnerPersonId, ClientName, DocumentLink,
          BodyJson, OverallRag, VisibilityScope, ExportUid, CreatedAtUtc, CreatedBy)
     VALUES
         (@ProjectId, @ReportType, @StageId, @RiskIssueId, TRIM(@Title),
          @DocumentNumber, N'0.1', N'Draft', @ReportDate, @PeriodStart, @PeriodEnd,
-         @NextRevisionDate, @ActorUserId, @AuthorName, @OwnerName, @ClientName, @DocumentLink,
+         @NextRevisionDate, @ActorUserId, @AuthorName, @OwnerName, @OwnerPersonId, @ClientName, @DocumentLink,
          @BodyJson, @OverallRag, @VisibilityScope, ISNULL(@ExportUid, NEWID()), @Now, @ActorUserId);
 
     DECLARE @ReportId INT = SCOPE_IDENTITY();
@@ -248,6 +252,7 @@ BEGIN
            g.AuthorUserId,
            g.AuthorName,
            g.OwnerName,
+           g.OwnerPersonId,
            g.ClientName,
            g.DocumentLink,
            g.FinalizedAtUtc,

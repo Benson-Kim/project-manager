@@ -6,6 +6,8 @@
 --   approver, the off-specification issue and the evidence file have no key that crosses, so they
 --   do not travel at all. Their ids come back all the same, unexported: an import writes them
 --   straight back, so bringing a file in cannot quietly strip a record of what it is tied to here.
+-- A check against a deliverable Internal to someone who may not see it is left out, as the plan
+--   leaves the deliverable out.
 -- Row-level access: dbo.usp_Project_AssertAccess on @ProjectId, Viewer (FORBIDDEN_ROW 50003).
 USE ProjectManager;
 GO
@@ -19,6 +21,9 @@ BEGIN
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Viewer', @Permission = N'governance:read', @AllowProjectless = 0;
+
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
 
     SELECT q.QualityRecordId,
            CAST(q.ExportUid AS NVARCHAR(36)) AS ExportUid,
@@ -38,11 +43,13 @@ BEGIN
            ISNULL(q.UpdatedAtUtc, q.CreatedAtUtc) AS UpdatedAtUtc,
            CAST(q.RowVer AS BIGINT) AS RowVer
     FROM app.QualityRecord AS q
-    LEFT JOIN app.KeyDeliverable AS k
+    JOIN app.KeyDeliverable AS k
         ON k.KeyDeliverableId = q.KeyDeliverableId AND k.ProjectId = q.ProjectId
     LEFT JOIN app.ProjectStage AS s
         ON s.StageId = q.StageId AND s.ProjectId = q.ProjectId
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, k.ProjectId, k.VisibilityScope) AS vis
     WHERE q.ProjectId = @ProjectId
+      AND vis.CanSee = 1
     ORDER BY q.QualityRecordId;
 END;
 GO

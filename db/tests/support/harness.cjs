@@ -29,6 +29,11 @@ async function one(proc, params) {
   return (await exec(proc, params))[0]?.[0];
 }
 
+/** A statement of the suite's own, for a state no procedure can set up. */
+async function query(text) {
+  return (await pool.request().query(text)).recordset;
+}
+
 function ok(cond, label) {
   if (cond) passes++;
   else {
@@ -81,4 +86,4 @@ async function run(suite, cleanUp) {
   process.exit(finished ? (failures ? 1 : 0) : 2);
 }
 
-module.exports = { exec, expectCode, ok, one, run };
+module.exports = { exec, expectCode, ok, one, query, run };

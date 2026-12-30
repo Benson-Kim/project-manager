@@ -50,6 +50,15 @@ BEGIN
     -- project and read access to a linked activity.
     EXEC dbo.usp_TodoItem_AssertAccess
          @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = N'Contributor', @Permission = N'todo-items:update';
+    DECLARE @Role NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @Role OUTPUT;
+    IF EXISTS
+       (SELECT 1 FROM app.TodoItem AS t
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@Role, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc
+        WHERE t.TodoItemId = @TodoItemId AND acc.IsAssigneeOnly = 1
+          AND ISNULL(t.ProjectId, 0) <> ISNULL(@ProjectId, 0))
+        THROW 50003, N'FORBIDDEN_ROW:ASSIGNEE_MOVE', 1;
+
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Contributor', @Permission = N'todo-items:update', @AllowProjectless = 1;
@@ -77,19 +86,14 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @AssigneePersonId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:That person is no longer in the list', 1;
 
-    -- ADR-0089 §2.4: the person and the typed name agree. A name typed over a linked person
-    -- unlinks it; a typed name that is exactly one person's links to them; a linked to-do keeps
-    -- that person's name as its text, so every screen that shows the name still shows it.
+    -- ADR-0089 §2.4: the person and the typed name agree, and a linked to-do keeps that
+    -- person's name as its text, so every screen that shows the name still shows it.
     SET @Assignee = NULLIF(LTRIM(RTRIM(@Assignee)), N'');
-    IF @AssigneePersonId IS NOT NULL AND @Assignee IS NOT NULL
-       AND @Assignee <> (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId)
-        SET @AssigneePersonId = NULL;
-    IF @AssigneePersonId IS NULL AND @Assignee IS NOT NULL
-        SELECT @AssigneePersonId = MIN(PersonId) FROM app.Person
-        WHERE IsDeleted = 0 AND IsActive = 1 AND DisplayName = @Assignee
-        HAVING COUNT(*) = 1;
-    IF @AssigneePersonId IS NOT NULL
-        SET @Assignee = (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId);
+    DECLARE @OldAssigneePersonId INT, @OldAssignee NVARCHAR(255);
+    SELECT @OldAssigneePersonId = AssigneePersonId, @OldAssignee = [Assignee]
+    FROM app.TodoItem WHERE TodoItemId = @TodoItemId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssigneePersonId OUTPUT, @Text = @Assignee OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldAssigneePersonId, @StoredText = @OldAssignee, @KeepText = 1;
 
     DELETE FROM app.TodoItemCell
     WHERE TodoItemId = @TodoItemId AND ISNULL(ProjectId, 0) <> ISNULL(@ProjectId, 0);
