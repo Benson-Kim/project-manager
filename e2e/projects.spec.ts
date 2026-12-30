@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 import { sectionMarkers } from "../src/lib/messages/projects";
 import { closeAlarmToast } from "./support/alarms";
@@ -607,8 +607,20 @@ test("project menu markers: the same person back the same day keeps the tick", a
 test.describe("a health colour on a row only partly on screen", () => {
   test.use({ viewport: { width: 1366, height: 420 } });
 
+  // Rows are served before the page answers to keys and presses, so wait until it does.
+  async function openProjects(page: Page, view: "list" | "grid"): Promise<void> {
+    await page.goto(`/projects?view=${view}`);
+    await closeAlarmToast(page);
+    const record = page.locator('[data-cl-anchor="record"]').first();
+    await expect
+      .poll(() =>
+        record.evaluate((el) => Object.keys(el).some((key) => key.startsWith("__reactProps"))),
+      )
+      .toBe(true);
+  }
+
   test("opens its reasons without moving the list or leaving it", async ({ page }) => {
-    await page.goto("/projects?view=list");
+    await openProjects(page, "list");
     await page.getByRole("button", { name: messages.governance.portfolio.showHealth }).click();
     const trigger = page.getByTestId("health-causes-open");
     await expect(trigger.first()).toBeVisible();
@@ -627,8 +639,8 @@ test.describe("a health colour on a row only partly on screen", () => {
     expect(await scroller.evaluate((box) => box.scrollTop)).toBe(point.scrolled);
   });
 
-  test("leaves the list where it is when a row's dropdown is pressed", async ({ page }) => {
-    await page.goto("/projects?view=list");
+  test("moves the list no further than the dropdown that is pressed", async ({ page }) => {
+    await openProjects(page, "list");
     const dropdowns = page.locator("table tbody tr td select");
     await expect(dropdowns.first()).toBeVisible();
     const scroller = page.locator("table").first().locator("..");
@@ -638,15 +650,20 @@ test.describe("a health colour on a row only partly on screen", () => {
       const target = all.find((s) => s.getBoundingClientRect().bottom > bottom) ?? all[1]!;
       box.scrollTop += target.getBoundingClientRect().top - (bottom - 12);
       const at = target.getBoundingClientRect();
-      return { x: at.left + at.width / 2, y: at.top + 6, scrolled: box.scrollTop };
+      const hidden = Math.max(0, at.bottom - bottom);
+      return { x: at.left + at.width / 2, y: at.top + 6, scrolled: box.scrollTop, hidden };
     });
     await page.mouse.click(point.x, point.y);
-    expect(await scroller.evaluate((box) => box.scrollTop)).toBe(point.scrolled);
+    // The browser itself shows the rest of a dropdown it focuses; the list moves no further.
+    const moved = (await scroller.evaluate((box) => box.scrollTop)) - point.scrolled;
+    expect(moved).toBeGreaterThanOrEqual(0);
+    expect(moved).toBeLessThanOrEqual(point.hidden + 1);
+    await expect(page.locator("table tbody select:focus")).toHaveCount(1);
     await expect(page).toHaveURL(/\/projects\?view=list/);
   });
 
   test("opens its reasons from a card without moving the page", async ({ page }) => {
-    await page.goto("/projects?view=grid");
+    await openProjects(page, "grid");
     await page.getByRole("button", { name: messages.governance.portfolio.showHealth }).click();
     const triggers = page.getByTestId("health-causes-open");
     await expect(triggers.first()).toBeVisible();
@@ -672,13 +689,25 @@ test.describe("a health colour on a row only partly on screen", () => {
   });
 
   test("arrow keys still bring the next row into view", async ({ page }) => {
-    await page.goto("/projects?view=list");
+    await openProjects(page, "list");
     const rows = page.locator("table tbody tr");
     await rows.first().focus();
     const count = Math.min(await rows.count(), 8);
     for (let next = 1; next < count; next += 1) {
       await page.keyboard.press("ArrowDown");
-      await expect(rows.nth(next)).toBeInViewport({ ratio: 0.9 });
+      await expect(rows.nth(next)).toHaveAttribute("data-active", "true");
+      // By height alone: the table can be wider than its box, which hides part of every row.
+      await expect
+        .poll(() =>
+          rows.nth(next).evaluate((row) => {
+            const box = row.closest("table")!.parentElement!;
+            const top = box.getBoundingClientRect().top;
+            const bottom = Math.min(top + box.clientHeight, window.innerHeight);
+            const at = row.getBoundingClientRect();
+            return (Math.min(at.bottom, bottom) - Math.max(at.top, top)) / at.height;
+          }),
+        )
+        .toBeGreaterThan(0.9);
     }
   });
 });

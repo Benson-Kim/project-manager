@@ -55,7 +55,6 @@ test("a viewer opens a to-do assigned to them, read-only, and no error appears",
   try {
     const theirs = await viewer.newPage();
     await theirs.goto(`/projects/2/todos?q=${encodeURIComponent(title)}`);
-    await closeAlarmToast(theirs);
     await openListed(theirs, title);
     await expect(theirs.getByTestId("todo-item-form")).toBeVisible();
     await expect(theirs.getByTestId("todo-item-save")).toHaveCount(0);

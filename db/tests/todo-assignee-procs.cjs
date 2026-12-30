@@ -455,6 +455,14 @@ async function madeFromRecords() {
     ProjectId: Q, Task: `${stamp} activity`, ActivityDate: today, TimeSpent: "2.50",
     AssignedToPersonId: contrib.PersonId, ActorUserId: PM,
   });
+  const undated = await one("usp_DailyActivity_Create", { ProjectId: Q, Task: `${stamp} undated`, ActorUserId: PM });
+  const dated = await one("usp_DailyActivity_Create", { ProjectId: Q, Task: `${stamp} dated`, RequestDate: today, ActorUserId: PM });
+  const [offered] = await exec("usp_DailyActivity_ListOptions", { ProjectId: Q, ActorUserId: PM });
+  const labelOf = (row) => offered.find((o) => o.DailyActivityId === row.DailyActivityId)?.Label;
+  ok(labelOf(undated) === `${stamp} undated`, `an activity with no date is offered by its task (got ${labelOf(undated)})`);
+  ok(labelOf(dated) === `${stamp} dated (${today})`, `a dated one carries its date (got ${labelOf(dated)})`);
+  ok(offered.every((o) => o.Label), "and no label is ever empty");
+
   // A card with no title borrows its requirement's text, which its assignee may not be allowed to read.
   const need = await one("usp_Requirement_Create", { ProjectId: Q, RequirementType: "BR", Requirement: `${stamp} hidden`, ActorUserId: PM });
   const untitled = await one("usp_BoardCard_Create", {

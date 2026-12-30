@@ -9,7 +9,7 @@ async function addPerson(page: Page, name: string, role: string): Promise<void> 
   const form = page.getByTestId("risk-issue-form");
   await form.getByRole("combobox", { name: messages.risksIssues.owner }).fill(name);
   await form.getByTestId("combobox-add-new").first().click();
-  const dialog = page.getByRole("dialog").last();
+  const dialog = page.getByRole("dialog", { name: people.addTitle });
   await dialog.getByLabel(people.roleTitle).fill(role);
   await dialog.getByTestId("person-save").click();
   await expect(dialog).toBeHidden();
