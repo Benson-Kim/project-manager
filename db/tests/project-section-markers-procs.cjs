@@ -6,7 +6,7 @@
 // 4 e2e-contributor, 5 e2e-viewer) and locally: node db/tests/project-section-markers-procs.cjs.
 // Creates throwaway projects, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
+const { exec, expectCode, ok, one, query, run } = require("./support/harness.cjs");
 
 const PM = 3;
 const CONTRIB = 4;
@@ -16,7 +16,6 @@ const INTERNAL_SECTIONS = [
   "governance/quality",
 ];
 
-const sql = (stmt) => exec("sys.sp_executesql", { stmt });
 const project = async (name, team) => {
   const { ProjectId } = await one("usp_Project_Create", {
     ProjectName: `${name}-${Date.now()}`, A1: 0, DA: 0, DAS: 0, DO: 0,
@@ -70,7 +69,7 @@ run(async () => {
   ok(fingerprint(await markers(P, CONTRIB)) === before, "opening pages and reading them moves no stamp");
 
   // ---- a write with no user behind it ---------------------------------------------------------
-  await sql(`UPDATE app.KeyDeliverable SET SortOrder = SortOrder + 1 WHERE ProjectId = ${P}`);
+  await query(`UPDATE app.KeyDeliverable SET SortOrder = SortOrder + 1 WHERE ProjectId = ${P}`);
   ok(fingerprint(await markers(P, CONTRIB)) === before, "renumbering rows moves no stamp");
 
   // ---- a to-do made while working from a meeting ----------------------------------------------
@@ -90,7 +89,7 @@ run(async () => {
   ok(!(await markers(P, VIEWER)).get("todos").has, "another member does not");
 
   // ---- deleted rows ---------------------------------------------------------------------------
-  await sql(`UPDATE app.Requirement SET IsDeleted = 1, UpdatedAtUtc = SYSUTCDATETIME() WHERE ProjectId = ${P}`);
+  await query(`UPDATE app.Requirement SET IsDeleted = 1, UpdatedAtUtc = SYSUTCDATETIME() WHERE ProjectId = ${P}`);
   ok(!(await markers(P, CONTRIB)).get("requirements").has, "a deleted row is not content");
 
   // ---- a section the reader may not read ------------------------------------------------------
@@ -109,7 +108,7 @@ run(async () => {
   await exec("usp_Note_Create", { ProjectId: E, Title: "note", ActorUserId: PM });
   await exec("usp_RiskIssue_Create", { ProjectId: E, ActorUserId: PM });
   await exec("usp_RequirementCanvas_Create", { ProjectId: E, Name: "board", ActorUserId: PM });
-  await sql(`UPDATE app.RequirementCanvas SET KeyDeliverableId = ${kd.KeyDeliverableId} WHERE ProjectId = ${E}`);
+  await query(`UPDATE app.RequirementCanvas SET KeyDeliverableId = ${kd.KeyDeliverableId} WHERE ProjectId = ${E}`);
   await exec("usp_QualityRecord_Create", {
     ProjectId: E, KeyDeliverableId: kd.KeyDeliverableId, QualityMethod: "review", ActorUserId: PM,
   });
@@ -117,7 +116,7 @@ run(async () => {
   ok(INTERNAL_SECTIONS.every((key) => shared.get(key).has), "Shared records count for an external member");
 
   for (const table of ["KeyDeliverable", "Meeting", "Note", "RiskIssue"]) {
-    await sql(`UPDATE app.${table} SET VisibilityScope = 'Internal' WHERE ProjectId = ${E}`);
+    await query(`UPDATE app.${table} SET VisibilityScope = 'Internal' WHERE ProjectId = ${E}`);
   }
   const hidden = await markers(E, CONTRIB);
   for (const key of INTERNAL_SECTIONS) {
@@ -125,7 +124,7 @@ run(async () => {
   }
   ok(hidden.get("deliverables/canvas").has, "every canvas still counts, as the canvas list shows them all");
   for (const table of ["KeyDeliverable", "Meeting", "Note", "RiskIssue"]) {
-    await sql(`UPDATE app.${table} SET UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = ${PM} WHERE ProjectId = ${E}`);
+    await query(`UPDATE app.${table} SET UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = ${PM} WHERE ProjectId = ${E}`);
   }
   ok(fingerprint(await markers(E, CONTRIB)) === fingerprint(hidden), "and a change to them moves no stamp");
   ok((await markers(E, PM)).get("meetings").has, "while the team still counts them");

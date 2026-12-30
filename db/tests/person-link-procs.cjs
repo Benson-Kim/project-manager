@@ -4,6 +4,7 @@
 //
 // Runs against the seeded database (E2E_SEED=1: users 1 admin, 3 e2e-pm, 4 e2e-contributor).
 // Leaves rows behind, so never point it at a real database: node db/tests/person-link-procs.cjs.
+const { randomBytes } = require("node:crypto");
 const { exec, expectCode, ok, one, query, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
@@ -56,7 +57,7 @@ const saveTodo = async (todoItemId, actor, changes = {}) => {
 };
 
 async function account(name) {
-  const username = `${stamp}-${Math.random().toString(36).slice(2, 8)}`;
+  const username = `${stamp}-${randomBytes(4).toString("hex")}`;
   const role = await one("usp_User_GetById", { UserId: CONTRIB, ActorUserId: ADMIN });
   const user = await one("usp_User_Create", {
     Username: username, PasswordHash: "not-a-usable-hash", DisplayName: name, Email: null,

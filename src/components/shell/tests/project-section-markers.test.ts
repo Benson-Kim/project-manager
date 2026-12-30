@@ -35,7 +35,7 @@ const render = (showMarkers: boolean) =>
 /** The visible and announced name of each link or button, without its markup. */
 const names = (markup: string) =>
   [...markup.matchAll(/<(a|button)\b[^>]*>(.*?)<\/\1>/g)].map((match) =>
-    match[2]!.replace(/<[^>]*>/g, ""),
+    match[2]!.split(/<[^>]+>/).join(""),
   );
 
 describe("project menu markers", () => {

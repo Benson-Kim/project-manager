@@ -291,6 +291,9 @@ jobs:
           DB_PORT: "1433"
           DB_USER: pm_web
           DB_PASSWORD: "Ci-App-Login!Passw0rd2"
+          # For the suites' own statements only; procedures always run as the app's login.
+          DB_SETUP_USER: sa
+          DB_SETUP_PASSWORD: "Ci-Ephemeral!Passw0rd1"
           DB_NAME: ProjectManager
           TRUST_SERVER_CERT: "true"
         run: |

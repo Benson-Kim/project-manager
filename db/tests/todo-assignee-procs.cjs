@@ -9,7 +9,6 @@
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
-const sql = require("mssql");
 const { exec, expectCode, ok, one, query, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
@@ -22,9 +21,7 @@ const today = new Date().toISOString().slice(0, 10);
 
 run(async () => {
   const personOf = async (userId) =>
-    (await new sql.Request().input("u", userId).query(
-      "SELECT PersonId, DisplayName FROM app.Person WHERE UserId = @u AND IsDeleted = 0",
-    )).recordset[0];
+    (await query("SELECT PersonId, DisplayName FROM app.Person WHERE UserId = @u AND IsDeleted = 0", { u: userId }))[0];
   const contrib = await personOf(CONTRIB);
   const viewer = await personOf(VIEWER);
 
@@ -154,17 +151,19 @@ run(async () => {
   });
   const named = await create("namesake", { ProjectId: P, AssigneePersonId: namesake.PersonId });
   const rule = async (todo, userId, setup = "") =>
-    (await new sql.Request().input("t", todo.TodoItemId).input("u", userId).query(
+    (await query(
       `BEGIN TRAN; ${setup}
        SELECT acc.AccessLevel FROM app.TodoItem AS t
        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(N'User', @u, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc
        WHERE t.TodoItemId = @t;
        ROLLBACK;`,
-    )).recordset[0].AccessLevel;
-  await new sql.Request().input("p", namesake.PersonId).input("n", contrib.DisplayName)
-    .query("UPDATE app.Person SET DisplayName = @n WHERE PersonId = @p");
+      { t: todo.TodoItemId, u: userId },
+    ))[0].AccessLevel;
+  await query("UPDATE app.Person SET DisplayName = @n WHERE PersonId = @p", {
+    p: namesake.PersonId, n: contrib.DisplayName,
+  });
   ok((await rule(named, CONTRIB)) === null, "the same name with no link grants nothing");
-  await new sql.Request().input("p", namesake.PersonId).query("UPDATE app.Person SET IsDeleted = 1 WHERE PersonId = @p");
+  await query("UPDATE app.Person SET IsDeleted = 1 WHERE PersonId = @p", { p: namesake.PersonId });
   ok(
     (await rule(mine, CONTRIB, `UPDATE app.Person SET IsDeleted = 1 WHERE PersonId = ${contrib.PersonId};`)) === null,
     "a deleted person grants nothing",
@@ -238,11 +237,12 @@ run(async () => {
   const day = (value) => (value ? value.toISOString().slice(0, 10) : null);
   const remind = (todo, actor, AlertDay) =>
     one("usp_TodoAlert_Create", { TodoItemId: todo.TodoItemId, AlertDay, IsDismissed: 0, ActorUserId: actor });
-  const liveRows = async (todoItemId) =>
-    (await new sql.Request().input("t", todoItemId).query(
+  const liveRows = (todoItemId) =>
+    query(
       `SELECT TodoAlertId, RecipientUserId, AlertDay, IsDismissed, CAST(RowVer AS BIGINT) AS RowVer
        FROM app.TodoAlert WHERE TodoItemId = @t AND IsDeleted = 0 ORDER BY TodoAlertId`,
-    )).recordset;
+      { t: todoItemId },
+    );
   const dueIds = async (todo, actor) =>
     (await exec("usp_Todo_GetDueAlerts", { ActorUserId: actor }))[0]
       .filter((r) => r.TodoItemId === todo.TodoItemId).map((r) => r.TodoAlertId).join();

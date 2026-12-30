@@ -13,7 +13,7 @@
 // throwaway projects and leaves soft-deleted rows behind, so never point it at a real database.
 // The global settings are only ever sent invalid or unauthorised saves, so they never change.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-const { exec, expectCode, ok, one, run } = require("./support/harness.cjs");
+const { exec, expectCode, ok, one, query, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
 const PM = 3;
@@ -576,9 +576,7 @@ run(async () => {
   };
   await checked("open");
   const hiddenId = await checked("hidden");
-  await exec("sys.sp_executesql", {
-    stmt: `UPDATE app.KeyDeliverable SET VisibilityScope = 'Internal' WHERE KeyDeliverableId = ${hiddenId}`,
-  });
+  await query(`UPDATE app.KeyDeliverable SET VisibilityScope = 'Internal' WHERE KeyDeliverableId = ${hiddenId}`);
   const register = async (actor, extra = {}) =>
     (await exec("usp_QualityRecord_List", { ProjectId: Q, ActorUserId: actor, ...extra }))[0];
   const outside = await register(CONTRIB);

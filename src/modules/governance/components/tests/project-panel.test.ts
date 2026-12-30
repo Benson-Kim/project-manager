@@ -293,7 +293,7 @@ describe("one project's card", () => {
         next: [{ id: 1, title: "<b>bold</b>", href: "/projects/1/todos?id=1" }],
       },
     );
-    expect(html).not.toMatch(/<img|<script|<b>/);
+    expect(html).not.toMatch(/<img|<script|<b>/i);
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
 });

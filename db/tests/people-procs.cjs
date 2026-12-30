@@ -8,7 +8,6 @@
 // Manager on project 2, 4 e2e-contributor, 5 e2e-viewer) and locally: node db/tests/people-procs.cjs.
 // Leaves rows behind, so never point it at a real database.
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
-const sql = require("mssql");
 const { exec, expectCode, ok, one, query, run } = require("./support/harness.cjs");
 
 const ADMIN = 1;
@@ -601,10 +600,9 @@ async function parkingLotParticipants(stamp) {
   await expectCode(50004, "another project's participant is refused", () => create(theirs.StakeholderId));
   const row = await create(mine.StakeholderId);
   await expectCode(50004, "and on edit", () => update(row, { StakeholderId: theirs.StakeholderId }));
-  await new sql.Request()
-    .input("s", theirs.StakeholderId)
-    .input("i", row.ParkingLotItemId)
-    .query("UPDATE app.ParkingLotItem SET StakeholderId = @s WHERE ParkingLotItemId = @i");
+  await query("UPDATE app.ParkingLotItem SET StakeholderId = @s WHERE ParkingLotItemId = @i", {
+    s: theirs.StakeholderId, i: row.ParkingLotItemId,
+  });
   const old = await one("usp_ParkingLotItem_GetById", { ParkingLotItemId: row.ParkingLotItemId, ActorUserId: PM });
   const edited = await update(old, { ParkingLotItem: `${stamp} edited` });
   ok(edited.StakeholderId === theirs.StakeholderId, "an old row stays editable with its stored participant");
