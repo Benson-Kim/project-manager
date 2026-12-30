@@ -76,8 +76,9 @@ describe("portfolio figures", () => {
 
   it("burn is spent over authorised budget, leaving out projects whose money is hidden", () => {
     const rows = [
-      row({ AuthorisedBudget: 1000, ActualSpent: 250 }),
-      row({ AuthorisedBudget: 1000, ActualSpent: 650 }),
+      row({ AuthorisedBudget: 1000, ActualSpent: 250, BurnPct: 25 }),
+      row({ AuthorisedBudget: 1000, ActualSpent: 650, BurnPct: 65 }),
+      row({ AuthorisedBudget: null, ActualSpent: 5000 }),
       row({ AuthorisedBudget: null, ActualSpent: null }),
     ];
     const kpis = portfolioKpis(rows, today);
@@ -95,9 +96,9 @@ describe("portfolio figures", () => {
 
   it("adds money up per currency and gives no portfolio total across currencies", () => {
     const rows = [
-      row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250 }),
-      row({ CurrencyCode: "USD", AuthorisedBudget: 500, ActualSpent: 100 }),
-      row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250 }),
+      row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250, BurnPct: 25 }),
+      row({ CurrencyCode: "USD", AuthorisedBudget: 500, ActualSpent: 100, BurnPct: 20 }),
+      row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250, BurnPct: 25 }),
     ];
     const kpis = portfolioKpis(rows, today);
     expect(kpis).toMatchObject({
@@ -122,7 +123,7 @@ describe("portfolio figures", () => {
   it("a project whose own budgets are in several currencies makes the portfolio mixed", () => {
     const kpis = portfolioKpis(
       [
-        row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250 }),
+        row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250, BurnPct: 25 }),
         row({ MixedCurrency: true }),
       ],
       today,
@@ -130,7 +131,7 @@ describe("portfolio figures", () => {
     expect(kpis.mixedCurrencies).toBe(true);
     expect(kpis.burnPct).toBeNull();
     const single = portfolioKpis(
-      [row({ CurrencyCode: "CAD", AuthorisedBudget: 10, ActualSpent: 5 })],
+      [row({ CurrencyCode: "CAD", AuthorisedBudget: 10, ActualSpent: 5, BurnPct: 50 })],
       today,
     );
     expect(single).toMatchObject({ mixedCurrencies: false, currency: "CAD", burnPct: 50 });

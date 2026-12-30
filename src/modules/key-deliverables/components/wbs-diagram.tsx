@@ -959,6 +959,7 @@ export function WbsDiagram({
               <PlanMeta
                 progress={planProgress(wbs, progress, rollup)}
                 budget={planBudget(wbs, budgets)}
+                weighed={rollup.mode}
               />
             </div>
             {drawn.rootIds.length > 0 ? (

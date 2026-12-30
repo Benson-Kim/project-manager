@@ -16,9 +16,9 @@ function formatPct(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? `${Math.round(value)}%` : "—";
 }
 
-function Figure({ label, value }: { label: string; value: string }) {
+function Figure({ label, help, value }: { label: string; help: string; value: string }) {
   return (
-    <span className="inline-flex items-baseline gap-1 whitespace-nowrap text-xs">
+    <span data-help={help} className="inline-flex items-baseline gap-1 whitespace-nowrap text-xs">
       <span className="text-ink-muted">{label}</span>
       <span className="font-medium tabular-nums text-ink">{value}</span>
     </span>
@@ -44,13 +44,19 @@ export function ProjectHealthBadges({
       data-testid="project-health"
     >
       {pill ?? <RagPill rag={row.ComputedHealthRag ?? null} />}
-      <Figure label={M.progress} value={formatPct(row.WeightedProgressPct)} />
+      <Figure
+        label={M.progress}
+        help={M.help.progress}
+        value={formatPct(row.WeightedProgressPct)}
+      />
       <Figure
         label={M.overdue}
+        help={M.help.overdue}
         value={row.OverdueDeliverablesCount === null ? "—" : String(row.OverdueDeliverablesCount)}
       />
       <Figure
         label={M.burn}
+        help={M.help.burn}
         value={row.MixedCurrency ? financialControl.mixedCurrencies : formatPct(row.BurnPct)}
       />
     </span>

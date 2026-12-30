@@ -14,7 +14,7 @@ export const MILESTONE_WINDOW_DAYS = 14;
  * A project's health, as the server computed it from what this person may read: overdue
  * milestones, spend against budget, high risks, budget drift and the latest status pack.
  */
-export function projectRag(row: PortfolioProjectRow): HealthRag | null {
+export function projectRag(row: Pick<PortfolioProjectRow, "ComputedHealthRag">): HealthRag | null {
   return row.ComputedHealthRag ?? null;
 }
 
@@ -50,7 +50,7 @@ export interface CurrencyTotals {
   currency: string;
   spent: number | null;
   budget: number | null;
-  /** Spent over authorised budget, as a whole percentage; null without a budget. */
+  /** Spent over authorised budget, in percent to one decimal, as each project's; null without a budget. */
   burnPct: number | null;
 }
 
@@ -71,20 +71,23 @@ export interface PortfolioKpis {
 }
 
 const burnOf = (spent: number | null, budget: number | null) =>
-  spent !== null && budget ? Math.round((spent / budget) * 100) : null;
+  spent !== null && budget ? Math.round((spent / budget) * 1000) / 10 : null;
 
-/** Spend and budget added up per currency, never across currencies. */
+/**
+ * Spend and budget added up per currency, never across currencies, over the projects whose own burn
+ * is known: spending with no budget to set it against would make the total disagree with every row.
+ */
 export function currencyTotals(rows: readonly PortfolioProjectRow[]): CurrencyTotals[] {
   const groups = new Map<string, PortfolioProjectRow[]>();
   for (const row of rows) {
-    if (row.AuthorisedBudget === null && row.ActualSpent === null) continue;
+    if (row.BurnPct === null) continue;
     const code = row.CurrencyCode ?? "";
     groups.set(code, [...(groups.get(code) ?? []), row]);
   }
   return [...groups]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, group]) => {
-      const spent = sum(group.map((r) => r.ActualSpent));
+      const spent = sum(group.map((r) => r.ActualSpent ?? 0));
       const budget = sum(group.map((r) => r.AuthorisedBudget));
       return { currency, spent, budget, burnPct: burnOf(spent, budget) };
     });

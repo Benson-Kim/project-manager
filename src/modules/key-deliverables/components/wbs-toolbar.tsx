@@ -74,11 +74,14 @@ function Command({
   label,
   command,
   testId,
+  help,
   variant = "secondary",
 }: {
   label: string;
   command: ToolbarCommand;
   testId: string;
+  /** What the command does, on hover. */
+  help?: string;
   variant?: "primary" | "secondary" | "danger";
 }) {
   if (command.hidden) return null;
@@ -86,6 +89,7 @@ function Command({
     <button
       type="button"
       data-testid={testId}
+      data-help={help}
       disabled={command.disabled || command.pending}
       onClick={command.run}
       className={`${tool} ${TOOL_VARIANTS[variant]}`}
@@ -215,8 +219,13 @@ export function WbsToolbar(props: WbsToolbarProps) {
         <Command label={W.addMilestone} command={props.addMilestone} testId="wbs-add-milestone" />
         <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
         <Command label={W.addSubItem} command={props.addSubItem} testId="wbs-add-sub" />
-        <Command label={W.indent} command={props.indent} testId="wbs-indent" />
-        <Command label={W.outdent} command={props.outdent} testId="wbs-outdent" />
+        <Command label={W.indent} command={props.indent} testId="wbs-indent" help={W.indentHelp} />
+        <Command
+          label={W.outdent}
+          command={props.outdent}
+          testId="wbs-outdent"
+          help={W.outdentHelp}
+        />
         <Command label={W.moveUp} command={props.moveUp} testId="wbs-move-up" />
         <Command label={W.moveDown} command={props.moveDown} testId="wbs-move-down" />
         <Command label={W.moveTo} command={props.moveTo} testId="wbs-move-to" />
