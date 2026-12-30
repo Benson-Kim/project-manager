@@ -313,6 +313,7 @@ describe("structure of the desktop shell (source guardrails)", () => {
     }
     expect([...handled].sort()).toEqual(
       [
+        "admin-recovery.ts:ADMIN_RECOVERY_CHANNEL",
         "database-ipc.ts:DATABASE_READY_CHANNEL",
         "local-path.ts:OPEN_LOCAL_PATH_CHANNEL",
         "local-path.ts:PICK_LOCAL_PATH_CHANNEL",

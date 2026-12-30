@@ -44,6 +44,7 @@ param(
   [ValidatePattern('^$|^[0-9a-fA-F]{64}$')] [string] $ExpectedCertSha256 = '',
   [switch] $RequireElevated,
   [switch] $ServiceOnly,
+  [switch] $ApprovalOnly,
   [switch] $Beta,
   [ValidatePattern('^$|^S-1-5-21(-\d+){4}$')] [string] $ApproveUserSid = ''
 )
@@ -988,6 +989,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
   if ($ExpectedSqlSha256) { $forwardArgs += @('-ExpectedSqlSha256', (& $q $ExpectedSqlSha256)) }
   if ($ExpectedCertSha256) { $forwardArgs += @('-ExpectedCertSha256', (& $q $ExpectedCertSha256)) }
   if ($ServiceOnly) { $forwardArgs += '-ServiceOnly' }
+  if ($ApprovalOnly) { $forwardArgs += '-ApprovalOnly' }
   if ($Beta) { $forwardArgs += '-Beta' }
   if ($ApproveUserSid) { $forwardArgs += @('-ApproveUserSid', (& $q $ApproveUserSid)) }
 
@@ -1017,6 +1019,15 @@ try {
   $principal = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
   if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw [ProvisionError]::new(10, 'Provisioning must run as administrator.')
+  }
+
+  # Reaching this line elevated is the approval: nothing on the PC is changed.
+  if ($ApprovalOnly) {
+    if ((Test-Path -LiteralPath $script:LogDir) -and (Test-TrustedAdminOwner $script:DataRoot) -and (Test-TrustedAdminOwner $script:LogDir)) {
+      Enable-FileLogging
+    }
+    Write-Log 'A Windows administrator approved replacing the lost Modulus administrator password.'
+    exit 0
   }
 
   if ($ApproveUserSid) {

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeCommand } from "../elevated-setup";
 import {
+  ApprovalDeclinedError,
   getServiceState,
+  runElevatedApproval,
   runElevatedRepair,
   runElevatedServiceRepair,
   startService,
@@ -95,6 +97,25 @@ describe("startService", () => {
     expect(await startService("PROJECTMGR", log)).toBe(false);
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("Access is denied"));
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("code 5"));
+  });
+});
+
+describe("administrator approval", () => {
+  it("asks Windows once and runs nothing but the approval", async () => {
+    expect(await runElevatedApproval("provision.ps1", log, true)).toBe(0);
+    const command = elevatedScript();
+    expect(command).toContain("-Verb RunAs");
+    expect(command).toContain("'-Beta', '-ApprovalOnly'");
+    expect(command).not.toContain("-SqlInstaller");
+  });
+
+  it("tells a declined prompt from a failure", async () => {
+    ps.error = Object.assign(new Error("Command failed"), { code: 1223 });
+    await expect(runElevatedApproval("provision.ps1", log)).rejects.toBeInstanceOf(
+      ApprovalDeclinedError,
+    );
+    ps.error = Object.assign(new Error("Command failed"), { code: 10 });
+    expect(await runElevatedApproval("provision.ps1", log)).toBe(10);
   });
 });
 

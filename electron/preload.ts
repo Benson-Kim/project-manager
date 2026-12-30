@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import {
+  ADMIN_RECOVERY_CHANNEL,
   CROSS_LINK_COMPLETE_CHANNEL,
   CROSS_LINK_START_CHANNEL,
   DATABASE_READY_CHANNEL,
@@ -29,6 +30,7 @@ contextBridge.exposeInMainWorld("desktop", {
   onCompleteCrossLink: (listener: () => void): (() => void) =>
     subscribe(CROSS_LINK_COMPLETE_CHANNEL, listener),
   ensureDatabase: (): Promise<boolean> => ipcRenderer.invoke(DATABASE_READY_CHANNEL),
+  recoverAdminPassword: (): Promise<void> => ipcRenderer.invoke(ADMIN_RECOVERY_CHANNEL),
   openLocalPath: (folder: string): Promise<OpenLocalPathResult> =>
     ipcRenderer.invoke(OPEN_LOCAL_PATH_CHANNEL, folder),
   pickLocalPath: (kind: LocalTargetKind): Promise<PickLocalPathResult> =>

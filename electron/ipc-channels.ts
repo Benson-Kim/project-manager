@@ -1,6 +1,7 @@
 export const PRINT_PREVIEW_CHANNEL = "print-preview";
 export const SAVE_WORK_CHANNEL = "page:save-work";
 export const DATABASE_READY_CHANNEL = "database:ensure-ready";
+export const ADMIN_RECOVERY_CHANNEL = "admin:recover-password";
 export const PAGE_NOTE_OPEN_CHANNEL = "page:add-page-note";
 export const CROSS_LINK_START_CHANNEL = "page:add-cross-link";
 export const CROSS_LINK_COMPLETE_CHANNEL = "page:complete-cross-link";
