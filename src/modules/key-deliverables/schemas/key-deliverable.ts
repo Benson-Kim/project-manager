@@ -396,9 +396,12 @@ export const MAX_NOTE_LENGTH = 8000;
 
 const noteText = z.string().max(MAX_NOTE_LENGTH, messages.keyDeliverables.noteTooLong);
 
+/** The longest name an item can have, which everything that copies the name must accept. */
+export const MAX_ITEM_NAME_LENGTH = 4000;
+
 const deliverableFields = {
   projectId: z.number().int().positive(),
-  keyRequirement: z.string().trim().min(1).max(4000),
+  keyRequirement: z.string().trim().min(1).max(MAX_ITEM_NAME_LENGTH),
   requestedDate: z.coerce.date().nullish(),
   startDate: z.coerce.date().nullish(),
   deadline: z.coerce.date().nullish(),
@@ -469,7 +472,11 @@ const endNotBeforeStart = {
 export const addWbsItemInput = z
   .object({
     projectId: itemId,
-    name: z.string().trim().min(1, messages.keyDeliverables.deliverableRequired).max(4000),
+    name: z
+      .string()
+      .trim()
+      .min(1, messages.keyDeliverables.deliverableRequired)
+      .max(MAX_ITEM_NAME_LENGTH),
     parentId: itemId.nullable(),
     afterId: itemId.nullable(),
     start: wbsDay,
@@ -502,7 +509,11 @@ export type RescheduleWbsItemInput = z.input<typeof rescheduleWbsItemInput>;
 
 export const renameWbsItemInput = z.object({
   id: itemId,
-  name: z.string().trim().min(1, messages.keyDeliverables.deliverableRequired).max(4000),
+  name: z
+    .string()
+    .trim()
+    .min(1, messages.keyDeliverables.deliverableRequired)
+    .max(MAX_ITEM_NAME_LENGTH),
   rowVer: rowVerSchema,
 });
 

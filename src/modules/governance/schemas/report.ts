@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { visibilityScopeSchema } from "@/lib/visibility";
+import { MAX_ITEM_NAME_LENGTH } from "@/modules/key-deliverables/schemas/key-deliverable";
 import { RAG_STATUSES } from "./stage-tolerance";
 
 /**
@@ -44,6 +45,7 @@ export const BODY_BYTE_BUDGET = 256 * 1024;
 const text = z.string().trim().max(2000);
 const longText = z.string().max(20000);
 const shortText = z.string().trim().max(255);
+const itemName = z.string().trim().max(MAX_ITEM_NAME_LENGTH);
 
 const optionalText = z
   .string()
@@ -73,7 +75,7 @@ const optionalDate = z
 /** One product or work package, as the checkpoint and highlight tables list them. */
 export const productLineSchema = z.strictObject({
   reference: shortText,
-  name: shortText,
+  name: itemName,
   status: shortText,
   notes: longText,
 });
@@ -81,7 +83,7 @@ export type ProductLine = z.infer<typeof productLineSchema>;
 
 /** One row of the review-of-products table both end reports carry. */
 export const productReviewLineSchema = z.strictObject({
-  name: shortText,
+  name: itemName,
   qualityRecordsPlanned: z.number().int().min(0),
   qualityRecordsCompleted: z.number().int().min(0),
   approvalRecords: z.number().int().min(0),

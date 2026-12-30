@@ -7,6 +7,7 @@ import { listChoice } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
 import { visibilityScopeSchema, type VisibilityScope } from "@/lib/visibility";
 import {
+  MAX_ITEM_NAME_LENGTH,
   percentCompleteSchema,
   plannedHoursSchema,
   type KeyDeliverableRow,
@@ -56,7 +57,11 @@ const assigneeIdEntry = z
 
 const keyDeliverableFields = z.object({
   projectId: z.coerce.number().int().positive(),
-  keyRequirement: z.string().trim().min(1, messages.keyDeliverables.deliverableRequired).max(4000),
+  keyRequirement: z
+    .string()
+    .trim()
+    .min(1, messages.keyDeliverables.deliverableRequired)
+    .max(MAX_ITEM_NAME_LENGTH),
   requestedDate: dateInput,
   startDate: requiredDateInput,
   deadline: dateInput,
