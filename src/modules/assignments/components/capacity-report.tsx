@@ -1,3 +1,4 @@
+import { HelpHint } from "@/components/ui/help-hint";
 import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { buildHeatmap, workloadWindow } from "../heatmap";
@@ -30,19 +31,27 @@ export async function CapacityReport({
   const window = workloadWindow(today, weeks);
   let grid: ReturnType<typeof buildHeatmap> | null = null;
   try {
-    grid = buildHeatmap(await getWorkload({ ...window, projectId }, actorUserId));
+    grid = buildHeatmap(await getWorkload({ ...window, projectId }, actorUserId), projectId);
   } catch (err) {
     console.error("[capacity.heatmap] failed:", safeErrorMeta(err));
   }
   const headingId = `${testId ?? "capacity"}-heading`;
   return (
     <section className="flex flex-col gap-3" aria-labelledby={headingId}>
-      <h2 id={headingId} className="text-base font-semibold text-ink">
-        {heading}
-      </h2>
-      <p className="text-sm text-ink-muted">{C.intro}</p>
+      <div className="flex items-center gap-2">
+        <h2 id={headingId} className="text-base font-semibold text-ink">
+          {heading}
+        </h2>
+        <HelpHint label={C.help} />
+      </div>
+      <p className="text-sm text-ink-muted">{projectId === null ? C.intro : C.teamIntro}</p>
       {grid ? (
-        <WorkloadHeatmap weeks={grid.weeks} rows={grid.rows} testId={testId} />
+        <WorkloadHeatmap
+          weeks={grid.weeks}
+          rows={grid.rows}
+          currentProjectId={projectId}
+          testId={testId}
+        />
       ) : (
         <p className="text-sm text-ink-muted" role="status">
           {C.unavailable}

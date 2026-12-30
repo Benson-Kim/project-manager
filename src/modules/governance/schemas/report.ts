@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPersonId } from "@/modules/people/schemas/person-ref";
 import { AppError } from "@/lib/errors";
 import { messages } from "@/lib/messages";
 import { visibilityScopeSchema } from "@/lib/visibility";
@@ -426,6 +427,7 @@ export const governanceReportRowSchema = z
     AuthorUserId: z.number().int(),
     AuthorName: z.string(),
     OwnerName: nameFromDb,
+    OwnerPersonId: z.number().int().positive().nullable().optional(),
     ClientName: nameFromDb,
     DocumentLink: nameFromDb,
     FinalizedAtUtc: stampFromDb,
@@ -454,6 +456,7 @@ export const governanceReportRowSchema = z
     authorUserId: row.AuthorUserId,
     authorName: row.AuthorName,
     ownerName: row.OwnerName,
+    ownerPersonId: row.OwnerPersonId ?? null,
     clientName: row.ClientName,
     documentLink: row.DocumentLink,
     finalizedAtUtc: row.FinalizedAtUtc,
@@ -488,6 +491,7 @@ export const governanceReportDetailRowSchema = z
     AuthorUserId: z.number().int(),
     AuthorName: z.string(),
     OwnerName: nameFromDb,
+    OwnerPersonId: z.number().int().positive().nullable().optional(),
     ClientName: nameFromDb,
     DocumentLink: nameFromDb,
     BodyJson: z.string(),
@@ -520,6 +524,7 @@ export const governanceReportDetailRowSchema = z
     authorUserId: row.AuthorUserId,
     authorName: row.AuthorName,
     ownerName: row.OwnerName,
+    ownerPersonId: row.OwnerPersonId ?? null,
     clientName: row.ClientName,
     documentLink: row.DocumentLink,
     body: parseReportBody(row.BodyJson),
@@ -565,11 +570,13 @@ export const reportApprovalRowSchema = z
     DateOfIssue: dateFromDb,
     VersionLabel: nameFromDb,
     SortOrder: z.number().int(),
+    PersonId: z.number().int().nullable(),
   })
   .transform((row) => ({
     approvalId: row.ApprovalId,
     reportId: row.ReportId,
     approverUserId: row.ApproverUserId,
+    personId: row.PersonId,
     name: row.Name,
     title: row.Title,
     signatureText: row.SignatureText,
@@ -590,11 +597,13 @@ export const reportDistributionRowSchema = z
     DateOfIssue: dateFromDb,
     VersionLabel: nameFromDb,
     SortOrder: z.number().int(),
+    PersonId: z.number().int().nullable(),
   })
   .transform((row) => ({
     distributionId: row.DistributionId,
     reportId: row.ReportId,
     stakeholderId: row.StakeholderId,
+    personId: row.PersonId,
     name: row.Name,
     title: row.Title,
     dateOfIssue: row.DateOfIssue,
@@ -761,6 +770,7 @@ export const createReportInput = z
     periodEnd: optionalDate,
     nextRevisionDate: optionalDate,
     ownerName: optionalText,
+    ownerPersonId: optionalPersonId.optional(),
     clientName: optionalText,
     documentLink: optionalText,
     overallRag: z.enum(RAG_STATUSES).default("Green"),
@@ -786,6 +796,7 @@ export const startReportInput = z
     periodStart: optionalDate,
     periodEnd: optionalDate,
     ownerName: optionalText,
+    ownerPersonId: optionalPersonId.optional(),
     clientName: optionalText,
     visibilityScope: visibilityScopeSchema.default("Shared"),
   })
@@ -807,6 +818,7 @@ export const updateReportInput = z
     nextRevisionDate: optionalDate,
     versionLabel: optionalText,
     ownerName: optionalText,
+    ownerPersonId: optionalPersonId.optional(),
     clientName: optionalText,
     documentLink: optionalText,
     overallRag: z.enum(RAG_STATUSES).default("Green"),
@@ -830,6 +842,7 @@ export const setApprovalsInput = z.object({
     .array(
       z.object({
         approverUserId: optionalId,
+        personId: optionalId,
         name: z.string().trim().min(1).max(255),
         title: optionalText,
         signatureText: optionalText,
@@ -848,6 +861,7 @@ export const setDistributionInput = z.object({
     .array(
       z.object({
         stakeholderId: optionalId,
+        personId: optionalId,
         name: z.string().trim().min(1).max(255),
         title: optionalText,
         dateOfIssue: optionalDate,

@@ -273,6 +273,7 @@ export function NotebookWorkspace({
 
   const serverMeta: NoteMetadataFields = {
     ownerName: note.OwnerName ?? "",
+    ownerPersonId: String(note.OwnerPersonId ?? ""),
     status: note.StatusKey ?? "",
     targetDate: note.TargetDate ? note.TargetDate.toISOString().slice(0, 10) : "",
     tags: readTags(note.TagsJson),
@@ -445,6 +446,7 @@ export function NotebookWorkspace({
             noteId: note.NoteId,
             title: targetTitle,
             ownerName: targetMeta.ownerName,
+            ownerPersonId: targetMeta.ownerPersonId,
             status: targetMeta.status || null,
             targetDate: targetMeta.targetDate || null,
             tags: targetMeta.tags,
@@ -916,6 +918,7 @@ export function NotebookWorkspace({
           noteId: item.NoteId,
           title,
           ownerName: item.OwnerName,
+          ownerPersonId: item.OwnerPersonId,
           status: item.StatusKey as NoteRow["StatusKey"],
           targetDate: item.TargetDate,
           tags: readTags(item.TagsJson),
@@ -1389,6 +1392,7 @@ export function NotebookWorkspace({
 
             {drawer ? (
               <ReviewsDrawer
+                key={note.NoteId}
                 tab={drawer}
                 note={note}
                 notebooks={notebooks}

@@ -51,7 +51,11 @@ export function guestProblem(
 }
 
 /** A guest typed into the panel: an entry without a row yet. */
-export function guestEntry(name: string, organization: string): RosterEntry {
+export function guestEntry(
+  name: string,
+  organization: string,
+  link: Pick<RosterEntry, "GuestPersonId" | "CarriedOver"> = {},
+): RosterEntry {
   const guestName = name.trim();
   const guestOrganization = organization.trim() || null;
   return {
@@ -63,6 +67,7 @@ export function guestEntry(name: string, organization: string): RosterEntry {
     IsApology: null,
     IsChair: false,
     IsHistorical: false,
+    ...link,
   };
 }
 
@@ -179,6 +184,8 @@ export function participantsPayload(
           {
             guestName: entry.GuestName ?? "",
             guestOrganization: entry.GuestOrganization,
+            ...(entry.GuestPersonId ? { guestPersonId: entry.GuestPersonId } : null),
+            ...(entry.CarriedOver ? { carriedOver: true } : null),
             isApology,
             isChair,
           },

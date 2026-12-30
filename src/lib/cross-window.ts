@@ -85,10 +85,26 @@ function currentScope(scope?: SaveScope): SaveMessage {
  * unrelated tabs skip redundant refreshes (ARCH-10). One channel object sends and listens,
  * and a channel never hears its own message.
  */
-export function notifySaved(scope?: SaveScope): void {
+export function notifySaved(scope?: SaveScope, ownSource?: SaveMessage["source"]): void {
   const payload = saveMessageSchema.safeParse(currentScope(scope));
   if (!payload.success) return;
+  tellThisWindow(ownSource ? { ...payload.data, source: ownSource } : payload.data);
   sharedChannel()?.postMessage(payload.data);
+}
+
+const THIS_WINDOW_SAVED = "pm:saved-here";
+
+function tellThisWindow(message: SaveMessage): void {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  window.dispatchEvent(new CustomEvent(THIS_WINDOW_SAVED, { detail: message }));
+}
+
+/** Calls listener whenever this window saves; the other windows are not involved. */
+export function onThisWindowSaved(listener: (event: SaveMessage) => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  const handler = (event: Event) => listener((event as CustomEvent<SaveMessage>).detail);
+  window.addEventListener(THIS_WINDOW_SAVED, handler);
+  return () => window.removeEventListener(THIS_WINDOW_SAVED, handler);
 }
 
 /** Calls listener whenever another window of the app posts a validated save event. */

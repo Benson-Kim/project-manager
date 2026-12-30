@@ -28,6 +28,7 @@ import {
   type LessonAudience,
   type LessonPolarity,
 } from "../schemas/lesson";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import type { PickerOption } from "./picker-option";
 
 const L = governanceMessages.lessons;
@@ -83,6 +84,8 @@ interface LessonFormState {
   riskIssueId: string;
   recommendations: string;
   actionOwner: string;
+  actionOwnerPersonId: string;
+  loggedByPersonId: string;
   actionStatus: LessonActionStatus;
 }
 
@@ -100,6 +103,8 @@ const emptyLessonForm = (today: string): LessonFormState => ({
   riskIssueId: "",
   recommendations: "",
   actionOwner: "",
+  actionOwnerPersonId: "",
+  loggedByPersonId: "",
   actionStatus: "Open",
 });
 
@@ -117,6 +122,8 @@ const lessonFormOf = (lesson: Lesson): LessonFormState => ({
   riskIssueId: idValue(lesson.riskIssueId),
   recommendations: lesson.recommendations,
   actionOwner: lesson.actionOwner ?? "",
+  actionOwnerPersonId: idValue(lesson.actionOwnerPersonId),
+  loggedByPersonId: idValue(lesson.loggedByPersonId),
   actionStatus: lesson.actionStatus,
 });
 
@@ -149,10 +156,17 @@ function LessonForm({
         />
       </Field>
       <Field label={L.loggedBy} name="loggedBy">
-        <Input
-          value={form.loggedBy}
+        <PersonPicker
+          personIdName="loggedByPersonId"
+          textName="loggedBy"
+          keepName
           maxLength={LOGGED_BY_MAX}
-          onChange={(e) => set("loggedBy", e.target.value)}
+          defaultPersonId={Number(form.loggedByPersonId) || null}
+          defaultPersonName={form.loggedBy}
+          defaultText={form.loggedBy}
+          onValue={(loggedBy, loggedByPersonId) =>
+            setForm((f) => ({ ...f, loggedBy, loggedByPersonId }))
+          }
         />
       </Field>
       <Field label={L.stage} name="stageId">
@@ -200,10 +214,17 @@ function LessonForm({
         </Select>
       </Field>
       <Field label={L.actionOwner} name="actionOwner">
-        <Input
-          value={form.actionOwner}
+        <PersonPicker
+          personIdName="actionOwnerPersonId"
+          textName="actionOwner"
+          keepName
           maxLength={ACTION_OWNER_MAX}
-          onChange={(e) => set("actionOwner", e.target.value)}
+          defaultPersonId={Number(form.actionOwnerPersonId) || null}
+          defaultPersonName={form.actionOwner}
+          defaultText={form.actionOwner}
+          onValue={(actionOwner, actionOwnerPersonId) =>
+            setForm((f) => ({ ...f, actionOwner, actionOwnerPersonId }))
+          }
         />
       </Field>
       <Field label={L.riskIssue} name="riskIssueId">
@@ -368,6 +389,8 @@ export function LessonsLogView({
     riskIssueId: toId(form.riskIssueId),
     recommendations: form.recommendations,
     actionOwner: form.actionOwner,
+    actionOwnerPersonId: toId(form.actionOwnerPersonId),
+    loggedByPersonId: toId(form.loggedByPersonId),
     actionStatus: form.actionStatus,
   });
 

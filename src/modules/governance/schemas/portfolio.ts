@@ -112,6 +112,10 @@ export const projectHealthSummarySchema = z.object({
 
 export type ProjectHealthSummary = z.infer<typeof projectHealthSummarySchema>;
 
+/** Burn above these turns a project amber, then red; the database applies the same limits. */
+export const HIGH_BURN_PCT = 90;
+export const OVER_BURN_PCT = 100;
+
 /** What can turn a project red or amber, in the order the list shows them. */
 export const HEALTH_CAUSES = [
   "overdue-milestone",
@@ -141,7 +145,7 @@ export const HEALTH_AREAS = [
 export const healthCauseSchema = z.object({
   Cause: z.enum(HEALTH_CAUSES),
   Rag: healthRag,
-  /** How many records share the cause; only the first 50 are sent. */
+  /** How many records share the cause; only the first 500 are sent. */
   CauseCount: z.coerce.number().int().positive(),
   RecordId: id.nullable(),
   RecordTitle: nullableString,

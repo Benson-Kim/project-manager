@@ -30,6 +30,7 @@ export const parkingLotItemRowSchema = z.object({
   Status: z.string().nullable(),
   FollowUpActions: z.string().nullable(),
   Owner: z.string().nullable(),
+  OwnerPersonId: z.number().int().nullable().optional(),
   CreatedAtUtc: z.date(),
   UpdatedAtUtc: z.date().nullable(),
   RowVer: rowVerSchema,
@@ -54,6 +55,7 @@ export const createParkingLotItemInput = z.object({
   status: listValue.nullish(),
   followUpActions: z.string().trim().max(4000).nullish(),
   owner: z.string().trim().max(255).nullish(),
+  ownerPersonId: z.number().int().positive().nullish(),
 });
 
 export type CreateParkingLotItemInput = z.input<typeof createParkingLotItemInput>;

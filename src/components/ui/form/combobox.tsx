@@ -19,7 +19,14 @@ import { matchesNone, NO_MATCH, rankByMatch } from "./rank-options";
 export interface ComboboxOption {
   value: string;
   label: string;
+  /** What a typed name is compared with, when the label says more than the name. */
+  name?: string;
+  /** With `personIdName`: the person this option stands for, submitted by name and id. */
+  personId?: number;
 }
+
+/** How an answer was given: from the list, by Enter on typed text, or by leaving the box. */
+export type CommitBy = "pick" | "enter" | "leave";
 
 export interface ComboboxProps {
   /** The field the chosen value submits under; a box that adds (`onPick`) submits nothing itself. */
@@ -47,6 +54,8 @@ export interface ComboboxProps {
    * its own, so `onSelect` and `defaultValue` do not apply.
    */
   onPick?: (option: ComboboxOption) => void;
+  /** Becomes the choice when it changes, for an option that was saved under a new value. */
+  replacement?: ComboboxOption | null;
   /** Put the caret in the box once it is on screen (a command that opens a form on it). */
   autoFocus?: boolean;
   /**
@@ -59,9 +68,35 @@ export interface ComboboxProps {
    * create what is not in the list yet. The arrows reach it above the first option.
    */
   addNew?: { label: string; onChoose: (text: string) => void };
+  /**
+   * With `freeTextName`: newly typed text that names two or more options is not an answer. The
+   * list stays open on them under this note, and the surrounding form does not submit.
+   */
+  ambiguousNote?: string;
+  /** With `freeTextName`: the field a chosen person's id submits under. */
+  personIdName?: string;
+  /** Enter takes an option only when the arrows chose it or the text is its whole name. */
+  keepTyped?: boolean;
+  /** Hears the finished answer: a pick, or the typed text on Enter and on leaving the box. */
+  onCommit?: (text: string, option: ComboboxOption | null, by: CommitBy) => void;
+  /** Escape with the list closed; the box first goes back to what it started with. */
+  onEscape?: () => void;
+  onFocus?: () => void;
+  invalid?: boolean;
+  busy?: boolean;
+  /** The typed-name field carries a picked option's name too, for a column that keeps both. */
+  keepName?: boolean;
+  /** Hears the answer as it stands, for a caller that holds it in state. */
+  onValue?: (text: string, value: string) => void;
 }
 
 const ADD_NEW = -1;
+
+/** The most rows the list draws; typing narrows a longer one. */
+const LIST_LIMIT = 100;
+
+const nameKey = (text: string) => text.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+const nameOf = (option: ComboboxOption) => nameKey(option.name ?? option.label);
 
 export function Combobox({
   name,
@@ -74,9 +109,20 @@ export function Combobox({
   freeTextName,
   defaultFreeText,
   onPick,
+  replacement = null,
   autoFocus = false,
   noMatch,
   addNew,
+  ambiguousNote,
+  personIdName,
+  keepTyped = false,
+  onCommit,
+  onEscape,
+  onFocus,
+  invalid = false,
+  busy = false,
+  keepName = false,
+  onValue,
 }: ComboboxProps) {
   const listboxId = useId();
   const aria = useFieldAria();
@@ -89,6 +135,14 @@ export function Combobox({
   const [query, setQuery] = useState(initial?.label ?? defaultFreeText ?? "");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [replaced, setReplaced] = useState(replacement);
+  if (replacement !== replaced) {
+    setReplaced(replacement);
+    if (replacement) {
+      setSelected(replacement);
+      setQuery(replacement.label);
+    }
+  }
 
   // A frame later, not on mount: a dialog focuses its first field as it opens,
   // which would otherwise land after this and take the caret away.
@@ -99,10 +153,20 @@ export function Combobox({
   }, [autoFocus]);
 
   const ranked = useMemo(
-    () => rankByMatch(options, query === selected?.label ? "" : query, (o) => o.label),
+    () =>
+      rankByMatch(options, query === selected?.label ? "" : query, (o) => o.label).slice(
+        0,
+        LIST_LIMIT,
+      ),
     [options, query, selected],
   );
   const filtered = ranked.map((r) => r.option);
+  const typedKey = nameKey(query);
+  const ambiguous =
+    ambiguousNote !== undefined &&
+    !selected &&
+    typedKey !== nameKey(defaultFreeText ?? "") &&
+    options.filter((o) => nameOf(o) === typedKey).length > 1;
   const unmatched = noMatch !== undefined && matchesNone(options, query, (o) => o.label);
   const firstIndex = addNew ? ADD_NEW : 0;
   const lastIndex = Math.max(filtered.length - 1, firstIndex);
@@ -133,9 +197,25 @@ export function Combobox({
       setQuery(option?.label ?? "");
       setOpen(false);
       onSelect?.(option);
+      onValue?.(option?.name ?? option?.label ?? "", option?.value ?? "");
+      if (option) onCommit?.(option.name ?? option.label, option, "pick");
     },
-    [onPick, onSelect, clear],
+    [onPick, onSelect, onValue, onCommit, clear],
   );
+
+  useEffect(() => {
+    const input = inputRef.current;
+    const form = input?.form;
+    if (!ambiguous || !input || !form) return;
+    const hold = (event: Event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setOpen(true);
+      input.focus();
+    };
+    form.addEventListener("submit", hold, true);
+    return () => form.removeEventListener("submit", hold, true);
+  }, [ambiguous]);
 
   const chooseAddNew = useCallback(() => {
     if (!addNew) return;
@@ -169,23 +249,61 @@ export function Combobox({
         return;
       }
       const active = ranked[activeIndex];
-      if (open && active && (keyedRef.current || active.rank < NO_MATCH)) {
+      const commitTyped = () => {
+        if (!onCommit) return;
+        event.preventDefault();
+        setOpen(false);
+        onCommit(query.trim(), selected, "enter");
+      };
+      const inexact = keepTyped && active !== undefined && nameOf(active.option) !== typedKey;
+      if (ambiguous && !keyedRef.current) {
+        event.preventDefault();
+        setOpen(true);
+      } else if (inexact && !keyedRef.current) {
+        commitTyped();
+      } else if (open && active && (keyedRef.current || active.rank < NO_MATCH)) {
         event.preventDefault();
         select(filtered[activeIndex]);
+      } else {
+        commitTyped();
       }
     } else if (event.key === "Escape") {
-      if (open) {
+      if (listed) {
         event.stopPropagation();
         setOpen(false);
+      }
+      if (onEscape && (!open || ambiguous)) {
+        setSelected(initial);
+        setQuery(initial?.label ?? defaultFreeText ?? "");
+        onEscape();
       }
     }
   };
 
   return (
     <div className="relative">
-      {name ? <input type="hidden" name={name} value={selected?.value ?? ""} /> : null}
+      {name ? (
+        <input
+          type="hidden"
+          name={name}
+          value={selected?.personId ? "" : (selected?.value ?? "")}
+        />
+      ) : null}
+      {personIdName ? (
+        <input type="hidden" name={personIdName} value={selected?.personId ?? ""} />
+      ) : null}
       {freeTextName ? (
-        <input type="hidden" name={freeTextName} value={selected ? "" : query.trim()} />
+        <input
+          type="hidden"
+          name={freeTextName}
+          value={
+            selected
+              ? keepName || selected.personId
+                ? (selected.name ?? selected.label)
+                : ""
+              : query.trim()
+          }
+        />
       ) : null}
       <input
         ref={inputRef}
@@ -212,23 +330,29 @@ export function Combobox({
           setOpen(true);
           setActiveIndex(0);
           keyedRef.current = false;
+          onValue?.(e.target.value, "");
           if (selected && e.target.value !== selected.label) {
             setSelected(null);
             onSelect?.(null);
           }
         }}
         onFocus={() => setOpen(true)}
+        onFocusCapture={onFocus}
         onClick={() => setOpen(true)}
         onBlur={(e) => {
           // A pick-only box returns to its choice; a box accepting typed names keeps its text, and
           // so does an adder, whose no-match note may hold the control that deals with it.
           closeAfterBlur(e.currentTarget, () => {
-            setOpen(false);
+            // Two people of the typed name: the list stays until one is picked.
+            if (!ambiguous) setOpen(false);
             if (!freeTextName && !onPick) setQuery(selected?.label ?? "");
+            else if (!ambiguous && !selected) onCommit?.(query.trim(), null, "leave");
           });
         }}
         onKeyDown={onKeyDown}
         {...aria}
+        {...(invalid || ambiguous ? { "aria-invalid": true } : null)}
+        aria-busy={busy || undefined}
       />
       <span className="pointer-events-none absolute right-3 top-0 flex h-control items-center text-ink-muted">
         <Chevron open={listed} />
@@ -257,6 +381,11 @@ export function Combobox({
           >
             <span aria-hidden="true">+</span>
             {addNew.label}
+          </li>
+        ) : null}
+        {ambiguous ? (
+          <li role="presentation" className="px-3 py-2 text-sm font-medium text-danger">
+            {ambiguousNote}
           </li>
         ) : null}
         {ranked.map(({ option, rank }, index) => (

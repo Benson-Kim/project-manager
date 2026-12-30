@@ -25,6 +25,7 @@ import {
   keepsOnOneLine,
   previewText,
   singleLine,
+  type CellControlSlot,
   type CellEditor,
 } from "./datasheet";
 import { RichTextCell } from "./rich-text-cell";
@@ -99,6 +100,8 @@ interface CellControlProps<Row> {
   display?: React.ReactNode;
   /** Rich text: takes the editor's HTML; resolves true when it was kept. */
   onCommitRich?: (html: string) => Promise<boolean>;
+  /** For `editor.control`. */
+  slot?: Pick<CellControlSlot, "extra" | "onCommit">;
 }
 
 /** What a control prints as: its plain value, with no box, chevron or placeholder. */
@@ -137,6 +140,7 @@ function CellControl<Row>({
   header,
   display,
   onCommitRich,
+  slot,
 }: CellControlProps<Row>) {
   const { lists } = useLookupLists();
   const [adding, setAdding] = useState(false);
@@ -158,6 +162,25 @@ function CellControl<Row>({
     "aria-invalid": invalid || undefined,
     "aria-busy": pending || undefined,
   };
+
+  if (editor.control && slot) {
+    return (
+      <>
+        <div className="print:hidden">
+          {editor.control({
+            ...slot,
+            value,
+            label,
+            placeholder,
+            invalid: invalid ?? false,
+            pending: pending ?? false,
+            onEscape,
+          })}
+        </div>
+        <PrintValue text={value} />
+      </>
+    );
+  }
 
   if (editor.kind === "rich") {
     return (
@@ -299,7 +322,7 @@ export function DatasheetCell<Row>({
   /** The column header (names a rich cell's editor). */
   header?: string;
   /** Resolves true when saved; false restores the row's value. */
-  onSave: (value: string) => Promise<boolean>;
+  onSave: (value: string, extra?: Record<string, string>) => Promise<boolean>;
   onEditList?: () => void;
 }) {
   const { lists } = useLookupLists();
@@ -322,17 +345,25 @@ export function DatasheetCell<Row>({
     if (!saved) focusInvalid();
   };
 
-  const commit = async (next: string) => {
-    if (pending || !isCellChanged(editor.kind, original, next)) return;
+  const held = editor.extra?.(row) ?? {};
+  // A control of the module keeps its own text; a failed save starts it again.
+  const [attempt, setAttempt] = useState(0);
+  const commit = async (next: string, extra?: Record<string, string>) => {
+    const relinked = Object.entries(extra ?? {}).some(([key, v]) => held[key] !== v);
+    if (pending || (!relinked && !isCellChanged(editor.kind, original, next))) return;
     setPending(true);
+    if (extra) setValue(next);
     let saved = false;
     try {
-      saved = await onSave(next);
+      saved = await (extra ? onSave(next, extra) : onSave(next));
     } catch {
       saved = false;
     } finally {
       settle(saved);
-      if (!saved) setValue(original);
+      if (!saved) {
+        setValue(original);
+        setAttempt((n) => n + 1);
+      }
     }
   };
 
@@ -357,6 +388,8 @@ export function DatasheetCell<Row>({
   return (
     <div ref={boxRef} className="contents">
       <CellControl
+        key={editor.control ? `${attempt}:${original}` : undefined}
+        slot={{ extra: held, onCommit: (next, extra) => void commit(next, extra) }}
         editor={editor}
         value={value}
         label={label}
@@ -437,17 +470,20 @@ export function DatasheetAddRow<Row>({
     return () => window.removeEventListener("before-navigate", ask);
   }, [filled]);
 
+  // Starts the module's own controls again on an emptied row.
+  const [added, setAdded] = useState(0);
   const reset = () => {
+    setAdded((n) => n + 1);
     setDraft(fresh);
     setInvalid(new Set());
   };
 
-  const commit = async () => {
-    if (pending || !filled) return;
+  const commit = async (values = draft) => {
+    if (pending || !hasDraft(values, fresh)) return;
     setPending(true);
     let result: ActionResult<unknown>;
     try {
-      result = await onAdd(draft);
+      result = await onAdd(values);
     } catch {
       result = { ok: false, error: { code: "INTERNAL", message: errors.INTERNAL } };
     } finally {
@@ -475,6 +511,15 @@ export function DatasheetAddRow<Row>({
           >
             {edit ? (
               <CellControl
+                key={edit.control ? String(added) : undefined}
+                slot={{
+                  extra: draft,
+                  onCommit: (value, extra, by) => {
+                    const next = { ...draft, [edit.field]: value, ...extra };
+                    setDraft(next);
+                    if (by === "enter") void commit(next);
+                  },
+                }}
                 editor={edit}
                 value={draft[edit.field] ?? ""}
                 label={datasheet.newEntryField(column.header)}

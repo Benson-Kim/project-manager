@@ -83,12 +83,29 @@ describe("Idle sign-out time", () => {
   });
 });
 
+describe("Project menu markers", () => {
+  const table = sql("db/migrations/158_user_preference_section_markers.sql");
+  const getter = sql("db/procs/user-preference/usp_UserPreference_Get.sql");
+  const setter = sql("db/procs/user-preference/usp_UserPreference_SetSectionMarkers.sql");
+
+  it("is on by default in the table and the getter", () => {
+    expect(table).toMatch(/DF_UserPreference_ShowSectionMarkers DEFAULT 1\b/);
+    expect(getter).toMatch(/COALESCE\(p\.ShowSectionMarkers, 1\)/);
+  });
+
+  it("only ever writes the session user's own row", () => {
+    expect(setter).toMatch(/USING \(SELECT @ActorUserId AS UserId\) AS source/);
+    expect(setter).not.toMatch(/@UserId\b/);
+  });
+});
+
 describe("preference setters", () => {
   // The Due soon and Idle sign-out controls save separately, so a user's first two saves can
   // race to create the same row; the key-range lock makes the second one update it instead.
   it.each([
     "db/procs/user-preference/usp_UserPreference_SetDueSoonDays.sql",
     "db/procs/user-preference/usp_UserPreference_SetIdleTimeout.sql",
+    "db/procs/user-preference/usp_UserPreference_SetSectionMarkers.sql",
   ])("%s holds a key-range lock while it upserts", (path) => {
     expect(sql(path)).toMatch(/MERGE app\.UserPreference WITH \(HOLDLOCK\) AS target/);
   });

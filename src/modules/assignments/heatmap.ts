@@ -1,4 +1,4 @@
-import type { Workload, WorkloadCell } from "./schemas/workload";
+import type { Workload, WorkloadCell, WorkloadSplit } from "./schemas/workload";
 
 const DAY_MS = 86_400_000;
 
@@ -12,17 +12,36 @@ export function workloadWindow(today: string, weeks: number): { from: string; to
   return { from: toDay(from), to: toDay(from + (weeks * 7 - 1) * DAY_MS) };
 }
 
+/**
+ * One line under a person: a named project; with no id, either the projects the reader cannot
+ * open ("hidden") or work tied to no project ("work").
+ */
 export interface HeatmapProjectRow {
-  /** Null is the reader's "other commitments": work on projects they cannot open. */
+  key: string;
+  kind: "project" | "hidden" | "work";
   projectId: number | null;
   projectName: string | null;
-  hours: number[];
+  weeks: (WeekLoad | null)[];
+}
+
+/** Work due in one week. Null hours means there is work and none of it is estimated. */
+export interface WeekLoad {
+  hours: number | null;
+  projects: number;
+}
+
+/** How one week's work spreads over projects: all of them, and those other than the current one. */
+export interface WeekShare {
+  projects: number;
+  otherProjects: number;
+  otherHours: number | null;
 }
 
 export interface HeatmapRow {
   personId: number;
   displayName: string;
   cells: (WorkloadCell | null)[];
+  shares: (WeekShare | null)[];
   projects: HeatmapProjectRow[];
 }
 
@@ -31,12 +50,22 @@ export function utilisation(cell: Pick<WorkloadCell, "capacityHours" | "demandHo
   return cell.capacityHours > 0 ? Math.round((cell.demandHours / cell.capacityHours) * 100) : null;
 }
 
+const addHours = (a: number | null, b: number | null) => (a === null ? b : a + (b ?? 0));
+
+const KIND_ORDER = { project: 0, hidden: 1, work: 2 } as const;
+
+const kindOf = (split: Pick<WorkloadSplit, "projectId" | "projectCount">) =>
+  split.projectId !== null ? "project" : split.projectCount > 0 ? "hidden" : "work";
+
 /**
  * The proc's two sets laid out as a grid: one row per person, one column per week, and under
- * each person their hours split by project. Named projects come by name; the "other commitments"
- * row, when there is one, comes last, so it reads as what is left over.
+ * each person their hours split by project. The current project, when given, comes first; named
+ * projects follow by name, then the projects the reader cannot open, then work with no project.
  */
-export function buildHeatmap(workload: Workload): { weeks: string[]; rows: HeatmapRow[] } {
+export function buildHeatmap(
+  workload: Workload,
+  currentProjectId: number | null = null,
+): { weeks: string[]; rows: HeatmapRow[] } {
   const weeks = [
     ...new Set([...workload.cells, ...workload.splits].map((x) => x.weekStart)),
   ].sort();
@@ -48,6 +77,7 @@ export function buildHeatmap(workload: Workload): { weeks: string[]; rows: Heatm
       personId: cell.personId,
       displayName: cell.displayName,
       cells: weeks.map(() => null),
+      shares: weeks.map(() => null),
       projects: [],
     };
     row.cells[column.get(cell.weekStart)!] = cell;
@@ -57,25 +87,39 @@ export function buildHeatmap(workload: Workload): { weeks: string[]; rows: Heatm
   for (const split of workload.splits) {
     const row = rows.get(split.personId);
     if (!row) continue;
-    let project = row.projects.find((p) => p.projectId === split.projectId);
+    const kind = kindOf(split);
+    const key = split.projectId === null ? kind : String(split.projectId);
+    let project = row.projects.find((p) => p.key === key);
     if (!project) {
       project = {
+        key,
+        kind,
         projectId: split.projectId,
         projectName: split.projectName,
-        hours: weeks.map(() => 0),
+        weeks: weeks.map(() => null),
       };
       row.projects.push(project);
     }
-    project.hours[column.get(split.weekStart)!] += split.demandHours;
+    const i = column.get(split.weekStart)!;
+    project.weeks[i] = { hours: split.demandHours, projects: split.projectCount };
+
+    const share = (row.shares[i] ??= { projects: 0, otherProjects: 0, otherHours: null });
+    share.projects += split.projectCount;
+    const elsewhere = split.projectId === null || split.projectId !== currentProjectId;
+    if (split.projectCount > 0 && elsewhere) {
+      share.otherProjects += split.projectCount;
+      share.otherHours = addHours(share.otherHours, split.demandHours);
+    }
   }
 
+  const rank = (p: HeatmapProjectRow) =>
+    p.projectId !== null && p.projectId === currentProjectId ? -1 : KIND_ORDER[p.kind];
   for (const row of rows.values())
-    row.projects.sort((a, b) =>
-      a.projectId === null
-        ? 1
-        : b.projectId === null
-          ? -1
-          : (a.projectName ?? "").localeCompare(b.projectName ?? "") || a.projectId - b.projectId,
+    row.projects.sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (a.projectName ?? "").localeCompare(b.projectName ?? "") ||
+        (a.projectId ?? 0) - (b.projectId ?? 0),
     );
 
   return {
@@ -85,6 +129,10 @@ export function buildHeatmap(workload: Workload): { weeks: string[]; rows: Heatm
     ),
   };
 }
+
+/** The hours of a line over every week shown; null when none of its work is estimated. */
+export const totalHoursOf = (row: HeatmapProjectRow) =>
+  row.weeks.reduce<number | null>((sum, week) => addHours(sum, week?.hours ?? null), null);
 
 /** Hours to one decimal, without a trailing ".0". */
 export const formatHours = (hours: number) => String(Math.round(hours * 10) / 10);

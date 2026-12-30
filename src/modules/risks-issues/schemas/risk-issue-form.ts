@@ -69,6 +69,8 @@ const riskIssueFields = z.object({
   dueDate: dateInput,
   visibilityScope: visibilityScopeSchema.optional(),
   issueType: listChoice,
+  raisedByPersonId: optionalPersonId,
+  reportAuthorPersonId: optionalPersonId,
   raisedBy: z
     .string()
     .trim()
@@ -145,6 +147,8 @@ export function riskIssueFormValues(
     visibilityScope: row.VisibilityScope ?? "Shared",
     issueType: formText(row.IssueType),
     raisedBy: formText(row.RaisedBy),
+    raisedByPersonId: String(row.RaisedByPersonId ?? ""),
+    reportAuthorPersonId: String(row.ReportAuthorPersonId ?? ""),
     reportAuthor: formText(row.ReportAuthor),
     severity: formText(row.Severity),
     impactAnalysis: formText(row.ImpactAnalysis),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPersonId } from "@/modules/people/schemas/person-ref";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { messages } from "@/lib/messages";
@@ -45,6 +46,7 @@ export const noteRowSchema = z.object({
   NotebookId: z.number().int().nullable(),
   Title: z.string().nullable(),
   OwnerName: z.string().nullable(),
+  OwnerPersonId: z.number().int().positive().nullable().optional(),
   StatusKey: z.enum(NOTE_STATUSES).nullable(),
   TargetDate: z.coerce.date().nullable(),
   TagsJson: z.string().nullable(),
@@ -120,6 +122,7 @@ const tags = z
 export const updateNoteSchema = z.object({
   noteId: id,
   title,
+  ownerPersonId: optionalPersonId.optional(),
   ownerName: z
     .string()
     .trim()

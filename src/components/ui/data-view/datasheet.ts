@@ -37,8 +37,26 @@ export interface RichCellView {
  * string — exactly what the record sheet's FormData sends — so the datasheet
  * and the sheet share the same Server Action and validation.
  */
+/** What a module's own cell control is handed (CellEditor.control). */
+export interface CellControlSlot {
+  value: string;
+  /** The fields sent beside the value (CellEditor.extra), as they stand. */
+  extra: Record<string, string>;
+  label: string;
+  placeholder?: string;
+  invalid: boolean;
+  pending: boolean;
+  /** Saves a data cell; on the new-entry row fills the draft, and `by` "enter" adds it. */
+  onCommit: (value: string, extra: Record<string, string>, by: "pick" | "enter" | "leave") => void;
+  onEscape: () => void;
+}
+
 export interface CellEditor<Row> {
   kind: CellKind;
+  /** Form fields the cell sends beside its own, as the row holds them (a person's link). */
+  extra?: (row: Row) => Record<string, string>;
+  /** A module's own control in place of the kind's (a person picker). */
+  control?: (slot: CellControlSlot) => ReactNode;
   /** The form field name (key of the module's form schema). */
   field: string;
   /** The row's value as the input's string: dates "YYYY-MM-DD", ids as digits, "" when empty. */
@@ -92,7 +110,12 @@ export interface DatasheetConfig<Row> {
    * replaced to its update action. The returned record (new RowVer) is merged
    * into the row so the next edit doesn't conflict before the page refreshes.
    */
-  saveCell: (row: Row, field: string, value: string) => Promise<ActionResult<Partial<Row>>>;
+  saveCell: (
+    row: Row,
+    field: string,
+    value: string,
+    extra?: Record<string, string>,
+  ) => Promise<ActionResult<Partial<Row>>>;
   /** The new-entry row; omitted when the viewer can't create here. */
   addRow?: {
     add: (values: Record<string, string>) => Promise<ActionResult<unknown>>;

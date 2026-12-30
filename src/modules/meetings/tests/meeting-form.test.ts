@@ -296,6 +296,7 @@ describe("minutes schemas", () => {
       "action",
       "assignedToStakeholderId",
       "assigneeOther",
+      "assigneePersonId",
       "dueDate",
       "meetingActionItemId",
       "onHoldReason",

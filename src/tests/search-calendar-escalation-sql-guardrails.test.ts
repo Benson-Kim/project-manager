@@ -64,10 +64,11 @@ const SEARCH_EXEMPT: Record<string, string> = {
   "note-tab/usp_NoteTab_Reorder": "reorders pages",
   "note/usp_Note_MoveToNotebook": "moves a note between shelves of the same space",
   "notebook/usp_Notebook_Delete": "takes its notes off the shelf; the notes stay",
-  "person/usp_Person_Delete": "clears to-do assignee links; no person name is indexed",
+  "person/usp_Person_LinkNames": "links stored names to people; no person name is indexed",
+  "person/usp_Person_SyncNames": "renames linked people; no person name is indexed",
+  "person/usp_Person_Unlink": "takes a removed person off records; no person name is indexed",
   "person/usp_Person_Merge": "repoints person links; no person name is indexed",
   "person/usp_Person_Offboard": "clears assignees; no person name is indexed",
-  "person/usp_Person_Update": "renames to-do assignees; no person name is indexed",
   "project/usp_Project_SetCharterEstimate": "copies a figure into the charter",
   "project/usp_Project_SetGovernanceMode": "switches the governance method",
   "project/usp_Project_SetTemplate": "marks a project as a template",
@@ -84,7 +85,6 @@ const SEARCH_EXEMPT: Record<string, string> = {
   "todo-item/usp_TodoItem_Schedule": "places a to-do on the planner",
   "todo-item/usp_TodoRecurrence_Clear": "removes a repeat",
   "todo-item/usp_TodoRecurrence_Set": "sets a repeat",
-  "user/usp_User_Update": "renames the account holder's to-do assignees; no person name is indexed",
 };
 
 function writesTable(sql: string, table: string): boolean {
@@ -169,7 +169,7 @@ describe("search index (ADR-0091)", () => {
       const text = proc(name);
       expect(text, name).toContain("FROM app.SearchDocument AS d");
       expect(text, name).toContain(
-        "dbo.ufn_SearchDocument_CanSee(@ActorRole, @ActorUserId, d.EntityName, d.ProjectId, d.OwnerUserId, d.VisibilityScope) AS see",
+        "dbo.ufn_SearchDocument_CanSee(@ActorRole, @ActorUserId, d.EntityName, d.EntityId, d.ProjectId, d.OwnerUserId, d.VisibilityScope) AS see",
       );
       expect(text, name).toContain("see.CanSee = 1");
       expect(text, name).toContain("(d.ProjectId IS NULL OR p.IsDeleted = 0)");
@@ -188,14 +188,15 @@ describe("search index (ADR-0091)", () => {
     expect(proc("search/usp_Search_Browse")).toMatch(/@Kind\s+NVARCHAR\(50\)/);
   });
 
-  it("shows a record with no project to its creator only, and a to-do to its owner or a Manager", () => {
+  it("shows a record with no project to its creator only, and a to-do by the to-do rule", () => {
     const canSee = flat(proc("search-document/ufn_SearchDocument_CanSee"));
     expect(canSee).toContain(
-      "WHEN @ProjectId IS NULL THEN CASE WHEN @OwnerUserId = @ActorUserId THEN 1 ELSE 0 END",
+      "WHEN @ProjectId IS NULL THEN CASE WHEN @OwnerUserId = @ActorUserId OR todo.IsParty = 1 THEN 1 ELSE 0 END",
     );
     expect(canSee).toContain("WHEN cr.CanRead = 0 THEN 0");
     expect(canSee).toContain("WHEN vis.CanSee = 0 THEN 0");
-    expect(canSee).toContain("AND acc.AccessLevel <> N'Manager' THEN 0");
+    expect(canSee).toContain("WHEN @EntityName = N'todo-item' AND todo.AccessLevel IS NULL THEN 0");
+    expect(canSee).toContain("CROSS APPLY dbo.ufn_TodoItem_AccessLevel(");
   });
 });
 
@@ -227,7 +228,7 @@ describe("project calendar and its feed (ADR-0091)", () => {
     ])
       expect(calendar, section).toContain(`@ProjectId, N'${section}'));`);
     expect(calendar).toContain(
-      "dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ProjectId, x.CreatedBy)",
+      "dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ProjectId, x.CreatedBy, x.AssigneePersonId)",
     );
   });
 

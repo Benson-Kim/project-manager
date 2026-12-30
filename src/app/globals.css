@@ -326,6 +326,9 @@
 /* The desktop sidebar collapsed to an icon rail (html[data-sidebar], see sidebar-state.ts). */
 @custom-variant rail ([data-sidebar="collapsed"] &);
 
+/* The dashboard's project panel hidden (html[data-project-panel], see project-panel-state.ts). */
+@custom-variant panel-off ([data-project-panel="hidden"] &);
+
 body {
   background: var(--surface);
   color: var(--ink);

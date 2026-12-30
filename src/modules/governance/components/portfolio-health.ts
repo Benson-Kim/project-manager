@@ -18,6 +18,21 @@ export function projectRag(row: Pick<PortfolioProjectRow, "ComputedHealthRag">):
   return row.ComputedHealthRag ?? null;
 }
 
+const FINISHED_STATUSES: readonly string[] = ["completed", "cancelled"];
+
+/** Whether a project is still being run. The status list can be edited, so only these two end one. */
+export function isOpenProject(row: { ProjectStatus: string | null }): boolean {
+  return !FINISHED_STATUSES.includes(row.ProjectStatus?.trim().toLowerCase() ?? "");
+}
+
+/** The rows a project list shows: the open ones, unless the finished are asked for too. */
+export function listedProjects(
+  rows: readonly PortfolioProjectRow[],
+  withFinished: boolean,
+): PortfolioProjectRow[] {
+  return withFinished ? [...rows] : rows.filter(isOpenProject);
+}
+
 export function filterByRag(
   rows: readonly PortfolioProjectRow[],
   filter: RagFilter,
@@ -96,9 +111,10 @@ export function currencyTotals(rows: readonly PortfolioProjectRow[]): CurrencyTo
 /**
  * The home strip's five figures, from the rows the person may read. A metric whose module is
  * hidden from them arrives as null and is left out of the sums, never counted as zero. Money is
- * totalled only when it is all in one currency.
+ * totalled only when it is all in one currency. Finished projects count in none of the five.
  */
-export function portfolioKpis(rows: readonly PortfolioProjectRow[], today: Date): PortfolioKpis {
+export function portfolioKpis(all: readonly PortfolioProjectRow[], today: Date): PortfolioKpis {
+  const rows = all.filter(isOpenProject);
   const byCurrency = currencyTotals(rows);
   const mixedCurrencies = byCurrency.length > 1 || rows.some((r) => r.MixedCurrency === true);
   const single = !mixedCurrencies && byCurrency.length === 1 ? byCurrency[0]! : null;

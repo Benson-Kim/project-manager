@@ -71,7 +71,9 @@ describe("markup injection sinks", () => {
     expect(script).toMatch(
       /<script nonce=\{nonce\} dangerouslySetInnerHTML=\{\{ __html: prePaintScript \}\}/,
     );
-    expect(script).toMatch(/export const prePaintScript = themeInitScript \+ sidebarInitScript;/);
+    expect(script).toMatch(
+      /export const prePaintScript = themeInitScript \+ sidebarInitScript \+ projectPanelInitScript;/,
+    );
   });
 
   it("nothing writes markup through innerHTML, outerHTML, insertAdjacentHTML or document.write", () => {

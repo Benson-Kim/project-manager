@@ -125,6 +125,7 @@ describe("assignments repository", () => {
           ProjectId: null,
           ProjectName: "should not show",
           DemandHours: 12,
+          ProjectCount: 2,
         },
       ],
     ]);
@@ -145,6 +146,7 @@ describe("assignments repository", () => {
       projectId: null,
       projectName: null,
       demandHours: 12,
+      projectCount: 2,
     });
   });
 

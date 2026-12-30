@@ -9,6 +9,7 @@ import {
   personFormValues,
   personLabel,
   personRef,
+  pickedPeople,
   pickerChoices,
 } from "../schemas/person-ref";
 
@@ -81,8 +82,8 @@ describe("pickerChoices", () => {
 
   it("lists active people by name, ignoring case", () => {
     expect(pickerChoices(people, null)).toEqual([
-      { value: "1", label: "Adam" },
-      { value: "3", label: "zoe" },
+      { value: "1", label: "Adam", name: "Adam" },
+      { value: "3", label: "zoe", name: "zoe" },
     ]);
   });
 
@@ -283,5 +284,35 @@ describe("personCellSaver: the four list cell rules", () => {
       ok: false,
       error: { code: "CONFLICT", message: "Stale" },
     });
+  });
+});
+
+describe("namesakes and picked people", () => {
+  const person = (personId: number, displayName: string, roleTitle: string | null = null) => ({
+    personId,
+    displayName,
+    isActive: true,
+    roleTitle,
+  });
+
+  it("tells people of one name apart by their details, else by number", () => {
+    expect(
+      pickerChoices([person(1, "Ann Lee", "Analyst"), person(2, "ann lee", "Tester")], null).map(
+        (c) => c.label,
+      ),
+    ).toEqual(["Ann Lee — Analyst", "ann lee — Tester"]);
+    expect(pickerChoices([person(1, "Bo"), person(2, "Bo")], null).map((c) => c.label)).toEqual([
+      "Bo (1)",
+      "Bo (2)",
+    ]);
+  });
+
+  it("sends a picked person by id alone on a new entry", () => {
+    const cell = { field: "owner", personField: "ownerPersonId" };
+    expect(pickedPeople({ owner: "Bo", ownerPersonId: "2" }, cell)).toEqual({
+      owner: "",
+      ownerPersonId: "2",
+    });
+    expect(pickedPeople({ owner: "Bo", ownerPersonId: "" }, cell).owner).toBe("Bo");
   });
 });

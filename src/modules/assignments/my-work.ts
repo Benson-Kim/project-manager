@@ -1,4 +1,5 @@
-import type { Assignment } from "./schemas/assignment";
+import { richTextToPlain } from "@/lib/rich-text/plain-text";
+import { assignmentHref, type Assignment } from "./schemas/assignment";
 
 export const MY_WORK_GROUPS = ["overdue", "today", "thisWeek", "later", "noDate"] as const;
 
@@ -44,4 +45,52 @@ export function groupMyWork(
     const items = groups.get(group);
     return items ? [{ group, items: items.sort(byDueThenName) }] : [];
   });
+}
+
+/** A tag the stored title's length limit cut in half, which would otherwise show as typed. */
+const CUT_TAG = /<\/?[a-z][^<>]*$/i;
+
+/**
+ * A piece of work's title as words. Only a risk's title is rich text (its description, cut to
+ * length); in every other title a "<" is something the person typed.
+ */
+export function plainTitle({ entityName, workTitle }: Assignment): string {
+  return entityName === "app.RiskIssue"
+    ? richTextToPlain(workTitle.replace(CUT_TAG, "")).trim()
+    : workTitle;
+}
+
+/** The most rows the read returns; a full answer may be short of work, so counts are not made. */
+export const MY_WORK_LIMIT = 500;
+const NEXT_PER_PROJECT = 2;
+
+export interface ProjectWork {
+  open: number;
+  overdue: number;
+  /** The soonest due, to open from a summary. */
+  next: { id: number; title: string; href: string }[];
+}
+
+export function myWorkByProject(
+  assignments: readonly Assignment[],
+  today: string,
+): Record<number, ProjectWork> | null {
+  if (assignments.length >= MY_WORK_LIMIT) return null;
+  const byProject: Record<number, ProjectWork> = {};
+  for (const { group, items } of groupMyWork(assignments, today)) {
+    for (const item of items) {
+      if (item.projectId === null) continue;
+      const work = (byProject[item.projectId] ??= { open: 0, overdue: 0, next: [] });
+      work.open += 1;
+      if (group === "overdue") work.overdue += 1;
+      if (work.next.length < NEXT_PER_PROJECT) {
+        work.next.push({
+          id: item.assignmentId,
+          title: plainTitle(item),
+          href: assignmentHref(item),
+        });
+      }
+    }
+  }
+  return byProject;
 }

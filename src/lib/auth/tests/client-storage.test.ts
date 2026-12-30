@@ -56,6 +56,7 @@ describe("clearClientSessionState", () => {
       "wbs-collapsed:99": "false",
       "wbs-chart:99": '{"pan":0}',
       theme: "dark",
+      "pm:section-seen": '{"users":{}}',
     });
 
     vi.stubGlobal("BroadcastChannel", FakeBroadcastChannel);
@@ -79,6 +80,7 @@ describe("clearClientSessionState", () => {
     expect(localStorage.getItem("wbs-collapsed:99")).toBeNull();
     expect(localStorage.getItem("wbs-chart:99")).toBeNull();
     expect(localStorage.getItem("theme")).toBe("dark");
+    expect(localStorage.getItem("pm:section-seen")).toBe('{"users":{}}');
   });
 
   it("continues clearing remaining keys if one storage backend throws", () => {

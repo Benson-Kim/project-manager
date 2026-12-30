@@ -8,7 +8,8 @@ import {
   setProjectGovernanceMode,
   updateGovernanceSettings,
 } from "../repository/governance-settings";
-import { listHealthCauses } from "../repository/portfolio-health";
+import { healthAnswer } from "../components/health-answer";
+import { getProjectHealthSummary, listHealthCauses } from "../repository/portfolio-health";
 import { createLesson, deleteLesson, updateLesson } from "../repository/lessons";
 import {
   createProductDescription,
@@ -419,5 +420,11 @@ export const listHealthCausesAction = action({
   schema: listHealthCausesInput,
   permission: "projects:read",
   licence: "read",
-  handler: (input, ctx) => listHealthCauses(input.projectId, ctx.session.userId),
+  handler: async (input, ctx) => {
+    const [summary, causes] = await Promise.all([
+      getProjectHealthSummary(input.projectId, ctx.session.userId),
+      listHealthCauses(input.projectId, ctx.session.userId),
+    ]);
+    return healthAnswer(summary, causes);
+  },
 });

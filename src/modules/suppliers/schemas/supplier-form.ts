@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { personCell, optionalPersonId } from "@/modules/people/schemas/person-ref";
 import { isCalendarDay } from "@/lib/day-input";
 import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { datesInOrder, datesWere, storedDates } from "@/lib/date-range";
@@ -33,6 +34,7 @@ const supplierFields = z.object({
   projectId: z.coerce.number().int().positive(),
   supplierName: z.string().trim().min(1, messages.suppliers.supplierNameRequired).max(255),
   contactPerson: optionalText(255),
+  contactPersonId: optionalPersonId,
   emailAddress: z
     .string()
     .trim()
@@ -82,6 +84,7 @@ export function supplierFormValues(row: SupplierRow): FormValues {
     projectId: String(row.ProjectId),
     supplierName: row.SupplierName,
     contactPerson: formText(row.ContactPerson),
+    contactPersonId: String(row.ContactPersonId ?? ""),
     emailAddress: formText(row.EmailAddress),
     contractStartDate: toDateInput(row.ContractStartDate),
     contractEndDate: toDateInput(row.ContractEndDate),
@@ -97,3 +100,11 @@ export function supplierFormValues(row: SupplierRow): FormValues {
     postalCode: formText(row.PostalCode),
   };
 }
+
+export const SUPPLIER_CONTACT = personCell<SupplierRow>({
+  field: "contactPerson",
+  personField: "contactPersonId",
+  personId: (row) => row.ContactPersonId,
+  personName: (row) => (row.ContactPersonId ? row.ContactPerson : null),
+  text: (row) => row.ContactPerson,
+});

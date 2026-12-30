@@ -28,7 +28,8 @@ import type { ColumnLabel, RegisterColumn } from "@/lib/custom-columns/register"
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
-import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import { personColumn } from "@/modules/people/components/person-cell";
+import { personCellSaver, pickedPeople } from "@/modules/people/schemas/person-ref";
 import type { AddNew } from "@/components/ui/form/adding-combobox";
 import { useAddingProjects } from "@/modules/projects/components/project-combobox";
 import type { ProjectPicker } from "@/modules/projects/project-options";
@@ -89,12 +90,10 @@ export function RequesterLine({ row }: { row: DailyActivityRow }) {
 export function buildColumns(projects: ProjectPicker & { addNew?: AddNew }): DataViewColumn<Row>[] {
   return [
     projectColumn<Row>({ priority: 1, ...projects }),
-    textColumn({
+    personColumn(DAILY_ACTIVITY_REQUESTER, {
       key: "Requester",
       header: M.requester,
       priority: 2,
-      field: DAILY_ACTIVITY_REQUESTER.field,
-      value: DAILY_ACTIVITY_REQUESTER.label,
       placeholder: P.requester,
       maxLength: 255,
     }),
@@ -293,7 +292,12 @@ export function DailyActivitiesView({
       datasheet={{
         canEditRow,
         saveCell,
-        addRow: canCreate ? { add: (values) => createDailyActivityAction(values) } : undefined,
+        addRow: canCreate
+          ? {
+              add: (values) =>
+                createDailyActivityAction(pickedPeople(values, DAILY_ACTIVITY_REQUESTER)),
+            }
+          : undefined,
       }}
       columnSettings={
         columnSpace

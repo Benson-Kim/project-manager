@@ -24,7 +24,7 @@ describe("todo alert SQL review guardrails", () => {
 
     expect(push).toContain("ON r.RoleId = u.RoleId");
     expect(push).toContain(
-      "CROSS APPLY dbo.ufn_TodoItem_AccessLevel(r.Name, s.UserId, t.ProjectId, t.CreatedBy) AS acc",
+      "CROSS APPLY dbo.ufn_TodoItem_AccessLevel(r.Name, s.UserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc",
     );
     expect(push).toContain("AND acc.AccessLevel IS NOT NULL");
   });

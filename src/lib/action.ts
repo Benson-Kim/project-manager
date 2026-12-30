@@ -64,7 +64,9 @@ export interface ActionOptions<TSchema extends z.ZodType, TOutput> {
   /** "read" for an action that changes no shared data: it keeps working while the licence is inactive. */
   licence?: "read";
   /** This action's own words for a refusal whose shared copy would not say what to do about it. */
-  refusals?: Partial<Record<AppErrorCode, string>>;
+  refusals?: Partial<
+    Record<AppErrorCode, string | ((input: z.output<TSchema>, reason: string) => string)>
+  >;
   handler: (input: z.output<TSchema>, ctx: ActionContext) => Promise<TOutput>;
 }
 
@@ -187,6 +189,7 @@ export function action<TSchema extends z.ZodType, TOutput>(
         return { ok: false, error: { code, message: copy ?? failureMessage(code, reference) } };
       };
 
+      let refused: z.output<TSchema> | undefined;
       try {
         // 2. Authenticate, then throttle (ADR-0031: a fixed window of actions per
         // user and minute), before anything parses the input: validating runs
@@ -210,6 +213,8 @@ export function action<TSchema extends z.ZodType, TOutput>(
             error: { code: "VALIDATION", message: messages.errors.VALIDATION, fieldErrors },
           };
         }
+
+        refused = parsed.data;
 
         // 3b. Authorise the global role (ADR-0021). What the actor may do inside a
         // project is the procs' call: they throw FORBIDDEN_ROW, mapped below.
@@ -244,7 +249,14 @@ export function action<TSchema extends z.ZodType, TOutput>(
       } catch (err) {
         if (isRedirectLike(err)) throw err;
         const code = err instanceof AppError ? err.code : "INTERNAL";
-        return fail(code, detailOf(err), databaseFailureMessage(err) ?? options.refusals?.[code]);
+        const refusal = options.refusals?.[code];
+        const copy =
+          typeof refusal !== "function"
+            ? refusal
+            : refused === undefined
+              ? undefined
+              : refusal(refused, err instanceof Error ? err.message : "");
+        return fail(code, detailOf(err), databaseFailureMessage(err) ?? copy);
       }
     });
   };

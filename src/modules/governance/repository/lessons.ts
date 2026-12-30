@@ -75,6 +75,8 @@ export async function createLesson(
     IdentifiedAsRisk: input.identifiedAsRisk,
     RiskIssueId: input.riskIssueId ?? null,
     ActionOwner: input.actionOwner,
+    ActionOwnerPersonId: input.actionOwnerPersonId,
+    LoggedByPersonId: input.loggedByPersonId,
     ActionStatus: input.actionStatus,
     ActorUserId: actorUserId,
   });
@@ -101,6 +103,8 @@ export async function updateLesson(
     IdentifiedAsRisk: input.identifiedAsRisk,
     RiskIssueId: input.riskIssueId ?? null,
     ActionOwner: input.actionOwner,
+    ActionOwnerPersonId: input.actionOwnerPersonId,
+    LoggedByPersonId: input.loggedByPersonId,
     ActionStatus: input.actionStatus,
     ActorUserId: actorUserId,
   });

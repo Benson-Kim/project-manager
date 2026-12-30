@@ -67,7 +67,7 @@ export function useDrawingSave<TDrawing>({
     maxJsonLength: maxLength,
     autosaveMs: AUTOSAVE_MS,
     persist,
-    onSaved: () => notifySaved(),
+    onSaved: (source) => notifySaved(undefined, source),
   });
 
   // Ctrl+S and the desktop app's Save write the drawing now, without waiting for the autosave.

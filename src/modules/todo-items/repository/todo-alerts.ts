@@ -15,7 +15,7 @@ import {
 
 /**
  * TodoAlert repository — stored procedures only.
- * One TodoAlert per TodoItem (1:1, enforced by UQ_TodoAlert_TodoItem in DB).
+ * One TodoAlert per to-do and recipient (UQ_TodoAlert_TodoItem_Recipient).
  */
 
 /** Input schema for snooze (validated before the proc call). */
@@ -104,7 +104,7 @@ export async function deleteTodoAlert(
 
 /**
  * Returns the single active TodoAlert for the given TodoItemId, or null if none.
- * Uses usp_TodoAlert_List with TodoItemId filter (1:1 relationship; returns ≤ 1 row).
+ * Uses usp_TodoAlert_List with TodoItemId filter, whose first row is the actor's own, else the shared one.
  */
 export async function getTodoAlertByTodoItemId(
   todoItemId: number,

@@ -29,6 +29,7 @@ function toProcParams(input: CreateParkingLotItemParsed) {
     Status: input.status ?? null,
     FollowUpActions: input.followUpActions ?? null,
     Owner: input.owner ?? null,
+    OwnerPersonId: input.ownerPersonId ?? null,
   };
 }
 

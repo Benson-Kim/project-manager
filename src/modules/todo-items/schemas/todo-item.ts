@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ListSort } from "@/lib/list-params";
-import { actorAccessFields } from "@/lib/auth/actor-access";
+import { actorAccessFields, actorAccessSchema } from "@/lib/auth/actor-access";
 import { LOCAL_WALL_CLOCK } from "@/lib/local-time";
 import { listValue, type LookupListKey } from "@/lib/lookup-lists";
 import { registerCellsSchema } from "@/lib/custom-columns/register";
@@ -65,6 +65,8 @@ export const todoItemRowSchema = z.object({
    * subscription link a calendar app reads, or added as a file since its last change.
    */
   InMyCalendar: z.boolean().default(false),
+  /** The reader's level on this to-do (usp_TodoItem_GetById only). */
+  ActorAccess: actorAccessSchema.optional(),
 });
 
 export type TodoItemRow = z.infer<typeof todoItemRowSchema>;

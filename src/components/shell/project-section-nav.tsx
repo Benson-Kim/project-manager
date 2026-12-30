@@ -3,9 +3,9 @@
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import { Chevron } from "@/components/ui/chevron";
-import { projects as projectsMessages } from "@/lib/messages/projects";
+import { projects as projectsMessages, sectionMarkers } from "@/lib/messages/projects";
 import {
   isCurrentSection,
   isGroupActive,
@@ -14,8 +14,17 @@ import {
   sectionLinkHref,
   sectionRuns,
   visibleSectionGroups,
+  type ProjectSection,
   type ProjectSectionGroup,
 } from "./project-sections";
+import {
+  MarkerDescriptions,
+  MarkerKey,
+  SectionMarker,
+  markerDescriptionId,
+} from "./section-marker";
+import { groupMarkerState, type PageMarkerState } from "./section-markers";
+import { useSectionMarkers } from "./use-section-markers";
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -43,6 +52,24 @@ const linkClass = (current: boolean, nested: boolean) =>
   ].join(" ");
 
 // ---------------------------------------------------------------------------
+// Markers
+// ---------------------------------------------------------------------------
+
+interface Markers {
+  /** Base id of the hidden descriptions. */
+  base: string;
+  stateOf: (segment: string) => PageMarkerState | null;
+}
+
+function pageProps(markers: Markers | null, section: ProjectSection) {
+  const state = markers?.stateOf(section.segment) ?? null;
+  return {
+    state,
+    describedBy: markers && state ? markerDescriptionId(markers.base, "page", state) : undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Group trigger button
 // ---------------------------------------------------------------------------
 
@@ -55,7 +82,9 @@ function GroupTrigger({
   triggerRef,
   onToggle,
   onClose,
+  markers,
 }: {
+  markers: Markers | null;
   group: ProjectSectionGroup;
   projectId: number;
   pathname: string;
@@ -77,19 +106,27 @@ function GroupTrigger({
   if (only) {
     const section = only;
     const current = isCurrentSection(pathname, projectId, section);
+    const { state, describedBy } = pageProps(markers, section);
     return (
       <li className="shrink-0">
         <Link
           href={sectionHref(projectId, section)}
           aria-current={current ? "page" : undefined}
+          aria-describedby={describedBy}
+          data-help={state ? sectionMarkers.page[state] : undefined}
           className={pillClass(current, false)}
           onClick={onClose}
         >
           {section.label}
+          {markers ? <SectionMarker state={state} onPrimary={current} /> : null}
         </Link>
       </li>
     );
   }
+
+  const summary = groupMarkerState(
+    group.sections.flatMap((section) => markers?.stateOf(section.segment) ?? []),
+  );
 
   return (
     <li className="shrink-0">
@@ -98,10 +135,15 @@ function GroupTrigger({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
+        aria-describedby={
+          markers && summary ? markerDescriptionId(markers.base, "group", summary) : undefined
+        }
+        title={summary ? sectionMarkers.group[summary] : undefined}
         onClick={onToggle}
         className={pillClass(active, open)}
       >
         {group.label}
+        {markers ? <SectionMarker state={summary} onPrimary={active || open} /> : null}
         <Chevron open={open} />
       </button>
     </li>
@@ -169,7 +211,11 @@ export function ProjectSectionNav({
   projectId,
   governanceMode,
   allowedSections,
+  userId,
+  showMarkers = false,
 }: {
+  userId?: number;
+  showMarkers?: boolean;
   projectId: number;
   governanceMode: string;
   allowedSections?: Readonly<Record<string, boolean>>;
@@ -182,6 +228,19 @@ export function ProjectSectionNav({
   const searchParams = useSearchParams();
   const financialId = pathname.includes("/financials/") ? searchParams.get("f") : null;
   const navRef = useRef<HTMLElement>(null);
+  const markerBase = useId();
+  const markersOn = showMarkers && userId !== undefined;
+  const openSegment =
+    groups
+      .flatMap((group) => group.sections)
+      .find((section) => isCurrentSection(pathname, projectId, section))?.segment ?? null;
+  const stateOf = useSectionMarkers({
+    projectId,
+    userId: userId ?? 0,
+    enabled: markersOn,
+    openSegment,
+  });
+  const markers: Markers | null = markersOn ? { base: markerBase, stateOf } : null;
 
   // One ref per group so we can read the trigger's viewport position.
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -294,9 +353,11 @@ export function ProjectSectionNav({
             }}
             onToggle={() => dispatch({ type: "toggle", key: group.key })}
             onClose={() => dispatch({ type: "close" })}
+            markers={markers}
           />
         ))}
       </ul>
+      {markers ? <MarkerDescriptions base={markers.base} /> : null}
 
       {/* Panels are portalled to <body> so they are never clipped by any
           ancestor overflow or stacking context. Position is computed from the
@@ -327,15 +388,18 @@ export function ProjectSectionNav({
             {sectionRuns(group.sections).map((run) => {
               const links = run.sections.map((section) => {
                 const current = isCurrentSection(pathname, projectId, section);
+                const { state, describedBy } = pageProps(markers, section);
                 return (
                   <Link
                     key={section.segment}
                     href={sectionLinkHref(projectId, section, financialId)}
                     aria-current={current ? "page" : undefined}
+                    aria-describedby={describedBy}
                     className={linkClass(current, !!run.subgroup)}
                     onClick={() => dispatch({ type: "close" })}
                   >
                     {section.label}
+                    {markers ? <SectionMarker state={state} /> : null}
                   </Link>
                 );
               });
@@ -358,6 +422,9 @@ export function ProjectSectionNav({
                 </div>
               );
             })}
+            {group.sections.some((section) => markers?.stateOf(section.segment)) ? (
+              <MarkerKey />
+            ) : null}
           </div>,
           document.body,
         );

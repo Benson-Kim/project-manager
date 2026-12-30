@@ -33,6 +33,8 @@ import {
   updateStakeholderAction,
   deleteStakeholderAction,
   placeStakeholderAction,
+  listTeamCandidatesAction,
+  ensureTeamStakeholderAction,
 } from "../actions";
 
 function dbRow(overrides: Record<string, unknown> = {}) {
@@ -223,5 +225,53 @@ describe("stakeholders actions", () => {
     });
     // project-scoped route; sheet calls router.refresh() — no static revalidatePath
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("stakeholders for team members", () => {
+  beforeEach(() => {
+    session = { userId: 7, username: "pm", role: "User" };
+    execProc.mockReset();
+  });
+
+  it("names the person when a team member's name is refused", async () => {
+    execProc.mockRejectedValue(new AppError("DUPLICATE", "That name is on the project team"));
+    const fd = new FormData();
+    fd.set("projectId", "2");
+    fd.set("firstName", "Peter");
+    fd.set("lastName", "Otieno");
+    const result = await createStakeholderAction(fd);
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        code: "DUPLICATE",
+        message:
+          "Peter Otieno is on the project team. Pick them from a list of people, or type an email: theirs, or the other person's.",
+      },
+    });
+  });
+
+  it("offers candidates by name and person id", async () => {
+    execProc.mockResolvedValue([{ PersonId: 4, DisplayName: "Peter Otieno" }]);
+    await expect(listTeamCandidatesAction({ projectId: 2 })).resolves.toEqual({
+      ok: true,
+      data: [{ personId: 4, name: "Peter Otieno" }],
+    });
+    expect(execProc).toHaveBeenCalledWith("usp_Stakeholder_ListTeamCandidates", {
+      ProjectId: 2,
+      ActorUserId: 7,
+    });
+  });
+
+  it("returns only what a picker needs for a picked member, as the signed-in user", async () => {
+    execProc.mockResolvedValue([{ StakeholderId: 9, FirstName: "Peter", LastName: "Otieno" }]);
+    await expect(
+      ensureTeamStakeholderAction({ projectId: 2, personId: 4, actorUserId: 1 }),
+    ).resolves.toEqual({ ok: true, data: { stakeholderId: 9, name: "Peter Otieno" } });
+    expect(execProc).toHaveBeenCalledWith("usp_Stakeholder_EnsureForMember", {
+      ProjectId: 2,
+      PersonId: 4,
+      ActorUserId: 7,
+    });
   });
 });

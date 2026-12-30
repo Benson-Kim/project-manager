@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { governance } from "@/lib/messages/governance";
-import { HEALTH_AREAS, HEALTH_CAUSES } from "@/modules/governance/schemas/portfolio";
+import {
+  HEALTH_AREAS,
+  HEALTH_CAUSES,
+  HIGH_BURN_PCT,
+  OVER_BURN_PCT,
+} from "@/modules/governance/schemas/portfolio";
 import { STATUS_COMPLETION } from "@/modules/key-deliverables/schemas/wbs";
 
 const code = (path: string) =>
@@ -37,5 +42,10 @@ describe("progress and health rules shown in Settings", () => {
     const drift = /MAX\(x\.Amount\) \* 0\.(\d+)/.exec(body)?.[1];
     expect(governance.causes.kinds["high-burn"]).toContain(`${Number(burn)}%`);
     expect(governance.causes.kinds["budget-drift"]).toContain(`${Number(drift)}%`);
+    expect(Number(burn)).toBe(HIGH_BURN_PCT);
+    expect(body).toContain(`m.BurnPct > ${OVER_BURN_PCT} OR`);
+    const causes = code("db/procs/project/usp_Project_HealthCauses.sql");
+    expect(causes).toContain(`@BurnPct > ${OVER_BURN_PCT} THEN 'over-budget'`);
+    expect(causes).toContain(`WHERE @BurnPct > ${HIGH_BURN_PCT}`);
   });
 });

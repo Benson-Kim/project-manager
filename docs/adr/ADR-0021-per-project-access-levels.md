@@ -54,9 +54,14 @@ modules with no row-level check at all.
   Reads need Viewer; deletes need Manager. List procs assert Viewer when given
   a project; across projects they filter to the actor's projects (Admins see
   all).
-- **To-dos are personal.** In `usp_TodoItem_AssertAccess`:
-  - The owner holds Manager on a project-less to-do.
-  - Anyone else needs Manager in the to-do's project.
+- **To-dos are personal.** `dbo.ufn_TodoItem_AccessLevel` holds the rule; `usp_TodoItem_AssertAccess`,
+  the list procs and search share it:
+  - The owner holds Manager on a project-less to-do, and their project level on one in a project.
+  - The to-do project's Managers, and Admins, hold Manager.
+  - The assignee (the person record linked to the account, never a name or email) holds their
+    project level, or Contributor on a project-less to-do. They may not delete it below Manager,
+    move it to another project or out of its project, or see alerts that are not theirs.
+  - Anyone else has no access. Section denials and external visibility apply on top.
 - **Creating a project** is open to every User. `usp_Project_Create` makes the
   creator the project's ProjectManager with Manager access, so a new project
   always has someone who can manage it. Admins aren't auto-assigned.

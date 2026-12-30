@@ -19,7 +19,8 @@ import {
   projectTemplates as projectTemplatesMessages,
   projects as projectsMessages,
 } from "@/lib/messages/projects";
-import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import { personColumn } from "@/modules/people/components/person-cell";
+import { personCellSaver, pickedPeople } from "@/modules/people/schemas/person-ref";
 import { ProjectHealthBadges } from "@/components/ui/project-health-badges";
 import type { PortfolioProjectRow } from "@/modules/governance/schemas/portfolio";
 
@@ -140,12 +141,10 @@ export const projectColumns: DataViewColumn<Row>[] = [
     placeholder: P.priority,
     render: (r) => <PriorityBadge value={r.ProjectPriority} />,
   }),
-  textColumn({
+  personColumn(PROJECT_MANAGER, {
     key: "ProjectManager",
     header: projectsMessages.manager,
     priority: 2,
-    field: PROJECT_MANAGER.field,
-    value: PROJECT_MANAGER.label,
     placeholder: P.manager,
     maxLength: 255,
     render: (r) => <ManagerName row={r} />,
@@ -295,7 +294,9 @@ export function ProjectsView({
       datasheet={{
         canEditRow,
         saveCell: saveProjectCell,
-        addRow: canCreate ? { add: (values) => createProjectAction(values) } : undefined,
+        addRow: canCreate
+          ? { add: (values) => createProjectAction(pickedPeople(values, PROJECT_MANAGER)) }
+          : undefined,
       }}
       renderToolbar={(viewToggle) => (
         <ProjectsToolbar>

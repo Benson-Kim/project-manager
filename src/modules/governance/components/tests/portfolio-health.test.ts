@@ -11,6 +11,7 @@ vi.mock("../../actions", () => ({
   createLessonAction: vi.fn(),
 }));
 
+import { LiveAnnouncer } from "@/components/ui/announcer";
 import type { PortfolioProjectRow } from "../../schemas/portfolio";
 import { messages } from "@/lib/messages";
 import {
@@ -227,10 +228,14 @@ describe("health markup", () => {
 
   it("the dashboard strip links each watchlist project to its overview", () => {
     const html = renderToStaticMarkup(
-      React.createElement(PortfolioHealthStrip, {
-        rows: [row({ ProjectId: 12, ProjectName: "Apollo", ComputedHealthRag: "Red" })],
-        today: "2026-12-10",
-      }),
+      React.createElement(
+        LiveAnnouncer,
+        null,
+        React.createElement(PortfolioHealthStrip, {
+          rows: [row({ ProjectId: 12, ProjectName: "Apollo", ComputedHealthRag: "Red" })],
+          today: "2026-12-10",
+        }),
+      ),
     );
     expect(html).toContain('href="/projects/12"');
     expect(html).toContain("Portfolio health");
