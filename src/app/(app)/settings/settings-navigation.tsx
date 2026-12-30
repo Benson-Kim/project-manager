@@ -38,6 +38,11 @@ export function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
       label: settings.general,
       testId: "settings-general-link",
     },
+    {
+      href: "/settings/scoring",
+      label: settings.scoring.title,
+      testId: "scoring-link",
+    },
     ...(isAdmin ? adminTabs : []),
     {
       href: "/settings/people",

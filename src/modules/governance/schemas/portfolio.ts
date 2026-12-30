@@ -125,6 +125,18 @@ export const HEALTH_CAUSES = [
 ] as const;
 export type HealthCauseKind = (typeof HEALTH_CAUSES)[number];
 
+/** The causes by the area of the project they speak for, and the colour each one gives. */
+export const HEALTH_AREAS = [
+  { area: "schedule", red: ["overdue-milestone"], amber: ["overdue-item"] },
+  { area: "budget", red: ["over-budget"], amber: ["high-burn", "budget-drift"] },
+  { area: "risks", red: [], amber: ["high-risk"] },
+  { area: "report", red: ["report-red"], amber: ["report-amber"] },
+] as const satisfies readonly {
+  area: string;
+  red: readonly HealthCauseKind[];
+  amber: readonly HealthCauseKind[];
+}[];
+
 /** One record behind a project's health colour, as usp_Project_HealthCauses returns it. */
 export const healthCauseSchema = z.object({
   Cause: z.enum(HEALTH_CAUSES),

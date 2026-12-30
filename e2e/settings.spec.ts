@@ -49,3 +49,23 @@ test("idle sign-out: the user picks Never, then 8 hours, and the choice survives
     await chooseIdleTimeout(page, DEFAULT_IDLE_TIMEOUT_MINUTES);
   }
 });
+
+test("progress and health: Settings shows the weights and the health rules by area", async ({
+  page,
+}) => {
+  const L = messages.settings.scoring;
+  await page.goto("/settings");
+  await closeAlarmToast(page);
+  await page.getByTestId("scoring-link").click();
+  await expect(page).toHaveURL(/\/settings\/scoring$/);
+  await expect(page.getByRole("heading", { level: 1, name: L.title })).toBeVisible();
+  await expect(
+    page.getByTestId("scoring-status").getByRole("row", { name: "In Progress 50%" }),
+  ).toBeVisible();
+  await expect(page.getByTestId("scoring-rollup-modes").getByRole("row")).toHaveCount(5);
+  await expect(page.getByTestId("scoring-health-areas").getByRole("row")).toHaveCount(5);
+  const axe = await new AxeBuilder({ page }).include("main").analyze();
+  expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual(
+    [],
+  );
+});
