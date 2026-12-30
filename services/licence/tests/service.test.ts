@@ -583,7 +583,7 @@ describe("licence service HTTP surface", () => {
     expect(html).not.toMatch(/<script>|<style|\sstyle=|\son[a-z]+=/i);
     const style = await t.handle(new Request("https://licence.test/admin.css"));
     expect(style.headers.get("content-type")).toContain("text/css");
-    expect(await style.text()).not.toMatch(/url\(|@import/);
+    expect(await style.text()).not.toMatch(/url\((?!"\/admin-assets\/)|@import/);
     const script = await (await t.handle(new Request("https://licence.test/admin.js"))).text();
     expect(script).not.toMatch(
       /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|localStorage|sessionStorage/,

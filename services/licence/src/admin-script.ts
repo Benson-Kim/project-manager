@@ -3,7 +3,7 @@ import type { ConsentRecord, FeedbackRecord, LicenceEvent, TesterSummary } from 
 /** Runs in the browser; sent as text, so it can use nothing from this module. */
 export function adminScript(): void {
   type Tone = "good" | "warn" | "bad" | "";
-  type Filter = "all" | "active" | "unused" | "attention";
+  type SortKey = "customer" | "kind" | "activation" | "feedback";
 
   class RequestError extends Error {
     constructor(readonly status: number) {
@@ -23,12 +23,16 @@ export function adminScript(): void {
 
   let token = "";
   let testers: TesterSummary[] = [];
-  let filter: Filter = "all";
+  let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
+  let page = 1;
   let shown: string | null = null;
 
   const byId = <T extends HTMLElement = HTMLElement>(id: string) =>
     document.getElementById(id) as T;
   const search = byId<HTMLInputElement>("search");
+  const activationFilter = byId<HTMLSelectElement>("filter-activation");
+  const kindFilter = byId<HTMLSelectElement>("filter-kind");
+  const pageSize = byId<HTMLSelectElement>("page-size");
   const details = byId<HTMLDialogElement>("details");
   const issueDialog = byId<HTMLDialogElement>("issue");
 
@@ -48,7 +52,16 @@ export function adminScript(): void {
     button.addEventListener("click", onClick);
     return button;
   };
-  const badge = (text: string, tone: Tone) => make("span", `badge ${tone}`.trim(), text);
+  const icon = (name: string) => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", `#i-${name}`);
+    svg.append(use);
+    return svg;
+  };
+  const pill = (text: string, tone: Tone) => make("span", `pill ${tone}`.trim(), text);
 
   const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { dateStyle: "medium" });
   const moment = (ms: number) =>
@@ -101,97 +114,281 @@ export function adminScript(): void {
     licence.machineHash !== null &&
     activation.activatedAt !== null &&
     activation.confirmedAt === null;
-  const matches: Record<Filter, (t: TesterSummary) => boolean> = {
+  const matches: Record<string, (t: TesterSummary) => boolean> = {
     all: () => true,
-    active: (t) => t.licence.machineHash !== null,
+    activated: (t) => t.licence.machineHash !== null,
     unused: (t) => t.licence.machineHash === null,
     attention: (t) => t.activation.refusals > 0 || unconfirmed(t),
   };
-  const filterNames: Record<Filter, string> = {
-    all: "All",
-    active: "Activated",
-    unused: "Not activated",
-    attention: "Needs a look",
+  const kinds = { full: "Full", free: "Free", trial: "Trial" };
+  const activatedAt = ({ licence, activation }: TesterSummary) =>
+    licence.kind === "trial" ? licence.startsAt : activation.activatedAt;
+
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const sortValues: Record<SortKey, (t: TesterSummary) => string | number | null> = {
+    customer: nameOf,
+    kind: (t) => kinds[t.licence.kind],
+    activation: (t) => (t.licence.machineHash === null ? null : activatedAt(t)),
+    feedback: (t) => t.feedbackCount,
   };
+  /** Blanks always go last; ties keep the list's own order, newest first. */
+  function sorted(list: TesterSummary[]): TesterSummary[] {
+    if (!sort) return list;
+    const value = sortValues[sort.key];
+    const sign = sort.dir === "asc" ? 1 : -1;
+    return [...list].sort((x, y) => {
+      const a = value(x);
+      const b = value(y);
+      if (a === null || b === null) return Number(a === null) - Number(b === null);
+      return sign * (typeof a === "number" ? a - Number(b) : collator.compare(a, String(b)));
+    });
+  }
 
   function licenceCell(t: TesterSummary): Node[] {
-    const kinds = { full: "Full", free: "Free", trial: "Trial" };
     const { expiresAt } = t.licence;
     const end =
       expiresAt === null ? "No end date" : `${ended(t) ? "Ended" : "Ends"} ${day(expiresAt)}`;
     return [
-      badge(kinds[t.licence.kind], ""),
-      ...(ended(t) ? [badge("Ended", "bad")] : []),
+      ended(t)
+        ? pill(`${kinds[t.licence.kind]}, ended`, "bad")
+        : make("span", "main", kinds[t.licence.kind]),
       make("span", "sub", end),
     ];
   }
 
   function activationCell(t: TesterSummary): Node[] {
     const { licence, activation } = t;
-    const refused =
-      activation.refusals > 0
-        ? [badge(`Refused on another PC: ${activation.refusals}`, "bad")]
-        : [];
-    if (licence.machineHash === null) return [badge("Not activated", ""), ...refused];
-    const since = licence.kind === "trial" ? licence.startsAt : activation.activatedAt;
-    const when = since === null ? "Date not recorded" : moment(since);
-    return [
-      unconfirmed(t) ? badge("Waiting for the PC", "warn") : badge("Activated", "good"),
-      ...refused,
-      make("span", "sub", when),
-    ];
+    const pills = make("span", "pills");
+    if (licence.machineHash === null) pills.append(pill("Not activated", ""));
+    else
+      pills.append(unconfirmed(t) ? pill("Waiting for the PC", "warn") : pill("Activated", "good"));
+    if (activation.refusals > 0) {
+      pills.append(pill(`Refused on another PC: ${activation.refusals}`, "bad"));
+    }
+    if (licence.machineHash === null) return [pills];
+    const since = activatedAt(t);
+    return [pills, make("span", "sub", since === null ? "Date not recorded" : moment(since))];
+  }
+
+  function makeRow(t: TesterSummary): HTMLTableRowElement {
+    const open = makeButton("Details", () => void showDetails(t), "ghost small");
+    open.setAttribute("aria-label", `Details of ${nameOf(t)}, licence ${t.licence.licenceId}`);
+    const row = make(
+      "tr",
+      "",
+      make(
+        "td",
+        "",
+        make("span", "main", nameOf(t)),
+        make("span", "sub", t.purchaseId ?? `Licence ${t.licence.licenceId.slice(0, 8)}`),
+      ),
+      make("td", "", ...licenceCell(t)),
+      make("td", "", ...activationCell(t)),
+      make("td", "", t.feedbackCount > 0 ? `${t.feedbackCount} received` : "None"),
+      make("td", "", open),
+    );
+    row.dataset.key = t.licence.licenceId;
+    row.tabIndex = 0;
+    row.addEventListener("click", (event) => {
+      if ((event.target as HTMLElement).closest("button")) return;
+      if (window.getSelection()?.toString()) return;
+      void showDetails(t);
+    });
+    row.addEventListener("keydown", (event) => {
+      if (event.target !== row || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      void showDetails(t);
+    });
+    return row;
+  }
+
+  const box = byId("table-box");
+  const rows = byId("rows");
+  const rowTops = () =>
+    new Map(
+      [...rows.querySelectorAll<HTMLElement>("tr[data-key]")].map((r) => [
+        r.dataset.key,
+        r.offsetTop,
+      ]),
+    );
+
+  /** Rows that stay slide to their new place, new rows drop in, and the table eases to its new height. */
+  function replaceRows(next: HTMLElement[]) {
+    const before = rowTops();
+    const oldHeight = box.offsetHeight;
+    rows.replaceChildren(...next);
+    if (before.size === 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const newHeight = box.offsetHeight;
+    const growing = newHeight > oldHeight;
+    if (Math.abs(newHeight - oldHeight) >= 2) {
+      box.animate([{ height: `${oldHeight}px` }, { height: `${newHeight}px` }], {
+        duration: growing ? 440 : 280,
+        easing: growing ? "cubic-bezier(0.34, 1.56, 0.64, 1)" : "cubic-bezier(0.22, 1, 0.36, 1)",
+      });
+    }
+    let entered = 0;
+    for (const row of next) {
+      const top = before.get(row.dataset.key);
+      if (top !== undefined && top !== row.offsetTop) {
+        row.animate(
+          [{ transform: `translateY(${top - row.offsetTop}px)` }, { transform: "none" }],
+          {
+            duration: 240,
+            easing: "cubic-bezier(0.2, 0, 0, 1)",
+          },
+        );
+      } else if (top === undefined && growing) {
+        row.style.setProperty("--row-delay", `${Math.min(entered++, 8) * 18}ms`);
+        row.classList.add("row-in");
+      }
+    }
+  }
+
+  function measureTable() {
+    box.classList.toggle("wide", byId("table").scrollWidth > box.clientWidth + 1);
+  }
+
+  /** A number whose changing digits roll into place; screen readers get the plain value. */
+  function makeCounter() {
+    const spoken = make("span", "spoken");
+    const element = make("span", "digits", spoken);
+    const show = (value: number) => {
+      const text = String(value);
+      spoken.textContent = text;
+      while (element.children.length - 1 > text.length) element.children[1]?.remove();
+      while (element.children.length - 1 < text.length) {
+        const digit = make(
+          "span",
+          "digit",
+          make("span", "", ...[..."0123456789"].map((n) => make("span", "", n))),
+        );
+        digit.setAttribute("aria-hidden", "true");
+        spoken.after(digit);
+      }
+      [...text].forEach((n, i) => {
+        const strip = element.children[i + 1]?.firstElementChild as HTMLElement;
+        strip.style.transform = `translateY(${Number(n) * -10}%)`;
+      });
+    };
+    return { element, show };
+  }
+  const from = makeCounter();
+  const to = makeCounter();
+  const upTo = make("span", "", " to ", to.element);
+  const total = make("strong");
+  byId("range").append("Showing ", from.element, upTo, " of ", total, " licences");
+
+  function pageList(current: number, count: number): (number | "gap")[] {
+    const near = [...new Set([1, current - 1, current, current + 1, count])]
+      .filter((p) => p >= 1 && p <= count)
+      .sort((a, b) => a - b);
+    return near.flatMap((p, i) =>
+      i > 0 && p - (near[i - 1] ?? 0) > 1 ? ["gap" as const, p] : [p],
+    );
+  }
+
+  function goTo(next: number) {
+    page = next;
+    draw();
+  }
+
+  function drawPager(count: number, pageCount: number) {
+    const size = Number(pageSize.value);
+    byId("pager").hidden = count <= 10;
+    if (count <= 10) return;
+    const first = (page - 1) * size + 1;
+    const last = Math.min(page * size, count);
+    from.show(first);
+    to.show(last);
+    upTo.hidden = first === last;
+    total.textContent = String(count);
+    byId<HTMLButtonElement>("previous").disabled = page <= 1;
+    byId<HTMLButtonElement>("next").disabled = page >= pageCount;
+    const pages = byId("pages");
+    const marker = byId("page-marker");
+    const hadFocus = pages.contains(document.activeElement);
+    let current: HTMLButtonElement | undefined;
+    const items = pageList(page, pageCount).map((p) => {
+      if (p === "gap") {
+        const gap = make("span", "gap", "…");
+        gap.setAttribute("aria-hidden", "true");
+        return gap;
+      }
+      const button = makeButton(String(p), () => {
+        if (p !== page) goTo(p);
+      });
+      button.setAttribute("aria-label", `Page ${p}`);
+      button.tabIndex = p === page ? 0 : -1;
+      if (p === page) {
+        button.setAttribute("aria-current", "page");
+        current = button;
+      }
+      return button;
+    });
+    while (marker.nextSibling) marker.nextSibling.remove();
+    marker.after(...items);
+    if (!current) return;
+    marker.style.width = `${current.offsetWidth}px`;
+    marker.style.transform = `translateX(${current.offsetLeft}px)`;
+    if (hadFocus) current.focus();
   }
 
   function draw() {
-    byId("filters").replaceChildren(
-      ...(Object.keys(matches) as Filter[]).map((key) => {
-        const button = makeButton(filterNames[key], () => {
-          filter = key;
-          draw();
-          byId("filters").querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
-        });
-        button.setAttribute("aria-pressed", String(filter === key));
-        button.append(make("span", "count", String(testers.filter(matches[key]).length)));
-        return button;
-      }),
-    );
     const words = search.value.trim().toLowerCase();
-    const visible = testers.filter(
-      (t) =>
-        matches[filter](t) &&
-        [t.email, t.purchaseId, t.licence.licenceId].some((v) => v?.toLowerCase().includes(words)),
-    );
-    byId("rows").replaceChildren(
-      ...visible.map((t) => {
-        const open = makeButton("Details", () => void showDetails(t));
-        open.setAttribute("aria-label", `Details of ${nameOf(t)}, licence ${t.licence.licenceId}`);
-        return make(
-          "tr",
-          "",
-          make(
-            "td",
-            "",
-            nameOf(t),
-            make("span", "sub", t.purchaseId ?? `Licence ${t.licence.licenceId.slice(0, 8)}`),
+    const matching = sorted(
+      testers.filter(
+        (t) =>
+          matches[activationFilter.value]?.(t) &&
+          (kindFilter.value === "all" || t.licence.kind === kindFilter.value) &&
+          [nameOf(t), t.purchaseId, t.licence.licenceId].some((v) =>
+            v?.toLowerCase().includes(words),
           ),
-          make("td", "", ...licenceCell(t)),
-          make("td", "", ...activationCell(t)),
-          t.feedbackCount > 0
-            ? make("td", "", `${t.feedbackCount} received`)
-            : make("td", "feedback-empty", "None"),
-          make("td", "", open),
-        );
-      }),
+      ),
     );
-    byId("empty").hidden = visible.length > 0;
-    byId("empty").textContent =
-      testers.length === 0
-        ? "No licences yet."
-        : "No licences match. Try another filter or search.";
+    const size = Number(pageSize.value);
+    const pageCount = Math.max(1, Math.ceil(matching.length / size));
+    page = Math.min(page, pageCount);
+    const empty = make(
+      "td",
+      "empty",
+      testers.length === 0 ? "No licences yet." : "No licences match these filters.",
+    );
+    empty.colSpan = 5;
+    replaceRows(
+      matching.length > 0
+        ? matching.slice((page - 1) * size, page * size).map(makeRow)
+        : [make("tr", "", empty)],
+    );
+    drawPager(matching.length, pageCount);
+    byId<HTMLButtonElement>("clear-search").disabled = search.value === "";
+    byId("clear-filters").hidden =
+      words === "" && activationFilter.value === "all" && kindFilter.value === "all";
+    for (const button of document.querySelectorAll<HTMLElement>("[data-sort]")) {
+      const dir = sort?.key === button.dataset.sort ? sort?.dir : undefined;
+      button
+        .closest("th")
+        ?.setAttribute("aria-sort", dir ? (dir === "asc" ? "ascending" : "descending") : "none");
+      button.querySelector("svg")?.replaceWith(icon(dir ?? "sort"));
+    }
+    measureTable();
+  }
+
+  function drawFirstPage() {
+    page = 1;
+    draw();
+  }
+
+  function clearFilters() {
+    search.value = "";
+    activationFilter.value = "all";
+    kindFilter.value = "all";
   }
 
   async function load() {
     testers = (await post<{ testers: TesterSummary[] }>("/v1/admin/testers", {})).testers;
+    const capped = testers.length >= 1000;
+    byId("capped").hidden = !capped;
+    byId("capped").textContent = capped ? "Only the newest 1,000 licences are listed." : "";
     draw();
   }
 
@@ -345,9 +542,9 @@ export function adminScript(): void {
   function signOut() {
     token = "";
     testers = [];
-    filter = "all";
-    search.value = "";
-    draw();
+    sort = null;
+    clearFilters();
+    drawFirstPage();
     for (const dialog of document.querySelectorAll("dialog")) dialog.close();
     byId("app").hidden = true;
     byId("signin").hidden = false;
@@ -364,6 +561,7 @@ export function adminScript(): void {
       field.value = "";
       byId("signin").hidden = true;
       byId("app").hidden = false;
+      draw();
       search.focus();
     });
   });
@@ -379,7 +577,60 @@ export function adminScript(): void {
         );
       }),
   );
-  search.addEventListener("input", draw);
+  search.addEventListener("input", drawFirstPage);
+  search.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || search.value === "") return;
+    event.preventDefault();
+    search.value = "";
+    drawFirstPage();
+  });
+  byId("clear-search").addEventListener("click", () => {
+    search.value = "";
+    drawFirstPage();
+    search.focus();
+  });
+  byId("clear-filters").addEventListener("click", () => {
+    clearFilters();
+    drawFirstPage();
+    search.focus();
+  });
+  for (const select of [activationFilter, kindFilter, pageSize]) {
+    select.addEventListener("change", drawFirstPage);
+  }
+  for (const button of document.querySelectorAll<HTMLElement>("[data-sort]")) {
+    button.addEventListener("click", () => {
+      const key = button.dataset.sort as SortKey;
+      if (sort?.key !== key) sort = { key, dir: "asc" };
+      else sort = sort.dir === "asc" ? { key, dir: "desc" } : null;
+      drawFirstPage();
+    });
+  }
+  byId("previous").addEventListener("click", () => goTo(page - 1));
+  byId("next").addEventListener("click", () => goTo(page + 1));
+  byId("pages").addEventListener("keydown", (event) => {
+    const buttons = [...byId("pages").querySelectorAll("button")];
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const targets: Record<string, number> = {
+      ArrowLeft: (at - 1 + buttons.length) % buttons.length,
+      ArrowRight: (at + 1) % buttons.length,
+      Home: 0,
+      End: buttons.length - 1,
+    };
+    const target = targets[event.key];
+    if (at < 0 || target === undefined) return;
+    event.preventDefault();
+    buttons[target]?.click();
+  });
+  window.addEventListener("resize", measureTable);
+  window.addEventListener(
+    "scroll",
+    () => {
+      const head = byId("table").querySelector("th") as HTMLElement;
+      const offset = head.getBoundingClientRect().top - byId("table").getBoundingClientRect().top;
+      box.classList.toggle("stuck", offset > 0.5);
+    },
+    { passive: true },
+  );
   byId("open-issue").addEventListener("click", () => {
     showIssue(null);
     issueDialog.showModal();
@@ -397,7 +648,7 @@ export function adminScript(): void {
   issueDialog.addEventListener("cancel", (event) => {
     if (byId("issue-result").hidden) return;
     event.preventDefault();
-    say("issue-status", "Copy the code first, then choose Close.", true);
+    say("issue-status", "Copy the code first, then close this window.", true);
   });
   issueDialog.addEventListener("close", () => showIssue(null));
   byId("open-resend").addEventListener("click", () => {

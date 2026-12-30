@@ -540,7 +540,7 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
 }
 
 const adminCsp =
-  "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 function adminAsset(body: string, type: string): Response {
   return pageAsset(body, type, adminCsp);

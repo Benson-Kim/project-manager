@@ -9,6 +9,10 @@ database_name = "modulus-licence"
 database_id = "set-from-wrangler-d1-create"
 migrations_dir = "migrations"
 
+# The logo and font of the admin page.
+[assets]
+directory = "public"
+
 [triggers]
 crons = ["0 3 * * *"]
 
