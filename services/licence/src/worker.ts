@@ -1,4 +1,5 @@
-import { adminHtml, adminScript } from "./admin-page";
+import { adminHtml, adminStyle } from "./admin-page";
+import { adminScript } from "./admin-script";
 import { buyHtml, buyScript } from "./buy-page";
 import { ed25519Signer, fromBase64Url } from "./crypto";
 import { D1Store, type D1Like } from "./d1-store";
@@ -151,7 +152,7 @@ async function build(env: Env): Promise<Handler> {
     readToken: env.ADMIN_READ_TOKEN,
     strictClientIp: env.STRICT_CF_IP === "1" || env.STRICT_CF_IP === "true",
     log: (event) => console.log(JSON.stringify(event)),
-    adminPage: { html: adminHtml, script: asScript(adminScript) },
+    adminPage: { html: adminHtml, style: adminStyle, script: asScript(adminScript) },
     paddle: paddleSetup(env, mailer),
   });
 }

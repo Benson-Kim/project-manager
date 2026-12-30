@@ -11,7 +11,7 @@ export interface HandlerDeps {
   adminToken: string;
   readToken?: string;
   log?: (event: LogEvent) => void;
-  adminPage: { html: string; script: string };
+  adminPage: { html: string; style: string; script: string };
   /** Selling through Paddle; left out, the buy page and the webhook do not exist. */
   paddle?: {
     purchases: PurchaseService;
@@ -499,6 +499,9 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       if (pathname === "/health") return await health(request.method);
       if (request.method === "GET" && pathname === "/admin")
         return adminAsset(deps.adminPage.html, "text/html");
+      if (request.method === "GET" && pathname === "/admin.css") {
+        return adminAsset(deps.adminPage.style, "text/css");
+      }
       if (request.method === "GET" && pathname === "/admin.js") {
         return adminAsset(deps.adminPage.script, "text/javascript");
       }

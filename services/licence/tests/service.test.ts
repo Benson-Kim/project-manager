@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { adminHtml, adminScript } from "../src/admin-page";
+import { adminHtml, adminStyle } from "../src/admin-page";
+import { adminScript } from "../src/admin-script";
 import {
   DOCUMENT_AUDIENCE,
   DOCUMENT_ISSUER,
@@ -71,7 +72,7 @@ async function setup(
     healthCacheMs: options.healthCacheMs,
     now: () => clock.at,
     log: (event) => void logged.push(event),
-    adminPage: { html: adminHtml, script: `(${adminScript.toString()})();` },
+    adminPage: { html: adminHtml, style: adminStyle, script: `(${adminScript.toString()})();` },
   });
 
   async function call(path: string, body: unknown, headers: Record<string, string> = {}) {
@@ -527,7 +528,7 @@ describe("licence service HTTP surface", () => {
     const handle = createHandler({
       service: t.service,
       adminToken: "short",
-      adminPage: { html: "", script: "" },
+      adminPage: { html: "", style: "", script: "" },
     });
     const response = await handle(
       new Request("https://licence.test/v1/admin/testers", {
@@ -580,6 +581,9 @@ describe("licence service HTTP surface", () => {
     expect(page.headers.get("x-frame-options")).toBe("DENY");
     const html = await page.text();
     expect(html).not.toMatch(/<script>|<style|\sstyle=|\son[a-z]+=/i);
+    const style = await t.handle(new Request("https://licence.test/admin.css"));
+    expect(style.headers.get("content-type")).toContain("text/css");
+    expect(await style.text()).not.toMatch(/url\(|@import/);
     const script = await (await t.handle(new Request("https://licence.test/admin.js"))).text();
     expect(script).not.toMatch(
       /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|localStorage|sessionStorage/,

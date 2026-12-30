@@ -52,7 +52,7 @@ signed with Ed25519; the desktop app holds only the public key.
 ## Activation history
 
 `/admin` shows, for every redeem code, when a PC activated it, whether that PC reported back with the
-licence it had saved, and how often another PC was refused. **History** lists each event. It is kept in
+licence it had saved, and how often another PC was refused. **Details** lists each event. It is kept in
 the append-only `licence_event` table, in this service's database only; a PC appears as an anonymous ID.
 
 - "Not yet confirmed by the PC" for more than a few minutes means the licence may not have arrived: the
@@ -130,9 +130,10 @@ every licence signed with it has been refreshed by a check-in.
 
 ## Admin page
 
-Open `/admin` on the worker, paste the admin token, and load the testers. The page lists each tester's
-licence, feedback count and current consents, shows their feedback, converts a trial to a free or full
-licence, and issues redeem codes for installs that never had a trial.
+Open `/admin` on the worker and sign in with the admin password (`ADMIN_TOKEN`, or `ADMIN_READ_TOKEN` to
+look only). The password is kept only while the page is open. The page lists every licence, with filters
+and a search; **Details** shows a licence's activation history, feedback and consents, and can change it
+to free or full. It also makes new codes and emails a purchase's codes again.
 
 ## Mail
 
