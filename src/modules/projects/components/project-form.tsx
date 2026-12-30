@@ -80,6 +80,8 @@ export function ProjectForm({
   const [shownRowVer, setShownRowVer] = useState(project?.RowVer ?? 0);
   const [formSeq, setFormSeq] = useState(0);
   const pendingNavRef = useRef<(() => void) | null>(null);
+  // Two clicks in one instant both run before `pending` disables the button.
+  const savingRef = useRef(false);
   const { markClean } = useUnsavedChangesGuard(isDirty);
   const clean = () => {
     markClean();
@@ -132,6 +134,7 @@ export function ProjectForm({
 
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (savingRef.current) return;
     const formElement = event.currentTarget;
     if (!form.validate(formElement)) {
       setSummary(errorsMessages.VALIDATION);
@@ -140,10 +143,20 @@ export function ProjectForm({
     setSummary(null);
     setConflict(false);
     const formData = new FormData(formElement);
+    savingRef.current = true;
     startTransition(async () => {
-      const result = project
-        ? await updateProjectAction(formData)
-        : await createProjectAction(formData);
+      let result: Awaited<ReturnType<typeof createProjectAction | typeof updateProjectAction>>;
+      try {
+        result = project
+          ? await updateProjectAction(formData)
+          : await createProjectAction(formData);
+      } catch {
+        savingRef.current = false;
+        setSummary(errorsMessages.notReached);
+        return;
+      }
+      // A new project's form stays closed to a second save: the page is about to change.
+      savingRef.current = result.ok && !project;
       if (result.ok) {
         clean();
         notifySaved();
@@ -165,11 +178,18 @@ export function ProjectForm({
   const onDelete = () => {
     if (!project) return;
     startTransition(async () => {
-      const result = await deleteProjectAction({
-        projectId: project.ProjectId,
-        rowVer: project.RowVer,
-      });
-      setConfirmDelete(false);
+      let result: Awaited<ReturnType<typeof deleteProjectAction>>;
+      try {
+        result = await deleteProjectAction({
+          projectId: project.ProjectId,
+          rowVer: project.RowVer,
+        });
+      } catch {
+        setSummary(errorsMessages.notReached);
+        return;
+      } finally {
+        setConfirmDelete(false);
+      }
       if (result.ok) {
         clean();
         notifySaved();

@@ -397,7 +397,10 @@ describe("project templates and clone", () => {
     }
     const room = proc("project/usp_Project_AssertCreateRoom");
     expect(room).toContain(
-      `IF (SELECT COUNT(*) FROM app.Project WHERE CreatedBy = @ActorUserId AND IsDeleted = 0) >= ${ACTIVE_PROJECT_LIMIT}`,
+      "dbo.ufn_Project_CreateRoom(@ActorRole, @ActorUserId) WHERE HasRoom = 0",
+    );
+    expect(proc("project/ufn_Project_CreateRoom")).toMatch(
+      new RegExp(`CreatedBy = @ActorUserId AND IsDeleted = 0\\) >= ${ACTIVE_PROJECT_LIMIT} THEN 0`),
     );
     expect(room).toContain("THROW 50007, N'LIMIT_REACHED:");
   });

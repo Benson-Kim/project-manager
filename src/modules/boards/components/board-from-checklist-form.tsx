@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { checklists as checklistsMessages } from "@/lib/messages/boards";
+import { errors } from "@/lib/messages/common";
 import { firstError } from "@/lib/action-error";
 import { createBoardFromChecklistAction } from "../actions";
 import { BOARD_METHODS, type BoardMethod } from "../schemas/board";
@@ -31,7 +33,7 @@ export function BoardFromChecklistForm({
   const [name, setName] = useState(defaultName);
   const [method, setMethod] = useState<BoardMethod>("kanban");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave(() => setError(errors.notReached));
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

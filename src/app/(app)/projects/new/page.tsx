@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { PageHeader } from "@/components/ui/page-header";
 import { auth } from "@/lib/auth/provider";
 import { can } from "@/lib/auth/rbac";
@@ -7,6 +8,8 @@ import { messages } from "@/lib/messages";
 import { LookupListsScope } from "@/modules/lookup-lists/components/lookup-lists-scope";
 import { loadLookupLists } from "@/modules/lookup-lists/queries/load-lookup-lists";
 import { ProjectForm } from "@/modules/projects/components/project-form";
+import { hasRoomForProject } from "@/modules/projects/repository/projects";
+import { ACTIVE_PROJECT_LIMIT } from "@/modules/projects/schemas/project";
 import { PROJECT_LISTS } from "@/modules/projects/schemas/project-form";
 
 export const metadata: Metadata = {
@@ -17,6 +20,17 @@ export const metadata: Metadata = {
 export default async function NewProjectPage() {
   const session = await auth.requireSession();
   if (!can(session.role, "projects:create")) redirect("/projects");
+  if (!(await hasRoomForProject(session.userId))) {
+    return (
+      <div className="mx-auto w-full max-w-3xl pt-2">
+        <PageHeader title={messages.projects.newProject} />
+        <ErrorSummary
+          title={messages.projects.limitTitle}
+          message={messages.projects.limitReached(ACTIVE_PROJECT_LIMIT)}
+        />
+      </div>
+    );
+  }
   const lists = await loadLookupLists(PROJECT_LISTS, session);
 
   return (

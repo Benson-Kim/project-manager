@@ -8,8 +8,9 @@ import {
   feedback,
 } from "@/lib/messages/common";
 import { risksIssues, visibility } from "@/lib/messages/projects";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
@@ -99,7 +100,7 @@ export function RiskIssueSheet({
   });
   const schema = item ? updateRiskIssueFormSchema : riskIssueFormSchema;
   const form = useZodForm(schema);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);

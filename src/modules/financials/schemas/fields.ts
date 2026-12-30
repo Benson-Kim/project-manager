@@ -4,6 +4,7 @@ import { messages } from "@/lib/messages";
 import { FISCAL_YEAR_MAX, FISCAL_YEAR_MIN, HORIZON_MAX, HORIZON_MIN } from "../calc/fiscal";
 import {
   centsToDecimal,
+  isTooLarge,
   microsToFraction,
   parseFraction,
   parseMoney,
@@ -24,7 +25,8 @@ type MoneyRule = "nonNegative" | "nonZero";
 function toMoneyText(value: string | number, rule: MoneyRule, ctx: z.RefinementCtx): string {
   const cents = parseMoney(String(value));
   if (cents === null) {
-    ctx.addIssue({ code: "custom", message: M.amountInvalid });
+    const message = isTooLarge(String(value)) ? M.amountTooLarge : M.amountInvalid;
+    ctx.addIssue({ code: "custom", message });
     return z.NEVER;
   }
   if (rule === "nonNegative" && cents < 0n) {

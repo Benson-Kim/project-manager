@@ -111,7 +111,8 @@ export const errors = {
   QUOTA_EXCEEDED: "This project has no room left for this file.",
   LIMIT_REACHED: "This is full. Make room and try again.",
   INTERNAL: "Something went wrong. Try again.",
-  // Neither says what became of the work: a request that timed out may still be
+  notReached: "The app could not be reached. Your text is still here. Try again soon.",
+  // None of these says what became of the work: a request that timed out may still be
   // running, and one that lost its connection may already have been carried out.
   databaseUnavailable: "The database is not responding. Try again in a few minutes.",
   databaseTimeout: "The database took too long to answer. It may be busy right now.",
@@ -272,6 +273,7 @@ export const datasheet = {
   newEntryField: (column: string) => `New entry: ${column}`,
   addEntry: "Add entry",
   clearEntry: "Clear entry",
+  notAdded: "Not added yet",
   noValue: "None",
   saved: (column: string) => `${column} saved`,
   notSaved: (column: string) => `${column} couldn't be saved. Check the value and try again.`,

@@ -252,7 +252,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/components/ui/toast", () => ({
-  useToast: () => ({ toast: mocks.toast }),
+  useToast: () => ({ toast: mocks.toast, clear: () => undefined, clearErrors: () => undefined }),
 }));
 
 vi.mock("@/components/ui/announcer", () => ({
@@ -1080,6 +1080,48 @@ describe("frontend reliability & fault-injection regressions", () => {
 
       expect(mocks.guardCleanCalls.length).toBeGreaterThanOrEqual(1);
       expect(mocks.replace).toHaveBeenCalled();
+    });
+  });
+
+  describe("a form save that meets a double click or a lost connection", () => {
+    const submitTwice = (form: { props: Record<string, unknown> }, element: object) => {
+      const submit = form.props.onSubmit as (e: object) => void;
+      const event = { preventDefault: () => undefined, currentTarget: element };
+      submit(event);
+      submit(event);
+    };
+
+    it("sends one save for two clicks, keeps the form on failure and can save again", async () => {
+      mocks.updateRiskIssueAction.mockRejectedValue(new TypeError("Failed to fetch"));
+      const view = mountComponent(RiskIssueSheet, {
+        item: makeRiskIssue(),
+        isNew: false,
+        projectId: 1,
+        canEdit: true,
+        canDelete: true,
+        decisions: [],
+      });
+      const form = () => view.find((n) => n.type === "form" && "onSubmit" in n.props);
+      class SentForm extends Map<string, string> {
+        constructor() {
+          super([
+            ["riskIssueId", "1"],
+            ["projectId", "1"],
+            ["rowVer", "1"],
+            ["category", "Risk"],
+            ["description", "Late"],
+          ]);
+        }
+      }
+      vi.stubGlobal("FormData", SentForm);
+      submitTwice(form(), {});
+      await view.flush();
+      expect(mocks.updateRiskIssueAction).toHaveBeenCalledTimes(1);
+      expect(mocks.replace).not.toHaveBeenCalled();
+      submitTwice(form(), {});
+      await view.flush();
+      expect(mocks.updateRiskIssueAction).toHaveBeenCalledTimes(2);
+      vi.unstubAllGlobals();
     });
   });
 

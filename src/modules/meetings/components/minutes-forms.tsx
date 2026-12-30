@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
@@ -100,7 +101,7 @@ export function MinutesForm<S extends z.ZodType>({
   const { markClean } = useUnsavedPart(part, dirty);
   const [summary, setSummary] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave(() => setSummary(errors.notReached));
   const changed = () => setDirty(true);
 
   useEffect(() => {

@@ -21,6 +21,7 @@ import {
   formatPercent,
   microsFromDb,
   microsToFraction,
+  isTooLarge,
   parseMoney,
   parsePercent,
   shareOf,
@@ -95,6 +96,13 @@ describe("money", () => {
     for (const bad of ["", "1e5", "1.234", "12,34", "1000000000", "abc", "--1", "0x10", "1,2345"]) {
       expect(parseMoney(bad), bad).toBeNull();
     }
+  });
+
+  it("tells an amount that is too large from text that is no amount", () => {
+    expect(isTooLarge("1000000000")).toBe(true);
+    expect(isTooLarge("-1,000,000,000.00")).toBe(true);
+    expect(isTooLarge("999,999,999.99")).toBe(false);
+    expect(isTooLarge("abc")).toBe(false);
   });
 
   it("converts driver numbers and formats", () => {

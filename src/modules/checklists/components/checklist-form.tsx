@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
 import { checklists } from "@/lib/messages/boards";
-import { actions } from "@/lib/messages/common";
+import { actions, errors } from "@/lib/messages/common";
 import { firstError } from "@/lib/action-error";
 import { createChecklistAction, renameChecklistAction } from "../actions";
 import { CHECKLIST_NAME_MAX, type Checklist } from "../schemas/checklist";
@@ -29,7 +30,7 @@ export function ChecklistForm({
   const router = useRouter();
   const [name, setName] = useState(rename?.Name ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave(() => setError(errors.notReached));
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

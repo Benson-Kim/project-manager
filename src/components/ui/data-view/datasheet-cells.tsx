@@ -1,14 +1,16 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ActionResult } from "@/lib/action";
 import { clampWidth, COLUMN_WIDTH_MIN, RESIZE_STEP } from "@/lib/list-layout";
 import { optionColor, type ListChoice, type LookupListKey } from "@/lib/lookup-lists";
 import { formatDate } from "@/lib/format";
-import { datasheet, errors, lookupLists } from "@/lib/messages/common";
+import { datasheet, errors, feedback, lookupLists } from "@/lib/messages/common";
+import { ConfirmDialog } from "../confirm-dialog";
 import { useFocusFirstInvalid } from "../form/use-focus-first-invalid";
 import { withAdded } from "../form/adding-combobox";
 import { OwnEvents } from "../form/own-events";
+import { useUnsavedChangesGuard } from "../form/use-unsaved-changes-guard";
 import { EDIT_LIST, useLookupLists } from "../lookup-lists";
 import { TONES } from "../tones";
 import {
@@ -386,7 +388,8 @@ export function DatasheetCell<Row>({
 /**
  * The persistent new-entry row under the data: ghost
  * placeholders in every editable column, ✓ / × in the last column, Enter in any
- * field adds the entry and clears the row for the next one.
+ * field adds the entry and clears the row for the next one. Until then the row is only a draft: it
+ * says so beside ✓ / ×, which stay in view when the table scrolls sideways, and leaving the page asks.
  */
 export function DatasheetAddRow<Row>({
   columns,
@@ -421,6 +424,18 @@ export function DatasheetAddRow<Row>({
     setInvalid(new Set());
   }
   const filled = hasDraft(draft, fresh);
+  useUnsavedChangesGuard(filled);
+  const [leave, setLeave] = useState<{ resume?: () => void } | null>(null);
+  useEffect(() => {
+    if (!filled) return;
+    const ask = (event: Event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      setLeave((event as CustomEvent<{ resume?: () => void } | null>).detail ?? {});
+    };
+    window.addEventListener("before-navigate", ask);
+    return () => window.removeEventListener("before-navigate", ask);
+  }, [filled]);
 
   const reset = () => {
     setDraft(fresh);
@@ -481,8 +496,15 @@ export function DatasheetAddRow<Row>({
           </td>
         );
       })}
-      <td className={`${cellClass} whitespace-nowrap`}>
+      <td
+        className={`${cellClass} whitespace-nowrap ${filled ? "sticky right-0 z-10 bg-warning-soft" : ""}`}
+      >
         <div className="flex items-center gap-1">
+          {filled ? (
+            <span data-testid="datasheet-not-added" className="pl-1 text-xs font-medium text-ink">
+              {datasheet.notAdded}
+            </span>
+          ) : null}
           <IconButton
             label={datasheet.addEntry}
             onClick={() => void commit()}
@@ -495,6 +517,20 @@ export function DatasheetAddRow<Row>({
             <path d="M4 4l8 8M12 4l-8 8" />
           </IconButton>
         </div>
+        <ConfirmDialog
+          open={leave !== null}
+          onOpenChange={(open) => {
+            if (!open) setLeave(null);
+          }}
+          title={feedback.unsavedChangesTitle}
+          body={feedback.unsavedChangesBody}
+          confirmLabel={feedback.discard}
+          onConfirm={() => {
+            reset();
+            setLeave(null);
+            leave?.resume?.();
+          }}
+        />
       </td>
     </tr>
   );

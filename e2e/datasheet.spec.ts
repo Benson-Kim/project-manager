@@ -106,6 +106,32 @@ test("new-entry row: Enter adds the record and clears the row", async ({ page })
   );
 });
 
+test("new-entry row: it says it is not added, and leaving the page asks first", async ({
+  page,
+}) => {
+  await page.goto("/projects/2/deliverables?view=list");
+  const addRow = page.getByTestId("datasheet-add-row");
+  const field = addRow.getByRole("textbox", { name: newEntry(KD.deliverable) });
+  await expect(addRow.getByTestId("datasheet-not-added")).toHaveCount(0);
+  await field.fill("Only typed");
+  await expect(addRow.getByTestId("datasheet-not-added")).toBeInViewport();
+
+  await page
+    .getByTestId("sidebar")
+    .getByRole("link", { name: messages.nav.dashboard, exact: true })
+    .click();
+  const ask = page.getByRole("dialog", { name: messages.feedback.unsavedChangesTitle });
+  await ask.getByRole("button", { name: messages.actions.cancel }).click();
+  await expect(field).toHaveValue("Only typed");
+
+  await page
+    .getByTestId("sidebar")
+    .getByRole("link", { name: messages.nav.dashboard, exact: true })
+    .click();
+  await ask.getByRole("button", { name: messages.feedback.discard }).click();
+  await page.waitForURL("/");
+});
+
 test("a cell saves in place and keeps its value after reload", async ({ page }) => {
   const requirement = `E2E cell ${Date.now()}`;
   await addDeliverable(page, requirement);
