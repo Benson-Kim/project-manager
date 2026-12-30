@@ -324,6 +324,17 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
         };
       },
     },
+    "/v1/admin/history": {
+      scope: "read",
+      run: async (b) => {
+        exact(b, ["licenceId"]);
+        return {
+          response: json(200, {
+            events: await service.listLicenceEvents(match(b, "licenceId", PATTERNS.id)),
+          }),
+        };
+      },
+    },
     "/v1/admin/convert": {
       scope: "mint",
       run: async (b, client, scope) => {

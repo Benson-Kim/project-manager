@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { D1Store, type D1Like, type D1Statement } from "../src/d1-store";
@@ -6,18 +6,11 @@ import worker, { httpMailer } from "../src/worker";
 
 function createSqliteD1(): { db: DatabaseSync; d1: D1Like } {
   const db = new DatabaseSync(":memory:");
-  const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
-  const m1 = readFileSync(
-    new URL("../migrations/0001_trial_claim_and_admin_event.sql", import.meta.url),
-    "utf8",
-  );
-  const m2 = readFileSync(
-    new URL("../migrations/0002_licence_used_ms.sql", import.meta.url),
-    "utf8",
-  );
-  db.exec(schema);
-  db.exec(m1);
-  db.exec(m2);
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  db.exec(read("schema.sql"));
+  for (const name of readdirSync(new URL("../migrations/", import.meta.url)).sort()) {
+    db.exec(read(`migrations/${name}`));
+  }
 
   const resolveQuery = (sql: string, params: unknown[]) => {
     const indexed = [...sql.matchAll(/\?(\d+)/g)];
@@ -124,12 +117,64 @@ describe("D1Store against SQLite schema", () => {
       redeemCodeHash: "code-hash-1",
     });
 
-    const bound = await store.bindRedeemCode("code-hash-1", "machine-a");
+    const bound = await store.bindRedeemCode("code-hash-1", "machine-a", 1);
     expect(bound?.machineHash).toBe("machine-a");
     // Rebinding the same machine is idempotent.
-    expect((await store.bindRedeemCode("code-hash-1", "machine-a"))?.licenceId).toBe("lic-full");
+    expect((await store.bindRedeemCode("code-hash-1", "machine-a", 2))?.licenceId).toBe("lic-full");
     // Different machine is refused.
-    expect(await store.bindRedeemCode("code-hash-1", "machine-b")).toBeNull();
+    expect(await store.bindRedeemCode("code-hash-1", "machine-b", 3)).toBeNull();
+  });
+
+  it("keeps who claimed a code, who was refused and when, and never lets it be edited", async () => {
+    const { db, store } = setup();
+    await store.saveLicence({
+      licenceId: "lic-1",
+      kind: "full",
+      emailHash: null,
+      machineHash: null,
+      issuedAt: 1,
+      startsAt: 1,
+      expiresAt: null,
+      updatesUntil: null,
+      redeemCodeHash: "code-1",
+    });
+    const summary = async () => (await store.listTesters())[0]!.activation;
+    expect(await summary()).toEqual({ activatedAt: null, confirmedAt: null, refusals: 0 });
+
+    await store.bindRedeemCode("code-1", "pc-a", 10);
+    await store.confirmActivation("lic-1", "pc-a", 11);
+    await store.confirmActivation("lic-1", "pc-a", 12);
+    await store.bindRedeemCode("code-1", "pc-b", 13);
+    await store.bindRedeemCode("code-1", "pc-a", 14);
+    await store.bindRedeemCode("no-such-code", "pc-b", 15);
+
+    expect(await store.listLicenceEvents("lic-1")).toEqual([
+      { action: "activated_again", machineHash: "pc-a", at: 14 },
+      { action: "refused", machineHash: "pc-b", at: 13 },
+      { action: "confirmed", machineHash: "pc-a", at: 11 },
+      { action: "activated", machineHash: "pc-a", at: 10 },
+    ]);
+    expect(await summary()).toEqual({ activatedAt: 10, confirmedAt: 11, refusals: 1 });
+    expect(() => db.exec("UPDATE licence_event SET at = 0")).toThrow("append only");
+    expect(() => db.exec("DELETE FROM licence_event")).toThrow("append only");
+  });
+
+  it("does not activate a code when its history cannot be written", async () => {
+    const { db, store } = setup();
+    await store.saveLicence({
+      licenceId: "lic-1",
+      kind: "full",
+      emailHash: null,
+      machineHash: null,
+      issuedAt: 1,
+      startsAt: 1,
+      expiresAt: null,
+      updatesUntil: null,
+      redeemCodeHash: "code-1",
+    });
+    db.exec("DROP TABLE licence_event");
+    await expect(store.bindRedeemCode("code-1", "pc-a", 10)).rejects.toThrow();
+    expect((await store.getLicence("lic-1"))?.machineHash).toBeNull();
   });
 
   it("enforces pending code attempt lockout, counts rate hits, stores feedback/consents, and prunes", async () => {

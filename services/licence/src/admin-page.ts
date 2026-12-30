@@ -7,7 +7,8 @@ export const adminHtml = `<!doctype html>
 <p id="status" role="status"></p>
 <p><button id="issue-free" type="button">Issue free licence code</button> <button id="issue-full" type="button">Issue full licence code</button> <output id="issued"></output></p>
 <form id="resend"><label>Paddle transaction or subscription ID <input id="purchase" autocomplete="off" required pattern="(txn|sub)_[a-z0-9]{26}"></label> <button>Email the codes again</button></form>
-<table><thead><tr><th>Email</th><th>Kind</th><th>Started</th><th>Expires</th><th>Feedback</th><th>Testimonial</th><th>Name</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
+<table><thead><tr><th>Email</th><th>Kind</th><th>Activation</th><th>Started</th><th>Expires</th><th>Feedback</th><th>Testimonial</th><th>Name</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
+<h2 id="history-title"></h2><ul id="history"></ul>
 <h2 id="feedback-title"></h2><ul id="feedback"></ul>
 <script src="/admin.js"></script>
 </body>
@@ -20,8 +21,22 @@ interface Consent {
   displayName: string | null;
 }
 
+interface HistoryEvent {
+  action: "activated" | "activated_again" | "refused" | "confirmed";
+  machineHash: string;
+  at: number;
+}
+
 interface Tester {
-  licence: { licenceId: string; kind: string; startsAt: number; expiresAt: number | null };
+  licence: {
+    licenceId: string;
+    machineHash: string | null;
+    kind: string;
+    startsAt: number;
+    expiresAt: number | null;
+  };
+  activation: { activatedAt: number | null; confirmedAt: number | null; refusals: number };
+  purchaseId: string | null;
   email: string | null;
   feedbackCount: number;
   consents: Consent[];
@@ -33,6 +48,19 @@ export function adminScript(): void {
   const status = byId("status");
   const day = (ms: number | null) =>
     ms === null ? "never" : new Date(ms).toISOString().slice(0, 10);
+  const minute = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const nameOf = (tester: Tester) =>
+    tester.email ?? tester.purchaseId ?? `(redeem code ${tester.licence.licenceId.slice(0, 6)})`;
+  const activationText = ({ licence, activation }: Tester) => {
+    if (!licence.machineHash) return "not activated";
+    const { activatedAt, confirmedAt, refusals } = activation;
+    const parts = [activatedAt === null ? "activated" : `activated ${minute(activatedAt)}`];
+    if (activatedAt !== null || confirmedAt !== null) {
+      parts.push(confirmedAt === null ? "not yet confirmed by the PC" : "confirmed by the PC");
+    }
+    if (refusals > 0) parts.push(`refused on another PC: ${refusals}`);
+    return parts.join(", ");
+  };
   const say = (text: string) => {
     status.textContent = text;
   };
@@ -88,12 +116,34 @@ export function adminScript(): void {
     }
   }
 
+  async function showHistory(tester: Tester) {
+    const { events } = await post<{ events: HistoryEvent[] }>("/v1/admin/history", {
+      licenceId: tester.licence.licenceId,
+    });
+    const words: Record<HistoryEvent["action"], string> = {
+      activated: "Activated on",
+      activated_again: "Entered again on",
+      refused: "Refused: tried on another PC,",
+      confirmed: "Licence received and saved by",
+    };
+    byId("history-title").textContent = `Activation history of ${nameOf(tester)}`;
+    byId("history").replaceChildren(
+      ...(events.length > 0
+        ? events.map((e) => `${minute(e.at)}: ${words[e.action]} PC ${e.machineHash.slice(0, 8)}`)
+        : ["Nothing recorded"]
+      ).map((text) => {
+        const entry = document.createElement("li");
+        entry.textContent = text;
+        return entry;
+      }),
+    );
+  }
+
   async function showFeedback(tester: Tester) {
     const { feedback } = await post<{
       feedback: { appVersion: string; body: string; at: number }[];
     }>("/v1/admin/feedback", { licenceId: tester.licence.licenceId });
-    byId("feedback-title").textContent =
-      `Feedback from ${tester.email ?? tester.licence.licenceId}`;
+    byId("feedback-title").textContent = `Feedback from ${nameOf(tester)}`;
     const list = byId("feedback");
     list.replaceChildren(
       ...feedback.map((item) => {
@@ -110,8 +160,9 @@ export function adminScript(): void {
     body.replaceChildren();
     for (const tester of testers) {
       const row = body.insertRow();
-      addCell(row, tester.email ?? "(redeem code)");
+      addCell(row, nameOf(tester));
       addCell(row, tester.licence.kind);
+      addCell(row, activationText(tester));
       addCell(row, day(tester.licence.startsAt));
       addCell(row, day(tester.licence.expiresAt));
       addCell(row, String(tester.feedbackCount));
@@ -119,6 +170,7 @@ export function adminScript(): void {
       addCell(row, consentText(tester.consents, "name"));
       const actions = row.insertCell();
       actions.append(
+        makeButton("History", () => void run(() => showHistory(tester))),
         makeButton("Feedback", () => void run(() => showFeedback(tester))),
         makeConfirmButton("Make free", () => void run(() => convert(tester, "free"))),
         makeConfirmButton("Make full", () => void run(() => convert(tester, "full"))),

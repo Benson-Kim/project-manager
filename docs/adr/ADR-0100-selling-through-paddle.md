@@ -33,6 +33,9 @@ buyer. ADR-0068 already has redeem codes and signed "full" licences, but a full 
    restores it. A partial refund changes nothing. Refunding a subscription payment does not end the
    subscription: cancel it in Paddle.
 8. **Fewer PCs.** When a subscription's quantity goes down, the most recently issued codes end.
+9. **Activation history.** The service records each activation of a code in the same transaction, every
+   refusal on another PC, and the first check-in made with the saved licence. It stays in the service's
+   database, append-only, with anonymous PC IDs; the customer's own database holds none of it.
 
 ## Consequences
 

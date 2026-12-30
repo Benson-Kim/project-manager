@@ -1,7 +1,9 @@
 import type {
+  ActivationSummary,
   AdminEvent,
   ConsentRecord,
   FeedbackRecord,
+  LicenceEvent,
   LicenceRecord,
   LicenceStore,
   PendingCode,
@@ -26,6 +28,7 @@ export class MemoryStore implements LicenceStore {
   private readonly usage = new Map<string, number>();
   private readonly claimedEmails = new Set<string>();
   private readonly claimedMachines = new Set<string>();
+  private readonly events: (LicenceEvent & { licenceId: string })[] = [];
   readonly adminEvents: AdminEvent[] = [];
   private readonly feedback: FeedbackRecord[] = [];
   private readonly consents: ConsentRecord[] = [];
@@ -41,13 +44,47 @@ export class MemoryStore implements LicenceStore {
     return record ? { ...record } : null;
   }
 
-  async bindRedeemCode(codeHash: string, machineHash: string): Promise<LicenceRecord | null> {
-    const record = [...this.licences.values()].find(
-      (l) => l.redeemCodeHash === codeHash && (l.machineHash ?? machineHash) === machineHash,
-    );
+  async bindRedeemCode(
+    codeHash: string,
+    machineHash: string,
+    at: number,
+  ): Promise<LicenceRecord | null> {
+    const record = [...this.licences.values()].find((l) => l.redeemCodeHash === codeHash);
     if (!record) return null;
+    const { licenceId } = record;
+    if (record.machineHash !== null && record.machineHash !== machineHash) {
+      this.events.push({ licenceId, action: "refused", machineHash, at });
+      return null;
+    }
+    const action = record.machineHash === null ? "activated" : "activated_again";
+    this.events.push({ licenceId, action, machineHash, at });
     record.machineHash = machineHash;
     return { ...record };
+  }
+
+  async confirmActivation(licenceId: string, machineHash: string, at: number): Promise<void> {
+    const known = this.events.some(
+      (e) => e.action === "confirmed" && e.licenceId === licenceId && e.machineHash === machineHash,
+    );
+    if (!known) this.events.push({ licenceId, action: "confirmed", machineHash, at });
+  }
+
+  async listLicenceEvents(licenceId: string): Promise<LicenceEvent[]> {
+    return this.events
+      .filter((e) => e.licenceId === licenceId)
+      .map(({ action, machineHash, at }) => ({ action, machineHash, at }))
+      .reverse();
+  }
+
+  private activation(licenceId: string): ActivationSummary {
+    const own = this.events.filter((e) => e.licenceId === licenceId);
+    const first = (action: LicenceEvent["action"]) =>
+      own.find((e) => e.action === action)?.at ?? null;
+    return {
+      activatedAt: first("activated"),
+      confirmedAt: first("confirmed"),
+      refusals: own.filter((e) => e.action === "refused").length,
+    };
   }
 
   async saveLicence(record: LicenceRecord): Promise<void> {
@@ -132,6 +169,8 @@ export class MemoryStore implements LicenceStore {
     const current = latestConsents(this.consents);
     return [...this.licences.values()].map((licence) => ({
       licence: { ...licence },
+      activation: this.activation(licence.licenceId),
+      purchaseId: null,
       email: licence.emailHash ? (this.testers.get(licence.emailHash)?.email ?? null) : null,
       feedbackCount: this.feedback.filter((f) => f.licenceId === licence.licenceId).length,
       consents: current.filter((c) => c.licenceId === licence.licenceId),

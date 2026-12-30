@@ -4,6 +4,8 @@ import type {
   ConsentKind,
   ConsentRecord,
   FeedbackRecord,
+  LicenceAction,
+  LicenceEvent,
   LicenceKind,
   LicenceRecord,
   LicenceStore,
@@ -91,16 +93,59 @@ export class D1Store implements LicenceStore, PurchaseStore {
     return row ? toLicence(row) : null;
   }
 
-  async bindRedeemCode(codeHash: string, machineHash: string): Promise<LicenceRecord | null> {
+  async bindRedeemCode(
+    codeHash: string,
+    machineHash: string,
+    at: number,
+  ): Promise<LicenceRecord | null> {
+    await this.db.batch([
+      // First, while the row still shows who held the code before this attempt.
+      this.db
+        .prepare(
+          `INSERT INTO licence_event (licence_id, action, machine_hash, at)
+           SELECT licence_id,
+             CASE WHEN machine_hash IS NULL THEN 'activated'
+                  WHEN machine_hash = ?1 THEN 'activated_again'
+                  ELSE 'refused' END,
+             ?1, ?3
+           FROM licence WHERE redeem_code_hash = ?2`,
+        )
+        .bind(machineHash, codeHash, at),
+      this.db
+        .prepare(
+          `UPDATE licence SET machine_hash = ?1
+           WHERE redeem_code_hash = ?2 AND machine_hash IS NULL`,
+        )
+        .bind(machineHash, codeHash),
+    ]);
     const row = await this.db
       .prepare(
-        `UPDATE licence SET machine_hash = ?1
-         WHERE redeem_code_hash = ?2 AND (machine_hash IS NULL OR machine_hash = ?1)
-         RETURNING ${LICENCE_COLUMNS}`,
+        `SELECT ${LICENCE_COLUMNS} FROM licence WHERE redeem_code_hash = ? AND machine_hash = ?`,
       )
-      .bind(machineHash, codeHash)
+      .bind(codeHash, machineHash)
       .first<LicenceRow>();
     return row ? toLicence(row) : null;
+  }
+
+  async confirmActivation(licenceId: string, machineHash: string, at: number): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO licence_event (licence_id, action, machine_hash, at)
+         VALUES (?, 'confirmed', ?, ?) ON CONFLICT DO NOTHING`,
+      )
+      .bind(licenceId, machineHash, at)
+      .run();
+  }
+
+  async listLicenceEvents(licenceId: string): Promise<LicenceEvent[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT action, machine_hash, at FROM licence_event
+         WHERE licence_id = ? ORDER BY id DESC LIMIT 500`,
+      )
+      .bind(licenceId)
+      .all<{ action: LicenceAction; machine_hash: string; at: number }>();
+    return results.map((r) => ({ action: r.action, machineHash: r.machine_hash, at: r.at }));
   }
 
   async saveLicence(r: LicenceRecord): Promise<void> {
@@ -288,12 +333,24 @@ export class D1Store implements LicenceStore, PurchaseStore {
       this.db
         .prepare(
           `SELECT l.licence_id, l.kind, l.email_hash, l.machine_hash, l.issued_at, l.starts_at, l.expires_at,
-             l.updates_until, l.redeem_code_hash, t.email,
+             l.updates_until, l.redeem_code_hash, l.source_id, t.email,
+             (SELECT MIN(e.at) FROM licence_event e WHERE e.licence_id = l.licence_id AND e.action = 'activated') AS activated_at,
+             (SELECT MIN(e.at) FROM licence_event e WHERE e.licence_id = l.licence_id AND e.action = 'confirmed') AS confirmed_at,
+             (SELECT COUNT(*) FROM licence_event e WHERE e.licence_id = l.licence_id AND e.action = 'refused') AS refusals,
              (SELECT COUNT(*) FROM feedback f WHERE f.licence_id = l.licence_id) AS feedback_count
            FROM licence l LEFT JOIN tester t ON t.email_hash = l.email_hash
            ORDER BY l.issued_at DESC LIMIT 1000`,
         )
-        .all<LicenceRow & { email: string | null; feedback_count: number }>(),
+        .all<
+          LicenceRow & {
+            email: string | null;
+            feedback_count: number;
+            source_id: string | null;
+            activated_at: number | null;
+            confirmed_at: number | null;
+            refusals: number;
+          }
+        >(),
       this.db
         .prepare(
           `SELECT licence_id, kind, granted, quote, display_name, at FROM consent
@@ -309,6 +366,12 @@ export class D1Store implements LicenceStore, PurchaseStore {
     const current = latestConsents(consents.results.map(toConsent));
     return licences.results.map((row) => ({
       licence: toLicence(row),
+      activation: {
+        activatedAt: row.activated_at,
+        confirmedAt: row.confirmed_at,
+        refusals: row.refusals,
+      },
+      purchaseId: row.source_id,
       email: row.email,
       feedbackCount: row.feedback_count,
       consents: current.filter((c) => c.licenceId === row.licence_id),

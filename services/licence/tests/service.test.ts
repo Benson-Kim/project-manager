@@ -427,6 +427,37 @@ describe("licence service", () => {
     expect((await t.call("/v1/licence/redeem", { code, machineHash: machineA })).status).toBe(200);
   });
 
+  it("shows the admin when a code was activated, refused and confirmed by the PC", async () => {
+    const t = await setup();
+    const { licenceId, code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as {
+      licenceId: string;
+      code: string;
+    };
+    const history = async () =>
+      ((await t.admin("/v1/admin/history", { licenceId })).body.events as { action: string }[]).map(
+        (e) => e.action,
+      );
+    const document = (await t.call("/v1/licence/redeem", { code, machineHash: machineA })).body;
+    const checkIn = { licenceId, machineHash: machineA, nonce: "n".repeat(24) };
+    const forged = await t.call("/v1/checkin", { ...checkIn, usedMs: 0, proof: "A".repeat(43) });
+    expect(forged.status).not.toBe(200);
+    expect(await history()).toEqual(["activated"]);
+
+    t.clock.at += 1000;
+    expect((await t.checkInCall(document, { ...checkIn, usedMs: 0 })).status).toBe(200);
+    await t.call("/v1/licence/redeem", { code, machineHash: machineB });
+    expect(await history()).toEqual(["refused", "confirmed", "activated"]);
+    const { testers } = (await t.admin("/v1/admin/testers", {})).body as {
+      testers: { activation: unknown }[];
+    };
+    expect(testers[0]!.activation).toEqual({
+      activatedAt: START,
+      confirmedAt: START + 1000,
+      refusals: 1,
+    });
+    expect((await t.call("/v1/admin/history", { licenceId })).status).toBe(401);
+  });
+
   it("binds a redeem code to one machine when two redeem it at the same moment", async () => {
     const t = await setup();
     const { code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as { code: string };

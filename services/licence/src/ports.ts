@@ -44,8 +44,30 @@ export interface ConsentRecord {
   at: number;
 }
 
+/**
+ * activated: a PC claimed the code. activated_again: the same PC entered it once more.
+ * refused: another PC tried it. confirmed: the PC reported back with the licence it had saved.
+ */
+export type LicenceAction = "activated" | "activated_again" | "refused" | "confirmed";
+
+export interface LicenceEvent {
+  action: LicenceAction;
+  machineHash: string;
+  at: number;
+}
+
+export interface ActivationSummary {
+  /** Null while the code is unused, and for a PC that claimed it before the history existed. */
+  activatedAt: number | null;
+  confirmedAt: number | null;
+  refusals: number;
+}
+
 export interface TesterSummary {
   licence: LicenceRecord;
+  activation: ActivationSummary;
+  /** The Paddle transaction or subscription that paid for it. */
+  purchaseId: string | null;
   email: string | null;
   feedbackCount: number;
   consents: ConsentRecord[];
@@ -54,7 +76,12 @@ export interface TesterSummary {
 export interface LicenceStore {
   findByIdentity(emailHash: string, machineHash: string): Promise<LicenceRecord[]>;
   getLicence(licenceId: string): Promise<LicenceRecord | null>;
-  bindRedeemCode(codeHash: string, machineHash: string): Promise<LicenceRecord | null>;
+  /** Claims the code for the PC, or refuses it, and records which in the same transaction. */
+  bindRedeemCode(codeHash: string, machineHash: string, at: number): Promise<LicenceRecord | null>;
+  /** Records the first time only. */
+  confirmActivation(licenceId: string, machineHash: string, at: number): Promise<void>;
+  /** Newest first. */
+  listLicenceEvents(licenceId: string): Promise<LicenceEvent[]>;
   saveLicence(record: LicenceRecord): Promise<void>;
   saveLicenceWithAudit?(record: LicenceRecord, event: AdminEvent): Promise<void>;
   raiseUsage(licenceId: string, usedMs: number): Promise<number>;

@@ -14,6 +14,7 @@ import type {
   Clock,
   ConsentKind,
   FeedbackRecord,
+  LicenceEvent,
   LicenceKind,
   LicenceRecord,
   LicenceStore,
@@ -224,6 +225,10 @@ export class LicenceService {
     if (!(await this.allow(`checkin:${licenceId}:${machineHash}`, LIMITS.checkin))) {
       return fail("rate_limited");
     }
+    // The proof is made with a key found only inside the signed licence, so the PC has it saved.
+    if (record.redeemCodeHash !== null) {
+      await this.deps.store.confirmActivation(licenceId, machineHash, this.now());
+    }
     const boundedUsed = Math.min(Math.max(0, usedMs), this.trial.usageLimitMs);
     const licence = await this.signLicence(record);
     const highest = await this.deps.store.raiseUsage(licenceId, boundedUsed);
@@ -250,7 +255,11 @@ export class LicenceService {
       return fail("rate_limited");
     }
     if (!(await this.allow(`redeem:${machineHash}`, LIMITS.redeem))) return fail("rate_limited");
-    const bound = await this.deps.store.bindRedeemCode(await sha256Hex(code), machineHash);
+    const bound = await this.deps.store.bindRedeemCode(
+      await sha256Hex(code),
+      machineHash,
+      this.now(),
+    );
     return bound ? ok(await this.signLicence(bound)) : fail("invalid_code");
   }
 
@@ -315,6 +324,10 @@ export class LicenceService {
 
   listTesters(): Promise<TesterSummary[]> {
     return this.deps.store.listTesters();
+  }
+
+  listLicenceEvents(licenceId: string): Promise<LicenceEvent[]> {
+    return this.deps.store.listLicenceEvents(licenceId);
   }
 
   listFeedback(licenceId: string): Promise<FeedbackRecord[]> {

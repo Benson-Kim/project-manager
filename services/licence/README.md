@@ -49,6 +49,20 @@ signed with Ed25519; the desktop app holds only the public key.
    `PM_LICENCE_SERVICE_URL` to the `https://` address the deploy printed. The build bakes both into
    the app; with `PM_LICENSING` set to `enforce`, it stops when either is missing. `PM_LICENCE_URL` overrides it for local testing only.
 
+## Activation history
+
+`/admin` shows, for every redeem code, when a PC activated it, whether that PC reported back with the
+licence it had saved, and how often another PC was refused. **History** lists each event. It is kept in
+the append-only `licence_event` table, in this service's database only; a PC appears as an anonymous ID.
+
+- "Not yet confirmed by the PC" for more than a few minutes means the licence may not have arrived: the
+  buyer can enter the same code again on that PC.
+- A code activated before migration `0004` shows no date. Its PC is confirmed at its next check-in.
+- A code that does not exist is not recorded.
+
+Apply the migrations before deploying: without the table, no code can be activated and a PC with a
+redeemed licence cannot check in.
+
 ## Trial length
 
 A trial lasts 14 days by the calendar and allows 112 hours of use, whichever runs out first. The app
