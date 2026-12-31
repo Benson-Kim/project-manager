@@ -152,7 +152,7 @@ export class D1Store implements LicenceStore, PurchaseStore {
     await this.db
       .prepare(
         `INSERT INTO licence (${LICENCE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (licence_id) DO UPDATE SET kind = excluded.kind, machine_hash = excluded.machine_hash,
+         ON CONFLICT (licence_id) DO UPDATE SET kind = excluded.kind, starts_at = excluded.starts_at, machine_hash = excluded.machine_hash,
            expires_at = excluded.expires_at, updates_until = excluded.updates_until`,
       )
       .bind(
@@ -174,7 +174,7 @@ export class D1Store implements LicenceStore, PurchaseStore {
       this.db
         .prepare(
           `INSERT INTO licence (${LICENCE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (licence_id) DO UPDATE SET kind = excluded.kind, machine_hash = excluded.machine_hash,
+           ON CONFLICT (licence_id) DO UPDATE SET kind = excluded.kind, starts_at = excluded.starts_at, machine_hash = excluded.machine_hash,
              expires_at = excluded.expires_at, updates_until = excluded.updates_until`,
         )
         .bind(

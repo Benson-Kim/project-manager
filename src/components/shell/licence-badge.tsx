@@ -2,7 +2,7 @@
 
 import { openLicenceWindow, useDesktopLicence } from "@/lib/desktop-licence";
 
-/** Days left in the trial, or what the licence needs; opens the licence window. */
+/** Days left in the trial or in a subscription that has not renewed, or what the licence needs; opens the licence window. */
 export function LicenceBadge() {
   const licence = useDesktopLicence();
   if (!licence?.badge) return null;

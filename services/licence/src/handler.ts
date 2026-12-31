@@ -83,6 +83,7 @@ const STATUS: Record<ServiceError, number> = {
   rate_limited: 429,
   unknown_licence: 404,
   not_found: 404,
+  not_convertible: 409,
   mail_unavailable: 503,
 };
 
@@ -310,7 +311,9 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
       scope: "read",
       run: async (b) => {
         exact(b, []);
-        return { response: json(200, { testers: await service.listTesters() }) };
+        return {
+          response: json(200, { testers: await service.listTesters(), trial: service.trial }),
+        };
       },
     },
     "/v1/admin/feedback": {
@@ -341,7 +344,7 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
         exact(b, ["licenceId", "kind"]);
         const outcome = await service.convert(
           match(b, "licenceId", PATTERNS.id),
-          oneOf(b, "kind", kinds),
+          oneOf(b, "kind", [...kinds, "trial"] as const),
           { action: "/v1/admin/convert", scope, client, detail: auditDetail(b) },
         );
         return { response: reply(outcome), audited: outcome.ok };

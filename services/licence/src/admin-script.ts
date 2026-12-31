@@ -14,15 +14,18 @@ export function adminScript(): void {
             ? "This password can only look. Sign in with the full admin password to do this."
             : status === 404
               ? "Nothing was found with that ID."
-              : status === 429
-                ? "Too many wrong passwords. Try again in an hour."
-                : `The licence service could not do this (error ${status}). Try again.`,
+              : status === 409
+                ? "This licence can't become a trial. Refresh the list to see what changed."
+                : status === 429
+                  ? "Too many wrong passwords. Try again in an hour."
+                  : `The licence service could not do this (error ${status}). Try again.`,
       );
     }
   }
 
   let token = "";
   let testers: TesterSummary[] = [];
+  let trial = { lengthMs: 0, usageLimitMs: 0 };
   let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
   let page = 1;
   let shown: string | null = null;
@@ -121,8 +124,9 @@ export function adminScript(): void {
     attention: (t) => t.activation.refusals > 0 || unconfirmed(t),
   };
   const kinds = { full: "Full", free: "Free", trial: "Trial" };
-  const activatedAt = ({ licence, activation }: TesterSummary) =>
-    licence.kind === "trial" ? licence.startsAt : activation.activatedAt;
+  const startedAsTrial = (t: TesterSummary) => t.licence.kind === "trial" && t.email !== null;
+  const activatedAt = (t: TesterSummary) =>
+    t.activation.activatedAt ?? (startedAsTrial(t) ? t.licence.startsAt : null);
 
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   const sortValues: Record<SortKey, (t: TesterSummary) => string | number | null> = {
@@ -385,7 +389,10 @@ export function adminScript(): void {
   }
 
   async function load() {
-    testers = (await post<{ testers: TesterSummary[] }>("/v1/admin/testers", {})).testers;
+    ({ testers, trial } = await post<{ testers: TesterSummary[]; trial: typeof trial }>(
+      "/v1/admin/testers",
+      {},
+    ));
     const capped = testers.length >= 1000;
     byId("capped").hidden = !capped;
     byId("capped").textContent = capped ? "Only the newest 1,000 licences are listed." : "";
@@ -403,7 +410,7 @@ export function adminScript(): void {
       return make(
         "p",
         "",
-        t.licence.kind === "trial"
+        startedAsTrial(t)
           ? "Trials have no activation history."
           : t.licence.machineHash === null
             ? "This code has not been used."
@@ -425,14 +432,26 @@ export function adminScript(): void {
 
   function changeKind(t: TesterSummary): HTMLElement {
     const area = make("div", "actions");
+    const hours = Math.round(trial.usageLimitMs / 3_600_000);
+    const days = Math.round(trial.lengthMs / 86_400_000);
+    const { licence } = t;
+    const canBeTrial =
+      licence.kind !== "trial" && licence.machineHash !== null && licence.expiresAt === null;
     const offers = [
       { kind: "full", label: "Change to full", effect: "no end date and all updates" },
       { kind: "free", label: "Change to free", effect: "no end date and updates for one year" },
+      {
+        kind: "trial",
+        label: "Change to trial",
+        effect: `${days} days and ${hours} hours of use, starting now`,
+      },
     ] as const;
     const reset = () =>
       area.replaceChildren(
         ...offers
-          .filter((o) => o.kind !== t.licence.kind || t.licence.expiresAt !== null)
+          .filter((o) =>
+            o.kind === "trial" ? canBeTrial : o.kind !== licence.kind || licence.expiresAt !== null,
+          )
           .map((o) => makeButton(o.label, () => ask(o))),
       );
     const ask = (offer: (typeof offers)[number]) => {
@@ -443,7 +462,7 @@ export function adminScript(): void {
             await post("/v1/admin/convert", { licenceId: t.licence.licenceId, kind: offer.kind });
             details.close();
             await load();
-            say("status", `The licence is now ${offer.kind}.`);
+            say("status", `The licence is now ${offer.kind === "trial" ? "a trial" : offer.kind}.`);
           }),
         "danger",
       );
@@ -455,7 +474,7 @@ export function adminScript(): void {
           make(
             "p",
             "",
-            `This licence will have ${offer.effect}. The PC picks it up when it is next online.`,
+            `This licence will have ${offer.effect}. The app picks it up when it next starts online, or within 6 hours.`,
           ),
           make("div", "actions", yes, no),
         ),

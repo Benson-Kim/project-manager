@@ -133,7 +133,7 @@ every licence signed with it has been refreshed by a check-in.
 Open `/admin` on the worker and sign in with the admin password (`ADMIN_TOKEN`, or `ADMIN_READ_TOKEN` to
 look only). The password is kept only while the page is open. The page lists every licence, with filters
 and a search; **Details** shows a licence's activation history, feedback and consents, and can change it
-to free or full. The logo and font are in `public/`, so the worker's config needs the `[assets]` part of
+to free or full, or start a trial on a PC that holds a one-off or free licence. The logo and font are in `public/`, so the worker's config needs the `[assets]` part of
 `wrangler.toml.example`. It also makes new codes and emails a purchase's codes again.
 
 ## Mail

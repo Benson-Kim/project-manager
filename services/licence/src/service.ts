@@ -67,6 +67,7 @@ export type ServiceError =
   | "rate_limited"
   | "unknown_licence"
   | "not_found"
+  | "not_convertible"
   | "mail_unavailable";
 
 export type Outcome<T> = { ok: true; value: T } | { ok: false; error: ServiceError };
@@ -340,12 +341,25 @@ export class LicenceService {
 
   async convert(
     licenceId: string,
-    kind: "free" | "full",
+    kind: LicenceKind,
     audit?: Omit<AdminEvent, "at">,
   ): Promise<Outcome<null>> {
     const record = await this.deps.store.getLicence(licenceId);
     if (!record) return fail("not_found");
-    const updated = { ...record, ...this.perpetual(kind) };
+    // The trial's clock starts now, so a PC must already hold the licence. A dated licence is a
+    // subscription or a refund, whose next payment event would overwrite the trial's end.
+    if (
+      kind === "trial" &&
+      (record.kind === "trial" || record.machineHash === null || record.expiresAt !== null)
+    ) {
+      return fail("not_convertible");
+    }
+    const now = this.now();
+    const terms =
+      kind === "trial"
+        ? { kind, startsAt: now, expiresAt: now + this.trial.lengthMs, updatesUntil: null }
+        : this.perpetual(kind);
+    const updated = { ...record, ...terms };
     if (audit && this.deps.store.saveLicenceWithAudit) {
       await this.deps.store.saveLicenceWithAudit(updated, { ...audit, at: this.now() });
     } else {

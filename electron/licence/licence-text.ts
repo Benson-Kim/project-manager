@@ -51,6 +51,15 @@ const hoursLeft = ({ usedMs, limitMs }: { usedMs: number; limitMs: number }) =>
 /** The hours of use take over from the days once less than a working day of them is left. */
 const LOW_HOURS = 8;
 
+/** A subscription's end date is 7 days past the paid period, so under 6 left means a renewal is late. */
+const RENEWAL_LATE = 6 * DAY;
+
+function renewalDaysLeft(view: LicenceView): string | null {
+  if (view.kind !== "full" || view.expiresAt === null) return null;
+  if (view.expiresAt - view.now > RENEWAL_LATE) return null;
+  return `${count(daysLeft(view.expiresAt, view.now), "day")} left`;
+}
+
 function activeText(view: LicenceView): string {
   if (view.kind === "trial" && view.expiresAt !== null) {
     const dayText = count(daysLeft(view.expiresAt, view.now), "day");
@@ -58,7 +67,8 @@ function activeText(view: LicenceView): string {
     return `Trial: ${count(hoursLeft(view.allowance), "hour")} of use left over the next ${dayText}.`;
   }
   if (view.expiresAt !== null) {
-    return `Subscription active. This PC must go online by ${day(view.expiresAt)} to renew it.`;
+    const late = renewalDaysLeft(view);
+    return `Subscription${late ? `: ${late}` : " active"}. This PC must go online by ${day(view.expiresAt)} to renew it.`;
   }
   const updates = view.updatesUntil === null ? "" : ` Updates until ${day(view.updatesUntil)}.`;
   return `${view.kind === "full" ? "Licensed." : "Free licence."}${updates}`;
@@ -82,7 +92,7 @@ export function statusText(view: LicenceView): string {
 export function badgeText(view: LicenceView): string | null {
   switch (view.status) {
     case "active": {
-      if (view.kind !== "trial" || view.expiresAt === null) return null;
+      if (view.kind !== "trial" || view.expiresAt === null) return renewalDaysLeft(view);
       const hours = view.allowance ? hoursLeft(view.allowance) : Infinity;
       return hours <= LOW_HOURS
         ? `${count(hours, "hour")} of use left`

@@ -57,6 +57,10 @@ describe("licence status text", () => {
       view({ kind: "full", expiresAt: Date.UTC(2027, 0, 23) }),
       "Subscription active. This PC must go online by 2027-01-23 to renew it.",
     ],
+    [
+      view({ kind: "full", expiresAt: NOW + 5 * DAY }),
+      `Subscription: 5 days left. This PC must go online by ${new Date(NOW + 5 * DAY).toISOString().slice(0, 10)} to renew it.`,
+    ],
     [view({ status: "expired" }), "Your trial has ended. You can still view and export your work."],
     [
       view({ status: "expired", kind: "full" }),

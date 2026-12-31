@@ -412,6 +412,30 @@ describe("licence service", () => {
     ]);
   });
 
+  it("starts a trial on a PC that holds a one-off licence, and only there", async () => {
+    const t = await setup();
+    const toTrial = async (licenceId: string) =>
+      (await t.admin("/v1/admin/convert", { licenceId, kind: "trial" })).status;
+    const { licenceId, code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as {
+      licenceId: string;
+      code: string;
+    };
+    expect(await toTrial(licenceId)).toBe(409);
+    await t.call("/v1/licence/redeem", { code, machineHash: machineA });
+    t.clock.at += 3 * DAY;
+    expect(await toTrial(licenceId)).toBe(200);
+    const again = await t.call("/v1/licence/redeem", { code, machineHash: machineA });
+    expect(await t.open(again.body)).toMatchObject({
+      kind: "trial",
+      startsAt: START + 3 * DAY,
+      expiresAt: START + 17 * DAY,
+      usageLimitMs: TRIAL_USAGE_LIMIT,
+    });
+    t.clock.at += DAY;
+    expect(await toTrial(licenceId)).toBe(409);
+    expect((await t.admin("/v1/admin/convert", { licenceId, kind: "full" })).status).toBe(200);
+  });
+
   it("binds a redeem code to the first machine that uses it", async () => {
     const t = await setup();
     const { code } = (await t.admin("/v1/admin/issue", { kind: "full" })).body as { code: string };

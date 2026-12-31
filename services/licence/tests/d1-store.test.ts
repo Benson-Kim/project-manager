@@ -125,6 +125,34 @@ describe("D1Store against SQLite schema", () => {
     expect(await store.bindRedeemCode("code-hash-1", "machine-b", 3)).toBeNull();
   });
 
+  it("saves every date of a licence that becomes a trial", async () => {
+    const { store } = setup();
+    const licence = {
+      licenceId: "L".repeat(22),
+      kind: "full" as const,
+      emailHash: null,
+      machineHash: "a".repeat(64),
+      issuedAt: 1,
+      startsAt: 1,
+      expiresAt: null,
+      updatesUntil: null,
+      redeemCodeHash: null,
+    };
+    const trial = { ...licence, kind: "trial" as const, startsAt: 50, expiresAt: 90 };
+    await store.saveLicence(licence);
+    await store.saveLicence(trial);
+    expect(await store.getLicence(licence.licenceId)).toMatchObject(trial);
+    await store.saveLicence(licence);
+    await store.saveLicenceWithAudit(trial, {
+      at: 50,
+      action: "/v1/admin/convert",
+      scope: "mint",
+      client: "127.0.0.1",
+      detail: null,
+    });
+    expect(await store.getLicence(licence.licenceId)).toMatchObject(trial);
+  });
+
   it("keeps who claimed a code, who was refused and when, and never lets it be edited", async () => {
     const { db, store } = setup();
     await store.saveLicence({
