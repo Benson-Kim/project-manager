@@ -519,7 +519,10 @@ test.describe("Whiteboard", () => {
     test.setTimeout(120_000);
     await openNewBoard(page);
     await pastePicture(page, { name: "logo.svg", type: "image/svg+xml" });
-    await expect(page.getByText(messages.attachments.errors.svgNotAllowed)).toBeVisible();
+    const told = page
+      .getByTestId("toast-error")
+      .filter({ hasText: messages.attachments.errors.svgNotAllowed });
+    await expect(told).toHaveCount(1);
     expect(await shapesOn(page)).toBe(0);
   });
 
