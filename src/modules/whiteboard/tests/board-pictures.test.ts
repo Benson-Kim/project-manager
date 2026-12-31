@@ -63,7 +63,7 @@ function open(
     unsaved: false,
     adding: false,
     reports: 0,
-    captures: 0,
+    captures: [] as string[],
   };
   const editor: PictureEditor = {
     elements: () => state.elements,
@@ -72,7 +72,7 @@ function open(
     addFile: (file) => void (state.files[file.id] ??= { dataURL: file.dataURL }),
     replace: (next) => void (state.elements = [...next]),
     report: () => void (state.reports += 1),
-    capture: () => void (state.captures += 1),
+    capture: (id) => void state.captures.push(id),
     aspect: async () => 2,
     unsaved: (value) => void (state.unsaved = value),
     adding: (value) => void (state.adding = value),
@@ -666,11 +666,11 @@ describe("recording an undo step for a new picture", () => {
     fetching.mockImplementation(() => new Promise(() => {}));
     const { state, board } = open([image("a", null)]);
     void board.keep(picture());
-    expect(state.captures).toBe(0);
+    expect(state.captures).toEqual([]);
     await wait(0);
-    expect(state.captures).toBe(1);
+    expect(state.captures).toEqual(["a"]);
     await wait(100);
-    expect(state.captures).toBe(1);
+    expect(state.captures).toEqual(["a"]);
   });
 
   it("does not capture when the board closes before the tick", async () => {
@@ -679,7 +679,7 @@ describe("recording an undo step for a new picture", () => {
     void board.keep(picture());
     board.close();
     await wait(0);
-    expect(state.captures).toBe(0);
+    expect(state.captures).toEqual([]);
   });
 
   it("does not capture when the upload fails before the tick", async () => {
@@ -687,6 +687,6 @@ describe("recording an undo step for a new picture", () => {
     const svg = new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" });
     await expect(board.keep(svg)).rejects.toThrow();
     await wait(0);
-    expect(state.captures).toBe(0);
+    expect(state.captures).toEqual([]);
   });
 });

@@ -149,10 +149,19 @@ function picturesFrom(
           elements: elements as unknown as ReturnType<typeof api.getSceneElements>,
           captureUpdate: CaptureUpdateAction.NEVER,
         }),
-      capture: () => {
-        if (!api.getAppState().pendingImageElementId) {
-          api.updateScene({ captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-        }
+      capture: (elementId) => {
+        if (api.getAppState().pendingImageElementId === elementId) return;
+        const elements = api.getSceneElementsIncludingDeleted();
+        if (!elements.some((each) => each.id === elementId && !each.isDeleted)) return;
+        // updateScene drops elements already in the scene that have never been snapshotted, so
+        // stepping the element out without capturing lets the second call record its history step.
+        api.updateScene({
+          elements: elements.filter((each) => each.id !== elementId),
+        });
+        api.updateScene({
+          elements,
+          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+        });
       },
     },
     () => !api.getAppState().viewModeEnabled,
