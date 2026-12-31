@@ -361,7 +361,7 @@ export const startGovernanceReportAction = action({
         await getProjectHealthSummary(input.projectId, ctx.session.userId, {
           sharedOnly: input.visibilityScope !== "Internal",
         })
-      ).ComputedHealthRag;
+      ).RegisterHealthRag;
     if (overallRag === null) {
       throw new AppError("VALIDATION", messages.governance.reports.notRatedChoose);
     }

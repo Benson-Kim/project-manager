@@ -8,6 +8,8 @@ const FIRST_PAUSE_MS = 2_000;
 export const LONGEST_PAUSE_MS = 60_000;
 /** Pictures due together are asked for this far apart. */
 const RETRY_SPACING_MS = 1_000;
+/** How long the editor has to take back a picture it refused before it counts as a stray copy. */
+const STRAY_GRACE_MS = 1_000;
 
 const pauseAfter = (failures: number) =>
   Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** (failures - 1));
@@ -17,6 +19,8 @@ export type PictureEditor = {
   elements: () => readonly SceneElement[];
   files: () => Readonly<Record<string, { readonly dataURL: string } | undefined>>;
   addFile: (file: BinaryFileData) => void;
+  /** Width over height of the picture in these bytes. */
+  aspect: (dataUrl: string) => Promise<number>;
   replace: (elements: readonly SceneElement[]) => void;
   /** Sends the drawing as it now is to be saved. */
   report: () => void;
@@ -26,12 +30,37 @@ export type PictureEditor = {
   adding: (value: boolean) => void;
 };
 
+/** A new picture on its way to storage. */
+type Upload = {
+  /** The element the editor was given, which it goes on changing even once it has been replaced. */
+  original: SceneElement | null;
+  fileId: string | null;
+  failed: boolean;
+  /** Width over height, once the picture is stored. */
+  ratio?: number;
+};
+
+const awaitsFile = (element: SceneElement) =>
+  !element.isDeleted && isPicture(element) && !element.fileId;
+
+/** The element at the picture's own shape, if it is still the square placeholder. */
+function widened(element: SceneElement, ratio = 1): SceneElement {
+  const height = Number(element.height);
+  if (ratio === 1 || !(height > 0) || element.width !== element.height) return element;
+  const width = height * ratio;
+  return { ...element, width, x: Number(element.x) + (height - width) / 2 };
+}
+
 /**
  * Keeps the open board and its stored pictures in step: a new picture is stored as it is put on, one
  * drawn on another screen is fetched, and one from another board or a file is stored with this one.
  */
 export class BoardPictures {
-  private inserting = 0;
+  private readonly uploads = new Set<Upload>();
+  /** The upload behind each element put on without a file, for when the element is replaced. */
+  private readonly claims = new Map<string, Upload>();
+  private readonly strays = new Map<string, number>();
+  private strayTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly loading = new Set<string>();
   private readonly failedLoads = new Map<
     string,
@@ -62,23 +91,29 @@ export class BoardPictures {
    */
   async keep(picture: Blob): Promise<string> {
     if (!this.canEdit()) throw new Error(M.readOnly);
-    this.inserting += 1;
+    const upload = this.claimNewElement();
     this.changed();
     try {
       const dataUrl = await toDataUrl(picture);
       const fileId = await storePicture(this.whiteboardId, picture);
       this.show(fileId, picture.type, dataUrl);
+      upload.fileId = fileId;
       // The editor puts the id on its element as soon as this returns: only then is it reported.
-      setTimeout(() => this.inserted());
+      setTimeout(() => {
+        this.inserted(upload);
+        void this.shape(upload, dataUrl);
+      });
       return fileId;
     } catch (error) {
-      this.inserted();
+      upload.failed = true;
+      this.inserted(upload);
       if (!(error instanceof PictureError) || error.permanent) throw error;
       throw new PictureError(M.pictureNotAdded(error.message), false);
     }
   }
 
   sync(): void {
+    this.repair();
     for (const element of this.editor.elements()) {
       if (element.isDeleted || !isPicture(element) || !element.fileId) continue;
       const fileId = String(element.fileId);
@@ -112,23 +147,24 @@ export class BoardPictures {
   close(): void {
     this.closed = true;
     clearTimeout(this.retryTimer);
+    clearTimeout(this.strayTimer);
     this.endPause?.();
     this.changed();
   }
 
   private busy(): boolean {
-    return this.inserting > 0 || this.loading.size > 0 || (this.storing && !this.endPause);
+    return this.uploads.size > 0 || this.loading.size > 0 || (this.storing && !this.endPause);
   }
 
   private changed(): void {
     const unsaved =
       !this.closed &&
-      (this.inserting > 0 || [...this.toStore].some((fileId) => this.wanted(fileId)));
+      (this.uploads.size > 0 || [...this.toStore].some((fileId) => this.wanted(fileId)));
     if (unsaved !== this.shownUnsaved) {
       this.shownUnsaved = unsaved;
       this.editor.unsaved(unsaved);
     }
-    const adding = !this.closed && (this.inserting > 0 || (this.storing && !this.endPause));
+    const adding = !this.closed && (this.uploads.size > 0 || (this.storing && !this.endPause));
     if (adding !== this.shownAdding) {
       this.shownAdding = adding;
       this.editor.adding(adding);
@@ -136,10 +172,89 @@ export class BoardPictures {
     if (!this.busy()) for (const resume of this.waiting.splice(0)) resume();
   }
 
-  private inserted(): void {
-    if (!this.closed) this.editor.report();
-    this.inserting -= 1;
+  /**
+   * The editor puts a new picture on the board and asks for its id in one go, so the newest element
+   * without a file that no upload has yet is the one being stored.
+   */
+  private claimNewElement(): Upload {
+    const element = this.editor
+      .elements()
+      .findLast((each) => awaitsFile(each) && !this.claims.has(each.id));
+    const upload: Upload = { original: element ?? null, fileId: null, failed: false };
+    if (element) this.claims.set(element.id, upload);
+    this.uploads.add(upload);
+    return upload;
+  }
+
+  private inserted(upload: Upload): void {
+    this.uploads.delete(upload);
+    if (!this.closed) {
+      this.repair();
+      this.editor.report();
+    }
     this.changed();
+  }
+
+  /**
+   * Names the stored file on a live element that lost it or never got it: an undo step, a new style,
+   * a duplicate. A deleted element is left as it is.
+   */
+  private repair(): void {
+    if (!this.canEdit()) return;
+    clearTimeout(this.strayTimer);
+    let changed = false;
+    let dropped = false;
+    const elements = this.editor.elements().map((element) => {
+      if (!awaitsFile(element)) return element;
+      const next = this.repaired(element);
+      if (next === element) return element;
+      changed = true;
+      dropped ||= !this.claims.has(element.id);
+      return { ...next, version: element.version + 1 };
+    });
+    if (changed) this.editor.replace(elements);
+    if (dropped) this.onProblem(M.pictureCopyRemoved);
+  }
+
+  private repaired(element: SceneElement): SceneElement {
+    let upload = this.claims.get(element.id);
+    if (!upload && this.uploads.size === 1) {
+      [upload] = this.uploads;
+      this.claims.set(element.id, upload!);
+    }
+    if (!upload) return this.isStray(element.id) ? { ...element, isDeleted: true } : element;
+    // The editor still has its own object in hand, and names or removes that one itself.
+    if (element === upload.original && (upload.failed || this.uploads.has(upload))) return element;
+    if (upload.failed) return { ...element, isDeleted: true };
+    return upload.fileId ? widened({ ...element, fileId: upload.fileId }, upload.ratio) : element;
+  }
+
+  private isStray(id: string): boolean {
+    const since = this.strays.get(id) ?? Date.now();
+    this.strays.set(id, since);
+    const left = since + STRAY_GRACE_MS - Date.now();
+    if (left <= 0) return true;
+    this.strayTimer = setTimeout(() => !this.closed && this.sync(), left);
+    return false;
+  }
+
+  /** A replaced element misses the size the editor gives its own object once the picture is in. */
+  private async shape(upload: Upload, dataUrl: string): Promise<void> {
+    if (upload.failed) return;
+    upload.ratio = await this.editor.aspect(dataUrl).catch(() => undefined);
+    if (this.closed) return;
+    let changed = false;
+    const elements = this.editor.elements().map((element) => {
+      const mine = this.claims.get(element.id) === upload && element !== upload.original;
+      if (!mine || element.isDeleted) return element;
+      const next = widened(element, upload.ratio);
+      if (next === element) return element;
+      changed = true;
+      return { ...next, version: element.version + 1 };
+    });
+    if (!changed) return;
+    this.editor.replace(elements);
+    this.editor.report();
   }
 
   private loadIfDue(fileId: string): void {

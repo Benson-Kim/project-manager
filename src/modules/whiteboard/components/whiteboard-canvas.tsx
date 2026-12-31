@@ -138,6 +138,12 @@ function picturesFrom(
       elements: () => api.getSceneElementsIncludingDeleted(),
       files: () => api.getFiles(),
       addFile: (file) => api.addFiles([file]),
+      aspect: async (dataUrl) => {
+        const image = new Image();
+        image.src = dataUrl;
+        await image.decode();
+        return image.naturalWidth / image.naturalHeight;
+      },
       replace: (elements) =>
         api.updateScene({
           elements: elements as unknown as ReturnType<typeof api.getSceneElements>,

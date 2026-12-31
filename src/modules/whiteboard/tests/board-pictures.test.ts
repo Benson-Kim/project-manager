@@ -71,6 +71,7 @@ function open(
     addFile: (file) => void (state.files[file.id] ??= { dataURL: file.dataURL }),
     replace: (next) => void (state.elements = [...next]),
     report: () => void (state.reports += 1),
+    aspect: async () => 2,
     unsaved: (value) => void (state.unsaved = value),
     adding: (value) => void (state.adding = value),
   };
@@ -189,6 +190,143 @@ describe("a new picture", () => {
     await kept;
     await wait();
     expect([state.reports, state.unsaved]).toEqual([0, false]);
+  });
+});
+
+describe("a picture changed while it is stored", () => {
+  /** Uploads that answer only when told to. */
+  function heldUploads() {
+    const answers: ((response: Response) => void)[] = [];
+    fetching.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    return answers;
+  }
+
+  /** What the editor does with the answer: it changes the object it was given. */
+  const editorNames = (element: SceneElement, fileId: string) =>
+    Object.assign(element, { fileId, version: element.version + 1 });
+
+  const put = (state: { elements: SceneElement[] }, board: BoardPictures, id: string) => {
+    const element = image(id, null);
+    state.elements = [...state.elements, element];
+    const kept = board.keep(picture());
+    return { element, kept };
+  };
+
+  async function stored(replaceWith?: (element: SceneElement) => SceneElement[]) {
+    const answers = heldUploads();
+    const opened = open([]);
+    const { element, kept } = put(opened.state, opened.board, "a");
+    await wait();
+    if (replaceWith) opened.state.elements = replaceWith(element);
+    opened.board.sync();
+    answers[0]!(accept());
+    editorNames(element, await kept);
+    await wait();
+    return { ...opened, element };
+  }
+
+  const changed = (element: SceneElement, fields: Record<string, unknown> = {}): SceneElement => ({
+    ...element,
+    ...fields,
+    version: element.version + 1,
+  });
+
+  it("is named again after an undo takes its file id away", async () => {
+    const { state, board, element } = await stored();
+    state.elements = [changed(element, { fileId: null })];
+    board.sync();
+    expect(state.elements[0]).toMatchObject({ fileId: "wb-7-50" });
+  });
+
+  it("can still be undone as a whole, and is not brought back", async () => {
+    const { state, board, element } = await stored();
+    state.elements = [changed(element, { fileId: null, isDeleted: true })];
+    board.sync();
+    await wait(LONGEST_PAUSE_MS);
+    expect(state.elements[0]).toMatchObject({ fileId: null, isDeleted: true });
+
+    state.elements = [changed(element, { fileId: null, isDeleted: false })];
+    board.sync();
+    expect(state.elements[0]).toMatchObject({ fileId: "wb-7-50", isDeleted: false });
+  });
+
+  it("stays deleted when deleted during the upload", async () => {
+    const { state } = await stored((element) => [changed(element, { isDeleted: true })]);
+    expect(state.elements[0]).toMatchObject({ isDeleted: true, fileId: null });
+  });
+
+  it("is saved when the editor replaced its object during the upload", async () => {
+    const { state } = await stored((element) => [changed(element, { opacity: 50 })]);
+    expect(state.elements[0]).toMatchObject({ opacity: 50, fileId: "wb-7-50" });
+    expect(state.unsaved).toBe(false);
+  });
+
+  it("takes its own shape when replaced while still a square placeholder", async () => {
+    const answers = heldUploads();
+    const { state, board } = open([]);
+    const { element, kept } = put(state, board, "a");
+    Object.assign(element, { x: 0, y: 0, width: 100, height: 100 });
+    state.elements = [changed(element, { locked: true })];
+    await wait();
+    answers[0]!(accept());
+    Object.assign(element, { fileId: await kept, x: -50, width: 200 });
+    await wait();
+    expect(state.elements[0]).toMatchObject({ x: -50, width: 200, height: 100, locked: true });
+  });
+
+  it("keeps its shape when an undo brings the placeholder size back", async () => {
+    const { state, board, element } = await stored();
+    state.elements = [changed(element, { fileId: null, x: 0, width: 100, height: 100 })];
+    board.sync();
+    expect(state.elements[0]).toMatchObject({ fileId: "wb-7-50", x: -50, width: 200 });
+  });
+
+  it("gives a duplicate made during the upload the same file", async () => {
+    const { state } = await stored((element) => [element, changed(element, { id: "copy" })]);
+    expect(state.elements.map((each) => each.fileId)).toEqual(["wb-7-50", "wb-7-50"]);
+  });
+
+  it("removes a copy pasted after the upload ended, and says so", async () => {
+    const { state, board, element } = await stored();
+    state.elements = [element, changed(element, { id: "pasted", fileId: null })];
+    board.sync();
+    await wait(2_000);
+    expect(state.elements[1]!.isDeleted).toBe(true);
+    expect(state.elements[0]!.isDeleted).toBeUndefined();
+    expect(state.problems).toEqual([messages.whiteboard.pictureCopyRemoved]);
+  });
+
+  it("leaves no placeholder when the upload of a replaced one fails", async () => {
+    const answers = heldUploads();
+    const { state, board } = open([]);
+    const { element, kept } = put(state, board, "a");
+    await wait();
+    state.elements = [changed(element, { opacity: 50 })];
+    answers[0]!(refusal(500, "INTERNAL", "Down"));
+    await expect(kept).rejects.toThrow();
+    expect(state.elements[0]!.isDeleted).toBe(true);
+    expect(state.unsaved).toBe(false);
+  });
+
+  it.each([
+    ["in order", [0, 1]],
+    ["the other way round", [1, 0]],
+  ])("never swaps two pictures uploading together, answered %s", async (_case, order) => {
+    const answers = heldUploads();
+    const { state, board } = open([]);
+    const first = put(state, board, "a");
+    const second = put(state, board, "b");
+    await wait();
+    state.elements = [changed(first.element), changed(second.element)];
+    board.sync();
+    const ids: string[] = [];
+    for (const at of order) {
+      answers[at]!(reply({ ok: true, data: { FileAttachmentId: 60 + at } }, 201));
+      ids[at] = await [first, second][at]!.kept;
+    }
+    await wait();
+    expect(ids).toEqual(["wb-7-60", "wb-7-61"]);
+    expect(state.elements.map((each) => each.fileId)).toEqual(["wb-7-60", "wb-7-61"]);
   });
 });
 
@@ -414,10 +552,13 @@ describe("a stored picture", () => {
   });
 
   it("still uploading is not asked for", async () => {
+    fetching.mockImplementation(() => new Promise(() => {}));
     const { state, board } = open([image("a", null)]);
+    void board.keep(picture());
     board.sync();
-    await board.settled();
-    expect(fetching).not.toHaveBeenCalled();
+    await wait();
+    expect(uploads()).toHaveLength(1);
+    expect(fetching).toHaveBeenCalledTimes(1);
     expect(state.elements[0]!.isDeleted).toBeUndefined();
   });
 });
@@ -510,4 +651,10 @@ it("fromDataUrl reads the bytes and the type", async () => {
   const blob = fromDataUrl("data:image/png;base64,QUJD");
   expect(blob.type).toBe("image/png");
   expect(await blob.text()).toBe("ABC");
+});
+
+it("fromDataUrl says a picture is missing when its bytes cannot be read", () => {
+  expect(() => fromDataUrl("data:image/png;base64,%%%")).toThrow(
+    messages.whiteboard.pictureMissing,
+  );
 });

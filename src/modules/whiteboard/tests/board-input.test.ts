@@ -6,6 +6,7 @@ import {
   editorProblem,
   refuseFileDrop,
   returnFocus,
+  urlNamingBoard,
 } from "../components/board-input";
 import { messages } from "@/lib/messages";
 
@@ -106,5 +107,27 @@ describe("the editor's messages", () => {
     expect(editorProblem({ type: "div" })).toBeNull();
     expect(editorProblem("")).toBeNull();
     expect(editorProblem(null)).toBeNull();
+  });
+});
+
+describe("the address naming the open board", () => {
+  const at = "http://app.test/projects/2/whiteboard";
+
+  it("adds the board, keeping what else is there", () => {
+    expect(urlNamingBoard(at, 4)).toBe("/projects/2/whiteboard?board=4");
+    expect(urlNamingBoard(`${at}?q=a&board=9#top`, 4)).toBe(
+      "/projects/2/whiteboard?q=a&board=4#top",
+    );
+  });
+
+  it("is left alone when it already names it", () => {
+    expect(urlNamingBoard(`${at}?board=4`, 4)).toBeNull();
+  });
+
+  it("keeps another board of the same project while it loads, and replaces an unknown one", () => {
+    expect(urlNamingBoard(at, 10, [10, 11])).toBe("/projects/2/whiteboard?board=10");
+    expect(urlNamingBoard(`${at}?board=999`, 10, [10, 11])).toBe("/projects/2/whiteboard?board=10");
+    expect(urlNamingBoard(`${at}?board=10`, 10, [10, 11])).toBeNull();
+    expect(urlNamingBoard(`${at}?board=11`, 10, [10, 11])).toBeNull();
   });
 });

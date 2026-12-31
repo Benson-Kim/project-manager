@@ -46,6 +46,15 @@ export function followStored<V, F>(
     : started;
 }
 
+/** A field's own save, not yet adopted, is where its next edit starts. */
+export function adoptSaved<V, F>(
+  started: Followed<V, F>,
+  saved: Followed<V, F> | null,
+  adopted: Followed<V, F> | null,
+): Followed<V, F> {
+  return saved && saved !== adopted ? saved : started;
+}
+
 /**
  * Whether a form's fields may take what is now stored: they are as they were last filled, or
  * already say the same.

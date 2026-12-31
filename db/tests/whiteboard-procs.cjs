@@ -8,6 +8,7 @@
 // Env: DB_SERVER, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME (DB_NAME must be set; .env fills the rest).
 const { exec, expectCode, ok, query, run } = require("./support/harness.cjs");
 const { openAuditTrail } = require("./support/audit-trail.cjs");
+const { randomBytes } = require("crypto");
 
 const ADMIN = 1;
 const PM = 3;
@@ -297,6 +298,9 @@ async function pictures(P, Q, stamp) {
   await sharedAllowances(stamp);
   await refusedRestore(P, stamp);
   await deletedProject(stamp);
+  await keptForRestore(stamp);
+  await unreadableDrawings(stamp);
+  await deletedUnderUpload(stamp);
   await uploadsBesideSaves(P, stamp);
 }
 
@@ -385,18 +389,171 @@ async function refusedRestore(P, stamp) {
   ok((await getPicture(fileId)).FileAttachmentId === fileId, "it restores once there is room");
 }
 
+const deletedFlags = async (...ids) => {
+  const rows = await query(
+    `SELECT FileAttachmentId, IsDeleted FROM app.FileAttachment WHERE FileAttachmentId IN (${ids.map(Number).join()})`,
+  );
+  return ids.map((id) => Number(rows.find((r) => r.FileAttachmentId === id).IsDeleted)).join();
+};
+
 async function deletedProject(stamp) {
+  const elsewhere = (await create(await project(`whiteboard-s-${stamp}`), "Kept")).WhiteboardId;
+  const kept = await addPicture(elsewhere);
+  const shared = (await create(null, `Kept shared ${stamp}`)).WhiteboardId;
+  const keptShared = await addPicture(shared);
+  const arriving = (await create(null, `Arriving ${stamp}`)).WhiteboardId;
+  const unstamped = await addPicture(arriving);
   const R = await project(`whiteboard-r-${stamp}`);
   const board = (await create(R, "Doomed")).WhiteboardId;
   const fileId = await addPicture(board);
   await saveWith(board, showing(board, fileId));
   ok((await getPicture(fileId)).FileAttachmentId === fileId, "the picture is served before its project is deleted");
+  await query("UPDATE app.Whiteboard SET ProjectId = @ProjectId WHERE WhiteboardId = @Id", { ProjectId: R, Id: arriving });
+  const removed = await addPicture(board);
+  await removePicture(removed, (await pictureRow(board, removed)).RowVer);
+  const binnedBoard = (await create(R, "Binned")).WhiteboardId;
+  const binnedPicture = await addPicture(binnedBoard);
+  await saveWith(binnedBoard, showing(binnedBoard, binnedPicture));
+  await remove(binnedBoard, (await get(binnedBoard)).RowVer);
   const [[{ RowVer }]] = await exec("usp_Project_GetById", { ProjectId: R, ActorUserId: ADMIN });
   await exec("usp_Project_Delete", { ProjectId: R, RowVer, ActorUserId: ADMIN });
   for (const actor of [PM, ADMIN])
     await expectCode(50001, `a deleted project's picture is not served to user ${actor}`, () => getPicture(fileId, actor));
   await expectCode(50003, "nor can it be listed", () => listPictures(board));
   await expectCode(50003, "nor added to", () => addPicture(board));
+
+  ok((await deletedFlags(fileId, unstamped)) === "1,1", "a deleted project's pictures are deleted with it");
+  ok((await deletedFlags(kept, keptShared)) === "0,0", "pictures on another project's and a shared whiteboard stay");
+  for (const id of [fileId, unstamped, removed, binnedPicture]) {
+    const deletes = (await trail.of("app.FileAttachment", id)).filter((r) => r.Action === "Delete").length;
+    ok(deletes === 1, `picture ${id} has one delete audit row, got ${deletes}`);
+  }
+  await expectCode(50001, "a deleted project's whiteboard cannot be restored", () =>
+    restore(R, "app.Whiteboard", binnedBoard));
+  await expectCode(50001, "nor its picture", () => restore(R, "app.FileAttachment", fileId));
+  ok((await deletedFlags(fileId, binnedPicture)) === "1,1", "so its pictures stay deleted");
+  await remove(shared, (await get(shared)).RowVer, ADMIN);
+}
+
+const ownPicture = async (board, actor = PM) => {
+  const sha = randomBytes(32).toString("hex");
+  const id = await addPicture(board, { Sha256: sha, StoragePath: `${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}` }, actor);
+  return { id, sha };
+};
+const longAgo = async (boards, pictures) => {
+  await query(`UPDATE app.FileAttachment SET DeletedAtUtc = DATEADD(DAY, -40, SYSUTCDATETIME())
+               WHERE IsDeleted = 1 AND FileAttachmentId IN (${pictures.map((p) => Number(p.id)).join()})`);
+  await query(`UPDATE app.Whiteboard SET DeletedAtUtc = DATEADD(DAY, -40, SYSUTCDATETIME())
+               WHERE IsDeleted = 1 AND WhiteboardId IN (${boards.map(Number).join()})`);
+};
+const retained = async () =>
+  new Set((await exec("usp_FileAttachment_ListRetainedSystem", { GraceDays: 30 }))[0].map((r) => r.Sha256));
+const deleteProject = async (projectId) => {
+  const [[{ RowVer }]] = await exec("usp_Project_GetById", { ProjectId: projectId, ActorUserId: ADMIN });
+  await exec("usp_Project_Delete", { ProjectId: projectId, RowVer, ActorUserId: ADMIN });
+};
+
+// The file sweep keeps what a restore of a deleted whiteboard would bring back, however old.
+async function keptForRestore(stamp) {
+  const P = await project(`whiteboard-k-${stamp}`);
+  const board = (await create(P, "Binned")).WhiteboardId;
+  const shown = await ownPicture(board);
+  const gone = await ownPicture(board);
+  await saveWith(board, showing(board, shown.id));
+  await remove(board, (await get(board)).RowVer);
+  const shared = (await create(null, `Kept sweep ${stamp}`)).WhiteboardId;
+  const sharedPicture = await ownPicture(shared);
+  await saveWith(shared, showing(shared, sharedPicture.id));
+  await remove(shared, (await get(shared)).RowVer, ADMIN);
+  const doomed = await project(`whiteboard-d-${stamp}`);
+  const lost = (await create(doomed, "Lost")).WhiteboardId;
+  const lostPicture = await ownPicture(lost);
+  await saveWith(lost, showing(lost, lostPicture.id));
+  await remove(lost, (await get(lost)).RowVer);
+  await deleteProject(doomed);
+
+  await longAgo([board, shared, lost], [shown, gone, sharedPicture, lostPicture]);
+  const kept = await retained();
+  ok(kept.has(shown.sha), "a long-deleted whiteboard keeps the picture it showed");
+  ok(!kept.has(gone.sha), "a picture taken off before the delete is freed");
+  ok(!kept.has(sharedPicture.sha), "a shared whiteboard cannot be restored, so its picture is freed");
+  ok(!kept.has(lostPicture.sha), "nor can one of a deleted project");
+
+  await restore(P, "app.Whiteboard", board);
+  ok((await getPicture(shown.id)).Sha256 === shown.sha, "the restored whiteboard serves its picture");
+}
+
+// A drawing the sweep cannot read frees nothing, and does not stop it.
+async function unreadableDrawings(stamp) {
+  const P = await project(`whiteboard-u-${stamp}`);
+  const boards = [];
+  for (const [name, json] of [["Empty", ""], ["Cut off", '{"elements":['], ["No list", "{}"], ["Sound", null]]) {
+    const id = (await create(P, name)).WhiteboardId;
+    const picture = await ownPicture(id);
+    await saveWith(id, showing(id, picture.id));
+    await remove(id, (await get(id)).RowVer);
+    boards.push({ id, json, picture });
+  }
+  await longAgo(boards.map((b) => b.id), boards.map((b) => b.picture));
+  const original = [];
+  await query("ALTER TABLE app.Whiteboard NOCHECK CONSTRAINT CK_Whiteboard_Json");
+  try {
+    for (const { id, json } of boards.filter((b) => b.json !== null)) {
+      const [row] = await query("SELECT BoardJson FROM app.Whiteboard WHERE WhiteboardId = @Id", { Id: id });
+      original.push({ id, json: row.BoardJson });
+      await query("UPDATE app.Whiteboard SET BoardJson = @Json WHERE WhiteboardId = @Id", { Id: id, Json: json });
+    }
+    const kept = await retained().catch((e) => e);
+    ok(kept instanceof Set, `the sweep's list survives an unreadable drawing, got ${kept.message}`);
+    for (const { picture } of boards) ok(kept instanceof Set && kept.has(picture.sha), `picture ${picture.id} is kept`);
+  } finally {
+    for (const { id, json } of original)
+      await query("UPDATE app.Whiteboard SET BoardJson = @Json WHERE WhiteboardId = @Id", { Id: id, Json: json });
+    await query("ALTER TABLE app.Whiteboard WITH CHECK CHECK CONSTRAINT CK_Whiteboard_Json");
+  }
+}
+
+// An upload and a save that arrive while the project is being deleted, held there by a lock on the
+// search index, which the delete clears last.
+async function deletedUnderUpload(stamp) {
+  const P = await project(`whiteboard-h-${stamp}`);
+  const board = (await create(P, "Held")).WhiteboardId;
+  const back = await ownPicture(board);
+  await saveWith(board, showing(board));
+  const { RowVer } = await get(board);
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  const hold = query(`BEGIN TRAN; DECLARE @n INT = (SELECT COUNT(*) FROM app.SearchDocument WITH (TABLOCKX));
+                      WAITFOR DELAY '00:00:06'; ROLLBACK;`);
+  await pause(1000);
+  const deleting = deleteProject(P);
+  await pause(2000);
+  const late = Promise.allSettled([
+    ownPicture(board),
+    exec("usp_Whiteboard_Update", {
+      WhiteboardId: board, BoardJson: showing(board, back.id), RowVer, ActorUserId: PM, QuotaBytes: QUOTA,
+    }),
+  ]);
+  await Promise.all([hold, deleting]);
+  await late;
+  const [{ Live }] = await query(
+    `SELECT COUNT(*) AS Live FROM app.FileAttachment AS f
+     JOIN app.WhiteboardFile AS l ON l.FileAttachmentId = f.FileAttachmentId
+     WHERE l.WhiteboardId = @Id AND f.IsDeleted = 0`, { Id: board });
+  ok(Live === 0, `no picture is left live under the deleted project, got ${Live}`);
+
+  const still = await project(`whiteboard-y-${stamp}`);
+  const stale = (await create(still, "Stale")).WhiteboardId;
+  const picture = await ownPicture(stale);
+  await saveWith(stale, showing(stale, picture.id));
+  await query(`UPDATE app.FileAttachment SET IsDeleted = 1, DeletedAtUtc = SYSUTCDATETIME(), DeletedBy = 1
+               WHERE FileAttachmentId = @Id`, { Id: picture.id });
+  await query("UPDATE app.Project SET IsDeleted = 1 WHERE ProjectId = @Id", { Id: still });
+  await query(
+    "BEGIN TRAN; EXEC dbo.usp_Whiteboard_SyncFiles @WhiteboardId = @Id, @QuotaBytes = @Quota, @ActorUserId = @Actor; COMMIT;",
+    { Id: stale, Quota: QUOTA, Actor: PM },
+  );
+  ok((await deletedFlags(picture.id)) === "1", "a deleted project's whiteboard brings no picture back");
 }
 
 // Uploads and saves at once. Each save brings a picture back, so it takes the quota lock the uploads

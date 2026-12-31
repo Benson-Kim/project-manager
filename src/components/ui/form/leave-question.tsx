@@ -1,16 +1,21 @@
 "use client";
 
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { feedback } from "@/lib/messages/common";
+import { useAnyHeldText } from "./held-text";
+import { useUnsavedChangesGuard } from "./use-unsaved-changes-guard";
 
-/**
- * Asks before the page is left while a picture is still to be stored. Unlike a drawn shape, it
- * cannot be saved on the way out.
- */
-export function LeaveWhileStoring({ active }: { active: boolean }) {
-  useUnsavedChangesGuard(active);
+/** Asks before the page is left while `active`: for what cannot be saved on the way out. */
+export function LeaveQuestion({ active }: { active: boolean }) {
+  const { markDirty } = useUnsavedChangesGuard(active);
+  const pathname = usePathname();
+  const search = useSearchParams();
+  // After "Discard" a filter or sort can leave the text on screen: from then on it is guarded again.
+  useEffect(() => {
+    if (active) markDirty();
+  }, [active, pathname, search, markDirty]);
   const [leave, setLeave] = useState<{ resume?: () => void } | null>(null);
 
   useEffect(() => {
@@ -39,4 +44,9 @@ export function LeaveWhileStoring({ active }: { active: boolean }) {
       }}
     />
   );
+}
+
+/** The one question for every cell still holding refused text. */
+export function HeldTextQuestion() {
+  return <LeaveQuestion active={useAnyHeldText()} />;
 }

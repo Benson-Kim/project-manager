@@ -54,8 +54,12 @@ export const toDataUrl = (blob: Blob) =>
 export function fromDataUrl(dataUrl: string): Blob {
   const comma = dataUrl.indexOf(",");
   const type = /^data:([^;,]+)/.exec(dataUrl)?.[1] ?? "";
-  const bytes = Uint8Array.from(atob(dataUrl.slice(comma + 1)), (each) => each.charCodeAt(0));
-  return new Blob([bytes], { type });
+  try {
+    const bytes = Uint8Array.from(atob(dataUrl.slice(comma + 1)), (each) => each.charCodeAt(0));
+    return new Blob([bytes], { type });
+  } catch {
+    throw new PictureError(M.pictureMissing, true);
+  }
 }
 
 /** Waits out the upload limit for as long as it takes; any other failure is thrown. */

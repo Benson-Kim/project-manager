@@ -80,3 +80,17 @@ export function refuseFileDrop(event: {
   event.preventDefault();
   event.stopPropagation();
 }
+
+/** The address with the open board in it, or null when it already names one of this project's boards. */
+export function urlNamingBoard(
+  href: string,
+  whiteboardId: number,
+  knownBoardIds?: readonly number[],
+): string | null {
+  const url = new URL(href);
+  const current = url.searchParams.get("board");
+  if (current === String(whiteboardId)) return null;
+  if (current && knownBoardIds?.some((id) => String(id) === current)) return null;
+  url.searchParams.set("board", String(whiteboardId));
+  return url.pathname + url.search + url.hash;
+}

@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { dateColumn, richTextColumn, textColumn } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
 import { addUndo, formCellSaver, type RichCellView } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { listEmptyState } from "@/components/ui/states";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { rowAllows } from "@/lib/auth/actor-access";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
@@ -112,7 +112,7 @@ export function MeetingsView({
   filtersActive: boolean;
   newItemAction?: React.ReactNode;
 }) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const open = (row: Row) => router.push(`/projects/${projectId}/meetings/${row.MeetingId}`);
 
   return (

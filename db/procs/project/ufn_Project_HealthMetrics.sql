@@ -26,13 +26,15 @@
 --   5% of the largest (financials readable only).
 -- Latest report: the newest Final status pack or highlight report. A draft is work in progress, so
 --   it neither sets the computed health nor counts as the latest status.
--- ComputedHealthRag: Red for an overdue milestone, spend over budget or a latest report rated Red;
---   Amber for an overdue item, burn above 90%, an open high risk, budget drift or a latest report
---   rated Amber. Otherwise Green when the reader can see something to measure, else NULL (not rated):
---   a live item that is not Cancelled, a live risk or issue, a final status pack or highlight report,
---   or, with financials readable, a charter estimate or recurring cost, a budget, a recurring fee or
---   a planned amount, or, with 'financial-tax-invoices' readable too, any live transaction (invoice,
---   purchase order or forecast), in any currency.
+-- RegisterHealthRag: the colour without any report, which a new report starts from. Red for an
+--   overdue milestone or spend over budget; Amber for an overdue item, burn above 90%, an open high
+--   risk or budget drift. Otherwise Green when the reader can see something to measure, else NULL:
+--   a live item that is not Cancelled, a live risk or issue, or, with financials readable, a charter
+--   estimate or recurring cost, a budget, a recurring fee or a planned amount, or, with
+--   'financial-tax-invoices' readable too, any live transaction (invoice, purchase order or
+--   forecast), in any currency.
+-- ComputedHealthRag: the worse of RegisterHealthRag and the latest report's colour; a final report
+--   is also something to measure. NULL is not rated.
 USE ProjectManager;
 GO
 CREATE OR ALTER FUNCTION dbo.ufn_Project_HealthMetrics
@@ -254,8 +256,7 @@ RETURN
                LatestReportNumber       = lt.DocumentNumber,
                LatestReportReleaseState = CAST(lt.ReleaseState AS VARCHAR(10)),
                DraftReportsCount        = CASE WHEN f.CanReadGovernance = 1 THEN dc.DraftReportsCount END,
-               HasMeasure               = CASE WHEN s.LiveItems > 0 OR rk.RisksCount > 0
-                                                    OR lt.ReportId IS NOT NULL OR fg.HasMoney = 1
+               HasRegisterMeasure       = CASE WHEN s.LiveItems > 0 OR rk.RisksCount > 0 OR fg.HasMoney = 1
                                                THEN 1 ELSE 0 END
         FROM flags AS f
         CROSS JOIN schedule AS s
@@ -314,12 +315,16 @@ RETURN
            m.LatestReportReleaseState,
            m.DraftReportsCount,
            ComputedHealthRag = CAST(CASE
-               WHEN m.OverdueMilestonesCount > 0 OR m.BurnPct > 100 OR m.LatestReportRag = 'Red'
-                   THEN 'Red'
-               WHEN m.OverdueDeliverablesCount > 0 OR m.BurnPct > 90 OR m.OpenHighRisksCount > 0
-                    OR m.HasBudgetDrift = 1 OR m.LatestReportRag = 'Amber'
-                   THEN 'Amber'
-               WHEN m.HasMeasure = 1
-                   THEN 'Green' END AS VARCHAR(10))
-    FROM metrics AS m;
+               WHEN reg.Rag = 'Red' OR m.LatestReportRag = 'Red' THEN 'Red'
+               WHEN reg.Rag = 'Amber' OR m.LatestReportRag = 'Amber' THEN 'Amber'
+               WHEN reg.Rag = 'Green' OR m.LatestReportId IS NOT NULL THEN 'Green' END AS VARCHAR(10)),
+           RegisterHealthRag = reg.Rag
+    FROM metrics AS m
+    CROSS APPLY (
+        SELECT Rag = CAST(CASE
+            WHEN m.OverdueMilestonesCount > 0 OR m.BurnPct > 100 THEN 'Red'
+            WHEN m.OverdueDeliverablesCount > 0 OR m.BurnPct > 90 OR m.OpenHighRisksCount > 0
+                 OR m.HasBudgetDrift = 1 THEN 'Amber'
+            WHEN m.HasRegisterMeasure = 1 THEN 'Green' END AS VARCHAR(10))
+    ) AS reg;
 GO

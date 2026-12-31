@@ -159,6 +159,7 @@ export function useWbsRequirements({
   ) {
     if (!canEdit || id < 0) return;
     enqueue({
+      typedText: edit.text,
       apply: (rows) => applyRequirementEdit(rows, id, edit),
       send: (current) => {
         const saved = findRequirement(current, id);

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { formatDate } from "@/lib/format";
 import { projectCalendar as projectCalendarMessages } from "@/lib/messages/projects";
 import {
@@ -294,7 +294,7 @@ export function ProjectCalendarView({
   today,
   items,
 }: ProjectCalendarViewProps) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const from = days[0] ?? today;
   const to = days[days.length - 1] ?? today;
   const byDay = itemsByDay(items, from, to);

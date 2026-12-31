@@ -23,6 +23,7 @@ import { initialsFrom } from "./initials";
 import { LaserMenuItem } from "./laser-pointer";
 import { SignOutForm } from "./sign-out-form";
 import { MoonIcon, NewWindowIcon, SunIcon } from "./shell-icons";
+import { askBeforeLeaving } from "@/components/ui/form/unsaved-guard";
 
 export interface ShellAlert {
   id: number;
@@ -107,7 +108,9 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
   function submit(rawValue: string, closeOverlay: boolean) {
     const trimmed = rawValue.trim();
     if (closeOverlay) setMobileOpen(false);
-    router.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : "/search");
+    const href = trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : "/search";
+    const go = () => router.push(href);
+    if (!askBeforeLeaving(go, { href })) go();
   }
 
   return (

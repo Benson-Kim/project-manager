@@ -36,6 +36,7 @@ import {
 import { createStep, editStep, recordKey } from "@/lib/undo/steps";
 import { usePageHistory } from "../../undo/page-history";
 import { useAnnouncer } from "../announcer";
+import { askIfGuarded } from "../form/unsaved-guard";
 import { useLookupLists } from "../lookup-lists";
 import { EmptyState } from "../states";
 import { useToast } from "../toast";
@@ -52,8 +53,13 @@ import {
   isEditableTarget,
   keepsOnOneLine,
   rowSaveQueue,
+  rowsStillAhead,
+  queuedCellSave,
+  refusalOutcome,
+  type CellRefusal,
   type CellSaveResult,
 } from "./datasheet";
+import { answered } from "./cell-answer";
 import {
   DatasheetAddRow,
   DatasheetCell,
@@ -78,36 +84,6 @@ import { usePrintWhenReady } from "../print-button";
 import { MenuButton, MenuSeparator, MoreMenu } from "../menu";
 import { GridIcon, ListIcon, Segmented } from "../segmented";
 import { usePrintFit } from "../use-print-fit";
-
-/** A row's optimistic-concurrency version, when the module carries one. */
-function rowVersion(row: unknown): number | null {
-  const value = (row as { RowVer?: unknown } | null)?.RowVer;
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-/**
- * The saved rows a freshly served page has not caught up with. A refresh fired by one save can
- * answer after the next save has already been written, so dropping every saved row on any new
- * page would put the value from before that save back on the screen. A row is kept until the
- * server sends it at the version its save returned, or later.
- */
-function rowsStillAhead<Row>(
-  saved: Map<string | number, Row>,
-  rows: Row[],
-  getRowId: (row: Row) => string | number,
-): Map<string | number, Row> {
-  if (!saved.size) return saved;
-  const ahead = new Map<string | number, Row>();
-  for (const row of rows) {
-    const id = getRowId(row);
-    const mine = saved.get(id);
-    if (!mine) continue;
-    const served = rowVersion(row);
-    const written = rowVersion(mine);
-    if (served !== null && written !== null && served < written) ahead.set(id, mine);
-  }
-  return ahead;
-}
 
 const MOBILE_MEDIA_QUERY = "(max-width: 767px)";
 
@@ -257,20 +233,23 @@ export function DataView<Row>({
 
   const setView = useCallback(
     (next: ViewMode) => {
-      setExplicitView(next);
-      const apply = () => update({ view: next });
-      // View Transitions API for the grid<->list morph (ADR-0007), CSS-free fallback.
-      if ("startViewTransition" in document) {
-        (
-          document as Document & { startViewTransition: (cb: () => void) => void }
-        ).startViewTransition(apply);
-      } else {
-        apply();
-      }
-      // Persist server-side (proc + cookie fallback) — fire and forget.
-      void saveViewPreference({ moduleKey, viewMode: next }).catch(() => undefined);
+      if (next === view) return;
+      askIfGuarded(() => {
+        setExplicitView(next);
+        const apply = () => update({ view: next });
+        // View Transitions API for the grid<->list morph (ADR-0007), CSS-free fallback.
+        if ("startViewTransition" in document) {
+          (
+            document as Document & { startViewTransition: (cb: () => void) => void }
+          ).startViewTransition(apply);
+        } else {
+          apply();
+        }
+        // Persist server-side (proc + cookie fallback) — fire and forget.
+        void saveViewPreference({ moduleKey, viewMode: next }).catch(() => undefined);
+      });
     },
-    [moduleKey, update],
+    [moduleKey, update, view],
   );
 
   const toggleSelected = useCallback((id: string | number) => {
@@ -324,37 +303,33 @@ export function DataView<Row>({
   }, [activeIndex]);
 
   const [rowSaves] = useState(() => rowSaveQueue<Row>());
-  const saveCell = async (
+  const saveCell = (
     row: Row,
     column: DataViewColumn<Row>,
     value: string,
     extra?: Record<string, string>,
-  ): Promise<CellSaveResult> => {
-    let conflicted = false;
-    const saved = await rowSaves(getRowId(row), row, (latest) =>
-      writeCell(latest, column, value, extra, () => {
-        conflicted = true;
-      }),
+  ): Promise<CellSaveResult> =>
+    queuedCellSave(rowSaves, getRowId(row), row, (latest) =>
+      writeCell(latest, column, value, extra),
     );
-    return saved || (conflicted ? "conflict" : false);
-  };
 
   const writeCell = async (
     row: Row,
     column: DataViewColumn<Row>,
     value: string,
     extra?: Record<string, string>,
-    onConflict?: () => void,
-  ): Promise<Row | null> => {
+  ): Promise<Row | CellRefusal> => {
     if (!sheet || !column.edit) return null;
     const edit = column.edit;
-    const result = await (extra
-      ? sheet.saveCell(row, edit.field, value, extra)
-      : sheet.saveCell(row, edit.field, value));
+    const result = await answered(() =>
+      extra
+        ? sheet.saveCell(row, edit.field, value, extra)
+        : sheet.saveCell(row, edit.field, value),
+    );
     if (!result.ok) {
-      if (result.error.code === "CONFLICT") onConflict?.();
       toast({ variant: "error", title: failureMessage(result.error, column.header) });
-      return null;
+      if (result.error.code === "CONFLICT") router.refresh();
+      return refusalOutcome(result.error);
     }
     const id = getRowId(row);
     const show = (next: Row) => setSaved((current) => new Map(current).set(id, next));

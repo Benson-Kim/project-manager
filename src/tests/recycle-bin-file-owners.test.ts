@@ -13,6 +13,11 @@ const between = (text: string, start: string, end: string) => {
 
 const list = read("db/procs/recycle-bin/usp_RecycleBin_List.sql");
 const restore = read("db/procs/recycle-bin/usp_RecycleBin_Restore.sql");
+const projectDelete = between(
+  read("db/procs/project/usp_Project_Delete.sql"),
+  "DECLARE @RemovedFiles",
+  "FROM @RemovedFiles",
+);
 const listFiles = between(list, "-- 41. FileAttachment", "-- 42.");
 const restoreFiles = between(restore, "-- 41. app.FileAttachment", "-- 42.");
 const restoreScope = between(restore, "DECLARE @Scope VARCHAR(10) = CASE @EntityName", "END;");
@@ -50,6 +55,10 @@ describe("recycle bin file attachments", () => {
   it.each(linkTables)("the list and the restore both know files linked through app.%s", (table) => {
     expect(listFiles).toContain(`LEFT JOIN app.${table} AS `);
     expect(restoreFiles).toContain(`LEFT JOIN app.${table} AS `);
+  });
+
+  it.each(linkTables)("deleting a project takes the files linked through app.%s", (table) => {
+    expect(projectDelete).toContain(`FROM app.${table} AS `);
   });
 
   it("a whiteboard's picture is not offered on its own: it comes back with the whiteboard", () => {

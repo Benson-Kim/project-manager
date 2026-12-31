@@ -38,6 +38,10 @@ a picture inside it would fill that at once.
   it. The drawing is safe, and shows again once that app is updated; the release note must say so.
 - A picture removed from a drawing is not listed in the recycle bin; it returns with Undo or with its
   whiteboard. Its bytes go 30 days after it was removed.
+- A deleted project whiteboard can be restored at any age, so the file sweep keeps the pictures its
+  drawing shows, and all of its pictures if the drawing cannot be read. They do not count towards the
+  quota and stay on disk until the project is deleted. A shared whiteboard cannot be restored, so its
+  pictures go after 30 days.
 - An unsaved copy downloaded as a file names its pictures but does not contain them.
 - A stored picture that fails to load is tried again after growing pauses while the board is open. One
   that is not there is only asked for again after a later change to the board.

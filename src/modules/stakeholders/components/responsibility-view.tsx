@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { buttonClass } from "@/components/ui/button-styles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -123,6 +124,7 @@ export function ResponsibilityView({
   canDelete: boolean;
 }) {
   const router = useRouter();
+  const asking = useAskingRouter();
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -236,7 +238,7 @@ export function ResponsibilityView({
   function createMatrix(matrix: NewMatrix) {
     run(
       () => createResponsibilityMatrixAction({ projectId, ...matrix }),
-      (created) => router.push(`?m=${created.id}`),
+      (created) => asking.push(`?m=${created.id}`),
     );
   }
 
@@ -266,7 +268,7 @@ export function ResponsibilityView({
           matrixId: matrix.id,
           rowVer: matrix.rowVer,
         }),
-      () => router.push("?"),
+      () => asking.push("?"),
     );
   }
 

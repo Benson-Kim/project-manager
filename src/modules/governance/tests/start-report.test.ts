@@ -46,7 +46,9 @@ const start = (visibilityScope?: "Shared" | "Internal", overallRag?: "Green" | "
   });
 
 beforeEach(() => {
-  getProjectHealthSummary.mockReset().mockResolvedValue({ ComputedHealthRag: "Amber" });
+  getProjectHealthSummary
+    .mockReset()
+    .mockResolvedValue({ ComputedHealthRag: "Amber", RegisterHealthRag: "Amber" });
   createGovernanceReport.mockReset().mockResolvedValue({ reportId: 1 });
 });
 
@@ -54,6 +56,24 @@ describe("starting a report", () => {
   it("takes the project's own health", async () => {
     expect((await start()).ok).toBe(true);
     expect(createGovernanceReport.mock.calls[0]![0]).toMatchObject({ overallRag: "Amber" });
+  });
+
+  it("does not carry an earlier report's colour into a new one", async () => {
+    getProjectHealthSummary.mockResolvedValue({
+      ComputedHealthRag: "Red",
+      RegisterHealthRag: "Green",
+    });
+    expect((await start()).ok).toBe(true);
+    expect(createGovernanceReport.mock.calls[0]![0]).toMatchObject({ overallRag: "Green" });
+  });
+
+  it("asks for the status when only an earlier report rates the project", async () => {
+    getProjectHealthSummary.mockResolvedValue({
+      ComputedHealthRag: "Red",
+      RegisterHealthRag: null,
+    });
+    expect(await start()).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+    expect(createGovernanceReport).not.toHaveBeenCalled();
   });
 
   it("leaves Internal items out of the colour of a shared report", async () => {
@@ -72,7 +92,7 @@ describe("starting a report", () => {
   });
 
   it("asks for the status when the project is not rated", async () => {
-    getProjectHealthSummary.mockResolvedValue({ ComputedHealthRag: null });
+    getProjectHealthSummary.mockResolvedValue({ ComputedHealthRag: null, RegisterHealthRag: null });
     expect(await start()).toMatchObject({
       ok: false,
       error: { code: "VALIDATION", message: governance.reports.notRatedChoose },
@@ -81,7 +101,7 @@ describe("starting a report", () => {
   });
 
   it("takes the status the author chose", async () => {
-    getProjectHealthSummary.mockResolvedValue({ ComputedHealthRag: null });
+    getProjectHealthSummary.mockResolvedValue({ ComputedHealthRag: null, RegisterHealthRag: null });
     expect((await start("Shared", "Red")).ok).toBe(true);
     expect(createGovernanceReport.mock.calls[0]![0]).toMatchObject({ overallRag: "Red" });
   });

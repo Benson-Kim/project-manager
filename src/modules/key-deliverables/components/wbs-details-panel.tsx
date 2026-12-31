@@ -51,10 +51,10 @@ type Opened = TypedOver["opened"];
 
 /** What the details panel asks the editor to do; each change saves on its own, in the queue. */
 export interface DetailsPanelHandlers {
-  rename: (name: string, opened: Opened) => void;
-  setStart: (value: string, opened: Opened) => void;
-  setEnd: (value: string, opened: Opened) => void;
-  update: (patch: WbsDetailsPatch, typed?: TypedOver) => void;
+  rename: (name: string, opened: Opened) => Promise<boolean>;
+  setStart: (value: string, opened: Opened) => Promise<boolean>;
+  setEnd: (value: string, opened: Opened) => Promise<boolean>;
+  update: (patch: WbsDetailsPatch, typed?: TypedOver) => Promise<boolean>;
   note: (text: string, opened: OpenedNote) => Promise<boolean>;
   done: () => void;
   close: () => void;
@@ -133,20 +133,20 @@ export function WbsDetailsPanel({
   function commitBudget(raw: string, opened: Opened) {
     const parsed = budgetSchema.safeParse(raw);
     if (parsed.success && parsed.data !== item.budget)
-      on.update({ budget: parsed.data }, { field: "budget", opened });
+      return on.update({ budget: parsed.data }, { field: "budget", opened });
   }
 
   function commitPercent(raw: string, opened: Opened) {
     const parsed = percentCompleteSchema.safeParse(raw);
     if (parsed.success && parsed.data !== (item.percentComplete ?? null)) {
-      on.update({ percentComplete: parsed.data }, { field: "percentComplete", opened });
+      return on.update({ percentComplete: parsed.data }, { field: "percentComplete", opened });
     }
   }
 
   function commitHours(raw: string, opened: Opened) {
     const parsed = plannedHoursSchema.safeParse(raw);
     if (parsed.success && parsed.data !== (item.plannedHours ?? null)) {
-      on.update({ plannedHours: parsed.data }, { field: "plannedHours", opened });
+      return on.update({ plannedHours: parsed.data }, { field: "plannedHours", opened });
     }
   }
 
@@ -155,7 +155,7 @@ export function WbsDetailsPanel({
     const next = raw.trim() === "" ? null : parseDay(raw);
     if (next === null && raw.trim() !== "") return;
     if (toDateInput(next) !== toDateInput(item.actualDate))
-      on.update({ actualDate: next }, { field: "actualDate", opened });
+      return on.update({ actualDate: next }, { field: "actualDate", opened });
   }
 
   return (

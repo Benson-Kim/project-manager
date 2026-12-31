@@ -34,6 +34,7 @@ export const whiteboard = {
   picturePasteFailed: "The picture could not be pasted. Save it, then add it from the toolbar.",
   copyingPictures: (done: number, total: number) =>
     `${done} of ${total} pictures copied. Waiting a moment before the rest. Keep this page open.`,
+  pictureCopyRemoved: "A copy made while the picture was uploading was removed.",
   pictureNotCopied: "A picture that could not be loaded was left out of the copy.",
   pictureNotAdded: (reason: string) => `The picture was not added. ${reason}`,
   pictureWaiting: (reason: string) =>

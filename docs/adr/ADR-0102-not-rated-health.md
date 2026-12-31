@@ -24,6 +24,9 @@ Health was Green whenever no Red or Amber rule matched, so a new, empty project 
 5. **A status report is never Green by default.** Starting one on a project that is not rated, for
    the report's readers, asks the author to choose the overall status. The author may choose it for
    any report.
+6. **An earlier report does not set a new report's status.** The default comes from the project's
+   own records (`RegisterHealthRag`), so one Red or Amber report cannot repeat itself once its cause
+   is gone. The project's health still counts the latest final report.
 
 ## Consequences
 

@@ -41,7 +41,14 @@ export function sessionMessage(message: string, ended: boolean, extra?: string):
   if (message === errors.UNAUTHENTICATED) return errors.sessionEnded;
   const transport =
     message === errors.notReached || message === errors.INTERNAL || message === extra;
+  if (transport && state === "switched") return errors.userSwitched;
   return ended && transport ? errors.sessionEnded : message;
+}
+
+function isAppSave(method: string, url: string, origin: string): URL | null {
+  if (method === "GET" || method === "HEAD") return null;
+  const target = new URL(url, origin);
+  return target.origin === origin && !target.pathname.startsWith("/api/auth/") ? target : null;
 }
 
 export function isEndedResponse(
@@ -50,9 +57,8 @@ export function isEndedResponse(
   response: Pick<Response, "status" | "redirected" | "url">,
   origin: string,
 ): boolean {
-  if (method === "GET" || method === "HEAD") return false;
-  const target = new URL(url, origin);
-  if (target.origin !== origin || target.pathname.startsWith("/api/auth/")) return false;
+  const target = isAppSave(method, url, origin);
+  if (!target) return false;
   if (response.redirected && new URL(response.url, origin).pathname === "/login") return true;
   return response.status === 401 && target.pathname.startsWith("/api/");
 }
@@ -60,6 +66,10 @@ export function isEndedResponse(
 /** A save the server answered but refused, because the session was withdrawn. */
 export function noteSessionResult(result: ActionResult<unknown>): void {
   if (!result.ok && result.error.code === "UNAUTHENTICATED") setState("ended");
+}
+
+export function noteUserSwitched(): void {
+  setState("switched");
 }
 
 export async function checkSession(userId: number): Promise<void> {
@@ -77,6 +87,7 @@ export async function checkSession(userId: number): Promise<void> {
 }
 
 export function watchFetch(userId: number): () => void {
+  resetSessionWatch();
   const original = window.fetch;
   let active = true;
   const watched: typeof fetch = (...args) => {
@@ -91,6 +102,9 @@ export function watchFetch(userId: number): () => void {
       }
     } catch {
       seen = null;
+    }
+    if (seen && state === "switched" && isAppSave(seen.method, seen.url, window.location.origin)) {
+      return Promise.reject(new TypeError(errors.userSwitched));
     }
     const sent = original.apply(window, args);
     if (seen) {

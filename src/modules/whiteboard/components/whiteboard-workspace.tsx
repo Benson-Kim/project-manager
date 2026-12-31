@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
@@ -25,9 +25,11 @@ import { whiteboard as M } from "@/lib/messages/diagrams";
 import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
 import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
 import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
+import { keptPage } from "@/components/ui/form/unsaved-guard";
+import { LeaveQuestion } from "@/components/ui/form/leave-question";
 import { createWhiteboardAction, saveWhiteboardAction } from "../actions";
 import type { BoardScene } from "../model/scene";
-import { LeaveWhileStoring } from "./leave-while-storing";
+import { urlNamingBoard } from "./board-input";
 import { copyPicturesTo } from "./picture-files";
 import {
   readBoardScene,
@@ -122,6 +124,17 @@ export function WhiteboardWorkspace({
   }, [addingPicture, announce]);
   const sessionEnded = useSessionEnded();
   const router = useRouter();
+  // Without the board in the address, a refresh opens whichever now sorts first.
+  const search = useSearchParams();
+  const boardIds = useMemo(() => boards.map((each) => each.WhiteboardId), [boards]);
+  useEffect(() => {
+    // After the router has wrapped the history calls, which it does once this page has mounted.
+    const timer = setTimeout(() => {
+      const url = urlNamingBoard(window.location.href, row.WhiteboardId, boardIds);
+      if (url) window.history.replaceState(keptPage(window.history.state), "", url);
+    });
+    return () => clearTimeout(timer);
+  }, [search, row.WhiteboardId, boardIds]);
   const unfilledCopy = useRef<WhiteboardSummary | null>(null);
   const copiedPictures = useRef(new Map<number, Map<string, string>>());
   const [copying, setCopying] = useState(false);
@@ -333,7 +346,7 @@ export function WhiteboardWorkspace({
           onProblem={showProblem}
         />
       </div>
-      <LeaveWhileStoring active={(picturesUnsaved || copying) && copiedTo === null} />
+      <LeaveQuestion active={(picturesUnsaved || copying) && copiedTo === null} />
       {printing.job ? (
         <div className="hidden bg-white print:block">
           {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL; printing skips background images */}

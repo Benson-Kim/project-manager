@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LookupLists } from "@/lib/lookup-lists";
+import { errors } from "@/lib/messages/common";
 import {
   settleEdit,
   cellChoices,
@@ -18,9 +19,15 @@ import {
   CELL_CLAMP,
   cellSends,
   rowSaveQueue,
+  queuedCellSave,
+  currentEdit,
+  rowsStillAhead,
+  refusalOutcome,
+  type CellRefusal,
   singleLine,
   type CellEditor,
 } from "../data-view/datasheet";
+import { answered } from "../data-view/cell-answer";
 
 describe("keepsOnOneLine: cell text that must not wrap on screen or paper", () => {
   it.each([
@@ -393,4 +400,135 @@ describe("cellSends: text left while a cell's save is in flight", () => {
 
   it("has nothing to follow when no save is in flight", () =>
     expect(cellSends().follows("text", "typed")).toBe(false));
+});
+
+describe("rowSaveQueue: a refusal", () => {
+  type Row = { rowVer: number; a: string; b: string };
+  const row: Row = { rowVer: 1, a: "", b: "" };
+
+  function procs() {
+    const stored: Row = { ...row };
+    const sent: Row[] = [];
+    const write = (field: "a" | "b", value: string) => async (latest: Row) => {
+      sent.push(latest);
+      await Promise.resolve();
+      if (latest.rowVer !== stored.rowVer) return "conflict" as const;
+      Object.assign(stored, { [field]: value, rowVer: stored.rowVer + 1 });
+      return { ...latest, [field]: value, rowVer: stored.rowVer };
+    };
+    return { stored, sent, write };
+  }
+
+  it("saves two cells of one row edited quickly", async () => {
+    const queue = rowSaveQueue<Row>();
+    const api = procs();
+    const first = queuedCellSave(queue, 1, row, api.write("a", "one"));
+    const second = queuedCellSave(queue, 1, row, api.write("b", "two"));
+    await expect(first).resolves.toEqual({ version: 2 });
+    await expect(second).resolves.toEqual({ version: 3 });
+    expect(api.stored).toEqual({ rowVer: 3, a: "one", b: "two" });
+  });
+
+  it("does not send what was queued behind it, so their change is not overwritten", async () => {
+    const queue = rowSaveQueue<Row>();
+    const api = procs();
+    Object.assign(api.stored, { rowVer: 2, a: "theirs" });
+    const first = queuedCellSave(queue, 1, row, api.write("a", "mine"));
+    const behind = queuedCellSave(queue, 1, { ...row, rowVer: 2 }, api.write("a", "mine too"));
+    await expect(first).resolves.toBe("conflict");
+    await expect(behind).resolves.toBe("conflict");
+    expect(api.sent).toHaveLength(1);
+    expect(api.stored.a).toBe("theirs");
+  });
+
+  it("starts clean for the next save the person makes", async () => {
+    const queue = rowSaveQueue<Row>();
+    const write = vi
+      .fn<(latest: Row) => Promise<Row | CellRefusal>>()
+      .mockResolvedValueOnce("keep")
+      .mockResolvedValue({ ...row, rowVer: 2 });
+    let next: Promise<unknown> = Promise.resolve();
+    const first = queue(1, row, write).then((outcome) => {
+      next = queue(1, row, write);
+      return outcome;
+    });
+    const behind = queue(1, row, write);
+    await expect(first).resolves.toBe("keep");
+    await expect(behind).resolves.toBe("keep");
+    await expect(next).resolves.toBe(true);
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
+  it("still sends what was queued behind a value that was not accepted", async () => {
+    const queue = rowSaveQueue<Row>();
+    const write = vi
+      .fn<(latest: Row) => Promise<Row | CellRefusal>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(row);
+    const first = queue(1, row, write);
+    const second = queue(1, row, write);
+    await expect(first).resolves.toBe(false);
+    await expect(second).resolves.toBe(true);
+  });
+});
+
+describe("currentEdit: typing over one's own save", () => {
+  const own = { sent: "1000", before: "500.00", version: 2 };
+  const settled = (typed: string, served: string, version: number) => {
+    const edit = currentEdit("1000", served, version, own);
+    return settleEdit("text", edit.base, typed, edit.served);
+  };
+
+  it("takes the stored form of what was sent as the start", () => {
+    expect(settled("2000", "1,000.00", 2)).toBe("save");
+  });
+
+  it("holds before the page is read back", () => {
+    expect(settled("2000", "500.00", 2)).toBe("save");
+    expect(settled("500.00", "500.00", 2)).toBe("save");
+    expect(settled("1000", "500.00", 2)).toBe("unchanged");
+  });
+
+  it("still refuses once someone else has written the row", () => {
+    expect(settled("2000", "700.00", 3)).toBe("stale");
+  });
+
+  it("changes nothing where the row has no version or nothing was saved", () => {
+    expect(currentEdit("a", "b", null, { ...own, version: null })).toEqual({
+      base: "a",
+      served: "b",
+    });
+    expect(currentEdit("a", "b", 2, null)).toEqual({ base: "a", served: "b" });
+  });
+});
+
+describe("rowsStillAhead", () => {
+  type Row = { id: number; rowVer: number };
+  const saved = new Map([[1, { id: 1, rowVer: 3 }]]);
+  const id = (row: Row) => row.id;
+
+  it("keeps a saved row until the page has its version", () => {
+    expect(rowsStillAhead<Row>(saved, [{ id: 1, rowVer: 2 }], id).size).toBe(1);
+    expect(rowsStillAhead<Row>(saved, [{ id: 1, rowVer: 3 }], id).size).toBe(0);
+    expect(rowsStillAhead<Row>(saved, [], id).size).toBe(0);
+  });
+});
+
+describe("what a refused cell save does with the text", () => {
+  it.each([
+    ["CONFLICT", "conflict"],
+    ["UNAUTHENTICATED", "keep"],
+    ["INTERNAL", "keep"],
+    ["RATE_LIMITED", "keep"],
+    ["VALIDATION", null],
+    ["FORBIDDEN", null],
+  ])("%s", (code, outcome) => expect(refusalOutcome({ code })).toBe(outcome));
+
+  it("reports a thrown save as not saved", async () => {
+    const result = await answered(() => Promise.reject(new Error("offline")));
+    expect(result).toEqual({
+      ok: false,
+      error: { code: "INTERNAL", message: errors.notReached },
+    });
+  });
 });

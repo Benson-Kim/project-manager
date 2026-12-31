@@ -583,3 +583,91 @@ test("text left while the cell's save is in flight is saved too", async ({ page 
     );
   }).toPass();
 });
+
+test("after another column changed elsewhere, Enter saves; the same column stays refused", async ({
+  page,
+  browser,
+}) => {
+  const requirement = `E2E elsewhere ${Date.now()}`;
+  await addDeliverable(page, requirement);
+  const list = `/projects/2/deliverables?view=list&q=${encodeURIComponent("E2E elsewhere")}`;
+  await page.goto(list);
+  const text = page.getByRole("textbox", { name: cell(KD.deliverable, requirement) });
+  await waitForHydrated(text);
+  const elsewhere = await browser.newContext({ storageState: await page.context().storageState() });
+  const other = await elsewhere.newPage();
+  await other.goto(list);
+
+  await other.getByRole("combobox", { name: cell(KD.priority, requirement) }).selectOption("Low");
+  await expect(other.getByText(messages.datasheet.saved(KD.priority))).toBeAttached();
+  await text.fill(`${requirement} mine`);
+  await text.press("Enter");
+  const conflict = page.getByTestId("toast-error").filter({ hasText: messages.errors.CONFLICT });
+  await expect(conflict).toBeVisible();
+  await expect(page.getByRole("combobox", { name: cell(KD.priority, requirement) })).toHaveValue(
+    "Low",
+  );
+  await expect(text).toHaveValue(`${requirement} mine`);
+  await text.press("Enter");
+  await expect(page.getByText(messages.datasheet.saved(KD.deliverable))).toBeAttached();
+
+  await other.reload();
+  const theirs = other.getByRole("textbox", { name: cell(KD.deliverable, `${requirement} mine`) });
+  await waitForHydrated(theirs);
+  await theirs.fill(`${requirement} theirs`);
+  await theirs.press("Enter");
+  await expect(other.getByText(messages.datasheet.saved(KD.deliverable))).toBeAttached();
+  const mine = page.getByRole("textbox", { name: new RegExp(escapeRegExp(requirement)) }).first();
+  await mine.fill(`${requirement} again`);
+  await mine.press("Enter");
+  await expect(conflict.last()).toBeVisible();
+  await mine.press("Enter");
+  await expect(mine).toHaveValue(`${requirement} again`);
+  await other.reload();
+  await expect(
+    other.getByRole("textbox", { name: cell(KD.deliverable, `${requirement} theirs`) }),
+  ).toBeVisible();
+  await elsewhere.close();
+});
+
+test("a filter asks before it drops refused text; Cancel leaves the list as it was", async ({
+  page,
+}) => {
+  const requirement = `E2E held ${Date.now()}`;
+  await addDeliverable(page, requirement);
+  await page.goto(`/projects/2/deliverables?view=list&q=${encodeURIComponent(requirement)}`);
+  const text = page.getByRole("textbox", { name: cell(KD.deliverable, requirement) });
+  await waitForHydrated(text);
+  await page.route("**/deliverables**", (route) =>
+    route.request().headers()["next-action"] ? route.abort() : route.fallback(),
+  );
+  await text.fill(`${requirement} typed`);
+  await text.press("Enter");
+  await expect(page.getByTestId("toast-error").first()).toBeVisible();
+  await expect(text).toHaveValue(`${requirement} typed`);
+
+  const ask = page.getByRole("dialog", { name: messages.feedback.unsavedChangesTitle });
+  const before = page.url();
+  const filter = page.getByTestId("filter-status");
+  await filter.selectOption("Completed");
+  await ask.getByRole("button", { name: messages.actions.cancel }).click();
+  await expect(ask).toBeHidden();
+  expect(page.url()).toBe(before);
+  await expect(filter).toHaveValue("");
+  await expect(text).toHaveValue(`${requirement} typed`);
+
+  await page.getByTestId("view-list").click();
+  await expect(ask).toBeHidden();
+  await expect(text).toHaveValue(`${requirement} typed`);
+
+  // The row is still listed under its own status, so its text stays and is guarded again.
+  await filter.selectOption("Pending");
+  await ask.getByRole("button", { name: messages.feedback.discard }).click();
+  await expect(page).toHaveURL(/status=Pending/);
+  await expect(ask).toBeHidden();
+  await expect(text).toHaveValue(`${requirement} typed`);
+  await filter.selectOption("Completed");
+  await ask.getByRole("button", { name: messages.feedback.discard }).click();
+  await expect(page).toHaveURL(/status=Completed/);
+  await expect(text).toBeHidden();
+});

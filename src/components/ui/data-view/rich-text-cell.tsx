@@ -6,6 +6,7 @@ import { richText as richTextMessages } from "@/lib/messages/notes";
 import { Button } from "../button";
 import { AnchoredPanel, Dialog } from "../dialog";
 import { useUnloadWarning } from "../form/use-unload-warning";
+import { useHeldText } from "../form/held-text";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
 import { useTypeAhead } from "../rich-text/use-type-ahead";
 import { isSaveShortcut } from "@/components/shell/save-work";
@@ -84,6 +85,8 @@ export function RichTextCell({
   const typeAhead = useTypeAhead();
   useUnloadWarning(!live && mode !== "closed" && draft !== opened);
   const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState(false);
+  useHeldText(refused && mode !== "closed" && draft !== opened);
   const [position, setPosition] = useState<PanelPosition | null>(null);
 
   const place = useCallback(() => {
@@ -109,6 +112,7 @@ export function RichTextCell({
     setOpened(value);
     setDraft(value);
     setBeforeZoom(null);
+    setRefused(false);
     typeAhead.restart();
     if (next === "panel") place();
     setMode(next);
@@ -161,6 +165,7 @@ export function RichTextCell({
     setSaving(true);
     const taken = await onCommit(draft, opened);
     setSaving(false);
+    setRefused(!taken);
     if (taken) close();
   };
 

@@ -10,6 +10,7 @@ import { isSaveShortcut } from "@/components/shell/save-work";
 import { ConfirmDialog } from "../confirm-dialog";
 import { useFocusFirstInvalid } from "../form/use-focus-first-invalid";
 import { useUnloadWarning } from "../form/use-unload-warning";
+import { useHeldText } from "../form/held-text";
 import { withAdded } from "../form/adding-combobox";
 import { OwnEvents } from "../form/own-events";
 import { useUnsavedChangesGuard } from "../form/use-unsaved-changes-guard";
@@ -23,6 +24,8 @@ import {
   CELL_WIDTH_PX,
   cellChoices,
   cellWidthKind,
+  currentEdit,
+  rowVersion,
   emptyDraft,
   hasDraft,
   invalidFields,
@@ -34,6 +37,7 @@ import {
   type CellControlSlot,
   type CellEditor,
   type CellSaveResult,
+  type OwnSave,
 } from "./datasheet";
 import { CLIP_MASK, ClipMark, useHeldOpen } from "./cell-clamp";
 import { RichTextCell } from "./rich-text-cell";
@@ -387,8 +391,8 @@ export function DatasheetCell<Row>({
   /** The column header (names a rich cell's editor). */
   header?: string;
   /**
-   * Resolves true when saved. Refused, the row's value comes back, except that a conflict keeps
-   * typed text in the cell.
+   * Refused, the row's value comes back, except that after "conflict" or "keep" typed text stays
+   * in the cell.
    */
   onSave: (value: string, extra?: Record<string, string>) => Promise<CellSaveResult>;
   onEditList?: () => void;
@@ -410,12 +414,17 @@ export function DatasheetCell<Row>({
   const [prevOriginal, setPrevOriginal] = useState<string | null>(original);
   const [sends] = useState(cellSends);
   const [following, setFollowing] = useState(false);
+  const [own, setOwn] = useState<OwnSave | null>(null);
+  // Typed text whose save was refused is in the cell.
+  const [refused, setRefused] = useState(false);
   if (prevOriginal !== original) {
     setPrevOriginal(original);
     if (base === null && !following) setValue(original);
+    else if (base !== null && own && own.version === rowVersion(row)) setBase(original);
   }
   const { toast } = useToast();
   useUnloadWarning(base !== null && isCellChanged(editor.kind, base, value));
+  useHeldText(refused && isCellChanged(editor.kind, original, value));
 
   const settle = (saved: boolean) => {
     setPending(false);
@@ -435,12 +444,14 @@ export function DatasheetCell<Row>({
   const discard = () => {
     if (refusedRef.current !== null) setFailed(false);
     refusedRef.current = null;
+    setRefused(false);
     setBase(null);
     setValue(original);
   };
 
   const refuseStale = (next: string) => {
     refusedRef.current = next;
+    setRefused(true);
     setFailed(true);
     toast({ variant: "error", title: errors.CONFLICT });
   };
@@ -449,7 +460,7 @@ export function DatasheetCell<Row>({
     try {
       return await (extra ? onSave(next, extra) : onSave(next));
     } catch {
-      return false;
+      return "keep";
     }
   };
 
@@ -457,9 +468,10 @@ export function DatasheetCell<Row>({
     const behind = keepsTypedText && sends.follows(editor.kind, next);
     if ((pending || sends.busy()) && !behind) return;
     const relinked = Object.entries(extra ?? {}).some(([key, v]) => held[key] !== v);
-    const startedFrom = base ?? original;
+    const edit = currentEdit(base ?? original, original, rowVersion(row), own);
+    const startedFrom = edit.base;
     const outcome =
-      relinked || behind ? "save" : settleEdit(editor.kind, startedFrom, next, original);
+      relinked || behind ? "save" : settleEdit(editor.kind, startedFrom, next, edit.served);
     if (outcome === "unchanged") {
       if (base !== null) discard();
       return;
@@ -477,16 +489,19 @@ export function DatasheetCell<Row>({
     if (!isLast()) return;
     setFollowing(false);
     if (behind) setPrevOriginal(null);
-    const saved = result === true;
+    const saved = typeof result === "object";
     settle(saved);
     refusedRef.current = null;
-    if (saved) {
+    setRefused(false);
+    if (typeof result === "object") {
+      setOwn({ sent: next, before: original, version: result.version });
       // Text typed while this was on its way now starts from what was just saved.
       setBase((current) => (current === null ? null : next));
       return;
     }
-    if (result === "conflict" && keepsTypedText) {
+    if (result && keepsTypedText) {
       refusedRef.current = next;
+      setRefused(true);
       setBase(startedFrom);
       setValue(next);
     } else {
@@ -505,7 +520,8 @@ export function DatasheetCell<Row>({
   // Rich text: the editor stays open with the text when the save fails.
   const commitRich = async (next: string, opened: string) => {
     if (pending) return false;
-    const outcome = settleEdit("rich", opened, next, original);
+    const edit = currentEdit(opened, original, rowVersion(row), own);
+    const outcome = settleEdit("rich", edit.base, next, edit.served);
     if (outcome === "unchanged") return true;
     if (outcome === "stale") {
       refuseStale(next);
@@ -513,9 +529,12 @@ export function DatasheetCell<Row>({
     }
     setPending(true);
     setValue(next);
-    const saved = (await send(next)) === true;
+    const result = await send(next);
+    const saved = typeof result === "object";
     settle(saved);
-    if (!saved) {
+    if (typeof result === "object") {
+      setOwn({ sent: next, before: original, version: result.version });
+    } else {
       setValue(original);
       focusInvalid();
     }

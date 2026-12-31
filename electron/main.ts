@@ -17,6 +17,7 @@ import {
   type ContextMenuParams,
   type WebContents,
 } from "electron";
+import { LEAVE_QUESTION, letLeave } from "./leave-question";
 import { CALENDAR_CLIENTS } from "./calendar-clients";
 import { startCalendarFeed, type CalendarFeedServer } from "./calendar-feed";
 import {
@@ -373,6 +374,18 @@ function keepTitlesShort(win: BrowserWindow): void {
  * gets a detached window of its own, which the user can move to another display.
  */
 function guardContents(contents: WebContents, origin: string): void {
+  letLeave(contents, {
+    ask: () => {
+      const owner = BrowserWindow.fromWebContents(contents);
+      if (!owner) return false;
+      // Quit from the tray reaches a window that is hidden.
+      owner.show();
+      return dialog.showMessageBoxSync(owner, LEAVE_QUESTION) === 1;
+    },
+    stayed: () => {
+      quitting = false;
+    },
+  });
   const isOwn = (target: string) => {
     try {
       return new URL(target).origin === new URL(server?.url ?? origin).origin;

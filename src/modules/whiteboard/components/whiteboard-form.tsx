@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
+import { askBeforeLeaving } from "@/components/ui/form/unsaved-guard";
 import { notifySaved } from "@/lib/cross-window";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { whiteboard as whiteboardMessages } from "@/lib/messages/diagrams";
@@ -51,7 +52,9 @@ export function WhiteboardForm({
         if (!result.ok) return setError(firstError(result.error));
         notifySaved();
         onDone?.();
-        router.push(`?board=${result.data.WhiteboardId}`);
+        const href = `?board=${result.data.WhiteboardId}`;
+        const open = () => router.push(href);
+        if (!askBeforeLeaving(open, { href })) open();
       } catch {
         setError(errorsMessages.INTERNAL);
       }

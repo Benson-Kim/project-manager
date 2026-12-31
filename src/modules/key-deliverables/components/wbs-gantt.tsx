@@ -119,7 +119,7 @@ import { WbsDependenciesDialog } from "./wbs-dependencies-dialog";
 import { WbsMoveDialog } from "./wbs-move-dialog";
 import { WbsDetailsPanel } from "./wbs-details-panel";
 import { PlanNote } from "./wbs-plan-note";
-import { firstError, type QueuedChange } from "./wbs-queue";
+import { answerOf, firstError, type QueuedChange } from "./wbs-queue";
 import { wbsCsv } from "./wbs-csv";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
 import {
@@ -515,7 +515,23 @@ export function WbsGantt({
             op.done?.(result.data, rows);
           } else {
             if (result) {
-              toast({ variant: "error", title: firstError(result.error) });
+              const { typedText } = op;
+              toast({
+                variant: "error",
+                title: firstError(result.error),
+                action:
+                  typedText === undefined
+                    ? undefined
+                    : {
+                        label: feedbackMessages.copyMyText,
+                        onAction: () =>
+                          void copyText(
+                            typedText,
+                            feedbackMessages.textCopied,
+                            feedbackMessages.textNotCopied,
+                          ),
+                      },
+              });
               router.refresh();
             }
             op.failed?.();
@@ -582,11 +598,12 @@ export function WbsGantt({
     });
   }
 
-  function rename(id: number, raw: string, opened: TypedOver["opened"]) {
+  function rename(id: number, raw: string, opened: TypedOver["opened"]): Promise<boolean> {
     const name = raw.trim();
     const item = wbs.nodes.get(id)?.item;
-    if (!canEdit || !item || !name || name === item.name) return;
-    enqueue({
+    if (!canEdit || !item || !name || name === item.name) return Promise.resolve(true);
+    return answerOf(enqueue, {
+      typedText: raw,
       apply: (rows) => rows.map((i) => (i.id === id ? { ...i, name } : i)),
       send: (current) =>
         withRowVer(current, id, (rowVer) => renameWbsItemAction({ id, name, rowVer }), {
@@ -621,9 +638,17 @@ export function WbsGantt({
     if (code) announce(W.moved(code));
   }
 
-  function reschedule(id: number, { start, end }: Span, putBack?: () => void, typed?: TypedOver) {
+  function reschedule(
+    id: number,
+    { start, end }: Span,
+    putBack?: () => void,
+    typed?: TypedOver,
+    typedText?: string,
+  ): Promise<boolean> {
     const node = wbs.nodes.get(id);
-    if (!canEdit || !node || (sameDay(node.start, start) && sameDay(node.end, end))) return;
+    if (!canEdit || !node || (sameDay(node.start, start) && sameDay(node.end, end))) {
+      return Promise.resolve(true);
+    }
     if (dayDiff(start, end) < 0) {
       toast({
         variant: "error",
@@ -632,7 +657,7 @@ export function WbsGantt({
           keyDeliverablesMessages.startDate,
         ),
       });
-      return;
+      return Promise.resolve(false);
     }
     const clash = requestedDateClash(items, wbs, id, start, end, calendar);
     if (clash) {
@@ -648,7 +673,7 @@ export function WbsGantt({
               ? W.subItemBeforeRequested
               : W.parentBeforeRequested,
       });
-      return;
+      return Promise.resolve(false);
     }
     const carried = cascadeEffect(
       applyReschedule(items, wbs, id, start, end, calendar),
@@ -656,7 +681,8 @@ export function WbsGantt({
       calendar,
     );
     const failed = putBack ?? remember(rescheduleBack(wbs, id, ++undoKey.current));
-    enqueue({
+    const answer = answerOf(enqueue, {
+      typedText,
       apply: (rows) => applyReschedule(rows, buildWbs(rows), id, start, end, calendarRef.current),
       failed,
       send: (current) =>
@@ -680,6 +706,7 @@ export function WbsGantt({
         ? W.rescheduled(formatDate(start), formatDate(end))
         : `${W.rescheduled(formatDate(start), formatDate(end))}. ${W.alsoMoved(carried.length)}`,
     );
+    return answer;
   }
 
   /** Takes back the newest move or reschedule that still applies, through the queue like any change. */
@@ -841,9 +868,9 @@ export function WbsGantt({
 
   /** A change from the details panel (ADR-0052). The whole update is built from the item as the
    *  server last answered when it is sent, so changes queued one after another all land. */
-  function updateDetails(id: number, patch: WbsDetailsPatch, typed?: TypedOver) {
-    if (!canEdit || !wbs.nodes.has(id)) return;
-    enqueue({
+  function updateDetails(id: number, patch: WbsDetailsPatch, typed?: TypedOver): Promise<boolean> {
+    if (!canEdit || !wbs.nodes.has(id)) return Promise.resolve(true);
+    return answerOf(enqueue, {
       apply: (rows) => applyDetails(rows, id, patch),
       send: (current) => {
         const item = current.find((i) => i.id === id);
@@ -1031,31 +1058,29 @@ export function WbsGantt({
 
   // ---- the outline's fields -----------------------------------------------------
 
-  function setStart(id: number, value: string, opened: TypedOver["opened"]) {
+  function setStart(id: number, value: string, opened: TypedOver["opened"]): Promise<boolean> {
     const typed: TypedOver = { field: "start", opened };
     const node = wbs.nodes.get(id);
     const start = parseDay(value);
-    if (!node || !start || node.childIds.length > 0) return;
+    if (!node || !start || node.childIds.length > 0) return Promise.resolve(true);
     // A milestone is a date: typing one moves the day, both ends with it.
     if (node.item.isMilestone) {
-      reschedule(id, { start, end: start }, undefined, typed);
-      return;
+      return reschedule(id, { start, end: start }, undefined, typed, value);
     }
     const days = node.start && node.end ? dayDiff(node.start, node.end) : NEW_ITEM_DAYS - 1;
-    reschedule(id, { start, end: addDays(start, days) }, undefined, typed);
+    return reschedule(id, { start, end: addDays(start, days) }, undefined, typed, value);
   }
 
-  function setEnd(id: number, value: string, opened: TypedOver["opened"]) {
+  function setEnd(id: number, value: string, opened: TypedOver["opened"]): Promise<boolean> {
     const typed: TypedOver = { field: "end", opened };
     const node = wbs.nodes.get(id);
     const end = parseDay(value);
-    if (!node || !end || node.childIds.length > 0) return;
+    if (!node || !end || node.childIds.length > 0) return Promise.resolve(true);
     if (node.item.isMilestone) {
-      reschedule(id, { start: end, end }, undefined, typed);
-      return;
+      return reschedule(id, { start: end, end }, undefined, typed, value);
     }
     const start = node.start ?? addDays(end, -(NEW_ITEM_DAYS - 1));
-    reschedule(id, { start, end }, undefined, typed);
+    return reschedule(id, { start, end }, undefined, typed, value);
   }
 
   function setPriority(id: number, priority: string | null) {

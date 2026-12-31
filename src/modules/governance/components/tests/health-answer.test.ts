@@ -54,6 +54,7 @@ const summary = (fields: Partial<ProjectHealthSummary> = {}): ProjectHealthSumma
     LatestReportRag: null,
     LatestReportDate: null,
     ComputedHealthRag: "Green",
+    RegisterHealthRag: "Green",
   }),
   ...fields,
 });

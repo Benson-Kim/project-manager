@@ -183,6 +183,13 @@ describe("attachment quota SQL guardrails", () => {
     expect(fileUpdate).toBeGreaterThan(activityUpdate);
   });
 
+  it("usp_Project_Delete locks the project's whiteboards before it marks the project", () => {
+    const del = sql("project/usp_Project_Delete");
+    const boardLock = del.indexOf("FROM app.Whiteboard WITH (UPDLOCK)");
+    expect(boardLock).toBeGreaterThan(-1);
+    expect(boardLock).toBeLessThan(del.indexOf("UPDATE app.Project SET"));
+  });
+
   it.each([
     "project/usp_Project_Delete",
     "financial/usp_Financial_Delete",

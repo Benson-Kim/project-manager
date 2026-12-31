@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/form/combobox";
 import { MultiSelect } from "@/components/ui/form/multi-select";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { actions, app, errors, list } from "@/lib/messages/common";
 import { boards as boardsMessages } from "@/lib/messages/boards";
 import type { ProjectOption } from "@/modules/projects/project-options";
@@ -52,7 +52,7 @@ function PackagingDialog({
   selectedIds = [],
   close,
 }: Props & { close: () => void }) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const [project, setProject] = useState(
     projectId ?? board?.header.ProjectId ?? projects[0]?.id ?? 0,
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { DataView } from "@/components/ui/data-view/data-view";
 import { ProjectFilter } from "@/components/ui/data-view/project-filter";
 import { SearchInput } from "@/components/ui/data-view/search-input";
@@ -9,6 +9,7 @@ import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { ProjectLink } from "@/components/ui/project-link";
 import { listEmptyState } from "@/components/ui/states";
 import { Toolbar } from "@/components/ui/toolbar";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { formatDate } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
@@ -54,7 +55,7 @@ export function NotesView({
   /** Show New in the bar, on the page whose title row is the app bar. */
   newInBar?: boolean;
 }) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const label = (row: NoteListRow) => row.Title ?? M.untitled;
 
   const find = useSearchParams().get("q")?.trim() || undefined;

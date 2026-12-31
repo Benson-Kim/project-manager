@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  adoptSaved,
   editRowVer,
   followServed,
   followStored,
@@ -81,5 +82,28 @@ describe("mayRefill", () => {
     expect(mayRefill(["Mine", 1], ["Theirs", 1], ["Mine", 1])).toBe(true);
     expect(mayRefill(["Mine", 1], ["Theirs", 1], ["Theirs", 1])).toBe(true);
     expect(mayRefill(["Mine", 1], ["Theirs", 1], ["Typing", 1])).toBe(false);
+  });
+});
+
+describe("adoptSaved: a field that stays open over its own saves", () => {
+  const started = { rowVer: 1, value: "Old" };
+  const first = { rowVer: 2, value: "A" };
+
+  it("starts from the last save, though more was typed while the page was read back", () => {
+    let held = adoptSaved(started, null, null);
+    held = adoptSaved(held, first, null);
+    held = followStored(held, { rowVer: 2, value: "Old" }, "B");
+    expect(held.rowVer).toBe(2);
+    const second = { rowVer: 3, value: "B" };
+    held = adoptSaved(held, second, first);
+    held = followStored(held, { rowVer: 3, value: "A" }, "C");
+    expect(held).toBe(second);
+  });
+
+  it("takes a save once, and still refuses someone else's rename", () => {
+    let held = adoptSaved(started, first, null);
+    held = followStored(held, { rowVer: 9, value: "Theirs" }, "B");
+    held = adoptSaved(held, first, first);
+    expect(held.rowVer).toBe(2);
   });
 });

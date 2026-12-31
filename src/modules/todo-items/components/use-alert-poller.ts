@@ -9,6 +9,7 @@ import { auth as authMessages, errors as errorsMessages } from "@/lib/messages/c
 import { todoItems as todoItemsMessages } from "@/lib/messages/todos";
 import { registerPushSubscriptionAction } from "../actions";
 import { armAlarmSound, playAlarmChime } from "./alarm-sound";
+import { askBeforeLeaving } from "@/components/ui/form/unsaved-guard";
 
 const POLL_INTERVAL_MS = 30_000;
 /** Alarms already announced in this browser session, so a reload doesn't toast and chime again. */
@@ -142,7 +143,11 @@ export function useAlertPoller(): DueAlarm[] {
       if (announced.has(alarm.todoAlertId)) continue;
       fresh = true;
       announced.add(alarm.todoAlertId);
-      const open = () => router.push(`/todo?id=${alarm.todoItemId}`);
+      const open = () => {
+        const href = `/todo?id=${alarm.todoItemId}`;
+        const go = () => router.push(href);
+        if (!askBeforeLeaving(go, { href })) go();
+      };
       toast({
         variant: "warning",
         persist: true,

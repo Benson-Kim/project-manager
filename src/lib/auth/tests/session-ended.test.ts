@@ -161,3 +161,59 @@ describe("a picture sent after the session ended", () => {
     });
   });
 });
+
+describe("a new watch", () => {
+  it("forgets what an earlier sign-in ran into", () => {
+    browser(async () => answer(200));
+    noteSessionResult({ ok: false, error: { code: "UNAUTHENTICATED", message: "" } });
+    watchFetch(1)();
+    expect(sessionWatchState()).toBe("ok");
+  });
+});
+
+describe("while another user is signed in", () => {
+  async function switched() {
+    const window = browser(async (input) =>
+      String(input) === "/api/auth/session"
+        ? { ...answer(200), json: async () => ({ appToken: { userId: 2 } }) }
+        : answer(200),
+    );
+    const original = window.fetch;
+    const stop = watchFetch(1);
+    noteSessionResult({ ok: false, error: { code: "UNAUTHENTICATED", message: "" } });
+    await checkSession(1);
+    expect(sessionWatchState()).toBe("switched");
+    original.mockClear();
+    return { window, original, stop };
+  }
+
+  it("sends no save", async () => {
+    const { window, original } = await switched();
+    await expect(window.fetch("/projects/1", { method: "POST" })).rejects.toThrow(TypeError);
+    await expect(window.fetch("/api/files", { method: "DELETE" })).rejects.toThrow(TypeError);
+    expect(original).not.toHaveBeenCalled();
+  });
+
+  it("lets reading, sign-in calls and other hosts through", async () => {
+    const { window, original } = await switched();
+    await window.fetch("/projects/1");
+    await window.fetch("/api/auth/signout", { method: "POST" });
+    await window.fetch("http://other.test/api/x", { method: "POST" });
+    for (const sent of ["/projects/1", "/api/auth/signout", "http://other.test/api/x"]) {
+      expect(original.mock.calls.some(([input]) => input === sent)).toBe(true);
+    }
+  });
+
+  it("blocks nothing once the watch is gone", async () => {
+    const { window, original, stop } = await switched();
+    stop();
+    await window.fetch("/login", { method: "POST" });
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the person to reload when a save is not sent", async () => {
+    await switched();
+    expect(sessionMessage(errors.notReached, false)).toBe(errors.userSwitched);
+    expect(sessionMessage(errors.CONFLICT, false)).toBe(errors.CONFLICT);
+  });
+});

@@ -244,6 +244,9 @@ export const feedback = {
   unsavedChangesBody: "Your unsaved changes will be lost.",
   discard: "Discard",
   keepEditing: "Keep editing",
+  copyMyText: "Copy my text",
+  textCopied: "Text copied",
+  textNotCopied: "The text could not be copied.",
 } as const;
 
 export const list = {

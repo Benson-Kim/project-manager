@@ -402,6 +402,22 @@ run(async () => {
   ok((await health(Veiled, PM, 1)).ComputedHealthRag === null,
     "a shared report of a project with only Internal data has no colour to take");
 
+  // ---- an earlier report rates the project, but not the next report ---------------------------
+  const both = async (projectId) => {
+    const h = await health(projectId, PM);
+    return `${h.ComputedHealthRag}/${h.RegisterHealthRag}`;
+  };
+  const Stuck = await project(`${stamp}-stuck`);
+  await finalize(await draft(Stuck, PM, { OverallRag: "Red" }), PM);
+  ok((await both(Stuck)) === "Red/null", `a final red pack alone rates the project only, got ${await both(Stuck)}`);
+  await one("usp_KeyDeliverable_Create", { ProjectId: Stuck, KeyRequirement: "Work", ActorUserId: PM });
+  ok((await both(Stuck)) === "Red/Green", `what was fixed starts the next report green, got ${await both(Stuck)}`);
+  await one("usp_KeyDeliverable_Create", {
+    ProjectId: Stuck, KeyRequirement: "Late", IsMilestone: 1, StartDate: "2026-01-10", Deadline: "2026-01-10",
+    ActorUserId: PM,
+  });
+  ok((await both(Stuck)) === "Red/Red", `an overdue milestone still starts it red, got ${await both(Stuck)}`);
+
   // ---- Green only where there is something to measure -----------------------------------------
   const measured = async (name, arrange, extra) => {
     const projectId = await project(`${stamp}-${name}`, extra);

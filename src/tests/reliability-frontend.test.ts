@@ -663,6 +663,7 @@ function setupDomGlobals() {
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(() => true),
     innerWidth: 1280,
     innerHeight: 900,
     location: { protocol: "https:" },

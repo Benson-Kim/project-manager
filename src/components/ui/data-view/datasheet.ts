@@ -142,35 +142,114 @@ export function addUndo<Created extends object>(
   };
 }
 
+/** A row's optimistic-concurrency version, when the module carries one. */
+export function rowVersion(row: unknown): number | null {
+  const { RowVer, rowVer } = (row ?? {}) as { RowVer?: unknown; rowVer?: unknown };
+  const value = RowVer ?? rowVer;
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The saved rows a freshly served page has not caught up with. A refresh fired by one save can
+ * answer after the next save has already been written, so dropping every saved row on any new
+ * page would put the value from before that save back on the screen. A row is kept until the
+ * server sends it at the version its save returned, or later.
+ */
+export function rowsStillAhead<Row>(
+  saved: ReadonlyMap<string | number, Row>,
+  rows: Row[],
+  getRowId: (row: Row) => string | number,
+): Map<string | number, Row> {
+  const ahead = new Map<string | number, Row>();
+  if (!saved.size) return ahead;
+  for (const row of rows) {
+    const id = getRowId(row);
+    const mine = saved.get(id);
+    if (!mine) continue;
+    const served = rowVersion(row);
+    const written = rowVersion(mine);
+    if (served !== null && written !== null && served < written) ahead.set(id, mine);
+  }
+  return ahead;
+}
+
+/** A save that did not happen: refused as a conflict, one to try again, or a value not accepted. */
+export type CellRefusal = "conflict" | "keep" | null;
+
+/** Whether a refused save leaves the typed text in its cell, and why. */
+export function refusalOutcome(error: { code?: string }): CellRefusal {
+  if (error.code === "CONFLICT") return "conflict";
+  const passing = ["UNAUTHENTICATED", "INTERNAL", "RATE_LIMITED"];
+  return passing.includes(error.code ?? "") ? "keep" : null;
+}
+
 /**
  * Runs a row's cell saves one at a time, each from the row the save before it returned. An edit
  * made while the row's last save is still on its way would otherwise send the old RowVer and be
  * refused as a conflict with that save. Once a row's saves are done it is forgotten, so a later
- * edit starts from the row the page shows. `write` returns the saved row, or null when it failed.
+ * edit starts from the row the page shows. `write` returns the saved row, or why there is none.
+ * After a conflict, or a failure worth trying again, the saves already waiting on the row are not
+ * sent and get the same answer; one asked for later is sent.
  */
 export function rowSaveQueue<Row>() {
-  const turns = new Map<
-    string | number,
-    { serial: SerialQueue; pending: number; latest: Row | null }
-  >();
+  interface Turn {
+    serial: SerialQueue;
+    pending: number;
+    latest: Row | null;
+    halts: number;
+    halt: "conflict" | "keep";
+  }
+  const turns = new Map<string | number, Turn>();
   return (
     id: string | number,
     row: Row,
-    write: (row: Row) => Promise<Row | null>,
-  ): Promise<boolean> => {
-    const turn = turns.get(id) ?? { serial: createSerialQueue(), pending: 0, latest: null };
+    write: (row: Row) => Promise<Row | CellRefusal>,
+  ): Promise<boolean | "conflict" | "keep"> => {
+    const turn: Turn = turns.get(id) ?? {
+      serial: createSerialQueue(),
+      pending: 0,
+      latest: null,
+      halts: 0,
+      halt: "keep",
+    };
     turns.set(id, turn);
     turn.pending++;
+    const halts = turn.halts;
     return turn.serial
       .run(async () => {
+        if (turn.halts !== halts) return turn.halt;
         const written = await write(turn.latest ?? row);
-        if (written) turn.latest = written;
-        return written !== null;
+        if (written === null) return false;
+        if (written === "conflict" || written === "keep") {
+          turn.halts++;
+          turn.halt = written as CellRefusal & string;
+          return turn.halt;
+        }
+        turn.latest = written;
+        return true;
       })
       .finally(() => {
         if (--turn.pending === 0) turns.delete(id);
       });
   };
+}
+
+/** One cell's save through its row's queue, answered as the cell reads it. */
+export async function queuedCellSave<Row>(
+  queue: ReturnType<typeof rowSaveQueue<Row>>,
+  id: string | number,
+  row: Row,
+  write: (row: Row) => Promise<Row | CellRefusal>,
+): Promise<CellSaveResult> {
+  let version: number | null = null;
+  const outcome = await queue(id, row, async (latest) => {
+    const written = await write(latest);
+    if (written !== null && written !== "conflict" && written !== "keep") {
+      version = rowVersion(written);
+    }
+    return written;
+  });
+  return outcome === true ? { version } : outcome;
 }
 
 /**
@@ -197,8 +276,11 @@ export function cellSends() {
   };
 }
 
-/** A cell save's answer: a conflict keeps the typed text in the cell. */
-export type CellSaveResult = boolean | "conflict";
+/**
+ * A cell save's answer: the row version it left, false when the value was not accepted, or why
+ * the typed text stays in the cell.
+ */
+export type CellSaveResult = { version: number | null } | false | "conflict" | "keep";
 
 /** Form values as the record sheet's FormData would send them. */
 export type FormValues = Record<string, string | string[]>;
@@ -293,6 +375,28 @@ export function settleEdit(
 ): EditOutcome {
   if (!isCellChanged(kind, base, typed) || !isCellChanged(kind, served, typed)) return "unchanged";
   return isCellChanged(kind, base, served) ? "stale" : "save";
+}
+
+/** What a cell's last save sent, what was stored before it, and the row version it left. */
+export interface OwnSave {
+  sent: string;
+  before: string;
+  version: number | null;
+}
+
+/**
+ * While the row is at the version the cell's own save left, nobody else has written it: the next
+ * edit starts from what that save stored, which until the page is read back is what was sent.
+ */
+export function currentEdit(
+  base: string,
+  served: string,
+  version: number | null,
+  own: OwnSave | null,
+): { base: string; served: string } {
+  if (!own || own.version === null || own.version !== version) return { base, served };
+  const stored = served === own.before ? own.sent : served;
+  return { base: stored, served: stored };
 }
 
 /** A fresh new-entry draft for the editable columns, keyed by form field (starting values or ""). */

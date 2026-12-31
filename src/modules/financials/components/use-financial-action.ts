@@ -3,6 +3,7 @@
 import { useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action";
 import { errors, feedback } from "@/lib/messages/common";
@@ -16,6 +17,7 @@ import { notifySaved } from "@/lib/cross-window";
  */
 export function useFinancialAction() {
   const router = useRouter();
+  const asking = useAskingRouter();
   const { toast } = useToast();
   const { announce } = useAnnouncer();
   const [pending, startTransition] = useTransition();
@@ -51,7 +53,8 @@ export function useFinancialAction() {
             return;
           }
           if (result.error.code === "UNAUTHENTICATED") {
-            router.push("/login?reason=expired");
+            setSummary(errors.sessionEnded);
+            asking.push("/login?reason=expired");
             return;
           }
           setFieldErrors(result.error.fieldErrors ?? {});
@@ -62,7 +65,7 @@ export function useFinancialAction() {
         }
       });
     },
-    [announce, reset, router, toast],
+    [announce, asking, reset, router, toast],
   );
 
   const reload = useCallback(() => {

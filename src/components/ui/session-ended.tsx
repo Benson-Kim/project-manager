@@ -1,7 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
-import { checkSession, useSessionWatchState, watchFetch } from "@/lib/auth/session-ended";
+import { useEffect, useState } from "react";
+import {
+  checkSession,
+  noteUserSwitched,
+  useSessionWatchState,
+  watchFetch,
+} from "@/lib/auth/session-ended";
 import { errors } from "@/lib/messages/common";
 
 export function SignInLink() {
@@ -19,12 +24,17 @@ export function SignInLink() {
 
 export function SessionWatch({ userId }: { userId: number }) {
   const state = useSessionWatchState();
+  const [owner] = useState(userId);
 
-  useEffect(() => watchFetch(userId), [userId]);
+  useEffect(() => watchFetch(owner), [owner]);
+
+  useEffect(() => {
+    if (userId !== owner) noteUserSwitched();
+  }, [userId, owner]);
 
   useEffect(() => {
     const check = () => {
-      if (document.visibilityState === "visible") void checkSession(userId);
+      if (document.visibilityState === "visible") void checkSession(owner);
     };
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
@@ -32,7 +42,7 @@ export function SessionWatch({ userId }: { userId: number }) {
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [userId]);
+  }, [owner]);
 
   if (state !== "ended" && state !== "switched") return null;
 

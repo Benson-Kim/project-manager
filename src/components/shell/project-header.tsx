@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { projects } from "@/lib/messages/projects";
 import { rankByMatch } from "@/components/ui/form/rank-options";
+import { askBeforeLeaving } from "@/components/ui/form/unsaved-guard";
 
 export interface ProjectOption {
   id: number;
@@ -40,10 +41,13 @@ export function ProjectHeader({
     const targetSuffix =
       firstId === -1 ? suffix : firstId === 0 ? "" : `/${segments.slice(0, firstId).join("/")}`;
     const nextPath = `/projects/${nextProjectId}${targetSuffix}`;
-    setQuery(options.find((option) => option.id === nextProjectId)?.name ?? "");
     setOpen(false);
     setActiveIndex(0);
-    router.push(nextPath);
+    const go = () => {
+      setQuery(options.find((option) => option.id === nextProjectId)?.name ?? "");
+      router.push(nextPath);
+    };
+    if (!askBeforeLeaving(go, { href: nextPath })) go();
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {

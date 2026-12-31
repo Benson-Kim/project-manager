@@ -362,11 +362,16 @@ export function NotebookWorkspace({
   const pageRowVer = (row: { NoteTabId: number; RowVer: number }) =>
     Math.max(row.RowVer, writtenPages[row.NoteTabId] ?? 0);
   const noteRowVer = Math.max(note.RowVer, writtenNote);
+  const [savedForm, setSavedForm] = useState<Followed<
+    number,
+    { title: string; meta: typeof serverMeta }
+  > | null>(null);
   /** The version the title and details were typed over, which their save sends. */
   const noteFormRowVer = useFollowedRowVer(
     noteRowVer,
     { title: note.Title ?? "", meta: serverMeta },
     { title: noteTitle.trim(), meta: metadata },
+    savedForm,
   );
   const tabRowVer = (row: { NoteSectionId: number; RowVer: number }) =>
     Math.max(row.RowVer, writtenTabs[row.NoteSectionId] ?? 0);
@@ -471,6 +476,10 @@ export function NotebookWorkspace({
             setNoteTitleDirty(false);
           }
           setWrittenNote(renamed.data.RowVer);
+          setSavedForm({
+            rowVer: renamed.data.RowVer,
+            value: { title: targetTitle, meta: targetMeta },
+          });
         }
 
         toast({ variant: "success", title: feedbackMessages.saved });

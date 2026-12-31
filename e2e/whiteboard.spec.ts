@@ -659,6 +659,16 @@ test.describe("Whiteboard", () => {
     await page.locator(".ImageExportModal").getByRole("button", { name: "Export to PNG" }).click();
     expect((await download).suggestedFilename()).toMatch(/^E2E whiteboard \d+.*\.png$/);
     await page.keyboard.press("Escape");
+    await expect(page.locator(".ImageExportModal")).toBeHidden();
+    const exportDialog = page.locator(".excalidraw-modal-container");
+    if (await exportDialog.isVisible()) {
+      await exportDialog
+        .locator('button[aria-label="Close"], button.Modal__close, button.Dialog__close')
+        .first()
+        .click()
+        .catch(() => undefined);
+    }
+    await expect(page.getByTestId("whiteboard-menu")).toBeVisible();
 
     const renamed = `E2E renamed board ${Date.now()}`;
     await page.getByTestId("whiteboard-menu").dblclick();
@@ -672,5 +682,136 @@ test.describe("Whiteboard", () => {
     const second = page.waitForEvent("download");
     await page.locator(".ImageExportModal").getByRole("button", { name: "Export to PNG" }).click();
     expect((await second).suggestedFilename()).toContain(renamed);
+  });
+});
+
+/** Holds every picture upload back until the returned function is called. */
+async function holdUploads(page: Page) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === "/api/files",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  return () => release();
+}
+
+async function newBoard(page: Page, name: string) {
+  const field = page.getByRole("dialog", { name: M.newBoard }).getByTestId("whiteboard-name");
+  await page.getByTestId("whiteboard-new").click();
+  await field.fill(name);
+  await page.getByRole("dialog", { name: M.newBoard }).getByTestId("whiteboard-save").click();
+}
+
+test.describe("Whiteboard: leaving and undoing", () => {
+  test("a picture drawn over while uploading is still there after undo and reload", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await openNewBoard(page);
+    const release = await holdUploads(page);
+    await pastePicture(page);
+    await expect.poll(() => shapesOn(page)).toBe(1);
+    await drawRectangle(page);
+    await expect.poll(() => shapesOn(page)).toBe(2);
+    release();
+    await expect.poll(async () => (await picturesOn(page))[0]?.fileId).toMatch(STORED);
+    await drawRectangle(page, 40);
+    await expect.poll(() => shapesOn(page)).toBe(3);
+    const undo = page.locator(".excalidraw").getByRole("button", { name: "Undo", exact: true });
+    await undo.click();
+    await undo.click();
+    await expect.poll(() => shapesOn(page)).toBe(1);
+    await expect.poll(async () => (await picturesOn(page))[0]?.fileId).toMatch(STORED);
+    await page.getByTestId("whiteboard-save-now").click();
+    await expect(page.getByTestId("whiteboard-save-status")).toHaveAttribute(
+      "data-status",
+      "saved",
+      { timeout: 30_000 },
+    );
+    await page.reload();
+    await expect
+      .poll(() => picturesOn(page), { timeout: 30_000 })
+      .toMatchObject([{ loaded: true }]);
+  });
+
+  test("New board during an upload asks once, and goes once", async ({ page }) => {
+    test.setTimeout(240_000);
+    await openNewBoard(page);
+    const release = await holdUploads(page);
+    await pastePicture(page);
+    await expect(page.getByTestId("whiteboard-save-status")).toHaveAttribute(
+      "data-status",
+      "unsaved",
+    );
+    const first = page.url();
+    const ask = page.getByRole("dialog", { name: messages.feedback.unsavedChangesTitle });
+
+    await newBoard(page, `E2E second ${Date.now()}`);
+    await ask.getByRole("button", { name: messages.actions.cancel }).click();
+    await expect(ask).toBeHidden();
+    expect(page.url()).toBe(first);
+
+    await newBoard(page, `E2E third ${Date.now()}`);
+    await ask.getByRole("button", { name: messages.feedback.discard }).click();
+    await expect(page).not.toHaveURL(first);
+    await expect(page).toHaveURL(/\?board=\d+$/);
+    await expect(ask).toBeHidden();
+    release();
+  });
+
+  test("search, another project and Sign out each ask first during an upload", async ({ page }) => {
+    test.setTimeout(240_000);
+    await openNewBoard(page);
+    const release = await holdUploads(page);
+    await pastePicture(page);
+    await expect(page.getByTestId("whiteboard-save-status")).toHaveAttribute(
+      "data-status",
+      "unsaved",
+    );
+    const board = page.url();
+    const ask = page.getByRole("dialog", { name: messages.feedback.unsavedChangesTitle });
+    const stay = async () => {
+      await ask.getByRole("button", { name: messages.actions.cancel }).click();
+      await expect(ask).toBeHidden();
+      expect(page.url()).toBe(board);
+      await expect.poll(() => shapesOn(page)).toBe(1);
+    };
+
+    const search = page.getByTestId("header-search-input");
+    await search.fill("plan");
+    await search.press("Enter");
+    await stay();
+
+    await page.getByRole("combobox", { name: messages.projects.jumpToProject }).fill("");
+    await page.getByRole("option", { selected: false }).first().click();
+    await stay();
+
+    await page.getByTestId("avatar-menu").click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await stay();
+    release();
+    await expect.poll(async () => (await picturesOn(page))[0]?.fileId).toMatch(STORED);
+  });
+
+  test("the open board is named in the address and stays open", async ({ page }) => {
+    test.setTimeout(240_000);
+    await openNewBoard(page);
+    const bare = page.url().replace(/\?board=\d+$/, "");
+    const opened = page.url();
+    await page.goto(bare);
+    await expect(page).toHaveURL(opened, { timeout: 30_000 });
+
+    await page.getByTestId("toolbar-rectangle").waitFor();
+    await newBoard(page, `AAA first by name ${Date.now()}`);
+    await expect(page).not.toHaveURL(opened);
+    await page.goBack();
+    await expect(page).toHaveURL(opened);
+    await page.reload();
+    await expect(page).toHaveURL(opened);
+    await expect(page.getByTestId("whiteboard-menu")).toContainText("E2E whiteboard");
   });
 });

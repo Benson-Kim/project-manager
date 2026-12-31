@@ -4,7 +4,8 @@
 -- A picture the drawing no longer shows is soft-deleted, which frees its quota; the file sweep removes
 --   its bytes after the grace period. One the drawing shows again (Undo, another screen that saved
 --   first, a restored whiteboard) comes back, if the quota of the project has room for it, or that of
---   whoever added it where there is no project. A deleted whiteboard shows nothing.
+--   whoever added it where there is no project. A deleted whiteboard, or one of a deleted project,
+--   shows nothing.
 -- An element names its picture as wb-<WhiteboardId>-<FileAttachmentId>.
 -- THROW 50004 VALIDATION (no quota given for a picture that comes back) | 50006 QUOTA_EXCEEDED.
 USE ProjectManager;
@@ -22,18 +23,18 @@ BEGIN
         RETURN;
 
     DECLARE @ProjectId INT, @BoardJson NVARCHAR(MAX);
-    SELECT @ProjectId = ProjectId,
-           @BoardJson = CASE WHEN IsDeleted = 0 AND ISJSON(BoardJson) = 1 THEN BoardJson END
-    FROM app.Whiteboard
-    WHERE WhiteboardId = @WhiteboardId;
+    SELECT @ProjectId = w.ProjectId,
+           @BoardJson = CASE WHEN w.IsDeleted = 0
+                                  AND (w.ProjectId IS NULL
+                                       OR EXISTS (SELECT 1 FROM app.Project AS p
+                                                  WHERE p.ProjectId = w.ProjectId AND p.IsDeleted = 0))
+                             THEN w.BoardJson END
+    FROM app.Whiteboard AS w
+    WHERE w.WhiteboardId = @WhiteboardId;
 
     DECLARE @Shown TABLE (FileId NVARCHAR(100) COLLATE Latin1_General_BIN2 PRIMARY KEY);
-    IF @BoardJson IS NOT NULL
-        INSERT INTO @Shown (FileId)
-        SELECT DISTINCT e.fileId COLLATE Latin1_General_BIN2
-        FROM OPENJSON(@BoardJson, N'$.elements')
-             WITH ([type] NVARCHAR(40) N'$.type', fileId NVARCHAR(100) N'$.fileId') AS e
-        WHERE e.[type] = N'image' AND e.fileId IS NOT NULL;
+    INSERT INTO @Shown (FileId)
+    SELECT FileId FROM dbo.ufn_Whiteboard_ShownPictures(@BoardJson);
 
     DECLARE @Changed TABLE (
         FileAttachmentId INT PRIMARY KEY,
