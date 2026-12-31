@@ -53,8 +53,11 @@ const SHELL_REFRESHERS = new Set(["src/components/shell/viewer-time-zone.tsx"]);
 /** Reloads figures that changed since the page was read; this window saved nothing. */
 const STALE_PAGE_REFRESHERS = new Set(["src/modules/governance/components/health-causes.tsx"]);
 
-/** The menu markers re-read their own counts when the window comes back; no page is reloaded. */
-const OWN_FOCUS_READERS = new Set(["src/components/shell/use-section-markers.ts"]);
+/** Read their own counts, or whether the session still stands, when the window comes back; no page is reloaded. */
+const OWN_FOCUS_READERS = new Set([
+  "src/components/shell/use-section-markers.ts",
+  "src/components/ui/session-ended.tsx",
+]);
 
 const sources = (dir: string): string[] =>
   readdirSync(join(process.cwd(), dir)).flatMap((name) => {

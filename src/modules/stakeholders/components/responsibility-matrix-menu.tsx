@@ -10,6 +10,8 @@ import { useRecordDialogs } from "@/components/ui/record-dialogs";
 import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
 import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
+import { ErrorSummary } from "@/components/ui/form/error-summary";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import {
   RESPONSIBILITY_FRAMEWORKS,
   responsibilityFramework,
@@ -45,7 +47,11 @@ export function ResponsibilityMatrixMenu({
   selected: ResponsibilityMatrixSummary | null;
   can: { create: boolean; update: boolean; delete: boolean };
   onCreate: (matrix: NewMatrix) => void;
-  onRename: (matrix: ResponsibilityMatrixSummary, name: string) => void;
+  onRename: (
+    matrix: ResponsibilityMatrixSummary,
+    name: string,
+    settle: (refusal: string | null) => void,
+  ) => void;
   onDelete: (matrix: ResponsibilityMatrixSummary) => void;
 }) {
   const { show, close, dialog } = useRecordDialogs<"new" | "rename" | "delete">();
@@ -107,14 +113,7 @@ export function ResponsibilityMatrixMenu({
       {selected ? (
         <>
           <Dialog {...dialog("rename")} title={t.renameTitle}>
-            <RenameForm
-              name={selected.name}
-              onCancel={close}
-              onSubmit={(next) => {
-                close();
-                if (next !== selected.name) onRename(selected, next);
-              }}
-            />
+            <RenameForm matrix={selected} onCancel={close} onRename={onRename} onDone={close} />
           </Dialog>
           <ConfirmDialog
             {...dialog("delete")}
@@ -210,23 +209,43 @@ function NewMatrixForm({
 }
 
 function RenameForm({
-  name,
-  onSubmit,
+  matrix,
+  onRename,
+  onDone,
   onCancel,
 }: {
-  name: string;
-  onSubmit: (name: string) => void;
+  matrix: ResponsibilityMatrixSummary;
+  onRename: (
+    matrix: ResponsibilityMatrixSummary,
+    name: string,
+    settle: (refusal: string | null) => void,
+  ) => void;
+  onDone: () => void;
   onCancel: () => void;
 }) {
-  const [value, setValue] = useState(name);
+  const rowVer = useEditRowVer(matrix.rowVer, matrix.name);
+  const [opened] = useState(matrix.name);
+  const [value, setValue] = useState(matrix.name);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
   return (
     <form
       className="flex flex-col gap-3 text-left"
       onSubmit={(event) => {
         event.preventDefault();
-        if (value.trim()) onSubmit(value.trim());
+        const next = value.trim();
+        if (!next || pending) return;
+        if (next === opened) return onDone();
+        setPending(true);
+        setRefusal(null);
+        onRename({ ...matrix, rowVer }, next, (message) => {
+          setPending(false);
+          if (message === null) onDone();
+          else setRefusal(message);
+        });
       }}
     >
+      <ErrorSummary message={refusal} />
       <label className={LABEL}>
         {t.name}
         <Input
@@ -239,7 +258,12 @@ function RenameForm({
         />
       </label>
       <DialogActions onCancel={onCancel}>
-        <Button type="submit" disabled={!value.trim()} data-testid="responsibility-rename-save">
+        <Button
+          type="submit"
+          pending={pending}
+          disabled={!value.trim()}
+          data-testid="responsibility-rename-save"
+        >
           {actionsMessages.save}
         </Button>
       </DialogActions>

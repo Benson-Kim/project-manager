@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useFieldContext } from "@/components/ui/form/field";
 import { asRichText } from "@/lib/rich-text/plain-text";
 import type { EditorHeight, ImageUploadTarget } from "./editor-surface";
+import type { TypedAhead } from "./use-type-ahead";
 import type { MentionPerson } from "./mention-extensions";
 import { useMentionPeople } from "./mention-people";
 
@@ -41,6 +42,11 @@ export interface RichTextEditorProps {
   label?: string;
   /** Takes focus, cursor at the end, when it loads. */
   autoFocus?: boolean;
+  /**
+   * For an editor opened to be typed into at once: hands over, once, what was typed before it
+   * loaded, and whether to take focus. The cursor goes to the end.
+   */
+  typedAhead?: () => TypedAhead;
   /** How tall the writing area may grow; a field has a ceiling, a page does not. */
   height?: EditorHeight;
   /** Ctrl+F finds and Ctrl+H replaces in the text (a notebook page). */
@@ -64,6 +70,7 @@ export function RichTextEditor({
   onChange,
   label,
   autoFocus = false,
+  typedAhead,
   height = "field",
   findReplace = false,
   findSeed,
@@ -103,6 +110,7 @@ export function RichTextEditor({
           onChange={onChange}
           label={field?.labelId ? undefined : label}
           autoFocus={autoFocus}
+          typedAhead={typedAhead}
           height={height}
           findReplace={findReplace}
           findSeed={findSeed}

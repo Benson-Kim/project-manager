@@ -155,3 +155,12 @@ shown read-only. Meetings is the first module with them (Objective).
   Objective keeps its formatting.
 - **New-entry row.** A rich cell there opens the same editor and keeps the HTML in the
   draft until the row is added.
+
+## Amendment 2026-12-31: a line limit, with the rest one step away
+
+The user asked that rows show up to a set number of lines and then cut with a clear mark. A list
+cell at rest shows at most four lines, or as many as a dragged row holds, then "…". The limit is
+the same for plain, rich and read-only text. Editing shows all the text, as does a cell whose save
+failed; a read-only cell's "…" opens it; print shows all. This replaces "the row grows to show all
+of it" in the amendments of 2026-10-12 and 2026-12-15; their concern, text cut with no way to read
+it, stays met. Cells with their own controls or custom content are not limited.

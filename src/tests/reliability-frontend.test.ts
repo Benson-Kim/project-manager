@@ -663,6 +663,7 @@ function setupDomGlobals() {
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(() => true),
     innerWidth: 1280,
     innerHeight: 900,
     location: { protocol: "https:" },
@@ -855,8 +856,9 @@ describe("frontend reliability & fault-injection regressions", () => {
       mocks.saveDiagramAction.mockResolvedValue({ ok: true, data: { RowVer: 7 } });
 
       const stored = vi.fn();
+      const problem = vi.fn();
       const empty = { elements: [], appState: {}, files: {} } as never;
-      const wb = mountHook(() => useWhiteboardSave(10, 2, empty, true, stored));
+      const wb = mountHook(() => useWhiteboardSave(10, 2, empty, true, stored, problem));
       await wb.current.saveNow({ elements: [{ id: "a" }], appState: {}, files: {} } as never);
       expect(mocks.saveWhiteboardAction).toHaveBeenCalledWith(
         expect.objectContaining({ whiteboardId: 10, rowVer: 2 }),
@@ -865,6 +867,7 @@ describe("frontend reliability & fault-injection regressions", () => {
       expect(stored).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ elements: [{ id: "a" }] }),
       );
+      expect(problem).not.toHaveBeenCalled();
 
       hookRuntime.resetAll();
       const diag = mountHook(() => useDiagramSave(20, 3, { nodes: [], edges: [] } as never, true));

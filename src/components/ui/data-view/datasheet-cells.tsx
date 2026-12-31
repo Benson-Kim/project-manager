@@ -6,32 +6,45 @@ import { clampWidth, COLUMN_WIDTH_MIN, RESIZE_STEP } from "@/lib/list-layout";
 import { optionColor, type ListChoice, type LookupListKey } from "@/lib/lookup-lists";
 import { formatDate } from "@/lib/format";
 import { datasheet, errors, feedback, lookupLists } from "@/lib/messages/common";
+import { isSaveShortcut } from "@/components/shell/save-work";
 import { ConfirmDialog } from "../confirm-dialog";
 import { useFocusFirstInvalid } from "../form/use-focus-first-invalid";
+import { useUnloadWarning } from "../form/use-unload-warning";
+import { useHeldText } from "../form/held-text";
 import { withAdded } from "../form/adding-combobox";
 import { OwnEvents } from "../form/own-events";
 import { useUnsavedChangesGuard } from "../form/use-unsaved-changes-guard";
 import { EDIT_LIST, useLookupLists } from "../lookup-lists";
+import { useToast } from "../toast";
 import { TONES } from "../tones";
 import {
+  CELL_CLAMP,
+  cellSends,
   CELL_WIDTH,
   CELL_WIDTH_PX,
   cellChoices,
   cellWidthKind,
+  currentEdit,
+  rowVersion,
   emptyDraft,
   hasDraft,
   invalidFields,
   isCellChanged,
   keepsOnOneLine,
   previewText,
+  settleEdit,
   singleLine,
   type CellControlSlot,
   type CellEditor,
+  type CellSaveResult,
+  type OwnSave,
 } from "./datasheet";
+import { CLIP_MASK, ClipMark, useHeldOpen } from "./cell-clamp";
 import { RichTextCell } from "./rich-text-cell";
 import { SortArrows, sortLabel } from "./sort-arrows";
 import { ariaSort, type HeaderSort } from "./sorting";
 import { priorityClass, type DataViewColumn } from "./types";
+import { useClipped } from "./use-clipped";
 
 /**
  * The datasheet's cells (ADR-0023): Access-style inputs that fill the grid
@@ -70,13 +83,59 @@ const controlLook =
 const controlClass = `h-(--row-h) ${controlLook}`;
 
 /**
- * Text wraps and the cell grows to show all of it:
- * at least the row height, one line centred in it. Browsers without
- * field-sizing scroll inside the cell instead.
+ * Text wraps and the box grows with it: at least the row height, one line centred in it.
+ * Browsers without field-sizing scroll inside the cell instead.
  */
-const textControlClass =
-  "block min-h-(--row-h) resize-none py-[min(0.875rem,calc((var(--row-h)_-_1lh)/2))] " +
-  `leading-snug field-sizing-content wrap-anywhere ${controlLook}`;
+const textControlClass = `block min-h-(--row-h) resize-none leading-snug field-sizing-content wrap-anywhere ${controlLook}`;
+const openPadding = "py-[min(0.875rem,calc((var(--row-h)_-_1lh)/2))]";
+/** The bottom space is a border: padding would show the top of the line after the limit. */
+const limitedClass =
+  "[--cell-pad:min(0.875rem,calc((var(--row-h)_-_1lh)/2))] pt-(--cell-pad) pb-0 " +
+  "border-b-(length:--cell-pad) border-transparent focus:overflow-auto data-open:overflow-auto " +
+  `${CELL_CLAMP} ${CLIP_MASK}`;
+
+/** A text cell's box; a data cell's is cut at the line limit until it is used. */
+function TextBox({
+  limited,
+  className,
+  onBlur,
+  ...props
+}: React.ComponentProps<"textarea"> & { limited: boolean }) {
+  const [ref, clipped] = useClipped<HTMLTextAreaElement>(props.value, limited);
+  const held = useHeldOpen();
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (box && !held.open && document.activeElement !== box) box.scrollTop = 0;
+  }, [ref, held.open]);
+  if (!limited) {
+    return (
+      <textarea
+        {...props}
+        onBlur={onBlur}
+        className={`${textControlClass} ${openPadding} ${className}`}
+      />
+    );
+  }
+  return (
+    <div className="relative print:hidden">
+      <textarea
+        {...props}
+        ref={ref}
+        data-open={held.open || undefined}
+        data-clipped={clipped || undefined}
+        onFocus={held.onFocus}
+        onBlur={(e) => {
+          held.onBlur();
+          onBlur?.(e);
+        }}
+        className={`${textControlClass} ${limitedClass} ${className}`}
+      />
+      {clipped ? (
+        <ClipMark className="bottom-[min(0.875rem,calc((var(--row-h)_-_1lh)/2))] leading-snug" />
+      ) : null}
+    </div>
+  );
+}
 
 interface CellControlProps<Row> {
   editor: CellEditor<Row>;
@@ -98,8 +157,12 @@ interface CellControlProps<Row> {
   /** Rich text: the column header (names the editor) and what the closed cell shows. */
   header?: string;
   display?: React.ReactNode;
-  /** Rich text: takes the editor's HTML; resolves true when it was kept. */
-  onCommitRich?: (html: string) => Promise<boolean>;
+  /** Rich text: takes the editor's HTML and the HTML it opened with; true when it was kept. */
+  onCommitRich?: (html: string, opened: string) => Promise<boolean>;
+  /** Rich text: the edit was cancelled. */
+  onDiscard?: () => void;
+  /** A data cell's text is cut at the line limit; the new-entry row's is not. */
+  limited?: boolean;
   /** For `editor.control`. */
   slot?: Pick<CellControlSlot, "extra" | "onCommit">;
 }
@@ -140,6 +203,8 @@ function CellControl<Row>({
   header,
   display,
   onCommitRich,
+  onDiscard,
+  limited = false,
   slot,
 }: CellControlProps<Row>) {
   const { lists } = useLookupLists();
@@ -149,7 +214,7 @@ function CellControl<Row>({
     e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
   ) => {
     if (e.key === "Enter" && e.shiftKey && editor.multiline) return;
-    if (e.key === "Enter") {
+    if (e.key === "Enter" || isSaveShortcut(e.nativeEvent)) {
       e.preventDefault();
       onEnter(e.currentTarget.value);
     } else if (e.key === "Escape") {
@@ -192,6 +257,9 @@ function CellControl<Row>({
         placeholder={placeholder}
         invalid={invalid}
         pending={pending}
+        live={!onCommitRich}
+        limited={limited}
+        onDiscard={onDiscard}
         onCommit={
           onCommitRich ??
           (async (html) => {
@@ -264,8 +332,9 @@ function CellControl<Row>({
   if (editor.kind === "text") {
     return (
       <>
-        <textarea
+        <TextBox
           {...aria}
+          limited={limited}
           rows={1}
           value={value}
           placeholder={placeholder}
@@ -274,7 +343,7 @@ function CellControl<Row>({
           onChange={(e) => onChange(editor.multiline ? e.target.value : singleLine(e.target.value))}
           onKeyDown={onKeyDown}
           onBlur={onBlur ? (e) => onBlur(e.currentTarget.value) : undefined}
-          className={`${textControlClass} cursor-text print:hidden ${editor.numeric ? "text-right tabular-nums" : ""}`}
+          className={`cursor-text print:hidden ${editor.numeric ? "text-right tabular-nums" : ""}`}
         />
         <PrintValue text={value} className={editor.numeric ? "text-right tabular-nums" : ""} />
       </>
@@ -321,8 +390,11 @@ export function DatasheetCell<Row>({
   label: string;
   /** The column header (names a rich cell's editor). */
   header?: string;
-  /** Resolves true when saved; false restores the row's value. */
-  onSave: (value: string, extra?: Record<string, string>) => Promise<boolean>;
+  /**
+   * Refused, the row's value comes back, except that after "conflict" or "keep" typed text stays
+   * in the cell.
+   */
+  onSave: (value: string, extra?: Record<string, string>) => Promise<CellSaveResult>;
   onEditList?: () => void;
 }) {
   const { lists } = useLookupLists();
@@ -332,55 +404,139 @@ export function DatasheetCell<Row>({
   const [failed, setFailed] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const focusInvalid = useFocusFirstInvalid(boxRef);
-  // A refreshed row replaces what the cell shows (setState-during-render, not an effect).
-  const [prevOriginal, setPrevOriginal] = useState(original);
+  // The value an unsaved typed edit started from; null when the cell just shows the row.
+  const [base, setBase] = useState<string | null>(null);
+  // What was last refused, so leaving the cell again does not ask or say it twice.
+  const refusedRef = useRef<string | null>(null);
+  // A refreshed row replaces what the cell shows, unless that would drop typed text
+  // (setState-during-render, not an effect).
+  // null asks for the row's value to be shown again.
+  const [prevOriginal, setPrevOriginal] = useState<string | null>(original);
+  const [sends] = useState(cellSends);
+  const [following, setFollowing] = useState(false);
+  const [own, setOwn] = useState<OwnSave | null>(null);
+  // Typed text whose save was refused is in the cell.
+  const [refused, setRefused] = useState(false);
   if (prevOriginal !== original) {
     setPrevOriginal(original);
-    setValue(original);
+    if (base === null && !following) setValue(original);
+    else if (base !== null && own && own.version === rowVersion(row)) setBase(original);
   }
+  const { toast } = useToast();
+  useUnloadWarning(base !== null && isCellChanged(editor.kind, base, value));
+  useHeldText(refused && isCellChanged(editor.kind, original, value));
 
   const settle = (saved: boolean) => {
     setPending(false);
     setFailed(!saved);
-    if (!saved) focusInvalid();
   };
 
   const held = editor.extra?.(row) ?? {};
   // A control of the module keeps its own text; a failed save starts it again.
   const [attempt, setAttempt] = useState(0);
-  const commit = async (next: string, extra?: Record<string, string>) => {
-    const relinked = Object.entries(extra ?? {}).some(([key, v]) => held[key] !== v);
-    if (pending || (!relinked && !isCellChanged(editor.kind, original, next))) return;
-    setPending(true);
-    if (extra) setValue(next);
-    let saved = false;
+  const keepsTypedText = editor.kind !== "select" && editor.kind !== "rich" && !editor.control;
+
+  const type = (next: string) => {
+    if (keepsTypedText) setBase((current) => current ?? original);
+    setValue(next);
+  };
+
+  const discard = () => {
+    if (refusedRef.current !== null) setFailed(false);
+    refusedRef.current = null;
+    setRefused(false);
+    setBase(null);
+    setValue(original);
+  };
+
+  const refuseStale = (next: string) => {
+    refusedRef.current = next;
+    setRefused(true);
+    setFailed(true);
+    toast({ variant: "error", title: errors.CONFLICT });
+  };
+
+  const send = async (next: string, extra?: Record<string, string>): Promise<CellSaveResult> => {
     try {
-      saved = await (extra ? onSave(next, extra) : onSave(next));
+      return await (extra ? onSave(next, extra) : onSave(next));
     } catch {
-      saved = false;
-    } finally {
-      settle(saved);
-      if (!saved) {
-        setValue(original);
-        setAttempt((n) => n + 1);
-      }
+      return "keep";
     }
   };
 
+  const commit = async (next: string, extra?: Record<string, string>) => {
+    const behind = keepsTypedText && sends.follows(editor.kind, next);
+    if ((pending || sends.busy()) && !behind) return;
+    const relinked = Object.entries(extra ?? {}).some(([key, v]) => held[key] !== v);
+    const edit = currentEdit(base ?? original, original, rowVersion(row), own);
+    const startedFrom = edit.base;
+    const outcome =
+      relinked || behind ? "save" : settleEdit(editor.kind, startedFrom, next, edit.served);
+    if (outcome === "unchanged") {
+      if (base !== null) discard();
+      return;
+    }
+    if (outcome === "stale") {
+      refuseStale(next);
+      return;
+    }
+    setPending(true);
+    setBase(null);
+    if (extra) setValue(next);
+    if (behind) setFollowing(true);
+    const isLast = sends.start(next);
+    const result = await send(next, extra);
+    if (!isLast()) return;
+    setFollowing(false);
+    if (behind) setPrevOriginal(null);
+    const saved = typeof result === "object";
+    settle(saved);
+    refusedRef.current = null;
+    setRefused(false);
+    if (typeof result === "object") {
+      setOwn({ sent: next, before: original, version: result.version });
+      // Text typed while this was on its way now starts from what was just saved.
+      setBase((current) => (current === null ? null : next));
+      return;
+    }
+    if (result && keepsTypedText) {
+      refusedRef.current = next;
+      setRefused(true);
+      setBase(startedFrom);
+      setValue(next);
+    } else {
+      setBase(null);
+      setValue(original);
+      setPrevOriginal(null);
+      setAttempt((n) => n + 1);
+    }
+    focusInvalid();
+  };
+
+  const leave = (next: string) => {
+    if (next !== refusedRef.current) void commit(next);
+  };
+
   // Rich text: the editor stays open with the text when the save fails.
-  const commitRich = async (next: string) => {
+  const commitRich = async (next: string, opened: string) => {
     if (pending) return false;
-    if (!isCellChanged(editor.kind, original, next)) return true;
+    const edit = currentEdit(opened, original, rowVersion(row), own);
+    const outcome = settleEdit("rich", edit.base, next, edit.served);
+    if (outcome === "unchanged") return true;
+    if (outcome === "stale") {
+      refuseStale(next);
+      return false;
+    }
     setPending(true);
     setValue(next);
-    let saved = false;
-    try {
-      saved = await onSave(next);
-    } catch {
-      saved = false;
-    } finally {
-      settle(saved);
-      if (!saved) setValue(original);
+    const result = await send(next);
+    const saved = typeof result === "object";
+    settle(saved);
+    if (typeof result === "object") {
+      setOwn({ sent: next, before: original, version: result.version });
+    } else {
+      setValue(original);
+      focusInvalid();
     }
     return saved;
   };
@@ -397,6 +553,7 @@ export function DatasheetCell<Row>({
         invalid={failed || (editor.invalid?.(row) ?? false)}
         display={value === original ? editor.display?.(row) : previewText(value)}
         onCommitRich={commitRich}
+        onDiscard={discard}
         pending={pending}
         choices={
           editor.kind === "select"
@@ -407,12 +564,13 @@ export function DatasheetCell<Row>({
             : []
         }
         placeholder={editor.kind === "select" ? undefined : editor.ghost?.(row)}
-        onChange={setValue}
+        onChange={type}
         onEnter={(next) => void commit(next)}
-        onBlur={(next) => void commit(next)}
-        onEscape={() => setValue(original)}
+        onBlur={leave}
+        onEscape={discard}
         commitSelect
         onEditList={onEditList ?? editor.editList}
+        limited
       />
     </div>
   );
@@ -491,7 +649,9 @@ export function DatasheetAddRow<Row>({
     }
     if (result.ok) {
       reset();
-      rowRef.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
+      rowRef.current
+        ?.querySelector<HTMLElement>("input, select, textarea, [data-rich-cell]")
+        ?.focus();
     } else {
       setInvalid(invalidFields(result.error.fieldErrors));
       focusInvalid();

@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { Input, Textarea, Switch } from "@/components/ui/form/inputs";
 import { ProjectCombobox } from "@/modules/projects/components/project-combobox";
 import { boardFlow as boardFlowMessages, boards as boardsMessages } from "@/lib/messages/boards";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import type { ProjectOption } from "@/modules/projects/project-options";
 import type { BoardView } from "../schemas/board-view";
 import { updateBoardInput, setBoardProjectInput, deleteBoardInput } from "../schemas/board";
@@ -24,7 +25,14 @@ export function BoardDetailsDialog({
   close: () => void;
 }) {
   const router = useRouter();
-  const identity = { boardId: board.header.BoardId, rowVer: board.header.RowVer };
+  const { header } = board;
+  const identity = { boardId: header.BoardId, rowVer: header.RowVer };
+  const linkVer = useEditRowVer(header.RowVer, header.ProjectId);
+  const settingsVer = useEditRowVer(header.RowVer, [
+    header.Name,
+    header.Description,
+    header.SyncDeliverableStatus,
+  ]);
   if (mode === "delete-board")
     return (
       <BoardConfirm
@@ -47,7 +55,11 @@ export function BoardDetailsDialog({
     return (
       <BoardForm
         title={M.ui.link}
-        schema={boardFormSchema(setBoardProjectInput, { ...identity, removeForeignCards: false })}
+        schema={boardFormSchema(setBoardProjectInput, {
+          ...identity,
+          rowVer: linkVer,
+          removeForeignCards: false,
+        })}
         save={setBoardProjectAction}
         onSaved={(updated) =>
           router.push(
@@ -74,6 +86,7 @@ export function BoardDetailsDialog({
       title={M.ui.settings}
       schema={boardFormSchema(updateBoardInput, {
         ...identity,
+        rowVer: settingsVer,
         syncDeliverableStatus: board.header.SyncDeliverableStatus,
       })}
       save={updateBoardAction}

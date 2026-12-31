@@ -35,15 +35,21 @@ describe("progress and health rules shown in Settings", () => {
     expect([...reds.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()).toEqual(red.sort());
   });
 
+  it("gives Green only to a project with something to measure", () => {
+    const body = code("db/procs/project/ufn_Project_HealthMetrics.sql");
+    expect(body).toContain("WHEN m.HasRegisterMeasure = 1 THEN 'Green' END");
+    expect(body).not.toContain("ELSE 'Green'");
+  });
+
   it("names the budget limits the health colour uses", () => {
     const body = code("db/procs/project/ufn_Project_HealthMetrics.sql");
-    expect(body).toContain("m.BurnPct > 100 OR");
+    expect(body).toContain("m.BurnPct > 100 THEN 'Red'");
     const burn = /m\.BurnPct > (\d+) OR m\.OpenHighRisksCount/.exec(body)?.[1];
     const drift = /MAX\(x\.Amount\) \* 0\.(\d+)/.exec(body)?.[1];
     expect(governance.causes.kinds["high-burn"]).toContain(`${Number(burn)}%`);
     expect(governance.causes.kinds["budget-drift"]).toContain(`${Number(drift)}%`);
     expect(Number(burn)).toBe(HIGH_BURN_PCT);
-    expect(body).toContain(`m.BurnPct > ${OVER_BURN_PCT} OR`);
+    expect(body).toContain(`m.BurnPct > ${OVER_BURN_PCT} THEN`);
     const causes = code("db/procs/project/usp_Project_HealthCauses.sql");
     expect(causes).toContain(`@BurnPct > ${OVER_BURN_PCT} THEN 'over-budget'`);
     expect(causes).toContain(`WHERE @BurnPct > ${HIGH_BURN_PCT}`);

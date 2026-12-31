@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { sessionMessage, useSessionEnded } from "@/lib/auth/session-ended";
 import { actions as actionsMessages } from "@/lib/messages/common";
 
 /**
@@ -84,6 +85,10 @@ export function Toaster({ children }: { children: React.ReactNode }) {
     [],
   );
   const value = useMemo(() => ({ toast, clear, clearErrors }), [toast, clear, clearErrors]);
+  const ended = useSessionEnded();
+  const shown = toasts.map((t) =>
+    t.variant === "error" ? { ...t, title: sessionMessage(t.title, ended) } : t,
+  );
 
   return (
     <ToastContext.Provider value={value}>
@@ -95,18 +100,18 @@ export function Toaster({ children }: { children: React.ReactNode }) {
         onPointerDownCapture={(event) => toastPointerDowns.add(event.nativeEvent)}
       >
         <div aria-live="polite" className="sr-only">
-          {toasts
+          {shown
             .filter((t) => t.variant !== "error")
             .map((t) => t.title)
             .join(" ")}
         </div>
         <div aria-live="assertive" className="sr-only">
-          {toasts
+          {shown
             .filter((t) => t.variant === "error")
             .map((t) => t.title)
             .join(" ")}
         </div>
-        {toasts.map((t) => (
+        {shown.map((t) => (
           <div
             key={t.id}
             data-testid={`toast-${t.variant}`}

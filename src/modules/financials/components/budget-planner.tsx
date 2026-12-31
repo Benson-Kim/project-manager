@@ -18,6 +18,8 @@ import { formatMoney, formatMoneyField, parseMoney } from "../calc/money";
 import { calculateSheet } from "../calc/sheet";
 import type { LineDto, SheetDto } from "../schemas/financial";
 import { LabelListDialog, type FinancialList } from "./label-list-dialog";
+import { answered } from "@/components/ui/data-view/cell-answer";
+import { queuedCellSave, refusalOutcome, rowSaveQueue } from "@/components/ui/data-view/datasheet";
 import { DatasheetTable, RecordRow, useDatasheetFeedback, useSavedRows } from "./datasheet-table";
 import { amountField, cellErrors, lineValues, newLineValues, withCell } from "./line-cells";
 import { LineSheet } from "./line-sheet";
@@ -118,6 +120,7 @@ export function BudgetPlanner({
   /** financial-tax-invoices:update: the tax column's "Edit list…" edits the tax profiles. */
   canEditTax?: boolean;
 }) {
+  const [rowSaves] = useState(() => rowSaveQueue<LineDto>());
   const feedback = useDatasheetFeedback();
   const f = sheet.financial;
   const action = useFinancialAction();
@@ -234,21 +237,25 @@ export function BudgetPlanner({
   const rowLabel = (line: LineDto) => line.description || M.line;
 
   /** One cell, sent with the rest of the line as it is (the sheet's update action). */
-  const saveCell = async (line: LineDto, column: DataViewColumn<LineDto>, value: string) => {
-    const next = withCell(line, column.edit!.field, value);
-    const result = await updateLineAction({
-      lineId: line.id,
-      rowVer: line.rowVer,
-      ...lineValues(next, years),
+  const saveCell = (line: LineDto, column: DataViewColumn<LineDto>, value: string) =>
+    queuedCellSave(rowSaves, line.id, line, async (latest) => {
+      const next = withCell(latest, column.edit!.field, value);
+      const result = await answered(() =>
+        updateLineAction({
+          lineId: latest.id,
+          rowVer: latest.rowVer,
+          ...lineValues(next, years),
+        }),
+      );
+      if (!result.ok) {
+        feedback.failed(result.error, column.header);
+        return refusalOutcome(result.error);
+      }
+      const written = { ...next, rowVer: result.data.rowVer };
+      keepLine(written);
+      feedback.saved(column.header);
+      return written;
     });
-    if (!result.ok) {
-      feedback.failed(result.error, column.header);
-      return false;
-    }
-    keepLine({ ...next, rowVer: result.data.rowVer });
-    feedback.saved(column.header);
-    return true;
-  };
 
   const addLine =
     (section: Section) =>

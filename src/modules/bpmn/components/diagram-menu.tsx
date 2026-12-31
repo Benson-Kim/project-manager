@@ -26,7 +26,7 @@ export function DiagramMenu({
 }: SwitcherSlots & {
   projectId: number;
   diagrams: readonly DiagramSummary[];
-  current: { BpmnDiagramId: number; Name: string };
+  current: { BpmnDiagramId: number; Name: string; RowVer: number };
   can: { create: boolean; update: boolean; delete: boolean };
   withRowVer: WithRowVer;
 }) {
@@ -76,7 +76,12 @@ export function DiagramMenu({
       <Dialog {...dialog("rename")} title={M.renameDiagram}>
         <DiagramForm
           projectId={projectId}
-          rename={{ diagramId: current.BpmnDiagramId, name: current.Name, withRowVer }}
+          rename={{
+            diagramId: current.BpmnDiagramId,
+            name: current.Name,
+            rowVer: current.RowVer,
+            withRowVer,
+          }}
           onDone={close}
         />
       </Dialog>

@@ -103,13 +103,14 @@ run(async () => {
   const twin = await board(P, `Shared ${stamp}`);
   ok(twin.WhiteboardId > 0, "a project may use a name the shared space already uses");
 
-  // Every active user may write in the shared space; deleting needs Manager (Admin).
+  // Every active user may write in the shared space; deleting needs Manager (Admin), or being
+  // the one who made it.
   const byContributor = await board(null, `Contributor ${stamp}`, CONTRIB);
   ok(byContributor.WhiteboardId > 0, "any user adds a whiteboard to the shared space");
-  await expectCode(50003, "a contributor deleting a shared whiteboard", () =>
+  await expectCode(50003, "a contributor deleting somebody else's shared whiteboard", () =>
     exec("usp_Whiteboard_Delete", {
-      WhiteboardId: byContributor.WhiteboardId,
-      RowVer: byContributor.RowVer,
+      WhiteboardId: shared.WhiteboardId,
+      RowVer: shared.RowVer,
       ActorUserId: CONTRIB,
     }),
   );
@@ -121,6 +122,16 @@ run(async () => {
   ok(
     !(await boards(null)).some((r) => r.WhiteboardId === byContributor.WhiteboardId),
     "an administrator deletes it, and the shared list drops it",
+  );
+  const own = await board(null, `Own ${stamp}`, CONTRIB);
+  await exec("usp_Whiteboard_Delete", {
+    WhiteboardId: own.WhiteboardId,
+    RowVer: own.RowVer,
+    ActorUserId: CONTRIB,
+  });
+  ok(
+    !(await boards(null)).some((r) => r.WhiteboardId === own.WhiteboardId),
+    "a contributor deletes the shared whiteboard they made",
   );
 
   // --- column names: renaming one space never renames another -------------

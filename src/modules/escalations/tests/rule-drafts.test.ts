@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { changedRules, draftOf, ruleInput, withoutDrafts } from "../components/rule-drafts";
+import {
+  changedRules,
+  draftOf,
+  ruleInput,
+  withChange,
+  withoutDrafts,
+} from "../components/rule-drafts";
 import type { EscalationRule } from "../schemas/escalation";
 
 const rule = (over: Partial<EscalationRule>): EscalationRule =>
@@ -35,6 +41,21 @@ describe("one save for a project's escalations", () => {
     expect(sent(0, "7")).toMatchObject({ thresholdDays: 7, thresholdPct: null, rowVer: 5 });
     expect(sent(1, "90")).toMatchObject({ thresholdDays: null, thresholdPct: 90 });
     expect(sent(2, "")).toMatchObject({ thresholdDays: null, thresholdPct: null });
+  });
+
+  it("names the version a rule was touched at once someone else changed it", () => {
+    const drafts = withChange({}, RULES[0]!, { threshold: "7" });
+    const theirs = rule({ thresholdDays: 10, rowVer: 8 });
+    const unrelated = rule({ rowVer: 8 });
+    expect(ruleInput(theirs, draftOf(theirs, drafts)).rowVer).toBe(5);
+    expect(ruleInput(unrelated, draftOf(unrelated, drafts)).rowVer).toBe(8);
+  });
+
+  it("sends nothing for a rule put back as it was when touched", () => {
+    const drafts = withChange(withChange({}, RULES[0]!, { threshold: "7" }), RULES[0]!, {
+      threshold: "3",
+    });
+    expect(changedRules([rule({ thresholdDays: 10, rowVer: 8 })], drafts)).toEqual([]);
   });
 
   it("keeps what was typed for a rule that could not be saved", () => {

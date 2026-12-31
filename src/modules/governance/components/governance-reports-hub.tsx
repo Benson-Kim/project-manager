@@ -40,6 +40,7 @@ import {
   type ReleaseState,
   type ReportType,
 } from "../schemas/report";
+import { RAG_STATUSES, type RagStatus } from "../schemas/stage-tolerance";
 import type { PickerOption } from "./picker-option";
 
 const R = governanceMessages.reports;
@@ -62,6 +63,8 @@ interface StartFormState {
   ownerName: string;
   ownerPersonId: string;
   clientName: string;
+  /** "" takes the project's health. */
+  overallRag: "" | RagStatus;
   visibilityScope: VisibilityScope;
 }
 
@@ -85,6 +88,7 @@ const emptyStartForm = (
   ownerName: "",
   ownerPersonId: "",
   clientName: "",
+  overallRag: "",
   visibilityScope: "Shared",
 });
 
@@ -201,6 +205,7 @@ export function GovernanceReportsHub({
         ownerName: emptyToNull(form.ownerName),
         ownerPersonId: form.ownerPersonId,
         clientName: emptyToNull(form.clientName),
+        overallRag: form.overallRag || undefined,
         visibilityScope: form.visibilityScope,
       });
       if (!result.ok) return setError(result.error.message);
@@ -357,6 +362,19 @@ export function GovernanceReportsHub({
                 maxLength={255}
                 onChange={(e) => set("clientName", e.target.value)}
               />
+            </Field>
+            <Field label={R.overallRag} name="overallRag">
+              <Select
+                value={form.overallRag}
+                onChange={(e) => set("overallRag", e.target.value as StartFormState["overallRag"])}
+              >
+                <option value="">{R.overallFromHealth}</option>
+                {RAG_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {governanceMessages.rag[status]}
+                  </option>
+                ))}
+              </Select>
             </Field>
             <Field label={visibilityMessages.label} name="visibilityScope">
               <VisibilitySelect

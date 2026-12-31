@@ -24,6 +24,7 @@ import {
   changedRules,
   draftOf,
   ruleInput,
+  withChange,
   withoutDrafts,
   type RuleDraft,
   type RuleDrafts,
@@ -146,12 +147,7 @@ export function EscalationRulesPanel({
             draft={draftOf(rule, drafts)}
             error={errors[rule.ruleKind]}
             canEdit={canEdit && !pending}
-            onChange={(change) =>
-              setDrafts((now) => ({
-                ...now,
-                [rule.ruleKind]: { ...draftOf(rule, now), ...change },
-              }))
-            }
+            onChange={(change) => setDrafts((now) => withChange(now, rule, change))}
             offered={prince2 || !needsPrince2(rule.ruleKind)}
           />
         ))}

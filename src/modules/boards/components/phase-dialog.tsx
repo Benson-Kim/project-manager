@@ -2,6 +2,7 @@
 import { Input, DatePicker } from "@/components/ui/form/inputs";
 import { toDateInput } from "@/lib/format";
 import { boards as boardsMessages } from "@/lib/messages/boards";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import type { BoardView } from "../schemas/board-view";
 import {
   createBoardPhaseInput,
@@ -32,6 +33,10 @@ export function PhaseDialog({
   close: () => void;
 }) {
   const phase = board.phases.find((p) => p.BoardPhaseId === id);
+  const rowVer = useEditRowVer(
+    phase?.RowVer,
+    phase && [phase.Name, phase.StartDate, phase.EndDate],
+  );
   if (id && !phase) return null;
   if (deleting && phase)
     return (
@@ -51,9 +56,7 @@ export function PhaseDialog({
       onSaved={onSaved}
       schema={boardFormSchema(
         phase ? updateBoardPhaseInput : createBoardPhaseInput,
-        phase
-          ? { boardPhaseId: phase.BoardPhaseId, rowVer: phase.RowVer }
-          : { boardId: board.header.BoardId },
+        phase ? { boardPhaseId: phase.BoardPhaseId, rowVer } : { boardId: board.header.BoardId },
       )}
       save={(input) =>
         "boardPhaseId" in input ? updateBoardPhaseAction(input) : createBoardPhaseAction(input)

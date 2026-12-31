@@ -31,6 +31,8 @@ interface ColumnSpec<Row, Value> {
   render?: (row: Row) => React.ReactNode;
   /** Rows whose cell can be edited; every row the actor may edit by default. */
   editable?: (row: Row) => boolean;
+  /** DataViewColumn.clamp, for a `render` of a long text. */
+  clamp?: boolean;
   /** The proc's `@SortBy` token, when the column key is not it (DataViewColumn.sort). */
   sort?: string;
 }
@@ -52,6 +54,7 @@ export function textColumn<Row>(
     priority: spec.priority,
     sort: spec.sort,
     render: spec.render ?? spec.value,
+    clamp: spec.clamp,
     edit: {
       kind: "text",
       field: spec.field,
@@ -265,6 +268,7 @@ export function projectColumn<
     key: "Project",
     header: projectPickerMessages.header,
     priority: spec.priority,
+    clamp: true,
     render: (row) => (
       <ProjectLink projectId={row.ProjectId}>
         {row.ProjectName ?? projectPickerMessages.none}

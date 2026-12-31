@@ -54,6 +54,7 @@ const summary = (fields: Partial<ProjectHealthSummary> = {}): ProjectHealthSumma
     LatestReportRag: null,
     LatestReportDate: null,
     ComputedHealthRag: "Green",
+    RegisterHealthRag: "Green",
   }),
   ...fields,
 });
@@ -142,6 +143,14 @@ describe("healthAnswer", () => {
       });
     },
   );
+
+  it("says a project with nothing to measure is not rated, with nothing checked", () => {
+    expect(healthAnswer(summary({ ComputedHealthRag: null }), [])).toMatchObject({
+      state: "unrated",
+      rag: null,
+      checks: [],
+    });
+  });
 
   it("takes the colour from the causes when the two reads differ", () => {
     const red = [cause("over-budget", "Red"), cause("high-risk", "Amber")];

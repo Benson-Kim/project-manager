@@ -7,6 +7,7 @@ import {
   isEditableTarget,
   panelPosition,
   previewText,
+  typedRichText,
   type RichCellView,
 } from "../data-view/datasheet";
 
@@ -115,5 +116,15 @@ describe("isEditableTarget", () => {
   it("leaves keys typed into a rich-text editor to the editor", () => {
     expect(isEditableTarget({ tagName: "P", isContentEditable: true })).toBe(true);
     expect(isEditableTarget({ tagName: "P", isContentEditable: false })).toBe(false);
+  });
+});
+
+describe("typedRichText", () => {
+  it.each(["", "<p></p>", "<p></p><p> &nbsp; </p>", "<h2></h2>"])("is no text for %j", (html) => {
+    expect(typedRichText(html)).toBe("");
+  });
+
+  it.each(["<p>Late supplier</p>", '<p><img src="/a.png"></p>'])("keeps %j as typed", (html) => {
+    expect(typedRichText(html)).toBe(html);
   });
 });

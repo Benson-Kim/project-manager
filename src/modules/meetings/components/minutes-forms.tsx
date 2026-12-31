@@ -48,13 +48,8 @@ import {
   updateDiscussionPointSchema,
   updateFollowUpSchema,
 } from "../schemas/meeting-form";
-import {
-  editRowVer,
-  sameAction,
-  sameAgendaItem,
-  sameFollowUp,
-  samePoint,
-} from "../schemas/minutes";
+import { sameAction, sameAgendaItem, sameFollowUp, samePoint } from "../schemas/minutes";
+import { editRowVer } from "@/lib/edit-row-version";
 import { useMinutes, type MinutesAnswer } from "./minutes-context";
 import { notifySaved } from "@/lib/cross-window";
 

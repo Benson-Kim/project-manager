@@ -1182,10 +1182,13 @@ BEGIN
         LEFT JOIN app.BoardCardFile AS bcf ON bcf.FileAttachmentId = fa.FileAttachmentId
         LEFT JOIN app.BoardCard AS bco ON bco.BoardCardId = bcf.BoardCardId
         LEFT JOIN app.Board AS bco_b ON bco_b.BoardId = bco.BoardId
+        LEFT JOIN app.WhiteboardFile AS wbf ON wbf.FileAttachmentId = fa.FileAttachmentId
         CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId,
                     COALESCE(n.VisibilityScope, mto.VisibilityScope, kdo.VisibilityScope, rio.VisibilityScope)) AS vis
         WHERE (@EntityName IS NULL OR @EntityName = N'app.FileAttachment')
           AND fa.ProjectId = @ProjectId AND fa.IsDeleted = 1
+          -- A whiteboard's picture comes back with its whiteboard, never alone.
+          AND wbf.FileAttachmentId IS NULL
           AND vis.CanSee = 1
 
         UNION ALL

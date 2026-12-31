@@ -1,3 +1,4 @@
+import { FullscreenLaserButton } from "@/components/shell/laser-pointer";
 import { app as appMessages } from "@/lib/messages/common";
 
 /**
@@ -26,6 +27,7 @@ export function Toolbar({
       className={`sticky top-shell z-(--z-nav) flex flex-wrap items-center gap-2 rounded-t-xl border-b border-line bg-surface px-pad py-2 print:hidden [:root:fullscreen_&]:top-0 [:root[data-canvas-fullscreen]_&]:top-0 ${framed ? "" : "-mx-pad"}`}
     >
       {children}
+      <FullscreenLaserButton />
     </div>
   );
 }

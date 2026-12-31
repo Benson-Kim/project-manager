@@ -5,11 +5,13 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { useAnnouncer } from "@/components/ui/announcer";
 import { copyFileName, type ConflictRecovery } from "@/components/ui/conflict-recovery";
 import { notifySaved } from "@/lib/cross-window";
+import { followServed, type Followed } from "@/lib/edit-row-version";
 import {
   app as appMessages,
   conflictRecovery as conflictRecoveryMessages,
 } from "@/lib/messages/common";
 import { minutesPrint as minutesPrintMessages } from "@/lib/messages/meetings";
+import { createSerialQueue } from "@/lib/serial-queue";
 import { createPrintTemplateAction, setMeetingPrintLayoutAction } from "../actions/print-layout";
 import {
   directionKey,
@@ -121,7 +123,15 @@ export function useMinutesLayout({
     printDirection({ picked, remembered, layout: draft.page.orientation, canEdit }),
   );
 
-  const savedRowVer = useRef(0);
+  const served = { rowVer: workspace.meeting.RowVer, value: layoutJson(resolved.layout) };
+  const heldRef = useRef<Followed<number, string | null>>(served);
+  const servedRef = useRef(served);
+  const [queue] = useState(createSerialQueue);
+  useEffect(() => {
+    servedRef.current = served;
+    const showsServed = JSON.stringify(draft) === resolvedJson;
+    heldRef.current = followServed(heldRef.current, served, showsServed ? served.value : undefined);
+  });
   const latest = useRef(layout);
   useEffect(() => {
     latest.current = layout;
@@ -147,26 +157,31 @@ export function useMinutesLayout({
     }
   };
 
-  const save = async (next: MinutesLayout | null): Promise<boolean> => {
+  const send = async (next: MinutesLayout | null): Promise<boolean> => {
     const json = next ? layoutJson(next) : null;
     setStatus("saving");
+    heldRef.current = followServed(heldRef.current, servedRef.current);
     const result = await setMeetingPrintLayoutAction({
       meetingId,
       layout: next,
-      rowVer: Math.max(workspace.meeting.RowVer, savedRowVer.current),
+      rowVer: heldRef.current.rowVer,
     });
     if (!result.ok) {
       const stale = result.error.code === "CONFLICT" || result.error.code === "NOT_FOUND";
       setStatus(stale ? "conflict" : "failed");
       return false;
     }
-    if (result.data.RowVer !== undefined) savedRowVer.current = result.data.RowVer;
+    if (result.data.RowVer !== undefined) {
+      heldRef.current = { rowVer: result.data.RowVer, value: json };
+    }
     const changedSince = next !== null && layoutJson(latest.current) !== json;
     setStatus(changedSince ? "unsaved" : "saved");
     router.refresh();
     notifySaved();
     return true;
   };
+
+  const save = (next: MinutesLayout | null) => queue.run(() => send(next));
 
   useEffect(() => {
     if (status !== "unsaved") return;

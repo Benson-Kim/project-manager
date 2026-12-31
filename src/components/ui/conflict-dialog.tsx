@@ -38,6 +38,7 @@ export function ConflictDialog({
 }) {
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const { toast } = useToast();
   const { announce } = useAnnouncer();
 
@@ -50,7 +51,7 @@ export function ConflictDialog({
       if (!recovery.saveAsNew || saving) return;
       setSaving(true);
       setRefusal(null);
-      void trySaveAsNew(recovery.saveAsNew)
+      void trySaveAsNew(recovery.saveAsNew, setProgress)
         .then((outcome) => {
           if (!outcome.ok) {
             setRefusal(outcome.message);
@@ -60,7 +61,10 @@ export function ConflictDialog({
           announce(M.savedAsNew);
           onOpenChange(false);
         })
-        .finally(() => setSaving(false));
+        .finally(() => {
+          setSaving(false);
+          setProgress(null);
+        });
     },
     discard: () => {
       onOpenChange(false);
@@ -74,6 +78,11 @@ export function ConflictDialog({
       {refusal ? (
         <p role="alert" className="mb-3 text-sm text-danger" data-testid="conflict-refusal">
           {refusal}
+        </p>
+      ) : null}
+      {progress ? (
+        <p role="status" className="mb-3 text-sm text-ink-muted" data-testid="conflict-progress">
+          {progress}
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2" data-testid="conflict-dialog">

@@ -254,6 +254,7 @@ export function buildColumns(
       value: (r) => r.TodoItem,
       placeholder: P.todoItem,
       maxLength: 255,
+      clamp: true,
       render: (r) => (
         <>
           {r.TodoItem}

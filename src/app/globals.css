@@ -48,6 +48,7 @@
   --color-primary-active: var(--primary-active);
   --color-on-primary: var(--on-primary);
   --color-danger: var(--danger);
+  --color-laser: #ff2424;
   --color-danger-hover: var(--danger-hover);
   --color-danger-soft: var(--danger-soft);
   --color-on-danger: var(--on-danger);
@@ -105,6 +106,7 @@
   --z-dialog: 50;
   --z-dropdown: 55;
   --z-toast: 60;
+  --z-laser: 1000000;
 }
 
 /* Control, row and shell sizes (ADR-0096). `inline`, so a utility such as min-h-control reads the
@@ -1926,4 +1928,9 @@ body.nb-cropping .nb-dim {
     margin: 0 !important;
     padding: 0 !important;
   }
+}
+
+/* The editor's help window links to its makers' sites; it is drawn outside the board's own box. */
+body:has([data-testid="whiteboard-canvas"]) .HelpDialog__header {
+  display: none;
 }

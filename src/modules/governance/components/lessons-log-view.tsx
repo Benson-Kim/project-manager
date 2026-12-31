@@ -16,6 +16,7 @@ import { formatDate } from "@/lib/format";
 import { dayInZone, resolveTimeZone } from "@/lib/local-time";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { governance as governanceMessages } from "@/lib/messages/governance";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import { createLessonAction, deleteLessonAction, updateLessonAction } from "../actions";
 import {
   ACTION_OWNER_MAX,
@@ -129,6 +130,7 @@ const lessonFormOf = (lesson: Lesson): LessonFormState => ({
 
 function LessonForm({
   initial,
+  rowVer = 0,
   stages,
   issues,
   pending,
@@ -136,13 +138,15 @@ function LessonForm({
   onSubmit,
 }: {
   initial: LessonFormState;
+  rowVer?: number;
   stages: PickerOption[];
   issues: PickerOption[];
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: LessonFormState) => void;
+  onSubmit: (form: LessonFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof LessonFormState>(key: K, value: LessonFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -289,7 +293,7 @@ function LessonForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -407,11 +411,11 @@ export function LessonsLogView({
     });
   }
 
-  function saveRow(lesson: Lesson, form: LessonFormState) {
+  function saveRow(lesson: Lesson, form: LessonFormState, rowVer: number) {
     run(async () => {
       const result = await updateLessonAction({
         lessonId: lesson.lessonId,
-        rowVer: lesson.rowVer,
+        rowVer,
         ...lessonInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -554,11 +558,12 @@ export function LessonsLogView({
             {editingId === lesson.lessonId ? (
               <LessonForm
                 initial={lessonFormOf(lesson)}
+                rowVer={lesson.rowVer}
                 stages={stages}
                 issues={issues}
                 pending={pending}
                 onCancel={() => setEditingId(null)}
-                onSubmit={(form) => saveRow(lesson, form)}
+                onSubmit={(form, rowVer) => saveRow(lesson, form, rowVer)}
               />
             ) : (
               <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">

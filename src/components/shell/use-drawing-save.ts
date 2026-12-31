@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import type { ActionResult } from "@/lib/action";
+import { noteSessionResult } from "@/lib/auth/session-ended";
 import { notifySaved } from "@/lib/cross-window";
 import {
   useSerializedSave,
   type SerializedSaveStatus,
   type WithRowVer,
 } from "@/lib/hooks/use-serialized-save";
+import { onlineRetry } from "./retry-when-online";
 import { registerSaveWork } from "./save-work";
 
 export type SaveStatus = SerializedSaveStatus;
@@ -42,11 +44,21 @@ export function useDrawingSave<TDrawing>({
     latest.current = drawing;
   });
 
+  const online = useRef<ReturnType<typeof onlineRetry> | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    online.current = onlineRetry(window);
+    return online.current.watch();
+  }, [enabled]);
+
   const persist = useCallback(
     async (next: TDrawing, rowVer: number) => {
       inFlight.current = true;
+      online.current?.attempted();
       try {
-        return await write(next, rowVer);
+        const result = await write(next, rowVer);
+        noteSessionResult(result);
+        return result;
       } finally {
         inFlight.current = false;
       }
@@ -75,6 +87,11 @@ export function useDrawingSave<TDrawing>({
     if (!enabled) return;
     return registerSaveWork(() => void save(latest.current));
   }, [enabled, save]);
+
+  useEffect(() => {
+    if (!enabled || status !== "failed") return;
+    return online.current?.afterFailure(() => void save(latest.current));
+  }, [enabled, status, save]);
 
   return {
     status,

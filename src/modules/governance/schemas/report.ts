@@ -798,6 +798,8 @@ export const startReportInput = z
     ownerName: optionalText,
     ownerPersonId: optionalPersonId.optional(),
     clientName: optionalText,
+    /** Left out, the report takes the project's health. */
+    overallRag: z.enum(RAG_STATUSES).optional(),
     visibilityScope: visibilityScopeSchema.default("Shared"),
   })
   .superRefine(periodRefinement);

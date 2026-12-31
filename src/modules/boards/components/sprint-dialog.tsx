@@ -6,6 +6,7 @@ import { Field } from "@/components/ui/form/field";
 import { rowAllows } from "@/lib/auth/actor-access";
 import { toDateInput } from "@/lib/format";
 import { boards as boardsMessages } from "@/lib/messages/boards";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import type { BoardView } from "../schemas/board-view";
 import {
   createBoardSprintInput,
@@ -45,6 +46,10 @@ export function SprintDialog({
   const sprint = board.sprints.find((s) => s.BoardSprintId === id);
   const [target, setTarget] = useState<number | null>(null);
   const canAdd = rowAllows("boards:create")(board.header);
+  const rowVer = useEditRowVer(
+    sprint?.RowVer,
+    sprint && [sprint.Name, sprint.StartDate, sprint.EndDate, sprint.Goal, sprint.BoardPhaseId],
+  );
   if (id && !sprint) return null;
   if (sprint && mode === "delete-sprint")
     return (
@@ -113,7 +118,7 @@ export function SprintDialog({
       schema={boardFormSchema(
         sprint ? updateBoardSprintInput : createBoardSprintInput,
         sprint
-          ? { boardSprintId: sprint.BoardSprintId, rowVer: sprint.RowVer }
+          ? { boardSprintId: sprint.BoardSprintId, rowVer }
           : { boardId: board.header.BoardId },
       )}
       save={(input) =>

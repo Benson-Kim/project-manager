@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +21,7 @@ import {
 import { personColumn } from "@/modules/people/components/person-cell";
 import { personCellSaver, pickedPeople } from "@/modules/people/schemas/person-ref";
 import { ProjectHealthBadges } from "@/components/ui/project-health-badges";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import type { PortfolioProjectRow } from "@/modules/governance/schemas/portfolio";
 
 import { createProjectAction, updateProjectAction } from "../actions";
@@ -97,6 +97,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
     placeholder: P.name,
     maxLength: 255,
     editable: () => false,
+    clamp: true,
     render: (r) => (
       <span className="inline-flex flex-wrap items-center gap-1.5">
         <ProjectLink projectId={r.ProjectId} className="font-medium text-accent">
@@ -244,7 +245,7 @@ export function ProjectsView({
   filtersActive: boolean;
   newProjectAction?: React.ReactNode;
 }) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const [showHealth, setShowHealth] = useState(false);
   const health = useMemo(
     () => new Map((portfolioHealth ?? []).map((row) => [row.ProjectId, row])),

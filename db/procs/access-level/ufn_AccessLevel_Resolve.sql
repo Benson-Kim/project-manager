@@ -2,7 +2,8 @@
 -- inline table-valued function so a list proc can resolve it for every row it returns (ADR-0023):
 --   * @ActorRole 'Admin' -> Manager everywhere.
 --   * @ProjectId NULL (a project-less record) -> Contributor when @AllowProjectless = 1: the
---     shared space every user may read and edit, where deleting needs Manager (Admin); else NULL.
+--     shared space every user may read and edit, where deleting needs Manager (Admin) unless the
+--     delete proc lets a row's maker do it; else NULL.
 --   * Otherwise -> the highest AccessLevel among the actor's active app.ProjectAssignee rows for
 --     that project; NULL when the actor is not assigned.
 -- @ActorRole must come from dbo.usp_User_GetActorRole (which also rejects unknown or inactive

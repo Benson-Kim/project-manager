@@ -108,6 +108,7 @@ export const projectHealthSummarySchema = z.object({
   LatestReportReleaseState: z.enum(RELEASE_STATES).nullable(),
   DraftReportsCount: nullableCount,
   ...healthFigures,
+  RegisterHealthRag: healthRag.nullable(),
 });
 
 export type ProjectHealthSummary = z.infer<typeof projectHealthSummarySchema>;

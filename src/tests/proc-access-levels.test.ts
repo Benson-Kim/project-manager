@@ -228,6 +228,8 @@ const EXEMPT: Record<string, string> = {
     "internal: runs inside the whiteboard create and rename procs, after their access check",
   usp_Whiteboard_LockSpace:
     "internal: holds one space's whiteboard names inside the create and rename procs, after their access check",
+  usp_Whiteboard_SyncFiles:
+    "internal: matches the stored pictures to the drawing inside the save, delete and restore procs, after their access check",
   usp_RequirementCanvas_AssertDetails:
     "internal: runs inside the canvas write procs, after their access check",
   usp_ProductDescription_AssertFields:
@@ -414,6 +416,17 @@ const CROSS_SCOPE: Record<
  */
 const CREATOR_DELETE: Record<string, string> = {
   usp_PageNote_Delete: "PageNote",
+};
+
+/**
+ * Deletes the row's maker may make with a lower level than anyone else. Each lists every level it
+ * asks, the maker's first, and the SQL function that says who the maker is.
+ */
+const MAKER_DELETE: Record<string, { levels: string[]; makerRule: string }> = {
+  usp_Whiteboard_Delete: {
+    levels: ["Contributor", "Manager"],
+    makerRule: "dbo.ufn_Whiteboard_MakerMayDelete(@RowProjectId, @CreatedBy, @ActorUserId)",
+  },
 };
 
 /** The procs whose second check is in another module (a card's source, a WBS item's assignees). */
@@ -609,6 +622,7 @@ describe("stored procedure access levels match rbac.ts (ADR-0021)", () => {
           !(p.name in EXEMPT) &&
           !(p.name in CROSS_SCOPE) &&
           !(p.name in CREATOR_DELETE) &&
+          !(p.name in MAKER_DELETE) &&
           !(p.name in BELOW_REGISTER),
       )
       .map((p) => [p.name, p] as const),
@@ -739,6 +753,17 @@ describe("a cross-scope proc asks every scope it crosses (ADR-0038 decision 23)"
     },
   );
 
+  it.each(Object.entries(MAKER_DELETE))(
+    "%s lowers the level for the row's maker only",
+    (name, { levels, makerRule }) => {
+      const proc = procs.find((p) => p.name === name)!;
+      expect(operationLevels(proc), name).toEqual(levels);
+      expect(levels.at(-1), name).toBe(requiredLevel(`${MODULES[proc.folder]}:${verbOf(name)}`));
+      expect(proc.source, name).toContain(makerRule);
+      expect(proc.source, name).toMatch(/@CreatedBy = CreatedBy\b/);
+    },
+  );
+
   it.each(Object.entries(BELOW_REGISTER))("%s makes exactly its one check", (name, want) => {
     const source = procs.find((p) => p.name === name)?.source ?? "";
     const calls = [...source.matchAll(WHOLE_CALL)].map(([call]) => call);
@@ -759,7 +784,9 @@ describe("a cross-scope proc asks every scope it crosses (ADR-0038 decision 23)"
       .filter((p) => !(p.name in EXEMPT))
       .filter((p) => new Set(operationLevels(p)).size > 1)
       .map((p) => p.name);
-    expect(Object.keys(CROSS_SCOPE)).toEqual(expect.arrayContaining(disagreeing));
+    expect([...Object.keys(CROSS_SCOPE), ...Object.keys(MAKER_DELETE)]).toEqual(
+      expect.arrayContaining(disagreeing),
+    );
   });
 });
 
@@ -813,6 +840,8 @@ const UNSCOPED: Record<string, string> = {
   user: "identity; Admin only at the action gate and in the procs (user-sql-guardrails), not per project",
   "view-preference": "per-user UI preference, keyed by the session's own user id",
   "user-preference": "the user's own settings, keyed by the session's own user id",
+  "project-field-label":
+    "the installation's names for the four built-in project fields, no project's rows: any signed-in account reads them, and usp_ProjectFieldLabel_Save checks dbo.ufn_LookupList_CanEdit, as the dropdown lists do",
   "minutes-print-template":
     "minutes print layouts (ADR-0092): personal ones keyed by their owner, shared ones listed through ufn_AccessLevel_Resolve and ufn_Permission_CanRead(meetings), written by their owner or a Manager of their project via usp_Project_AssertAccess",
   "edit-session":

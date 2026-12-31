@@ -6,7 +6,7 @@
 --   may read it there (ufn_Permission_CanRead) and skips Internal items for external members
 --   (ufn_Visibility_CanSee); a denied module returns NULL amounts and 0 counts.
 -- @Today is the viewer's day (YYYY-MM-DD); NULL falls back to the server's date.
--- Ordered worst health first, then by project name. Bounded by the actor's project count.
+-- Ordered worst health first, not rated last, then by project name. Bounded by the actor's project count.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Project_PortfolioSummary
@@ -55,7 +55,7 @@ BEGIN
     CROSS APPLY dbo.ufn_Project_HealthMetrics(@ActorRole, @ActorUserId, p.ProjectId, @Today, 0) AS h
     WHERE p.IsDeleted = 0
       AND acc.AccessLevel IS NOT NULL
-    ORDER BY CASE h.ComputedHealthRag WHEN 'Red' THEN 0 WHEN 'Amber' THEN 1 ELSE 2 END ASC,
+    ORDER BY CASE h.ComputedHealthRag WHEN 'Red' THEN 0 WHEN 'Amber' THEN 1 WHEN 'Green' THEN 2 ELSE 3 END ASC,
              p.ProjectName ASC,
              p.ProjectId ASC;
 END;

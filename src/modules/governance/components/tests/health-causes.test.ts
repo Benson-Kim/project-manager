@@ -1,10 +1,12 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../actions", () => ({ listHealthCausesAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { governance } from "@/lib/messages/governance";
-import { causeLinks } from "../health-causes";
+import { causeLinks, HealthCauses } from "../health-causes";
 import { healthCauseSchema } from "../../schemas/portfolio";
 
 const cause = (fields: object) =>
@@ -73,5 +75,15 @@ describe("causeLinks", () => {
     const title = (number: string | null) => causeLinks(4, red, { type: "PSR", number })[0]!.title;
     expect(title("PSR-003")).toBe(`${governance.reports.types.PSR} PSR-003`);
     expect(title(null)).toBe(governance.reports.types.PSR);
+  });
+});
+
+describe("HealthCauses", () => {
+  it("opens why a project that is not rated has no colour", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(HealthCauses, { projectId: 4, projectName: "Bridge", rag: null }),
+    );
+    expect(html).toContain(`aria-label="${governance.causes.openUnrated("Bridge")}"`);
+    expect(html).toContain(governance.rag.notRated);
   });
 });

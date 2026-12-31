@@ -1,5 +1,7 @@
 "use client";
 
+import { editRowVer, sameText, type Followed } from "@/lib/edit-row-version";
+import { useFollowedRowVer } from "@/lib/use-edit-row-version";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -360,6 +362,17 @@ export function NotebookWorkspace({
   const pageRowVer = (row: { NoteTabId: number; RowVer: number }) =>
     Math.max(row.RowVer, writtenPages[row.NoteTabId] ?? 0);
   const noteRowVer = Math.max(note.RowVer, writtenNote);
+  const [savedForm, setSavedForm] = useState<Followed<
+    number,
+    { title: string; meta: typeof serverMeta }
+  > | null>(null);
+  /** The version the title and details were typed over, which their save sends. */
+  const noteFormRowVer = useFollowedRowVer(
+    noteRowVer,
+    { title: note.Title ?? "", meta: serverMeta },
+    { title: noteTitle.trim(), meta: metadata },
+    savedForm,
+  );
   const tabRowVer = (row: { NoteSectionId: number; RowVer: number }) =>
     Math.max(row.RowVer, writtenTabs[row.NoteSectionId] ?? 0);
 
@@ -451,7 +464,7 @@ export function NotebookWorkspace({
             targetDate: targetMeta.targetDate || null,
             tags: targetMeta.tags,
             visibilityScope: targetMeta.visibilityScope,
-            rowVer: noteRowVer,
+            rowVer: noteFormRowVer,
           });
           if (!renamed.ok) {
             failed(renamed.error);
@@ -463,6 +476,10 @@ export function NotebookWorkspace({
             setNoteTitleDirty(false);
           }
           setWrittenNote(renamed.data.RowVer);
+          setSavedForm({
+            rowVer: renamed.data.RowVer,
+            value: { title: targetTitle, meta: targetMeta },
+          });
         }
 
         toast({ variant: "success", title: feedbackMessages.saved });
@@ -821,7 +838,7 @@ export function NotebookWorkspace({
     );
   };
 
-  const renameTab = (sectionId: number, title: string) => {
+  const renameTab = (sectionId: number, title: string, opened: Followed<number, string>) => {
     const tab = sections.find((s) => s.NoteSectionId === sectionId);
     if (!tab) return;
     run(
@@ -830,7 +847,7 @@ export function NotebookWorkspace({
           sectionId,
           title,
           pageNumberStyle: tab.PageNumberStyle,
-          rowVer: tabRowVer(tab),
+          rowVer: editRowVer(opened, { rowVer: tabRowVer(tab), value: tab.Title }, sameText),
         }),
       (updated) => setWrittenTabs((written) => ({ ...written, [sectionId]: updated.RowVer })),
       feedbackMessages.saved,
@@ -911,7 +928,7 @@ export function NotebookWorkspace({
     );
 
   /** Renaming a note from the switcher keeps everything else it carries. */
-  const renameTreeNote = (item: NotebookNote, title: string) =>
+  const renameTreeNote = (item: NotebookNote, title: string, opened: Followed<number, string>) =>
     run(
       () =>
         updateNoteAction({
@@ -923,7 +940,14 @@ export function NotebookWorkspace({
           targetDate: item.TargetDate,
           tags: readTags(item.TagsJson),
           visibilityScope: item.VisibilityScope,
-          rowVer: item.NoteId === note.NoteId ? noteRowVer : item.RowVer,
+          rowVer: editRowVer(
+            opened,
+            {
+              rowVer: item.NoteId === note.NoteId ? noteRowVer : item.RowVer,
+              value: item.Title ?? "",
+            },
+            sameText,
+          ),
         }),
       (updated) => {
         if (item.NoteId === note.NoteId) {
@@ -1142,13 +1166,17 @@ export function NotebookWorkspace({
             canUpdate={canUpdate}
             canDelete={canDelete}
             onNewNoteIn={newNoteIn}
-            onRenameNotebook={(shelf, title) =>
+            onRenameNotebook={(shelf, title, opened) =>
               run(
                 () =>
                   updateNotebookAction({
                     notebookId: shelf.NotebookId,
                     title,
-                    rowVer: shelf.RowVer,
+                    rowVer: editRowVer(
+                      opened,
+                      { rowVer: shelf.RowVer, value: shelf.Title },
+                      sameText,
+                    ),
                   }),
                 undefined,
                 feedbackMessages.saved,

@@ -70,7 +70,8 @@ BEGIN
            h.LatestReportNumber,
            h.LatestReportReleaseState,
            h.DraftReportsCount,
-           h.ComputedHealthRag
+           h.ComputedHealthRag,
+           h.RegisterHealthRag
     FROM app.Project AS p
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, p.ProjectId, 0) AS acc
     CROSS APPLY dbo.ufn_Project_HealthMetrics(@ActorRole, @ActorUserId, p.ProjectId, @Today, @SharedOnly) AS h

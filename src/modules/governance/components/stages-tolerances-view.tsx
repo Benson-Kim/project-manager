@@ -14,6 +14,7 @@ import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { governance as governanceMessages } from "@/lib/messages/governance";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import {
   authorizeStageGateAction,
   createProjectStageAction,
@@ -139,16 +140,19 @@ const stageFormOf = (stage: ProjectStage): StageFormState => ({
 
 function StageForm({
   initial,
+  rowVer = 0,
   pending,
   onCancel,
   onSubmit,
 }: {
   initial: StageFormState;
+  rowVer?: number;
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: StageFormState) => void;
+  onSubmit: (form: StageFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof StageFormState>(key: K, value: StageFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -229,7 +233,7 @@ function StageForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -291,18 +295,27 @@ const toleranceFormOf = (tolerance: Tolerance): ToleranceFormState => ({
   statusNotes: tolerance.statusNotes ?? "",
 });
 
+interface ToleranceVersion {
+  toleranceId: number | null;
+  rowVer: number | null;
+}
+
 function ToleranceForm({
   initial,
+  version,
   pending,
   onCancel,
   onSubmit,
 }: {
   initial: ToleranceFormState;
+  version: ToleranceVersion;
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: ToleranceFormState) => void;
+  onSubmit: (form: ToleranceFormState, version: ToleranceVersion) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const [toleranceId] = useState(version.toleranceId);
+  const rowVer = useEditRowVer(version.rowVer, initial);
   const set = <K extends keyof ToleranceFormState>(key: K, value: ToleranceFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -355,7 +368,11 @@ function ToleranceForm({
       </Field>
       <div className="sm:col-span-2">{textField("statusNotes", L.tolerance.statusNotes)}</div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button
+          type="button"
+          pending={pending}
+          onClick={() => onSubmit(form, { toleranceId, rowVer })}
+        >
           {L.tolerance.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -394,7 +411,7 @@ function TolerancePanel({
   pending: boolean;
   onEdit: () => void;
   onCancel: () => void;
-  onSave: (form: ToleranceFormState) => void;
+  onSave: (form: ToleranceFormState, version: ToleranceVersion) => void;
   onRemove: (tolerance: Tolerance) => void;
 }) {
   const reading = readTolerance(subject);
@@ -443,6 +460,10 @@ function TolerancePanel({
       {open ? (
         <ToleranceForm
           initial={tolerance ? toleranceFormOf(tolerance) : emptyToleranceForm}
+          version={{
+            toleranceId: tolerance?.toleranceId ?? null,
+            rowVer: tolerance?.rowVer ?? null,
+          }}
           pending={pending}
           onCancel={onCancel}
           onSubmit={onSave}
@@ -571,11 +592,11 @@ export function StagesTolerancesView({
     });
   }
 
-  function saveStage(stage: ProjectStage, form: StageFormState) {
+  function saveStage(stage: ProjectStage, form: StageFormState, rowVer: number) {
     run(async () => {
       const result = await updateProjectStageAction({
         stageId: stage.stageId,
-        rowVer: stage.rowVer,
+        rowVer,
         ...stageInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -616,13 +637,15 @@ export function StagesTolerancesView({
     });
   }
 
-  function saveTolerance(key: number | "project", form: ToleranceFormState) {
-    const existing = toleranceOf.get(key);
+  function saveTolerance(
+    key: number | "project",
+    form: ToleranceFormState,
+    version: ToleranceVersion,
+  ) {
     run(async () => {
       const result = await setToleranceAction({
         projectId,
-        toleranceId: existing?.toleranceId ?? null,
-        rowVer: existing?.rowVer ?? null,
+        ...version,
         stageId: key === "project" ? null : key,
         keyDeliverableId: null,
         ...toleranceInput(form),
@@ -705,7 +728,7 @@ export function StagesTolerancesView({
             pending={pending}
             onEdit={() => setEditingToleranceFor("project")}
             onCancel={() => setEditingToleranceFor(null)}
-            onSave={(form) => saveTolerance("project", form)}
+            onSave={(form, version) => saveTolerance("project", form, version)}
             onRemove={removeTolerance}
           />
         </section>
@@ -749,9 +772,10 @@ export function StagesTolerancesView({
             {editingStageId === stage.stageId ? (
               <StageForm
                 initial={stageFormOf(stage)}
+                rowVer={stage.rowVer}
                 pending={pending}
                 onCancel={() => setEditingStageId(null)}
-                onSubmit={(form) => saveStage(stage, form)}
+                onSubmit={(form, rowVer) => saveStage(stage, form, rowVer)}
               />
             ) : (
               <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -805,7 +829,7 @@ export function StagesTolerancesView({
               pending={pending}
               onEdit={() => setEditingToleranceFor(stage.stageId)}
               onCancel={() => setEditingToleranceFor(null)}
-              onSave={(form) => saveTolerance(stage.stageId, form)}
+              onSave={(form, version) => saveTolerance(stage.stageId, form, version)}
               onRemove={removeTolerance}
             />
           </section>

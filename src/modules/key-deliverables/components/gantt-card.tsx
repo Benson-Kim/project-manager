@@ -8,6 +8,7 @@ import { toDateInput } from "@/lib/format";
 import { keyDeliverables } from "@/lib/messages/wbs";
 import { canBeMet } from "@/modules/requirements/schemas/requirement-types";
 import { requirementChip, type WbsNode } from "../schemas/wbs";
+import { datesText } from "./gantt-dates";
 import { requirementTally, type GanttDisplay } from "./gantt-layout";
 import { PriorityChip, PrioritySelect } from "./priority-select";
 
@@ -53,13 +54,6 @@ export interface GanttCardProps {
   onRequirements(): void;
   /** Sets the priority picked from the list; absent for viewers. */
   onPriority?(priority: string | null): void;
-}
-
-function datesText(node: WbsNode): string {
-  if (!node.start || !node.end) return C.noDates;
-  const start = toDateInput(node.start);
-  const end = toDateInput(node.end);
-  return start === end ? start : `${start} – ${end}`;
 }
 
 /** How far the start and the end have moved from the baseline; nothing when neither has. */
@@ -267,7 +261,7 @@ export function GanttCard({
         )}
         {display.dates ? (
           <span data-testid={`gantt-card-${id}-dates`} className="truncate tabular-nums">
-            {datesText(node)}
+            {datesText(node.start, node.end)}
           </span>
         ) : null}
         {lateDays !== undefined ? (

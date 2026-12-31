@@ -51,9 +51,10 @@ modules with no row-level check at all.
   - `usp_TodoAlert_AssertAccess`
   - `usp_DailyActivity_AssertAccess`
 
-  Reads need Viewer; deletes need Manager. List procs assert Viewer when given
-  a project; across projects they filter to the actor's projects (Admins see
-  all).
+  Reads need Viewer; deletes need Manager. One exception: a whiteboard with no project may also be
+  deleted by the person who made it, at Contributor (`ufn_Whiteboard_MakerMayDelete`). List
+  procs assert Viewer when given a project; across projects they filter to the actor's projects
+  (Admins see all).
 - **To-dos are personal.** `dbo.ufn_TodoItem_AccessLevel` holds the rule; `usp_TodoItem_AssertAccess`,
   the list procs and search share it:
   - The owner holds Manager on a project-less to-do, and their project level on one in a project.

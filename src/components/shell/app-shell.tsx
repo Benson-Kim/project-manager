@@ -27,6 +27,7 @@ import { SaveWorkShortcut } from "./save-work-shortcut";
 import { CrossLinkContextHost } from "@/modules/cross-links/components/cross-link-context-host";
 import type { StickyPreload } from "@/modules/cross-links/schemas/sticky-preload";
 import { RouteProgress } from "./route-progress";
+import { LaserPointer } from "./laser-pointer";
 import { MenuIcon } from "./shell-icons";
 import { SidebarContent } from "./sidebar-content";
 import { useSidebar } from "./sidebar-toggle";
@@ -160,6 +161,7 @@ export function AppShell({
                   <LicenceBadge />
                   <HeaderSearch pathname={pathname} />
                   <UndoButtons />
+                  <LaserPointer />
                   <NewWindowButton />
                   <NotificationsBell alerts={alerts} alarms={dueAlarms} escalations={escalations} />
                   <ThemeToggle />

@@ -232,20 +232,6 @@ export function personOptions(
   return options;
 }
 
-/**
- * The RowVer an inline edit saves with. A change elsewhere that left the
- * fields being edited as they were (a reorder renumbers the siblings) moves
- * to the newer RowVer; any other change keeps the one the edit started from,
- * so the save is a CONFLICT instead of overwriting it.
- */
-export function editRowVer<T extends { RowVer: number }>(
-  started: T,
-  current: T | undefined,
-  same: (a: T, b: T) => boolean,
-): number {
-  return current && same(started, current) ? current.RowVer : started.RowVer;
-}
-
 export const sameAgendaItem = (a: WorkspaceAgendaItem, b: WorkspaceAgendaItem) =>
   a.AgendaItem === b.AgendaItem;
 

@@ -1,3 +1,5 @@
+import { editRowVer, sameText, type Followed } from "@/lib/edit-row-version";
+import { toDateInput } from "@/lib/format";
 import type { OptionColor } from "@/lib/lookup-lists";
 import type { VisibilityScope } from "@/lib/visibility";
 import type { MoSCoW } from "@/modules/requirements/schemas/moscow";
@@ -539,6 +541,12 @@ export function applyStatus(
 export function storedNote(text: string): string | null {
   const kept = text.replace(/ +$/, "");
   return kept === "" ? null : kept;
+}
+
+/** The note and version an open note box was filled from. */
+export interface OpenedNote {
+  note: string | null;
+  rowVer: number;
 }
 
 /** What usp_KeyDeliverable_SetNote does, applied to the rows on screen. */
@@ -1158,4 +1166,42 @@ export function rolledEffort(wbs: Wbs): Map<number, number | null> {
   };
   for (const id of wbs.rootIds) visit(id);
   return out;
+}
+
+const numberField = (value: number | null) => (value === null ? "" : String(value));
+const asNumber = (raw: string) => (raw.trim() === "" ? "" : String(Number(raw)));
+const asIs = (raw: string) => raw;
+
+/** The one-field boxes of an item: what each shows, and typed text in that same form. */
+export const WBS_FIELDS = {
+  name: { read: (item: WbsItem) => item.name, stored: (raw: string) => raw.trim() },
+  start: { read: (item: WbsItem) => toDateInput(item.start), stored: asIs },
+  end: { read: (item: WbsItem) => toDateInput(item.end), stored: asIs },
+  actualDate: { read: (item: WbsItem) => toDateInput(item.actualDate), stored: asIs },
+  budget: { read: (item: WbsItem) => numberField(item.budget), stored: asNumber },
+  percentComplete: {
+    read: (item: WbsItem) => numberField(item.percentComplete ?? null),
+    stored: asNumber,
+  },
+  plannedHours: {
+    read: (item: WbsItem) => numberField(item.plannedHours ?? null),
+    stored: asNumber,
+  },
+};
+
+/** A value typed into one of those boxes, with what the box held when the typing began. */
+export interface TypedOver {
+  field: keyof typeof WBS_FIELDS;
+  opened: Followed<number, string>;
+}
+
+/** The version a save sends: the item's own, unless what was typed over has changed since. */
+export function typedRowVer(item: WbsItem, typed?: TypedOver): number {
+  if (!typed) return item.rowVer;
+  const { read, stored } = WBS_FIELDS[typed.field];
+  return editRowVer(
+    { rowVer: typed.opened.rowVer, value: stored(typed.opened.value) },
+    { rowVer: item.rowVer, value: read(item) },
+    sameText,
+  );
 }

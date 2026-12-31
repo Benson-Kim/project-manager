@@ -33,7 +33,10 @@ const procsIn = (folder: string, match: RegExp) =>
     .map((file) => [file.replace(/\.sql$/, ""), read(folder, file.replace(/\.sql$/, ""))] as const);
 
 /** Internal helpers assert no access of their own; their callers have already done it. */
-const INTERNAL = /_(AssertName|LockSpace)$/;
+const INTERNAL = /_(AssertName|LockSpace|SyncFiles)$/;
+
+/** Asks one of two levels, by whether the actor made the row; proc-access-levels pins both. */
+const MAKER_BRANCHED = new Set(["usp_Whiteboard_Delete"]);
 
 const spaceProcs: (readonly [string, string])[] = [
   ...procsIn("whiteboard", /^usp_Whiteboard_/),
@@ -54,8 +57,8 @@ describe("the shared space in SQL (migrations 109, 110)", () => {
         continue;
       }
       const asserts = text.match(/EXEC dbo\.usp_Project_AssertAccess[^;]*;/g) ?? [];
-      expect(asserts, name).toHaveLength(1);
-      expect(asserts[0], name).toMatch(/@AllowProjectless\s*=\s*1/);
+      expect(asserts, name).toHaveLength(MAKER_BRANCHED.has(name) ? 2 : 1);
+      for (const call of asserts) expect(call, name).toMatch(/@AllowProjectless\s*=\s*1/);
     }
   });
 
@@ -68,7 +71,9 @@ describe("the shared space in SQL (migrations 109, 110)", () => {
   it("compares a space NULL-safely wherever a proc narrows to one", () => {
     for (const [name, text] of spaceProcs) {
       // A column named ProjectId, not the @ProjectId that a proc passes on to another proc.
-      expect(text, name).not.toMatch(/(?:^|[^@\w])(?:\w+\.)?ProjectId\s*=\s*@ProjectId\b/m);
+      // A quota names both cases itself: the project's files, or one person's where there is none.
+      const narrowing = text.replaceAll("@ProjectId IS NOT NULL AND ProjectId = @ProjectId", "");
+      expect(narrowing, name).not.toMatch(/(?:^|[^@\w])(?:\w+\.)?ProjectId\s*=\s*@ProjectId\b/m);
     }
   });
 

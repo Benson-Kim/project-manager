@@ -337,6 +337,7 @@ jobs:
           node db/tests/note-page-template-procs.cjs
           node db/tests/project-permission-procs.cjs
           node db/tests/project-section-markers-procs.cjs
+          node db/tests/project-field-labels-procs.cjs
 
   e2e-tests:
     name: Playwright E2E Smoke Tests (Shard ${{ matrix.shard }}/2)

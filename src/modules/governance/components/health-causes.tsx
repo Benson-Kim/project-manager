@@ -179,6 +179,15 @@ function Clear({ answer }: { answer: HealthAnswer }) {
   );
 }
 
+function Unrated() {
+  return (
+    <div data-testid="health-unrated" className="flex flex-col items-start gap-2 text-sm">
+      <RagPill rag={null} />
+      <p className="text-ink-muted">{M.unrated}</p>
+    </div>
+  );
+}
+
 /**
  * A project's health colour as a button: it opens what gave the project that colour, the red
  * causes first, and every line leads to the record behind it. The causes are read when asked
@@ -211,8 +220,6 @@ export function HealthCauses({
     const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
     return () => clearTimeout(timer);
   }, [reading]);
-
-  if (!rag) return <RagPill rag={null} />;
 
   const show = async () => {
     const turn = ++asked.current;
@@ -248,8 +255,8 @@ export function HealthCauses({
   return (
     <HealthTrigger
       pill={<RagPill rag={rag} />}
-      label={M.open(projectName, governance.rag[rag])}
-      title={M.title(projectName)}
+      label={rag ? M.open(projectName, governance.rag[rag]) : M.openUnrated(projectName)}
+      title={rag ? M.title(projectName) : M.unratedTitle(projectName)}
       open={open}
       onOpen={() => void show()}
       onClose={close}
@@ -265,9 +272,9 @@ export function HealthCauses({
           </p>
         ) : (
           <>
-            {answer.rag !== null && answer.rag !== rag ? (
+            {answer.rag !== rag && (answer.rag !== null || answer.state === "unrated") ? (
               <p role="status" className="text-sm font-medium text-ink">
-                {M.changed(governance.rag[answer.rag])}
+                {M.changed(answer.rag ? governance.rag[answer.rag] : governance.rag.notRated)}
               </p>
             ) : null}
             {answer.finishedStatus ? (
@@ -284,6 +291,8 @@ export function HealthCauses({
               </div>
             ) : answer.state === "clear" ? (
               <Clear answer={answer} />
+            ) : answer.state === "unrated" ? (
+              <Unrated />
             ) : (
               <Causes projectId={projectId} answer={answer} onFollow={follow} />
             )}

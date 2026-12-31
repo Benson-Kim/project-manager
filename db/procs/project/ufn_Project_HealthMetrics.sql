@@ -26,9 +26,15 @@
 --   5% of the largest (financials readable only).
 -- Latest report: the newest Final status pack or highlight report. A draft is work in progress, so
 --   it neither sets the computed health nor counts as the latest status.
--- ComputedHealthRag: Red for an overdue milestone, spend over budget or a latest report rated Red;
---   Amber for an overdue item, burn above 90%, an open high risk, budget drift or a latest report
---   rated Amber; Green otherwise.
+-- RegisterHealthRag: the colour without any report, which a new report starts from. Red for an
+--   overdue milestone or spend over budget; Amber for an overdue item, burn above 90%, an open high
+--   risk or budget drift. Otherwise Green when the reader can see something to measure, else NULL:
+--   a live item that is not Cancelled, a live risk or issue, or, with financials readable, a charter
+--   estimate or recurring cost, a budget, a recurring fee or a planned amount, or, with
+--   'financial-tax-invoices' readable too, any live transaction (invoice, purchase order or
+--   forecast), in any currency.
+-- ComputedHealthRag: the worse of RegisterHealthRag and the latest report's colour; a final report
+--   is also something to measure. NULL is not rated.
 USE ProjectManager;
 GO
 CREATE OR ALTER FUNCTION dbo.ufn_Project_HealthMetrics
@@ -88,7 +94,8 @@ RETURN
     ),
     -- One pass over the items: the progress function is the costly part of this figure.
     schedule AS (
-        SELECT WeightedProgressPct = CAST(CASE
+        SELECT LiveItems = SUM(CASE WHEN i.IsCancelled = 0 THEN 1 ELSE 0 END),
+               WeightedProgressPct = CAST(CASE
                    WHEN COUNT(*) = 0 THEN NULL
                    WHEN SUM(CASE WHEN i.IsTop = 1 AND i.IsCancelled = 0 THEN i.W END) > 0
                        THEN SUM(CASE WHEN i.IsTop = 1 AND i.IsCancelled = 0 THEN i.Progress * i.W END)
@@ -136,8 +143,37 @@ RETURN
                FROM app.Financial AS fn
                WHERE fn.ProjectId = @ProjectId AND fn.IsDeleted = 0) <= 1
     ),
+    -- Whether there is any money figure at all: looked for row by row, so currencies are never added.
+    figures AS (
+        SELECT HasMoney = CAST(CASE WHEN f.CanReadFinancials = 1 AND (
+                   EXISTS (SELECT 1 FROM app.Project AS p
+                           WHERE p.ProjectId = @ProjectId AND (p.FinancingCost > 0 OR p.RecurrentCost > 0))
+                   OR EXISTS (SELECT 1 FROM app.Financial AS fn
+                              WHERE fn.ProjectId = @ProjectId AND fn.IsDeleted = 0
+                                AND (fn.Budget > 0 OR fn.RecurrentFees > 0))
+                   OR EXISTS (SELECT 1
+                              FROM app.Financial AS fn
+                              JOIN app.FinancialLine AS ln
+                                ON ln.FinancialId = fn.FinancialId AND ln.IsDeleted = 0
+                              JOIN app.FinancialLineAmount AS a ON a.FinancialLineId = ln.FinancialLineId
+                              WHERE fn.ProjectId = @ProjectId AND fn.IsDeleted = 0 AND a.Amount <> 0)
+                   OR EXISTS (SELECT 1
+                              FROM app.Financial AS fn
+                              JOIN app.FinancialLine AS ln
+                                ON ln.FinancialId = fn.FinancialId AND ln.IsDeleted = 0
+                              JOIN app.FinancialTransaction AS t
+                                ON t.FinancialLineId = ln.FinancialLineId AND t.IsDeleted = 0
+                              WHERE fn.ProjectId = @ProjectId AND fn.IsDeleted = 0
+                                AND f.CanReadTransactions = 1))
+               THEN 1 ELSE 0 END AS BIT)
+        FROM flags AS f
+    ),
     risks AS (
-        SELECT OpenHighRisksCount = COUNT(*)
+        SELECT RisksCount         = COUNT(*),
+               OpenHighRisksCount = ISNULL(SUM(CASE
+                   WHEN ISNULL(r.[Status], N'') <> N'Closed'
+                        AND (r.[Priority] IN (N'Critical', N'High') OR r.[Impact] = N'High')
+                   THEN 1 ELSE 0 END), 0)
         FROM flags AS f
         JOIN app.RiskIssue AS r
           ON r.ProjectId = @ProjectId AND r.IsDeleted = 0
@@ -145,8 +181,6 @@ RETURN
         WHERE f.CanReadRisks = 1
           AND v.CanSee = 1
           AND (@SharedOnly = 0 OR r.VisibilityScope <> 'Internal')
-          AND ISNULL(r.[Status], N'') <> N'Closed'
-          AND (r.[Priority] IN (N'Critical', N'High') OR r.[Impact] = N'High')
     ),
     actions AS (
         SELECT OpenActionsCount = COUNT(*)
@@ -221,13 +255,16 @@ RETURN
                LatestReportDate         = lt.ReportDate,
                LatestReportNumber       = lt.DocumentNumber,
                LatestReportReleaseState = CAST(lt.ReleaseState AS VARCHAR(10)),
-               DraftReportsCount        = CASE WHEN f.CanReadGovernance = 1 THEN dc.DraftReportsCount END
+               DraftReportsCount        = CASE WHEN f.CanReadGovernance = 1 THEN dc.DraftReportsCount END,
+               HasRegisterMeasure       = CASE WHEN s.LiveItems > 0 OR rk.RisksCount > 0 OR fg.HasMoney = 1
+                                               THEN 1 ELSE 0 END
         FROM flags AS f
         CROSS JOIN schedule AS s
         CROSS JOIN risks AS rk
         CROSS JOIN actions AS ac
         CROSS JOIN drafts AS dc
         CROSS JOIN currency AS cu
+        CROSS JOIN figures AS fg
         LEFT JOIN app.Project AS p ON p.ProjectId = @ProjectId
         OUTER APPLY (
             SELECT d.KeyDeliverableId AS NextMilestoneId,
@@ -278,11 +315,16 @@ RETURN
            m.LatestReportReleaseState,
            m.DraftReportsCount,
            ComputedHealthRag = CAST(CASE
-               WHEN m.OverdueMilestonesCount > 0 OR m.BurnPct > 100 OR m.LatestReportRag = 'Red'
-                   THEN 'Red'
-               WHEN m.OverdueDeliverablesCount > 0 OR m.BurnPct > 90 OR m.OpenHighRisksCount > 0
-                    OR m.HasBudgetDrift = 1 OR m.LatestReportRag = 'Amber'
-                   THEN 'Amber'
-               ELSE 'Green' END AS VARCHAR(10))
-    FROM metrics AS m;
+               WHEN reg.Rag = 'Red' OR m.LatestReportRag = 'Red' THEN 'Red'
+               WHEN reg.Rag = 'Amber' OR m.LatestReportRag = 'Amber' THEN 'Amber'
+               WHEN reg.Rag = 'Green' OR m.LatestReportId IS NOT NULL THEN 'Green' END AS VARCHAR(10)),
+           RegisterHealthRag = reg.Rag
+    FROM metrics AS m
+    CROSS APPLY (
+        SELECT Rag = CAST(CASE
+            WHEN m.OverdueMilestonesCount > 0 OR m.BurnPct > 100 THEN 'Red'
+            WHEN m.OverdueDeliverablesCount > 0 OR m.BurnPct > 90 OR m.OpenHighRisksCount > 0
+                 OR m.HasBudgetDrift = 1 THEN 'Amber'
+            WHEN m.HasRegisterMeasure = 1 THEN 'Green' END AS VARCHAR(10))
+    ) AS reg;
 GO

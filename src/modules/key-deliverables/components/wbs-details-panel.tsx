@@ -21,7 +21,14 @@ import {
   percentCompleteSchema,
   plannedHoursSchema,
 } from "../schemas/key-deliverable";
-import { DONE_STATUS, parseDay, type WbsDetailsPatch, type WbsNode } from "../schemas/wbs";
+import {
+  DONE_STATUS,
+  parseDay,
+  type OpenedNote,
+  type WbsDetailsPatch,
+  type WbsNode,
+  type TypedOver,
+} from "../schemas/wbs";
 import { DraftInput } from "./draft-input";
 import { BoxNote } from "./wbs-box-note";
 import { budgetText } from "./wbs-box-meta";
@@ -40,13 +47,15 @@ const LAYOUT_OPTIONS = BRANCH_LAYOUTS.map((value) => ({
   label: K.wbs.layouts[value],
 }));
 
+type Opened = TypedOver["opened"];
+
 /** What the details panel asks the editor to do; each change saves on its own, in the queue. */
 export interface DetailsPanelHandlers {
-  rename: (name: string) => void;
-  setStart: (value: string) => void;
-  setEnd: (value: string) => void;
-  update: (patch: WbsDetailsPatch) => void;
-  note: (text: string) => Promise<boolean>;
+  rename: (name: string, opened: Opened) => Promise<boolean>;
+  setStart: (value: string, opened: Opened) => Promise<boolean>;
+  setEnd: (value: string, opened: Opened) => Promise<boolean>;
+  update: (patch: WbsDetailsPatch, typed?: TypedOver) => Promise<boolean>;
+  note: (text: string, opened: OpenedNote) => Promise<boolean>;
   done: () => void;
   close: () => void;
 }
@@ -121,30 +130,32 @@ export function WbsDetailsPanel({
   const dates = (date: Date | null) => (date ? formatDate(date) : K.wbs.noDates);
   const budget = rolledBudget === null ? "" : budgetText(rolledBudget);
 
-  function commitBudget(raw: string) {
+  function commitBudget(raw: string, opened: Opened) {
     const parsed = budgetSchema.safeParse(raw);
-    if (parsed.success && parsed.data !== item.budget) on.update({ budget: parsed.data });
+    if (parsed.success && parsed.data !== item.budget)
+      return on.update({ budget: parsed.data }, { field: "budget", opened });
   }
 
-  function commitPercent(raw: string) {
+  function commitPercent(raw: string, opened: Opened) {
     const parsed = percentCompleteSchema.safeParse(raw);
     if (parsed.success && parsed.data !== (item.percentComplete ?? null)) {
-      on.update({ percentComplete: parsed.data });
+      return on.update({ percentComplete: parsed.data }, { field: "percentComplete", opened });
     }
   }
 
-  function commitHours(raw: string) {
+  function commitHours(raw: string, opened: Opened) {
     const parsed = plannedHoursSchema.safeParse(raw);
     if (parsed.success && parsed.data !== (item.plannedHours ?? null)) {
-      on.update({ plannedHours: parsed.data });
+      return on.update({ plannedHours: parsed.data }, { field: "plannedHours", opened });
     }
   }
 
   /** A blank clears it; anything that is not a usable day is left as it was. */
-  function commitActual(raw: string) {
+  function commitActual(raw: string, opened: Opened) {
     const next = raw.trim() === "" ? null : parseDay(raw);
     if (next === null && raw.trim() !== "") return;
-    if (toDateInput(next) !== toDateInput(item.actualDate)) on.update({ actualDate: next });
+    if (toDateInput(next) !== toDateInput(item.actualDate))
+      return on.update({ actualDate: next }, { field: "actualDate", opened });
   }
 
   return (
@@ -162,6 +173,7 @@ export function WbsDetailsPanel({
           id={item.id}
           code={node.code}
           note={item.note}
+          rowVer={item.rowVer}
           offerAdd
           canEdit={canEdit}
           tabbable
@@ -190,8 +202,9 @@ export function WbsDetailsPanel({
               data-testid="wbs-details-name"
               data-wbs-details-name={item.id}
               value={item.name}
+              rowVer={item.rowVer}
               maxLength={4000}
-              onCommit={(next) => on.rename(next)}
+              onCommit={on.rename}
               className={field}
             />
           </Labelled>
@@ -226,6 +239,7 @@ export function WbsDetailsPanel({
                 type="date"
                 data-testid="wbs-details-start"
                 value={toDateInput(item.start)}
+                rowVer={item.rowVer}
                 onCommit={on.setStart}
                 className={field}
               />
@@ -237,6 +251,7 @@ export function WbsDetailsPanel({
                   type="date"
                   data-testid="wbs-details-end"
                   value={toDateInput(item.end)}
+                  rowVer={item.rowVer}
                   onCommit={on.setEnd}
                   className={field}
                 />
@@ -265,6 +280,7 @@ export function WbsDetailsPanel({
               type="date"
               data-testid="wbs-details-actual"
               value={toDateInput(item.actualDate)}
+              rowVer={item.rowVer}
               onCommit={commitActual}
               className={field}
             />
@@ -309,6 +325,7 @@ export function WbsDetailsPanel({
               data-testid="wbs-details-budget"
               inputMode="decimal"
               value={item.budget === null ? "" : String(item.budget)}
+              rowVer={item.rowVer}
               onCommit={commitBudget}
               className={field}
             />
@@ -326,6 +343,7 @@ export function WbsDetailsPanel({
                 inputMode="decimal"
                 placeholder={S.notStated}
                 value={numberText(item.percentComplete ?? null)}
+                rowVer={item.rowVer}
                 onCommit={commitPercent}
                 className={field}
               />
@@ -336,6 +354,7 @@ export function WbsDetailsPanel({
                 data-testid="wbs-details-hours"
                 inputMode="decimal"
                 value={numberText(item.plannedHours ?? null)}
+                rowVer={item.rowVer}
                 onCommit={commitHours}
                 className={field}
               />

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RegisterColumn } from "@/lib/custom-columns/register";
 import {
   NO_DRAFTS,
+  asOpened,
   columnSteps,
   hasBlankName,
   moveAddedColumns,
@@ -188,5 +189,44 @@ describe("moving added columns for everyone", () => {
     const move = vi.fn();
     await moveAddedColumns([column(1), column(2)], [1, 2], move);
     expect(move).not.toHaveBeenCalled();
+  });
+});
+
+describe("versions while the dialog is open", () => {
+  const opened: ColumnsNow = { ...NOW, columns: [column(1), column(2)] };
+
+  it("keeps the opened version of a heading someone else renamed", () => {
+    const now = asOpened(opened, {
+      ...opened,
+      labels: [{ ColumnKey: "Requester", Label: "Raised by", RowVer: 8 }],
+      columns: [column(1, { Name: "Theirs", RowVer: 11 }), column(2, { RowVer: 21 })],
+    });
+    expect(now.labels[0]!.RowVer).toBe(7);
+    expect(now.columns.map((each) => each.RowVer)).toEqual([10, 21]);
+  });
+
+  it("names no version for a heading that had none when the dialog opened", () => {
+    const now = asOpened({ ...opened, labels: [] }, opened);
+    expect(now.labels[0]!.RowVer).toBeNull();
+  });
+
+  it("follows its own rename, so a retry is not refused", () => {
+    const actions = fakeActions();
+    const [rename] = columnSteps(opened, { ...NO_DRAFTS, names: { "cell:1": "Mine" } }, actions);
+    const own = column(1, { Name: "Mine", RowVer: 12 });
+    const now = asOpened(rename!.reopened!(opened), { ...opened, columns: [own] });
+    expect(now.columns[0]!.RowVer).toBe(12);
+  });
+
+  it("keeps the live version after the dialog's own change of kind", () => {
+    const opened = { ...NOW, columns: [column(1, { Kind: "text", RowVer: 5 })] };
+    const [change] = columnSteps(
+      opened,
+      { ...NO_DRAFTS, kinds: { 1: { kind: "date", choices: "" } } },
+      fakeActions(),
+    );
+    const own = column(1, { Kind: "date", RowVer: 9 });
+    const now = asOpened(change!.reopened!(opened), { ...opened, columns: [own] });
+    expect(now.columns[0]!.RowVer).toBe(9);
   });
 });

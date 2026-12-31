@@ -1,4 +1,5 @@
 import type { ActionResult } from "@/lib/action";
+import { editRowVer, sameBy } from "@/lib/edit-row-version";
 import { REGISTER_KINDS, customCellField } from "@/lib/custom-columns/kinds";
 import {
   type BuiltInColumn,
@@ -68,6 +69,8 @@ export interface ColumnsNow {
 export interface ColumnStep {
   run: () => Promise<ActionResult<unknown>>;
   saved: (drafts: ColumnDrafts) => ColumnDrafts;
+  /** What the dialog's own save changes in the lists it opened with. */
+  reopened?: (opened: ColumnsNow) => ColumnsNow;
 }
 
 const lines = (text: string) =>
@@ -98,6 +101,36 @@ export function namesAfter(now: ColumnsNow, drafts: ColumnDrafts) {
     (key) =>
       drafts.names[key]?.trim() ?? now.labels.find((label) => label.ColumnKey === key)?.Label,
   );
+}
+
+const sameLabel = sameBy((label: ColumnLabel) => label.Label);
+const sameColumn = sameBy((column: RegisterColumn) => [column.Name, column.Kind]);
+const sameOption = sameBy((option: RegisterColumn["Options"][number]) => option.label);
+
+/**
+ * The lists as they are now, each row carrying the version a save from this dialog may name: one
+ * that someone else renamed or retyped since the dialog opened keeps the version it opened with.
+ */
+export function asOpened(opened: ColumnsNow, now: ColumnsNow): ColumnsNow {
+  return {
+    ...now,
+    labels: now.labels.map((label) => {
+      const started = opened.labels.find((each) => each.ColumnKey === label.ColumnKey);
+      return { ...label, RowVer: started ? editRowVer(started, label, sameLabel) : null };
+    }),
+    columns: now.columns.map((column) => {
+      const started = opened.columns.find((each) => each.ColumnId === column.ColumnId);
+      if (!started) return column;
+      return {
+        ...column,
+        RowVer: editRowVer(started, column, sameColumn),
+        Options: column.Options.map((option) => {
+          const before = started.Options.find((each) => each.id === option.id);
+          return before ? { ...option, rowVer: editRowVer(before, option, sameOption) } : option;
+        }),
+      };
+    }),
+  };
 }
 
 /** A name box left empty, which no save may send. */
@@ -166,6 +199,13 @@ function builtInSteps(
           ? actions.clearLabel({ ...space, rowVer: label.RowVer })
           : actions.setLabel({ ...space, label: name, rowVer: label?.RowVer ?? null }),
       saved: forget([column.key]),
+      reopened: (opened: ColumnsNow) => ({
+        ...opened,
+        labels: [
+          ...opened.labels.filter((each) => each.ColumnKey !== column.key),
+          { ColumnKey: column.key, Label: name, RowVer: null },
+        ],
+      }),
     };
   });
 }
@@ -192,6 +232,12 @@ function addedColumnSteps(
         return result;
       },
       saved: (left) => ({ ...left, names: without(left.names, key) }),
+      reopened: (opened) => ({
+        ...opened,
+        columns: opened.columns.map((each) =>
+          each.ColumnId === columnId ? { ...each, Name: name } : each,
+        ),
+      }),
     });
   if (changesKind)
     steps.push({
@@ -203,6 +249,12 @@ function addedColumnSteps(
           rowVer,
         }),
       saved: (left) => ({ ...left, kinds: without(left.kinds, columnId) }),
+      reopened: (opened) => ({
+        ...opened,
+        columns: opened.columns.map((each) =>
+          each.ColumnId === columnId ? { ...each, Kind: kind.kind } : each,
+        ),
+      }),
     });
   if (column.Kind !== "choice" || changesKind) return steps;
 
@@ -220,6 +272,13 @@ function addedColumnSteps(
       steps.push({
         run: () => actions.renameChoice({ optionId: option.id, label, rowVer: option.rowVer }),
         saved: (left) => ({ ...left, choiceNames: without(left.choiceNames, option.id) }),
+        reopened: (opened) => ({
+          ...opened,
+          columns: opened.columns.map((each) => ({
+            ...each,
+            Options: each.Options.map((old) => (old.id === option.id ? { ...old, label } : old)),
+          })),
+        }),
       });
   }
   for (const label of drafts.newChoices[columnId] ?? []) {

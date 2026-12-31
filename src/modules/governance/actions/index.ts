@@ -336,6 +336,10 @@ export const startGovernanceReportAction = action({
   schema: startReportInput,
   permission: "governance:create",
   revalidate: [REPORTS_PAGE],
+  refusals: {
+    VALIDATION: (_input, reason) =>
+      reason === messages.governance.reports.notRatedChoose ? reason : messages.errors.rejected,
+  },
   handler: async (input, ctx) => {
     const project = await getProjectById(input.projectId, ctx.session.userId);
     if (!reportTypesFor(project.GovernanceMode).includes(input.reportType)) {
@@ -351,8 +355,18 @@ export const startGovernanceReportAction = action({
       visibilityScope: input.visibilityScope,
     });
     const body = buildReportDraftFromRegisters(input.reportType, sources);
+    const overallRag =
+      input.overallRag ??
+      (
+        await getProjectHealthSummary(input.projectId, ctx.session.userId, {
+          sharedOnly: input.visibilityScope !== "Internal",
+        })
+      ).RegisterHealthRag;
+    if (overallRag === null) {
+      throw new AppError("VALIDATION", messages.governance.reports.notRatedChoose);
+    }
     return createGovernanceReport(
-      { ...input, nextRevisionDate: null, documentLink: null, overallRag: "Green", body },
+      { ...input, nextRevisionDate: null, documentLink: null, overallRag, body },
       ctx.session.userId,
     );
   },

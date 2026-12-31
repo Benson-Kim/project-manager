@@ -13,7 +13,9 @@ export const whiteboard = {
   newBoard: "New whiteboard",
   renameBoard: "Rename whiteboard",
   deleteBoard: "Delete whiteboard",
-  deleteBody: "The whiteboard and its drawing will be removed. An administrator can restore it.",
+  deleteBody: "The whiteboard and its drawing will be removed. This cannot be undone.",
+  deleteProjectBoardBody:
+    "The drawing goes too. A project manager can restore it in the project's Recycle bin.",
   nameLabel: "Whiteboard name",
   create: "Create whiteboard",
   save: "Save",
@@ -27,6 +29,16 @@ export const whiteboard = {
   readOnly: "You can view this whiteboard but not change it.",
   backToContent: "Back to content",
   scrollSideways: "Scroll the board sideways",
+  pictureMissing: "A picture on this whiteboard could not be loaded.",
+  addingPicture: "Adding picture…",
+  picturePasteFailed: "The picture could not be pasted. Save it, then add it from the toolbar.",
+  copyingPictures: (done: number, total: number) =>
+    `${done} of ${total} pictures copied. Waiting a moment before the rest. Keep this page open.`,
+  pictureCopyRemoved: "A copy made while the picture was uploading was removed.",
+  pictureNotCopied: "A picture that could not be loaded was left out of the copy.",
+  pictureNotAdded: (reason: string) => `The picture was not added. ${reason}`,
+  pictureWaiting: (reason: string) =>
+    `A picture is not saved yet and will be tried again. ${reason}`,
   print: "Print",
 } as const;
 
@@ -41,7 +53,7 @@ export const bpmn = {
   renameDiagram: "Rename diagram",
   deleteDiagram: "Delete diagram",
   deleteBody:
-    "The diagram and everything drawn on it will be removed. An administrator can restore it.",
+    "The drawing goes too. A project manager can restore it in the project's Recycle bin.",
   nameLabel: "Diagram name",
   create: "Create diagram",
   palette: "Symbols",

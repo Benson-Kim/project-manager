@@ -71,6 +71,8 @@ export function FinancialDriftCard({
       action={
         r.mixedCurrency ? (
           <Badge value={D.mixed} tone="purple" />
+        ) : !r.comparable ? (
+          <Badge value={D.nothingToCompare} tone="gray" />
         ) : (
           <Badge value={r.hasDrift ? D.drift : D.inLine} tone={r.hasDrift ? "orange" : "green"} />
         )

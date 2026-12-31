@@ -3,7 +3,6 @@ import { BOARD_SORT, defaultBoardColumns } from "../schemas/board-rules";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { DataView } from "@/components/ui/data-view/data-view";
 import { SearchInput } from "@/components/ui/data-view/search-input";
 import { ProjectFilter } from "@/components/ui/data-view/project-filter";
@@ -18,6 +17,7 @@ import type { ProjectOption } from "@/modules/projects/project-options";
 import { createBoardAction } from "../actions";
 import { BoardForm, BoardField } from "./board-form";
 import { Input, Textarea } from "@/components/ui/form/inputs";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { ProjectCombobox } from "@/modules/projects/components/project-combobox";
 import { boardFormSchema } from "../schemas/board-form";
 import { createBoardInput } from "../schemas/board";
@@ -38,7 +38,7 @@ export function BoardsList({
   scoped?: boolean;
   allowCreate?: boolean;
 }) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const { searchParams } = useListUrlState();
   const filtersActive = Boolean(searchParams.get("q") || (!scoped && searchParams.get("project")));
   const [creating, setCreating] = useState(false);
@@ -87,6 +87,7 @@ export function BoardsList({
             key: "Name",
             header: M.name,
             priority: 1,
+            clamp: true,
             render: (r) => (
               <Link className="text-accent" href={boardHref(r.BoardId)}>
                 {r.Name}
@@ -97,6 +98,7 @@ export function BoardsList({
             key: "ProjectName",
             header: M.project,
             priority: 2,
+            clamp: true,
             render: (r) => (
               <ProjectLink projectId={r.ProjectId}>{r.ProjectName ?? M.noProject}</ProjectLink>
             ),

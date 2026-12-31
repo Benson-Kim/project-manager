@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { closeAfterBlur } from "@/components/ui/form/close-after-blur";
@@ -11,6 +10,7 @@ import { searchProjectsAction } from "../actions";
 import type { ProjectSearchRow } from "../schemas/project";
 import { ListFilter } from "@/components/ui/data-view/list-filter";
 import { searchWidthClass } from "@/components/ui/data-view/search-input";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 
 /**
  * Projects toolbar: the search input doubles as the type-ahead jump-to-project
@@ -19,7 +19,7 @@ import { searchWidthClass } from "@/components/ui/data-view/search-input";
  * Status/priority filters forward 1:1 to usp_Project_List.
  */
 export function ProjectsToolbar({ children }: { children?: React.ReactNode }) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const { searchParams, update } = useListUrlState();
   const listboxId = useId();
   const urlQ = searchParams.get("q") ?? "";

@@ -1,7 +1,8 @@
 -- ufn_LookupList_CanEdit — who may edit the shared dropdown lists (ADR-0022): an Admin, or anyone
 -- who is Manager on a live project. A stopgap until the role × permission matrix (docs/PLAN.md §12)
 -- grants list editing per role and per module. Read by dbo.usp_LookupList_Set (the gate) and
--- dbo.usp_LookupList_GetCanEdit (what the page offers), so the two cannot disagree.
+-- dbo.usp_LookupList_GetCanEdit (what the page offers), so the two cannot disagree. Also the gate of
+-- dbo.usp_ProjectFieldLabel_Save.
 USE ProjectManager;
 GO
 CREATE OR ALTER FUNCTION dbo.ufn_LookupList_CanEdit
