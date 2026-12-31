@@ -97,9 +97,9 @@ describe("D1Store against SQLite schema", () => {
     expect(await store.getLicence("missing")).toBeNull();
     expect(await store.findByIdentity("email-h1", "other")).toHaveLength(1);
 
-    expect(await store.raiseUsage("lic-1", 500)).toBe(500);
-    expect(await store.raiseUsage("lic-1", 200)).toBe(500);
-    expect(await store.raiseUsage("lic-1", 900)).toBe(900);
+    expect((await store.raiseUsage("lic-1", 500)).usedMs).toBe(500);
+    expect((await store.raiseUsage("lic-1", 200)).usedMs).toBe(500);
+    expect((await store.raiseUsage("lic-1", 900)).usedMs).toBe(900);
     await expect(store.ping()).resolves.toBeUndefined();
   });
 
@@ -123,6 +123,35 @@ describe("D1Store against SQLite schema", () => {
     expect((await store.bindRedeemCode("code-hash-1", "machine-a", 2))?.licenceId).toBe("lic-full");
     // Different machine is refused.
     expect(await store.bindRedeemCode("code-hash-1", "machine-b", 3)).toBeNull();
+  });
+
+  it("counts a trial that is started again from the hours used by then", async () => {
+    const { store } = setup();
+    const id = "L".repeat(22);
+    const save = (kind: "full" | "trial") =>
+      store.saveLicence({
+        licenceId: id,
+        kind,
+        emailHash: null,
+        machineHash: "a".repeat(64),
+        issuedAt: 1,
+        startsAt: 1,
+        expiresAt: null,
+        updatesUntil: null,
+        redeemCodeHash: null,
+      });
+    await save("full");
+    expect(await store.getUsage(id)).toEqual({ usedMs: 0, beforeTrialMs: 0 });
+    await save("trial");
+    expect(await store.getUsage(id)).toEqual({ usedMs: 0, beforeTrialMs: null });
+    expect(await store.raiseUsage(id, 0)).toEqual({ usedMs: 0, beforeTrialMs: 0 });
+    expect(await store.raiseUsage(id, 70)).toEqual({ usedMs: 70, beforeTrialMs: 0 });
+    await save("trial");
+    expect(await store.raiseUsage(id, 60)).toEqual({ usedMs: 70, beforeTrialMs: 0 });
+    await save("full");
+    await save("trial");
+    expect(await store.raiseUsage(id, 75)).toEqual({ usedMs: 75, beforeTrialMs: 75 });
+    expect(await store.raiseUsage(id, 90)).toEqual({ usedMs: 90, beforeTrialMs: 75 });
   });
 
   it("saves every date of a licence that becomes a trial", async () => {

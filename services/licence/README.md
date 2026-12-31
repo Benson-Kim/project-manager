@@ -78,6 +78,9 @@ A value that is not a positive number stops the worker from starting. The days a
 after the change. The hours apply to every trial at its next check-in, because the limit is signed into the
 licence each time.
 
+Changing a licence to full and back to a trial on `/admin` starts a new trial with all its days and hours.
+Hours used before it are kept on record but not counted against it.
+
 ### Trying a short trial
 
 Use a separate worker and database, so real testers keep the full trial:

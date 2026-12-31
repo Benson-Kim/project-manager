@@ -13,6 +13,13 @@ export interface LicenceRecord {
   redeemCodeHash: string | null;
 }
 
+export interface LicenceUsage {
+  /** Never goes down, so a PC cannot win hours back. */
+  usedMs: number;
+  /** The hours used before the current trial; null until the PC checks in after it was started again. */
+  beforeTrialMs: number | null;
+}
+
 export interface PendingCode {
   codeHash: string;
   email: string;
@@ -84,7 +91,9 @@ export interface LicenceStore {
   listLicenceEvents(licenceId: string): Promise<LicenceEvent[]>;
   saveLicence(record: LicenceRecord): Promise<void>;
   saveLicenceWithAudit?(record: LicenceRecord, event: AdminEvent): Promise<void>;
-  raiseUsage(licenceId: string, usedMs: number): Promise<number>;
+  getUsage(licenceId: string): Promise<LicenceUsage>;
+  /** Also fixes where a trial that was started again counts its hours from. */
+  raiseUsage(licenceId: string, usedMs: number): Promise<LicenceUsage>;
   createTrial(record: LicenceRecord, email: string): Promise<"created" | "conflict">;
   isCodeLocked?(key: string, now: number, maxAttempts: number): Promise<boolean>;
   issueCode(

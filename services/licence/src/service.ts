@@ -17,6 +17,7 @@ import type {
   LicenceEvent,
   LicenceKind,
   LicenceRecord,
+  LicenceUsage,
   LicenceStore,
   Mailer,
   TesterSummary,
@@ -28,6 +29,8 @@ const DAY = 24 * HOUR;
 
 export const TRIAL_LENGTH = 14 * DAY;
 export const TRIAL_USAGE_LIMIT = 112 * HOUR;
+/** Far above any real count, which grows each time a trial is started again on the same licence. */
+export const MAX_REPORTED_USE = 3650 * DAY;
 
 /** How long a trial lasts by the calendar, and how much use it allows. */
 export interface TrialTerms {
@@ -230,9 +233,9 @@ export class LicenceService {
     if (record.redeemCodeHash !== null) {
       await this.deps.store.confirmActivation(licenceId, machineHash, this.now());
     }
-    const boundedUsed = Math.min(Math.max(0, usedMs), this.trial.usageLimitMs);
+    const limit = this.usageLimit(await this.deps.store.getUsage(licenceId));
+    const usage = await this.deps.store.raiseUsage(licenceId, Math.min(Math.max(0, usedMs), limit));
     const licence = await this.signLicence(record);
-    const highest = await this.deps.store.raiseUsage(licenceId, boundedUsed);
     return ok(
       await signDocument(this.deps.signer, "checkin", {
         v: 1,
@@ -240,7 +243,7 @@ export class LicenceService {
         machineHash,
         nonce,
         serverTime: this.now(),
-        usedMs: highest,
+        usedMs: usage.usedMs,
         licence,
       }),
     );
@@ -422,6 +425,10 @@ export class LicenceService {
     return sameSecret(proof, expected);
   }
 
+  private usageLimit({ usedMs, beforeTrialMs }: LicenceUsage): number {
+    return (beforeTrialMs ?? usedMs) + this.trial.usageLimitMs;
+  }
+
   private async signLicence(record: LicenceRecord): Promise<SignedDocument> {
     return signDocument(this.deps.signer, "licence", {
       v: 1,
@@ -433,7 +440,10 @@ export class LicenceService {
       startsAt: record.startsAt,
       expiresAt: record.expiresAt,
       updatesUntil: record.updatesUntil,
-      usageLimitMs: record.kind === "trial" ? this.trial.usageLimitMs : null,
+      usageLimitMs:
+        record.kind === "trial"
+          ? this.usageLimit(await this.deps.store.getUsage(record.licenceId))
+          : null,
       pop: await this.popKey(record),
     });
   }

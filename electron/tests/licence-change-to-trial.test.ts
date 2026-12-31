@@ -82,6 +82,25 @@ describe("a licensed PC changed to a trial by the licence service", () => {
     expect(pc.badge()).toBeNull();
   });
 
+  it("gives the full hours again each time the trial is started again", async () => {
+    const pc = await licensedPc();
+    await pc.service.convert(pc.licenceId, "trial");
+    await pc.manager.checkIn();
+    for (const used of [70, 100, 112]) {
+      pc.manager.recordUse(used * HOUR);
+      await pc.service.convert(pc.licenceId, "full");
+      await pc.service.convert(pc.licenceId, "trial");
+      expect(await pc.manager.checkIn()).toBe("active");
+      const left = pc.manager.allowance();
+      expect((left?.limitMs ?? 0) - (left?.usedMs ?? 0)).toBe(112 * HOUR);
+      expect(await pc.manager.checkIn()).toBe("active");
+    }
+    pc.manager.recordUse(HOUR);
+    await pc.manager.checkIn();
+    const left = pc.manager.allowance();
+    expect((left?.limitMs ?? 0) - (left?.usedMs ?? 0)).toBe(111 * HOUR);
+  });
+
   it("ends after 14 days even with hours to spare", async () => {
     const pc = await licensedPc();
     await pc.service.convert(pc.licenceId, "trial");

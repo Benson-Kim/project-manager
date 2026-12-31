@@ -20,6 +20,7 @@ import {
   hashEmail,
   LicenceService,
   TRIAL_LENGTH,
+  MAX_REPORTED_USE,
   TRIAL_USAGE_LIMIT,
   type TrialTerms,
 } from "../src/service";
@@ -946,7 +947,7 @@ describe("licence service hardening", () => {
     }
   });
 
-  it("caps checkin usedMs at TRIAL_USAGE_LIMIT (112h) in both handler and service", async () => {
+  it("refuses an impossible usedMs and records no more than the trial allows", async () => {
     const t = await setup();
     const trialRes = await t.trial();
     const { licenceId } = (await t.open(trialRes.body)) as { licenceId: string };
@@ -957,7 +958,7 @@ describe("licence service hardening", () => {
           licenceId,
           machineHash: machineA,
           nonce,
-          usedMs: TRIAL_USAGE_LIMIT + 1,
+          usedMs: MAX_REPORTED_USE + 1,
           proof: "p".repeat(43),
         })
       ).status,

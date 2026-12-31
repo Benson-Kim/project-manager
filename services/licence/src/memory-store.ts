@@ -5,6 +5,7 @@ import type {
   FeedbackRecord,
   LicenceEvent,
   LicenceRecord,
+  LicenceUsage,
   LicenceStore,
   PendingCode,
   TesterSummary,
@@ -26,6 +27,7 @@ export class MemoryStore implements LicenceStore {
   private readonly codes = new Map<string, PendingCode>();
   private readonly hits = new Map<string, number>();
   private readonly usage = new Map<string, number>();
+  private readonly beforeTrial = new Map<string, number | null>();
   private readonly claimedEmails = new Set<string>();
   private readonly claimedMachines = new Set<string>();
   private readonly events: (LicenceEvent & { licenceId: string })[] = [];
@@ -88,18 +90,31 @@ export class MemoryStore implements LicenceStore {
   }
 
   async saveLicence(record: LicenceRecord): Promise<void> {
+    if (record.kind === "trial" && this.licences.get(record.licenceId)?.kind !== "trial") {
+      this.beforeTrial.set(record.licenceId, null);
+    }
     this.licences.set(record.licenceId, { ...record });
   }
 
   async saveLicenceWithAudit(record: LicenceRecord, event: AdminEvent): Promise<void> {
-    this.licences.set(record.licenceId, { ...record });
+    await this.saveLicence(record);
     this.adminEvents.push({ ...event });
   }
 
-  async raiseUsage(licenceId: string, usedMs: number): Promise<number> {
-    const highest = Math.max(this.usage.get(licenceId) ?? 0, usedMs);
+  async getUsage(licenceId: string): Promise<LicenceUsage> {
+    const before = this.beforeTrial.get(licenceId);
+    return {
+      usedMs: this.usage.get(licenceId) ?? 0,
+      beforeTrialMs: before === undefined ? 0 : before,
+    };
+  }
+
+  async raiseUsage(licenceId: string, usedMs: number): Promise<LicenceUsage> {
+    const { usedMs: known, beforeTrialMs } = await this.getUsage(licenceId);
+    const highest = Math.max(known, usedMs);
     this.usage.set(licenceId, highest);
-    return highest;
+    this.beforeTrial.set(licenceId, beforeTrialMs ?? highest);
+    return this.getUsage(licenceId);
   }
 
   async createTrial(record: LicenceRecord, email: string): Promise<"created" | "conflict"> {

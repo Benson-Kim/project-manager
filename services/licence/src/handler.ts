@@ -2,7 +2,7 @@ import { buyCsp } from "./buy-page";
 import { sameSecret } from "./crypto";
 import { verifyPaddleSignature } from "./paddle";
 import type { PurchaseService } from "./purchases";
-import { TRIAL_USAGE_LIMIT, type LicenceService, type Outcome, type ServiceError } from "./service";
+import { MAX_REPORTED_USE, type LicenceService, type Outcome, type ServiceError } from "./service";
 
 export type LogEvent = Record<string, string | number | boolean | null>;
 
@@ -207,9 +207,6 @@ async function readBody(request: Request): Promise<Body> {
 export function createHandler(deps: HandlerDeps): (request: Request) => Promise<Response> {
   const { service } = deps;
   const kinds = ["free", "full"] as const;
-  // Never below the standard limit: a PC holding a licence issued before the trial was shortened
-  // must still be able to check in, and the service caps what it records at the current limit.
-  const maxUsedMs = Math.max(TRIAL_USAGE_LIMIT, service.trial.usageLimitMs);
 
   const strict =
     (fields: readonly string[], route: Route): Route =>
@@ -247,7 +244,7 @@ export function createHandler(deps: HandlerDeps): (request: Request) => Promise<
             match(b, "licenceId", PATTERNS.id),
             match(b, "machineHash", PATTERNS.machineHash),
             match(b, "nonce", PATTERNS.nonce),
-            duration(b, "usedMs", maxUsedMs),
+            duration(b, "usedMs", MAX_REPORTED_USE),
             match(b, "proof", PATTERNS.proof),
             client,
           ),
