@@ -26,6 +26,8 @@ import {
 import { calculateSheet } from "../calc/sheet";
 import { formatDate } from "@/lib/format";
 import { TRANSACTION_KINDS, type SheetDto, type TransactionDto } from "../schemas/financial";
+import { answered } from "@/components/ui/data-view/cell-answer";
+import { queuedCellSave, refusalOutcome, rowSaveQueue } from "@/components/ui/data-view/datasheet";
 import { DatasheetTable, RecordRow, useDatasheetFeedback, useSavedRows } from "./datasheet-table";
 import { newTransactionValues, transactionValues, withTransactionCell } from "./transaction-cells";
 import { commitmentChoices, supplierChoices, supplierName } from "./transaction-choices";
@@ -103,6 +105,7 @@ export function MonitoringPanel({
   /** The viewer may add a supplier while picking one (suppliers:create). */
   canAddSupplier?: boolean;
 }) {
+  const [rowSaves] = useState(() => rowSaveQueue<TransactionDto>());
   const feedback = useDatasheetFeedback();
   const f = sheet.financial;
   const [year, setYear] = useState<string>("all");
@@ -262,25 +265,25 @@ export function MonitoringPanel({
   const rowLabel = (t: TransactionDto) => t.reference ?? t.date;
 
   /** One cell, sent with the rest of the transaction as it is (the sheet's update action). */
-  const saveCell = async (
-    t: TransactionDto,
-    column: DataViewColumn<TransactionDto>,
-    value: string,
-  ) => {
-    const next = withTransactionCell(t, column.edit!.field, value, f.startMonth);
-    const result = await updateTransactionAction({
-      transactionId: t.id,
-      rowVer: t.rowVer,
-      ...transactionValues(next, f.startMonth),
+  const saveCell = (t: TransactionDto, column: DataViewColumn<TransactionDto>, value: string) =>
+    queuedCellSave(rowSaves, t.id, t, async (latest) => {
+      const next = withTransactionCell(latest, column.edit!.field, value, f.startMonth);
+      const result = await answered(() =>
+        updateTransactionAction({
+          transactionId: latest.id,
+          rowVer: latest.rowVer,
+          ...transactionValues(next, f.startMonth),
+        }),
+      );
+      if (!result.ok) {
+        feedback.failed(result.error, column.header);
+        return refusalOutcome(result.error);
+      }
+      const written = { ...next, rowVer: result.data.rowVer };
+      keepTransaction(written);
+      feedback.saved(column.header);
+      return written;
     });
-    if (!result.ok) {
-      feedback.failed(result.error, column.header);
-      return false;
-    }
-    keepTransaction({ ...next, rowVer: result.data.rowVer });
-    feedback.saved(column.header);
-    return true;
-  };
 
   const addTransaction = async (draft: Record<string, string>): Promise<ActionResult<unknown>> => {
     const result = await createTransactionAction(newTransactionValues(draft));

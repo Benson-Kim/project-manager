@@ -3,6 +3,7 @@ import { messages } from "@/lib/messages";
 import {
   addCard,
   computeLanes,
+  lanesKey,
   laneCards,
   moveCard,
   reconcile,
@@ -311,5 +312,29 @@ describe("placeNewCards", () => {
     const ys = [key(1), key(3)].map((each) => points.get(each)?.y ?? Number.NaN);
     expect(ys[0]).toBe(LANE_HEADER_BLOCK);
     expect(ys[1]).toBeGreaterThan(ys[0] + NODE_HEIGHT + LANE_HEADER_BLOCK);
+  });
+});
+
+describe("lanesKey", () => {
+  const lanes = {
+    lanes: [{ id: "lane-1", name: "REQ-1 Scope " }],
+    assignment: { "Requirement:1": "lane-1", "Requirement:2": "lane-1" },
+    issued: 1,
+  };
+
+  it("is the same for the document as sent and as read back", () => {
+    const readBack = {
+      issued: 1,
+      assignment: { "Requirement:2": "lane-1", "Requirement:1": "lane-1" },
+      lanes: [{ name: "REQ-1 Scope", id: "lane-1" }],
+    };
+    expect(lanesKey(readBack)).toBe(lanesKey(lanes));
+  });
+
+  it("differs once a lane is renamed, and for the free layout", () => {
+    expect(lanesKey({ ...lanes, lanes: [{ id: "lane-1", name: "Other" }] })).not.toBe(
+      lanesKey(lanes),
+    );
+    expect(lanesKey(null)).toBeNull();
   });
 });

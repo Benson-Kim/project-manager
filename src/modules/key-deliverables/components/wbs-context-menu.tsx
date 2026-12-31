@@ -10,6 +10,7 @@ import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { useCrossLinkMenu } from "@/modules/cross-links/components/context-menu-bridge";
 import { isSameEndpoint } from "@/modules/cross-links/schemas/location";
 import type { WbsNode } from "../schemas/wbs";
+import { datesText } from "./gantt-dates";
 
 const W = keyDeliverablesMessages.wbs;
 
@@ -292,7 +293,9 @@ export function WbsContextMenu({
           </p>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted tabular-nums">
             <span>
-              {dated ? W.dateRange(formatDate(node.start!), formatDate(node.end!)) : W.noDates}
+              {dated
+                ? W.dateRange(formatDate(node.start!), formatDate(node.end!))
+                : datesText(node.start, node.end)}
             </span>
             {current ? (
               <span

@@ -36,6 +36,7 @@ import {
   statusColor,
   storedNote,
   type WbsItem,
+  typedRowVer,
 } from "../schemas/wbs";
 
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -735,5 +736,23 @@ describe("milestones (what usp_KeyDeliverable_SetMilestone does)", () => {
         true,
       ),
     ).toEqual({ start: d("2026-02-03"), end: d("2026-02-03") });
+  });
+});
+
+describe("typedRowVer", () => {
+  const now = item(1, null, 1, { name: "Theirs", budget: 10.5, rowVer: 9 });
+  const opened = (value: string) => ({ rowVer: 5, value });
+
+  it("is the item's version when nothing was typed over", () => {
+    expect(typedRowVer(now)).toBe(9);
+    expect(typedRowVer(now, { field: "name", opened: opened("Theirs ") })).toBe(9);
+    expect(typedRowVer(now, { field: "budget", opened: opened("10.50") })).toBe(9);
+    expect(typedRowVer(now, { field: "percentComplete", opened: opened("") })).toBe(9);
+  });
+
+  it("is the version from when typing began once that value changed", () => {
+    expect(typedRowVer(now, { field: "name", opened: opened("Mine") })).toBe(5);
+    expect(typedRowVer(now, { field: "budget", opened: opened("") })).toBe(5);
+    expect(typedRowVer(now, { field: "start", opened: opened("2026-01-01") })).toBe(5);
   });
 });

@@ -443,8 +443,7 @@ export function buildExceptionDraft(sources: ReportSources): ReportBody {
   return {
     reportType: "EXR",
     overview: overviewFor("EXR"),
-    exceptionTitle:
-      sources.stage === null ? "" : `${sources.stage.name} is forecast outside tolerance`,
+    exceptionTitle: sources.stage === null ? "" : `${sources.stage.name} is near or over tolerance`,
     cause: "",
     consequences: "",
     options: "",

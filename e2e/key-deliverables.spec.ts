@@ -2059,3 +2059,39 @@ test("Gantt critical path: highlights critical chain and arrow, leaves slack out
     await expect(page.getByTestId("wbs-saving")).toBeHidden({ timeout: 15_000 });
   }
 });
+
+test("WBS details panel: a name that was not saved stays in its box and is sent again", async ({
+  page,
+}) => {
+  test.slow();
+  const name = `E2E kept ${Date.now()}`;
+  await page.goto("/projects/2/deliverables/gantt?view=wbs");
+  await closeAlarmToast(page);
+  await showBoxDetails(page);
+  await page.getByTestId("wbs-add").click();
+  const field = page.locator("input:focus");
+  await expect(field).toHaveValue(W.newItemName, { timeout: 15_000 });
+  await field.fill(name);
+  await field.press("Enter");
+  const item = page
+    .getByTestId("wbs-diagram")
+    .getByRole("treeitem", { name: new RegExp(escapeRegExp(name)) });
+  await expect(page.getByTestId("wbs-saving")).toBeHidden({ timeout: 15_000 });
+  await selectBox(page.getByTestId(`wbs-box-${await item.getAttribute("data-wbs-box")}`));
+
+  const box = page.getByTestId("wbs-details-panel").getByTestId("wbs-details-name");
+  await page.route("**/deliverables/**", (route) =>
+    route.request().headers()["next-action"] ? route.abort() : route.fallback(),
+  );
+  await box.fill(`${name} typed`);
+  await box.blur();
+  await expect(page.getByTestId("toast-error").first()).toBeVisible();
+  await expect(box).toHaveValue(`${name} typed`);
+
+  await page.unroute("**/deliverables/**");
+  await box.press("Enter");
+  await expect(item).toHaveAccessibleName(new RegExp(escapeRegExp(`${name} typed`)));
+  await expect(page.getByTestId("wbs-saving")).toBeHidden({ timeout: 15_000 });
+  await page.reload();
+  await expect(item).toHaveAccessibleName(new RegExp(escapeRegExp(`${name} typed`)));
+});

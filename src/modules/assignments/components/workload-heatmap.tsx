@@ -11,7 +11,14 @@ import {
   assignments as assignmentsMessages,
   capacity as capacityMessages,
 } from "@/lib/messages/projects";
-import { formatHours, type HeatmapRow } from "../heatmap";
+import {
+  formatHours,
+  totalHoursOf,
+  type HeatmapProjectRow,
+  type HeatmapRow,
+  type WeekLoad,
+  type WeekShare,
+} from "../heatmap";
 import type { WorkloadBand, WorkloadCell } from "../schemas/workload";
 
 const C = capacityMessages;
@@ -28,16 +35,19 @@ const BAND_TONE: Record<WorkloadBand, OptionColor> = {
 /**
  * Person by week: what each person can give against what their work asks for. A row opens to
  * the projects behind the hours; work on projects the reader cannot open is one "Other
- * commitments" row, hours only. Rebalance lists a person's hours by project, each a way in to
- * the project where the work can be handed on.
+ * projects" row, with hours and a count and no names. Rebalance lists a person's hours by
+ * project, each a way in to the project where the work can be handed on.
  */
 export function WorkloadHeatmap({
   weeks,
   rows,
+  currentProjectId = null,
   testId = "workload-heatmap",
 }: {
   weeks: readonly string[];
   rows: readonly HeatmapRow[];
+  /** Set on a project's own page, where the figures are read against that project. */
+  currentProjectId?: number | null;
   testId?: string;
 }) {
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
@@ -89,7 +99,10 @@ export function WorkloadHeatmap({
               return (
                 <Fragment key={row.personId}>
                   <tr className="border-b border-line" data-testid="workload-person">
-                    <th scope="row" className="px-3 py-1 text-left font-normal">
+                    <th
+                      scope="row"
+                      className="max-w-56 px-3 py-1 text-left font-normal break-words"
+                    >
                       <button
                         type="button"
                         aria-expanded={expanded}
@@ -106,7 +119,12 @@ export function WorkloadHeatmap({
                       </button>
                     </th>
                     {row.cells.map((cell, i) => (
-                      <HeatCell key={weeks[i]} cell={cell} />
+                      <HeatCell
+                        key={weeks[i]}
+                        cell={cell}
+                        share={row.shares[i] ?? null}
+                        onProjectPage={currentProjectId !== null}
+                      />
                     ))}
                     <td className="px-2 py-1 text-right">
                       <button
@@ -122,27 +140,12 @@ export function WorkloadHeatmap({
                   </tr>
                   {expanded
                     ? row.projects.map((project) => (
-                        <tr
-                          key={`${row.personId}:${project.projectId ?? "other"}`}
-                          className="border-b border-line bg-surface-sunken text-xs"
-                          data-testid="workload-project"
-                        >
-                          <th scope="row" className="py-1 pr-3 pl-8 text-left font-normal">
-                            {project.projectId === null ? (
-                              <span className="text-ink-muted">{C.otherCommitments}</span>
-                            ) : (
-                              <ProjectLink projectId={project.projectId} className="text-accent">
-                                {project.projectName}
-                              </ProjectLink>
-                            )}
-                          </th>
-                          {project.hours.map((hours, i) => (
-                            <td key={weeks[i]} className="px-2 py-1 text-right tabular-nums">
-                              {hours > 0 ? assignmentsMessages.hours(formatHours(hours)) : ""}
-                            </td>
-                          ))}
-                          <td />
-                        </tr>
+                        <ProjectRow
+                          key={`${row.personId}:${project.key}`}
+                          project={project}
+                          weeks={weeks}
+                          currentProjectId={currentProjectId}
+                        />
                       ))
                     : null}
                 </Fragment>
@@ -159,21 +162,105 @@ export function WorkloadHeatmap({
         title={rebalancing ? C.rebalanceFor(rebalancing.displayName) : ""}
         description={C.rebalanceIntro}
       >
-        {rebalancing ? <RebalanceList row={rebalancing} /> : null}
+        {rebalancing ? (
+          <RebalanceList row={rebalancing} currentProjectId={currentProjectId} />
+        ) : null}
       </Sheet>
     </>
   );
 }
 
-function HeatCell({ cell }: { cell: WorkloadCell | null }) {
+const hoursText = (hours: number | null) =>
+  hours === null ? C.noEstimate : assignmentsMessages.hours(formatHours(hours));
+
+const weekText = (project: HeatmapProjectRow, week: WeekLoad) =>
+  project.kind === "hidden"
+    ? C.inProjects(hoursText(week.hours), week.projects)
+    : hoursText(week.hours);
+
+/** What a cell says about projects beyond the one the reader has in mind, if anything. */
+function shareText(share: WeekShare | null, onProjectPage: boolean) {
+  if (!share) return null;
+  if (!onProjectPage) return share.projects > 1 ? C.acrossProjects(share.projects) : null;
+  if (share.otherProjects === 0) return null;
+  const hours = share.otherHours ? formatHours(share.otherHours) : null;
+  return C.includesOther(share.otherProjects, hours);
+}
+
+function ProjectName({
+  project,
+  currentProjectId,
+  className,
+}: {
+  project: HeatmapProjectRow;
+  currentProjectId: number | null;
+  className: string;
+}) {
+  if (project.projectId === null)
+    return (
+      <span className="text-ink-muted">
+        {project.kind === "hidden" ? C.otherProjects : C.otherWork}
+      </span>
+    );
+  return (
+    <>
+      <ProjectLink projectId={project.projectId} className={className}>
+        {project.projectName}
+      </ProjectLink>
+      {project.projectId === currentProjectId ? (
+        <span className="text-ink-muted"> {C.thisProject}</span>
+      ) : null}
+    </>
+  );
+}
+
+export function ProjectRow({
+  project,
+  weeks,
+  currentProjectId,
+}: {
+  project: HeatmapProjectRow;
+  weeks: readonly string[];
+  currentProjectId: number | null;
+}) {
+  return (
+    <tr className="border-b border-line bg-surface-sunken text-xs" data-testid="workload-project">
+      <th scope="row" className="max-w-56 py-1 pr-3 pl-8 text-left font-normal break-words">
+        <ProjectName
+          project={project}
+          currentProjectId={currentProjectId}
+          className="text-accent"
+        />
+      </th>
+      {project.weeks.map((week, i) => (
+        <td key={weeks[i]} className="px-2 py-1 text-right tabular-nums">
+          {week ? weekText(project, week) : ""}
+        </td>
+      ))}
+      <td />
+    </tr>
+  );
+}
+
+function HeatCell({
+  cell,
+  share,
+  onProjectPage,
+}: {
+  cell: WorkloadCell | null;
+  share: WeekShare | null;
+  onProjectPage: boolean;
+}) {
   if (!cell) return <td className="px-2 py-1" />;
   const tone = TONES[BAND_TONE[cell.band]].fill;
+  const projects = shareText(share, onProjectPage);
   return (
     <td className={`px-2 py-1 align-top ${tone}`} data-band={cell.band}>
       <span className="block text-xs font-semibold">{C.bands[cell.band]}</span>
       <span className="block text-xs tabular-nums">
         {C.load(formatHours(cell.demandHours), formatHours(cell.capacityHours))}
       </span>
+      {projects ? <span className="block text-xs">{projects}</span> : null}
       {cell.actualHours > 0 ? (
         <span className="block text-xs tabular-nums">
           {C.logged(formatHours(cell.actualHours))}
@@ -186,33 +273,39 @@ function HeatCell({ cell }: { cell: WorkloadCell | null }) {
   );
 }
 
-function RebalanceList({ row }: { row: HeatmapRow }) {
-  const projects = row.projects
-    .map((project) => ({ ...project, total: project.hours.reduce((sum, h) => sum + h, 0) }))
-    .filter((project) => project.total > 0);
-  if (projects.length === 0) return <p className="text-sm text-ink-muted">{C.noProjects}</p>;
+export function RebalanceList({
+  row,
+  currentProjectId,
+}: {
+  row: HeatmapRow;
+  currentProjectId: number | null;
+}) {
+  if (row.projects.length === 0) return <p className="text-sm text-ink-muted">{C.noProjects}</p>;
   return (
     <ul
       className="m-0 flex list-none flex-col divide-y divide-line p-0"
       data-testid="rebalance-list"
     >
-      {projects.map((project) => (
-        <li
-          key={project.projectId ?? "other"}
-          className="flex min-h-control items-center justify-between gap-3 py-2 text-sm"
-        >
-          {project.projectId === null ? (
-            <span className="text-ink-muted">{C.otherCommitments}</span>
-          ) : (
-            <ProjectLink projectId={project.projectId} className="font-medium text-accent">
-              {project.projectName}
-            </ProjectLink>
-          )}
-          <span className="tabular-nums text-ink-muted">
-            {C.totalHours(formatHours(project.total))}
-          </span>
-        </li>
-      ))}
+      {row.projects.map((project) => {
+        const total = totalHoursOf(project);
+        return (
+          <li
+            key={project.key}
+            className="flex min-h-control items-center justify-between gap-3 py-2 text-sm"
+          >
+            <span className="min-w-0 break-words">
+              <ProjectName
+                project={project}
+                currentProjectId={currentProjectId}
+                className="font-medium text-accent"
+              />
+            </span>
+            <span className="shrink-0 tabular-nums text-ink-muted">
+              {total === null ? C.noEstimate : C.totalHours(formatHours(total))}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

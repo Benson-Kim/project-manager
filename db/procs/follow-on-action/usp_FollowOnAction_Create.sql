@@ -18,7 +18,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_FollowOnAction_Create
     @HandoverNotes NVARCHAR(MAX) = NULL,
     -- The key a transfer file gave the row; NULL takes a fresh one. It is written here only.
     @ExportUid     UNIQUEIDENTIFIER = NULL,
-    @ActorUserId   INT
+    @ActorUserId   INT,
+    @OwnerPersonId INT           = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -56,11 +57,16 @@ BEGIN
                          AND ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:That issue was not found in this project', 1;
 
+    -- A transfer file's name two people share is kept as text rather than refusing the file.
+    DECLARE @FromFile BIT = CASE WHEN @ExportUid IS NULL THEN 0 ELSE 1 END;
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @AssignedOwner OUTPUT, @ActorUserId = @ActorUserId,
+         @KeepText = 1, @KeepAmbiguous = @FromFile;
+
     INSERT INTO app.FollowOnAction
-        ([ProjectId], StageId, RiskIssueId, Title, [Description], AssignedOwner, TargetDate,
+        (OwnerPersonId, [ProjectId], StageId, RiskIssueId, Title, [Description], AssignedOwner, TargetDate,
          [Status], HandoverNotes, ExportUid, CreatedAtUtc, CreatedBy)
     VALUES
-        (@ProjectId, @StageId, @RiskIssueId, TRIM(@Title), @Description, @AssignedOwner,
+        (@OwnerPersonId, @ProjectId, @StageId, @RiskIssueId, TRIM(@Title), @Description, @AssignedOwner,
          @TargetDate, @Status, @HandoverNotes, ISNULL(@ExportUid, NEWID()), @Now, @ActorUserId);
 
     DECLARE @FollowOnActionId INT = SCOPE_IDENTITY();
@@ -72,6 +78,8 @@ BEGIN
                     TargetDate, [Status]
              FROM app.FollowOnAction WHERE FollowOnActionId = @FollowOnActionId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
+
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.FollowOnAction', @EntityId = @FollowOnActionId;
 
     COMMIT;
 
@@ -89,7 +97,8 @@ BEGIN
            f.HandoverNotes,
            f.CreatedAtUtc,
            f.UpdatedAtUtc,
-           CAST(f.RowVer AS BIGINT) AS RowVer
+           CAST(f.RowVer AS BIGINT) AS RowVer,
+           f.OwnerPersonId
     FROM app.FollowOnAction AS f
     LEFT JOIN app.ProjectStage s ON s.StageId = f.StageId AND s.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = f.RiskIssueId AND r.IsDeleted = 0

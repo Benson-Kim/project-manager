@@ -27,6 +27,7 @@ import {
   type WbsNode,
   type WbsRequirement,
 } from "../schemas/wbs";
+import type { Followed } from "@/lib/edit-row-version";
 import { DraftInput } from "./draft-input";
 import { requirementTally } from "./gantt-layout";
 import { RequirementMore } from "./wbs-requirement-more";
@@ -47,12 +48,16 @@ export interface AddMore {
 export interface RequirementHandlers {
   /** The cascade only adds solution types: a need is never allocated to a deliverable. */
   add: (itemId: number, text: string, type: SolutionType, more?: AddMore) => void;
-  edit: (id: number, text: string) => void;
+  edit: (id: number, text: string, opened: Followed<number, string>) => void;
   setMet: (id: number, met: boolean) => void;
   /** null clears it. */
   setMoscow: (id: number, moscow: MoSCoW | null) => void;
   /** Criteria, estimate and owner, saved together. */
-  setPlanning: (id: number, planning: RequirementPlanning) => void;
+  setPlanning: (
+    id: number,
+    planning: RequirementPlanning,
+    opened: WbsRequirement,
+  ) => Promise<boolean>;
   /** -1 up, 1 down, within one deliverable's list. */
   move: (itemId: number, id: number, delta: -1 | 1) => void;
   /** Takes the requirement off this one deliverable; it stays in the register (ADR-0037). */
@@ -135,7 +140,7 @@ export function RequirementControls({
         canEdit={access.canEdit}
         className={iconButton}
         onMoscow={(moscow) => on.setMoscow(requirement.id, moscow)}
-        onPlanning={(planning) => on.setPlanning(requirement.id, planning)}
+        onPlanning={(planning, opened) => on.setPlanning(requirement.id, planning, opened)}
       />
       {access.canEdit && count > 1 ? (
         <>
@@ -458,12 +463,13 @@ function RequirementText({
         autoFocus
         aria-label={W.editRequirement(requirement.text)}
         value={requirement.text}
+        rowVer={requirement.rowVer}
         maxLength={MAX_REQUIREMENT_LENGTH}
-        onCommit={(next) => {
+        onCommit={(next, opened) => {
           const value = next.trim();
           if (!value || sent.current === value) return;
           sent.current = value;
-          on.edit(requirement.id, value);
+          on.edit(requirement.id, value, opened);
         }}
         onSettle={() => setEditing(false)}
         onBlur={() => setEditing(false)}

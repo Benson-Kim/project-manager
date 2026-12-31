@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
+import { sectionMarkers } from "../src/lib/messages/projects";
 import { closeAlarmToast } from "./support/alarms";
 import { expectListed } from "./support/datasheet";
 import { expectFocusOnInvalid } from "./support/form";
@@ -545,4 +546,238 @@ test("financing: the PO / Requisition and Requisition dropdowns replace the swit
   await expect(saved.getByLabel(P.requisitionStatus, { exact: true })).toHaveValue(
     "Sent for Approval",
   );
+});
+
+test("project menu markers: a page reads as looked at once it has been opened", async ({
+  page,
+}) => {
+  await page.goto("/projects/2");
+  const nav = page.getByRole("navigation", { name: messages.projects.sectionsNav });
+  const strategy = nav.getByRole("button", {
+    name: messages.projects.sectionGroups.strategy,
+    exact: true,
+  });
+  await strategy.click();
+  const overview = page
+    .getByRole("group", { name: messages.projects.sectionGroups.strategy })
+    .getByRole("link", { name: messages.projects.charterSection, exact: true });
+  await expect(overview.locator('[data-marker="seen"]')).toBeVisible({ timeout: 15_000 });
+  await expect(overview).toHaveAccessibleDescription(sectionMarkers.page.seen);
+});
+
+test("project menu markers: the same person back the same day keeps the tick", async ({
+  page,
+  context,
+}) => {
+  const openStrategy = async () => {
+    const group = messages.projects.sectionGroups.strategy;
+    await page
+      .getByRole("navigation", { name: messages.projects.sectionsNav })
+      .getByRole("button", { name: group, exact: true })
+      .click();
+    return page
+      .getByRole("group", { name: group })
+      .getByRole("link", { name: messages.projects.charterSection, exact: true });
+  };
+
+  await page.goto("/projects/2");
+  await expect((await openStrategy()).locator('[data-marker="seen"]')).toBeVisible({
+    timeout: 15_000,
+  });
+
+  // The session is put aside, not signed out: signing out would revoke it for every other spec.
+  // The sign-in page clears the browser's stored state just as signing out does.
+  const cookies = await context.cookies();
+  await page.evaluate(() => localStorage.setItem("pm.quickCalculator", "probe"));
+  await context.clearCookies();
+  await context.addCookies(cookies.filter((cookie) => cookie.name === "pm-run"));
+  await page.goto("/login");
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("pm.quickCalculator")))
+    .toBeNull();
+
+  await context.addCookies(cookies);
+  // Another page, so the overview's tick can only come from before.
+  await page.goto("/projects/2/objectives");
+  const overview = await openStrategy();
+  await expect(overview.locator('[data-marker="seen"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("marker-key")).toContainText(sectionMarkers.key.seen);
+});
+
+test.describe("a health colour on a row only partly on screen", () => {
+  test.use({ viewport: { width: 1366, height: 420 } });
+
+  // Rows are served before the page answers to keys and presses, so wait until it does.
+  async function openProjects(page: Page, view: "list" | "grid"): Promise<void> {
+    await page.goto(`/projects?view=${view}`);
+    await closeAlarmToast(page);
+    const record = page.locator('[data-cl-anchor="record"]').first();
+    await expect
+      .poll(() =>
+        record.evaluate((el) => Object.keys(el).some((key) => key.startsWith("__reactProps"))),
+      )
+      .toBe(true);
+  }
+
+  test("opens its reasons without moving the list or leaving it", async ({ page }) => {
+    await openProjects(page, "list");
+    await page.getByRole("button", { name: messages.governance.portfolio.showHealth }).click();
+    const trigger = page.getByTestId("health-causes-open");
+    await expect(trigger.first()).toBeVisible();
+    const scroller = page.locator("table").first().locator("..");
+    const point = await scroller.evaluate((box) => {
+      const bottom = box.getBoundingClientRect().top + box.clientHeight;
+      const buttons = [...box.querySelectorAll('[data-testid="health-causes-open"]')];
+      const target = buttons.find((b) => b.getBoundingClientRect().bottom > bottom) ?? buttons[1]!;
+      box.scrollTop += target.getBoundingClientRect().top - (bottom - 12);
+      const at = target.getBoundingClientRect();
+      return { x: at.left + at.width / 2, y: at.top + 6, scrolled: box.scrollTop };
+    });
+    await page.mouse.click(point.x, point.y);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page).toHaveURL(/\/projects\?view=list/);
+    expect(await scroller.evaluate((box) => box.scrollTop)).toBe(point.scrolled);
+  });
+
+  test("moves the list no further than the dropdown that is pressed", async ({ page }) => {
+    await openProjects(page, "list");
+    const dropdowns = page.locator("table tbody tr td select");
+    await expect(dropdowns.first()).toBeVisible();
+    const scroller = page.locator("table").first().locator("..");
+    const point = await scroller.evaluate((box) => {
+      const bottom = box.getBoundingClientRect().top + box.clientHeight;
+      const all = [...box.querySelectorAll("tbody tr td:nth-child(2) select")];
+      const target = all.find((s) => s.getBoundingClientRect().bottom > bottom) ?? all[1]!;
+      box.scrollTop += target.getBoundingClientRect().top - (bottom - 12);
+      const at = target.getBoundingClientRect();
+      const hidden = Math.max(0, at.bottom - bottom);
+      return { x: at.left + at.width / 2, y: at.top + 6, scrolled: box.scrollTop, hidden };
+    });
+    await page.mouse.click(point.x, point.y);
+    // The browser itself shows the rest of a dropdown it focuses; the list moves no further.
+    const moved = (await scroller.evaluate((box) => box.scrollTop)) - point.scrolled;
+    expect(moved).toBeGreaterThanOrEqual(0);
+    expect(moved).toBeLessThanOrEqual(point.hidden + 1);
+    await expect(page.locator("table tbody select:focus")).toHaveCount(1);
+    await expect(page).toHaveURL(/\/projects\?view=list/);
+  });
+
+  test("opens its reasons from a card without moving the page", async ({ page }) => {
+    await openProjects(page, "grid");
+    await page.getByRole("button", { name: messages.governance.portfolio.showHealth }).click();
+    const triggers = page.getByTestId("health-causes-open");
+    await expect(triggers.first()).toBeVisible();
+    const point = await triggers.last().evaluate((target) => {
+      let box = target.parentElement!;
+      while (
+        box !== document.documentElement &&
+        !(
+          box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)
+        )
+      ) {
+        box = box.parentElement!;
+      }
+      const bottom = Math.min(box.getBoundingClientRect().bottom, window.innerHeight);
+      box.scrollTop += target.getBoundingClientRect().top - (bottom - 12);
+      const at = target.getBoundingClientRect();
+      return { x: at.left + at.width / 2, y: at.top + 6, top: at.top };
+    });
+    await page.mouse.click(point.x, point.y);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page).toHaveURL(/\/projects\?view=grid/);
+    expect((await triggers.last().boundingBox())?.y).toBeCloseTo(point.top, 0);
+  });
+
+  test("arrow keys still bring the next row into view", async ({ page }) => {
+    await openProjects(page, "list");
+    const rows = page.locator('table tbody tr[data-cl-anchor="record"]');
+    const scroller = page.locator("table").first().locator("..");
+    // Low enough that the few seeded projects do not all fit.
+    await scroller.evaluate((box) => {
+      box.style.minHeight = "0";
+      box.style.maxHeight = "130px";
+    });
+    await rows.first().focus();
+    const count = Math.min(await rows.count(), 8);
+    for (let next = 1; next < count; next += 1) {
+      await page.keyboard.press("ArrowDown");
+      await expect(rows.nth(next)).toHaveAttribute("data-active", "true");
+      // By height alone: the table can be wider than its box, which hides part of every row.
+      await expect
+        .poll(() =>
+          rows.nth(next).evaluate((row) => {
+            const box = row.closest("table")!.parentElement!;
+            const top = box.getBoundingClientRect().top;
+            const bottom = Math.min(top + box.clientHeight, window.innerHeight);
+            const at = row.getBoundingClientRect();
+            return (Math.min(at.bottom, bottom) - Math.max(at.top, top)) / at.height;
+          }),
+        )
+        .toBeGreaterThan(0.9);
+    }
+    expect(await scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
+  });
+});
+
+test.describe("names of the built-in project fields", () => {
+  test.describe.configure({ mode: "default" });
+  const P = messages.projects;
+  const N = P.fieldNames;
+
+  const openNames = async (page: Page) => {
+    await page.getByRole("button", { name: N.rename }).press("Enter");
+    const dialog = page.getByRole("dialog", { name: N.rename });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  };
+
+  test.describe("for a project manager", () => {
+    test.afterEach(async ({ page }) => {
+      await page.goto("/projects/new");
+      const dialog = await openNames(page);
+      const renamed = dialog.getByRole("button", { name: N.useOriginal });
+      if ((await renamed.count()) === 0) return;
+      while ((await renamed.count()) > 0) await renamed.first().click();
+      await dialog.getByRole("button", { name: N.save }).click();
+      await expect(dialog).toBeHidden();
+    });
+
+    test("a rename by keyboard shows at once, keeps what was typed and stays after a reload", async ({
+      page,
+    }) => {
+      const name = `E2E field names ${Date.now()}`;
+      const renamed = `Design office ${Date.now()}`;
+      await page.setViewportSize({ width: 375, height: 740 });
+      await page.goto("/projects/new");
+      await page.getByLabel(P.name).fill(name);
+
+      const dialog = await openNames(page);
+      const results = await new AxeBuilder({ page }).analyze();
+      const serious = results.violations.filter((v) =>
+        ["serious", "critical"].includes(v.impact ?? ""),
+      );
+      expect(serious).toEqual([]);
+      await dialog.getByLabel(P.flagDo, { exact: true }).fill(renamed);
+      await dialog.getByLabel(P.flagDo, { exact: true }).press("Enter");
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole("button", { name: N.rename })).toBeFocused();
+
+      await expect(page.getByLabel(P.name)).toHaveValue(name);
+      await page.getByRole("switch", { name: renamed }).check();
+      await page.getByTestId("project-save").click();
+      await page.waitForURL(/\/projects\/\d+/);
+      await page.reload();
+      await expect(page.getByRole("switch", { name: renamed })).toBeChecked();
+    });
+  });
+
+  test.describe("for someone who may only read", () => {
+    test.use({ storageState: "e2e/.auth/viewer.json" });
+
+    test("there is no rename button", async ({ page }) => {
+      await page.goto("/projects/2");
+      await expect(page.getByTestId("project-form")).toBeVisible();
+      await expect(page.getByRole("button", { name: N.rename })).toHaveCount(0);
+    });
+  });
 });

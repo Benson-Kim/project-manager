@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -19,8 +18,10 @@ import {
   projectTemplates as projectTemplatesMessages,
   projects as projectsMessages,
 } from "@/lib/messages/projects";
-import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import { personColumn } from "@/modules/people/components/person-cell";
+import { personCellSaver, pickedPeople } from "@/modules/people/schemas/person-ref";
 import { ProjectHealthBadges } from "@/components/ui/project-health-badges";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import type { PortfolioProjectRow } from "@/modules/governance/schemas/portfolio";
 
 import { createProjectAction, updateProjectAction } from "../actions";
@@ -96,6 +97,7 @@ export const projectColumns: DataViewColumn<Row>[] = [
     placeholder: P.name,
     maxLength: 255,
     editable: () => false,
+    clamp: true,
     render: (r) => (
       <span className="inline-flex flex-wrap items-center gap-1.5">
         <ProjectLink projectId={r.ProjectId} className="font-medium text-accent">
@@ -140,12 +142,10 @@ export const projectColumns: DataViewColumn<Row>[] = [
     placeholder: P.priority,
     render: (r) => <PriorityBadge value={r.ProjectPriority} />,
   }),
-  textColumn({
+  personColumn(PROJECT_MANAGER, {
     key: "ProjectManager",
     header: projectsMessages.manager,
     priority: 2,
-    field: PROJECT_MANAGER.field,
-    value: PROJECT_MANAGER.label,
     placeholder: P.manager,
     maxLength: 255,
     render: (r) => <ManagerName row={r} />,
@@ -245,7 +245,7 @@ export function ProjectsView({
   filtersActive: boolean;
   newProjectAction?: React.ReactNode;
 }) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const [showHealth, setShowHealth] = useState(false);
   const health = useMemo(
     () => new Map((portfolioHealth ?? []).map((row) => [row.ProjectId, row])),
@@ -295,7 +295,9 @@ export function ProjectsView({
       datasheet={{
         canEditRow,
         saveCell: saveProjectCell,
-        addRow: canCreate ? { add: (values) => createProjectAction(values) } : undefined,
+        addRow: canCreate
+          ? { add: (values) => createProjectAction(pickedPeople(values, PROJECT_MANAGER)) }
+          : undefined,
       }}
       renderToolbar={(viewToggle) => (
         <ProjectsToolbar>

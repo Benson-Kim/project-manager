@@ -1,11 +1,12 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { BinIcon } from "@/components/ui/action-icons";
 import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/form/inputs";
 import { DeleteRecordDialog, useRecordDialogs } from "@/components/ui/record-dialogs";
 import { RecordSwitcher, type SwitcherSlots } from "@/components/ui/record-switcher";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { actions as actionsMessages, rowActions } from "@/lib/messages/common";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
 import { deleteCanvasAction } from "../../actions";
@@ -35,7 +36,7 @@ export function CanvasPicker({
   middle,
   end,
 }: CanvasPickerProps & SwitcherSlots) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const { show, close, dialog } = useRecordDialogs<"new" | "edit" | "delete">();
@@ -119,7 +120,7 @@ export function CanvasPicker({
         <>
           <Dialog {...dialog("edit")} title={M.editCanvas}>
             <CanvasForm
-              key={`${current.RequirementCanvasId}:${current.RowVer}`}
+              key={current.RequirementCanvasId}
               projectId={projectId}
               deliverableOptions={deliverableOptions}
               canvas={current}

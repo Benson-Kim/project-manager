@@ -173,6 +173,37 @@ describe("isOverdue", () => {
   });
 });
 
+describe("isOverdue with a percent", () => {
+  it("does not call finished work overdue, whatever its status says", () => {
+    const now = new Date("2026-10-01T12:00:00Z");
+    expect(isOverdue(new Date("2026-09-01"), "In Progress", now, 100)).toBe(false);
+    expect(isOverdue(new Date("2026-09-01"), "In Progress", now, 99.5)).toBe(true);
+    expect(isOverdue(new Date("2026-09-01"), "In Progress", now, null)).toBe(true);
+  });
+});
+
+describe("an item shown without a start", () => {
+  const update = { projectId: "2", keyRequirement: "R", keyDeliverableId: "1", rowVer: "1" };
+
+  it("can be saved while its start stays blank, but a start that was there cannot be cleared", () => {
+    const kept = updateKeyDeliverableFormSchema.safeParse({
+      ...update,
+      startDate: "",
+      startDateWas: "",
+    });
+    expect(kept.data?.startDate).toBeNull();
+    const cleared = updateKeyDeliverableFormSchema.safeParse({
+      ...update,
+      startDate: "",
+      startDateWas: "2026-09-01",
+    });
+    expect(cleared.error?.issues.map((i) => i.path)).toEqual([["startDate"]]);
+    expect(updateKeyDeliverableFormSchema.safeParse({ ...update, startDate: "" }).success).toBe(
+      false,
+    );
+  });
+});
+
 describe("deliverable dates in order", () => {
   const base = { projectId: "2", keyRequirement: "R", startDate: "2026-09-01" };
   const update = { ...base, keyDeliverableId: "1", rowVer: "1" };

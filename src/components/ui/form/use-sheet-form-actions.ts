@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/action";
 import { conflictRecovery, errors, feedback } from "@/lib/messages/common";
@@ -12,6 +12,7 @@ import type { VersionBook } from "@/lib/undo/steps";
 import { usePageHistory } from "@/components/undo/page-history";
 import type { ConflictRecovery } from "@/components/ui/conflict-recovery";
 import type { useZodForm } from "./use-zod-form";
+import { useSingleSave } from "./use-single-save";
 import { useFormRecovery } from "./use-form-recovery";
 import { notifySaved } from "@/lib/cross-window";
 
@@ -70,7 +71,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
 }) {
   const pageHistory = usePageHistory();
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -200,7 +201,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
         try {
           result = isEdit ? await updateAction(data) : await createAction(data);
         } catch {
-          setSummary(errors.INTERNAL);
+          setSummary(errors.notReached);
           return;
         }
 
@@ -238,6 +239,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
       pageHistory,
       track,
       markClean,
+      startTransition,
     ],
   );
 
@@ -250,7 +252,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
           result = await deleteAction(args);
         } catch {
           setConfirmDelete(false);
-          setSummary(errors.INTERNAL);
+          setSummary(errors.notReached);
           return;
         }
         if (result.ok) {
@@ -267,7 +269,7 @@ export function useSheetFormActions<TCreate, TUpdate, TDelete = void>({
         }
       });
     },
-    [deleteAction, onSuccess, router, confirm, markClean],
+    [deleteAction, onSuccess, router, confirm, markClean, startTransition],
   );
 
   return {

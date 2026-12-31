@@ -15,7 +15,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Note_Update
     @TagsJson        NVARCHAR(1000) = NULL,
     @VisibilityScope VARCHAR(10)    = NULL,
     @RowVer          BIGINT,
-    @ActorUserId     INT
+    @ActorUserId     INT,
+    @OwnerPersonId   INT            = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -77,6 +78,12 @@ BEGIN
        )
         THROW 50003, N'FORBIDDEN_ROW:External members cannot mark items internal', 1;
 
+    DECLARE @OldOwnerPersonId INT, @OldOwnerName NVARCHAR(255);
+    SELECT @OldOwnerPersonId = OwnerPersonId, @OldOwnerName = [OwnerName]
+    FROM app.Note WHERE NoteId = @NoteId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @OwnerName OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldOwnerPersonId, @StoredText = @OldOwnerName, @KeepText = 1;
+
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT NoteId, [ProjectId], [Title], OwnerName, StatusKey, TargetDate, TagsJson, VisibilityScope
          FROM app.Note WHERE NoteId = @NoteId
@@ -85,6 +92,7 @@ BEGIN
     UPDATE app.Note SET
         [Title]         = @Title,
         OwnerName       = @OwnerName,
+        OwnerPersonId   = @OwnerPersonId,
         StatusKey       = @StatusKey,
         TargetDate      = @TargetDate,
         TagsJson        = @TagsJson,
@@ -115,6 +123,7 @@ BEGIN
            NotebookId,
            [Title],
            OwnerName,
+           OwnerPersonId,
            StatusKey,
            TargetDate,
            TagsJson,

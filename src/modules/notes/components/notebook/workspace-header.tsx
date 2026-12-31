@@ -7,6 +7,7 @@ import { RowActions } from "@/components/ui/row-actions";
 import { rowActions } from "@/lib/messages/common";
 import { notes as notesMessages } from "@/lib/messages/notes";
 import { noteHref, notesListHref } from "../../note-links";
+import type { Followed } from "@/lib/edit-row-version";
 import { InlineRename } from "./inline-rename";
 import { useDismiss } from "./use-dismiss";
 import type { NoteRow } from "../../schemas/note";
@@ -63,8 +64,12 @@ export function WorkspaceHeader({
   onToggleDrawer: (tab: "reviews" | "metadata") => void;
   onNewNotebook: () => void;
   onNewNoteIn: (notebookId: number | null) => void;
-  onRenameNotebook: (shelf: NotebookWithNotes, title: string) => void;
-  onRenameNote: (item: NotebookNote, title: string) => void;
+  onRenameNotebook: (
+    shelf: NotebookWithNotes,
+    title: string,
+    opened: Followed<number, string>,
+  ) => void;
+  onRenameNote: (item: NotebookNote, title: string, opened: Followed<number, string>) => void;
   onDeleteNotebook: (shelf: NotebookWithNotes) => void;
   onDeleteNote: () => void;
   onNamedNotebook: () => void;
@@ -111,11 +116,12 @@ export function WorkspaceHeader({
         <InlineRename
           key={item.NoteId}
           value={item.Title ?? ""}
+          rowVer={item.RowVer}
           label={M.notebookTitle}
           testId="switcher-rename"
-          onDone={(title) => {
+          onDone={(title, opened) => {
             endRename();
-            if (title && title !== item.Title) onRenameNote(item, title);
+            if (title && title !== item.Title) onRenameNote(item, title, opened);
           }}
         />
       );
@@ -262,11 +268,14 @@ export function WorkspaceHeader({
                       {isRenaming ? (
                         <InlineRename
                           value={shelf.Title}
+                          rowVer={shelf.RowVer}
                           label={M.notebookTitle}
                           testId="switcher-rename"
-                          onDone={(title) => {
+                          onDone={(title, opened) => {
                             endRename();
-                            if (title && title !== shelf.Title) onRenameNotebook(shelf, title);
+                            if (title && title !== shelf.Title) {
+                              onRenameNotebook(shelf, title, opened);
+                            }
                           }}
                         />
                       ) : (

@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
@@ -38,7 +39,7 @@ export function NewFromTemplateForm({
   const { toast } = useToast();
   const form = useZodForm(cloneProjectFormSchema);
   const [summary, setSummary] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave(() => setSummary(errorsMessages.notReached));
   const templates = sources.filter((s) => s.isTemplate);
   const others = sources.filter((s) => !s.isTemplate);
 

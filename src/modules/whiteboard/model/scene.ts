@@ -2,12 +2,8 @@ export const BOARD_SCENE_VERSION = 1 as const;
 
 export const BOARD_JSON_MAX_LENGTH = 800_000;
 
-/** Pictures and web embeds load content from outside the board, so a board never stores them. */
-export const UNSTORED_ELEMENT_TYPES: ReadonlySet<string> = new Set([
-  "image",
-  "embeddable",
-  "iframe",
-]);
+/** Web embeds load content from outside the app, so a board never stores them. */
+export const UNSTORED_ELEMENT_TYPES: ReadonlySet<string> = new Set(["embeddable", "iframe"]);
 
 export type BoardAppState = {
   viewBackgroundColor: string;

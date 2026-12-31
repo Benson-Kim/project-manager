@@ -11,6 +11,7 @@ vi.mock("../../actions", () => ({
   createLessonAction: vi.fn(),
 }));
 
+import { LiveAnnouncer } from "@/components/ui/announcer";
 import type { PortfolioProjectRow } from "../../schemas/portfolio";
 import { messages } from "@/lib/messages";
 import {
@@ -76,8 +77,9 @@ describe("portfolio figures", () => {
 
   it("burn is spent over authorised budget, leaving out projects whose money is hidden", () => {
     const rows = [
-      row({ AuthorisedBudget: 1000, ActualSpent: 250 }),
-      row({ AuthorisedBudget: 1000, ActualSpent: 650 }),
+      row({ AuthorisedBudget: 1000, ActualSpent: 250, BurnPct: 25 }),
+      row({ AuthorisedBudget: 1000, ActualSpent: 650, BurnPct: 65 }),
+      row({ AuthorisedBudget: null, ActualSpent: 5000 }),
       row({ AuthorisedBudget: null, ActualSpent: null }),
     ];
     const kpis = portfolioKpis(rows, today);
@@ -95,9 +97,9 @@ describe("portfolio figures", () => {
 
   it("adds money up per currency and gives no portfolio total across currencies", () => {
     const rows = [
-      row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250 }),
-      row({ CurrencyCode: "USD", AuthorisedBudget: 500, ActualSpent: 100 }),
-      row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250 }),
+      row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250, BurnPct: 25 }),
+      row({ CurrencyCode: "USD", AuthorisedBudget: 500, ActualSpent: 100, BurnPct: 20 }),
+      row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250, BurnPct: 25 }),
     ];
     const kpis = portfolioKpis(rows, today);
     expect(kpis).toMatchObject({
@@ -122,7 +124,7 @@ describe("portfolio figures", () => {
   it("a project whose own budgets are in several currencies makes the portfolio mixed", () => {
     const kpis = portfolioKpis(
       [
-        row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250 }),
+        row({ CurrencyCode: "CAD", AuthorisedBudget: 1000, ActualSpent: 250, BurnPct: 25 }),
         row({ MixedCurrency: true }),
       ],
       today,
@@ -130,7 +132,7 @@ describe("portfolio figures", () => {
     expect(kpis.mixedCurrencies).toBe(true);
     expect(kpis.burnPct).toBeNull();
     const single = portfolioKpis(
-      [row({ CurrencyCode: "CAD", AuthorisedBudget: 10, ActualSpent: 5 })],
+      [row({ CurrencyCode: "CAD", AuthorisedBudget: 10, ActualSpent: 5, BurnPct: 50 })],
       today,
     );
     expect(single).toMatchObject({ mixedCurrencies: false, currency: "CAD", burnPct: 50 });
@@ -171,6 +173,8 @@ describe("watchlist filters and sorting", () => {
   it("filters by one colour or shows all", () => {
     expect(filterByRag(rows, "Red").map((r) => r.ProjectId)).toEqual([2]);
     expect(filterByRag(rows, "All")).toHaveLength(4);
+    expect(filterByRag(rows, "Green").map((r) => r.ProjectId)).toEqual([1]);
+    expect(filterByRag(rows, "Amber").map((r) => r.ProjectId)).toEqual([3]);
     expect(parseRagFilter("Amber")).toBe("Amber");
     expect(parseRagFilter("Purple")).toBe("All");
     expect(parseRagFilter(null)).toBe("All");
@@ -183,6 +187,12 @@ describe("watchlist filters and sorting", () => {
       "Beta",
       "Delta",
     ]);
+  });
+
+  it("does not count a project that is not rated as amber or red", () => {
+    const kpis = portfolioKpis(rows, new Date("2026-12-10"));
+    expect(kpis.amberOrRed).toBe(2);
+    expect(kpis.activeProjects).toBe(4);
   });
 
   it("sorts burn highest first with unknown values last", () => {
@@ -215,7 +225,9 @@ describe("health markup", () => {
     const html = renderToStaticMarkup(React.createElement(RagPill, { rag: "Amber" }));
     expect(html).toContain("Amber");
     expect(html).toContain('data-rag="Amber"');
-    expect(renderToStaticMarkup(React.createElement(RagPill, { rag: null }))).toContain("Not set");
+    expect(renderToStaticMarkup(React.createElement(RagPill, { rag: null }))).toContain(
+      "Not rated yet",
+    );
   });
 
   it("a project missing from the summary says it is not tracked instead of showing zeros", () => {
@@ -226,10 +238,14 @@ describe("health markup", () => {
 
   it("the dashboard strip links each watchlist project to its overview", () => {
     const html = renderToStaticMarkup(
-      React.createElement(PortfolioHealthStrip, {
-        rows: [row({ ProjectId: 12, ProjectName: "Apollo", ComputedHealthRag: "Red" })],
-        today: "2026-12-10",
-      }),
+      React.createElement(
+        LiveAnnouncer,
+        null,
+        React.createElement(PortfolioHealthStrip, {
+          rows: [row({ ProjectId: 12, ProjectName: "Apollo", ComputedHealthRag: "Red" })],
+          today: "2026-12-10",
+        }),
+      ),
     );
     expect(html).toContain('href="/projects/12"');
     expect(html).toContain("Portfolio health");

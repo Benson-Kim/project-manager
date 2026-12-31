@@ -1,15 +1,21 @@
 import Link from "next/link";
 
+import { HelpHint } from "@/components/ui/help-hint";
 import { Panel } from "@/components/ui/panel";
 import { buttonClass } from "@/components/ui/button-styles";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 
-import type { ProjectHealthSummary } from "../schemas/portfolio";
-import { formatAmountIn } from "./portfolio-health";
+import { HIGH_BURN_PCT, OVER_BURN_PCT, type ProjectHealthSummary } from "../schemas/portfolio";
+import { HealthCauses } from "./health-causes";
+import { formatAmountIn, projectRag } from "./portfolio-health";
 import { RagPill } from "./rag-pill";
-import { governanceReportsHref, newGovernanceReportHref } from "./report-links";
+import {
+  governanceReportHref,
+  governanceReportsHref,
+  newGovernanceReportHref,
+} from "./report-links";
 
 const B = messages.governance.banner;
 const T = messages.governance.reports.types;
@@ -19,16 +25,21 @@ const known = (value: number | null | undefined): value is number =>
 
 function Block({
   title,
+  help,
   testId,
   children,
 }: {
   title: string;
+  help: string;
   testId: string;
   children: React.ReactNode;
 }) {
   return (
     <div data-testid={testId} className="flex min-w-0 flex-col gap-1.5">
-      <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">{title}</h3>
+      <div className="flex items-center gap-1">
+        <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">{title}</h3>
+        <HelpHint label={help} />
+      </div>
       <div className="flex flex-col gap-1 text-sm text-ink">{children}</div>
     </div>
   );
@@ -49,6 +60,28 @@ function Amount({
       <span className="text-ink-muted">{label}</span>
       <span className="tabular-nums">{formatAmountIn(value, currency)}</span>
     </p>
+  );
+}
+
+/** Everything true about the spending, worst first; "within budget" only when nothing else is. */
+function BudgetStanding({ summary }: { summary: ProjectHealthSummary }) {
+  const burn = summary.AuthorisedBudget && known(summary.BurnPct) ? summary.BurnPct : null;
+  const over = burn !== null && burn > OVER_BURN_PCT;
+  const high = burn !== null && !over && burn > HIGH_BURN_PCT;
+  const drift = Boolean(summary.HasBudgetDrift);
+  return (
+    <>
+      {over ? <p className="font-medium text-danger">{B.overBudget}</p> : null}
+      {high ? <p className="font-medium text-warning">{B.highBurn(HIGH_BURN_PCT)}</p> : null}
+      {drift ? <p className="font-medium text-warning">{B.budgetDrift}</p> : null}
+      {over || high || drift ? null : burn !== null ? (
+        <p className="text-ink-muted">{B.onBudget}</p>
+      ) : !summary.AuthorisedBudget && !summary.MixedCurrency ? (
+        <p className="text-ink-muted">
+          {summary.CurrencyCode != null ? B.noAuthorisedBudget : B.noBudget}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -85,27 +118,41 @@ export function ProjectHealthBanner({
       collapsible
       className="mb-6"
       action={
-        canCreateReport ? (
-          <Link
-            href={newGovernanceReportHref(projectId, "PSR")}
-            className={buttonClass("primary")}
-            data-testid="new-governance-report"
-          >
-            {B.newStatusPack}
-          </Link>
-        ) : undefined
+        <div className="flex flex-wrap items-center gap-2">
+          <HealthCauses
+            projectId={projectId}
+            projectName={summary.ProjectName}
+            rag={projectRag(summary)}
+          />
+          {canCreateReport ? (
+            <Link
+              href={newGovernanceReportHref(projectId, "PSR")}
+              className={buttonClass("primary")}
+              data-testid="new-governance-report"
+            >
+              {B.newStatusPack}
+            </Link>
+          ) : null}
+        </div>
       }
     >
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {showSchedule ? (
-          <Block title={B.schedule} testId="health-schedule">
+          <Block title={B.schedule} help={B.help.schedule} testId="health-schedule">
             {known(summary.WeightedProgressPct) ? (
               <ProgressBar
                 value={summary.WeightedProgressPct}
                 label={B.progressPct(Math.round(summary.WeightedProgressPct))}
               />
+            ) : (
+              <p className="text-ink-muted">{B.noItems}</p>
+            )}
+            {known(summary.OverdueMilestonesCount) && summary.OverdueMilestonesCount > 0 ? (
+              <p className="font-medium text-danger">
+                {B.overdueMilestones(summary.OverdueMilestonesCount)}
+              </p>
             ) : null}
-            {known(summary.OverdueDeliverablesCount) ? (
+            {known(summary.WeightedProgressPct) && known(summary.OverdueDeliverablesCount) ? (
               <p
                 className={summary.OverdueDeliverablesCount > 0 ? "text-danger" : "text-ink-muted"}
               >
@@ -132,7 +179,7 @@ export function ProjectHealthBanner({
         ) : null}
 
         {showFinancials ? (
-          <Block title={B.financials} testId="health-financials">
+          <Block title={B.financials} help={B.help.financials} testId="health-financials">
             {summary.MixedCurrency ? (
               <p className="text-ink-muted" data-testid="health-mixed-currency">
                 {messages.financialControl.mixedCurrencies}
@@ -149,14 +196,12 @@ export function ProjectHealthBanner({
               currency={summary.CurrencyCode}
             />
             <Amount label={B.spent} value={summary.ActualSpent} currency={summary.CurrencyCode} />
-            <p className={summary.HasBudgetDrift ? "font-medium text-danger" : "text-ink-muted"}>
-              {summary.HasBudgetDrift ? B.budgetDrift : B.onBudget}
-            </p>
+            <BudgetStanding summary={summary} />
           </Block>
         ) : null}
 
         {showRisks || showActions ? (
-          <Block title={B.risksActions} testId="health-risks-actions">
+          <Block title={B.risksActions} help={B.help.risksActions} testId="health-risks-actions">
             {showRisks && known(summary.OpenHighRisksCount) ? (
               <p className={summary.OpenHighRisksCount > 0 ? "text-danger" : "text-ink-muted"}>
                 {B.highRisksCount(summary.OpenHighRisksCount)}
@@ -169,14 +214,26 @@ export function ProjectHealthBanner({
         ) : null}
 
         {showLatest ? (
-          <Block title={B.latestStatus} testId="health-latest-status">
-            {summary.LatestReportType ? (
-              <>
+          <Block title={B.latestStatus} help={B.help.latestStatus} testId="health-latest-status">
+            {summary.LatestReportType && summary.LatestReportId ? (
+              <Link
+                href={governanceReportHref(projectId, summary.LatestReportId)}
+                aria-label={messages.governance.causes.openReport(
+                  summary.LatestReportRag
+                    ? messages.governance.rag[summary.LatestReportRag]
+                    : messages.governance.rag.none,
+                )}
+                data-testid="health-latest-report"
+                className="flex min-h-control flex-col items-start gap-1 rounded-md hover:bg-hover"
+              >
                 <RagPill rag={summary.LatestReportRag} testId="health-latest-rag" />
-                <p className="wrap-anywhere text-ink-muted">
-                  {B.latestReport(T[summary.LatestReportType], summary.LatestReportNumber ?? "")}
-                </p>
-              </>
+                <span className="wrap-anywhere text-accent">
+                  {messages.governance.causes.reportName(
+                    T[summary.LatestReportType],
+                    summary.LatestReportNumber,
+                  )}
+                </span>
+              </Link>
             ) : (
               <p className="text-ink-muted">{B.noReportYet}</p>
             )}

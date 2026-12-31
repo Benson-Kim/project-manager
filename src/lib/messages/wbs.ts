@@ -100,7 +100,9 @@ export const keyDeliverables = {
     addItem: "Add item",
     addSubItem: "Add sub-item",
     indent: "Indent",
+    indentHelp: "Makes this a sub-item of the item above it.",
     outdent: "Outdent",
+    outdentHelp: "Moves this out of its parent, to the level above.",
     moveUp: "Move up",
     moveDown: "Move down",
     details: "Details",
@@ -142,8 +144,9 @@ export const keyDeliverables = {
     meta: {
       people: "People",
       details: "Box details",
-      work: "Work",
-      workOf: (name: string) => `Work complete on ${name}`,
+      work: "Progress",
+      workOf: (name: string) => `Progress of ${name}`,
+      workHelp: (weighed: string) => `How complete the plan is. Weighed: ${weighed}.`,
       percent: (value: number) => `${value}%`,
       budget: "Budget",
       effort: "Effort",
@@ -158,6 +161,8 @@ export const keyDeliverables = {
       noPriority: "No priority",
       priorityOf: (name: string) => `Priority of ${name}`,
       noDates: "No dates",
+      startsOn: (date: string) => `Starts ${date}`,
+      dueOn: (date: string) => `Due ${date}`,
       empty: "Nothing inside yet.",
       milestone: (name: string, date: string) => `Milestone ${name}, ${date}`,
       criticalPath: "on a critical path",
@@ -201,7 +206,7 @@ export const keyDeliverables = {
         ? `Delete ${name}?`
         : `Delete ${name} and its ${subItems} sub-item${subItems === 1 ? "" : "s"}?`,
     deleteBody:
-      "They will be removed from the WBS and the Gantt. An administrator can restore them.",
+      "They leave the WBS and Gantt. A project manager can restore them in the Recycle bin.",
     deleteUnallocates: (requirements: number) =>
       requirements === 1
         ? "The requirement stays in the register."
@@ -538,7 +543,7 @@ export const requirements = {
     changeKind: "Change what it holds",
     kindLocked: "It holds values, so what it holds cannot change",
     deletePrompt: (name: string) =>
-      `Delete the column "${name}"? An administrator can restore it with its values.`,
+      `Delete the column "${name}" and its values? This cannot be undone.`,
     limit: (max: number) => `At most ${max} added columns`,
     filterAll: (column: string) => `All ${column}`,
     filterLabel: (column: string) => `Filter by ${column}`,

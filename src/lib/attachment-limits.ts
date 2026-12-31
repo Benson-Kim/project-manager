@@ -18,6 +18,7 @@ export const ATTACHMENT_OWNERS = [
   "decision",
   "risk-issue",
   "board-card",
+  "whiteboard",
 ] as const;
 
 export const attachmentOwnerSchema = z.enum(ATTACHMENT_OWNERS);
@@ -27,8 +28,9 @@ export type AttachmentOwner = z.infer<typeof attachmentOwnerSchema>;
 /** STANDARDS §4: at most 25 MB per file. */
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
-/** A note keeps pictures only, so its files are smaller. */
-export const NOTE_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** A record that keeps pictures only takes smaller files. */
+export const PICTURE_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const NOTE_MAX_UPLOAD_BYTES = PICTURE_MAX_UPLOAD_BYTES;
 
 export const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp"] as const;
 
@@ -73,11 +75,12 @@ export const DEFAULT_ACCEPT_POLICY: AttachmentAcceptPolicy = {
   maxBytes: MAX_UPLOAD_BYTES,
 };
 
-export const NOTE_ACCEPT_POLICY: AttachmentAcceptPolicy = {
+export const PICTURE_ACCEPT_POLICY: AttachmentAcceptPolicy = {
   extensions: IMAGE_EXTENSIONS,
   mimeTypes: IMAGE_MIME_TYPES,
-  maxBytes: NOTE_MAX_UPLOAD_BYTES,
+  maxBytes: PICTURE_MAX_UPLOAD_BYTES,
 };
+export const NOTE_ACCEPT_POLICY = PICTURE_ACCEPT_POLICY;
 
 /** An owner's policy with whatever it leaves out taken from the defaults. */
 export function resolveAcceptPolicy(

@@ -3,7 +3,7 @@
 -- TodoItemSheet.  Returns only the columns needed for display + selection;
 -- never the full row (see usp_DailyActivity_GetById for that).
 --
--- Returns: DailyActivityId, Label ("Task (YYYY-MM-DD)" format).
+-- Returns: DailyActivityId, Label ("Task (YYYY-MM-DD)", or the task alone when it has no date).
 -- Ordered:  RequestDate DESC so most-recent activities appear first.
 -- Scope:    non-deleted rows; a supplied @ProjectId must be accessible
 --           (dbo.usp_Project_AssertAccess → FORBIDDEN_ROW 50003); without one, only rows of
@@ -39,15 +39,9 @@ BEGIN
 
     SELECT
         da.DailyActivityId,
-        -- Label format used by the UI combobox: "Task (YYYY-MM-DD)".
-        -- Falls back to "(no task)" when Task is NULL or empty.
-        CASE
-            WHEN NULLIF(LTRIM(RTRIM(da.[Task])), '') IS NULL
-                THEN N'(no task) (' + CONVERT(NVARCHAR(10), da.RequestDate, 23) + N')'
-            ELSE
-                LTRIM(RTRIM(da.[Task]))
-                + N' (' + CONVERT(NVARCHAR(10), da.RequestDate, 23) + N')'
-        END AS Label
+        -- Never NULL: one row without a label fails the whole list.
+        ISNULL(NULLIF(LTRIM(RTRIM(da.[Task])), N''), N'(no task)')
+            + ISNULL(N' (' + CONVERT(NVARCHAR(10), da.RequestDate, 23) + N')', N'') AS Label
     FROM app.DailyActivity da
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, da.ProjectId, 1) acc
     CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, da.ProjectId, N'daily-activities') cr

@@ -9,6 +9,7 @@ import { MultiSelect, type MultiSelectOption } from "@/components/ui/form/multi-
 import type { ActionResult } from "@/lib/action";
 import { formatDate } from "@/lib/format";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
+import { useFollowedRowVer } from "@/lib/use-edit-row-version";
 import {
   createRequirementLinkAction,
   deleteRequirementLinkAction,
@@ -164,11 +165,10 @@ function LinkRow({
     setPrevSaved(saved);
     if (rationale === prevSaved) setRationale(saved);
   }
+  const rowVer = useFollowedRowVer(link.rowVer, saved.trim(), rationale.trim());
   const ends = linkEnds(rowId, link);
   const save = (status: LinkStatus) =>
-    run(() =>
-      updateRequirementLinkAction({ ...ends, rationale, linkStatus: status, rowVer: link.rowVer }),
-    );
+    run(() => updateRequirementLinkAction({ ...ends, rationale, linkStatus: status, rowVer }));
   const upstreamId = ends.upstreamRequirementId;
 
   return (

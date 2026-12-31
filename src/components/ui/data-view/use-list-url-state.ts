@@ -1,7 +1,8 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 
 /**
  * URL is the list state : q / sort / dir / view / page + module
@@ -10,7 +11,7 @@ import { useCallback } from "react";
  * dashboard's calendar, passes `keepScroll` so a change does not jump back to the top.
  */
 export function useListUrlState({ keepScroll = false }: { keepScroll?: boolean } = {}) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 

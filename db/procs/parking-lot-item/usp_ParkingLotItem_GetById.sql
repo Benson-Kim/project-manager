@@ -29,7 +29,8 @@ BEGIN
            [Owner],
            CreatedAtUtc,
            UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           OwnerPersonId
     FROM app.ParkingLotItem
     WHERE ParkingLotItemId = @ParkingLotItemId AND IsDeleted = 0;
 END;

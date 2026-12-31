@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * The workload heatmap: per person and week, the hours they can give against the hours their
  * assigned work asks for. Demand on projects the reader cannot open arrives already summed into
- * one "other commitments" row per week, with no project named.
+ * one unnamed row per week, with how many projects it stands for and none of them named.
  */
 
 export const WORKLOAD_BANDS = ["under", "ok", "full", "over", "conflict"] as const;
@@ -75,7 +75,8 @@ export const workloadSplitSchema = z
     WeekStart: dayValue,
     ProjectId: z.number().int().positive().nullable(),
     ProjectName: z.string().nullable(),
-    DemandHours: z.coerce.number(),
+    DemandHours: z.coerce.number().nullable(),
+    ProjectCount: z.coerce.number().int().nonnegative(),
   })
   .transform((row) => ({
     personId: row.PersonId,
@@ -83,6 +84,7 @@ export const workloadSplitSchema = z
     projectId: row.ProjectId,
     projectName: row.ProjectId === null ? null : row.ProjectName,
     demandHours: row.DemandHours,
+    projectCount: row.ProjectCount,
   }));
 
 export type WorkloadSplit = z.output<typeof workloadSplitSchema>;

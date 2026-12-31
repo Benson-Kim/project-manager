@@ -46,7 +46,7 @@ BEGIN
            t.ScheduledStart,
            t.ScheduledEnd
     FROM app.TodoItem t
-    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) acc
     CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') cr
     WHERE t.IsDeleted = 0
       AND acc.AccessLevel IS NOT NULL

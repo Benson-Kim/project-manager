@@ -1,6 +1,7 @@
 import type { Permission } from "@/lib/auth/types";
 import {
   NOTE_ACCEPT_POLICY,
+  PICTURE_ACCEPT_POLICY,
   resolveAcceptPolicy,
   type AttachmentAcceptPolicy,
   type AttachmentOwner,
@@ -109,6 +110,10 @@ export const ATTACHMENT_OWNER_CONFIG: Record<AttachmentOwner, AttachmentOwnerCon
   decision: registerOwner("decision", "Decision", "decisions"),
   "risk-issue": registerOwner("risk-issue", "RiskIssue", "risks-issues"),
   "board-card": registerOwner("board-card", "BoardCard", "boards"),
+  whiteboard: {
+    ...registerOwner("whiteboard", "Whiteboard", "whiteboard"),
+    accept: PICTURE_ACCEPT_POLICY,
+  },
 };
 
 export function ownerConfig(owner: AttachmentOwner): AttachmentOwnerConfig {

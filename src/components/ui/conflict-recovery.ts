@@ -18,8 +18,11 @@ export interface UnsavedCopy {
 export interface ConflictRecovery {
   /** What the user has now, read when they ask for it. */
   unsavedCopy: () => UnsavedCopy;
-  /** Saves what the user has as a new record. Left out where nothing can be created. */
-  saveAsNew?: () => Promise<SaveAsNewOutcome>;
+  /**
+   * Saves what the user has as a new record. Left out where nothing can be created.
+   * `report` says in the dialog what a long save is waiting for.
+   */
+  saveAsNew?: (report: (progress: string) => void) => Promise<SaveAsNewOutcome>;
   /** Drops what the user has and loads the newer version; a full reload when left out. */
   discard?: () => void;
 }
@@ -32,10 +35,11 @@ export type SaveAsNewOutcome = { ok: true } | { ok: false; message: string };
  * server error) is refused with the general message, so the dialog never sits silent.
  */
 export async function trySaveAsNew(
-  save: () => Promise<SaveAsNewOutcome>,
+  save: NonNullable<ConflictRecovery["saveAsNew"]>,
+  report: (progress: string) => void = () => {},
 ): Promise<SaveAsNewOutcome> {
   try {
-    return await save();
+    return await save(report);
   } catch {
     return { ok: false, message: errorsMessages.INTERNAL };
   }

@@ -18,6 +18,7 @@ import { publicOrigin } from "@/modules/calendar-sync/feed-origin";
 import { getCalendarFeed } from "@/modules/calendar-sync/repository/calendar-feed";
 import { DEFAULT_DUE_SOON_DAYS } from "@/modules/todo-items/schemas/todo-item";
 import { DueSoonSetting } from "@/modules/todo-items/components/due-soon-setting";
+import { SectionMarkersSetting } from "@/modules/projects/components/section-markers-setting";
 import { LicenceSetting } from "@/components/shell/licence-setting";
 import { gateEnv } from "@/lib/licence/gate";
 import { SettingsIconTile } from "./settings-primitives";
@@ -65,6 +66,7 @@ export default async function Page({
     withNonOutageFallback(getUserPreference(session.userId), "settings.userPreference", {
       dueSoonDays: DEFAULT_DUE_SOON_DAYS,
       idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,
+      showSectionMarkers: true,
     }),
     publicOrigin() === null
       ? Promise.resolve(undefined)
@@ -91,6 +93,14 @@ export default async function Page({
 
         <PreferenceCard id="settings-sign-in" title={messages.settings.signIn.title} icon="lock">
           <IdleTimeoutSetting idleTimeoutMinutes={preference.idleTimeoutMinutes} />
+        </PreferenceCard>
+
+        <PreferenceCard
+          id="settings-project-menu"
+          title={messages.settings.projectMenu.title}
+          icon="history"
+        >
+          <SectionMarkersSetting show={preference.showSectionMarkers} />
         </PreferenceCard>
 
         {gateEnv().enforce ? (

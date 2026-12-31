@@ -4,14 +4,16 @@
 --   overwrites the first. The app validates the scene's shape; this
 --   proc refuses anything that is not version 1 JSON of at most 800,000 characters with an elements
 --   list. The audit row keeps the element count, not the drawing, so a save does not copy the scene
---   into the log. Answers with the new RowVer and the row's ProjectId.
+--   into the log. The stored pictures then follow the drawing (usp_Whiteboard_SyncFiles), within
+--   @QuotaBytes. Answers with the new RowVer and the row's ProjectId.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Whiteboard_Update
     @WhiteboardId INT,
     @BoardJson    NVARCHAR(MAX),
     @RowVer       BIGINT,
-    @ActorUserId  INT
+    @ActorUserId  INT,
+    @QuotaBytes   BIGINT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -50,6 +52,9 @@ BEGIN
       AND CAST(RowVer AS BIGINT) = @RowVer;
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONFLICT:Whiteboard was modified by someone else', 1;
+
+    EXEC dbo.usp_Whiteboard_SyncFiles
+         @WhiteboardId = @WhiteboardId, @QuotaBytes = @QuotaBytes, @ActorUserId = @ActorUserId;
 
     INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, @RowProjectId, N'Update', N'app.Whiteboard', CAST(@WhiteboardId AS NVARCHAR(64)),

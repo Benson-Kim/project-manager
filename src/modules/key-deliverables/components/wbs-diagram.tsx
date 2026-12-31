@@ -24,14 +24,17 @@ import {
   rolledBudget,
   rolledEffort,
   type DropZone,
+  type OpenedNote,
   type Placement,
   type ProgressRollup,
   type Wbs,
   type WbsNode,
+  type TypedOver,
 } from "../schemas/wbs";
 import { shownWbs, type WbsShown } from "../schemas/wbs-filter";
 import { stripOnlyIds, type MilestoneChip } from "../schemas/wbs-milestones";
 import { DraftInput } from "./draft-input";
+import { datesText } from "./gantt-dates";
 import { flipKey, useFlip } from "./use-flip";
 import { usePrintFit } from "@/components/ui/use-print-fit";
 import { BoxMeta, BoxTooltip, PlanMeta } from "./wbs-box-meta";
@@ -97,10 +100,10 @@ export interface DiagramHandlers {
   toggle: (id: number) => void;
   /** Open an item's name for typing; null closes it. */
   renameStart: (id: number | null) => void;
-  rename: (id: number, name: string) => void;
+  rename: (id: number, name: string, opened: TypedOver["opened"]) => void;
   /** A date typed in a box: a new start keeps the length, a new end changes it. */
-  setStart: (id: number, value: string) => void;
-  setEnd: (id: number, value: string) => void;
+  setStart: (id: number, value: string, opened: TypedOver["opened"]) => void;
+  setEnd: (id: number, value: string, opened: TypedOver["opened"]) => void;
   move: (id: number, placement: Placement) => void;
   open: (id: number) => void;
   remove: (id: number) => void;
@@ -109,7 +112,7 @@ export interface DiagramHandlers {
   /** Open the item's context menu (ADR-0036). */
   menu: (id: number, at: MenuRequest) => void;
   /** Save the item's note; resolves true once it is stored. */
-  note: (id: number, text: string) => Promise<boolean>;
+  note: (id: number, text: string, opened: OpenedNote) => Promise<boolean>;
   /** Absent for viewers. */
   priority?: (id: number, priority: string | null) => void;
 }
@@ -684,10 +687,11 @@ export function WbsDiagram({
             id={id}
             code={node.code}
             note={node.item.note}
+            rowVer={node.item.rowVer}
             offerAdd={false}
             canEdit={canEdit}
             tabbable={id === tabbableId}
-            onSave={(text) => on.note(id, text)}
+            onSave={(text, opened) => on.note(id, text, opened)}
           />
         }
         tooltip={
@@ -758,10 +762,10 @@ export function WbsDiagram({
           />
         }
         onToggle={() => on.toggle(id)}
-        onRename={(name) => on.rename(id, name)}
+        onRename={(name, opened) => on.rename(id, name, opened)}
         onRenameEnd={(refocus) => endRename(id, refocus)}
-        onStart={(value) => on.setStart(id, value)}
-        onEnd={(value) => on.setEnd(id, value)}
+        onStart={(value, opened) => on.setStart(id, value, opened)}
+        onEnd={(value, opened) => on.setEnd(id, value, opened)}
       />
     );
   }
@@ -959,6 +963,7 @@ export function WbsDiagram({
               <PlanMeta
                 progress={planProgress(wbs, progress, rollup)}
                 budget={planBudget(wbs, budgets)}
+                weighed={rollup.mode}
               />
             </div>
             {drawn.rootIds.length > 0 ? (
@@ -1118,10 +1123,10 @@ function ItemBox({
   onDoubleClick: () => void;
   onRenameStart?: () => void;
   onToggle: () => void;
-  onRename: (name: string) => void;
+  onRename: (name: string, opened: TypedOver["opened"]) => void;
   onRenameEnd: (refocus: boolean) => void;
-  onStart: (value: string) => void;
-  onEnd: (value: string) => void;
+  onStart: (value: string, opened: TypedOver["opened"]) => void;
+  onEnd: (value: string, opened: TypedOver["opened"]) => void;
   onContextMenu: (event: React.MouseEvent<HTMLElement>) => void;
   onNameClick: (event: React.MouseEvent<HTMLElement>) => void;
   onStatusClick: (chip: HTMLElement) => void;
@@ -1149,7 +1154,7 @@ function ItemBox({
   // A milestone is one day, so it reads as a date rather than a range (ADR-0046).
   const milestone = node.item.isMilestone;
   const shownDates = !dated
-    ? W.noDates
+    ? datesText(node.start, node.end)
     : milestone
       ? formatDate(node.start!)
       : W.dateRange(formatDate(node.start!), formatDate(node.end!));
@@ -1261,6 +1266,7 @@ function ItemBox({
             data-wbs-name={id}
             aria-label={W.nameOf(node.code)}
             value={node.item.name}
+            rowVer={node.item.rowVer}
             maxLength={4000}
             onFocus={(event) => event.currentTarget.select()}
             onKeyDown={(event) => {
@@ -1269,10 +1275,10 @@ function ItemBox({
               cancelled.current = true;
               onRenameEnd(true);
             }}
-            onCommit={(next) => {
+            onCommit={(next, opened) => {
               if (cancelled.current || sent.current === next) return;
               sent.current = next;
-              onRename(next);
+              onRename(next, opened);
             }}
             onSettle={() => onRenameEnd(true)}
             onBlur={() => onRenameEnd(false)}
@@ -1342,6 +1348,7 @@ function ItemBox({
             type="date"
             aria-label={W.startOf(node.code)}
             value={toDateInput(node.start)}
+            rowVer={node.item.rowVer}
             onCommit={onStart}
             className={dateField}
           />
@@ -1350,6 +1357,7 @@ function ItemBox({
               type="date"
               aria-label={W.endOf(node.code)}
               value={toDateInput(node.end)}
+              rowVer={node.item.rowVer}
               onCommit={onEnd}
               className={dateField}
             />

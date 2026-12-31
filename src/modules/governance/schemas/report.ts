@@ -1,5 +1,9 @@
 import { z } from "zod";
+import { optionalPersonId } from "@/modules/people/schemas/person-ref";
+import { AppError } from "@/lib/errors";
+import { messages } from "@/lib/messages";
 import { visibilityScopeSchema } from "@/lib/visibility";
+import { MAX_ITEM_NAME_LENGTH } from "@/modules/key-deliverables/schemas/key-deliverable";
 import { RAG_STATUSES } from "./stage-tolerance";
 
 /**
@@ -38,12 +42,20 @@ export type ReleaseState = (typeof RELEASE_STATES)[number];
 export const APPROVAL_STATUSES = ["Pending", "Approved", "Rejected"] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
-/** The largest body we will store, so one report cannot fill the column or the editor. */
-export const BODY_BYTE_BUDGET = 256 * 1024;
+/**
+ * The largest body we will store. A save carries the whole body in one request, which the server
+ * refuses over 1 MB, so this leaves room for the cover fields: a report that can be drafted can
+ * also be saved.
+ */
+export const BODY_BYTE_BUDGET = 900 * 1024;
+
+/** More lines than fit in the budget, so a long table is refused for its size, never its count. */
+export const MAX_REPORT_LINES = 20_000;
 
 const text = z.string().trim().max(2000);
-const longText = z.string().max(20000);
+const longText = z.string().max(BODY_BYTE_BUDGET);
 const shortText = z.string().trim().max(255);
+const itemName = z.string().trim().max(MAX_ITEM_NAME_LENGTH);
 
 const optionalText = z
   .string()
@@ -73,7 +85,7 @@ const optionalDate = z
 /** One product or work package, as the checkpoint and highlight tables list them. */
 export const productLineSchema = z.strictObject({
   reference: shortText,
-  name: shortText,
+  name: itemName,
   status: shortText,
   notes: longText,
 });
@@ -81,7 +93,7 @@ export type ProductLine = z.infer<typeof productLineSchema>;
 
 /** One row of the review-of-products table both end reports carry. */
 export const productReviewLineSchema = z.strictObject({
-  name: shortText,
+  name: itemName,
   qualityRecordsPlanned: z.number().int().min(0),
   qualityRecordsCompleted: z.number().int().min(0),
   approvalRecords: z.number().int().min(0),
@@ -164,28 +176,28 @@ export const checkpointBodySchema = z.strictObject({
   reportType: z.literal("CKR"),
   periodNote: longText,
   followUps: longText,
-  thisPeriodProducts: z.array(productLineSchema).max(200),
+  thisPeriodProducts: z.array(productLineSchema).max(MAX_REPORT_LINES),
   qualityManagement: longText,
   lessonsIdentified: longText,
-  nextPeriodProducts: z.array(productLineSchema).max(200),
+  nextPeriodProducts: z.array(productLineSchema).max(MAX_REPORT_LINES),
   toleranceStatus: longText,
-  issuesAndRisks: z.array(registerLineSchema).max(200),
+  issuesAndRisks: z.array(registerLineSchema).max(MAX_REPORT_LINES),
 });
 
 export const highlightBodySchema = z.strictObject({
   ...base,
   reportType: z.literal("HGR"),
   statusSummary: longText,
-  thisPeriodWorkPackages: z.array(productLineSchema).max(200),
-  thisPeriodProducts: z.array(productLineSchema).max(200),
+  thisPeriodWorkPackages: z.array(productLineSchema).max(MAX_REPORT_LINES),
+  thisPeriodProducts: z.array(productLineSchema).max(MAX_REPORT_LINES),
   correctiveActionsUndertaken: longText,
-  nextPeriodWorkPackages: z.array(productLineSchema).max(200),
-  nextPeriodProducts: z.array(productLineSchema).max(200),
+  nextPeriodWorkPackages: z.array(productLineSchema).max(MAX_REPORT_LINES),
+  nextPeriodProducts: z.array(productLineSchema).max(MAX_REPORT_LINES),
   correctiveActionsPlanned: longText,
   projectToleranceStatus: longText,
   stageToleranceStatus: longText,
-  requestsForChange: z.array(registerLineSchema).max(200),
-  keyIssuesAndRisks: z.array(registerLineSchema).max(200),
+  requestsForChange: z.array(registerLineSchema).max(MAX_REPORT_LINES),
+  keyIssuesAndRisks: z.array(registerLineSchema).max(MAX_REPORT_LINES),
   lessonsNote: longText,
 });
 
@@ -206,11 +218,11 @@ export const endStageBodySchema = z.strictObject({
   stageObjectivesReview: longText,
   teamPerformanceReview: longText,
   lessonsReport: longText,
-  issuesAndRisks: z.array(registerLineSchema).max(200),
+  issuesAndRisks: z.array(registerLineSchema).max(MAX_REPORT_LINES),
   forecast: longText,
-  reviewOfProducts: z.array(productReviewLineSchema).max(400),
+  reviewOfProducts: z.array(productReviewLineSchema).max(MAX_REPORT_LINES),
   phasedHandover: longText,
-  followOnActions: z.array(followOnLineSchema).max(200),
+  followOnActions: z.array(followOnLineSchema).max(MAX_REPORT_LINES),
 });
 
 export const endProjectBodySchema = z.strictObject({
@@ -221,10 +233,10 @@ export const endProjectBodySchema = z.strictObject({
   projectObjectivesReview: longText,
   teamPerformanceReview: longText,
   lessonsReport: longText,
-  issuesAndRisks: z.array(registerLineSchema).max(200),
-  reviewOfProducts: z.array(productReviewLineSchema).max(400),
+  issuesAndRisks: z.array(registerLineSchema).max(MAX_REPORT_LINES),
+  reviewOfProducts: z.array(productReviewLineSchema).max(MAX_REPORT_LINES),
   projectProductHandover: longText,
-  followOnActions: z.array(followOnLineSchema).max(200),
+  followOnActions: z.array(followOnLineSchema).max(MAX_REPORT_LINES),
 });
 
 export const exceptionBodySchema = z.strictObject({
@@ -263,7 +275,7 @@ export const lessonsBodySchema = z.strictObject({
   executiveSummary: longText,
   overallReview: longText,
   reviewOfUsefulMeasures: longText,
-  lessons: z.array(lessonLineSchema).max(400),
+  lessons: z.array(lessonLineSchema).max(MAX_REPORT_LINES),
 });
 
 export const pidBodySchema = z.strictObject({
@@ -296,10 +308,10 @@ export const statusPackBodySchema = z.strictObject({
   riskRag: rag,
   scheduleNotes: longText,
   financialNotes: longText,
-  accomplishments: z.array(productLineSchema).max(200),
-  nextPeriodPlan: z.array(productLineSchema).max(200),
-  milestones: z.array(productLineSchema).max(200),
-  keyRisks: z.array(registerLineSchema).max(200),
+  accomplishments: z.array(productLineSchema).max(MAX_REPORT_LINES),
+  nextPeriodPlan: z.array(productLineSchema).max(MAX_REPORT_LINES),
+  milestones: z.array(productLineSchema).max(MAX_REPORT_LINES),
+  keyRisks: z.array(registerLineSchema).max(MAX_REPORT_LINES),
   decisionsRequired: longText,
 });
 
@@ -338,11 +350,10 @@ export function parseReportBody(json: string): ReportBody {
 
 /** Serialise a body, refusing one that grew past the budget. */
 export function serialiseReportBody(body: ReportBody): string {
-  const json = JSON.stringify(reportBodySchema.parse(body));
-  if (Buffer.byteLength(json, "utf8") > BODY_BYTE_BUDGET) {
-    throw new Error("The report content is too large to save");
+  if (Buffer.byteLength(JSON.stringify(body), "utf8") > BODY_BYTE_BUDGET) {
+    throw new AppError("VALIDATION", messages.governance.reports.tooLarge);
   }
-  return json;
+  return JSON.stringify(reportBodySchema.parse(body));
 }
 
 /** Parse a stored snapshot. A report that has none returns null. */
@@ -416,6 +427,7 @@ export const governanceReportRowSchema = z
     AuthorUserId: z.number().int(),
     AuthorName: z.string(),
     OwnerName: nameFromDb,
+    OwnerPersonId: z.number().int().positive().nullable().optional(),
     ClientName: nameFromDb,
     DocumentLink: nameFromDb,
     FinalizedAtUtc: stampFromDb,
@@ -444,6 +456,7 @@ export const governanceReportRowSchema = z
     authorUserId: row.AuthorUserId,
     authorName: row.AuthorName,
     ownerName: row.OwnerName,
+    ownerPersonId: row.OwnerPersonId ?? null,
     clientName: row.ClientName,
     documentLink: row.DocumentLink,
     finalizedAtUtc: row.FinalizedAtUtc,
@@ -478,6 +491,7 @@ export const governanceReportDetailRowSchema = z
     AuthorUserId: z.number().int(),
     AuthorName: z.string(),
     OwnerName: nameFromDb,
+    OwnerPersonId: z.number().int().positive().nullable().optional(),
     ClientName: nameFromDb,
     DocumentLink: nameFromDb,
     BodyJson: z.string(),
@@ -510,6 +524,7 @@ export const governanceReportDetailRowSchema = z
     authorUserId: row.AuthorUserId,
     authorName: row.AuthorName,
     ownerName: row.OwnerName,
+    ownerPersonId: row.OwnerPersonId ?? null,
     clientName: row.ClientName,
     documentLink: row.DocumentLink,
     body: parseReportBody(row.BodyJson),
@@ -555,11 +570,13 @@ export const reportApprovalRowSchema = z
     DateOfIssue: dateFromDb,
     VersionLabel: nameFromDb,
     SortOrder: z.number().int(),
+    PersonId: z.number().int().nullable(),
   })
   .transform((row) => ({
     approvalId: row.ApprovalId,
     reportId: row.ReportId,
     approverUserId: row.ApproverUserId,
+    personId: row.PersonId,
     name: row.Name,
     title: row.Title,
     signatureText: row.SignatureText,
@@ -580,11 +597,13 @@ export const reportDistributionRowSchema = z
     DateOfIssue: dateFromDb,
     VersionLabel: nameFromDb,
     SortOrder: z.number().int(),
+    PersonId: z.number().int().nullable(),
   })
   .transform((row) => ({
     distributionId: row.DistributionId,
     reportId: row.ReportId,
     stakeholderId: row.StakeholderId,
+    personId: row.PersonId,
     name: row.Name,
     title: row.Title,
     dateOfIssue: row.DateOfIssue,
@@ -751,6 +770,7 @@ export const createReportInput = z
     periodEnd: optionalDate,
     nextRevisionDate: optionalDate,
     ownerName: optionalText,
+    ownerPersonId: optionalPersonId.optional(),
     clientName: optionalText,
     documentLink: optionalText,
     overallRag: z.enum(RAG_STATUSES).default("Green"),
@@ -776,7 +796,10 @@ export const startReportInput = z
     periodStart: optionalDate,
     periodEnd: optionalDate,
     ownerName: optionalText,
+    ownerPersonId: optionalPersonId.optional(),
     clientName: optionalText,
+    /** Left out, the report takes the project's health. */
+    overallRag: z.enum(RAG_STATUSES).optional(),
     visibilityScope: visibilityScopeSchema.default("Shared"),
   })
   .superRefine(periodRefinement);
@@ -797,6 +820,7 @@ export const updateReportInput = z
     nextRevisionDate: optionalDate,
     versionLabel: optionalText,
     ownerName: optionalText,
+    ownerPersonId: optionalPersonId.optional(),
     clientName: optionalText,
     documentLink: optionalText,
     overallRag: z.enum(RAG_STATUSES).default("Green"),
@@ -820,6 +844,7 @@ export const setApprovalsInput = z.object({
     .array(
       z.object({
         approverUserId: optionalId,
+        personId: optionalId,
         name: z.string().trim().min(1).max(255),
         title: optionalText,
         signatureText: optionalText,
@@ -838,6 +863,7 @@ export const setDistributionInput = z.object({
     .array(
       z.object({
         stakeholderId: optionalId,
+        personId: optionalId,
         name: z.string().trim().min(1).max(255),
         title: optionalText,
         dateOfIssue: optionalDate,

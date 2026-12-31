@@ -12,6 +12,7 @@ import { useLookupLists } from "@/components/ui/lookup-lists";
 import { MenuButton, MoreMenu } from "@/components/ui/menu";
 import { ProjectLink } from "@/components/ui/project-link";
 import { useToast } from "@/components/ui/toast";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
 import { AnchorSlot } from "@/modules/cross-links/components/anchor-slot";
 import type { ActionResult } from "@/lib/action";
 import { rowAllows } from "@/lib/auth/actor-access";
@@ -69,6 +70,7 @@ export function BoardWorkspace({
   today: string;
 }) {
   const router = useRouter();
+  const asking = useAskingRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
   const [filter, setFilter] = useState<KanbanFilter>(NO_KANBAN_FILTER);
@@ -310,7 +312,7 @@ export function BoardWorkspace({
         filter={filter}
         onChange={setFilter}
         searching={Boolean(searchParams.get("q"))}
-        onClearSearch={() => router.replace(planning ? `${basePath}?view=plan` : basePath)}
+        onClearSearch={() => asking.replace(planning ? `${basePath}?view=plan` : basePath)}
         shown={shownCards.length}
         search={<SearchInput />}
       />

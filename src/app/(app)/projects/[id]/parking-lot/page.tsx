@@ -24,6 +24,7 @@ import {
   PARKING_LOT_SORT,
 } from "@/modules/parking-lot/schemas/parking-lot-item";
 import { buildNewEntityHref, guardProjectScope } from "@/lib/project-page-helpers";
+import { listStakeholderPickerOptions } from "@/modules/stakeholders/repository/stakeholder-options";
 import { parseProjectId } from "../project-id";
 
 export const metadata: Metadata = {
@@ -59,7 +60,7 @@ export default async function ParkingLotPage({
 
   const status = flat.status?.trim() || null;
 
-  const [rows, preference, selectedRaw, allows, lookup] = await Promise.all([
+  const [rows, preference, selectedRaw, allows, lookup, participants] = await Promise.all([
     orNotFound(
       listForView(effectiveParams, (p, size) =>
         listParkingLotItems(p, session.userId, projectId, { status }, size),
@@ -75,6 +76,7 @@ export default async function ParkingLotPage({
       : null,
     getProjectPermissions(projectId, session.userId),
     loadLookupLists(PARKING_LOT_LISTS, session),
+    listStakeholderPickerOptions(projectId, session.userId),
   ]);
   if (!allows("parking-lot:read")) notFound();
 
@@ -121,6 +123,7 @@ export default async function ParkingLotPage({
           projectId={projectId}
           canEdit={isNew ? canCreate : canEdit}
           canDelete={canDelete}
+          participants={participants}
         />
       </LookupListsScope>
     </>

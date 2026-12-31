@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useOptimistic, useRef, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { AddColumnButton, ColumnsButton } from "@/components/custom-columns/column-dialogs";
 import { customColumn } from "@/components/custom-columns/custom-column";
 import {
@@ -27,7 +27,10 @@ import { formatDateTime } from "@/lib/format";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
 import { checklists as checklistMessages } from "@/lib/messages/boards";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 import { todoItems } from "@/lib/messages/todos";
+import { useTeamCandidates } from "@/modules/stakeholders/components/use-team-candidates";
+import { memberChoices, memberOf, withMade } from "@/modules/stakeholders/team-choices";
 import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeholder-options";
 import {
   addItemsToCalendarAction,
@@ -171,6 +174,26 @@ export function ChecklistView({
   const [undated, setUndated] = useState<ReadonlySet<number>>(new Set());
   const viewRef = useRef<HTMLDivElement>(null);
   const focusInvalid = useFocusFirstInvalid(viewRef);
+  const team = useTeamCandidates(can.update || can.create ? projectId : undefined);
+  const { load: loadTeam } = team;
+  useEffect(() => void loadTeam(), [loadTeam]);
+  /** A team member picked as assignee becomes a stakeholder before the item is saved. */
+  const asStakeholder = async (
+    value: string,
+  ): Promise<{ ok: true; value: string } | Extract<ActionResult<never>, { ok: false }>> => {
+    const member = memberOf(team.candidates, value);
+    if (!member) return { ok: true, value };
+    const made = await team.ensure(member.personId);
+    if (typeof made === "object" && made !== null)
+      return { ok: true, value: String(made.stakeholderId) };
+    return {
+      ok: false,
+      error: {
+        code: "CONFLICT",
+        message: made ?? stakeholdersMessages.teamMemberNotAdded(member.name),
+      },
+    };
+  };
   const needsDueDate = (row: Row) =>
     undated.has(row.ChecklistItemId) && !row.StartDate && !row.DueDate;
 
@@ -282,10 +305,13 @@ export function ChecklistView({
       field: "assigneeStakeholderId",
       value: (row) =>
         row.AssigneeStakeholderId === null ? null : String(row.AssigneeStakeholderId),
-      choices: people.map((person) => ({
-        value: String(person.stakeholderId),
-        label: person.name,
-      })),
+      choices: [
+        ...withMade(people, team.made).map((person) => ({
+          value: String(person.stakeholderId),
+          label: person.name,
+        })),
+        ...memberChoices(team.candidates),
+      ],
       clearable: true,
       placeholder: M.assigneePlaceholder,
       editable: canEditRow,
@@ -330,6 +356,11 @@ export function ChecklistView({
     field: string,
     value: string,
   ): Promise<ActionResult<Partial<Row>>> => {
+    if (field === "assigneeStakeholderId") {
+      const assignee = await asStakeholder(value);
+      if (!assignee.ok) return assignee;
+      value = assignee.value;
+    }
     const columnId = customCellColumnId(field);
     const column = columnId === null ? undefined : columnById.get(columnId);
     const result = column
@@ -374,14 +405,17 @@ export function ChecklistView({
     }
     const typed = (field: string) => (values[field]?.trim() ? values[field] : null);
     if ([...DETAIL_FIELDS].some((field) => typed(field) !== null)) {
+      const assignee = await asStakeholder(typed("assigneeStakeholderId") ?? "");
+      if (!assignee.ok) {
+        await deleteItemAction({ itemId: row.ChecklistItemId, rowVer: row.RowVer });
+        return assignee;
+      }
       const result = await setItemDetailsAction({
         itemId: row.ChecklistItemId,
         startDate: typed("startDate"),
         dueDate: typed("dueDate"),
         assigneeStakeholderId:
-          typed("assigneeStakeholderId") === null
-            ? row.AssigneeStakeholderId
-            : Number(typed("assigneeStakeholderId")),
+          assignee.value === "" ? row.AssigneeStakeholderId : Number(assignee.value),
         priority: typed("priority"),
         notes: typed("notes"),
         rowVer: row.RowVer,

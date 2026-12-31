@@ -15,7 +15,11 @@ export function UndoButtons() {
   const undoTip = undoLabel ? `${H.undoWhat(undoLabel)} (${H.shortcutUndo})` : H.nothingToUndo;
   const redoTip = redoLabel ? `${H.redoWhat(redoLabel)} (${H.shortcutRedo})` : H.nothingToRedo;
   return (
-    <div className="flex items-center" role="group" aria-label={`${H.undo} / ${H.redo}`}>
+    <div
+      className={`flex items-center ${undoLabel || redoLabel ? "" : "max-sm:hidden"}`}
+      role="group"
+      aria-label={`${H.undo} / ${H.redo}`}
+    >
       <button
         type="button"
         className={buttonClass}

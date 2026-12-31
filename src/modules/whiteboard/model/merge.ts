@@ -10,6 +10,40 @@ const orderOf = (element: Element) => (typeof element.index === "string" ? eleme
 const byId = (elements: readonly Element[]) =>
   new Map(elements.map((element) => [idOf(element), element]));
 
+/** Elements in drawing order; left as they are if any has no place in it yet. */
+function inDrawingOrder<T extends Element>(elements: T[], tie: (a: T, b: T) => number): T[] {
+  if (!elements.every((element) => orderOf(element) !== null)) return elements;
+  return elements.sort((a, b) => {
+    const [left, right] = [orderOf(a)!, orderOf(b)!];
+    return left < right ? -1 : left > right ? 1 : tie(a, b);
+  });
+}
+
+/**
+ * The merged elements as the editor takes them: its own object wherever the merge kept that version,
+ * as it sets a new picture's size on that object once decoded; a copy otherwise, as it changes its
+ * elements in place.
+ */
+export function forEditor<T extends Element>(merged: readonly Element[], live: readonly T[]): T[] {
+  const held = new Map(live.map((element) => [idOf(element), element]));
+  return merged.map((element) => {
+    const own = held.get(idOf(element));
+    return own && stampOf(own) === stampOf(element) ? own : ({ ...element } as T);
+  });
+}
+
+/**
+ * The merged drawing with what only this screen holds, each in its old place in the drawing order.
+ * The same objects, as the editor goes on filling in a picture it is still storing. Where two share a
+ * place, the one held here stays underneath.
+ */
+export function withLocalOnly<T extends Element>(
+  merged: readonly T[],
+  localOnly: readonly T[],
+): T[] {
+  return inDrawingOrder([...localOnly, ...merged], () => 0);
+}
+
 /**
  * Puts another screen's drawing together with this one, element by element, from the last drawing
  * both had. Each side keeps what it added, changed and deleted. Where both changed one element the
@@ -49,12 +83,7 @@ export function mergeScenes(
     const kept = keep(id);
     if (kept) elements.push(kept);
   }
-  if (elements.every((element) => orderOf(element) !== null)) {
-    elements.sort((a, b) => {
-      const [left, right] = [orderOf(a)!, orderOf(b)!];
-      return left < right ? -1 : left > right ? 1 : idOf(a) < idOf(b) ? -1 : 1;
-    });
-  }
+  inDrawingOrder(elements, (a, b) => (idOf(a) < idOf(b) ? -1 : 1));
 
   const changedHere = JSON.stringify(local.appState) !== JSON.stringify(base.appState);
   return { ...remote, elements, appState: changedHere ? local.appState : remote.appState };

@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { AppShell } from "@/components/shell/app-shell";
 import type { ShellAlert } from "@/components/shell/header-actions";
 import { SignOutForm } from "@/components/shell/sign-out-form";
+import { SessionWatch } from "@/components/ui/session-ended";
+import { HeldTextQuestion } from "@/components/ui/form/leave-question";
 import { Button } from "@/components/ui/button";
 import { AddDeliverableWith, AddProjectRight } from "@/components/ui/form/add-rights";
 import { RichTextLinkHandler } from "@/components/ui/rich-text/local-path-view";
@@ -112,26 +114,30 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       }));
 
       return (
-        <AppShell
-          username={session.username}
-          currentUserId={session.userId}
-          canCreateProject={canCreateProject}
-          canCreateDailyActivity={canCreateDailyActivity}
-          canCreateTodo={canCreateTodo}
-          projectOptions={projectOptions}
-          alerts={alerts}
-          escalations={escalations}
-          pageSearch={pageUrl ? splitHref(pageUrl).search : ""}
-          stickies={stickies}
-        >
-          <ViewerTimeZone />
-          <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} />
-          {desktopCalendarSync() ? <CalendarAutoSync /> : null}
-          <AddProjectRight allowed={canCreateProject}>
-            <AddDeliverableWith save={addWbsItemAction}>{children}</AddDeliverableWith>
-          </AddProjectRight>
-          <RichTextLinkHandler />
-        </AppShell>
+        <>
+          <SessionWatch userId={session.userId} />
+          <HeldTextQuestion />
+          <AppShell
+            username={session.username}
+            currentUserId={session.userId}
+            canCreateProject={canCreateProject}
+            canCreateDailyActivity={canCreateDailyActivity}
+            canCreateTodo={canCreateTodo}
+            projectOptions={projectOptions}
+            alerts={alerts}
+            escalations={escalations}
+            pageSearch={pageUrl ? splitHref(pageUrl).search : ""}
+            stickies={stickies}
+          >
+            <ViewerTimeZone />
+            <IdleSignOut idleTimeoutMinutes={idleTimeoutMinutes} />
+            {desktopCalendarSync() ? <CalendarAutoSync /> : null}
+            <AddProjectRight allowed={canCreateProject}>
+              <AddDeliverableWith save={addWbsItemAction}>{children}</AddDeliverableWith>
+            </AddProjectRight>
+            <RichTextLinkHandler />
+          </AppShell>
+        </>
       );
     },
   );

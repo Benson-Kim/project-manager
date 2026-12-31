@@ -30,6 +30,7 @@ import {
 import { governance as governanceMessages } from "@/lib/messages/governance";
 import { visibility as visibilityMessages } from "@/lib/messages/projects";
 import type { VisibilityScope } from "@/lib/visibility";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { deleteGovernanceReportAction, startGovernanceReportAction } from "../actions";
 import { expandDocumentNumber } from "../domain/doc-number";
 import { reportMatches } from "../domain/report-search";
@@ -39,6 +40,7 @@ import {
   type ReleaseState,
   type ReportType,
 } from "../schemas/report";
+import { RAG_STATUSES, type RagStatus } from "../schemas/stage-tolerance";
 import type { PickerOption } from "./picker-option";
 
 const R = governanceMessages.reports;
@@ -59,7 +61,10 @@ interface StartFormState {
   workPackages: MultiSelectOption[];
   riskIssueId: string;
   ownerName: string;
+  ownerPersonId: string;
   clientName: string;
+  /** "" takes the project's health. */
+  overallRag: "" | RagStatus;
   visibilityScope: VisibilityScope;
 }
 
@@ -81,7 +86,9 @@ const emptyStartForm = (
   workPackages: [],
   riskIssueId: "",
   ownerName: "",
+  ownerPersonId: "",
   clientName: "",
+  overallRag: "",
   visibilityScope: "Shared",
 });
 
@@ -196,7 +203,9 @@ export function GovernanceReportsHub({
         workPackageIds: form.workPackages.map((option) => option.id),
         riskIssueId: toId(form.riskIssueId),
         ownerName: emptyToNull(form.ownerName),
+        ownerPersonId: form.ownerPersonId,
         clientName: emptyToNull(form.clientName),
+        overallRag: form.overallRag || undefined,
         visibilityScope: form.visibilityScope,
       });
       if (!result.ok) return setError(result.error.message);
@@ -336,10 +345,15 @@ export function GovernanceReportsHub({
               </>
             )}
             <Field label={R.owner} name="ownerName">
-              <Input
-                value={form.ownerName}
-                maxLength={255}
-                onChange={(e) => set("ownerName", e.target.value)}
+              <PersonPicker
+                personIdName="ownerPersonId"
+                textName="ownerName"
+                defaultText={form.ownerName}
+                keepName
+                onValue={(name, personId) => {
+                  set("ownerName", name);
+                  set("ownerPersonId", personId);
+                }}
               />
             </Field>
             <Field label={R.client} name="clientName">
@@ -348,6 +362,19 @@ export function GovernanceReportsHub({
                 maxLength={255}
                 onChange={(e) => set("clientName", e.target.value)}
               />
+            </Field>
+            <Field label={R.overallRag} name="overallRag">
+              <Select
+                value={form.overallRag}
+                onChange={(e) => set("overallRag", e.target.value as StartFormState["overallRag"])}
+              >
+                <option value="">{R.overallFromHealth}</option>
+                {RAG_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {governanceMessages.rag[status]}
+                  </option>
+                ))}
+              </Select>
             </Field>
             <Field label={visibilityMessages.label} name="visibilityScope">
               <VisibilitySelect

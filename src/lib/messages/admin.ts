@@ -9,6 +9,12 @@ export const settings = {
     dueSoon: "Due soon",
     withinDays: (days: number) => (days === 1 ? "Within 1 day" : `Within ${days} days`),
   },
+  projectMenu: {
+    title: "Project menu",
+    markers: "Markers in the project menu",
+    choice: (value: number) => (value === 1 ? "Show" : "Hide"),
+    help: "Ring: empty. Dot: not seen today, or changed by someone else. Tick: seen today.",
+  },
   signIn: {
     title: "Sign-in",
     idleTimeout: "Sign me out when idle",
@@ -26,6 +32,53 @@ export const settings = {
     title: "Licence",
     enter: "Enter a licence code",
     unavailable: "The licence could not be read. Restart Modulus and try again.",
+  },
+  scoring: {
+    title: "Progress and health",
+    intro: "How the progress figures and the health colours are worked out.",
+    done: {
+      title: "How complete an item is",
+      intro: "An item without sub-items takes the first of these that it has.",
+      stated: "The percentage entered on the item.",
+      requirements:
+        "Its requirements marked as met, weighed by their estimates in days. Needs do not count.",
+      status: "Its status, counted as below.",
+      column: "Status",
+      percent: "Counts as",
+      other: "Any other status",
+      cancelled: "Left out",
+    },
+    rollup: {
+      title: "How items add up",
+      intro: "An item with sub-items takes their average, and so does the whole project.",
+      setting: "Each project has its own choice: edit the project and set Progress roll-up.",
+      column: "Progress roll-up",
+      meaning: "What counts for more",
+      isDefault: "Default",
+      modes: {
+        Duration: "Items that span more working days.",
+        Effort: "Items with more planned hours.",
+        Budget: "Items with a bigger budget.",
+        Equal: "Nothing: every item counts the same.",
+      },
+      missing: "An item without the figure used counts as an average one.",
+    },
+    health: {
+      title: "Health by area",
+      intro: "One red cause makes the project red. With no red, one amber cause makes it amber.",
+      column: "Area",
+      areas: {
+        schedule: "Schedule",
+        budget: "Budget",
+        risks: "Risks and issues",
+        report: "Latest report",
+      },
+      never: "Never on its own",
+      hidden: "Areas you may not see are left out of the colour you are shown.",
+      unrated:
+        "With no task, risk, issue, money figure or final report you can see, it is not rated.",
+      pack: "In a status pack, the author picks the colour of each area.",
+    },
   },
   linkRules: {
     title: "Link rules",

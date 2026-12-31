@@ -39,7 +39,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_RiskIssue_Update
     @FormalReportRequired  BIT            = 0,
     @RowVer                BIGINT,
     @ActorUserId           INT,
-    @OwnerPersonId         INT            = NULL
+    @OwnerPersonId         INT            = NULL,
+    @RaisedByPersonId      INT            = NULL,
+    @ReportAuthorPersonId  INT            = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -145,7 +147,19 @@ BEGIN
          FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
-    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId, @Text = @Owner OUTPUT;
+    DECLARE @OldOwnerPersonId INT, @OldOwner NVARCHAR(255),
+            @OldRaisedByPersonId INT, @OldRaisedBy NVARCHAR(255),
+            @OldReportAuthorPersonId INT, @OldReportAuthor NVARCHAR(255);
+    SELECT @OldOwnerPersonId = OwnerPersonId, @OldOwner = [Owner],
+           @OldRaisedByPersonId = RaisedByPersonId, @OldRaisedBy = [RaisedBy],
+           @OldReportAuthorPersonId = ReportAuthorPersonId, @OldReportAuthor = [ReportAuthor]
+    FROM app.RiskIssue WHERE RiskIssueId = @RiskIssueId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @Owner OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldOwnerPersonId, @StoredText = @OldOwner;
+    EXEC internal.usp_Person_AssertPick @PersonId = @RaisedByPersonId OUTPUT, @Text = @RaisedBy OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldRaisedByPersonId, @StoredText = @OldRaisedBy, @KeepText = 1;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ReportAuthorPersonId OUTPUT, @Text = @ReportAuthor OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldReportAuthorPersonId, @StoredText = @OldReportAuthor, @KeepText = 1;
 
     -- Atomic update: RowVer in the WHERE predicate eliminates the TOCTOU window.
     UPDATE app.RiskIssue SET
@@ -165,6 +179,8 @@ BEGIN
         [IssueType] = @IssueType,
         [RaisedBy] = @RaisedBy,
         [ReportAuthor] = @ReportAuthor,
+        RaisedByPersonId = @RaisedByPersonId,
+        ReportAuthorPersonId = @ReportAuthorPersonId,
         [Severity] = @Severity,
         [ImpactAnalysis] = @ImpactAnalysis,
         [Recommendation] = @Recommendation,
@@ -214,7 +230,9 @@ BEGIN
            VisibilityScope,
            [IssueType],
            [RaisedBy],
+           RaisedByPersonId,
            [ReportAuthor],
+           ReportAuthorPersonId,
            [Severity],
            [ImpactAnalysis],
            [Recommendation],
@@ -223,6 +241,7 @@ BEGIN
            [DecisionSummary],
            [DecisionDate],
            [ApprovedBy],
+           ApprovedByPersonId,
            [ClosureDate],
            [FormalReportRequired],
            CreatedAtUtc,

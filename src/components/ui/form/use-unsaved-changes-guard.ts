@@ -3,7 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef } from "react";
 import { feedback } from "@/lib/messages/common";
-import { guardedHref, leavesPage } from "./unsaved-guard";
+import {
+  asksBeforeHistory,
+  guardedHref,
+  LEAVE_CANCELLED,
+  LEAVE_CHECK,
+  LEAVE_CONFIRMED,
+  leaveEvent,
+  leavesPage,
+} from "./unsaved-guard";
 
 /**
  * Attaches a beforeunload guard AND a same-document navigation guard when the
@@ -57,6 +65,29 @@ export function useUnsavedChangesGuard(isDirty?: boolean) {
     }
   }, [isDirty]);
 
+  // ── The user's answer, given to any one guard ────────────────────────────
+  useEffect(() => {
+    let before = false;
+    const standDown = () => {
+      before = dirtyRef.current;
+      dirtyRef.current = false;
+    };
+    const standUp = () => {
+      dirtyRef.current = before;
+    };
+    const answer = (event: Event) => {
+      if (dirtyRef.current) event.preventDefault();
+    };
+    window.addEventListener(LEAVE_CHECK, answer);
+    window.addEventListener(LEAVE_CONFIRMED, standDown);
+    window.addEventListener(LEAVE_CANCELLED, standUp);
+    return () => {
+      window.removeEventListener(LEAVE_CHECK, answer);
+      window.removeEventListener(LEAVE_CONFIRMED, standDown);
+      window.removeEventListener(LEAVE_CANCELLED, standUp);
+    };
+  }, []);
+
   // ── beforeunload (tab close / hard reload) ───────────────────────────────
   const handleBeforeUnload = useCallback((e: BeforeUnloadEvent) => {
     if (!dirtyRef.current) return;
@@ -81,16 +112,7 @@ export function useUnsavedChangesGuard(isDirty?: boolean) {
       if (href === null) return;
       e.preventDefault();
       e.stopPropagation();
-      const event = new CustomEvent("before-navigate", {
-        cancelable: true,
-        // Discarding: clean first, or the pushState patch below would ask again.
-        detail: {
-          resume: () => {
-            dirtyRef.current = false;
-            router.push(href);
-          },
-        },
-      });
+      const event = leaveEvent(() => router.push(href));
       window.dispatchEvent(event);
       // No form asked to confirm: navigate as the link would have.
       if (!event.defaultPrevented) router.push(href);
@@ -111,13 +133,10 @@ export function useUnsavedChangesGuard(isDirty?: boolean) {
       ...args: Parameters<typeof window.history.pushState>
     ) {
       // A refresh re-writes the current URL: only a call that leaves the page asks.
-      if (dirtyRef.current && leavesPage(args[2], window.location.href)) {
+      if (dirtyRef.current && asksBeforeHistory(args[0], args[2], window.location.href)) {
         // Dispatch a cancelable event. The sheet's onConfirm callback will
         // call cleanupAndNavigate() which replays the original navigation.
-        const event = new CustomEvent("before-navigate", {
-          cancelable: true,
-          detail: { resume: () => original(...args) },
-        });
+        const event = leaveEvent(() => original(...args));
         window.dispatchEvent(event);
         // If no listener called event.preventDefault(), proceed normally.
         if (!event.defaultPrevented) {
@@ -149,11 +168,12 @@ export function useUnsavedChangesGuard(isDirty?: boolean) {
       // list, or one step back for an entry the list does not hold.
       const steps = event.destination.index - (navigation.currentEntry?.index ?? 0);
       const resume = () => {
+        // Clean first, or going there would be stopped again.
         dirtyRef.current = false;
         if (event.destination.index >= 0 && steps !== 0) window.history.go(steps);
         else window.history.back();
       };
-      const before = new CustomEvent("before-navigate", { cancelable: true, detail: { resume } });
+      const before = leaveEvent(resume);
       window.dispatchEvent(before);
       if (!before.defaultPrevented) resume();
     };

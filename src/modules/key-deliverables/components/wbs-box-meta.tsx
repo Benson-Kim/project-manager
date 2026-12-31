@@ -1,8 +1,10 @@
 import { AvatarStack } from "@/components/ui/avatar-stack";
 import { clampPercent, ProgressBar } from "@/components/ui/progress-bar";
 import { toDateInput } from "@/lib/format";
+import type { ProgressRollupMode } from "@/lib/deliverable-modes";
 import { messages } from "@/lib/messages";
 import { formatMoney } from "@/modules/financials/calc/money";
+import { datesText } from "./gantt-dates";
 
 const M = messages.keyDeliverables.wbs.meta;
 
@@ -98,7 +100,7 @@ export function BoxTooltip({
 }) {
   const K = messages.keyDeliverables;
   const dates = !start
-    ? K.wbs.noDates
+    ? datesText(start, end)
     : milestone || !end
       ? toDateInput(start)
       : K.wbs.dateRange(toDateInput(start), toDateInput(end));
@@ -118,14 +120,25 @@ export function BoxTooltip({
   );
 }
 
-/** The whole plan's Work % and Budget, inside the project box. */
-export function PlanMeta({ progress, budget }: { progress: number; budget: number | null }) {
+/** The whole plan's progress, with what weighs it, and its budget, inside the project box. */
+export function PlanMeta({
+  progress,
+  budget,
+  weighed,
+}: {
+  progress: number;
+  budget: number | null;
+  weighed: ProgressRollupMode;
+}) {
   return (
     <dl
       data-testid="wbs-plan-meta"
       className="m-0 mt-1 flex flex-wrap justify-center gap-x-4 gap-y-0.5 text-xs font-normal opacity-85"
     >
-      <div className="flex gap-1">
+      <div
+        className="flex gap-1"
+        data-help={M.workHelp(messages.keyDeliverables.schedule.rollupModes[weighed])}
+      >
         <dt>{M.work}</dt>
         <dd className="m-0 tabular-nums">{M.percent(clampPercent(progress))}</dd>
       </div>

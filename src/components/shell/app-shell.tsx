@@ -2,11 +2,13 @@
 
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { AppHintLayer } from "@/components/ui/app-hint";
 import { Sheet } from "@/components/ui/dialog";
 import { app } from "@/lib/messages/common";
 import { DueAlarmsHost } from "@/components/ui/alert-bell";
 import { useAlertPoller } from "@/modules/todo-items/components/use-alert-poller";
 import { useAnnouncer } from "../ui/announcer";
+import { useToast } from "../ui/toast";
 import { PageHistoryProvider } from "../undo/page-history";
 import { UndoButtons } from "../undo/undo-buttons";
 import { LicenceBadge } from "./licence-badge";
@@ -25,6 +27,7 @@ import { SaveWorkShortcut } from "./save-work-shortcut";
 import { CrossLinkContextHost } from "@/modules/cross-links/components/cross-link-context-host";
 import type { StickyPreload } from "@/modules/cross-links/schemas/sticky-preload";
 import { RouteProgress } from "./route-progress";
+import { LaserPointer } from "./laser-pointer";
 import { MenuIcon } from "./shell-icons";
 import { SidebarContent } from "./sidebar-content";
 import { useSidebar } from "./sidebar-toggle";
@@ -67,6 +70,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const { announce } = useAnnouncer();
+  const { clearErrors } = useToast();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const sidebar = useSidebar();
   const dueAlarms = useAlertPoller();
@@ -76,6 +80,7 @@ export function AppShell({
   useEffect(() => {
     announce(document.title);
   }, [announce, pathname]);
+  useEffect(() => clearErrors, [clearErrors, pathname]);
 
   return (
     <PageHistoryProvider>
@@ -98,7 +103,7 @@ export function AppShell({
             id={SIDEBAR_ID}
             aria-label={app.menu}
             data-testid="sidebar"
-            className="sticky top-0 hidden h-dvh w-52 shrink-0 overflow-x-clip bg-surface-raised p-2 transition-[width] duration-150 motion-reduce:transition-none md:block rail:w-14"
+            className="sticky top-0 hidden h-dvh w-56 shrink-0 overflow-x-clip bg-surface-raised p-2 transition-[width] duration-150 motion-reduce:transition-none md:block rail:w-14"
           >
             <SidebarContent
               canCreateProject={canCreateProject}
@@ -156,6 +161,7 @@ export function AppShell({
                   <LicenceBadge />
                   <HeaderSearch pathname={pathname} />
                   <UndoButtons />
+                  <LaserPointer />
                   <NewWindowButton />
                   <NotificationsBell alerts={alerts} alarms={dueAlarms} escalations={escalations} />
                   <ThemeToggle />
@@ -176,6 +182,7 @@ export function AppShell({
               </main>
               <CrossWindowSync />
               <SaveWorkShortcut />
+              <AppHintLayer />
             </div>
           </div>
         </div>

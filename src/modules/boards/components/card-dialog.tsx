@@ -38,6 +38,7 @@ import { CardDeliverablePanel } from "./card-deliverable-panel";
 import { CardRequirementPanel } from "./card-requirement-panel";
 import { CardSourceSwitch, DeliverablePicker, type CardSource } from "./deliverable-source";
 import { notifySaved } from "@/lib/cross-window";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import { ClientRecordAttachments } from "@/modules/file-storage/components/client-record-attachments";
 const M = boardsMessages;
 const U = M.ui;
@@ -70,6 +71,17 @@ export function CardDialog({
 }) {
   const [source, setSource] = useState<CardSource>("card");
   const [deliverables, setDeliverables] = useState<number[]>([]);
+  const rowVer = useEditRowVer(
+    card?.RowVer,
+    card && [
+      card.Title,
+      card.Notes,
+      card.AssigneeUserId,
+      card.DueDate,
+      card.StoryPoints,
+      card.Color,
+    ],
+  );
   const takenIds = useMemo(
     () => board.cards.flatMap((c) => (c.RequirementId === null ? [] : [c.RequirementId])),
     [board.cards],
@@ -107,7 +119,7 @@ export function CardDialog({
       schema={boardFormSchema(
         card ? updateBoardCardInput : createBoardCardInput,
         card
-          ? { boardCardId: card.BoardCardId, rowVer: card.RowVer }
+          ? { boardCardId: card.BoardCardId, rowVer }
           : {
               boardId: board.header.BoardId,
               boardColumnId: columnId,

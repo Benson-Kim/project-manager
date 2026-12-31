@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildHeatmap, formatHours, utilisation, workloadWindow } from "../heatmap";
+import { buildHeatmap, formatHours, totalHoursOf, utilisation, workloadWindow } from "../heatmap";
 import type { WorkloadCell } from "../schemas/workload";
 
 const cell = (
@@ -50,53 +50,74 @@ describe("buildHeatmap", () => {
     expect(rows[1]?.cells[0]).toBeNull();
   });
 
-  it("splits each person's hours by project, with other commitments last and unnamed", () => {
+  const split = (
+    weekStart: string,
+    projectId: number | null,
+    demandHours: number | null,
+    projectCount = 1,
+    personId = 1,
+  ) => ({
+    personId,
+    weekStart,
+    projectId,
+    projectName: projectId === null ? null : projectId === 9 ? "Clinic" : "Bridge",
+    demandHours,
+    projectCount,
+  });
+  const cells = [cell(1, "Amina", "2026-12-07"), cell(1, "Amina", "2026-12-14")];
+
+  it("splits hours by project: named, then those the reader cannot open, then no project", () => {
     const { rows } = buildHeatmap({
-      cells: [cell(1, "Amina", "2026-12-07"), cell(1, "Amina", "2026-12-14")],
+      cells,
       splits: [
-        {
-          personId: 1,
-          weekStart: "2026-12-07",
-          projectId: null,
-          projectName: null,
-          demandHours: 4,
-        },
-        {
-          personId: 1,
-          weekStart: "2026-12-07",
-          projectId: 9,
-          projectName: "Clinic",
-          demandHours: 6,
-        },
-        {
-          personId: 1,
-          weekStart: "2026-12-14",
-          projectId: 9,
-          projectName: "Clinic",
-          demandHours: 2,
-        },
-        {
-          personId: 1,
-          weekStart: "2026-12-14",
-          projectId: 3,
-          projectName: "Bridge",
-          demandHours: 1,
-        },
-        {
-          personId: 5,
-          weekStart: "2026-12-14",
-          projectId: 3,
-          projectName: "Bridge",
-          demandHours: 9,
-        },
+        split("2026-12-07", null, null, 0),
+        split("2026-12-07", null, 4, 2),
+        split("2026-12-07", 9, 6),
+        split("2026-12-14", 9, 2),
+        split("2026-12-14", 3, null),
+        split("2026-12-14", 3, 9, 1, 5),
       ],
     });
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.projects).toEqual([
-      { projectId: 3, projectName: "Bridge", hours: [0, 1] },
-      { projectId: 9, projectName: "Clinic", hours: [6, 2] },
-      { projectId: null, projectName: null, hours: [4, 0] },
+    expect(rows[0]?.projects.map((p) => [p.key, p.kind, p.weeks])).toEqual([
+      ["3", "project", [null, { hours: null, projects: 1 }]],
+      [
+        "9",
+        "project",
+        [
+          { hours: 6, projects: 1 },
+          { hours: 2, projects: 1 },
+        ],
+      ],
+      ["hidden", "hidden", [{ hours: 4, projects: 2 }, null]],
+      ["work", "work", [{ hours: null, projects: 0 }, null]],
     ]);
+    expect(rows[0]?.projects.map(totalHoursOf)).toEqual([null, 8, 4, null]);
+  });
+
+  it("counts the week's projects, and apart from them those other than the current one", () => {
+    const workload = {
+      cells,
+      splits: [
+        split("2026-12-07", 9, 6),
+        split("2026-12-07", 3, 5),
+        split("2026-12-07", null, 15, 2),
+        split("2026-12-07", null, null, 0),
+        split("2026-12-14", 9, 2),
+      ],
+    };
+    const [row] = buildHeatmap(workload, 9).rows;
+    expect(row?.shares).toEqual([
+      { projects: 4, otherProjects: 3, otherHours: 20 },
+      { projects: 1, otherProjects: 0, otherHours: null },
+    ]);
+    expect(row?.projects[0]?.projectId).toBe(9);
+    expect(buildHeatmap(workload).rows[0]?.shares[0]?.projects).toBe(4);
+  });
+
+  it("counts no project for work that has none", () => {
+    const [row] = buildHeatmap({ cells, splits: [split("2026-12-07", null, null, 0)] }, 9).rows;
+    expect(row?.shares[0]).toEqual({ projects: 0, otherProjects: 0, otherHours: null });
   });
 
   it("returns an empty grid for no data", () => {

@@ -9,9 +9,10 @@
 --   gives the money and report figures here; the overdue items and high risks it counts are listed
 --   by the same conditions. Change the two together (db/tests/governance-procs.cjs compares them).
 -- Cause: overdue-milestone, over-budget, report-red (Red); overdue-item, high-burn, high-risk,
---   budget-drift, report-amber (Amber). A Green project returns no rows. At most 50 records of a
+--   budget-drift, report-amber (Amber). A Green or not rated project returns no rows. At most 500 records of a
 --   cause come back; CauseCount is how many there are.
 -- RecordId: the deliverable, risk or report; for money, the financial when the project has one.
+-- RecordTitle: a risk's is its description as stored, rich text, for the app to show as plain text.
 -- @Today is the viewer's day; NULL falls back to the server's date.
 USE ProjectManager;
 GO
@@ -65,18 +66,17 @@ BEGIN
                RecordId    = d.KeyDeliverableId,
                RecordTitle = CAST(LEFT(LTRIM(RTRIM(d.KeyRequirement)), 255) AS NVARCHAR(255)),
                RecordDate  = CAST(d.Deadline AS DATE)
-        FROM app.KeyDeliverable AS d
-        CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, d.VisibilityScope) AS v
+        FROM dbo.ufn_KeyDeliverable_ProgressFor(@ProjectId, @ActorRole, @ActorUserId, 0) AS pr
+        JOIN app.KeyDeliverable AS d ON d.KeyDeliverableId = pr.KeyDeliverableId
         WHERE @CanReadDeliverables = 1
-          AND d.ProjectId = @ProjectId AND d.IsDeleted = 0
-          AND v.CanSee = 1
+          AND ROUND(pr.Progress, 6) < 100
           AND ISNULL(d.[Status], N'') NOT IN (N'Cancelled', N'Completed')
           AND CAST(d.Deadline AS DATE) < @Today
           AND NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS c
                           WHERE c.ParentKeyDeliverableId = d.KeyDeliverableId AND c.IsDeleted = 0)
         UNION ALL
         SELECT 'high-risk', r.RiskIssueId,
-               CAST(LEFT(LTRIM(RTRIM(r.[Description])), 255) AS NVARCHAR(255)), CAST(r.DueDate AS DATE)
+               CAST(LEFT(LTRIM(RTRIM(r.[Description])), 4000) AS NVARCHAR(4000)), CAST(r.DueDate AS DATE)
         FROM app.RiskIssue AS r
         CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, @ProjectId, r.VisibilityScope) AS v
         WHERE @CanReadRisks = 1
@@ -118,7 +118,7 @@ BEGIN
            WbsTotalBudget        = CASE WHEN r.Cause = 'budget-drift' THEN @Wbs END,
            CurrencyCode          = CASE WHEN r.Cause IN ('over-budget', 'high-burn', 'budget-drift') THEN @Currency END
     FROM ranked AS r
-    WHERE r.Place <= 50
+    WHERE r.Place <= 500
     ORDER BY CASE r.Rag WHEN 'Red' THEN 0 ELSE 1 END, r.Cause, r.Place;
 END;
 GO

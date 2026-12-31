@@ -44,7 +44,9 @@ function toProcParams(input: CreateRiskIssueParsed) {
     OwnerPersonId: owner.personId,
     IssueType: input.issueType ?? null,
     RaisedBy: input.raisedBy ?? null,
+    RaisedByPersonId: input.raisedByPersonId ?? null,
     ReportAuthor: input.reportAuthor ?? null,
+    ReportAuthorPersonId: input.reportAuthorPersonId ?? null,
     Severity: input.severity ?? null,
     ImpactAnalysis: input.impactAnalysis ?? null,
     Recommendation: input.recommendation ?? null,
@@ -138,6 +140,7 @@ export async function linkRiskIssueDecision(
     DecisionSummary: parsed.decisionSummary ?? null,
     DecisionDate: parsed.decisionDate ?? null,
     ApprovedBy: parsed.approvedBy ?? null,
+    ApprovedByPersonId: parsed.approvedByPersonId ?? null,
     RowVer: parsed.rowVer,
     ActorUserId: actorUserId,
   });

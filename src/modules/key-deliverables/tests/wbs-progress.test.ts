@@ -101,6 +101,27 @@ describe("requirementsProgress", () => {
   });
 });
 
+describe("what cannot be finished", () => {
+  it("leaves needs out: with nothing to meet, the status decides", () => {
+    expect(requirementsProgress([req(1, { type: "BR" })])).toBeNull();
+    expect(requirementsProgress([req(1, { type: "BR" }), req(2, { isMet: true })])).toBe(100);
+  });
+
+  it("gives a parent no weight for its cancelled sub-items, unless all of them are", () => {
+    const rollup: ProgressRollup = { mode: "Effort", calendar: EVERY_DAY };
+    const plan = (other: Partial<WbsItem>) => {
+      const wbs = buildWbs([
+        item(1, null),
+        item(2, 1, { status: "Completed", plannedHours: 10 }),
+        item(3, 1, { status: "Cancelled", plannedHours: 90 }),
+        item(4, null, { plannedHours: 10, ...other }),
+      ]);
+      return planProgress(wbs, itemProgress(wbs, rollup), rollup);
+    };
+    expect(plan({})).toBe(50);
+  });
+});
+
 describe("itemProgress", () => {
   it("uses met ticks where an item has requirements and the status where it has none", () => {
     const wbs = buildWbs([

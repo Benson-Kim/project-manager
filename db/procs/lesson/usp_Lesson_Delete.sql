@@ -62,6 +62,8 @@ BEGIN
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, BeforeJson)
     VALUES (@ActorUserId, N'Delete', N'app.Lesson', CAST(@LessonId AS NVARCHAR(64)), @Before);
 
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Lesson', @EntityId = @LessonId;
+
     COMMIT;
 END;
 GO

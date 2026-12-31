@@ -24,6 +24,7 @@ import {
   actions as actionsMessages,
   customColumns as customColumnsMessages,
 } from "@/lib/messages/common";
+import { editRowVer, sameBy } from "@/lib/edit-row-version";
 
 const M = customColumnsMessages;
 
@@ -146,6 +147,8 @@ export interface ManagedColumn extends CustomColumnDef {
   rowVer: number;
 }
 
+const sameName = sameBy((column: ManagedColumn) => column.name);
+
 /**
  * "Columns": rename the added columns with one Save, move one left or right, or delete it with its
  * values. The
@@ -166,6 +169,7 @@ export function ColumnsButton({
 }) {
   const [open, setOpen] = useState(false);
   const [names, setNames] = useState<Record<number, string>>({});
+  const [opened, setOpened] = useState(columns);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ManagedColumn | null>(null);
   const [pending, startTransition] = useTransition();
@@ -186,8 +190,14 @@ export function ColumnsButton({
       setError(null);
       if (renamed.some((column) => nameOf(column).trim() === "")) return setError(M.nameRequired);
       for (const column of renamed) {
-        const result = await onRename(column, nameOf(column));
+        const started = opened.find((each) => each.id === column.id) ?? column;
+        const rowVer = editRowVer(started, column, sameName);
+        const result = await onRename({ ...column, rowVer }, nameOf(column));
         if (!result.ok) return setError(failureMessage(result.error));
+        const own = nameOf(column).trim();
+        setOpened((all) =>
+          all.map((each) => (each.id === column.id ? { ...each, name: own } : each)),
+        );
       }
       setOpen(false);
     });
@@ -200,6 +210,7 @@ export function ColumnsButton({
         data-testid="manage-columns"
         onClick={() => {
           setNames({});
+          setOpened(columns);
           setError(null);
           setOpen(true);
         }}

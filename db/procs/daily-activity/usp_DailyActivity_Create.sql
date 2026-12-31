@@ -60,8 +60,10 @@ BEGIN
          @KeyDeliverableId = @KeyDeliverableId, @BoardCardId = @BoardCardId,
          @FinancialLineId = @FinancialLineId;
 
-    EXEC internal.usp_Person_AssertPick @PersonId = @RequesterPersonId, @Text = @Requester OUTPUT;
-    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId, @Text = @AssignedTo OUTPUT;
+    EXEC internal.usp_Person_AssertPick @PersonId = @RequesterPersonId OUTPUT, @Text = @Requester OUTPUT,
+         @ActorUserId = @ActorUserId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId OUTPUT, @Text = @AssignedTo OUTPUT,
+         @ActorUserId = @ActorUserId;
 
     INSERT INTO app.DailyActivity ([ProjectId], [ActivityStatusId], [Requester], [RequesterPersonId], [Task], [MyActivity], [ActivityDate], [Comments], [RequestDate], [Status], [CompleteDate], [ContactMethod], [TimeSpent], [AssignedTo], [AssignedToPersonId], [TaskType], [Progress], KeyDeliverableId, BoardCardId, FinancialLineId, IsBillable, HourlyRateSnapshot, CreatedBy)
     VALUES (@ProjectId, @ActivityStatusId, @Requester, @RequesterPersonId, @Task, @MyActivity, @ActivityDate, @Comments, @RequestDate, @Status, @CompleteDate, @ContactMethod, @TimeSpent, @AssignedTo, @AssignedToPersonId, @TaskType, @Progress, @KeyDeliverableId, @BoardCardId, @FinancialLineId, ISNULL(@IsBillable, 0), @HourlyRateSnapshot, @ActorUserId);

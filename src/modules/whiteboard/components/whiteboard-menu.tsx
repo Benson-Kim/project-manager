@@ -26,7 +26,7 @@ export function WhiteboardMenu({
 }: SwitcherSlots & {
   projectId: number | null;
   boards: readonly WhiteboardSummary[];
-  current: { WhiteboardId: number; Name: string };
+  current: { WhiteboardId: number; Name: string; RowVer: number };
   can: { create: boolean; update: boolean; delete: boolean };
   withRowVer: WithRowVer;
 }) {
@@ -76,7 +76,12 @@ export function WhiteboardMenu({
       <Dialog {...dialog("rename")} title={M.renameBoard}>
         <WhiteboardForm
           projectId={projectId}
-          rename={{ whiteboardId: current.WhiteboardId, name: current.Name, withRowVer }}
+          rename={{
+            whiteboardId: current.WhiteboardId,
+            name: current.Name,
+            rowVer: current.RowVer,
+            withRowVer,
+          }}
           onDone={close}
         />
       </Dialog>
@@ -84,7 +89,7 @@ export function WhiteboardMenu({
         {...dialog("delete")}
         entity={M.entity}
         name={current.Name}
-        body={M.deleteBody}
+        body={projectId === null ? M.deleteBody : M.deleteProjectBoardBody}
         onDelete={() =>
           withRowVer((rowVer) =>
             deleteWhiteboardAction({ whiteboardId: current.WhiteboardId, rowVer }),

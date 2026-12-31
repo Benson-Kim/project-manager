@@ -5,6 +5,7 @@
 export const decisionRef = (number: number) => `DEC-${String(number).padStart(3, "0")}`;
 
 export const projects = {
+  limitTitle: "There is no room for another project",
   limitReached: (limit: number) =>
     `You already have ${limit} active projects. Delete one, or ask an administrator.`,
   placeholders: {
@@ -58,6 +59,18 @@ export const projects = {
   flagDa: "DA",
   flagDas: "DAS",
   flagA1: "A1",
+  fieldNames: {
+    rename: "Rename these fields",
+    everyone: "These names are the same for everyone, on every project.",
+    save: "Save names",
+    useOriginal: "Use original name",
+    originalNameFor: (name: string) => `Use original name for ${name}`,
+    loadCurrent: "Load the current names",
+    saved: "Field names saved",
+    required: "Enter a name",
+    duplicate: "Each field needs a different name.",
+    conflict: "Someone else changed these names. What you typed is still here.",
+  },
   financingSource: "Financing source",
   financingCost: "Financing cost",
   recurrentCost: "Recurrent cost",
@@ -315,16 +328,19 @@ export const attachments = {
   renameTitle: "Rename attachment",
   locationTitle: "Add a location",
   removeTitle: (name: string) => `Remove ${name}?`,
-  removeBody: "It will no longer be attached to this record. An administrator can restore it.",
+  removeBody: "It leaves this record. A project manager can restore it only if it is in a project.",
   byOn: (who: string, when: string) => `${who}, ${when}`,
   errors: {
     tooLarge: "This file is larger than 25 MB.",
     /** The limit as the owner states it: "10 MB". */
     tooLargeAt: (limit: string) => `This file is larger than ${limit}.`,
     typeNotAllowed:
-      "Only PDF, Word, Excel, PowerPoint, images, text and e-mail files can be attached.",
+      "Only PDF, Word, Excel, PowerPoint, PNG, JPG, GIF, WebP, text and e-mail files are allowed.",
     imagesOnly: "Only PNG, JPG, GIF and WebP images can be attached.",
+    svgNotAllowed: "SVG pictures cannot be added. Save it as PNG first.",
+    pictureNotSent: "The app could not be reached. Check the connection.",
     empty: "This file is empty.",
+    notAPicture: "This file is not a picture the app can read.",
     refused: "This file was refused by the virus check.",
     notChecked: "This file could not be checked for viruses, so it was not saved.",
     /** A toast names the file and the reason: "Plan.pdf: This file is larger than 25 MB." */
@@ -438,6 +454,7 @@ export const people = {
     placeholder: "Pick a person or type a name",
     typeName: "Type a name",
     addPerson: "Add as a new person",
+    twoNamed: "Two people have that name. Pick one from the list.",
     directoryOption: (name: string) => `${name} (no account)`,
   },
   stakeholderDelete: {
@@ -488,6 +505,19 @@ export const stakeholders = {
   addAsStakeholder: (name: string) => `Add "${name}" as a stakeholder`,
   addStakeholderPlaceholder: "[Add a stakeholder…]",
   stakeholderAdded: (name: string) => `${name} added as a stakeholder.`,
+  teamMemberOption: (name: string) => `${name} (project team)`,
+  nameOnTeam: (name: string) => `${name} is on the project team.`,
+  chooseFromTeam:
+    "Pick them from a list of people, or type an email: theirs, or the other person's.",
+  alreadyStakeholder: (name: string) => `${name} is already a stakeholder.`,
+  emailIfElse: "Add an email if this is someone else.",
+  emailOfAnother: "That email belongs to someone else. Use this person's own, or leave it empty.",
+  fromTeam: "From the project team",
+  fromTeamPlaceholder: "Choose a team member to fill in",
+  addTeamMember: "Add from the project team",
+  notOnProject: "Someone not in this list",
+  teamMemberNotAdded: (name: string) => `${name} could not be added. Try again.`,
+  pickNotSaved: "That person is not added as a stakeholder yet. Wait a moment or choose again.",
   picker: {
     addNew: "Add new",
     newStakeholder: "New stakeholder",
@@ -959,6 +989,8 @@ export const assignments = {
     DailyActivity: "Daily activity",
     ParkingLotItem: "Parking lot item",
     QuestionAnswer: "Question",
+    FollowOnAction: "Benefit action",
+    Lesson: "Lesson action",
     ResponsibilityAssignment: "Responsibility",
   },
   otherRecord: "Record",
@@ -966,8 +998,11 @@ export const assignments = {
 
 export const capacity = {
   heading: "Team capacity",
-  intro: "Hours each person can give against the hours their work asks for, by week.",
+  intro: "Work due each week across all of a person's projects, and the hours they have.",
   teamHeading: "Team workload",
+  teamIntro:
+    "The people on this project. Their hours include all their projects, not only this one.",
+  help: "Overdue and undated work is left out. Projects you cannot open are counted, not named.",
   person: "Person",
   weekOf: (day: string) => `Week of ${day}`,
   bands: {
@@ -981,7 +1016,17 @@ export const capacity = {
   logged: (hours: string) => `${hours} h logged`,
   unestimated: (count: number) =>
     count === 1 ? "1 item has no estimate" : `${count} items have no estimate`,
-  otherCommitments: "Other commitments",
+  acrossProjects: (count: number) => `across ${count} projects`,
+  includesOther: (count: number, hours: string | null) => {
+    const projects = count === 1 ? "1 other project" : `${count} other projects`;
+    return hours === null ? `includes ${projects}` : `includes ${hours} h from ${projects}`;
+  },
+  thisProject: "(this project)",
+  otherProjects: "Other projects",
+  otherWork: "Other work",
+  inProjects: (load: string, count: number) =>
+    count === 1 ? `${load} in 1 project` : `${load} in ${count} projects`,
+  noEstimate: "No estimate",
   showProjects: (name: string) => `Show ${name}'s projects`,
   hideProjects: (name: string) => `Hide ${name}'s projects`,
   rebalance: "Rebalance",
@@ -1068,7 +1113,7 @@ export const escalations = {
     meeting_action_overdue: "Meeting action overdue",
     risk_overdue: "Risk or issue overdue",
     board_card_overdue: "Board card overdue",
-    stage_outside_tolerance: "Stage outside tolerance",
+    stage_outside_tolerance: "Stage near or over tolerance",
   },
   daysAfter: "Days past due",
   daysBefore: "Days before",
@@ -1161,3 +1206,22 @@ export const projectsMessages = {
   escalations,
   projectTemplates,
 } as const;
+
+export const sectionMarkers = {
+  page: {
+    empty: "Nothing here yet",
+    new: "Not looked at yet today",
+    changed: "Changed by someone else since you looked",
+    seen: "Looked at today",
+  },
+  group: {
+    empty: "Nothing here yet",
+    new: "Has something to look at",
+    seen: "Nothing left to look at",
+  },
+  key: {
+    empty: "Empty",
+    new: "Not seen today, or changed",
+    seen: "Seen today",
+  },
+};

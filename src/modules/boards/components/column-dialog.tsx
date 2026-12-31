@@ -5,6 +5,7 @@ import { Combobox } from "@/components/ui/form/combobox";
 import { Field } from "@/components/ui/form/field";
 import { useLookupLists } from "@/components/ui/lookup-lists";
 import { boardFlow as boardFlowMessages, boards as boardsMessages } from "@/lib/messages/boards";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import type { BoardView } from "../schemas/board-view";
 import {
   createBoardColumnInput,
@@ -38,6 +39,10 @@ export function ColumnDialog({
   const choices = board.columns.filter((c) => c.BoardColumnId !== id);
   const [target, setTarget] = useState<number | null>(choices[0]?.BoardColumnId ?? null);
   const statusList = useLookupLists().lists[DELIVERABLE_STATUS_LIST];
+  const rowVer = useEditRowVer(
+    column?.RowVer,
+    column && [column.Name, column.Category, column.WipLimit, column.MappedDeliverableStatus],
+  );
   if (id && !column) return null;
   if (deleting && column)
     return (
@@ -73,7 +78,7 @@ export function ColumnDialog({
       schema={boardFormSchema(
         column ? updateBoardColumnInput : createBoardColumnInput,
         column
-          ? { boardColumnId: column.BoardColumnId, rowVer: column.RowVer }
+          ? { boardColumnId: column.BoardColumnId, rowVer }
           : { boardId: board.header.BoardId },
       )}
       save={(input) =>

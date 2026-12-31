@@ -1,6 +1,7 @@
 "use client";
 
 import { actions as actionsMessages } from "@/lib/messages/common";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 import {
   keyDeliverables as keyDeliverablesMessages,
   requirements as requirementsMessages,
@@ -95,12 +96,14 @@ export function RequirementMore({
   canEdit: boolean;
   className: string;
   onMoscow: (moscow: MoSCoW | null) => void;
-  onPlanning: (planning: RequirementPlanning) => void;
+  onPlanning: (planning: RequirementPlanning, opened: WbsRequirement) => Promise<boolean>;
 }) {
   const { owners, projectId, canAdd } = useContext(RequirementOwnersContext);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState<PanelPosition | null>(null);
   const [draft, setDraft] = useState<Draft>(() => draftOf(requirement));
+  const [opened, setOpened] = useState(requirement);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ids = useId();
   const label = W.requirementMore(requirement.text);
@@ -109,6 +112,7 @@ export function RequirementMore({
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
     setDraft(draftOf(requirement));
+    setOpened(requirement);
     setError(null);
     setPosition(
       panelPosition(rect, { width: window.innerWidth, height: window.innerHeight }, PANEL_SIZE),
@@ -120,7 +124,7 @@ export function RequirementMore({
     if (refocus) buttonRef.current?.focus();
   }
 
-  function save(event: React.FormEvent) {
+  async function save(event: React.FormEvent) {
     event.preventDefault();
     const criteria = criteriaField.safeParse(draft.criteria);
     const estimate = estimateField.safeParse(draft.estimate);
@@ -129,14 +133,22 @@ export function RequirementMore({
       return;
     }
     const ownerId = draft.owner === "" ? null : Number(draft.owner);
+    if (Number.isNaN(ownerId)) {
+      setError(stakeholdersMessages.pickNotSaved);
+      return;
+    }
     const planning: RequirementPlanning = {
       criteria: criteria.data,
       estimateDays: estimate.data,
       ownerId,
       ownerName: ownerId === null ? null : draft.ownerName,
     };
-    if (!sameAs(requirement, planning)) onPlanning(planning);
-    close(true);
+    if (saving) return;
+    if (sameAs(opened, planning)) return close(true);
+    setSaving(true);
+    const stored = await onPlanning(planning, opened);
+    setSaving(false);
+    if (stored) close(true);
   }
 
   const field =
@@ -240,7 +252,11 @@ export function RequirementMore({
                 <Button variant="secondary" onClick={() => close(true)}>
                   {actionsMessages.cancel}
                 </Button>
-                <Button type="submit" data-testid={`wbs-req-more-${requirement.id}-save`}>
+                <Button
+                  type="submit"
+                  pending={saving}
+                  data-testid={`wbs-req-more-${requirement.id}-save`}
+                >
                   {actionsMessages.save}
                 </Button>
               </div>

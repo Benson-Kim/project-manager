@@ -49,7 +49,7 @@ describe("saving a new copy", () => {
 
   it("is how the dialog saves", () => {
     const dialog = readFileSync("src/components/ui/conflict-dialog.tsx", "utf8");
-    expect(dialog).toContain("trySaveAsNew(recovery.saveAsNew)");
+    expect(dialog).toContain("trySaveAsNew(recovery.saveAsNew, setProgress)");
     expect(dialog).not.toMatch(/recovery\s*\.saveAsNew\(\)/);
   });
 });
@@ -179,5 +179,16 @@ describe("the editors that hand over a copy", () => {
   it("gives a sheet form a new copy only through its own create action", () => {
     const hook = readFileSync("src/components/ui/form/use-sheet-form-actions.ts", "utf8");
     expect(hook).toContain("create: copy && copy.canCreate !== false ? createAction : undefined");
+  });
+});
+
+describe("a long save as a new copy", () => {
+  it("can say what it is waiting for", async () => {
+    const report = vi.fn();
+    await trySaveAsNew(async (say) => {
+      say("Waiting");
+      return { ok: true };
+    }, report);
+    expect(report).toHaveBeenCalledWith("Waiting");
   });
 });

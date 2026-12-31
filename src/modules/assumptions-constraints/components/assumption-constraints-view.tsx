@@ -36,6 +36,7 @@ const columns: DataViewColumn<Row>[] = [
     value: (r) => r.Description,
     placeholder: P.description,
     maxLength: 4000,
+    clamp: true,
     render: (r) => <span>{r.Description ?? app.untitled}</span>,
   }),
   listColumn({

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 
 /**
  * Quality records, benefits and follow-on actions (app.QualityRecord, app.ProjectBenefit,
@@ -72,6 +73,14 @@ export const FOLLOW_ON_ACTION_SORT = ["Title", "Status", "TargetDate", "Assigned
 const id = z.coerce.number().int().positive();
 const rowVer = z.coerce.number().int().nonnegative();
 const dateString = z.coerce.date().nullable();
+
+/** A team member still being added as a stakeholder has no id yet. */
+const stakeholderPick = z.coerce
+  .number({ error: stakeholdersMessages.pickNotSaved })
+  .int()
+  .positive()
+  .nullish()
+  .transform((value) => value ?? null);
 
 const optionalId = z.coerce
   .number()
@@ -175,7 +184,7 @@ const qualityFields = {
   qualityCriteria: optionalLongText,
   plannedDate: optionalDate,
   completedDate: optionalDate,
-  reviewerStakeholderId: optionalId,
+  reviewerStakeholderId: stakeholderPick,
   result: qualityResultSchema,
   offSpecIssueId: optionalId,
   evidenceAttachmentId: optionalId,
@@ -215,7 +224,7 @@ export type UpdateQualityRecordParsed = z.infer<typeof updateQualityRecordInput>
 export const approveQualityRecordInput = z.object({
   qualityRecordId: id,
   rowVer,
-  approverStakeholderId: optionalId,
+  approverStakeholderId: stakeholderPick,
   approvalDate: optionalDate,
   approvalNotes: optionalLongText,
   result: qualityResultSchema.nullish().transform((value) => value ?? null),
@@ -275,7 +284,7 @@ const benefitFields = {
   title: z.string().trim().min(1).max(TITLE_MAX),
   category: benefitCategorySchema,
   objectiveId: optionalId,
-  ownerStakeholderId: optionalId,
+  ownerStakeholderId: stakeholderPick,
   baselineValue: optionalText(VALUE_MAX),
   targetValue: optionalText(VALUE_MAX),
   achievedToDate: optionalText(VALUE_MAX),
@@ -312,6 +321,7 @@ export const followOnActionRowSchema = z
     Title: z.string(),
     Description: z.string().nullable(),
     AssignedOwner: z.string().nullable(),
+    OwnerPersonId: z.number().int().nullish(),
     TargetDate: dateString,
     Status: followOnActionStatusSchema,
     HandoverNotes: z.string().nullable(),
@@ -327,6 +337,7 @@ export const followOnActionRowSchema = z
     title: row.Title,
     description: row.Description,
     assignedOwner: row.AssignedOwner,
+    ownerPersonId: row.OwnerPersonId ?? null,
     targetDate: row.TargetDate,
     status: row.Status,
     handoverNotes: row.HandoverNotes,
@@ -341,6 +352,7 @@ const followOnActionFields = {
   riskIssueId: optionalId,
   description: optionalLongText,
   assignedOwner: optionalText(VALUE_MAX),
+  ownerPersonId: optionalId,
   targetDate: optionalDate,
   status: followOnActionStatusSchema,
   handoverNotes: optionalLongText,

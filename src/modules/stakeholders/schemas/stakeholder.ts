@@ -55,6 +55,12 @@ export const stakeholderRowSchema = z.object({
 
 export type StakeholderRow = z.infer<typeof stakeholderRowSchema>;
 
+export const teamCandidatesInput = z.object({ projectId: z.coerce.number().int().positive() });
+
+export const teamMemberStakeholderInput = teamCandidatesInput.extend({
+  personId: z.coerce.number().int().positive(),
+});
+
 export const stakeholderListRowSchema = stakeholderRowSchema.extend({
   TotalCount: z.number().int(),
   ...actorAccessFields,
@@ -84,13 +90,14 @@ export const createStakeholderInput = z.object({
   power: score.nullish(),
   interest: score.nullish(),
   stance: z.enum(STANCES).nullish(),
+  personId: z.number().int().positive().nullish(),
 });
 
 export type CreateStakeholderInput = z.input<typeof createStakeholderInput>;
 export type CreateStakeholderParsed = z.infer<typeof createStakeholderInput>;
 
 /** The proc writes every column, so an update names the place and stance even when they are empty. */
-export const updateStakeholderInput = createStakeholderInput.extend({
+export const updateStakeholderInput = createStakeholderInput.omit({ personId: true }).extend({
   stakeholderId: z.coerce.number().int().positive(),
   rowVer: rowVerSchema,
   power: score.nullable(),

@@ -1,14 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useHeldText } from "@/components/ui/form/held-text";
+import { useUnloadWarning } from "@/components/ui/form/use-unload-warning";
+import type { Followed } from "@/lib/edit-row-version";
+import { draftFrom, draftRefused, draftSent, draftServed, draftToSend } from "./draft-state";
 
 export interface DraftInputProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
   "value" | "defaultValue" | "onChange"
 > {
   value: string;
-  /** Called on Enter, on Tab after typing, and on leaving the field, when the text changed. */
-  onCommit: (next: string) => void;
+  /** The version `value` is stored under. */
+  rowVer: number;
+  /**
+   * Called on Enter, on Tab after typing, and on leaving the field, when the text changed, with what
+   * the typing started from. Resolving false keeps the text in the field.
+   */
+  onCommit: (next: string, opened: Followed<number, string>) => void | Promise<boolean>;
   /** Tab or Shift+Tab pressed after typing (or while `typing`); true when it was used. */
   onTypedTab?: (shift: boolean) => boolean;
   /** Treat the field as being typed in, though nothing was typed since it got focus. */
@@ -26,10 +35,12 @@ export interface DraftInputProps extends Omit<
  * A text, date or number field that edits a copy of its value and hands the
  * result back once the user is done with it, so a half-typed date or name is
  * never saved. A new value from outside replaces the copy unless the field has
- * focus; Escape puts the value back.
+ * focus or holds refused text; Escape puts the value back. A field left without typing hands back
+ * nothing, so it cannot put an old value over one that arrived meanwhile.
  */
 export function DraftInput({
   value,
+  rowVer,
   onCommit,
   onTypedTab,
   typing = false,
@@ -40,28 +51,51 @@ export function DraftInput({
   commitOnUnmount = false,
   ...rest
 }: DraftInputProps) {
-  const [draft, setDraft] = useState(value);
+  const [box, setBox] = useState(() => draftFrom(value, rowVer));
   const [shown, setShown] = useState(value);
   const [focused, setFocused] = useState(false);
   const [typed, setTyped] = useState(false);
-  const latest = useRef({ draft, value, focused, onCommit });
+  const edited = useRef(false);
+  const sends = useRef(0);
+  const { draft } = box;
+  const holding = box.refused && draft !== value;
+  useHeldText(holding);
+  useUnloadWarning(holding);
+  const latest = useRef({ box, value, focused, onCommit });
   useEffect(() => {
-    latest.current = { draft, value, focused, onCommit };
+    latest.current = { box, value, focused, onCommit };
   });
   useEffect(() => {
     if (!commitOnUnmount) return;
     return () => {
       const last = latest.current;
-      if (last.focused && last.draft !== last.value) last.onCommit(last.draft);
+      if (last.focused && edited.current && last.box.draft !== last.value) {
+        void last.onCommit(last.box.draft, last.box.opened);
+      }
     };
   }, [commitOnUnmount]);
   if (value !== shown) {
     setShown(value);
-    if (!focused) setDraft(value);
+    setBox(draftServed(box, value, rowVer, focused));
   }
 
-  function commit() {
-    if (draft !== value) onCommit(draft);
+  function retake() {
+    setBox(draftFrom(value, rowVer));
+  }
+
+  function commit(asked: boolean) {
+    if (!draftToSend(box, value, edited.current, asked)) {
+      if (box.refused && draft === value) retake();
+      return;
+    }
+    edited.current = false;
+    const from = box.opened;
+    const mine = ++sends.current;
+    setBox(draftSent(box));
+    void Promise.resolve(onCommit(draft, from)).then((saved) => {
+      if (saved !== false || mine !== sends.current) return;
+      setBox((current) => draftRefused(current, draft, from, edited.current));
+    });
   }
 
   return (
@@ -69,8 +103,9 @@ export function DraftInput({
       {...rest}
       value={draft}
       onChange={(event) => {
-        setDraft(event.target.value);
+        setBox({ ...box, draft: event.target.value });
         setTyped(true);
+        edited.current = true;
       }}
       onFocus={(event) => {
         setFocused(true);
@@ -79,8 +114,9 @@ export function DraftInput({
       onBlur={(event) => {
         setFocused(false);
         setTyped(false);
-        commit();
-        setDraft(value);
+        commit(false);
+        edited.current = false;
+        if (!box.refused) retake();
         onBlur?.(event);
       }}
       onKeyDown={(event) => {
@@ -89,15 +125,18 @@ export function DraftInput({
         if (event.key === "Enter") {
           event.preventDefault();
           setTyped(false);
-          commit();
+          commit(true);
           onSettle?.();
-        } else if (event.key === "Escape" && draft !== value) {
+        } else if (event.key === "Escape") {
+          edited.current = false;
+          if (draft === value && !box.refused) return;
           event.preventDefault();
-          setDraft(value);
+          sends.current++;
+          retake();
           setTyped(false);
           onSettle?.();
         } else if (event.key === "Tab" && (typed || typing) && onTypedTab) {
-          commit();
+          commit(true);
           if (onTypedTab(event.shiftKey)) event.preventDefault();
         }
       }}

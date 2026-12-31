@@ -207,6 +207,8 @@ const actionFields = {
    * the picker submits one or the other, and CK_MeetingActionItem_OneAssignee is what actually holds the rule.
    */
   assigneeOther: optionalText(255),
+  /** The person picked for that name; the proc matches the name when none was picked. */
+  assigneePersonId: optionalId,
   dueDate: dateInput,
   /** ADR-0043; an empty field (a form from before the status existed) is the default. */
   status: z.preprocess(
@@ -328,6 +330,8 @@ const participantItemSchema = z.union([
   z.object({
     guestName: guestText.min(1, messages.meetings.guestProblem.empty),
     guestOrganization: guestText.nullish().transform((value) => value || null),
+    guestPersonId: id.optional(),
+    carriedOver: z.boolean().optional(),
     isApology: z.boolean(),
     isChair: z.boolean().default(false),
   }),

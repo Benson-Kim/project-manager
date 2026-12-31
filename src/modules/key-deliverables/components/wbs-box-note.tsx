@@ -1,8 +1,10 @@
 "use client";
 
+import { useCallback, useRef } from "react";
 import { NotePopover } from "@/components/ui/note-popover";
 import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import { MAX_NOTE_LENGTH } from "../schemas/key-deliverable";
+import { storedNote, type OpenedNote } from "../schemas/wbs";
 
 const W = keyDeliverablesMessages.wbs;
 
@@ -38,6 +40,7 @@ export function BoxNote({
   id,
   code,
   note,
+  rowVer,
   offerAdd,
   canEdit,
   tabbable,
@@ -47,12 +50,25 @@ export function BoxNote({
   id: number;
   code: string;
   note: string | null;
+  rowVer: number;
   offerAdd: boolean;
   canEdit: boolean;
   tabbable: boolean;
-  onSave: (text: string) => Promise<boolean>;
+  onSave: (text: string, opened: OpenedNote) => Promise<boolean>;
   testId?: string;
 }) {
+  const opened = useRef<OpenedNote>({ note, rowVer });
+  const taken = useCallback(
+    (value: string | null) => {
+      opened.current = { note: value, rowVer };
+    },
+    [rowVer],
+  );
+  const save = async (text: string) => {
+    const stored = await onSave(text, opened.current);
+    if (stored) opened.current = { ...opened.current, note: storedNote(text) };
+    return stored;
+  };
   if (!note && !(offerAdd && canEdit)) return null;
   return (
     <span
@@ -66,7 +82,8 @@ export function BoxNote({
         label={note ? W.note.of(code) : W.note.add(code)}
         value={note}
         maxLength={MAX_NOTE_LENGTH}
-        onSave={onSave}
+        onSave={save}
+        onTaken={taken}
         readOnly={!canEdit}
         tabIndex={tabbable ? 0 : -1}
         testId={testId}

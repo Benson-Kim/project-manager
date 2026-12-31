@@ -19,6 +19,11 @@ BEGIN
     IF @@TRANCOUNT = 0
         THROW 50004, N'VALIDATION:Assignments are set inside the save of their record', 1;
 
+    -- What the index still holds is who the record was assigned to before this save.
+    DECLARE @Previous INT =
+        (SELECT TOP (1) PersonId FROM app.Assignment WITH (UPDLOCK)
+         WHERE EntityName = @EntityName AND EntityId = @EntityId AND IsDeleted = 0);
+
     DECLARE @Rows TABLE (
         PersonId      INT            NOT NULL PRIMARY KEY,
         ProjectId     INT            NULL,
@@ -56,5 +61,10 @@ BEGIN
          @ActorUserId = @ActorUserId, @ProjectId = @ProjectId, @EntityName = @EntityName,
          @EntityId = @EntityId, @PersonIds = @PersonIds, @WorkTitle = @WorkTitle,
          @DueDate = @DueDate, @Status = @Status, @EffortHours = @EffortHours, @Shares = @Shares;
+
+    IF @EntityName IN (N'app.ChecklistItem', N'app.BoardCard', N'app.DailyActivity')
+        EXEC internal.usp_TodoItem_FollowSource
+             @ActorUserId = @ActorUserId, @EntityName = @EntityName, @EntityId = @EntityId,
+             @PreviousPersonId = @Previous;
 END;
 GO

@@ -2,6 +2,7 @@
 -- Row-level access: the space comes from the row and must be accessible at Viewer; a row with no
 --   project is in the shared space (migration 109), so the row's own existence is what says it was
 --   found. A deleted whiteboard and a missing one answer alike.
+--   MakerMayDelete tells the page what usp_Whiteboard_Delete will let the maker do.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Whiteboard_GetById
@@ -22,8 +23,10 @@ BEGIN
          @ProjectId = @RowProjectId, @ActorUserId = @ActorUserId,
          @MinLevel = N'Viewer', @Permission = N'whiteboard:read', @AllowProjectless = 1;
 
-    SELECT WhiteboardId, ProjectId, Name, BoardJson, CAST(RowVer AS BIGINT) AS RowVer
+    SELECT WhiteboardId, ProjectId, Name, BoardJson, CAST(RowVer AS BIGINT) AS RowVer,
+           maker.Allowed AS MakerMayDelete
     FROM app.Whiteboard
+    CROSS APPLY dbo.ufn_Whiteboard_MakerMayDelete(ProjectId, CreatedBy, @ActorUserId) AS maker
     WHERE WhiteboardId = @WhiteboardId AND IsDeleted = 0;
 END;
 GO

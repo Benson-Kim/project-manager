@@ -68,20 +68,26 @@ BEGIN
         GuestName         NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NULL,
         GuestOrganization NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NULL,
         IsApology         BIT NULL,
-        IsChair           BIT NOT NULL);
-    INSERT INTO @Wanted (StakeholderId, GuestName, GuestOrganization, IsApology, IsChair)
+        IsChair           BIT NOT NULL,
+        GuestPersonId     INT NULL,
+        CarriedOver       BIT NOT NULL);
+    INSERT INTO @Wanted (StakeholderId, GuestName, GuestOrganization, IsApology, IsChair, GuestPersonId, CarriedOver)
     SELECT TRY_CAST(v.StakeholderId AS INT),
            NULLIF(TRIM(v.GuestName), N''),
            NULLIF(TRIM(v.GuestOrganization), N''),
            CASE v.IsApology WHEN N'true' THEN 1 WHEN N'false' THEN 0 END,
-           CASE v.IsChair WHEN N'true' THEN 1 ELSE 0 END
+           CASE v.IsChair WHEN N'true' THEN 1 ELSE 0 END,
+           TRY_CAST(v.GuestPersonId AS INT),
+           CASE v.CarriedOver WHEN N'true' THEN 1 ELSE 0 END
     FROM OPENJSON(@ParticipantsJson) AS j
     OUTER APPLY OPENJSON(CASE WHEN j.[type] = 5 THEN j.[value] END)
         WITH (StakeholderId     NVARCHAR(30)  N'$.stakeholderId',
               GuestName         NVARCHAR(MAX) N'$.guestName',
               GuestOrganization NVARCHAR(MAX) N'$.guestOrganization',
               IsApology         NVARCHAR(10)  N'$.isApology',
-              IsChair           NVARCHAR(10)  N'$.isChair') AS v;
+              IsChair           NVARCHAR(10)  N'$.isChair',
+              GuestPersonId     NVARCHAR(30)  N'$.guestPersonId',
+              CarriedOver       NVARCHAR(10)  N'$.carriedOver') AS v;
 
     IF EXISTS (SELECT 1 FROM @Wanted
                WHERE IsApology IS NULL
@@ -121,6 +127,11 @@ BEGIN
          FOR JSON PATH, INCLUDE_NULL_VALUES);
 
     DECLARE @Now DATETIME2 = SYSUTCDATETIME();
+
+    DECLARE @Old TABLE (GuestName NVARCHAR(255) COLLATE DATABASE_DEFAULT NOT NULL, PersonId INT NULL);
+    INSERT INTO @Old (GuestName, PersonId)
+    SELECT GuestName, GuestPersonId FROM app.MeetingParticipant
+    WHERE MeetingId = @MeetingId AND IsDeleted = 0 AND StakeholderId IS NULL;
 
     UPDATE mp SET IsDeleted = 1, DeletedAtUtc = @Now, DeletedBy = @ActorUserId
     FROM app.MeetingParticipant AS mp
@@ -177,6 +188,35 @@ BEGIN
       ON (w.StakeholderId IS NOT NULL AND w.StakeholderId = mp.StakeholderId)
       OR (w.StakeholderId IS NULL AND mp.StakeholderId IS NULL AND w.GuestName = mp.GuestName)
     WHERE mp.MeetingId = @MeetingId AND mp.IsDeleted = 0 AND w.IsChair = 1 AND mp.IsChair = 0;
+
+    DECLARE @Guest NVARCHAR(255), @Person INT, @StoredId INT, @StoredName NVARCHAR(255);
+    DECLARE @Picked INT, @Carried BIT, @KeepNamesakes BIT;
+    DECLARE guests CURSOR LOCAL STATIC FOR
+        SELECT GuestName, GuestPersonId, CarriedOver FROM @Wanted WHERE GuestName IS NOT NULL;
+    OPEN guests;
+    FETCH NEXT FROM guests INTO @Guest, @Picked, @Carried;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SELECT @Person = @Picked, @StoredId = NULL, @StoredName = NULL, @KeepNamesakes = 0;
+        SELECT @StoredId = PersonId, @StoredName = GuestName FROM @Old WHERE GuestName = @Guest;
+        -- A guest brought over from an earlier meeting of the project keeps what they had there.
+        IF @Carried = 1 AND @Picked IS NULL AND NOT EXISTS (SELECT 1 FROM @Old WHERE GuestName = @Guest)
+            SELECT TOP (1) @StoredId = mp.GuestPersonId, @StoredName = mp.GuestName, @KeepNamesakes = 1
+            FROM app.MeetingParticipant AS mp
+            JOIN app.Meeting AS m ON m.MeetingId = mp.MeetingId
+            WHERE m.ProjectId = @RowProjectId AND mp.MeetingId <> @MeetingId AND mp.IsDeleted = 0
+              AND mp.StakeholderId IS NULL AND mp.GuestName = @Guest
+            ORDER BY CASE WHEN mp.GuestPersonId IS NULL THEN 1 ELSE 0 END, mp.MeetingParticipantId DESC;
+        EXEC internal.usp_Person_ResolveListed @PersonId = @Person OUTPUT, @Name = @Guest,
+             @StoredPersonId = @StoredId, @StoredText = @StoredName, @IdHeld = 0,
+             @ActorUserId = @ActorUserId, @KeepAmbiguous = @KeepNamesakes;
+        UPDATE app.MeetingParticipant SET GuestPersonId = @Person
+        WHERE MeetingId = @MeetingId AND IsDeleted = 0 AND StakeholderId IS NULL AND GuestName = @Guest
+          AND ISNULL(GuestPersonId, 0) <> ISNULL(@Person, 0);
+        FETCH NEXT FROM guests INTO @Guest, @Picked, @Carried;
+    END;
+    CLOSE guests;
+    DEALLOCATE guests;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson)
     VALUES (@ActorUserId, N'SetParticipants', N'app.Meeting', CAST(@MeetingId AS NVARCHAR(64)), @RowProjectId, LEFT(NULLIF(TRIM(@Subject), N''), 255), @Before,

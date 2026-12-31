@@ -6,7 +6,7 @@
 --   @StageId: a live stage of the same project, or NULL.
 --   @ProductType and @Status: one of the values the table's CHECKs allow; blank takes the default.
 --   @AcceptanceCriteria: required, at most 4000 characters. @QualityMethod: at most 150.
---   Owner and approver: a directory person or a typed name, never both (internal.usp_Person_AssertPick);
+--   Owner and approver: a directory person or a typed name (internal.usp_Person_AssertPick);
 --     a typed name is trimmed, blank is none, and at most 255 characters.
 -- Refuses to run outside a transaction.
 USE ProjectManager;
@@ -21,9 +21,9 @@ CREATE OR ALTER PROCEDURE internal.usp_ProductDescription_AssertFields
     @Status               NVARCHAR(30)  OUTPUT,
     @AcceptanceCriteria   NVARCHAR(MAX) OUTPUT,
     @QualityMethod        NVARCHAR(MAX) OUTPUT,
-    @OwnerPersonId        INT,
+    @OwnerPersonId        INT OUTPUT,
     @OwnerName            NVARCHAR(MAX) OUTPUT,
-    @ApproverPersonId     INT,
+    @ApproverPersonId     INT OUTPUT,
     @ApproverName         NVARCHAR(MAX) OUTPUT
 AS
 BEGIN
@@ -54,8 +54,15 @@ BEGIN
     SET @ApproverName = NULLIF(TRIM(@ApproverName), N'');
     IF LEN(@OwnerName) > 255 OR LEN(@ApproverName) > 255
         THROW 50004, N'VALIDATION:A name is at most 255 characters', 1;
-    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId, @Text = @OwnerName OUTPUT;
-    EXEC internal.usp_Person_AssertPick @PersonId = @ApproverPersonId, @Text = @ApproverName OUTPUT;
+    DECLARE @OldOwnerPersonId INT, @OldOwnerName NVARCHAR(255),
+            @OldApproverPersonId INT, @OldApproverName NVARCHAR(255);
+    SELECT @OldOwnerPersonId = OwnerPersonId, @OldOwnerName = [OwnerName],
+           @OldApproverPersonId = ApproverPersonId, @OldApproverName = [ApproverName]
+    FROM app.ProductDescription WHERE ProductDescriptionId = @ProductDescriptionId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @OwnerName OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldOwnerPersonId, @StoredText = @OldOwnerName;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ApproverPersonId OUTPUT, @Text = @ApproverName OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldApproverPersonId, @StoredText = @OldApproverName;
 
     DECLARE @ActorRole NVARCHAR(50);
     EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;

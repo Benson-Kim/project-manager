@@ -56,7 +56,8 @@ BEGIN
            acc.AccessLevel AS ActorAccess,
            ov.Grants AS ActorGrants,
            ov.Revokes AS ActorRevokes,
-           TotalCount = COUNT(*) OVER ()
+           TotalCount = COUNT(*) OVER (),
+           f.OwnerPersonId
     FROM app.FollowOnAction f
     LEFT JOIN app.ProjectStage s ON s.StageId = f.StageId AND s.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = f.RiskIssueId AND r.IsDeleted = 0

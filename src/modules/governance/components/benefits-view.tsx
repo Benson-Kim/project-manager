@@ -15,6 +15,7 @@ import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { governance as governanceMessages } from "@/lib/messages/governance";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import {
   createFollowOnActionAction,
   createProjectBenefitAction,
@@ -35,7 +36,9 @@ import {
   type FollowOnActionStatus,
   type ProjectBenefit,
 } from "../schemas/quality-benefits";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import type { PickerOption } from "./picker-option";
+import { StakeholderField } from "./stakeholder-field";
 
 const L = governanceMessages.benefits;
 const F = L.followOn;
@@ -121,21 +124,26 @@ const benefitFormOf = (benefit: ProjectBenefit): BenefitFormState => ({
 });
 
 function BenefitForm({
+  projectId,
   initial,
+  rowVer = 0,
   objectives,
   stakeholders,
   pending,
   onCancel,
   onSubmit,
 }: {
+  projectId: number;
   initial: BenefitFormState;
+  rowVer?: number;
   objectives: PickerOption[];
   stakeholders: PickerOption[];
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: BenefitFormState) => void;
+  onSubmit: (form: BenefitFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof BenefitFormState>(key: K, value: BenefitFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -179,7 +187,9 @@ function BenefitForm({
         />
       </Field>
       <Field label={L.owner} name="ownerStakeholderId">
-        <OptionSelect
+        <StakeholderField
+          name="ownerStakeholderId"
+          projectId={projectId}
           value={form.ownerStakeholderId}
           options={stakeholders}
           emptyLabel={L.noOwner}
@@ -228,7 +238,7 @@ function BenefitForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -249,6 +259,7 @@ interface ActionFormState {
   riskIssueId: string;
   description: string;
   assignedOwner: string;
+  ownerPersonId: string;
   targetDate: string;
   status: FollowOnActionStatus;
   handoverNotes: string;
@@ -260,6 +271,7 @@ const emptyActionForm: ActionFormState = {
   riskIssueId: "",
   description: "",
   assignedOwner: "",
+  ownerPersonId: "",
   targetDate: "",
   status: "Open",
   handoverNotes: "",
@@ -271,6 +283,7 @@ const actionFormOf = (action: FollowOnAction): ActionFormState => ({
   riskIssueId: idValue(action.riskIssueId),
   description: action.description ?? "",
   assignedOwner: action.assignedOwner ?? "",
+  ownerPersonId: idValue(action.ownerPersonId),
   targetDate: dateValue(action.targetDate),
   status: action.status,
   handoverNotes: action.handoverNotes ?? "",
@@ -278,6 +291,7 @@ const actionFormOf = (action: FollowOnAction): ActionFormState => ({
 
 function ActionForm({
   initial,
+  rowVer = 0,
   stages,
   issues,
   pending,
@@ -285,13 +299,15 @@ function ActionForm({
   onSubmit,
 }: {
   initial: ActionFormState;
+  rowVer?: number;
   stages: PickerOption[];
   issues: PickerOption[];
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: ActionFormState) => void;
+  onSubmit: (form: ActionFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof ActionFormState>(key: K, value: ActionFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -305,10 +321,17 @@ function ActionForm({
         />
       </Field>
       <Field label={F.assignedOwner} name="assignedOwner">
-        <Input
-          value={form.assignedOwner}
+        <PersonPicker
+          personIdName="ownerPersonId"
+          textName="assignedOwner"
+          keepName
           maxLength={VALUE_MAX}
-          onChange={(e) => set("assignedOwner", e.target.value)}
+          defaultPersonId={Number(form.ownerPersonId) || null}
+          defaultPersonName={form.assignedOwner}
+          defaultText={form.assignedOwner}
+          onValue={(assignedOwner, ownerPersonId) =>
+            setForm((f) => ({ ...f, assignedOwner, ownerPersonId }))
+          }
         />
       </Field>
       <Field label={F.stage} name="stageId">
@@ -365,7 +388,7 @@ function ActionForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -487,6 +510,7 @@ export function BenefitsView({
     riskIssueId: toId(form.riskIssueId),
     description: form.description,
     assignedOwner: form.assignedOwner,
+    ownerPersonId: toId(form.ownerPersonId),
     targetDate: toDate(form.targetDate),
     status: form.status,
     handoverNotes: form.handoverNotes,
@@ -508,11 +532,11 @@ export function BenefitsView({
     });
   }
 
-  function saveBenefit(benefit: ProjectBenefit, form: BenefitFormState) {
+  function saveBenefit(benefit: ProjectBenefit, form: BenefitFormState, rowVer: number) {
     run(async () => {
       const result = await updateProjectBenefitAction({
         benefitId: benefit.benefitId,
-        rowVer: benefit.rowVer,
+        rowVer,
         ...benefitInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -552,11 +576,11 @@ export function BenefitsView({
     });
   }
 
-  function saveAction(action: FollowOnAction, form: ActionFormState) {
+  function saveAction(action: FollowOnAction, form: ActionFormState, rowVer: number) {
     run(async () => {
       const result = await updateFollowOnActionAction({
         followOnActionId: action.followOnActionId,
-        rowVer: action.rowVer,
+        rowVer,
         ...actionInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -641,6 +665,7 @@ export function BenefitsView({
           <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
             <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newBenefit}</h3>
             <BenefitForm
+              projectId={projectId}
               initial={emptyBenefitForm}
               objectives={objectives}
               stakeholders={stakeholders}
@@ -686,12 +711,14 @@ export function BenefitsView({
 
             {editingBenefitId === benefit.benefitId ? (
               <BenefitForm
+                projectId={projectId}
                 initial={benefitFormOf(benefit)}
+                rowVer={benefit.rowVer}
                 objectives={objectives}
                 stakeholders={stakeholders}
                 pending={pending}
                 onCancel={() => setEditingBenefitId(null)}
-                onSubmit={(form) => saveBenefit(benefit, form)}
+                onSubmit={(form, rowVer) => saveBenefit(benefit, form, rowVer)}
               />
             ) : (
               <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -794,11 +821,12 @@ export function BenefitsView({
               {editingActionId === action.followOnActionId ? (
                 <ActionForm
                   initial={actionFormOf(action)}
+                  rowVer={action.rowVer}
                   stages={stages}
                   issues={issues}
                   pending={pending}
                   onCancel={() => setEditingActionId(null)}
-                  onSubmit={(form) => saveAction(action, form)}
+                  onSubmit={(form, rowVer) => saveAction(action, form, rowVer)}
                 />
               ) : (
                 <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">

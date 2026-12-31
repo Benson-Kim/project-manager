@@ -108,9 +108,14 @@ export const projectHealthSummarySchema = z.object({
   LatestReportReleaseState: z.enum(RELEASE_STATES).nullable(),
   DraftReportsCount: nullableCount,
   ...healthFigures,
+  RegisterHealthRag: healthRag.nullable(),
 });
 
 export type ProjectHealthSummary = z.infer<typeof projectHealthSummarySchema>;
+
+/** Burn above these turns a project amber, then red; the database applies the same limits. */
+export const HIGH_BURN_PCT = 90;
+export const OVER_BURN_PCT = 100;
 
 /** What can turn a project red or amber, in the order the list shows them. */
 export const HEALTH_CAUSES = [
@@ -125,11 +130,23 @@ export const HEALTH_CAUSES = [
 ] as const;
 export type HealthCauseKind = (typeof HEALTH_CAUSES)[number];
 
+/** The causes by the area of the project they speak for, and the colour each one gives. */
+export const HEALTH_AREAS = [
+  { area: "schedule", red: ["overdue-milestone"], amber: ["overdue-item"] },
+  { area: "budget", red: ["over-budget"], amber: ["high-burn", "budget-drift"] },
+  { area: "risks", red: [], amber: ["high-risk"] },
+  { area: "report", red: ["report-red"], amber: ["report-amber"] },
+] as const satisfies readonly {
+  area: string;
+  red: readonly HealthCauseKind[];
+  amber: readonly HealthCauseKind[];
+}[];
+
 /** One record behind a project's health colour, as usp_Project_HealthCauses returns it. */
 export const healthCauseSchema = z.object({
   Cause: z.enum(HEALTH_CAUSES),
   Rag: healthRag,
-  /** How many records share the cause; only the first 50 are sent. */
+  /** How many records share the cause; only the first 500 are sent. */
   CauseCount: z.coerce.number().int().positive(),
   RecordId: id.nullable(),
   RecordTitle: nullableString,

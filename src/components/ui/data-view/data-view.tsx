@@ -36,6 +36,7 @@ import {
 import { createStep, editStep, recordKey } from "@/lib/undo/steps";
 import { usePageHistory } from "../../undo/page-history";
 import { useAnnouncer } from "../announcer";
+import { askIfGuarded } from "../form/unsaved-guard";
 import { useLookupLists } from "../lookup-lists";
 import { EmptyState } from "../states";
 import { useToast } from "../toast";
@@ -47,12 +48,18 @@ import {
   cellWidthKind,
   DEFAULT_ROW_HEIGHT,
   rowHeightVar,
+  rowLines,
   failureMessage,
   isEditableTarget,
   keepsOnOneLine,
-  RICH_TEXT_BODY,
   rowSaveQueue,
+  rowsStillAhead,
+  queuedCellSave,
+  refusalOutcome,
+  type CellRefusal,
+  type CellSaveResult,
 } from "./datasheet";
+import { answered } from "./cell-answer";
 import {
   DatasheetAddRow,
   DatasheetCell,
@@ -63,6 +70,7 @@ import {
   editableCellClass,
   headerCellClass,
 } from "./datasheet-cells";
+import { ClampedCell } from "./cell-clamp";
 import { ListEditorDialog } from "./list-editor-dialog";
 import { ListPager } from "./list-pager";
 import { saveListLayout, saveViewPreference } from "./save-view-preference";
@@ -76,36 +84,6 @@ import { usePrintWhenReady } from "../print-button";
 import { MenuButton, MenuSeparator, MoreMenu } from "../menu";
 import { GridIcon, ListIcon, Segmented } from "../segmented";
 import { usePrintFit } from "../use-print-fit";
-
-/** A row's optimistic-concurrency version, when the module carries one. */
-function rowVersion(row: unknown): number | null {
-  const value = (row as { RowVer?: unknown } | null)?.RowVer;
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-/**
- * The saved rows a freshly served page has not caught up with. A refresh fired by one save can
- * answer after the next save has already been written, so dropping every saved row on any new
- * page would put the value from before that save back on the screen. A row is kept until the
- * server sends it at the version its save returned, or later.
- */
-function rowsStillAhead<Row>(
-  saved: Map<string | number, Row>,
-  rows: Row[],
-  getRowId: (row: Row) => string | number,
-): Map<string | number, Row> {
-  if (!saved.size) return saved;
-  const ahead = new Map<string | number, Row>();
-  for (const row of rows) {
-    const id = getRowId(row);
-    const mine = saved.get(id);
-    if (!mine) continue;
-    const served = rowVersion(row);
-    const written = rowVersion(mine);
-    if (served !== null && written !== null && served < written) ahead.set(id, mine);
-  }
-  return ahead;
-}
 
 const MOBILE_MEDIA_QUERY = "(max-width: 767px)";
 
@@ -184,6 +162,7 @@ export function DataView<Row>({
   const [selected, setSelected] = useState<Array<string | number>>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const pressedRow = useRef<number | null>(null);
   // The table's scroll box, mirrored by the sticky horizontal scrollbar.
   const scrollerRef = useRef<HTMLDivElement>(null);
   const fullPage = useFullscreen();
@@ -254,20 +233,23 @@ export function DataView<Row>({
 
   const setView = useCallback(
     (next: ViewMode) => {
-      setExplicitView(next);
-      const apply = () => update({ view: next });
-      // View Transitions API for the grid<->list morph (ADR-0007), CSS-free fallback.
-      if ("startViewTransition" in document) {
-        (
-          document as Document & { startViewTransition: (cb: () => void) => void }
-        ).startViewTransition(apply);
-      } else {
-        apply();
-      }
-      // Persist server-side (proc + cookie fallback) — fire and forget.
-      void saveViewPreference({ moduleKey, viewMode: next }).catch(() => undefined);
+      if (next === view) return;
+      askIfGuarded(() => {
+        setExplicitView(next);
+        const apply = () => update({ view: next });
+        // View Transitions API for the grid<->list morph (ADR-0007), CSS-free fallback.
+        if ("startViewTransition" in document) {
+          (
+            document as Document & { startViewTransition: (cb: () => void) => void }
+          ).startViewTransition(apply);
+        } else {
+          apply();
+        }
+        // Persist server-side (proc + cookie fallback) — fire and forget.
+        void saveViewPreference({ moduleKey, viewMode: next }).catch(() => undefined);
+      });
     },
-    [moduleKey, update],
+    [moduleKey, update, view],
   );
 
   const toggleSelected = useCallback((id: string | number) => {
@@ -311,44 +293,68 @@ export function DataView<Row>({
   };
 
   useEffect(() => {
-    // Keep the active row visible while arrowing through the list.
+    // Keep the active row visible while arrowing through the list. A row pressed with the pointer
+    // is left where it is: scrolling under the press moves it onto something else.
+    const pressed = pressedRow.current;
+    pressedRow.current = null;
+    if (pressed === activeIndex) return;
     const active = containerRef.current?.querySelector<HTMLElement>('[data-active="true"]');
     active?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
   const [rowSaves] = useState(() => rowSaveQueue<Row>());
-  const saveCell = (row: Row, column: DataViewColumn<Row>, value: string) =>
-    rowSaves(getRowId(row), row, (latest) => writeCell(latest, column, value));
+  const saveCell = (
+    row: Row,
+    column: DataViewColumn<Row>,
+    value: string,
+    extra?: Record<string, string>,
+  ): Promise<CellSaveResult> =>
+    queuedCellSave(rowSaves, getRowId(row), row, (latest) =>
+      writeCell(latest, column, value, extra),
+    );
 
   const writeCell = async (
     row: Row,
     column: DataViewColumn<Row>,
     value: string,
-  ): Promise<Row | null> => {
+    extra?: Record<string, string>,
+  ): Promise<Row | CellRefusal> => {
     if (!sheet || !column.edit) return null;
     const edit = column.edit;
-    const result = await sheet.saveCell(row, edit.field, value);
+    const result = await answered(() =>
+      extra
+        ? sheet.saveCell(row, edit.field, value, extra)
+        : sheet.saveCell(row, edit.field, value),
+    );
     if (!result.ok) {
       toast({ variant: "error", title: failureMessage(result.error, column.header) });
-      return null;
+      if (result.error.code === "CONFLICT") router.refresh();
+      return refusalOutcome(result.error);
     }
     const id = getRowId(row);
     const show = (next: Row) => setSaved((current) => new Map(current).set(id, next));
     const written = { ...row, ...result.data };
     show(written);
-    const before = edit.value(row);
-    if (before !== value) {
+    const cellValues = (of: Row) => ({ [edit.field]: edit.value(of), ...edit.extra?.(of) });
+    const before = cellValues(row);
+    const after = { ...before, [edit.field]: value, ...extra };
+    if (Object.keys(after).some((key) => before[key] !== after[key])) {
       pageHistory.record(
         editStep({
           label: column.header,
           key: recordKey(moduleKey, id),
           row,
           saved: result.data,
-          before: { [edit.field]: before },
-          after: { [edit.field]: value },
+          before,
+          after,
           book: pageHistory.book,
-          current: (latest) => ({ [edit.field]: edit.value(latest) }),
-          write: (latest, values) => sheet.saveCell(latest, edit.field, String(values[edit.field])),
+          current: cellValues,
+          write: (latest, values) => {
+            const { [edit.field]: typed, ...beside } = values;
+            return edit.extra
+              ? sheet.saveCell(latest, edit.field, String(typed), beside as Record<string, string>)
+              : sheet.saveCell(latest, edit.field, String(typed));
+          },
           onSaved: show,
         }),
       );
@@ -614,6 +620,7 @@ export function DataView<Row>({
                     key={id}
                     id={anchorKey ? `cl-${anchorKey}` : undefined}
                     data-active={index === activeIndex || undefined}
+                    onPointerDown={() => (pressedRow.current = index)}
                     data-cl-anchor={anchorKey ? "record" : undefined}
                     data-cl-anchor-key={anchorKey ?? undefined}
                     data-cl-entity-id={numericId ?? undefined}
@@ -671,7 +678,12 @@ export function DataView<Row>({
                   <table
                     data-testid="data-view-table"
                     data-print-table
-                    style={{ "--row-h": rowHeightVar(layout?.rowHeight) } as React.CSSProperties}
+                    style={
+                      {
+                        "--row-h": rowHeightVar(layout?.rowHeight),
+                        "--cell-lines": rowLines(layout?.rowHeight),
+                      } as React.CSSProperties
+                    }
                     className="w-full border-collapse border border-line text-sm"
                   >
                     <thead className="sticky top-0 z-20 print:static">
@@ -769,6 +781,7 @@ export function DataView<Row>({
                             data-cl-entity-id={numericId ?? undefined}
                             data-cl-anchor-label={anchorKey ? anchorLabel : undefined}
                             tabIndex={index === activeIndex ? 0 : -1}
+                            onPointerDown={() => (pressedRow.current = index)}
                             onFocus={() => setActiveIndex(index)}
                             onClick={
                               onOpen
@@ -818,7 +831,7 @@ export function DataView<Row>({
                                     editor={col.edit}
                                     label={datasheetMessages.cellLabel(col.header, rowLabel(row))}
                                     header={col.header}
-                                    onSave={(value) => saveCell(row, col, value)}
+                                    onSave={(value, extra) => saveCell(row, col, value, extra)}
                                     onEditList={
                                       col.edit.list && editList
                                         ? () => editList(col.edit!.list!, col.header)
@@ -834,8 +847,17 @@ export function DataView<Row>({
                                   style={style}
                                   className={`relative ${cellClass} ${keepsOnOneLine(rendered) ? "whitespace-nowrap" : `whitespace-pre-line ${style ? "wrap-anywhere" : "wrap-break-word"}`} ${priorityClass[col.priority]}`}
                                 >
-                                  {col.edit?.kind === "rich" ? (
-                                    <div className={RICH_TEXT_BODY}>{rendered}</div>
+                                  {col.clamp ||
+                                  col.edit?.kind === "rich" ||
+                                  (typeof rendered === "string" &&
+                                    rendered !== "" &&
+                                    !keepsOnOneLine(rendered)) ? (
+                                    <ClampedCell
+                                      name={{ column: col.header, row: rowLabel(row) }}
+                                      rich={col.edit?.kind === "rich"}
+                                    >
+                                      {rendered}
+                                    </ClampedCell>
                                   ) : (
                                     rendered
                                   )}

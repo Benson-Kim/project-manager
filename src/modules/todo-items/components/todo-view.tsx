@@ -36,7 +36,8 @@ import type { ListLayout } from "@/lib/list-layout";
 import type { OptionColor } from "@/lib/lookup-lists";
 import type { ViewMode } from "@/lib/list-params";
 import { formatDate } from "@/lib/format";
-import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import { personColumn } from "@/modules/people/components/person-cell";
+import { personCellSaver, pickedPeople } from "@/modules/people/schemas/person-ref";
 import type { AddNew } from "@/components/ui/form/adding-combobox";
 import { useAddingProjects } from "@/modules/projects/components/project-combobox";
 import type { ProjectPicker } from "@/modules/projects/project-options";
@@ -253,6 +254,7 @@ export function buildColumns(
       value: (r) => r.TodoItem,
       placeholder: P.todoItem,
       maxLength: 255,
+      clamp: true,
       render: (r) => (
         <>
           {r.TodoItem}
@@ -293,12 +295,10 @@ export function buildColumns(
       value: (r) => r.Status,
       placeholder: P.status,
     }),
-    textColumn({
+    personColumn(TODO_ASSIGNEE, {
       key: "Assignee",
       header: todoItemsMessages.assignee,
       priority: 2,
-      field: TODO_ASSIGNEE.field,
-      value: TODO_ASSIGNEE.label,
       placeholder: P.assignee,
       maxLength: 255,
     }),
@@ -544,7 +544,7 @@ export function TodoView({
               add: (values) =>
                 createTodoItemAction({
                   projectId: projectId === null ? "" : String(projectId),
-                  ...values,
+                  ...pickedPeople(values, TODO_ASSIGNEE),
                   localNow: localWallClock(),
                 }),
             }

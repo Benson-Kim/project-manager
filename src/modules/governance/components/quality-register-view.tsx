@@ -17,6 +17,7 @@ import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { governance as governanceMessages } from "@/lib/messages/governance";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import {
   approveQualityRecordAction,
   createQualityRecordAction,
@@ -32,6 +33,7 @@ import {
 } from "../schemas/quality-benefits";
 import type { ProductStatus } from "../schemas/product-description";
 import type { PickerOption } from "./picker-option";
+import { StakeholderField } from "./stakeholder-field";
 
 const L = governanceMessages.quality;
 const P = governanceMessages.products;
@@ -113,6 +115,7 @@ const qualityFormOf = (record: QualityRecord): QualityFormState => ({
 function QualityForm({
   projectId,
   initial,
+  rowVer = 0,
   deliverables,
   stages,
   stakeholders,
@@ -123,15 +126,17 @@ function QualityForm({
 }: {
   projectId: number;
   initial: QualityFormState;
+  rowVer?: number;
   deliverables: PickerOption[];
   stages: PickerOption[];
   stakeholders: PickerOption[];
   issues: PickerOption[];
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: QualityFormState) => void;
+  onSubmit: (form: QualityFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof QualityFormState>(key: K, value: QualityFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -188,7 +193,9 @@ function QualityForm({
         />
       </Field>
       <Field label={L.reviewer} name="reviewerStakeholderId">
-        <OptionSelect
+        <StakeholderField
+          name="reviewerStakeholderId"
+          projectId={projectId}
           value={form.reviewerStakeholderId}
           options={stakeholders}
           emptyLabel={L.noReviewer}
@@ -213,7 +220,7 @@ function QualityForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -243,26 +250,33 @@ const approvalFormOf = (record: QualityRecord): ApprovalFormState => ({
 });
 
 function ApprovalForm({
+  projectId,
   initial,
+  rowVer = 0,
   stakeholders,
   pending,
   onCancel,
   onSubmit,
 }: {
+  projectId: number;
   initial: ApprovalFormState;
+  rowVer?: number;
   stakeholders: PickerOption[];
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: ApprovalFormState) => void;
+  onSubmit: (form: ApprovalFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof ApprovalFormState>(key: K, value: ApprovalFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
   return (
     <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
       <Field label={L.approver} name="approverStakeholderId">
-        <OptionSelect
+        <StakeholderField
+          name="approverStakeholderId"
+          projectId={projectId}
           value={form.approverStakeholderId}
           options={stakeholders}
           emptyLabel={L.noApprover}
@@ -287,7 +301,7 @@ function ApprovalForm({
       </div>
       <p className="text-sm text-ink-muted sm:col-span-2">{L.approval.help}</p>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {L.approval.record}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -401,11 +415,11 @@ export function QualityRegisterView({
     });
   }
 
-  function saveRecord(record: QualityRecord, form: QualityFormState) {
+  function saveRecord(record: QualityRecord, form: QualityFormState, rowVer: number) {
     run(async () => {
       const result = await updateQualityRecordAction({
         qualityRecordId: record.qualityRecordId,
-        rowVer: record.rowVer,
+        rowVer,
         ...qualityInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -416,11 +430,11 @@ export function QualityRegisterView({
     });
   }
 
-  function approve(record: QualityRecord, form: ApprovalFormState) {
+  function approve(record: QualityRecord, form: ApprovalFormState, rowVer: number) {
     run(async () => {
       const result = await approveQualityRecordAction({
         qualityRecordId: record.qualityRecordId,
-        rowVer: record.rowVer,
+        rowVer,
         approverStakeholderId: toId(form.approverStakeholderId),
         approvalDate: toDate(form.approvalDate),
         approvalNotes: form.approvalNotes,
@@ -555,13 +569,14 @@ export function QualityRegisterView({
               <QualityForm
                 projectId={projectId}
                 initial={qualityFormOf(record)}
+                rowVer={record.rowVer}
                 deliverables={deliverables}
                 stages={stages}
                 stakeholders={stakeholders}
                 issues={issues}
                 pending={pending}
                 onCancel={() => setEditingId(null)}
-                onSubmit={(form) => saveRecord(record, form)}
+                onSubmit={(form, rowVer) => saveRecord(record, form, rowVer)}
               />
             ) : (
               <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -586,11 +601,13 @@ export function QualityRegisterView({
 
             {approvingId === record.qualityRecordId ? (
               <ApprovalForm
+                projectId={projectId}
                 initial={approvalFormOf(record)}
+                rowVer={record.rowVer}
                 stakeholders={stakeholders}
                 pending={pending}
                 onCancel={() => setApprovingId(null)}
-                onSubmit={(form) => approve(record, form)}
+                onSubmit={(form, rowVer) => approve(record, form, rowVer)}
               />
             ) : null}
           </section>

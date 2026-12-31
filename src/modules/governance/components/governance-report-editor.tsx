@@ -21,6 +21,7 @@ import { errors } from "@/lib/messages/common";
 import { governance } from "@/lib/messages/governance";
 import { visibility } from "@/lib/messages/projects";
 import type { VisibilityScope } from "@/lib/visibility";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { RAG_STATUSES, type RagStatus } from "../schemas/stage-tolerance";
 import {
   finalizeGovernanceReportAction,
@@ -132,6 +133,7 @@ const toApprovalRows = (rows: ReportApproval[], prefix: string): ApprovalRow[] =
   rows.map((row, index) => ({
     clientKey: `${prefix}-a-${index}`,
     approverUserId: idValue(row.approverUserId),
+    personId: idValue(row.personId),
     name: row.name,
     title: row.title ?? "",
     signatureText: row.signatureText ?? "",
@@ -143,6 +145,7 @@ const toRecipientRows = (rows: ReportDistribution[], prefix: string): RecipientR
   rows.map((row, index) => ({
     clientKey: `${prefix}-r-${index}`,
     stakeholderId: idValue(row.stakeholderId),
+    personId: idValue(row.personId),
     name: row.name,
     title: row.title ?? "",
     dateOfIssue: row.dateOfIssue ?? "",
@@ -151,6 +154,7 @@ const toRecipientRows = (rows: ReportDistribution[], prefix: string): RecipientR
 const approvalComparable = (rows: ApprovalRow[]) =>
   rows.filter(named).map((row) => ({
     approverUserId: row.approverUserId,
+    personId: row.personId,
     name: row.name,
     title: row.title,
     signatureText: row.signatureText,
@@ -161,6 +165,7 @@ const approvalComparable = (rows: ApprovalRow[]) =>
 const recipientComparable = (rows: RecipientRow[]) =>
   rows.filter(named).map((row) => ({
     stakeholderId: row.stakeholderId,
+    personId: row.personId,
     name: row.name,
     title: row.title,
     dateOfIssue: row.dateOfIssue,
@@ -172,6 +177,7 @@ const draftSnapshotFor = (r: {
   periodStart: string | null;
   periodEnd: string | null;
   ownerName: string | null;
+  ownerPersonId?: number | string | null;
   clientName: string | null;
   documentLink: string | null;
   overallRag: RagStatus;
@@ -184,6 +190,7 @@ const draftSnapshotFor = (r: {
     periodStart: r.periodStart ?? "",
     periodEnd: r.periodEnd ?? "",
     ownerName: r.ownerName ?? "",
+    ownerPersonId: String(r.ownerPersonId ?? ""),
     clientName: r.clientName ?? "",
     documentLink: r.documentLink ?? "",
     overallRag: r.overallRag,
@@ -227,6 +234,7 @@ export function GovernanceReportEditor({
   const [periodStart, setPeriodStart] = useState(initialReport.periodStart ?? "");
   const [periodEnd, setPeriodEnd] = useState(initialReport.periodEnd ?? "");
   const [ownerName, setOwnerName] = useState(initialReport.ownerName ?? "");
+  const [ownerPersonId, setOwnerPersonId] = useState(String(initialReport.ownerPersonId ?? ""));
   const [clientName, setClientName] = useState(initialReport.clientName ?? "");
   const [documentLink, setDocumentLink] = useState(initialReport.documentLink ?? "");
   const [overallRag, setOverallRag] = useState<RagStatus>(initialReport.overallRag);
@@ -259,6 +267,7 @@ export function GovernanceReportEditor({
     periodStart,
     periodEnd,
     ownerName,
+    ownerPersonId,
     clientName,
     documentLink,
     overallRag,
@@ -294,6 +303,7 @@ export function GovernanceReportEditor({
     setPeriodStart(next.periodStart ?? "");
     setPeriodEnd(next.periodEnd ?? "");
     setOwnerName(next.ownerName ?? "");
+    setOwnerPersonId(String(next.ownerPersonId ?? ""));
     setClientName(next.clientName ?? "");
     setDocumentLink(next.documentLink ?? "");
     setOverallRag(next.overallRag);
@@ -426,6 +436,7 @@ export function GovernanceReportEditor({
       riskIssueId: report.riskIssueId,
       versionLabel: report.versionLabel,
       ownerName: emptyToNull(ownerName),
+      ownerPersonId,
       clientName: emptyToNull(clientName),
       documentLink: emptyToNull(documentLink),
       overallRag,
@@ -491,6 +502,7 @@ export function GovernanceReportEditor({
         reportId: report.reportId,
         approvals: snapshot.map((row) => ({
           approverUserId: toId(row.approverUserId),
+          personId: toId(row.personId),
           name: row.name,
           title: emptyToNull(row.title),
           signatureText: emptyToNull(row.signatureText),
@@ -518,6 +530,7 @@ export function GovernanceReportEditor({
         reportId: report.reportId,
         recipients: snapshot.map((row) => ({
           stakeholderId: toId(row.stakeholderId),
+          personId: toId(row.personId),
           name: row.name,
           title: emptyToNull(row.title),
           dateOfIssue: emptyToNull(row.dateOfIssue),
@@ -673,12 +686,23 @@ export function GovernanceReportEditor({
                 </Field>
               </div>
               <Field label={R.owner} name="ownerName">
-                <Input
-                  value={ownerName}
-                  maxLength={255}
-                  disabled={draftInputsDisabled}
-                  onChange={(e) => setOwnerName(e.target.value)}
-                />
+                {draftInputsDisabled ? (
+                  <Input value={ownerName} disabled />
+                ) : (
+                  <PersonPicker
+                    key={report.rowVer}
+                    personIdName="ownerPersonId"
+                    textName="ownerName"
+                    defaultPersonId={Number(ownerPersonId) || null}
+                    defaultPersonName={ownerName}
+                    defaultText={ownerName}
+                    keepName
+                    onValue={(name, personId) => {
+                      setOwnerName(name);
+                      setOwnerPersonId(personId);
+                    }}
+                  />
+                )}
               </Field>
               <Field label={R.client} name="clientName">
                 <Input
@@ -859,6 +883,7 @@ export function GovernanceReportEditor({
                 {
                   clientKey,
                   approverUserId: "",
+                  personId: "",
                   name: "",
                   title: "",
                   signatureText: "",
@@ -886,7 +911,14 @@ export function GovernanceReportEditor({
               const clientKey = `recipient-new-${rowKeySeqRef.current}`;
               setRecipients((rows) => [
                 ...rows.filter(named),
-                { clientKey, stakeholderId: "", name: "", title: "", dateOfIssue: "" },
+                {
+                  clientKey,
+                  stakeholderId: "",
+                  personId: "",
+                  name: "",
+                  title: "",
+                  dateOfIssue: "",
+                },
               ]);
               setEditingRecipientKey(clientKey);
             }}

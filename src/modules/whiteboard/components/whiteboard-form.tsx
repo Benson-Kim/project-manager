@@ -1,17 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/inputs";
+import { askBeforeLeaving } from "@/components/ui/form/unsaved-guard";
 import { notifySaved } from "@/lib/cross-window";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { whiteboard as whiteboardMessages } from "@/lib/messages/diagrams";
 import { firstError } from "@/lib/action-error";
 import { createWhiteboardAction, renameWhiteboardAction } from "../actions";
 import { WHITEBOARD_NAME_MAX } from "../schemas/whiteboard";
+import { renameFromOpened } from "@/components/shell/rename-from-opened";
 import type { WithRowVer } from "@/components/shell/use-drawing-save";
 
 const M = whiteboardMessages;
@@ -23,21 +26,22 @@ export function WhiteboardForm({
   onDone,
 }: {
   projectId: number | null;
-  rename?: { whiteboardId: number; name: string; withRowVer: WithRowVer };
+  rename?: { whiteboardId: number; name: string; rowVer: number; withRowVer: WithRowVer };
   /** Closes the dialog the form sits in; given, the form also shows Cancel. */
   onDone?: () => void;
 }) {
   const router = useRouter();
   const [name, setName] = useState(rename?.name ?? "");
+  const [opened] = useState(() => ({ name: rename?.name ?? "", rowVer: rename?.rowVer ?? 0 }));
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     startTransition(async () => {
       try {
         if (rename) {
-          const result = await rename.withRowVer((rowVer) =>
+          const result = await renameFromOpened(opened, rename.name, rename.withRowVer, (rowVer) =>
             renameWhiteboardAction({ whiteboardId: rename.whiteboardId, name, rowVer }),
           );
           if (!result.ok) return setError(firstError(result.error));
@@ -48,7 +52,9 @@ export function WhiteboardForm({
         if (!result.ok) return setError(firstError(result.error));
         notifySaved();
         onDone?.();
-        router.push(`?board=${result.data.WhiteboardId}`);
+        const href = `?board=${result.data.WhiteboardId}`;
+        const open = () => router.push(href);
+        if (!askBeforeLeaving(open, { href })) open();
       } catch {
         setError(errorsMessages.INTERNAL);
       }

@@ -20,11 +20,15 @@ const CHARTER = "db/procs/project/usp_Project_SetCharterEstimate.sql";
 describe("budget control SQL guardrails", () => {
   it("earns value on the progress the Gantt shows, for the leaves the reader may see", () => {
     const evm = code(EVM);
-    expect(evm).toContain("dbo.ufn_KeyDeliverable_Progress(@ProjectId) AS pr");
+    expect(evm).toContain(
+      "dbo.ufn_KeyDeliverable_ProgressFor(@ProjectId, @ActorRole, @ActorUserId, 0) AS pr",
+    );
     expect(evm).toMatch(
       /JOIN app\.KeyDeliverable AS k ON k\.KeyDeliverableId = pr\.KeyDeliverableId/,
     );
-    expect(evm).toContain("pr.IsSummary = 0");
+    expect(evm).toMatch(
+      /NOT EXISTS \(SELECT 1 FROM app\.KeyDeliverable AS ch\s+WHERE ch\.ParentKeyDeliverableId/,
+    );
     expect(evm).toContain("pr.Progress");
     expect(evm).toContain("ufn_Visibility_CanSee");
     expect(evm).toContain("<> N'Cancelled'");

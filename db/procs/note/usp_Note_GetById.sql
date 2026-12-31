@@ -37,6 +37,7 @@ BEGIN
            NotebookId,
            [Title],
            OwnerName,
+           OwnerPersonId,
            StatusKey,
            TargetDate,
            TagsJson,

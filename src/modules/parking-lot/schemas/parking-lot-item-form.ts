@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { listChoice } from "@/lib/lookup-lists";
+import { optionalPersonId, personCell } from "@/modules/people/schemas/person-ref";
 import { messages } from "@/lib/messages";
 import { richTextSchema, RICH_TEXT_FIELD_MAX } from "@/lib/rich-text/schema";
 import type { ParkingLotItemRow } from "./parking-lot-item";
@@ -25,6 +26,7 @@ export const parkingLotItemFormSchema = z.object({
     (v) => (v === "" || v == null ? null : String(v).trim()),
     z.string().max(255).nullable(),
   ),
+  ownerPersonId: optionalPersonId,
 });
 
 export type ParkingLotItemFormValues = z.output<typeof parkingLotItemFormSchema>;
@@ -47,5 +49,14 @@ export function parkingLotItemFormValues(row: ParkingLotItemRow): FormValues {
     status: formText(row.Status),
     followUpActions: formText(row.FollowUpActions),
     owner: formText(row.Owner),
+    ownerPersonId: formText(row.OwnerPersonId ?? null),
   };
 }
+
+export const PARKING_LOT_OWNER = personCell<ParkingLotItemRow>({
+  field: "owner",
+  personField: "ownerPersonId",
+  personId: (row) => row.OwnerPersonId,
+  personName: (row) => (row.OwnerPersonId ? row.Owner : null),
+  text: (row) => row.Owner,
+});

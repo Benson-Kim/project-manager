@@ -19,7 +19,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_Supplier_Create
     @Country NVARCHAR(255) = NULL,
     @PostalCode NVARCHAR(255) = NULL,
     @City NVARCHAR(255) = NULL,
-    @ActorUserId INT
+    @ActorUserId INT,
+    @ContactPersonId INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -42,8 +43,11 @@ BEGIN
 
     BEGIN TRAN;
 
-    INSERT INTO app.Supplier ([ProjectId], [SupplierName], [ContactPerson], [EmailAddress], [ContractStartDate], [ContractEndDate], [Rating], [Address], [ProvinceOrState], [Country], [PostalCode], [City], CreatedBy)
-    VALUES (@ProjectId, @SupplierName, @ContactPerson, @EmailAddress, @ContractStartDate, @ContractEndDate, @Rating, @Address, @ProvinceOrState, @Country, @PostalCode, @City, @ActorUserId);
+    EXEC internal.usp_Person_AssertPick @PersonId = @ContactPersonId OUTPUT, @Text = @ContactPerson OUTPUT,
+         @ActorUserId = @ActorUserId, @KeepText = 1;
+
+    INSERT INTO app.Supplier ([ProjectId], [SupplierName], [ContactPerson], [EmailAddress], [ContractStartDate], [ContractEndDate], [Rating], [Address], [ProvinceOrState], [Country], [PostalCode], [City], CreatedBy, ContactPersonId)
+    VALUES (@ProjectId, @SupplierName, @ContactPerson, @EmailAddress, @ContractStartDate, @ContractEndDate, @Rating, @Address, @ProvinceOrState, @Country, @PostalCode, @City, @ActorUserId, @ContactPersonId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -60,6 +64,7 @@ BEGIN
            [ProjectId],
            [SupplierName],
            [ContactPerson],
+           ContactPersonId,
            [EmailAddress],
            [ContractStartDate],
            [ContractEndDate],

@@ -57,7 +57,7 @@ BEGIN
               AND NOT EXISTS (
                   SELECT 1
                   FROM app.TodoItem AS t
-                  CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) AS acc
+                  CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc
                   CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') AS cr
                   WHERE t.TodoItemId = r.TodoItemId
                     AND t.IsDeleted = 0

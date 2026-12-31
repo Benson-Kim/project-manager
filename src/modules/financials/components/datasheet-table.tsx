@@ -9,6 +9,8 @@ import {
   rowHeightVar,
   failureMessage,
   isEditableTarget,
+  rowsStillAhead,
+  type CellSaveResult,
 } from "@/components/ui/data-view/datasheet";
 import {
   cellClass,
@@ -88,8 +90,8 @@ export function RecordRow<Row>({
   label: string;
   /** A cell's hover note. */
   cellTitle?: (column: DataViewColumn<Row>) => string | undefined;
-  /** Resolves true when saved; false puts the row's value back. */
-  onSave: (column: DataViewColumn<Row>, value: string) => Promise<boolean>;
+  /** False puts the row's value back; "conflict" and "keep" leave what was typed. */
+  onSave: (column: DataViewColumn<Row>, value: string) => Promise<CellSaveResult>;
   onOpen: () => void;
   /** More buttons after ↗ (e.g. move up and down). */
   actions?: React.ReactNode;
@@ -144,14 +146,14 @@ export function RecordRow<Row>({
 /**
  * The rows with what their cells saved since the page loaded, so a saved cell
  * shows at once and the next edit sends the new RowVer; refreshed rows replace
- * them (setState-during-render, not an effect). `id` must be stable.
+ * them once they have caught up (setState-during-render, not an effect). `id` must be stable.
  */
 export function useSavedRows<Row>(rows: Row[], id: (row: Row) => number) {
-  const [saved, setSaved] = useState<ReadonlyMap<number, Row>>(new Map());
+  const [saved, setSaved] = useState<ReadonlyMap<string | number, Row>>(new Map());
   const [prevRows, setPrevRows] = useState(rows);
   if (prevRows !== rows) {
     setPrevRows(rows);
-    setSaved(new Map());
+    setSaved((current) => rowsStillAhead(current, rows, id));
   }
   const shown = useMemo(
     () => (saved.size ? rows.map((row) => saved.get(id(row)) ?? row) : rows),
@@ -183,6 +185,9 @@ export function useDatasheetFeedback() {
     failed: (
       error: { code?: string; message: string; fieldErrors?: Record<string, string[]> },
       column?: string,
-    ) => toast({ variant: "error", title: failureMessage(error, column) }),
+    ) => {
+      toast({ variant: "error", title: failureMessage(error, column) });
+      if (error.code === "CONFLICT") router.refresh();
+    },
   };
 }

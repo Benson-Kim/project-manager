@@ -1,7 +1,9 @@
+import { editRowVer, sameText, type Followed } from "@/lib/edit-row-version";
+import { toDateInput } from "@/lib/format";
 import type { OptionColor } from "@/lib/lookup-lists";
 import type { VisibilityScope } from "@/lib/visibility";
 import type { MoSCoW } from "@/modules/requirements/schemas/moscow";
-import type { RequirementType } from "@/modules/requirements/schemas/requirement-types";
+import { canBeMet, type RequirementType } from "@/modules/requirements/schemas/requirement-types";
 import type { AssigneeEntry } from "./key-deliverable";
 import {
   EVERY_DAY,
@@ -541,6 +543,12 @@ export function storedNote(text: string): string | null {
   return kept === "" ? null : kept;
 }
 
+/** The note and version an open note box was filled from. */
+export interface OpenedNote {
+  note: string | null;
+  rowVer: number;
+}
+
 /** What usp_KeyDeliverable_SetNote does, applied to the rows on screen. */
 export function applyNote(items: readonly WbsItem[], id: number, text: string): WbsItem[] {
   const note = storedNote(text);
@@ -811,19 +819,22 @@ export function requirementOutdent(
   return parent ? allocatedParent(parent, ids) : null;
 }
 
+/** Whether a stored status is this one, letter case aside, as the database compares them. */
+function isStatus(value: string | null, status: string): boolean {
+  return value?.trim().toLowerCase() === status.toLowerCase();
+}
+
+/** What each status counts as, in percent; a status not listed counts as 0. */
+export const STATUS_COMPLETION: readonly { status: string; percent: number }[] = [
+  { status: DONE_STATUS, percent: 100 },
+  { status: "In Progress", percent: 50 },
+  { status: "On Hold", percent: 20 },
+  { status: "Blocked", percent: 20 },
+];
+
 /** Map a status string to a completion percentage: an item's progress when it has no requirements. */
 export function statusToCompletion(status: string | null): number {
-  switch (status) {
-    case DONE_STATUS:
-      return 100;
-    case "In Progress":
-      return 50;
-    case "On Hold":
-    case "Blocked":
-      return 20;
-    default:
-      return 0;
-  }
+  return STATUS_COMPLETION.find((s) => isStatus(status, s.status))?.percent ?? 0;
 }
 
 function average(values: readonly number[]): number {
@@ -887,17 +898,35 @@ function sumOrNull(values: readonly (number | null)[], places: number): number |
   return Math.round(set.reduce((s, v) => s + v, 0) * scale) / scale;
 }
 
+/** The requirements that can be met, with the needs above them. */
+function meetable(requirements: readonly WbsRequirement[]): WbsRequirement[] {
+  const byId = new Map(requirements.map((r) => [r.id, r]));
+  const kept = new Set<number>();
+  for (const requirement of requirements) {
+    if (!canBeMet(requirement.type)) continue;
+    let at: WbsRequirement | undefined = requirement;
+    while (at && !kept.has(at.id)) {
+      kept.add(at.id);
+      at = at.parentId === null ? undefined : byId.get(at.parentId);
+    }
+  }
+  return requirements.filter((r) => kept.has(r.id));
+}
+
 /**
  * Percent done of the requirements allocated to one item, from their met ticks (ADR-0052), or null
  * when it has none. The allocated set is read as a tree by parentId: a requirement whose parent is
  * also allocated here nests under it. A leaf of that tree is 100 or 0 by its tick; one with
  * allocated sub-requirements is the mean of them, whatever its own tick says, since the tick on a
  * parent restates what its children already answer. The item is the mean of the tree's tops.
+ * A need has no tick of its own, so one with nothing under it that can be met takes no part, and a
+ * set of only those says nothing (null).
  * Each mean weighs a requirement by its estimate in days, or by its sub-requirements' estimates
  * when it has none of its own (weightedMean fills any still missing); with no estimates at all,
  * every requirement weighs the same.
  */
-export function requirementsProgress(requirements: readonly WbsRequirement[]): number | null {
+export function requirementsProgress(allocated: readonly WbsRequirement[]): number | null {
+  const requirements = meetable(allocated);
   if (requirements.length === 0) return null;
   const ids = new Set(requirements.map((r) => r.id));
   const children = new Map<number, WbsRequirement[]>();
@@ -939,7 +968,7 @@ export function ownProgress(item: WbsItem): number {
 }
 
 function isCancelled(node: WbsNode): boolean {
-  return node.item.status === CANCELLED_STATUS;
+  return isStatus(node.item.status, CANCELLED_STATUS);
 }
 
 /** Every item's planned hours: a leaf's own, a parent's the sum of its sub-items', null for none. */
@@ -958,24 +987,79 @@ export function rolledPlannedHours(wbs: Wbs): Map<number, number | null> {
   return out;
 }
 
+/** The sub-items that count in a parent's progress and weight: not the cancelled, unless all are. */
+function countedChildren(wbs: Wbs, node: WbsNode): number[] {
+  const live = node.childIds.filter((id) => !isCancelled(wbs.nodes.get(id)!));
+  return live.length > 0 ? live : node.childIds;
+}
+
+/** A figure for every item: a leaf's own, a parent's the sum over the sub-items that count. */
+function countedTotals(
+  wbs: Wbs,
+  own: (item: WbsItem) => number | null,
+): Map<number, number | null> {
+  const out = new Map<number, number | null>();
+  const visit = (id: number): number | null => {
+    const node = wbs.nodes.get(id)!;
+    node.childIds.forEach(visit);
+    const value =
+      node.childIds.length === 0
+        ? own(node.item)
+        : sumOrNull(
+            countedChildren(wbs, node).map((child) => out.get(child) ?? null),
+            2,
+          );
+    out.set(id, value);
+    return value;
+  };
+  for (const id of wbs.rootIds) visit(id);
+  return out;
+}
+
+/** The days every item spans, a parent's from the sub-items that count, for its weight alone. */
+function countedSpans(wbs: Wbs): Map<number, { start: Date | null; end: Date | null }> {
+  const leaves = new Map<number, { start: Date | null; end: Date | null }>();
+  const visit = (id: number) => {
+    const node = wbs.nodes.get(id)!;
+    node.childIds.forEach(visit);
+    if (node.childIds.length === 0) {
+      leaves.set(id, { start: node.item.start, end: node.item.end });
+      return;
+    }
+    const spans = countedChildren(wbs, node).map((child) => leaves.get(child)!);
+    leaves.set(id, {
+      start: spans.reduce<Date | null>((day, s) => minDate(day, s.start), null),
+      end: spans.reduce<Date | null>((day, s) => maxDate(day, s.end), null),
+    });
+  };
+  for (const id of wbs.rootIds) visit(id);
+  return new Map(
+    [...leaves].map(([id, span]) => {
+      const { item } = wbs.nodes.get(id)!;
+      return [id, { start: span.start ?? item.start, end: span.end ?? item.end }];
+    }),
+  );
+}
+
 /**
  * What each item weighs in its parent's progress under the project's mode: the working days its
  * span covers (Duration), its planned hours (Effort), its budget (Budget), each rolled up for a
- * parent, or 1 (Equal). Null where the item has none, which weightedMean fills.
+ * parent from the sub-items that are not cancelled, or 1 (Equal). Null where the item has none,
+ * which weightedMean fills.
  */
 export function rollupWeights(wbs: Wbs, rollup: ProgressRollup): Map<number, number | null> {
   switch (rollup.mode) {
     case "Effort":
-      return rolledPlannedHours(wbs);
+      return countedTotals(wbs, (item) => item.plannedHours ?? null);
     case "Budget":
-      return rolledBudget(wbs);
+      return countedTotals(wbs, (item) => item.budget);
     case "Equal":
       return new Map([...wbs.nodes.keys()].map((id) => [id, 1]));
     case "Duration":
       return new Map(
-        [...wbs.nodes].map(([id, node]) => [
+        [...countedSpans(wbs)].map(([id, { start, end }]) => [
           id,
-          node.start && node.end ? workingSpanDays(node.start, node.end, rollup.calendar) : null,
+          start && end ? workingSpanDays(start, end, rollup.calendar) : null,
         ]),
       );
   }
@@ -1020,13 +1104,17 @@ export function itemProgress(wbs: Wbs, rollup: ProgressRollup): Map<number, numb
   return out;
 }
 
-/** The whole plan's percent done: its top-level items weighed as a parent weighs them, else 0. */
+/**
+ * The whole plan's percent done: its top-level items weighed as a parent weighs them, else 0. Kept
+ * to six decimals, as dbo.ufn_Project_HealthMetrics keeps it, so both round to the same whole.
+ */
 export function planProgress(
   wbs: Wbs,
   progress: ReadonlyMap<number, number>,
   rollup: ProgressRollup,
 ): number {
-  return siblingsProgress(wbs, wbs.rootIds, progress, rollupWeights(wbs, rollup)) ?? 0;
+  const value = siblingsProgress(wbs, wbs.rootIds, progress, rollupWeights(wbs, rollup)) ?? 0;
+  return Math.round(value * 1e6) / 1e6;
 }
 
 /**
@@ -1078,4 +1166,42 @@ export function rolledEffort(wbs: Wbs): Map<number, number | null> {
   };
   for (const id of wbs.rootIds) visit(id);
   return out;
+}
+
+const numberField = (value: number | null) => (value === null ? "" : String(value));
+const asNumber = (raw: string) => (raw.trim() === "" ? "" : String(Number(raw)));
+const asIs = (raw: string) => raw;
+
+/** The one-field boxes of an item: what each shows, and typed text in that same form. */
+export const WBS_FIELDS = {
+  name: { read: (item: WbsItem) => item.name, stored: (raw: string) => raw.trim() },
+  start: { read: (item: WbsItem) => toDateInput(item.start), stored: asIs },
+  end: { read: (item: WbsItem) => toDateInput(item.end), stored: asIs },
+  actualDate: { read: (item: WbsItem) => toDateInput(item.actualDate), stored: asIs },
+  budget: { read: (item: WbsItem) => numberField(item.budget), stored: asNumber },
+  percentComplete: {
+    read: (item: WbsItem) => numberField(item.percentComplete ?? null),
+    stored: asNumber,
+  },
+  plannedHours: {
+    read: (item: WbsItem) => numberField(item.plannedHours ?? null),
+    stored: asNumber,
+  },
+};
+
+/** A value typed into one of those boxes, with what the box held when the typing began. */
+export interface TypedOver {
+  field: keyof typeof WBS_FIELDS;
+  opened: Followed<number, string>;
+}
+
+/** The version a save sends: the item's own, unless what was typed over has changed since. */
+export function typedRowVer(item: WbsItem, typed?: TypedOver): number {
+  if (!typed) return item.rowVer;
+  const { read, stored } = WBS_FIELDS[typed.field];
+  return editRowVer(
+    { rowVer: typed.opened.rowVer, value: stored(typed.opened.value) },
+    { rowVer: item.rowVer, value: read(item) },
+    sameText,
+  );
 }

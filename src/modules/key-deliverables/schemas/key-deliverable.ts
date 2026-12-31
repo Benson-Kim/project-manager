@@ -207,6 +207,8 @@ export const keyDeliverableListRowSchema = keyDeliverableRowSchema.and(
     TotalCount: z.number().int(),
     /** "1.2.3", the item's number in its project's breakdown. */
     WbsCode: z.string().nullable().optional(),
+    /** Percent done, stated or worked out; at 100 the item is not overdue. */
+    Progress: z.number().min(0).max(100).nullable().optional(),
     ...actorAccessFields,
   }),
 );
@@ -394,9 +396,12 @@ export const MAX_NOTE_LENGTH = 8000;
 
 const noteText = z.string().max(MAX_NOTE_LENGTH, messages.keyDeliverables.noteTooLong);
 
+/** The longest name an item can have, which everything that copies the name must accept. */
+export const MAX_ITEM_NAME_LENGTH = 4000;
+
 const deliverableFields = {
   projectId: z.number().int().positive(),
-  keyRequirement: z.string().trim().min(1).max(4000),
+  keyRequirement: z.string().trim().min(1).max(MAX_ITEM_NAME_LENGTH),
   requestedDate: z.coerce.date().nullish(),
   startDate: z.coerce.date().nullish(),
   deadline: z.coerce.date().nullish(),
@@ -467,7 +472,11 @@ const endNotBeforeStart = {
 export const addWbsItemInput = z
   .object({
     projectId: itemId,
-    name: z.string().trim().min(1, messages.keyDeliverables.deliverableRequired).max(4000),
+    name: z
+      .string()
+      .trim()
+      .min(1, messages.keyDeliverables.deliverableRequired)
+      .max(MAX_ITEM_NAME_LENGTH),
     parentId: itemId.nullable(),
     afterId: itemId.nullable(),
     start: wbsDay,
@@ -500,7 +509,11 @@ export type RescheduleWbsItemInput = z.input<typeof rescheduleWbsItemInput>;
 
 export const renameWbsItemInput = z.object({
   id: itemId,
-  name: z.string().trim().min(1, messages.keyDeliverables.deliverableRequired).max(4000),
+  name: z
+    .string()
+    .trim()
+    .min(1, messages.keyDeliverables.deliverableRequired)
+    .max(MAX_ITEM_NAME_LENGTH),
   rowVer: rowVerSchema,
 });
 
@@ -623,13 +636,14 @@ export const keyDeliverableFiltersSchema = z.object({
 
 export type KeyDeliverableFilters = z.infer<typeof keyDeliverableFiltersSchema>;
 
-/** Overdue = past deadline and not in a terminal status (danger badge, both views). */
+/** Overdue = past deadline, not in a terminal status and not at 100 % (danger badge, both views). */
 export function isOverdue(
   deadline: Date | null,
   status: string | null,
   now: Date = new Date(),
+  percent: number | null = null,
 ): boolean {
-  if (!deadline) return false;
+  if (!deadline || (percent !== null && percent >= 100)) return false;
   if (status === "Completed" || status === "Cancelled") return false;
   return deadline.getTime() < now.getTime();
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { sessionMessage, useSessionEnded } from "@/lib/auth/session-ended";
 import { actions as actionsMessages } from "@/lib/messages/common";
 
 /**
@@ -23,6 +24,10 @@ interface Toast extends ToastInput {
 
 interface ToastContextValue {
   toast: (input: ToastInput) => void;
+  /** Takes every toast down, as when the person signs out. */
+  clear: () => void;
+  /** Takes the errors down, as when the person leaves the page they were about; alarms stay. */
+  clearErrors: () => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -74,7 +79,16 @@ export function Toaster({ children }: { children: React.ReactNode }) {
     [dismiss],
   );
 
-  const value = useMemo(() => ({ toast }), [toast]);
+  const clear = useCallback(() => setToasts([]), []);
+  const clearErrors = useCallback(
+    () => setToasts((current) => current.filter((t) => t.variant !== "error" || t.persist)),
+    [],
+  );
+  const value = useMemo(() => ({ toast, clear, clearErrors }), [toast, clear, clearErrors]);
+  const ended = useSessionEnded();
+  const shown = toasts.map((t) =>
+    t.variant === "error" ? { ...t, title: sessionMessage(t.title, ended) } : t,
+  );
 
   return (
     <ToastContext.Provider value={value}>
@@ -86,22 +100,22 @@ export function Toaster({ children }: { children: React.ReactNode }) {
         onPointerDownCapture={(event) => toastPointerDowns.add(event.nativeEvent)}
       >
         <div aria-live="polite" className="sr-only">
-          {toasts
+          {shown
             .filter((t) => t.variant !== "error")
             .map((t) => t.title)
             .join(" ")}
         </div>
         <div aria-live="assertive" className="sr-only">
-          {toasts
+          {shown
             .filter((t) => t.variant === "error")
             .map((t) => t.title)
             .join(" ")}
         </div>
-        {toasts.map((t) => (
+        {shown.map((t) => (
           <div
             key={t.id}
             data-testid={`toast-${t.variant}`}
-            className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-md border-l-4 p-2 pl-3 shadow-lg ${variantStyles[t.variant]}`}
+            className={`pointer-events-auto flex w-full max-w-sm max-sm:not-last:hidden items-center gap-3 rounded-md border-l-4 p-2 pl-3 shadow-lg ${variantStyles[t.variant]}`}
           >
             <p className="flex-1 text-sm">{t.title}</p>
             {t.action ? (

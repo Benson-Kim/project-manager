@@ -11,7 +11,7 @@
 -- The fifteen indexed kinds (ADR-0091) read app.SearchDocument in one branch: the same escaped LIKE
 -- on Title and Snippet, at most @TopPerKind rows per kind (ROW_NUMBER per EntityName), and the access
 -- rule of dbo.ufn_SearchDocument_CanSee (level, section read permission, visibility, the to-do rule,
--- and a record with no project for its creator only).
+-- and a record with no project for its creator, a to-do also for its assignee).
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_Search_Global
@@ -196,7 +196,7 @@ BEGIN
         FROM app.SearchDocument AS d
         JOIN @DocumentKinds AS dk ON dk.Kind = d.EntityName
         LEFT JOIN app.Project AS p ON p.ProjectId = d.ProjectId
-        CROSS APPLY dbo.ufn_SearchDocument_CanSee(@ActorRole, @ActorUserId, d.EntityName, d.ProjectId, d.OwnerUserId, d.VisibilityScope) AS see
+        CROSS APPLY dbo.ufn_SearchDocument_CanSee(@ActorRole, @ActorUserId, d.EntityName, d.EntityId, d.ProjectId, d.OwnerUserId, d.VisibilityScope) AS see
         WHERE (d.ProjectId IS NULL OR p.IsDeleted = 0)
           AND see.CanSee = 1
           AND (d.Title LIKE N'%' + @Escaped + N'%' ESCAPE N'\'

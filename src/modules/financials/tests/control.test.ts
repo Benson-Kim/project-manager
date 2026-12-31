@@ -8,7 +8,7 @@ import {
   type CalcSettings,
   type CalcTransaction,
 } from "../calc/engine";
-import { charterEstimateFrom, drifts, reconcile } from "../calc/reconciliation";
+import { charterEstimateFrom, comparable, drifts, reconcile } from "../calc/reconciliation";
 import {
   commitmentChoices,
   supplierChoices,
@@ -272,6 +272,16 @@ describe("reconciling the charter, the WBS and the financials", () => {
     expect(charterEstimateFrom(r, "planned")).toBe("1100.00");
     expect(charterEstimateFrom(r, "authorised")).toBe("1200.00");
     expect(charterEstimateFrom(r, "wbs")).toBe("1100.00");
+  });
+
+  it.each([
+    [[null, null], false],
+    [[100n, null], false],
+    [[0n, 0n], false],
+    [[100n, 100n], true],
+    [[100n, 0n], true],
+  ])("compares %s only when there is something to compare", (figures, expected) => {
+    expect(comparable(figures)).toBe(expected);
   });
 
   it("never adds budgets in different currencies", () => {

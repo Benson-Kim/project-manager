@@ -50,6 +50,15 @@ const LISTENERS = new Set(["src/components/shell/cross-window-sync.tsx"]);
  */
 const SHELL_REFRESHERS = new Set(["src/components/shell/viewer-time-zone.tsx"]);
 
+/** Reloads figures that changed since the page was read; this window saved nothing. */
+const STALE_PAGE_REFRESHERS = new Set(["src/modules/governance/components/health-causes.tsx"]);
+
+/** Read their own counts, or whether the session still stands, when the window comes back; no page is reloaded. */
+const OWN_FOCUS_READERS = new Set([
+  "src/components/shell/use-section-markers.ts",
+  "src/components/ui/session-ended.tsx",
+]);
+
 const sources = (dir: string): string[] =>
   readdirSync(join(process.cwd(), dir)).flatMap((name) => {
     const path = `${dir}/${name}`;
@@ -71,6 +80,7 @@ describe("cross-window sync", () => {
       (path) =>
         !LISTENERS.has(path) &&
         !SHELL_REFRESHERS.has(path) &&
+        !STALE_PAGE_REFRESHERS.has(path) &&
         /router\.refresh\(\);/.test(read(path)) &&
         !read(path).includes('import { notifySaved } from "@/lib/cross-window";'),
     );
@@ -80,7 +90,9 @@ describe("cross-window sync", () => {
   it("no view keeps its own refresh-on-focus", () => {
     const own = [...sources("src/components"), ...sources("src/modules")].filter(
       (path) =>
-        /useRefreshOnFocus|addEventListener\("focus"/.test(read(path)) && !LISTENERS.has(path),
+        /useRefreshOnFocus|addEventListener\("focus"/.test(read(path)) &&
+        !LISTENERS.has(path) &&
+        !OWN_FOCUS_READERS.has(path),
     );
     expect(own).toEqual([]);
   });

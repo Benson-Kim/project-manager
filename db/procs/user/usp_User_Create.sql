@@ -53,7 +53,7 @@ BEGIN
                                AND @Email IS NOT NULL AND Email = @Email
                              ORDER BY PersonId);
     IF @PersonId IS NOT NULL
-        UPDATE app.Person SET UserId = @Id, DisplayName = LEFT(@DisplayName, 200),
+        UPDATE app.Person SET UserId = @Id, DisplayName = LEFT(@DisplayName, 200), NameUnverified = 0,
                UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE PersonId = @PersonId;
     ELSE
@@ -67,6 +67,14 @@ BEGIN
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
             @IpAddress);
 
+    COMMIT;
+
+    -- After the commit, one statement at a time: a save holds its record while it reads the
+    -- person, so writing records while the person is held would deadlock with it.
+    EXEC internal.usp_Person_SyncNames @PersonId = @PersonId;
+
+    BEGIN TRAN;
+    EXEC internal.usp_Person_LinkNames @ActorUserId = @ActorUserId, @Name = @DisplayName;
     COMMIT;
 
     SELECT UserId, Username, DisplayName, Email, RoleId, IsActive, MustChangePassword,

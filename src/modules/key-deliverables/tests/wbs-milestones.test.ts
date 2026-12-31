@@ -114,6 +114,13 @@ describe("milestoneStrip", () => {
     expect(state.get(4)).toBe("overdue");
   });
 
+  it("is not overdue at 100%", () => {
+    const wbs = buildWbs([
+      milestone(1, null, "2026-03-01", { status: "In Progress", percentComplete: 100 }),
+    ]);
+    expect(milestoneStrip(wbs, today)[0]!.state).toBe("upcoming");
+  });
+
   it("has no actual day until one is recorded", () => {
     const wbs = buildWbs([milestone(1, null, "2026-03-01")]);
     expect(milestoneStrip(wbs, today)[0]!.actual).toBeNull();

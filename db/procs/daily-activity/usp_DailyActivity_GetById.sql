@@ -35,7 +35,7 @@ BEGIN
         EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
         SELECT TOP (1) @TodoItemId = t.TodoItemId, @TodoProjectId = t.ProjectId
         FROM app.TodoItem AS t
-        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) AS acc
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc
         WHERE t.DailyActivityId = @DailyActivityId AND t.IsDeleted = 0 AND acc.AccessLevel IS NOT NULL
           AND (t.ProjectId IS NULL
                OR EXISTS (SELECT 1 FROM app.Project AS p WHERE p.ProjectId = t.ProjectId AND p.IsDeleted = 0))

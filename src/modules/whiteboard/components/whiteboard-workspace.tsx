@@ -1,8 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAnnouncer } from "@/components/ui/announcer";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
 import { PrinterIcon } from "@/components/ui/printer-icon";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
@@ -14,16 +15,22 @@ import {
 import { usePrintWhenReady } from "@/components/ui/print-button";
 import { RowActions } from "@/components/ui/row-actions";
 import { SaveDot } from "@/components/ui/save-dot";
+import { useToast } from "@/components/ui/toast";
 import { Toolbar } from "@/components/ui/toolbar";
 import { notifySaved } from "@/lib/cross-window";
+import { sessionMessage, useSessionEnded } from "@/lib/auth/session-ended";
 import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { conflictRecovery } from "@/lib/messages/common";
 import { whiteboard as M } from "@/lib/messages/diagrams";
 import { EditPresence } from "@/modules/edit-sessions/components/edit-presence";
 import { useEditSession } from "@/modules/edit-sessions/components/use-edit-session";
 import { EDIT_SESSION_ENTITIES } from "@/modules/edit-sessions/schemas/edit-session";
+import { keptPage } from "@/components/ui/form/unsaved-guard";
+import { LeaveQuestion } from "@/components/ui/form/leave-question";
 import { createWhiteboardAction, saveWhiteboardAction } from "../actions";
 import type { BoardScene } from "../model/scene";
+import { urlNamingBoard } from "./board-input";
+import { copyPicturesTo } from "./picture-files";
 import {
   readBoardScene,
   WHITEBOARD_NAME_MAX,
@@ -98,10 +105,44 @@ export function WhiteboardWorkspace({
   const keepShared = useCallback((saved: BoardScene) => {
     shared.current = saved;
   }, []);
-  const saver = useWhiteboardSave(row.WhiteboardId, opened.rowVer, scene, canEdit, keepShared);
+  const { toast } = useToast();
+  const showProblem = useCallback((title: string) => toast({ variant: "error", title }), [toast]);
+  const saver = useWhiteboardSave(
+    row.WhiteboardId,
+    opened.rowVer,
+    scene,
+    canEdit,
+    keepShared,
+    showProblem,
+  );
   const [board, setBoard] = useState<BoardControls | null>(null);
+  const [picturesUnsaved, setPicturesUnsaved] = useState(false);
+  const [addingPicture, setAddingPicture] = useState(false);
+  const { announce } = useAnnouncer();
+  useEffect(() => {
+    if (addingPicture) announce(M.addingPicture);
+  }, [addingPicture, announce]);
+  const sessionEnded = useSessionEnded();
   const router = useRouter();
+  // Without the board in the address, a refresh opens whichever now sorts first.
+  const search = useSearchParams();
+  const boardIds = useMemo(() => boards.map((each) => each.WhiteboardId), [boards]);
+  useEffect(() => {
+    // After the router has wrapped the history calls, which it does once this page has mounted.
+    const timer = setTimeout(() => {
+      const url = urlNamingBoard(window.location.href, row.WhiteboardId, boardIds);
+      if (url) window.history.replaceState(keptPage(window.history.state), "", url);
+    });
+    return () => clearTimeout(timer);
+  }, [search, row.WhiteboardId, boardIds]);
   const unfilledCopy = useRef<WhiteboardSummary | null>(null);
+  const copiedPictures = useRef(new Map<number, Map<string, string>>());
+  const [copying, setCopying] = useState(false);
+  const [copiedTo, setCopiedTo] = useState<number | null>(null);
+  // Opened from here so the guard against leaving is off by then.
+  useEffect(() => {
+    if (copiedTo !== null) router.push(`?board=${copiedTo}`);
+  }, [copiedTo, router]);
   const fullscreen = useFullscreen();
   const printing = usePrintBoard(board);
   const drawn = (): BoardScene => board?.flush() ?? scene;
@@ -128,6 +169,7 @@ export function WhiteboardWorkspace({
       setUnmerged(false);
     };
   }, [conflict, router]);
+  const shownStatus = picturesUnsaved && status === "saved" ? "unsaved" : status;
   const problem = status === "failed" || status === "tooLarge" || (conflict && unmerged);
   // A window of this app tells the others when it saves; another computer has to be asked.
   useVisibleInterval(() => router.refresh(), presence.others.length > 0 ? 5_000 : 20_000, {
@@ -150,23 +192,36 @@ export function WhiteboardWorkspace({
       content: JSON.stringify(drawn()),
     }),
     saveAsNew: can.create
-      ? async () => {
+      ? async (report) => {
+          setCopying(true);
           const copy = await saveTwoStepCopy(unfilledCopy, {
             create: () =>
               createWhiteboardAction({
                 projectId,
                 name: conflictRecovery.copyOf(row.Name).slice(0, WHITEBOARD_NAME_MAX),
               }),
-            fill: (created) =>
-              saveWhiteboardAction({
-                whiteboardId: created.WhiteboardId,
-                board: drawn(),
-                rowVer: created.RowVer,
-              }),
-          });
+            fill: async (created) => {
+              const { WhiteboardId: whiteboardId, RowVer: rowVer } = created;
+              try {
+                const source = (await board?.stored()) ?? scene;
+                const copies = copiedPictures.current.get(whiteboardId) ?? new Map();
+                copiedPictures.current.set(whiteboardId, copies);
+                const copied = await copyPicturesTo(whiteboardId, source, {
+                  held: board?.heldPicture,
+                  copies,
+                  onWait: (done, total) => report(M.copyingPictures(done, total)),
+                  onMissing: () => showProblem(M.pictureNotCopied),
+                });
+                return await saveWhiteboardAction({ whiteboardId, board: copied, rowVer });
+              } catch (error) {
+                const message = error instanceof Error ? error.message : M.saveFailed;
+                return { ok: false, error: { code: "INTERNAL", message } };
+              }
+            },
+          }).finally(() => setCopying(false));
           if (!copy.ok) return copy;
           notifySaved();
-          router.push(`?board=${copy.created.WhiteboardId}`);
+          setCopiedTo(copy.created.WhiteboardId);
           return { ok: true };
         }
       : undefined,
@@ -204,14 +259,14 @@ export function WhiteboardWorkspace({
                   role="alert"
                   className="text-xs text-danger"
                 >
-                  {STATUS_TEXT[saver.status]}
+                  {sessionMessage(STATUS_TEXT[saver.status], sessionEnded, M.saveFailed)}
                 </p>
               ) : canEdit ? (
                 <SaveDot
-                  pending={saver.status !== "saved"}
-                  label={STATUS_TEXT[saver.status]}
+                  pending={shownStatus !== "saved"}
+                  label={STATUS_TEXT[shownStatus]}
                   testId="whiteboard-save-status"
-                  status={saver.status}
+                  status={shownStatus}
                 />
               ) : null}
               <ConflictRecoveryButton
@@ -227,21 +282,30 @@ export function WhiteboardWorkspace({
                     label: M.save,
                     testId: "whiteboard-save-now",
                     hidden: !canEdit,
-                    run: () => void saver.saveNow(board?.flush() ?? undefined),
+                    run: () => {
+                      void saver.saveNow(board?.flush() ?? undefined);
+                      board?.focus();
+                    },
                   },
                   {
                     id: "back",
                     label: M.backToContent,
                     testId: "whiteboard-back-to-content",
                     disabled: !board,
-                    run: () => board?.scrollToContent(),
+                    run: () => {
+                      board?.scrollToContent();
+                      board?.focus();
+                    },
                   },
                   {
                     id: "fullscreen",
                     label: fullscreen.label,
                     testId: "whiteboard-fullscreen",
                     pressed: fullscreen.active,
-                    run: () => void fullscreen.toggle(),
+                    run: () => {
+                      void fullscreen.toggle();
+                      board?.focus();
+                    },
                   },
                   {
                     id: "print",
@@ -256,18 +320,33 @@ export function WhiteboardWorkspace({
             </>
           }
         />
+        {addingPicture ? (
+          <span
+            aria-hidden="true"
+            data-testid="whiteboard-adding-picture"
+            className="pointer-events-none absolute right-2 bottom-0 h-4 translate-y-1/2 rounded-full border border-line bg-surface-raised px-2 text-[11px] leading-3.5 whitespace-nowrap text-ink-muted"
+          >
+            {M.addingPicture}
+          </span>
+        ) : null}
       </Toolbar>
       <div
         className={`print:hidden ${fullscreen.active ? "min-h-0 flex-1" : "h-[calc(100dvh-14rem)] min-h-96"}`}
       >
         <WhiteboardCanvas
           key={opened.seq}
+          whiteboardId={row.WhiteboardId}
+          name={row.Name}
           initialScene={opened.scene}
           readOnly={!canEdit}
           onChange={setScene}
           onReady={setBoard}
+          onPicturesUnsaved={setPicturesUnsaved}
+          onPicturesAdding={setAddingPicture}
+          onProblem={showProblem}
         />
       </div>
+      <LeaveQuestion active={(picturesUnsaved || copying) && copiedTo === null} />
       {printing.job ? (
         <div className="hidden bg-white print:block">
           {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL; printing skips background images */}

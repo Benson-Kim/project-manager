@@ -69,7 +69,7 @@ describe.each(ATTACHMENT_OWNERS.map((owner) => [owner, ownerConfig(owner)] as co
   },
 );
 
-it("covers the three original owners and the eight registers, each guarded by its own section", () => {
+it("covers the original owners, the registers and the whiteboard, each guarded by its own section", () => {
   expect([...ATTACHMENT_OWNERS]).toEqual([
     "daily-activity",
     "financial-document",
@@ -82,6 +82,7 @@ it("covers the three original owners and the eight registers, each guarded by it
     "decision",
     "risk-issue",
     "board-card",
+    "whiteboard",
   ]);
   const sections: Record<string, string> = {
     project: "projects",
@@ -92,6 +93,7 @@ it("covers the three original owners and the eight registers, each guarded by it
     decision: "decisions",
     "risk-issue": "risks-issues",
     "board-card": "boards",
+    whiteboard: "whiteboard",
   };
   for (const [owner, section] of Object.entries(sections)) {
     const config = ownerConfig(owner as (typeof ATTACHMENT_OWNERS)[number]);
@@ -105,8 +107,8 @@ it("every owner key has exactly one registry entry", () => {
 });
 
 describe("owner accept policies", () => {
-  it("restricts note attachments to images at 10 MB", () => {
-    expect(ownerAcceptPolicy("note")).toEqual({
+  it.each(["note", "whiteboard"] as const)("restricts %s files to images at 10 MB", (owner) => {
+    expect(ownerAcceptPolicy(owner)).toEqual({
       extensions: IMAGE_EXTENSIONS,
       mimeTypes: IMAGE_MIME_TYPES,
       maxBytes: NOTE_MAX_UPLOAD_BYTES,

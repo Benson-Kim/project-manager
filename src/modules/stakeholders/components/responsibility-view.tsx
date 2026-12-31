@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type KeyboardEvent, useMemo, useRef, useState, useTransition } from "react";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { buttonClass } from "@/components/ui/button-styles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DRAG_SOURCE } from "@/components/ui/drag/drag-look";
@@ -18,8 +19,14 @@ import { Toolbar } from "@/components/ui/toolbar";
 import { HistoryButtons } from "@/components/undo/history-buttons";
 import { type EditorHistory, useLendHistory } from "@/components/undo/page-history";
 import type { ActionResult } from "@/lib/action";
+import { notifySaved } from "@/lib/cross-window";
 import { feedback as feedbackMessages } from "@/lib/messages/common";
-import { responsibility as responsibilityMessages } from "@/lib/messages/projects";
+import {
+  responsibility as responsibilityMessages,
+  stakeholders as stakeholdersMessages,
+} from "@/lib/messages/projects";
+import { memberChoices, memberOf } from "../team-choices";
+import { useTeamCandidates } from "./use-team-candidates";
 import { FULLSCREEN_FRAME, useFullscreen } from "@/components/shell/use-fullscreen";
 import {
   addResponsibilityMemberAction,
@@ -117,6 +124,7 @@ export function ResponsibilityView({
   canDelete: boolean;
 }) {
   const router = useRouter();
+  const asking = useAskingRouter();
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -153,12 +161,18 @@ export function ResponsibilityView({
   const fullscreen = useFullscreen();
   const copyCsv = useCopyResponsibilityCsv();
 
-  function run<T>(task: () => Promise<ActionResult<T>>, after?: (data: T) => void) {
+  function run<T>(
+    task: () => Promise<ActionResult<T>>,
+    after?: (data: T) => void,
+    refused?: (error: { message: string }) => void,
+  ) {
     setNotice(null);
     enqueue({
       send: task,
+      failed: refused,
       done: (data) => {
         after?.(data);
+        notifySaved();
         refresh();
       },
     });
@@ -171,6 +185,16 @@ export function ResponsibilityView({
   const quick = useStakeholderQuickCreate(canCreate);
   function addMember(stakeholderId: number) {
     run(() => addResponsibilityMemberAction(member(stakeholderId)));
+  }
+  const team = useTeamCandidates(canEdit ? projectId : undefined);
+  const { load: loadTeam } = team;
+  useEffect(() => void loadTeam(), [loadTeam]);
+  async function pickMember(value: string) {
+    const person = memberOf(team.candidates, value);
+    if (!person) return addMember(Number(value));
+    const made = await team.ensure(person.personId);
+    if (typeof made === "object" && made !== null) addMember(made.stakeholderId);
+    else setNotice(made ?? stakeholdersMessages.teamMemberNotAdded(person.name));
   }
 
   // A moved column stays where it was put until the page comes back with the saved order.
@@ -214,18 +238,25 @@ export function ResponsibilityView({
   function createMatrix(matrix: NewMatrix) {
     run(
       () => createResponsibilityMatrixAction({ projectId, ...matrix }),
-      (created) => router.push(`?m=${created.id}`),
+      (created) => asking.push(`?m=${created.id}`),
     );
   }
 
-  function renameMatrix(matrix: ResponsibilityMatrixSummary, name: string) {
-    run(() =>
-      renameResponsibilityMatrixAction({
-        projectId,
-        matrixId: matrix.id,
-        name,
-        rowVer: matrix.rowVer,
-      }),
+  function renameMatrix(
+    matrix: ResponsibilityMatrixSummary,
+    name: string,
+    settle: (refusal: string | null) => void,
+  ) {
+    run(
+      () =>
+        renameResponsibilityMatrixAction({
+          projectId,
+          matrixId: matrix.id,
+          name,
+          rowVer: matrix.rowVer,
+        }),
+      () => settle(null),
+      (error) => settle(error.message),
     );
   }
 
@@ -237,7 +268,7 @@ export function ResponsibilityView({
           matrixId: matrix.id,
           rowVer: matrix.rowVer,
         }),
-      () => router.push("?"),
+      () => asking.push("?"),
     );
   }
 
@@ -386,15 +417,18 @@ export function ResponsibilityView({
           onRename={renameMatrix}
           onDelete={deleteMatrix}
           middle={
-            selected && canEdit && (addable.length > 0 || canCreate) ? (
+            selected && canEdit && (addable.length + team.candidates.length > 0 || canCreate) ? (
               <div className="w-56" data-testid="responsibility-add-member">
                 <Combobox
                   ariaLabel={t.addMember}
                   placeholder={t.addPersonPlaceholder}
-                  options={addable.map((s) => ({ value: String(s.stakeholderId), label: s.name }))}
+                  options={[
+                    ...addable.map((s) => ({ value: String(s.stakeholderId), label: s.name })),
+                    ...memberChoices(team.candidates),
+                  ]}
                   addNew={quick.addNew}
                   onPick={(choice) => {
-                    if (!busy) addMember(Number(choice.value));
+                    if (!busy) void pickMember(choice.value);
                   }}
                 />
               </div>

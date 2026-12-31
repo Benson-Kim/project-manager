@@ -52,6 +52,26 @@ const email = z
   .transform((value) => (value ? value : null))
   .refine((value) => value === null || z.email().safeParse(value).success, "Enter a valid email");
 
+export const personChoiceSchema = z
+  .object({
+    PersonId: z.number().int().positive(),
+    DisplayName: z.string(),
+    Email: z.string().nullable(),
+    IsActive: z.coerce.boolean(),
+    RoleTitle: z.string().nullable(),
+    Department: z.string().nullable(),
+  })
+  .transform((row) => ({
+    personId: row.PersonId,
+    displayName: row.DisplayName,
+    email: row.Email,
+    isActive: row.IsActive,
+    roleTitle: row.RoleTitle,
+    department: row.Department,
+  }));
+
+export type PersonChoice = z.output<typeof personChoiceSchema>;
+
 export const personRowSchema = z
   .object({
     PersonId: z.number().int().positive(),

@@ -4,8 +4,8 @@ import { formatDate } from "@/lib/format";
 import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { formatHours } from "../heatmap";
-import { groupMyWork } from "../my-work";
-import { listMyAssignments } from "../repository/assignments";
+import { groupMyWork, plainTitle } from "../my-work";
+import { listMyOpenWork } from "../repository/assignments";
 import { assignedEntity, assignmentHref, type Assignment } from "../schemas/assignment";
 
 const M = messages.assignments;
@@ -26,7 +26,7 @@ const entityLabel = (assignment: Assignment) => {
 export async function MyWorkPanel({ userId, today }: { userId: number; today: string }) {
   let assignments: Assignment[];
   try {
-    assignments = await listMyAssignments({}, userId);
+    assignments = await listMyOpenWork(userId);
   } catch (err) {
     console.error("[home.my-work] failed:", safeErrorMeta(err));
     return null;
@@ -61,7 +61,9 @@ export async function MyWorkPanel({ userId, today }: { userId: number; today: st
                     className="flex min-h-control flex-col justify-center text-sm"
                     data-testid="my-work-row"
                   >
-                    <span className="font-medium text-accent wrap-anywhere">{item.workTitle}</span>
+                    <span className="font-medium text-accent wrap-anywhere">
+                      {plainTitle(item)}
+                    </span>
                     <span className="text-xs text-ink-muted">
                       {[
                         entityLabel(item),

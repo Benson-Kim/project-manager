@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { editRowVer, sameBy, sameText, type Followed } from "@/lib/edit-row-version";
 import { feedback as feedbackMessages } from "@/lib/messages/common";
 import { keyDeliverables as keyDeliverablesMessages } from "@/lib/messages/wbs";
 import type { MoSCoW } from "@/modules/requirements/schemas/moscow";
@@ -22,12 +23,15 @@ import {
   requirementIn,
   type RequirementPlanning,
   type WbsItem,
+  type WbsRequirement,
 } from "../schemas/wbs";
 import { readIdSet, writeIdSet } from "./id-set-storage";
 import type { Enqueue } from "./wbs-queue";
 import type { RequirementAccess, RequirementHandlers } from "./wbs-requirements";
 
 const W = keyDeliverablesMessages.wbs;
+
+const samePlanning = sameBy((r: WbsRequirement) => [r.criteria, r.estimateDays, r.ownerId]);
 
 /** A solution type is what the cascade creates; the register makes the other kinds. */
 const DEFAULT_ADD_TYPE: SolutionType = "FR";
@@ -148,9 +152,14 @@ export function useWbsRequirements({
 
   /** Wording or the met tick: shared across deliverables, saved against the requirement's RowVer.
    *  The unchanged fields (type and the other value) come from the server's last answer. */
-  function save(id: number, edit: { text?: string; isMet?: boolean }) {
+  function save(
+    id: number,
+    edit: { text?: string; isMet?: boolean },
+    opened?: Followed<number, string>,
+  ) {
     if (!canEdit || id < 0) return;
     enqueue({
+      typedText: edit.text,
       apply: (rows) => applyRequirementEdit(rows, id, edit),
       send: (current) => {
         const saved = findRequirement(current, id);
@@ -160,7 +169,9 @@ export function useWbsRequirements({
               type: saved.type,
               text: edit.text ?? saved.text,
               isMet: edit.isMet ?? saved.isMet,
-              rowVer: saved.rowVer,
+              rowVer: opened
+                ? editRowVer(opened, { rowVer: saved.rowVer, value: saved.text }, sameText)
+                : saved.rowVer,
             })
           : null;
       },
@@ -197,24 +208,34 @@ export function useWbsRequirements({
     });
   }
 
-  function setPlanning(id: number, planning: RequirementPlanning) {
-    if (!canEdit || id < 0) return;
-    enqueue({
-      apply: (rows) => applyRequirementEdit(rows, id, planning),
-      send: (current) => {
-        const saved = findRequirement(current, id);
-        return saved
-          ? setRequirementPlanningAction({
-              requirementId: id,
-              rowVer: saved.rowVer,
-              acceptanceCriteria: planning.criteria,
-              estimateDays: planning.estimateDays,
-              ownerStakeholderId: planning.ownerId,
-            })
-          : null;
-      },
-      done: () => announce(feedbackMessages.saved),
-    });
+  function setPlanning(
+    id: number,
+    planning: RequirementPlanning,
+    opened: WbsRequirement,
+  ): Promise<boolean> {
+    if (!canEdit || id < 0) return Promise.resolve(false);
+    return new Promise((resolve) =>
+      enqueue({
+        apply: (rows) => applyRequirementEdit(rows, id, planning),
+        send: (current) => {
+          const saved = findRequirement(current, id);
+          return saved
+            ? setRequirementPlanningAction({
+                requirementId: id,
+                rowVer: editRowVer(opened, saved, samePlanning),
+                acceptanceCriteria: planning.criteria,
+                estimateDays: planning.estimateDays,
+                ownerStakeholderId: planning.ownerId,
+              })
+            : null;
+        },
+        done: () => {
+          announce(feedbackMessages.saved);
+          resolve(true);
+        },
+        failed: () => resolve(false),
+      }),
+    );
   }
 
   /** Off this deliverable only: the requirement, its wording and its links stay in the register. */
@@ -232,8 +253,8 @@ export function useWbsRequirements({
 
   const handlers: RequirementHandlers = {
     add,
-    edit: (id, text) => {
-      if (findRequirement(items, id)?.text !== text) save(id, { text });
+    edit: (id, text, opened) => {
+      if (findRequirement(items, id)?.text !== text) save(id, { text }, opened);
     },
     setMet: (id, isMet) => save(id, { isMet }),
     setMoscow,

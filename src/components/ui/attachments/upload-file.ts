@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { typeRefusal } from "@/lib/attachment-refusal";
 import { extensionOf } from "@/lib/file-names";
 import { errors as errorsMessages } from "@/lib/messages/common";
 import { attachments as attachmentsMessages } from "@/lib/messages/projects";
@@ -16,13 +17,13 @@ import {
 export type UploadOutcome = { ok: true; fileName: string } | { ok: false; message: string };
 
 /** Why this file cannot be uploaded, or null. */
-export function preflight(file: { name: string; size: number }): string | null {
+export function preflight(file: { name: string; size: number; type?: string }): string | null {
   if (file.size === 0) return attachmentsMessages.errors.empty;
   if (file.size > MAX_UPLOAD_BYTES) return attachmentsMessages.errors.tooLarge;
   const ext = extensionOf(file.name);
   return (ACCEPTED_EXTENSIONS as readonly string[]).includes(ext)
     ? null
-    : attachmentsMessages.errors.typeNotAllowed;
+    : typeRefusal(file, attachmentsMessages.errors.typeNotAllowed);
 }
 
 export function uploadUrl(owner: AttachmentOwner, ownerId: number, name: string): string {

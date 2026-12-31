@@ -137,6 +137,27 @@ BEGIN
     FROM app.BoardCard AS x JOIN @Work AS w ON w.EntityName = N'app.BoardCard' AND w.EntityId = x.BoardCardId
     WHERE x.AssigneeUserId = @UserId;
 
+    UPDATE x SET OwnerPersonId = w.ReplacementPersonId,
+                 AssignedOwner = (SELECT DisplayName FROM app.Person WHERE PersonId = w.ReplacementPersonId),
+                 UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+    FROM app.FollowOnAction AS x JOIN @Work AS w ON w.EntityName = N'app.FollowOnAction' AND w.EntityId = x.FollowOnActionId
+    WHERE x.OwnerPersonId = @PersonId;
+    UPDATE x SET ActionOwnerPersonId = w.ReplacementPersonId,
+                 ActionOwner = (SELECT DisplayName FROM app.Person WHERE PersonId = w.ReplacementPersonId),
+                 UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+    FROM app.Lesson AS x JOIN @Work AS w ON w.EntityName = N'app.Lesson' AND w.EntityId = x.LessonId
+    WHERE x.ActionOwnerPersonId = @PersonId;
+    UPDATE x SET OwnerPersonId = w.ReplacementPersonId,
+                 [Owner] = (SELECT DisplayName FROM app.Person WHERE PersonId = w.ReplacementPersonId),
+                 UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+    FROM app.ParkingLotItem AS x JOIN @Work AS w ON w.EntityName = N'app.ParkingLotItem' AND w.EntityId = x.ParkingLotItemId
+    WHERE x.OwnerPersonId = @PersonId;
+    UPDATE x SET AssigneePersonId = w.ReplacementPersonId,
+                 AssigneeOther = (SELECT DisplayName FROM app.Person WHERE PersonId = w.ReplacementPersonId),
+                 UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
+    FROM app.MeetingActionItem AS x JOIN @Work AS w ON w.EntityName = N'app.MeetingActionItem' AND w.EntityId = x.MeetingActionItemId
+    WHERE x.AssigneePersonId = @PersonId;
+
     -- Registers that name a stakeholder of the project.
     UPDATE x SET AssignedToStakeholderId = w.ReplacementStakeholderId, UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
     FROM app.MeetingActionItem AS x JOIN @Work AS w ON w.EntityName = N'app.MeetingActionItem' AND w.EntityId = x.MeetingActionItemId

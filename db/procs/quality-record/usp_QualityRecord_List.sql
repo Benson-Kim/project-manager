@@ -5,6 +5,7 @@
 --   FORBIDDEN_ROW 50003); a cross-project read (@ProjectId NULL) returns only rows of projects the
 --   actor is assigned to (Admin sees all) and whose governance no per-person
 --   override hides (dbo.ufn_Permission_CanRead). LIKE wildcards in @Search are escaped.
+--   A check against a deliverable Internal to someone who may not see it is left out.
 -- ActorAccess (ADR-0023) and ActorGrants / ActorRevokes (ADR-0024) of 'governance'.
 -- Entity app.QualityRecord (migration 119). Module: governance.
 USE ProjectManager;
@@ -69,6 +70,7 @@ BEGIN
     LEFT JOIN app.ProjectStage s ON s.StageId = q.StageId AND s.IsDeleted = 0
     LEFT JOIN app.Stakeholder rv ON rv.StakeholderId = q.ReviewerStakeholderId AND rv.IsDeleted = 0
     LEFT JOIN app.Stakeholder ap ON ap.StakeholderId = q.ApproverStakeholderId AND ap.IsDeleted = 0
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, k.ProjectId, k.VisibilityScope) AS vis
     CROSS APPLY dbo.ufn_AccessLevel_Resolve(@ActorRole, @ActorUserId, q.ProjectId, 0) acc
     CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, q.ProjectId, N'governance') cr
     OUTER APPLY dbo.ufn_Permission_Overrides(@ActorRole, @ActorUserId, q.ProjectId, N'governance') ov
@@ -82,6 +84,7 @@ BEGIN
            OR k.[KeyRequirement] LIKE N'%' + @Search + N'%' ESCAPE N'\')
       AND (@ProjectId IS NOT NULL OR acc.AccessLevel IS NOT NULL)
       AND cr.CanRead = 1
+      AND vis.CanSee = 1
     ORDER BY
         CASE WHEN @SortBy = N'PlannedDate' AND @SortDir = 'asc'  THEN q.PlannedDate END ASC,
         CASE WHEN @SortBy = N'PlannedDate' AND @SortDir = 'desc' THEN q.PlannedDate END DESC,

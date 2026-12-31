@@ -3,6 +3,8 @@
 import { MAX_SNOOZE_MINUTES } from "../reminder-draft";
 import { z } from "zod";
 import { action } from "@/lib/action";
+import { errors as errorMessages } from "@/lib/messages/common";
+import { todoItems as todoMessages } from "@/lib/messages/todos";
 import { getPushConfig } from "@/lib/push/config";
 import { setDueSoonDays } from "@/lib/repositories/user-preference";
 import {
@@ -95,6 +97,10 @@ export const updateTodoItemAction = action({
   name: "todo-items.update",
   schema: updateTodoItemFormSchema,
   permission: "todo-items:update",
+  refusals: {
+    FORBIDDEN_ROW: (_input, reason) =>
+      reason === "ASSIGNEE_MOVE" ? todoMessages.assigneeMove : errorMessages.FORBIDDEN_ROW,
+  },
   handler: async (input, ctx) => {
     await assertPastDatesAreStored(input, ctx.session.userId);
     return syncedAfter(ctx, updateTodoItem(input, ctx.session.userId));

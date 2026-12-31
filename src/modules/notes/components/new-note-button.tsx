@@ -1,9 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { useAskingRouter } from "@/components/ui/form/use-asking-router";
+import { notifySaved } from "@/lib/cross-window";
 import { notes as notesMessages } from "@/lib/messages/notes";
 import { createNoteAction } from "../actions";
 import { noteHref } from "../note-links";
@@ -13,7 +14,7 @@ import { noteHref } from "../note-links";
  * workspace. A null project puts it in the project-less shared space.
  */
 export function NewNoteButton({ projectId }: { projectId: number | null }) {
-  const router = useRouter();
+  const router = useAskingRouter();
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
 
@@ -21,6 +22,7 @@ export function NewNoteButton({ projectId }: { projectId: number | null }) {
     startTransition(async () => {
       const result = await createNoteAction({ projectId, title: notesMessages.untitled });
       if (result.ok) {
+        notifySaved({ projectId, moduleKey: "notes" });
         router.push(noteHref(result.data));
       } else if (result.error.code === "UNAUTHENTICATED") {
         router.push("/login?reason=expired");

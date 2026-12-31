@@ -2,10 +2,11 @@
 
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { requirements as requirementsMessages } from "@/lib/messages/wbs";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { useCanAddDeliverable } from "@/components/ui/form/add-rights";
 import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogActions } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/form/field";
@@ -14,6 +15,8 @@ import { firstError } from "@/lib/action-error";
 import { createCanvasAction, updateCanvasAction } from "../../actions";
 import { CANVAS_NAME_MAX, type CanvasSummary } from "../../schemas/canvas";
 import { notifySaved } from "@/lib/cross-window";
+import { mayRefill } from "@/lib/edit-row-version";
+import { useFollowedRowVer } from "@/lib/use-edit-row-version";
 
 const M = requirementsMessages.canvas;
 
@@ -36,21 +39,35 @@ export function CanvasForm({
 }) {
   const router = useRouter();
   const canAdd = useCanAddDeliverable(projectId);
-  const [name, setName] = useState(canvas?.Name ?? "");
-  const [wbsId, setWbsId] = useState(canvas ? canvas.KeyDeliverableId : defaultWbsId);
-  const [dirty, setDirty] = useState(false);
+  const stored = {
+    name: canvas?.Name ?? "",
+    wbsId: canvas ? canvas.KeyDeliverableId : defaultWbsId,
+  };
+  const [name, setName] = useState(stored.name);
+  const [wbsId, setWbsId] = useState(stored.wbsId);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
 
-  const serverKey = `${canvas?.RequirementCanvasId ?? "new"}:${canvas?.RowVer ?? 0}:${canvas?.Name ?? ""}:${canvas?.KeyDeliverableId ?? defaultWbsId ?? ""}`;
-  const [fromServerKey, setFromServerKey] = useState(serverKey);
-  if (fromServerKey !== serverKey) {
-    setFromServerKey(serverKey);
-    if (!dirty) {
-      setName(canvas?.Name ?? "");
-      setWbsId(canvas ? canvas.KeyDeliverableId : defaultWbsId);
-      setError(null);
-    }
+  const rowVer = useFollowedRowVer(
+    canvas?.RowVer,
+    [canvas?.RequirementCanvasId, canvas?.Name ?? "", canvas?.KeyDeliverableId ?? defaultWbsId],
+    [canvas?.RequirementCanvasId, name.trim(), wbsId],
+  );
+
+  const serverKey = `${canvas?.RequirementCanvasId ?? "new"}:${canvas?.RowVer ?? 0}:${stored.name}:${stored.wbsId ?? ""}`;
+  const [filled, setFilled] = useState({ key: serverKey, ...stored });
+  if (
+    filled.key !== serverKey &&
+    mayRefill(
+      [filled.name.trim(), filled.wbsId],
+      [stored.name.trim(), stored.wbsId],
+      [name.trim(), wbsId],
+    )
+  ) {
+    setFilled({ key: serverKey, ...stored });
+    setName(stored.name);
+    setWbsId(stored.wbsId);
+    setError(null);
   }
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -62,10 +79,9 @@ export function CanvasForm({
             canvasId: canvas.RequirementCanvasId,
             name,
             keyDeliverableId: wbsId,
-            rowVer: canvas.RowVer,
+            rowVer,
           });
           if (!result.ok) return setError(firstError(result.error));
-          setDirty(false);
           onSaved?.();
           router.refresh();
           notifySaved();
@@ -73,7 +89,6 @@ export function CanvasForm({
         }
         const result = await createCanvasAction({ projectId, name, keyDeliverableId: wbsId });
         if (!result.ok) return setError(firstError(result.error));
-        setDirty(false);
         onSaved?.();
         router.push(`?canvas=${result.data.RequirementCanvasId}`);
       } catch {
@@ -93,7 +108,6 @@ export function CanvasForm({
           required
           onChange={(event) => {
             setName(event.target.value);
-            setDirty(true);
             setError(null);
           }}
         />
@@ -101,6 +115,7 @@ export function CanvasForm({
       {deliverableOptions.length > 0 || canAdd ? (
         <Field label={M.wbsLabel} name="keyDeliverableId">
           <DeliverableCombobox
+            key={filled.wbsId ?? "none"}
             projectId={projectId}
             name="keyDeliverableId"
             defaultValue={String(wbsId ?? "")}
@@ -108,7 +123,6 @@ export function CanvasForm({
             options={deliverableOptions.map((o) => ({ value: String(o.id), label: o.label }))}
             onSelect={(option) => {
               setWbsId(option?.value ? Number(option.value) : null);
-              setDirty(true);
             }}
           />
         </Field>

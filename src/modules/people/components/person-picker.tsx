@@ -8,8 +8,7 @@ import { Input } from "@/components/ui/form/inputs";
 import { OwnEvents } from "@/components/ui/form/own-events";
 import { useToast } from "@/components/ui/toast";
 import { personAddRightsAction } from "../actions";
-import { personLabel, pickerChoices } from "../schemas/person-ref";
-import type { Person } from "../schemas/person";
+import { personLabel, pickerChoices, type PersonOption } from "../schemas/person-ref";
 import { PersonFormDialog } from "./person-form-dialog";
 import { usePeople } from "./use-people";
 
@@ -39,6 +38,8 @@ export function PersonPicker({
   maxLength = 255,
   className,
   onSelect,
+  keepName,
+  onValue,
 }: {
   /** The field the picked person's id submits under. */
   personIdName: string;
@@ -49,10 +50,14 @@ export function PersonPicker({
   defaultPersonName?: string | null;
   defaultText?: string | null;
   /** The directory, when the page already holds it; left out, the picker reads it. */
-  people?: readonly Person[];
+  people?: readonly PersonOption[];
   maxLength?: number;
   className?: string;
   onSelect?: (option: ComboboxOption | null) => void;
+  /** The record keeps the name beside the link, so a pick submits both. */
+  keepName?: boolean;
+  /** Hears the name and link as they stand, for a form that holds them in state. */
+  onValue?: (name: string, personId: string) => void;
 }) {
   const { toast } = useToast();
   const { people } = usePeople(given);
@@ -95,7 +100,10 @@ export function PersonPicker({
           defaultValue={defaultText ?? ""}
           placeholder={P.typeName}
           data-testid="person-picker-text"
-          onChange={(e) => setTypedWhileLoading(e.target.value)}
+          onChange={(e) => {
+            setTypedWhileLoading(e.target.value);
+            onValue?.(e.target.value, "");
+          }}
           onFocus={() => setFocusedWhileLoading(true)}
           onBlur={() => setFocusedWhileLoading(false)}
         />
@@ -117,6 +125,7 @@ export function PersonPicker({
     setPicked(personId);
     setGeneration((g) => g + 1);
     onSelect?.(option);
+    onValue?.(displayName, option.value);
   }
 
   return (
@@ -131,7 +140,10 @@ export function PersonPicker({
         autoFocus={focusedWhileLoading}
         placeholder={P.placeholder}
         onSelect={onSelect}
+        keepName={keepName}
+        onValue={onValue}
         addNew={{ label: P.addPerson, onChoose: openAdd }}
+        ambiguousNote={P.twoNamed}
       />
       {adding ? (
         <OwnEvents>

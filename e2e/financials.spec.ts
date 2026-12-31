@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../src/lib/messages";
 import { closeAlarmToast } from "./support/alarms";
+import { waitForHydrated } from "./support/datasheet";
 
 /**
  * Financials calculator (ADR-0029) on project 2, as e2e-pm (project Manager).
@@ -369,4 +370,32 @@ test("templates: Admins edit, others read", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: messages.actions.delete }).click();
   await page.waitForURL(/\/settings\/financial-templates$/);
   await expect(page.getByTestId("template-list")).not.toContainText(name);
+});
+
+test("a second amount typed before the first is saved is not refused", async ({ page }) => {
+  await page.goto(view("budget"));
+  await closeAlarmToast(page);
+  const cell = lineCell(page, "2027-2028", "Project management");
+  await waitForHydrated(cell);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/financials/**", async (route) => {
+    if (route.request().headers()["next-action"]) await held;
+    await route.continue();
+  });
+  let saved = 0;
+  page.on("response", (response) => {
+    if (response.request().headers()["next-action"]) saved += 1;
+  });
+  await cell.fill("100");
+  await cell.press("Enter");
+  await cell.fill("1000");
+  await cell.press("Enter");
+  release();
+  await expect.poll(() => saved).toBe(2);
+  await expect(page.getByText(messages.errors.CONFLICT)).toHaveCount(0);
+  await expect(async () => {
+    await page.reload();
+    await expect(cell).toHaveValue("1,000.00");
+  }).toPass();
 });

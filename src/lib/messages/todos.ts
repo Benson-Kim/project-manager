@@ -3,6 +3,7 @@
  */
 
 export const todoItems = {
+  assigneeMove: "Only its creator or a project manager can move this to-do to another project.",
   views: {
     label: "View",
     list: "List",

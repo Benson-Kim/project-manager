@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ConflictRecoveryButton } from "@/components/ui/conflict-dialog";
@@ -37,6 +38,8 @@ import {
 } from "../schemas/stakeholder-form";
 import { StakeholderDeleteUsage, type DeleteUsageState } from "./stakeholder-delete-usage";
 import { StakeholderFormSections } from "./stakeholder-form-sections";
+import type { TeamCandidateDetails } from "../repository/stakeholder-options";
+import { TeamMemberFill } from "./team-member-fill";
 import { fullName } from "./stakeholders-view";
 
 /**
@@ -79,7 +82,7 @@ export function StakeholderSheet({
   });
   const schema = stakeholder ? updateStakeholderFormSchema : stakeholderFormSchema;
   const form = useZodForm(schema);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -89,6 +92,7 @@ export function StakeholderSheet({
     setUsage(next);
     setNeedsReplacement(false);
   }, []);
+  const [prefill, setPrefill] = useState<TeamCandidateDetails | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [showUnsaved, setShowUnsaved] = useState(false);
   const recordKey = stakeholder ? stakeholder.StakeholderId : isNew ? "new" : "closed";
@@ -106,6 +110,7 @@ export function StakeholderSheet({
 
   if (shownRecordKey !== recordKey) {
     setShownRecordKey(recordKey);
+    setPrefill(null);
     setShownServerKey(serverKey);
     setShownRowVer(stakeholder?.RowVer ?? 0);
     setIsDirty(false);
@@ -289,7 +294,12 @@ export function StakeholderSheet({
             </>
           ) : null}
 
+          {!stakeholder && isNew && canEdit ? (
+            <TeamMemberFill projectId={projectId} onFill={setPrefill} />
+          ) : null}
           <StakeholderFormSections
+            key={prefill?.personId ?? "typed"}
+            prefill={stakeholder ? null : prefill}
             stakeholder={stakeholder}
             canEdit={canEdit}
             errors={form.errors}

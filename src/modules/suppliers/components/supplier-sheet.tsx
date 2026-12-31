@@ -16,6 +16,7 @@ import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { actions, confirmDelete as confirmDeleteMessages, feedback } from "@/lib/messages/common";
 import { suppliers } from "@/lib/messages/projects";
 import { toDateInput } from "@/lib/format";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { createSupplierAction, deleteSupplierAction, updateSupplierAction } from "../actions";
 import type { SupplierRow } from "../schemas/supplier";
 import { supplierFormSchema, updateSupplierFormSchema } from "../schemas/supplier-form";
@@ -142,7 +143,14 @@ export function SupplierSheet({
                   name="contactPerson"
                   errors={form.errors.contactPerson}
                 >
-                  <Input name="contactPerson" defaultValue={supplier?.ContactPerson ?? ""} />
+                  <PersonPicker
+                    personIdName="contactPersonId"
+                    textName="contactPerson"
+                    defaultPersonId={supplier?.ContactPersonId}
+                    defaultPersonName={supplier?.ContactPerson}
+                    defaultText={supplier?.ContactPerson}
+                    keepName
+                  />
                 </Field>
                 <Field
                   label={suppliers.emailAddress}

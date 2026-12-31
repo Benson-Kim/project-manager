@@ -80,6 +80,8 @@ const lessonColumns = {
   RiskIssueId: z.number().int().nullable(),
   Recommendations: z.string(),
   ActionOwner: z.string().nullable(),
+  ActionOwnerPersonId: z.number().int().nullish(),
+  LoggedByPersonId: z.number().int().nullish(),
   ActionStatus: lessonActionStatusSchema,
   RowVer: rowVer,
 };
@@ -101,6 +103,8 @@ const lessonFromColumns = (row: {
   RiskIssueId: number | null;
   Recommendations: string;
   ActionOwner: string | null;
+  ActionOwnerPersonId?: number | null;
+  LoggedByPersonId?: number | null;
   ActionStatus: LessonActionStatus;
   RowVer: number;
 }) => ({
@@ -121,6 +125,8 @@ const lessonFromColumns = (row: {
   recommendations: row.Recommendations,
   actionOwner: row.ActionOwner === "" ? null : row.ActionOwner,
   actionStatus: row.ActionStatus,
+  actionOwnerPersonId: row.ActionOwnerPersonId ?? null,
+  loggedByPersonId: row.LoggedByPersonId ?? null,
   rowVer: row.RowVer,
 });
 
@@ -164,6 +170,8 @@ const lessonFields = {
   identifiedAsRisk: z.coerce.boolean(),
   riskIssueId: optionalId,
   actionOwner: optionalText(ACTION_OWNER_MAX),
+  actionOwnerPersonId: optionalId,
+  loggedByPersonId: optionalId,
   actionStatus: lessonActionStatusSchema,
 };
 

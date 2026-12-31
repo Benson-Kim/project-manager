@@ -8,8 +8,9 @@ import {
   feedback,
 } from "@/lib/messages/common";
 import { risksIssues, visibility } from "@/lib/messages/projects";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { DeliverableCombobox } from "@/components/ui/form/deliverable-combobox";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
@@ -99,7 +100,7 @@ export function RiskIssueSheet({
   });
   const schema = item ? updateRiskIssueFormSchema : riskIssueFormSchema;
   const form = useZodForm(schema);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave();
   const [summary, setSummary] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -482,7 +483,15 @@ export function RiskIssueSheet({
                       name="raisedBy"
                       errors={form.errors.raisedBy}
                     >
-                      <Input name="raisedBy" maxLength={255} defaultValue={item?.RaisedBy ?? ""} />
+                      <PersonPicker
+                        personIdName="raisedByPersonId"
+                        textName="raisedBy"
+                        defaultPersonId={item?.RaisedByPersonId}
+                        defaultPersonName={item?.RaisedBy}
+                        defaultText={item?.RaisedBy}
+                        keepName
+                        onSelect={canEdit ? () => setIsDirty(true) : undefined}
+                      />
                     </Field>
 
                     <Field
@@ -490,10 +499,14 @@ export function RiskIssueSheet({
                       name="reportAuthor"
                       errors={form.errors.reportAuthor}
                     >
-                      <Input
-                        name="reportAuthor"
-                        maxLength={255}
-                        defaultValue={item?.ReportAuthor ?? ""}
+                      <PersonPicker
+                        personIdName="reportAuthorPersonId"
+                        textName="reportAuthor"
+                        defaultPersonId={item?.ReportAuthorPersonId}
+                        defaultPersonName={item?.ReportAuthor}
+                        defaultText={item?.ReportAuthor}
+                        keepName
+                        onSelect={canEdit ? () => setIsDirty(true) : undefined}
                       />
                     </Field>
                   </div>

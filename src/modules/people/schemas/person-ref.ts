@@ -112,6 +112,19 @@ export function personCell<Row>(spec: {
 }
 
 /**
+ * A new-entry row's values for the create action: a picked person goes by id alone, so the name
+ * shown beside it does not read as a name typed over them.
+ */
+export function pickedPeople<V extends Record<string, string>>(
+  values: V,
+  ...cells: readonly { field: string; personField: string }[]
+): V {
+  const sent: Record<string, string> = { ...values };
+  for (const cell of cells) if (sent[cell.personField]) sent[cell.field] = "";
+  return sent as V;
+}
+
+/**
  * The datasheet saver of a list with person cells. Another cell's edit sends the row's link
  * untouched (personFormValues); a person cell's edit sends personCellValues. Undo writes back the
  * name a cell showed, so the saver remembers each row's link and a name that matches it puts the
@@ -124,13 +137,18 @@ export function personCellSaver<Row, Result>(
 ): DatasheetConfig<Row>["saveCell"] {
   const save = formCellSaver(toFormValues, update);
   const shown = new Map<string, PersonLink>();
-  return (row, field, value) => {
+  return (row, field, value, extra) => {
     const cell = people.cells.find((candidate) => candidate.field === field);
     if (!cell) return save(row, field, value);
     const key = `${people.rowId(row)}:${field}`;
     const link = cell.link(row);
     if (link.personId) shown.set(key, link);
-    const pair = personCellValues(link.personId ? link : (shown.get(key) ?? link), value);
+    const picked = extra?.[cell.personField];
+    const pair = picked
+      ? { personId: picked, text: "" }
+      : extra
+        ? { personId: "", text: value }
+        : personCellValues(link.personId ? link : (shown.get(key) ?? link), value);
     const withLink = (current: Row) => ({
       ...toFormValues(current),
       [cell.personField]: pair.personId,
@@ -143,6 +161,34 @@ export interface PersonOption {
   personId: number;
   displayName: string;
   isActive: boolean;
+  roleTitle?: string | null;
+  department?: string | null;
+  email?: string | null;
+}
+
+/** What tells each of several people of one name apart: their details, else a number. */
+function namesakeLabels(people: readonly PersonOption[]): Map<number, string> {
+  const byName = new Map<string, PersonOption[]>();
+  for (const person of people) {
+    const key = person.displayName.trim().toLocaleLowerCase();
+    byName.set(key, [...(byName.get(key) ?? []), person]);
+  }
+  const labels = new Map<number, string>();
+  for (const group of byName.values()) {
+    if (group.length < 2) continue;
+    const details = group.map((p) =>
+      [p.roleTitle, p.department, p.email].filter(Boolean).join(", "),
+    );
+    group.forEach((person, i) => {
+      const unique =
+        details[i] !== "" && details.indexOf(details[i]) === details.lastIndexOf(details[i]);
+      labels.set(
+        person.personId,
+        unique ? `${person.displayName} — ${details[i]}` : `${person.displayName} (${i + 1})`,
+      );
+    });
+  }
+  return labels;
 }
 
 /**
@@ -152,13 +198,18 @@ export interface PersonOption {
 export function pickerChoices(
   people: readonly PersonOption[],
   keep: number | null | undefined,
-): { value: string; label: string }[] {
-  return people
+): { value: string; label: string; name: string }[] {
+  const offered = people
     .filter((person) => person.isActive || person.personId === keep)
     .sort(
       (a, b) =>
         a.displayName.localeCompare(b.displayName, undefined, { sensitivity: "base" }) ||
         a.personId - b.personId,
-    )
-    .map((person) => ({ value: String(person.personId), label: person.displayName }));
+    );
+  const labels = namesakeLabels(offered);
+  return offered.map((person) => ({
+    value: String(person.personId),
+    label: labels.get(person.personId) ?? person.displayName,
+    name: person.displayName,
+  }));
 }

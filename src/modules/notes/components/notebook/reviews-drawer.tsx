@@ -13,6 +13,7 @@ import {
   replyToPageCommentAction,
   setPageCommentStatusAction,
 } from "../../actions";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import type { NoteRow, NoteStatus, NoteTabRow } from "../../schemas/note";
 import { NOTE_STATUSES } from "../../schemas/note";
 import type { NotebookWithNotes } from "../../schemas/notebook";
@@ -48,6 +49,7 @@ const NOTE_STATUS_LABELS: Record<NoteStatus, string> = {
 
 export interface NoteMetadataFields {
   ownerName: string;
+  ownerPersonId: string;
   status: NoteStatus | "";
   targetDate: string;
   tags: string[];
@@ -460,15 +462,28 @@ function Metadata({
           <label className="mb-1 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
             {M.owner}
           </label>
-          <input
-            type="text"
-            aria-label={M.owner}
-            data-testid="note-owner"
-            value={metadata.ownerName}
-            readOnly={!canUpdate}
-            onChange={(e) => set({ ownerName: e.target.value }, false)}
-            className="w-full rounded-lg border border-slate-200 bg-transparent px-3 py-1.5 dark:border-slate-700"
-          />
+          {canUpdate ? (
+            <div data-testid="note-owner">
+              <PersonPicker
+                personIdName="ownerPersonId"
+                textName="ownerName"
+                defaultPersonId={Number(metadata.ownerPersonId) || null}
+                defaultPersonName={metadata.ownerName}
+                defaultText={metadata.ownerName}
+                keepName
+                onValue={(ownerName, ownerPersonId) => set({ ownerName, ownerPersonId }, false)}
+              />
+            </div>
+          ) : (
+            <input
+              type="text"
+              aria-label={M.owner}
+              data-testid="note-owner"
+              value={metadata.ownerName}
+              readOnly
+              className="w-full rounded-lg border border-slate-200 bg-transparent px-3 py-1.5 dark:border-slate-700"
+            />
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2">

@@ -33,8 +33,9 @@
 --   moscow, criteria, estimateDays, ownerId, ownerName.
 -- Budget and Note (ADR-0052): the item's own; a parent's budget is its sub-items' sum, derived in
 --   the app (schemas/wbs.ts) as the dates are rolled up here.
--- Schedule truth (migration 131): each item's PercentComplete (stated on an item without sub-items,
---   rolled up on one with them) and PlannedHours; the project's ProgressRollupMode, WorkingDaysMode
+-- Schedule truth (migration 131): each item's PercentComplete (stated; NULL on an item with
+--   sub-items, whose stored roll-up may count ones this reader may not see; its dates leave those
+--   out, by dbo.ufn_KeyDeliverable_DatesFor) and PlannedHours; the project's ProgressRollupMode, WorkingDaysMode
 --   and WorkweekMask on every row; and, on the first row only, HolidaysJson: the statutory holidays
 --   the working calendar skips, as a JSON array of YYYY-MM-DD strings from a year before the plan's
 --   first start, at most 4000. NULL in 'Calendar' mode, which reads no holidays.
@@ -96,15 +97,17 @@ BEGIN
            kd.SortOrder,
            kd.[KeyRequirement],
            kd.[RequestedDate],
-           kd.StartDate,
-           kd.[Deadline],
+           dt.StartDate,
+           dt.[Deadline],
            kd.[ActualDate],
            kd.[Priority],
            kd.[Status],
            kd.Color,
            kd.[IsMilestone],
            kd.Budget,
-           kd.PercentComplete,
+           CASE WHEN NOT EXISTS (SELECT 1 FROM app.KeyDeliverable AS ch
+                                 WHERE ch.ParentKeyDeliverableId = kd.KeyDeliverableId AND ch.IsDeleted = 0)
+                THEN kd.PercentComplete END AS PercentComplete,
            kd.PlannedHours,
            kd.StageId,
            kd.NodeKind,
@@ -194,6 +197,8 @@ BEGIN
            FROM dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, kd.ProjectId, kd.VisibilityScope) vis
            WHERE vis.CanSee = 1
        )
+    OUTER APPLY dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, kd.ProjectId, kd.KeyDeliverableId,
+                                                kd.StartDate, kd.[Deadline], 0) AS dt
     WHERE p.ProjectId = @ProjectId
       AND (kd.KeyDeliverableId IS NOT NULL OR @WithProjectRow = 1)
     ORDER BY kd.ParentKeyDeliverableId, kd.SortOrder, kd.KeyDeliverableId;

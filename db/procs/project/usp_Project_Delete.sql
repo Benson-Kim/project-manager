@@ -29,6 +29,14 @@ BEGIN
     IF @CurrentVer <> @RowVer
         THROW 50002, N'CONFLICT:Project was modified by someone else', 1;
 
+    -- Holds off uploads and saves to the project's whiteboards until this commits. Taken while the
+    -- project row is only update-locked, which an upload's foreign key check still passes, and read
+    -- from the row itself, which is what those procs lock.
+    DECLARE @Boards BIGINT;
+    SELECT @Boards = MAX(CAST(RowVer AS BIGINT))
+    FROM app.Whiteboard WITH (UPDLOCK)
+    WHERE ProjectId = @ProjectId AND IsDeleted = 0;
+
     DECLARE @Now DATETIME2 = SYSUTCDATETIME();
     DECLARE @Before NVARCHAR(MAX) =
         (SELECT ProjectId, [ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [PurchaseOrder], [Requisition], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel]
@@ -176,6 +184,11 @@ BEGIN
               JOIN app.BoardCard AS bc ON bc.BoardCardId = bcf.BoardCardId
               JOIN app.Board AS bb ON bb.BoardId = bc.BoardId
               WHERE bcf.FileAttachmentId = f.FileAttachmentId AND bb.ProjectId = @ProjectId
+          )
+          OR EXISTS (
+              SELECT 1 FROM app.WhiteboardFile AS wbf
+              JOIN app.Whiteboard AS wbfo ON wbfo.WhiteboardId = wbf.WhiteboardId
+              WHERE wbf.FileAttachmentId = f.FileAttachmentId AND wbfo.ProjectId = @ProjectId
           )
       );
 

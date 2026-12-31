@@ -1,7 +1,7 @@
 // Behaviour checks for the product register's procs (migration 147): that only a project Manager
 // describes a product and every member may read the register, that a description names a live item
 // of its own project's work breakdown and a stage of the same project, that a product has one live
-// description, that owner and approver are a person or a typed name but never both, that a stale
+// description, that owner and approver are a person or a typed name, that a stale
 // RowVer is a conflict, that an external member never sees or describes an Internal product, that
 // the tiles count the whole register whatever page or filter is read, that the list's filters and
 // work-package grouping hold, that every write is audited, and that merging two people moves
@@ -146,8 +146,6 @@ run(async () => {
   await expectCode(50004, "a quality method over 150 characters is refused", () =>
     describe(P1, permits.KeyDeliverableId, PM, { QualityMethod: "q".repeat(151) }));
   const owner = await newPerson(`${stamp} owner`);
-  await expectCode(50004, "an owner is a person or a typed name, never both", () =>
-    describe(P1, permits.KeyDeliverableId, PM, { OwnerPersonId: owner.PersonId, OwnerName: "Ada" }));
   await expectCode(50004, "a second live description of one product is refused", () =>
     describe(P1, plans.KeyDeliverableId));
   const injected = await describe(P1, survey.KeyDeliverableId, PM, {

@@ -54,19 +54,11 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @AssigneePersonId AND IsDeleted = 0)
         THROW 50004, N'VALIDATION:That person is no longer in the list', 1;
 
-    -- ADR-0089 §2.4: the person and the typed name agree. A name typed over a linked person
-    -- unlinks it; a typed name that is exactly one person's links to them; a linked to-do keeps
-    -- that person's name as its text, so every screen that shows the name still shows it.
+    -- ADR-0089 §2.4: the person and the typed name agree, and a linked to-do keeps that
+    -- person's name as its text, so every screen that shows the name still shows it.
     SET @Assignee = NULLIF(LTRIM(RTRIM(@Assignee)), N'');
-    IF @AssigneePersonId IS NOT NULL AND @Assignee IS NOT NULL
-       AND @Assignee <> (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId)
-        SET @AssigneePersonId = NULL;
-    IF @AssigneePersonId IS NULL AND @Assignee IS NOT NULL
-        SELECT @AssigneePersonId = MIN(PersonId) FROM app.Person
-        WHERE IsDeleted = 0 AND IsActive = 1 AND DisplayName = @Assignee
-        HAVING COUNT(*) = 1;
-    IF @AssigneePersonId IS NOT NULL
-        SET @Assignee = (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId);
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssigneePersonId OUTPUT, @Text = @Assignee OUTPUT,
+         @ActorUserId = @ActorUserId, @KeepText = 1;
 
     BEGIN TRAN;
 
@@ -129,7 +121,7 @@ BEGIN
            CAST(t.RowVer AS BIGINT) AS RowVer,
            acc.AccessLevel AS ActorAccess
     FROM app.TodoItem AS t
-    OUTER APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    OUTER APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) acc
     WHERE t.TodoItemId = @Id;
 END;
 GO

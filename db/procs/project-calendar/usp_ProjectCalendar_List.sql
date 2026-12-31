@@ -100,12 +100,12 @@ BEGIN
                    CAST(t.ScheduledStart AS DATETIME2) AS ScheduledStart,
                    CAST(t.ScheduledEnd AS DATETIME2) AS ScheduledEnd,
                    LEFT(t.[Status], 50) AS [Status],
-                   t.CreatedBy
+                   t.CreatedBy, t.AssigneePersonId
             FROM app.TodoItem AS t
             WHERE t.ProjectId = @ProjectId AND t.IsDeleted = 0
               AND COALESCE(t.ScheduledStart, t.StartDate, t.DueDate) IS NOT NULL
         ) AS x
-        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ProjectId, x.CreatedBy) AS ta
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ProjectId, x.CreatedBy, x.AssigneePersonId) AS ta
         WHERE ta.AccessLevel IS NOT NULL
           AND x.StartDay <= @To
           AND (CASE WHEN x.EndDay < x.StartDay THEN x.StartDay ELSE x.EndDay END) >= @From;
@@ -119,16 +119,18 @@ BEGIN
             SELECT CASE WHEN kd.IsMilestone = 1 THEN N'milestone' ELSE N'deliverable' END AS Kind,
                    kd.KeyDeliverableId,
                    LEFT(kd.KeyRequirement, 300) AS Title,
-                   CAST(CASE WHEN kd.IsMilestone = 1 THEN kd.Deadline
-                             ELSE COALESCE(kd.StartDate, kd.Deadline) END AS DATE) AS StartDay,
-                   CAST(COALESCE(kd.Deadline, kd.StartDate) AS DATE) AS EndDay,
+                   CAST(CASE WHEN kd.IsMilestone = 1 THEN dt.Deadline
+                             ELSE COALESCE(dt.StartDate, dt.Deadline) END AS DATE) AS StartDay,
+                   CAST(COALESCE(dt.Deadline, dt.StartDate) AS DATE) AS EndDay,
                    LEFT(kd.[Status], 50) AS [Status],
                    CAST(kd.VisibilityScope AS NVARCHAR(20)) AS VisibilityScope
             FROM app.KeyDeliverable AS kd
+            CROSS APPLY dbo.ufn_KeyDeliverable_DatesFor(@ActorRole, @ActorUserId, @ProjectId, kd.KeyDeliverableId,
+                                                        kd.StartDate, kd.Deadline, 0) AS dt
             WHERE kd.ProjectId = @ProjectId AND kd.IsDeleted = 0
               AND (kd.VisibilityScope <> 'Internal' OR @SeeInternal = 1)
-              AND COALESCE(kd.StartDate, kd.Deadline) IS NOT NULL
-              AND (kd.IsMilestone = 0 OR kd.Deadline IS NOT NULL)
+              AND COALESCE(dt.StartDate, dt.Deadline) IS NOT NULL
+              AND (kd.IsMilestone = 0 OR dt.Deadline IS NOT NULL)
         ) AS x
         JOIN @Want AS w ON w.Kind = x.Kind
         WHERE x.StartDay <= @To

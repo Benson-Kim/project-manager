@@ -3,7 +3,9 @@ import { auth } from "@/lib/auth/provider";
 import { safeErrorMeta } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { viewerToday } from "@/lib/viewer-day";
+import { myWorkByProject, type ProjectWork } from "@/modules/assignments/my-work";
 import { MyWorkPanel } from "@/modules/assignments/components/my-work-panel";
+import { listMyOpenWork } from "@/modules/assignments/repository/assignments";
 import { PortfolioHealthStrip } from "@/modules/governance/components/portfolio-health-strip";
 import { getPortfolioSummary } from "@/modules/governance/repository/portfolio-health";
 import type { PortfolioProjectRow } from "@/modules/governance/schemas/portfolio";
@@ -24,6 +26,19 @@ async function loadPortfolio(userId: number): Promise<PortfolioProjectRow[] | nu
   }
 }
 
+/** The same read as the My work list, counted per project; null leaves the figure out. */
+async function loadWork(
+  userId: number,
+  today: string,
+): Promise<Record<number, ProjectWork> | null> {
+  try {
+    return myWorkByProject(await listMyOpenWork(userId), today);
+  } catch (err) {
+    console.error("[home.project-work] failed:", safeErrorMeta(err));
+    return null;
+  }
+}
+
 /**
  * The dashboard: the health of every project this person can read, the work assigned to them by
  * when it is due, where they have been named and are needed, then their to-do calendar across
@@ -35,10 +50,14 @@ export default async function Home({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [session, raw] = await Promise.all([auth.requireSession(), searchParams]);
-  const [portfolio, today] = await Promise.all([loadPortfolio(session.userId), viewerToday()]);
+  const today = await viewerToday();
+  const [portfolio, work] = await Promise.all([
+    loadPortfolio(session.userId),
+    loadWork(session.userId, today),
+  ]);
   return (
     <div className="flex flex-col gap-4 pt-3">
-      <PortfolioHealthStrip rows={portfolio} today={today} />
+      <PortfolioHealthStrip rows={portfolio} today={today} work={work} />
       <MyWorkPanel userId={session.userId} today={today} />
       <MentionedMePanel userId={session.userId} />
       <TodoScreen raw={raw} calendarOnly />

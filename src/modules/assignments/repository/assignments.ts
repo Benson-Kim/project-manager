@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { execProc, execProcSets } from "@/lib/db";
 import {
   assignmentRowSchema,
@@ -30,6 +31,9 @@ export async function listMyAssignments(
   });
   return rows.map((row) => assignmentRowSchema.parse(row));
 }
+
+/** The reader's open work, read once a request however many parts of a page show it. */
+export const listMyOpenWork = cache((actorUserId: number) => listMyAssignments({}, actorUserId));
 
 export async function getWorkload(input: WorkloadInput, actorUserId: number): Promise<Workload> {
   const { from, to, projectId } = workloadInput.parse(input);

@@ -15,7 +15,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_ParkingLotItem_Create
     @Status           NVARCHAR(50)   = NULL,
     @FollowUpActions  NVARCHAR(MAX)  = NULL,
     @Owner            NVARCHAR(255)  = NULL,
-    @ActorUserId      INT
+    @ActorUserId      INT,
+    @OwnerPersonId    INT            = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -34,10 +35,18 @@ BEGIN
          @ListKey = N'parking-lot-item.status', @Label = @Status OUTPUT;
     SET @IsStrikethrough = CASE WHEN @Status = N'Resolved' THEN 1 ELSE 0 END;
 
+    IF @StakeholderId IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM app.Stakeholder
+                       WHERE StakeholderId = @StakeholderId AND ProjectId = @ProjectId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:That participant was not found in this project', 1;
+
     BEGIN TRAN;
 
-    INSERT INTO app.ParkingLotItem ([ProjectId], [ParkingLotItem], [StakeholderId], [IsStrikethrough], [Status], [FollowUpActions], [Owner], CreatedBy)
-    VALUES (@ProjectId, @ParkingLotItem, @StakeholderId, @IsStrikethrough, @Status, @FollowUpActions, @Owner, @ActorUserId);
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @Owner OUTPUT, @ActorUserId = @ActorUserId,
+         @KeepText = 1;
+
+    INSERT INTO app.ParkingLotItem (OwnerPersonId, [ProjectId], [ParkingLotItem], [StakeholderId], [IsStrikethrough], [Status], [FollowUpActions], [Owner], CreatedBy)
+    VALUES (@OwnerPersonId, @ProjectId, @ParkingLotItem, @StakeholderId, @IsStrikethrough, @Status, @FollowUpActions, @Owner, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -62,7 +71,8 @@ BEGIN
            [Owner],
            CreatedAtUtc,
            UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           OwnerPersonId
     FROM app.ParkingLotItem
     WHERE ParkingLotItemId = @Id;
 END;

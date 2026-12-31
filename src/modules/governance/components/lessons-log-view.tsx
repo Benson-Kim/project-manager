@@ -16,6 +16,7 @@ import { formatDate } from "@/lib/format";
 import { dayInZone, resolveTimeZone } from "@/lib/local-time";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { governance as governanceMessages } from "@/lib/messages/governance";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import { createLessonAction, deleteLessonAction, updateLessonAction } from "../actions";
 import {
   ACTION_OWNER_MAX,
@@ -28,6 +29,7 @@ import {
   type LessonAudience,
   type LessonPolarity,
 } from "../schemas/lesson";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import type { PickerOption } from "./picker-option";
 
 const L = governanceMessages.lessons;
@@ -83,6 +85,8 @@ interface LessonFormState {
   riskIssueId: string;
   recommendations: string;
   actionOwner: string;
+  actionOwnerPersonId: string;
+  loggedByPersonId: string;
   actionStatus: LessonActionStatus;
 }
 
@@ -100,6 +104,8 @@ const emptyLessonForm = (today: string): LessonFormState => ({
   riskIssueId: "",
   recommendations: "",
   actionOwner: "",
+  actionOwnerPersonId: "",
+  loggedByPersonId: "",
   actionStatus: "Open",
 });
 
@@ -117,11 +123,14 @@ const lessonFormOf = (lesson: Lesson): LessonFormState => ({
   riskIssueId: idValue(lesson.riskIssueId),
   recommendations: lesson.recommendations,
   actionOwner: lesson.actionOwner ?? "",
+  actionOwnerPersonId: idValue(lesson.actionOwnerPersonId),
+  loggedByPersonId: idValue(lesson.loggedByPersonId),
   actionStatus: lesson.actionStatus,
 });
 
 function LessonForm({
   initial,
+  rowVer = 0,
   stages,
   issues,
   pending,
@@ -129,13 +138,15 @@ function LessonForm({
   onSubmit,
 }: {
   initial: LessonFormState;
+  rowVer?: number;
   stages: PickerOption[];
   issues: PickerOption[];
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: LessonFormState) => void;
+  onSubmit: (form: LessonFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof LessonFormState>(key: K, value: LessonFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -149,10 +160,17 @@ function LessonForm({
         />
       </Field>
       <Field label={L.loggedBy} name="loggedBy">
-        <Input
-          value={form.loggedBy}
+        <PersonPicker
+          personIdName="loggedByPersonId"
+          textName="loggedBy"
+          keepName
           maxLength={LOGGED_BY_MAX}
-          onChange={(e) => set("loggedBy", e.target.value)}
+          defaultPersonId={Number(form.loggedByPersonId) || null}
+          defaultPersonName={form.loggedBy}
+          defaultText={form.loggedBy}
+          onValue={(loggedBy, loggedByPersonId) =>
+            setForm((f) => ({ ...f, loggedBy, loggedByPersonId }))
+          }
         />
       </Field>
       <Field label={L.stage} name="stageId">
@@ -200,10 +218,17 @@ function LessonForm({
         </Select>
       </Field>
       <Field label={L.actionOwner} name="actionOwner">
-        <Input
-          value={form.actionOwner}
+        <PersonPicker
+          personIdName="actionOwnerPersonId"
+          textName="actionOwner"
+          keepName
           maxLength={ACTION_OWNER_MAX}
-          onChange={(e) => set("actionOwner", e.target.value)}
+          defaultPersonId={Number(form.actionOwnerPersonId) || null}
+          defaultPersonName={form.actionOwner}
+          defaultText={form.actionOwner}
+          onValue={(actionOwner, actionOwnerPersonId) =>
+            setForm((f) => ({ ...f, actionOwner, actionOwnerPersonId }))
+          }
         />
       </Field>
       <Field label={L.riskIssue} name="riskIssueId">
@@ -268,7 +293,7 @@ function LessonForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -368,6 +393,8 @@ export function LessonsLogView({
     riskIssueId: toId(form.riskIssueId),
     recommendations: form.recommendations,
     actionOwner: form.actionOwner,
+    actionOwnerPersonId: toId(form.actionOwnerPersonId),
+    loggedByPersonId: toId(form.loggedByPersonId),
     actionStatus: form.actionStatus,
   });
 
@@ -384,11 +411,11 @@ export function LessonsLogView({
     });
   }
 
-  function saveRow(lesson: Lesson, form: LessonFormState) {
+  function saveRow(lesson: Lesson, form: LessonFormState, rowVer: number) {
     run(async () => {
       const result = await updateLessonAction({
         lessonId: lesson.lessonId,
-        rowVer: lesson.rowVer,
+        rowVer,
         ...lessonInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -531,11 +558,12 @@ export function LessonsLogView({
             {editingId === lesson.lessonId ? (
               <LessonForm
                 initial={lessonFormOf(lesson)}
+                rowVer={lesson.rowVer}
                 stages={stages}
                 issues={issues}
                 pending={pending}
                 onCancel={() => setEditingId(null)}
-                onSubmit={(form) => saveRow(lesson, form)}
+                onSubmit={(form, rowVer) => saveRow(lesson, form, rowVer)}
               />
             ) : (
               <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">

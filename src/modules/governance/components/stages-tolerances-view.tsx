@@ -14,6 +14,7 @@ import { notifySaved } from "@/lib/cross-window";
 import { formatDate } from "@/lib/format";
 import { actions as actionsMessages, errors as errorsMessages } from "@/lib/messages/common";
 import { governance as governanceMessages } from "@/lib/messages/governance";
+import { useEditRowVer } from "@/lib/use-edit-row-version";
 import {
   authorizeStageGateAction,
   createProjectStageAction,
@@ -22,7 +23,13 @@ import {
   setToleranceAction,
   updateProjectStageAction,
 } from "../actions";
-import { readTolerance, type ToleranceReading } from "../domain/tolerance-calc";
+import {
+  AMBER_AT_PCT,
+  readTolerance,
+  toleranceSentences,
+  type ToleranceSubject,
+} from "../domain/tolerance-calc";
+import { HealthTrigger } from "./health-trigger";
 import {
   RAG_STATUSES,
   STAGE_KINDS,
@@ -36,6 +43,7 @@ import {
 } from "../schemas/stage-tolerance";
 
 const L = governanceMessages.stages;
+const causesMessages = governanceMessages.causes;
 
 export interface DecisionOption {
   id: number;
@@ -54,8 +62,7 @@ const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${valu
 
 const toNumber = (value: string) => (value.trim() === "" ? null : Number(value));
 
-function RagBadge({ reading }: { reading: ToleranceReading }) {
-  const status = reading.overall;
+function RagBadge({ status }: { status: RagStatus | null }) {
   const className = status ? ragClass[status] : "bg-surface-raised text-ink-muted";
   return (
     <span
@@ -64,6 +71,30 @@ function RagBadge({ reading }: { reading: ToleranceReading }) {
     >
       {status ? L.rag[status] : L.rag.unset}
     </span>
+  );
+}
+
+/** A level's reading, pressed for the sentences that explain it. */
+function ToleranceRag({ level, subject }: { level: string; subject: ToleranceSubject }) {
+  const [open, setOpen] = useState(false);
+  const status = readTolerance(subject).overall;
+  if (!status) return <RagBadge status={null} />;
+  return (
+    <HealthTrigger
+      pill={<RagBadge status={status} />}
+      label={causesMessages.toleranceOpen(level, L.rag[status])}
+      title={causesMessages.toleranceTitle(level)}
+      open={open}
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
+      testId="tolerance-open"
+    >
+      <ul data-testid="tolerance-reasons" className="flex flex-col gap-2 text-sm text-ink">
+        {toleranceSentences(subject).map((sentence) => (
+          <li key={sentence}>{sentence}</li>
+        ))}
+      </ul>
+    </HealthTrigger>
   );
 }
 
@@ -109,16 +140,19 @@ const stageFormOf = (stage: ProjectStage): StageFormState => ({
 
 function StageForm({
   initial,
+  rowVer = 0,
   pending,
   onCancel,
   onSubmit,
 }: {
   initial: StageFormState;
+  rowVer?: number;
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: StageFormState) => void;
+  onSubmit: (form: StageFormState, rowVer: number) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const openedVer = useEditRowVer(rowVer, initial);
   const set = <K extends keyof StageFormState>(key: K, value: StageFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -199,7 +233,7 @@ function StageForm({
         </Field>
       </div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button type="button" pending={pending} onClick={() => onSubmit(form, openedVer)}>
           {actionsMessages.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -261,18 +295,27 @@ const toleranceFormOf = (tolerance: Tolerance): ToleranceFormState => ({
   statusNotes: tolerance.statusNotes ?? "",
 });
 
+interface ToleranceVersion {
+  toleranceId: number | null;
+  rowVer: number | null;
+}
+
 function ToleranceForm({
   initial,
+  version,
   pending,
   onCancel,
   onSubmit,
 }: {
   initial: ToleranceFormState;
+  version: ToleranceVersion;
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (form: ToleranceFormState) => void;
+  onSubmit: (form: ToleranceFormState, version: ToleranceVersion) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const [toleranceId] = useState(version.toleranceId);
+  const rowVer = useEditRowVer(version.rowVer, initial);
   const set = <K extends keyof ToleranceFormState>(key: K, value: ToleranceFormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -325,7 +368,11 @@ function ToleranceForm({
       </Field>
       <div className="sm:col-span-2">{textField("statusNotes", L.tolerance.statusNotes)}</div>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <Button type="button" pending={pending} onClick={() => onSubmit(form)}>
+        <Button
+          type="button"
+          pending={pending}
+          onClick={() => onSubmit(form, { toleranceId, rowVer })}
+        >
           {L.tolerance.save}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -343,7 +390,8 @@ function ToleranceForm({
  */
 function TolerancePanel({
   tolerance,
-  reading,
+  level,
+  subject,
   open,
   canEdit,
   canDelete,
@@ -354,25 +402,28 @@ function TolerancePanel({
   onRemove,
 }: {
   tolerance: Tolerance | null;
-  reading: ToleranceReading;
+  /** Whose reading this is, as its dialog names it. */
+  level: string;
+  subject: ToleranceSubject;
   open: boolean;
   canEdit: boolean;
   canDelete: boolean;
   pending: boolean;
   onEdit: () => void;
   onCancel: () => void;
-  onSave: (form: ToleranceFormState) => void;
+  onSave: (form: ToleranceFormState, version: ToleranceVersion) => void;
   onRemove: (tolerance: Tolerance) => void;
 }) {
+  const reading = readTolerance(subject);
   return (
     <div className="mt-4 border-t border-line pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h4 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
           {L.tolerance.title}
         </h4>
-        <RagBadge reading={reading} />
+        <ToleranceRag level={level} subject={subject} />
         {reading.needsException ? (
-          <span className="text-xs text-ink-muted">{L.rag.exceptionHelp}</span>
+          <span className="text-xs text-ink-muted">{L.rag.exceptionHelp(AMBER_AT_PCT)}</span>
         ) : null}
         {canEdit && !open ? (
           <Button type="button" variant="ghost" onClick={onEdit}>
@@ -409,6 +460,10 @@ function TolerancePanel({
       {open ? (
         <ToleranceForm
           initial={tolerance ? toleranceFormOf(tolerance) : emptyToleranceForm}
+          version={{
+            toleranceId: tolerance?.toleranceId ?? null,
+            rowVer: tolerance?.rowVer ?? null,
+          }}
           pending={pending}
           onCancel={onCancel}
           onSubmit={onSave}
@@ -537,11 +592,11 @@ export function StagesTolerancesView({
     });
   }
 
-  function saveStage(stage: ProjectStage, form: StageFormState) {
+  function saveStage(stage: ProjectStage, form: StageFormState, rowVer: number) {
     run(async () => {
       const result = await updateProjectStageAction({
         stageId: stage.stageId,
-        rowVer: stage.rowVer,
+        rowVer,
         ...stageInput(form),
       });
       if (!result.ok) return setError(result.error.message);
@@ -582,13 +637,15 @@ export function StagesTolerancesView({
     });
   }
 
-  function saveTolerance(key: number | "project", form: ToleranceFormState) {
-    const existing = toleranceOf.get(key);
+  function saveTolerance(
+    key: number | "project",
+    form: ToleranceFormState,
+    version: ToleranceVersion,
+  ) {
     run(async () => {
       const result = await setToleranceAction({
         projectId,
-        toleranceId: existing?.toleranceId ?? null,
-        rowVer: existing?.rowVer ?? null,
+        ...version,
         stageId: key === "project" ? null : key,
         keyDeliverableId: null,
         ...toleranceInput(form),
@@ -619,9 +676,9 @@ export function StagesTolerancesView({
     });
   }
 
-  function readingFor(key: number | "project", stage: ProjectStage | null): ToleranceReading {
+  function subjectFor(key: number | "project", stage: ProjectStage | null): ToleranceSubject {
     const tolerance = toleranceOf.get(key) ?? null;
-    return readTolerance({
+    return {
       plannedEnd: stage?.plannedEnd ?? tolerance?.plannedEnd ?? null,
       forecastEnd: stage?.actualEnd ?? tolerance?.actualEnd ?? null,
       baselineBudget: stage?.baselineBudget ?? tolerance?.baselineBudget ?? null,
@@ -635,7 +692,7 @@ export function StagesTolerancesView({
       costPlusAmount: tolerance?.costPlusAmount ?? null,
       costMinusAmount: tolerance?.costMinusAmount ?? null,
       manualStatus: tolerance?.manualStatus ?? null,
-    });
+    };
   }
 
   return (
@@ -663,14 +720,15 @@ export function StagesTolerancesView({
           </h3>
           <TolerancePanel
             tolerance={toleranceOf.get("project") ?? null}
-            reading={readingFor("project", null)}
+            level={causesMessages.projectLevel}
+            subject={subjectFor("project", null)}
             open={editingToleranceFor === "project"}
             canEdit={canEdit}
             canDelete={canDelete}
             pending={pending}
             onEdit={() => setEditingToleranceFor("project")}
             onCancel={() => setEditingToleranceFor(null)}
-            onSave={(form) => saveTolerance("project", form)}
+            onSave={(form, version) => saveTolerance("project", form, version)}
             onRemove={removeTolerance}
           />
         </section>
@@ -714,9 +772,10 @@ export function StagesTolerancesView({
             {editingStageId === stage.stageId ? (
               <StageForm
                 initial={stageFormOf(stage)}
+                rowVer={stage.rowVer}
                 pending={pending}
                 onCancel={() => setEditingStageId(null)}
-                onSubmit={(form) => saveStage(stage, form)}
+                onSubmit={(form, rowVer) => saveStage(stage, form, rowVer)}
               />
             ) : (
               <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -762,14 +821,15 @@ export function StagesTolerancesView({
 
             <TolerancePanel
               tolerance={toleranceOf.get(stage.stageId) ?? null}
-              reading={readingFor(stage.stageId, stage)}
+              level={stage.name}
+              subject={subjectFor(stage.stageId, stage)}
               open={editingToleranceFor === stage.stageId}
               canEdit={canEdit}
               canDelete={canDelete}
               pending={pending}
               onEdit={() => setEditingToleranceFor(stage.stageId)}
               onCancel={() => setEditingToleranceFor(null)}
-              onSave={(form) => saveTolerance(stage.stageId, form)}
+              onSave={(form, version) => saveTolerance(stage.stageId, form, version)}
               onRemove={removeTolerance}
             />
           </section>

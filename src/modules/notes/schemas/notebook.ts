@@ -36,6 +36,7 @@ export type NotebookRow = z.infer<typeof notebookRowSchema>;
 export const notebookNoteSchema = z.object({
   NoteId: z.number().int(),
   Title: z.string().nullable(),
+  OwnerPersonId: z.number().int().positive().nullable().optional(),
   OwnerName: z
     .string()
     .nullish()

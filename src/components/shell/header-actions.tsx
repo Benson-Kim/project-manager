@@ -18,9 +18,12 @@ import {
 } from "@/modules/escalations/components/escalation-alert-list";
 import { SEARCH_MAX_LENGTH } from "@/lib/search-constants";
 import { useTheme } from "../theme/theme-provider";
+import { iconButtonBase, iconButtonClass } from "./icon-button-class";
 import { initialsFrom } from "./initials";
+import { LaserMenuItem } from "./laser-pointer";
 import { SignOutForm } from "./sign-out-form";
 import { MoonIcon, NewWindowIcon, SunIcon } from "./shell-icons";
+import { askBeforeLeaving } from "@/components/ui/form/unsaved-guard";
 
 export interface ShellAlert {
   id: number;
@@ -28,10 +31,6 @@ export interface ShellAlert {
   dueDate: string | null;
   alertDay: string | null;
 }
-
-const iconButtonBase =
-  "relative flex min-h-control min-w-control items-center justify-center rounded-md hover:bg-hover";
-const iconButtonClass = `${iconButtonBase} text-ink-muted`;
 
 function SearchIcon({ className }: { className?: string }) {
   return (
@@ -109,7 +108,9 @@ function HeaderSearchInner({ pathname }: { pathname: string }) {
   function submit(rawValue: string, closeOverlay: boolean) {
     const trimmed = rawValue.trim();
     if (closeOverlay) setMobileOpen(false);
-    router.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : "/search");
+    const href = trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : "/search";
+    const go = () => router.push(href);
+    if (!askBeforeLeaving(go, { href })) go();
   }
 
   return (
@@ -465,6 +466,7 @@ export function AvatarMenu({ username }: { username: string }) {
         </span>
       }
     >
+      <LaserMenuItem />
       <MenuLink href="/change-password">{authMessages.changePassword}</MenuLink>
       <MenuLink href="/settings">{navMessages.settings}</MenuLink>
       <SignOutForm>

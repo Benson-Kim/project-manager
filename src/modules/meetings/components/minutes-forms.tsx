@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
+import { useSingleSave } from "@/components/ui/form/use-single-save";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
@@ -47,13 +48,8 @@ import {
   updateDiscussionPointSchema,
   updateFollowUpSchema,
 } from "../schemas/meeting-form";
-import {
-  editRowVer,
-  sameAction,
-  sameAgendaItem,
-  sameFollowUp,
-  samePoint,
-} from "../schemas/minutes";
+import { sameAction, sameAgendaItem, sameFollowUp, samePoint } from "../schemas/minutes";
+import { editRowVer } from "@/lib/edit-row-version";
 import { useMinutes, type MinutesAnswer } from "./minutes-context";
 import { notifySaved } from "@/lib/cross-window";
 
@@ -100,7 +96,7 @@ export function MinutesForm<S extends z.ZodType>({
   const { markClean } = useUnsavedPart(part, dirty);
   const [summary, setSummary] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSingleSave(() => setSummary(errors.notReached));
   const changed = () => setDirty(true);
 
   useEffect(() => {
@@ -521,6 +517,7 @@ export function ActionItemForm({
             )}
             defaultValue={action?.AssignedToStakeholderId ?? null}
             freeTextName="assigneeOther"
+            personIdName="assigneePersonId"
             defaultFreeText={
               action && action.AssignedToStakeholderId === null
                 ? (action.AssigneeName ?? "")

@@ -22,6 +22,10 @@ export const app = {
   themeDark: "Dark",
   themeToggle: "Toggle theme",
   openInNewWindow: "Open in new window",
+  laserPointer: "Laser pointer",
+  laserPointerHint: "Laser pointer (Alt+L)",
+  laserPointerOn: "Laser pointer on",
+  laserPointerOff: "Laser pointer off",
   sidebarToggle: "Toggle sidebar",
   collapseSidebar: "Collapse sidebar",
   expandSidebar: "Expand sidebar",
@@ -101,7 +105,11 @@ export const rowActions = {
 export const errors = {
   VALIDATION: "Check the highlighted fields.",
   rejected: "This couldn't be saved. Check the values and try again.",
-  UNAUTHENTICATED: "Sign in to continue.",
+  UNAUTHENTICATED: "Your session has ended. Sign in again.",
+  sessionEnded: "Your session has ended. Sign in again, then save. Your text is still here.",
+  signInNewTab: "Sign in (opens a new tab)",
+  signedInAgain: "You are signed in again. Save once more.",
+  userSwitched: "A different user signed in. Copy your text, then reload this page.",
   FORBIDDEN: "You do not have permission to do this.",
   FORBIDDEN_ROW: "You do not have access to this record.",
   RATE_LIMITED: "Too many changes in one minute. Wait a moment and try again.",
@@ -111,7 +119,8 @@ export const errors = {
   QUOTA_EXCEEDED: "This project has no room left for this file.",
   LIMIT_REACHED: "This is full. Make room and try again.",
   INTERNAL: "Something went wrong. Try again.",
-  // Neither says what became of the work: a request that timed out may still be
+  notReached: "The app could not be reached. Your text is still here. Try again soon.",
+  // None of these says what became of the work: a request that timed out may still be
   // running, and one that lost its connection may already have been carried out.
   databaseUnavailable: "The database is not responding. Try again in a few minutes.",
   databaseTimeout: "The database took too long to answer. It may be busy right now.",
@@ -145,6 +154,7 @@ export const auth = {
   sessionExpired: "Your session has expired. Sign in again.",
   changePasswordTitle: "Choose a new password",
   changePasswordIntro: "You need to change your password before you can continue.",
+  changePasswordNeutral: "Enter your current password and a new one.",
   currentPassword: "Current password",
   newPassword: "New password",
   confirmPassword: "Repeat new password",
@@ -264,6 +274,9 @@ export const feedback = {
   unsavedChangesBody: "Your unsaved changes will be lost.",
   discard: "Discard",
   keepEditing: "Keep editing",
+  copyMyText: "Copy my text",
+  textCopied: "Text copied",
+  textNotCopied: "The text could not be copied.",
 } as const;
 
 export const list = {
@@ -298,10 +311,12 @@ export const datasheet = {
   actions: "Actions",
   open: (row: string) => `Open ${row}`,
   cellLabel: (column: string, row: string) => `${column}, ${row}`,
+  showAll: (column: string, row: string) => `Show all of ${column}, ${row}`,
   newEntry: "New entry",
   newEntryField: (column: string) => `New entry: ${column}`,
   addEntry: "Add entry",
   clearEntry: "Clear entry",
+  notAdded: "Not added yet",
   noValue: "None",
   saved: (column: string) => `${column} saved`,
   notSaved: (column: string) => `${column} couldn't be saved. Check the value and try again.`,

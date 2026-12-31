@@ -3,8 +3,9 @@
 -- Each item gets one to-do (title, StartDate, DueDate, the checklist's project), linked through
 --   ChecklistItem.TodoItemId; an item whose linked to-do is still open keeps it, and one whose to-do is
 --   Completed or Cancelled gets a new to-do, relinked. Each to-do gets one
---   all-day alert on its due date (or else its start date) for the assignee: the active user whose
---   email matches the assignee stakeholder and who can reach the project, or else the actor.
+--   all-day alert on its due date (or else its start date) for the assignee: the active account
+--   linked to the assignee stakeholder's person that can reach the project, or else the actor. A new
+--   to-do belongs to that person.
 -- Access: Contributor + checklists:update and todo-items:create on the project.
 -- THROW 50001 NOT_FOUND  : an item is gone.
 -- An item with neither a start nor a due date is skipped.
@@ -60,12 +61,12 @@ BEGIN
     WHERE i.IsDeleted = 0 AND i.StartDate IS NULL AND i.DueDate IS NULL;
 
     DECLARE @Seq INT = 1, @ItemId INT, @Title NVARCHAR(400), @Start DATE, @Due DATE,
-            @StakeholderId INT, @TodoId INT, @Recipient INT;
+            @TodoId INT, @Recipient INT, @HolderId INT, @Holder NVARCHAR(255);
 
     WHILE @Seq <= @Count
     BEGIN
         SELECT @ItemId = i.ChecklistItemId, @Title = LEFT(LTRIM(RTRIM(i.Title)), 255),
-               @Start = i.StartDate, @Due = i.DueDate, @StakeholderId = i.AssigneeStakeholderId,
+               @Start = i.StartDate, @Due = i.DueDate,
                @TodoId = t.TodoItemId
         FROM @Ids x
         JOIN app.ChecklistItem i ON i.ChecklistItemId = x.ChecklistItemId AND i.IsDeleted = 0
@@ -82,24 +83,21 @@ BEGIN
         END;
         UPDATE @Ids SET Outcome = IIF(@TodoId IS NULL, N'added', N'already') WHERE Seq = @Seq;
 
-        SET @Recipient = (
-            SELECT TOP (1) u.UserId
-            FROM app.Stakeholder s
-            JOIN auth.[User] u ON u.Email = s.EmailAddress
-            JOIN auth.Role r ON r.RoleId = u.RoleId
-            CROSS APPLY dbo.ufn_AccessLevel_Resolve(r.[Name], u.UserId, @ProjectId, 1) a
-            WHERE s.StakeholderId = @StakeholderId AND s.EmailAddress IS NOT NULL
-              AND u.IsActive = 1 AND u.IsDeleted = 0 AND a.AccessLevel IS NOT NULL
-            ORDER BY u.UserId);
+        SELECT @HolderId = NULL, @Holder = NULL, @Recipient = NULL;
+        SELECT @HolderId = PersonId, @Holder = DisplayName
+        FROM dbo.ufn_TodoItem_SourcePerson(N'app.ChecklistItem', @ItemId);
+        SELECT @Recipient = UserId FROM dbo.ufn_TodoItem_PersonAccount(@HolderId, @ProjectId);
         SET @Recipient = COALESCE(@Recipient, @ActorUserId);
 
         IF @TodoId IS NULL
         BEGIN
-            INSERT INTO app.TodoItem ([ProjectId], [TodoItem], [StartDate], [DueDate], [Status], CreatedBy)
+            INSERT INTO app.TodoItem
+                ([ProjectId], [TodoItem], [StartDate], [DueDate], [Status], AssigneePersonId, [Assignee], CreatedBy)
             VALUES (@ProjectId, COALESCE(NULLIF(@Title, N''), N'Checklist item'), @Start, @Due,
-                    N'Not Started', @ActorUserId);
+                    N'Not Started', @HolderId, @Holder, @ActorUserId);
             SET @TodoId = SCOPE_IDENTITY();
             EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @TodoId;
+            EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @TodoId;
 
             UPDATE app.ChecklistItem
             SET TodoItemId = @TodoId, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
@@ -109,11 +107,16 @@ BEGIN
             VALUES (@ActorUserId, @ProjectId, N'AddToCalendar', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
                     COALESCE(NULLIF(@Title, N''), N'Checklist item'),
                     (SELECT @TodoId AS TodoItemId, @ItemId AS ChecklistItemId, @ProjectId AS ProjectId,
-                            @Start AS StartDate, @Due AS DueDate
+                            @Start AS StartDate, @Due AS DueDate, @HolderId AS AssigneePersonId
                      FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
         END;
 
-        IF NOT EXISTS (SELECT 1 FROM app.TodoAlert WHERE TodoItemId = @TodoId AND IsDeleted = 0)
+        -- A reminder someone set for themselves does not stand in for the checklist's.
+        IF NOT EXISTS (SELECT 1 FROM app.TodoAlert AS a
+                       JOIN app.TodoItem AS t ON t.TodoItemId = a.TodoItemId
+                       WHERE a.TodoItemId = @TodoId AND a.IsDeleted = 0
+                         AND (a.RecipientUserId IS NULL OR a.RecipientUserId <> a.CreatedBy
+                              OR a.RecipientUserId = t.CreatedBy OR a.RecipientUserId = @Recipient))
         BEGIN
             INSERT INTO app.TodoAlert ([TodoItemId], [AlertDay], [RecipientUserId], [IsDismissed], CreatedBy)
             VALUES (@TodoId, CAST(COALESCE(@Due, @Start) AS DATETIME2), @Recipient, 0, @ActorUserId);

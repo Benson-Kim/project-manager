@@ -24,6 +24,7 @@ export function NotePopover({
   value,
   maxLength,
   onSave,
+  onTaken,
   disabled = false,
   readOnly = false,
   tabIndex,
@@ -35,6 +36,8 @@ export function NotePopover({
   value: string | null;
   maxLength: number;
   onSave: (text: string) => Promise<boolean>;
+  /** The note took a newer stored value into its box: the next save starts from that one. */
+  onTaken?: (value: string | null) => void;
   disabled?: boolean;
   readOnly?: boolean;
   tabIndex?: number;
@@ -59,7 +62,8 @@ export function NotePopover({
     latest.current = value ?? "";
     saved.current = value ?? "";
     setDraft(value ?? "");
-  }, [value, position]);
+    onTaken?.(value);
+  }, [value, position, onTaken]);
 
   const flushRef = useRef<() => Promise<void>>(async () => undefined);
 
@@ -107,6 +111,16 @@ export function NotePopover({
     setState(text === saved.current ? "saved" : "pending");
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void flush(), AUTOSAVE_MS);
+  }
+
+  function discard() {
+    window.clearTimeout(timer.current);
+    syncedProp.current = value;
+    latest.current = value ?? "";
+    saved.current = value ?? "";
+    setDraft(value ?? "");
+    setState("idle");
+    onTaken?.(value);
   }
 
   function open() {
@@ -190,6 +204,13 @@ export function NotePopover({
                   className="rounded-sm text-accent hover:text-accent-strong"
                 >
                   {feedbackMessages.retry}
+                </button>
+                <button
+                  type="button"
+                  onClick={discard}
+                  className="rounded-sm text-accent hover:text-accent-strong"
+                >
+                  {feedbackMessages.discard}
                 </button>
               </>
             ) : null}

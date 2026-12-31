@@ -11,10 +11,17 @@ describe("to-do permissions (mirrors usp_TodoItem_AssertAccess, ADR-0021)", () =
   beforeEach(() => execProc.mockReset());
 
   it("a project-less to-do the actor could open is theirs to manage", async () => {
-    const allows = await getTodoPermissions({ ProjectId: null }, 7);
+    const allows = await getTodoPermissions({ ProjectId: null, ActorAccess: "Manager" }, 7);
     expect(allows("todo-items:delete")).toBe(true);
     expect(allows("todo-alerts:delete")).toBe(true);
     expect(execProc).not.toHaveBeenCalled();
+  });
+
+  it("a project-less to-do assigned to the actor may be edited, not deleted", async () => {
+    const allows = await getTodoPermissions({ ProjectId: null, ActorAccess: "Contributor" }, 7);
+    expect(allows("todo-items:update")).toBe(true);
+    expect(allows("todo-items:delete")).toBe(false);
+    expect(allows("todo-alerts:delete")).toBe(false);
   });
 
   it("a to-do in a project follows the actor's level there", async () => {

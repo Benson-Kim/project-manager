@@ -53,3 +53,11 @@ describe("every e2e spec is run by some Playwright project", () => {
     ).toBe(true);
   });
 });
+
+describe("the shared sign-in", () => {
+  it("is saved after the specs that sign that user out", () => {
+    const at = (project: string) => config.indexOf(`name: "${project}", testMatch`);
+    expect(at("public")).toBeGreaterThan(-1);
+    expect(at("public")).toBeLessThan(at("setup"));
+  });
+});

@@ -1887,6 +1887,9 @@ BEGIN
             UpdatedAtUtc = @Now, UpdatedBy = @ActorUserId
         WHERE WhiteboardId = @EntityId AND IsDeleted = 1;
 
+        EXEC dbo.usp_Whiteboard_SyncFiles
+             @WhiteboardId = @EntityId, @QuotaBytes = @QuotaBytes, @ActorUserId = @ActorUserId;
+
         SET @DisplayName = LEFT(@WbName, 255);
         INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, AfterJson)
         VALUES (@ActorUserId, N'Restore', N'app.Whiteboard', CAST(@EntityId AS NVARCHAR(64)), @ProjectId, @DisplayName,
@@ -2222,7 +2225,8 @@ BEGIN
                                     OR mtf.FileAttachmentId IS NOT NULL
                                     OR dcf.FileAttachmentId IS NOT NULL
                                     OR rif.FileAttachmentId IS NOT NULL
-                                    OR bcf.FileAttachmentId IS NOT NULL THEN 1 ELSE 0 END,
+                                    OR bcf.FileAttachmentId IS NOT NULL
+                                    OR wbf.FileAttachmentId IS NOT NULL THEN 1 ELSE 0 END,
                @FaOwnerLive = CASE WHEN daf.FileAttachmentId IS NOT NULL
                                    THEN CASE WHEN da.DailyActivityId IS NOT NULL AND da.IsDeleted = 0 THEN 1 ELSE 0 END
                                    WHEN nf.FileAttachmentId IS NOT NULL
@@ -2246,6 +2250,8 @@ BEGIN
                                    WHEN bcf.FileAttachmentId IS NOT NULL
                                    THEN CASE WHEN bco.BoardCardId IS NOT NULL AND bco.IsDeleted = 0
                                                AND bco_b.BoardId IS NOT NULL AND bco_b.IsDeleted = 0 THEN 1 ELSE 0 END
+                                   -- A whiteboard's picture comes back with its whiteboard, never alone.
+                                   WHEN wbf.FileAttachmentId IS NOT NULL THEN 0
                                    ELSE 0 END
         FROM app.FileAttachment AS fa WITH (UPDLOCK, HOLDLOCK)
         LEFT JOIN app.DailyActivityFile AS daf ON daf.FileAttachmentId = fa.FileAttachmentId
@@ -2271,6 +2277,7 @@ BEGIN
         LEFT JOIN app.BoardCardFile AS bcf ON bcf.FileAttachmentId = fa.FileAttachmentId
         LEFT JOIN app.BoardCard AS bco ON bco.BoardCardId = bcf.BoardCardId
         LEFT JOIN app.Board AS bco_b ON bco_b.BoardId = bco.BoardId
+        LEFT JOIN app.WhiteboardFile AS wbf ON wbf.FileAttachmentId = fa.FileAttachmentId
         WHERE fa.FileAttachmentId = @EntityId AND fa.ProjectId = @ProjectId;
         IF @FaDeleted IS NULL OR @FaDeleted = 0
             THROW 50001, N'NOT_FOUND:Deleted attachment not found', 1;
@@ -2360,6 +2367,7 @@ BEGIN
         EXEC internal.usp_KeyDeliverable_RollUp
              @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @EntityId;
 
+    EXEC internal.usp_Person_LinkNames @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
     EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
 
     EXEC internal.usp_SearchDocument_SyncProject @ProjectId = @ProjectId;
