@@ -10,7 +10,6 @@ import { useCustomColumns } from "@/components/custom-columns/use-custom-columns
 import { Badge } from "@/components/ui/badge";
 import { dateColumn, listColumn, textColumn } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
-import { formCellSaver } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
 import { listEmptyState } from "@/components/ui/states";
@@ -37,7 +36,9 @@ import {
 } from "../actions/columns";
 import { SUPPLIER_BUILT_IN_COLUMNS } from "../schemas/columns";
 import type { SupplierListRow, SupplierRow } from "../schemas/supplier";
-import { supplierFormValues } from "../schemas/supplier-form";
+import { personColumn } from "@/modules/people/components/person-cell";
+import { personCellSaver, pickedPeople } from "@/modules/people/schemas/person-ref";
+import { SUPPLIER_CONTACT, supplierFormValues } from "../schemas/supplier-form";
 
 import { SuppliersToolbar } from "./suppliers-toolbar";
 import { SUPPLIER_SORT } from "../schemas/supplier";
@@ -73,12 +74,10 @@ const columns: DataViewColumn<Row>[] = [
     value: (r) => r.ContractEndDate,
     placeholder: P.contractEndDate,
   }),
-  textColumn({
+  personColumn(SUPPLIER_CONTACT, {
     key: "ContactPerson",
     header: suppliers.contactPerson,
     priority: 2,
-    field: "contactPerson",
-    value: (r) => r.ContactPerson,
     placeholder: P.contactPerson,
     maxLength: 255,
   }),
@@ -112,7 +111,10 @@ const columns: DataViewColumn<Row>[] = [
 ];
 
 /** Datasheet edits go through the same update action as the Sheet (ADR-0023). */
-const saveFormCell = formCellSaver<Row, SupplierRow>(supplierFormValues, updateSupplierAction);
+const saveFormCell = personCellSaver<Row, SupplierRow>(supplierFormValues, updateSupplierAction, {
+  rowId: (row) => row.SupplierId,
+  cells: [SUPPLIER_CONTACT],
+});
 const canEditRow = rowAllows("suppliers:update");
 const supplierId = (row: Row) => row.SupplierId;
 const NO_COLUMNS = { create: false, update: false, delete: false };
@@ -204,7 +206,13 @@ export function SuppliersView({
         canEditRow,
         saveCell,
         addRow: canCreate
-          ? { add: (values) => createSupplierAction({ ...values, projectId: String(projectId) }) }
+          ? {
+              add: (values) =>
+                createSupplierAction({
+                  ...pickedPeople(values, SUPPLIER_CONTACT),
+                  projectId: String(projectId),
+                }),
+            }
           : undefined,
       }}
       columnSettings={customColumnSettings({

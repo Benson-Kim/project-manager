@@ -9,14 +9,30 @@ import {
   getStakeholderUsage,
   placeStakeholder,
 } from "../repository/stakeholders";
-import { listStakeholderOptions } from "../repository/stakeholder-options";
+import {
+  ensureTeamStakeholder,
+  getTeamCandidate,
+  listStakeholderOptions,
+  listTeamCandidates,
+} from "../repository/stakeholder-options";
 import { stakeholderFormSchema, updateStakeholderFormSchema } from "../schemas/stakeholder-form";
 import {
   deleteStakeholderInput,
   mentionedStakeholderInput,
   placeStakeholderInput,
   stakeholderUsageInput,
+  teamCandidatesInput,
+  teamMemberStakeholderInput,
 } from "../schemas/stakeholder";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
+
+/** The name is the one the actor typed, so it tells them nothing they did not say. */
+function createRefusal(name: string, reason: string): string {
+  if (reason === "EMAIL_OF_ANOTHER_PERSON") return stakeholdersMessages.emailOfAnother;
+  if (reason === "ALREADY_STAKEHOLDER")
+    return `${stakeholdersMessages.alreadyStakeholder(name)} ${stakeholdersMessages.emailIfElse}`;
+  return `${stakeholdersMessages.nameOnTeam(name)} ${stakeholdersMessages.chooseFromTeam}`;
+}
 
 /** Create a stakeholder (RBAC stakeholders:create — project level checked in-proc, ADR-0021; audited in-proc). */
 export const createStakeholderAction = action({
@@ -25,7 +41,36 @@ export const createStakeholderAction = action({
   permission: "stakeholders:create",
   // Dynamic project-scoped path — the sheet calls router.refresh() on success
   revalidate: [],
+  refusals: {
+    DUPLICATE: ({ firstName, lastName }, reason) =>
+      createRefusal([firstName, lastName].filter(Boolean).join(" "), reason),
+  },
   handler: (input, ctx) => createStakeholder(input, ctx.session.userId),
+});
+
+export const listTeamCandidatesAction = action({
+  name: "stakeholders.team-candidates",
+  schema: teamCandidatesInput,
+  permission: "stakeholders:read",
+  licence: "read",
+  handler: (input, ctx) => listTeamCandidates(input.projectId, ctx.session.userId),
+});
+
+export const getTeamCandidateAction = action({
+  name: "stakeholders.team-candidate",
+  schema: teamMemberStakeholderInput,
+  permission: "stakeholders:create",
+  licence: "read",
+  handler: (input, ctx) => getTeamCandidate(input, ctx.session.userId),
+});
+
+/** Picking a team member (project level checked in-proc; audited in-proc). */
+export const ensureTeamStakeholderAction = action({
+  name: "stakeholders.ensure-team-member",
+  schema: teamMemberStakeholderInput,
+  permission: "stakeholders:read",
+  revalidate: [],
+  handler: (input, ctx) => ensureTeamStakeholder(input, ctx.session.userId),
 });
 
 /** Update a stakeholder (RBAC stakeholders:update — project level checked in-proc, ADR-0021; audited in-proc). */

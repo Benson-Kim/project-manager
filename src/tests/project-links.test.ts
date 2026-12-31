@@ -30,6 +30,7 @@ const CROSS_PROJECT_LISTS = [
   "src/modules/daily-activities/components/daily-activities-view.tsx",
   "src/modules/governance/components/portfolio-health-strip.tsx",
   "src/modules/governance/components/portfolio-reports-hub.tsx",
+  "src/modules/governance/components/project-panel-card.tsx",
 ];
 
 const source = (path: string) => readFileSync(path, "utf8");

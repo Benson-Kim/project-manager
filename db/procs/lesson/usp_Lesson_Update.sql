@@ -21,7 +21,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_Lesson_Update
     @RiskIssueId      INT           = NULL,
     @ActionOwner      NVARCHAR(255) = NULL,
     @ActionStatus     NVARCHAR(30)  = N'Open',
-    @ActorUserId      INT
+    @ActorUserId      INT,
+    @ActionOwnerPersonId INT       = NULL,
+    @LoggedByPersonId INT          = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -97,7 +99,18 @@ BEGIN
          FROM app.Lesson WHERE LessonId = @LessonId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
+    DECLARE @OldActionPersonId INT, @OldAction NVARCHAR(255), @OldLoggedPersonId INT, @OldLogged NVARCHAR(255);
+    SELECT @OldActionPersonId = ActionOwnerPersonId, @OldAction = ActionOwner,
+           @OldLoggedPersonId = LoggedByPersonId, @OldLogged = LoggedBy
+    FROM app.Lesson WHERE LessonId = @LessonId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ActionOwnerPersonId OUTPUT, @Text = @ActionOwner OUTPUT, @ActorUserId = @ActorUserId,
+         @StoredPersonId = @OldActionPersonId, @StoredText = @OldAction, @KeepText = 1;
+    EXEC internal.usp_Person_AssertPick @PersonId = @LoggedByPersonId OUTPUT, @Text = @LoggedBy OUTPUT, @ActorUserId = @ActorUserId,
+         @StoredPersonId = @OldLoggedPersonId, @StoredText = @OldLogged, @KeepText = 1;
+
     UPDATE app.Lesson SET
+        ActionOwnerPersonId = @ActionOwnerPersonId,
+        LoggedByPersonId = @LoggedByPersonId,
         StageId          = @StageId,
         DateLogged       = @DateLogged,
         LoggedBy         = TRIM(@LoggedBy),
@@ -130,6 +143,8 @@ BEGIN
              FROM app.Lesson WHERE LessonId = @LessonId
              FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
 
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.Lesson', @EntityId = @LessonId;
+
     COMMIT;
 
     SELECT l.LessonId,
@@ -152,7 +167,9 @@ BEGIN
            l.ActionStatus,
            l.CreatedAtUtc,
            l.UpdatedAtUtc,
-           CAST(l.RowVer AS BIGINT) AS RowVer
+           CAST(l.RowVer AS BIGINT) AS RowVer,
+           l.ActionOwnerPersonId,
+           l.LoggedByPersonId
     FROM app.Lesson AS l
     LEFT JOIN app.ProjectStage s ON s.StageId = l.StageId AND s.IsDeleted = 0
     LEFT JOIN app.RiskIssue r ON r.RiskIssueId = l.RiskIssueId AND r.IsDeleted = 0

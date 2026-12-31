@@ -6,6 +6,7 @@ import { useId, useState, useTransition } from "react";
 import { useAnnouncer } from "@/components/ui/announcer";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
+import { Field } from "@/components/ui/form/field";
 import { Select } from "@/components/ui/form/inputs";
 import { useUnsavedPart } from "@/components/ui/form/unsaved-scope";
 import { useToast } from "@/components/ui/toast";
@@ -13,7 +14,9 @@ import { PANEL_BODY, PANEL_SHELL } from "@/components/ui/panel-styles";
 import { actions, app, feedback } from "@/lib/messages/common";
 import { meetings } from "@/lib/messages/meetings";
 import { stakeholders } from "@/lib/messages/projects";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { StakeholderQuickCreate } from "@/modules/stakeholders/components/stakeholder-quick-create";
+import { TeamMemberAdder } from "@/modules/stakeholders/components/team-member-adder";
 import { getLastMeetingAttendeesAction, setParticipantsAction } from "../actions";
 import type { MeetingRoster, RosterEntry } from "../schemas/meeting";
 import {
@@ -158,10 +161,10 @@ export function ParticipantsPanel({
     setChoices((current) => choose(current, entry, "none"));
   };
 
-  const addGuest = (name: string, organization: string): string | null => {
+  const addGuest = (name: string, organization: string, personId: string): string | null => {
     const problem = guestProblem(entries, name, organization);
     if (problem) return M.guestProblem[problem];
-    const draft = guestEntry(name, organization);
+    const draft = guestEntry(name, organization, { GuestPersonId: Number(personId) || undefined });
     setDrafts((current) => [...current, draft]);
     setChoices((current) => choose(current, draft, "attended"));
     announce(M.guestAdded(draft.Label));
@@ -201,7 +204,7 @@ export function ParticipantsPanel({
           if (!existingLabels.has(att.Label.toLowerCase())) {
             const [name, ...orgParts] = att.Label.split(" - ");
             const org = orgParts.join(" - ");
-            const draft = guestEntry(name.trim(), org.trim());
+            const draft = guestEntry(name.trim(), org.trim(), { CarriedOver: true });
             nextDrafts.push(draft);
             nextChoices = choose(nextChoices, draft, "attended");
             existingLabels.add(att.Label.toLowerCase());
@@ -319,7 +322,9 @@ export function ParticipantsPanel({
               type="button"
               variant="secondary"
               onClick={() => {
-                const el = document.getElementById(`${searchId}-guest-name`);
+                const el = document.querySelector<HTMLInputElement>(
+                  `[id="${searchId}-guest-name"] input[role="combobox"], [id="${searchId}-guest-name"] input[name]:not([type="hidden"])`,
+                );
                 el?.focus();
                 el?.scrollIntoView({ behavior: "smooth", block: "center" });
               }}
@@ -345,6 +350,14 @@ export function ParticipantsPanel({
                 + {M.member}
               </Link>
             )}
+            <TeamMemberAdder
+              projectId={projectId}
+              onAdded={(stakeholderId) => {
+                setNewMember(stakeholderId);
+                router.refresh();
+                notifySaved();
+              }}
+            />
           </div>
         ) : null}
       </div>
@@ -484,19 +497,24 @@ function GuestForm({
   onAdd,
 }: {
   idPrefix?: string;
-  onAdd: (name: string, organization: string) => string | null;
+  onAdd: (name: string, organization: string, personId: string) => string | null;
 }) {
   const generatedId = useId();
   const id = idPrefix ? `${idPrefix}-guest` : generatedId;
   const [name, setName] = useState("");
+  const [personId, setPersonId] = useState("");
+  // The picker keeps its own text; a new key empties it for the next guest.
+  const [added, setAdded] = useState(0);
   const [organization, setOrganization] = useState("");
   const [error, setError] = useState<string | null>(null);
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const problem = onAdd(name, organization);
+    const problem = onAdd(name, organization, personId);
     setError(problem);
     if (problem) return;
     setName("");
+    setPersonId("");
+    setAdded((n) => n + 1);
     setOrganization("");
   };
   return (
@@ -517,21 +535,19 @@ function GuestForm({
         </p>
       </div>
       <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-name`} className="text-sm text-ink">
-            {M.guestName}
-          </label>
-          <input
-            id={`${id}-name`}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={255}
-            autoComplete="off"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? `${id}-error` : undefined}
-            data-testid="guest-name"
-            className={INPUT}
-          />
+        <div id={`${id}-name`} data-testid="guest-name">
+          <Field label={M.guestName} name="guestName">
+            <PersonPicker
+              key={added}
+              personIdName="guestPersonId"
+              textName="guestName"
+              keepName
+              onValue={(text, picked) => {
+                setName(text);
+                setPersonId(picked);
+              }}
+            />
+          </Field>
         </div>
         <div className="flex flex-col gap-1">
           <label htmlFor={`${id}-organization`} className="text-sm text-ink">

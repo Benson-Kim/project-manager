@@ -14,6 +14,7 @@ import { toDateInput } from "@/lib/format";
 import { errors } from "@/lib/messages/common";
 import { risksIssues } from "@/lib/messages/projects";
 import { notifySaved } from "@/lib/cross-window";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { linkRiskIssueDecisionAction } from "../actions";
 import { chooseBoardDecision, savedBoardDecision } from "../schemas/board-decision-form";
 import { linkRiskIssueDecisionInput, type RiskIssueRow } from "../schemas/risk-issue";
@@ -206,12 +207,17 @@ export function BoardDecisionPanel({
         </Field>
 
         <Field label={risksIssues.approvedBy} name="approvedBy" errors={form.errors.approvedBy}>
-          <Input
-            name="approvedBy"
-            maxLength={255}
-            value={values.approvedBy}
-            onChange={(e) => {
-              const approvedBy = e.target.value;
+          <PersonPicker
+            key={`${fromServerKey}:${values.decisionId}`}
+            personIdName="approvedByPersonId"
+            textName="approvedBy"
+            defaultPersonId={
+              values.approvedBy === (item.ApprovedBy ?? "") ? item.ApprovedByPersonId : null
+            }
+            defaultPersonName={values.approvedBy}
+            defaultText={values.approvedBy}
+            keepName
+            onValue={(approvedBy) => {
               setValues((prev) => ({ ...prev, approvedBy }));
               setIsDirty(true);
             }}

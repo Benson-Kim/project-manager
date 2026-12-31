@@ -12,7 +12,8 @@ import { rowAllows } from "@/lib/auth/actor-access";
 import type { ListLayout } from "@/lib/list-layout";
 import type { ViewMode } from "@/lib/list-params";
 import { questionsAnswers } from "@/lib/messages/projects";
-import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import { personColumn } from "@/modules/people/components/person-cell";
+import { personCellSaver, pickedPeople } from "@/modules/people/schemas/person-ref";
 import { createQuestionAnswerAction, updateQuestionAnswerAction } from "../actions";
 import type { QuestionAnswerListRow, QuestionAnswerRow } from "../schemas/question-answer";
 import { QUESTION_ASSIGNED_TO, questionAnswerFormValues } from "../schemas/question-answer-form";
@@ -60,12 +61,10 @@ export const questionAnswerColumns: DataViewColumn<Row>[] = [
     value: (r) => r.Priority,
     placeholder: P.priority,
   }),
-  textColumn({
+  personColumn(QUESTION_ASSIGNED_TO, {
     key: "AssignedTo",
     header: questionsAnswers.assignedTo,
     priority: 2,
-    field: QUESTION_ASSIGNED_TO.field,
-    value: QUESTION_ASSIGNED_TO.label,
     placeholder: P.assignedTo,
     maxLength: 255,
   }),
@@ -146,7 +145,10 @@ export function QuestionsAnswersView({
         addRow: canCreate
           ? {
               add: (values) =>
-                createQuestionAnswerAction({ ...values, projectId: String(projectId) }),
+                createQuestionAnswerAction({
+                  ...pickedPeople(values, QUESTION_ASSIGNED_TO),
+                  projectId: String(projectId),
+                }),
             }
           : undefined,
       }}

@@ -55,6 +55,8 @@ export const ASSIGNED_ENTITIES = [
   "DailyActivity",
   "ParkingLotItem",
   "QuestionAnswer",
+  "FollowOnAction",
+  "Lesson",
   "ResponsibilityAssignment",
 ] as const;
 
@@ -79,6 +81,8 @@ const SEGMENT: Record<AssignedEntity, { segment: string; param: string | null }>
   DailyActivity: { segment: "daily-activities", param: "id" },
   ParkingLotItem: { segment: "parking-lot", param: "id" },
   QuestionAnswer: { segment: "questions-answers", param: "id" },
+  FollowOnAction: { segment: "governance/benefits", param: null },
+  Lesson: { segment: "governance/lessons", param: null },
   ResponsibilityAssignment: { segment: "responsibility", param: null },
 };
 

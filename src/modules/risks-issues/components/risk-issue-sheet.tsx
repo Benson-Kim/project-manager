@@ -483,7 +483,15 @@ export function RiskIssueSheet({
                       name="raisedBy"
                       errors={form.errors.raisedBy}
                     >
-                      <Input name="raisedBy" maxLength={255} defaultValue={item?.RaisedBy ?? ""} />
+                      <PersonPicker
+                        personIdName="raisedByPersonId"
+                        textName="raisedBy"
+                        defaultPersonId={item?.RaisedByPersonId}
+                        defaultPersonName={item?.RaisedBy}
+                        defaultText={item?.RaisedBy}
+                        keepName
+                        onSelect={canEdit ? () => setIsDirty(true) : undefined}
+                      />
                     </Field>
 
                     <Field
@@ -491,10 +499,14 @@ export function RiskIssueSheet({
                       name="reportAuthor"
                       errors={form.errors.reportAuthor}
                     >
-                      <Input
-                        name="reportAuthor"
-                        maxLength={255}
-                        defaultValue={item?.ReportAuthor ?? ""}
+                      <PersonPicker
+                        personIdName="reportAuthorPersonId"
+                        textName="reportAuthor"
+                        defaultPersonId={item?.ReportAuthorPersonId}
+                        defaultPersonName={item?.ReportAuthor}
+                        defaultText={item?.ReportAuthor}
+                        keepName
+                        onSelect={canEdit ? () => setIsDirty(true) : undefined}
                       />
                     </Field>
                   </div>

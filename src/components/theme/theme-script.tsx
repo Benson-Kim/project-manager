@@ -2,12 +2,13 @@
 
 import { useSyncExternalStore } from "react";
 import { sidebarInitScript } from "@/components/shell/sidebar-state";
+import { projectPanelInitScript } from "@/modules/governance/components/project-panel-state";
 import { themeInitScript } from "./theme-provider";
 
 const subscribe = () => () => {};
 
-/** Everything html needs before first paint: the theme, then the sidebar's state. */
-export const prePaintScript = themeInitScript + sidebarInitScript;
+/** Everything html needs before first paint: the theme, the sidebar, the dashboard's panel. */
+export const prePaintScript = themeInitScript + sidebarInitScript + projectPanelInitScript;
 
 /**
  * The pre-paint theme script, rendered only into the server HTML: the browser

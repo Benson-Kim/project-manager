@@ -1,7 +1,8 @@
 -- usp_Todo_BuildFromChecklist — the "Create to-do" button of a checklist row (ADR-0066).
 -- Copies the row's title -> TodoItem, and the first date the row holds (in column order) -> DueDate;
 --   ProjectId is the checklist's. The cell keeps the to-do, so a second press finds the first
---   instead of adding another; when that to-do was deleted, the press makes a new one.
+--   instead of adding another; when that to-do was deleted, the press makes a new one. The to-do
+--   belongs to the row's assignee when their stakeholder is linked to a person.
 -- Access: Contributor + todo-items:create on the checklist's project (the row is read under it).
 -- THROW 50001 NOT_FOUND  : the row or the column is gone.
 -- THROW 50004 VALIDATION : the column is not a to-do button.
@@ -59,10 +60,15 @@ BEGIN
               AND c.DateValue IS NOT NULL
             ORDER BY col.SortOrder, col.ChecklistColumnId);
 
-        INSERT INTO app.TodoItem ([ProjectId], [TodoItem], [DueDate], [Status], CreatedBy)
-        VALUES (@ProjectId, LEFT(@Title, 255), @Due, N'Not Started', @ActorUserId);
+        DECLARE @HolderId INT, @Holder NVARCHAR(255);
+        SELECT @HolderId = PersonId, @Holder = DisplayName
+        FROM dbo.ufn_TodoItem_SourcePerson(N'app.ChecklistItem', @ChecklistItemId);
+
+        INSERT INTO app.TodoItem ([ProjectId], [TodoItem], [DueDate], [Status], AssigneePersonId, [Assignee], CreatedBy)
+        VALUES (@ProjectId, LEFT(@Title, 255), @Due, N'Not Started', @HolderId, @Holder, @ActorUserId);
         DECLARE @TodoId INT = SCOPE_IDENTITY();
         EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @TodoId;
+        EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @TodoId;
 
         UPDATE app.ChecklistCell SET TodoItemId = @TodoId, UpdatedAtUtc = SYSUTCDATETIME(), UpdatedBy = @ActorUserId
         WHERE ChecklistItemId = @ChecklistItemId AND ChecklistColumnId = @ChecklistColumnId;
@@ -77,7 +83,7 @@ BEGIN
         VALUES (@ActorUserId, @ProjectId, N'BuildFromChecklist', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
                 NULLIF(LEFT(LTRIM(RTRIM(@Title)), 255), N''),
                 (SELECT @TodoId AS TodoItemId, @ProjectId AS ProjectId, LEFT(@Title, 255) AS TodoItem,
-                        @Due AS DueDate, N'Not Started' AS [Status]
+                        @Due AS DueDate, N'Not Started' AS [Status], @HolderId AS AssigneePersonId
                  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER));
         INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
         VALUES (@ActorUserId, @ProjectId, N'Update', N'app.ChecklistCell',

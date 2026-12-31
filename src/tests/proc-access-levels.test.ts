@@ -200,6 +200,8 @@ const VERBS: Record<string, string> = {
 
 /** Procs that legitimately call no access helper, and why. */
 const EXEMPT: Record<string, string> = {
+  usp_TodoItem_FollowSource:
+    "internal: runs inside internal.usp_Assignment_SyncRecord, in a source save that checked access",
   usp_Project_GetCreateRoom:
     "tells the actor whether they may create one more project: about themselves, names no project",
   usp_TodoItem_AssertSlot:
@@ -463,11 +465,28 @@ const procs: Proc[] = Object.keys(MODULES).flatMap((folder) =>
 const entityOf = (folder: string) =>
   folder.replace(/(^|-)(\w)/g, (_, __, c: string) => c.toUpperCase());
 
+/** Writes a level below the register's own: each entry is the one check the proc must make. */
+const BELOW_REGISTER: Record<string, { entity: string; level: string; permission: string }> = {
+  // Only offered to those who may then pick, so nobody is shown a choice that is refused.
+  usp_Stakeholder_ListTeamCandidates: {
+    entity: "Project",
+    level: "Contributor",
+    permission: "stakeholders:read",
+  },
+  // A Contributor picking a team member for a record: adds that member and nobody else.
+  usp_Stakeholder_EnsureForMember: {
+    entity: "Project",
+    level: "Contributor",
+    permission: "stakeholders:read",
+  },
+};
+
 /**
  * Procs whose name does not say their permission. A link belongs to its requirement, so adding
  * or removing one edits that requirement, as saving its links through usp_Requirement_Update does.
  */
 const VERB_BY_PROC: Record<string, string> = {
+  usp_Stakeholder_GetTeamCandidate: "create",
   // A note joins or leaves a shelf: the note itself is changed, nothing is made or removed.
   usp_Note_MoveToNotebook: "update",
   // Raising a comment on a page, or replying to one, changes the page it hangs on.
@@ -522,6 +541,7 @@ const VERB_BY_PROC: Record<string, string> = {
   // Viewer on the charter; each metric block is gated by ufn_Permission_CanRead inside.
   usp_Project_HealthSummary: "read",
   usp_Project_HealthCauses: "read",
+  usp_Project_SectionMarkers: "read",
   // Capturing a baseline makes a new snapshot of the plan.
   usp_ProjectBaseline_Capture: "create",
   // Budget control (migration 132): syncing rewrites linked lines' amounts; the reconciliation
@@ -584,7 +604,13 @@ describe("stored procedure access levels match rbac.ts (ADR-0021)", () => {
 
   it.each(
     procs
-      .filter((p) => !(p.name in EXEMPT) && !(p.name in CROSS_SCOPE) && !(p.name in CREATOR_DELETE))
+      .filter(
+        (p) =>
+          !(p.name in EXEMPT) &&
+          !(p.name in CROSS_SCOPE) &&
+          !(p.name in CREATOR_DELETE) &&
+          !(p.name in BELOW_REGISTER),
+      )
       .map((p) => [p.name, p] as const),
   )("%s demands the level requiredLevel() gives the UI", (name, proc) => {
     const verb = verbOf(name);
@@ -611,6 +637,7 @@ describe("read checks name their permission for per-person read denials", () => 
       !(p.name in EXEMPT) &&
       !(p.name in CROSS_SCOPE) &&
       !(p.name in CREATOR_DELETE) &&
+      !(p.name in BELOW_REGISTER) &&
       verbOf(p.name) === "read",
   );
 
@@ -640,6 +667,7 @@ describe("write checks name their permission for per-person overrides (ADR-0024)
       !(p.name in EXEMPT) &&
       !(p.name in CROSS_SCOPE) &&
       !(p.name in CREATOR_DELETE) &&
+      !(p.name in BELOW_REGISTER) &&
       verbOf(p.name) !== "read",
   );
 
@@ -711,6 +739,18 @@ describe("a cross-scope proc asks every scope it crosses (ADR-0038 decision 23)"
     },
   );
 
+  it.each(Object.entries(BELOW_REGISTER))("%s makes exactly its one check", (name, want) => {
+    const source = procs.find((p) => p.name === name)?.source ?? "";
+    const calls = [...source.matchAll(WHOLE_CALL)].map(([call]) => call);
+    expect(calls, name).toHaveLength(1);
+    for (const fragment of [
+      `dbo.usp_${want.entity}_AssertAccess`,
+      `@MinLevel = N'${want.level}'`,
+      `@Permission = N'${want.permission}'`,
+    ])
+      expect(calls[0], name).toContain(fragment);
+  });
+
   it("registers every proc whose checks disagree with each other", () => {
     // The generic rule reads one level per proc. Any proc that asks two different levels must be
     // registered above, or it would pass that rule by accident on whichever call it reads first.
@@ -758,7 +798,7 @@ const UNSCOPED: Record<string, string> = {
     "the app-wide people directory (ADR-0083, ADR-0089): reads masked per actor, project membership resolved through ufn_AccessLevel_Resolve; writes Admin, project Manager or whoever added a person with no account, an account's person only through Users",
   "project-permission": "per-person overrides; it asserts the project itself",
   resource:
-    "workload across the actor's readable projects; a named project asserts Viewer, and demand on any other project is only summed into one unnamed row",
+    "workload across the actor's readable projects; a named project asserts Viewer, and work on any other project is only summed and counted in one unnamed row",
   "governance-settings":
     "the one row of workspace governance settings and the PRINCE2 dropdown presets, which belong to no project: usp_GovernanceSettings_Get serves any signed-in account, and usp_GovernanceSettings_Update and usp_Governance_ApplyPrince2Presets check the Admin role themselves, as the dropdown lists and the link rules do",
   role: "the reference list of roles, holding no project's rows",

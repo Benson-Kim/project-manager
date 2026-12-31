@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   createPerson,
   listPeople,
+  listPersonChoices,
   managesAnyProject,
   mergePeople,
   offboardPerson,
@@ -29,6 +30,14 @@ export const listPeopleAction = action({
   permission: "people:read",
   licence: "read",
   handler: (input, ctx) => listPeople(input, ctx.session.userId),
+});
+
+export const listPersonChoicesAction = action({
+  name: "people.choices",
+  schema: z.object({}),
+  permission: "people:read",
+  licence: "read",
+  handler: (_input, ctx) => listPersonChoices(ctx.session.userId),
 });
 
 /**

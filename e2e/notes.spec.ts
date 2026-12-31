@@ -588,7 +588,7 @@ test("the document panel records the owner, status and tags of a notebook", asyn
   await rename(page, unique);
 
   await page.getByTestId("note-info").click();
-  await page.getByTestId("note-owner").fill("Amina");
+  await page.getByTestId("note-owner").getByRole("combobox").fill("Amina");
   await page.getByTestId("note-status").selectOption("in-review");
   await page.getByTestId("note-tags").fill("budget");
   await page.getByTestId("note-tags").press("Enter");
@@ -596,7 +596,9 @@ test("the document panel records the owner, status and tags of a notebook", asyn
 
   await page.reload();
   await page.getByTestId("note-info").click();
-  await expect(page.getByTestId("note-owner")).toHaveValue("Amina", { timeout: 15_000 });
+  await expect(page.getByTestId("note-owner").getByRole("combobox")).toHaveValue("Amina", {
+    timeout: 15_000,
+  });
   await expect(page.getByTestId("note-status")).toHaveValue("in-review");
   await expect(page.getByText("#budget")).toBeVisible();
 });

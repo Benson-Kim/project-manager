@@ -230,6 +230,7 @@ export async function updateNote(input: UpdateNoteValues, actorUserId: number): 
     NoteId: input.noteId,
     Title: input.title,
     OwnerName: input.ownerName,
+    OwnerPersonId: input.ownerPersonId ?? null,
     StatusKey: input.status,
     TargetDate: input.targetDate,
     TagsJson: input.tags.length ? JSON.stringify(input.tags) : null,

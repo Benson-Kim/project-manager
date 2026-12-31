@@ -608,17 +608,19 @@ export function ProjectForm({
               >
                 <Input name="financingSource" defaultValue={project?.FinancingSource ?? ""} />
               </Field>
-              <Field
-                label={projectsMessages.financingCost}
-                name="financingCost"
-                errors={form.errors.financingCost}
-              >
-                <Input
+              <div id="charter-estimate" className="scroll-mt-20">
+                <Field
+                  label={projectsMessages.financingCost}
                   name="financingCost"
-                  inputMode="decimal"
-                  defaultValue={project?.FinancingCost ?? ""}
-                />
-              </Field>
+                  errors={form.errors.financingCost}
+                >
+                  <Input
+                    name="financingCost"
+                    inputMode="decimal"
+                    defaultValue={project?.FinancingCost ?? ""}
+                  />
+                </Field>
+              </div>
               <Field
                 label={projectsMessages.recurrentCost}
                 name="recurrentCost"

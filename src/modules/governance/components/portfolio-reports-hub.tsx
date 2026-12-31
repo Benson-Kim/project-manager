@@ -18,6 +18,8 @@ import type { PortfolioProjectRow } from "../schemas/portfolio";
 import type { PortfolioReport, PortfolioStageHealth } from "../schemas/report";
 import {
   PORTFOLIO_SORTS,
+  isOpenProject,
+  listedProjects,
   matchesProject,
   sortPortfolio,
   type PortfolioSort,
@@ -67,14 +69,17 @@ export function PortfolioHealthView({
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<PortfolioSort>("health");
+  const [withFinished, setWithFinished] = useState(false);
+  const listed = useMemo(() => listedProjects(rows, withFinished), [rows, withFinished]);
   const shown = useMemo(
     () =>
       sortPortfolio(
-        rows.filter((row) => matchesProject(row, query)),
+        listed.filter((row) => matchesProject(row, query)),
         sort,
       ),
-    [rows, query, sort],
+    [listed, query, sort],
   );
+  const anyFinished = rows.some((row) => !isOpenProject(row));
 
   if (rows.length === 0) return <p className="text-sm text-ink-muted">{P.empty}</p>;
 
@@ -98,9 +103,27 @@ export function PortfolioHealthView({
             </Select>
           </Field>
         </div>
+        {anyFinished ? (
+          <label className="flex min-h-control cursor-pointer items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={withFinished}
+              onChange={(e) => setWithFinished(e.target.checked)}
+              data-testid="show-finished"
+              className="size-4 accent-accent"
+            />
+            {H.showFinished}
+          </label>
+        ) : null}
       </div>
       {shown.length === 0 ? (
-        <p className="text-sm text-ink-muted">{P.emptySearch}</p>
+        <p className="text-sm text-ink-muted">
+          {listed.length === 0 && !query.trim()
+            ? P.noOpen
+            : anyFinished && !withFinished
+              ? P.emptySearchOpen
+              : P.emptySearch}
+        </p>
       ) : (
         <PortfolioTable rows={shown} caption={H.tabs.portfolioHealth} testId="portfolio-table" />
       )}

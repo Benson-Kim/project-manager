@@ -9,6 +9,10 @@
 --   person; without it the row joins the person who holds its email, or a new person is made from
 --   its name and email. A person has at most one live stakeholder row per project: named
 --   explicitly, a second one is DUPLICATE 50005; matched by email, the row is left unlinked.
+-- With no @PersonId and no email, the name of someone on the project's team is refused
+-- (DUPLICATE 50005): they are picked from the list, never matched by name.
+-- @PersonId must be someone the actor sees in the directory, and an email held by another person
+-- is refused (DUPLICATE 50005), so nothing is linked or overwritten by a mismatch.
 -- Power, Interest and Stance (migration 066) place the row on the stakeholder matrix: 0 to 100,
 --   and one of the five stances (VALIDATION 50004). NULL leaves it unplaced or unset.
 USE ProjectManager;
@@ -72,15 +76,53 @@ BEGIN
     DECLARE @Email NVARCHAR(320) = NULLIF(LTRIM(RTRIM(@EmailAddress)), N'');
     IF @PersonId IS NOT NULL
     BEGIN
-        IF NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @PersonId AND IsDeleted = 0)
+        DECLARE @ActorRole NVARCHAR(50);
+        EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+        IF NOT EXISTS (SELECT 1 FROM dbo.ufn_Person_Directory(@ActorRole, @ActorUserId) WHERE PersonId = @PersonId)
             THROW 50004, N'VALIDATION:Choose someone from the people directory', 1;
+        IF @Email IS NOT NULL AND EXISTS (SELECT 1 FROM app.Person WITH (UPDLOCK, HOLDLOCK)
+                                          WHERE Email = @Email AND IsDeleted = 0 AND PersonId <> @PersonId)
+            THROW 50005, N'DUPLICATE:EMAIL_OF_ANOTHER_PERSON', 1;
         IF EXISTS (SELECT 1 FROM app.Stakeholder WITH (UPDLOCK, HOLDLOCK)
                    WHERE ProjectId = @ProjectId AND PersonId = @PersonId AND IsDeleted = 0)
-            THROW 50005, N'DUPLICATE:That person is already a stakeholder of this project', 1;
+            THROW 50005, N'DUPLICATE:ALREADY_STAKEHOLDER', 1;
     END
     ELSE
     BEGIN
         DECLARE @Matched INT = NULL;
+        DECLARE @NewName NVARCHAR(200) = NULL;
+        IF @Email IS NULL
+        BEGIN
+            DECLARE @Typed NVARCHAR(511) =
+                LTRIM(RTRIM(CONCAT(LTRIM(RTRIM(@FirstName)), N' ', LTRIM(RTRIM(ISNULL(@LastName, N''))))));
+            DECLARE @Namesake INT =
+                (SELECT TOP (1) t.PersonId FROM dbo.ufn_Project_TeamPeople(@ProjectId) AS t
+                 WHERE @Typed IN (LTRIM(RTRIM(t.DisplayName)), LTRIM(RTRIM(t.PersonName)))
+                 ORDER BY t.PersonId);
+            IF @Namesake IS NOT NULL
+            BEGIN
+                DECLARE @Actor NVARCHAR(50);
+                EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @Actor OUTPUT;
+                IF EXISTS (SELECT 1 FROM app.Stakeholder
+                           WHERE ProjectId = @ProjectId AND PersonId = @Namesake AND IsDeleted = 0)
+                   AND EXISTS (SELECT 1 FROM dbo.ufn_Permission_CanRead(@Actor, @ActorUserId, @ProjectId, N'stakeholders')
+                               WHERE CanRead = 1)
+                    THROW 50005, N'DUPLICATE:ALREADY_STAKEHOLDER', 1;
+                THROW 50005, N'DUPLICATE:ON_PROJECT_TEAM', 1;
+            END;
+        END;
+        IF @Email IS NULL
+        BEGIN
+            -- One visible person of the name is them; two are refused so the user picks.
+            DECLARE @ByName INT, @Name NVARCHAR(MAX) = @Typed;
+            EXEC internal.usp_Person_AssertPick @PersonId = @ByName OUTPUT, @Text = @Name OUTPUT,
+                 @ActorUserId = @ActorUserId, @KeepText = 1;
+            IF @ByName IS NOT NULL
+               AND EXISTS (SELECT 1 FROM app.Stakeholder WITH (UPDLOCK, HOLDLOCK)
+                           WHERE ProjectId = @ProjectId AND PersonId = @ByName AND IsDeleted = 0)
+                THROW 50005, N'DUPLICATE:ALREADY_STAKEHOLDER', 1;
+            SET @Matched = @ByName;
+        END;
         IF @Email IS NOT NULL
             SELECT @Matched = PersonId FROM app.Person WITH (UPDLOCK, HOLDLOCK)
             WHERE Email = @Email AND IsDeleted = 0;
@@ -92,6 +134,7 @@ BEGIN
         END
         ELSE
         BEGIN
+            SET @NewName = LEFT(LTRIM(RTRIM(CONCAT(LTRIM(RTRIM(@FirstName)), N' ', LTRIM(RTRIM(ISNULL(@LastName, N'')))))), 200);
             DECLARE @NewPerson TABLE (PersonId INT NOT NULL, DisplayName NVARCHAR(200) NOT NULL);
             INSERT INTO app.Person (DisplayName, Email, CreatedBy)
             OUTPUT inserted.PersonId, inserted.DisplayName INTO @NewPerson
@@ -109,6 +152,10 @@ BEGIN
     VALUES (@ProjectId, @FirstName, @LastName, @DepartmentOrganization, @ProjectRole, @RoleDescription, @PhoneNumber, @PhoneExt, @Mobile, @EmailAddress, @PhysicalLocation, @OrgTitle, @CommunicationPreference, @EngagementLevel, @CommunicationPurpose, @KeyMessageStrategy, @CommunicationFrequency, @AdditionalNotes, @Power, @Interest, @Stance, @PersonId, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
+
+    -- Records already naming someone who is new to the directory are theirs now.
+    IF @NewName IS NOT NULL
+        EXEC internal.usp_Person_LinkNames @ActorUserId = @ActorUserId, @Name = @NewName;
 
     INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, @ProjectId, N'Create', N'app.Stakeholder', CAST(@Id AS NVARCHAR(64)),

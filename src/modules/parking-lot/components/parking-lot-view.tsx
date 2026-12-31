@@ -2,7 +2,7 @@
 
 import { listColumn, textColumn } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
-import { addUndo, formCellSaver } from "@/components/ui/data-view/datasheet";
+import { addUndo } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
 import { ListBadge } from "@/components/ui/lookup-lists";
 import { useListUrlState } from "@/components/ui/data-view/use-list-url-state";
@@ -23,7 +23,9 @@ import {
   type ParkingLotItemListRow,
   type ParkingLotItemRow,
 } from "../schemas/parking-lot-item";
-import { parkingLotItemFormValues } from "../schemas/parking-lot-item-form";
+import { personColumn } from "@/modules/people/components/person-cell";
+import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import { PARKING_LOT_OWNER, parkingLotItemFormValues } from "../schemas/parking-lot-item-form";
 import { ParkingLotToolbar } from "./parking-lot-toolbar";
 
 type Row = ParkingLotItemListRow;
@@ -54,12 +56,10 @@ const columns: DataViewColumn<Row>[] = [
       </span>
     ),
   }),
-  textColumn({
+  personColumn(PARKING_LOT_OWNER, {
     key: "Owner",
     header: parkingLot.owner,
     priority: 2,
-    field: "owner",
-    value: (r) => r.Owner,
     placeholder: P.owner,
     maxLength: 255,
   }),
@@ -78,9 +78,10 @@ const columns: DataViewColumn<Row>[] = [
 ];
 
 /** Datasheet edits go through the same update action as the Sheet (ADR-0023). */
-const saveCell = formCellSaver<Row, ParkingLotItemRow>(
+const saveCell = personCellSaver<Row, ParkingLotItemRow>(
   parkingLotItemFormValues,
   updateParkingLotItemAction,
+  { rowId: (row) => row.ParkingLotItemId, cells: [PARKING_LOT_OWNER] },
 );
 const canEditRow = rowAllows("parking-lot:update");
 

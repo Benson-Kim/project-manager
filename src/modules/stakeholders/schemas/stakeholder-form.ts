@@ -2,6 +2,7 @@ import { z } from "zod";
 import { formText, type FormValues } from "@/components/ui/data-view/datasheet";
 import { listChoice } from "@/lib/lookup-lists";
 import { messages } from "@/lib/messages";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 import { isStance } from "../matrix";
 import type { StakeholderRow } from "./stakeholder";
 
@@ -75,11 +76,16 @@ export const stakeholderFormSchema = z.object({
   power: scoreText.optional().transform((v) => v ?? null),
   interest: scoreText.optional().transform((v) => v ?? null),
   stance: stanceText.optional().transform((v) => v ?? null),
+  personId: z
+    .string()
+    .optional()
+    .transform((v) => (v ? Number(v) : null))
+    .pipe(z.number({ error: stakeholdersMessages.pickNotSaved }).int().positive().nullable()),
 });
 
 export type StakeholderFormValues = z.output<typeof stakeholderFormSchema>;
 
-export const updateStakeholderFormSchema = stakeholderFormSchema.extend({
+export const updateStakeholderFormSchema = stakeholderFormSchema.omit({ personId: true }).extend({
   stakeholderId: z.coerce.number().int().positive(),
   rowVer: z.coerce.number().int().nonnegative(),
   ...placeFields,
@@ -93,6 +99,7 @@ export function stakeholderFormValues(row: StakeholderRow): FormValues {
     stakeholderId: String(row.StakeholderId),
     rowVer: String(row.RowVer),
     projectId: String(row.ProjectId),
+    personId: row.PersonId ? String(row.PersonId) : "",
     firstName: row.FirstName,
     lastName: formText(row.LastName),
     departmentOrganization: formText(row.DepartmentOrganization),

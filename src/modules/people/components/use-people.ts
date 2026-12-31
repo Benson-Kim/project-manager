@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { listPeopleAction } from "../actions";
-import type { Person } from "../schemas/person";
+import { listPersonChoicesAction } from "../actions";
+import type { PersonOption } from "../schemas/person-ref";
 
-let inFlight: Promise<Person[] | null> | null = null;
+let inFlight: Promise<PersonOption[] | null> | null = null;
 
 /** One read for every picker that mounts together, so a form with two of them asks once. */
-function readDirectory(): Promise<Person[] | null> {
-  inFlight ??= listPeopleAction({ includeInactive: true })
+function readDirectory(): Promise<PersonOption[] | null> {
+  inFlight ??= listPersonChoicesAction({})
     .then((result) => (result.ok ? result.data : null))
     .catch(() => null)
     .finally(() => {
@@ -18,14 +18,17 @@ function readDirectory(): Promise<Person[] | null> {
 }
 
 /** The directory for a picker: null until it has loaded, or when it could not be read. */
-export function usePeople(given?: readonly Person[]): {
-  people: readonly Person[] | null;
+export function usePeople(
+  given?: readonly PersonOption[],
+  wanted = true,
+): {
+  people: readonly PersonOption[] | null;
   failed: boolean;
 } {
-  const [read, setRead] = useState<readonly Person[] | null>(null);
+  const [read, setRead] = useState<readonly PersonOption[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (given) return;
+    if (given || !wanted) return;
     let live = true;
     void readDirectory().then((people) => {
       if (!live) return;
@@ -35,6 +38,6 @@ export function usePeople(given?: readonly Person[]): {
     return () => {
       live = false;
     };
-  }, [given]);
+  }, [given, wanted]);
   return { people: given ?? read, failed };
 }

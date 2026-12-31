@@ -52,18 +52,20 @@ BEGIN
         SignatureText  NVARCHAR(255),
         ApprovalStatus NVARCHAR(20),
         DateOfIssue    NVARCHAR(100),
-        VersionLabel   NVARCHAR(20)
+        VersionLabel   NVARCHAR(20),
+        PersonId       NVARCHAR(100)
     );
 
     INSERT INTO @Raw (ApproverUserId, [Name], Title, SignatureText, ApprovalStatus,
-                      DateOfIssue, VersionLabel)
+                      DateOfIssue, VersionLabel, PersonId)
     SELECT NULLIF(TRIM(j.ApproverUserId), N''),
            TRIM(j.[Name]),
            j.Title,
            j.SignatureText,
            ISNULL(NULLIF(TRIM(j.ApprovalStatus), N''), N'Pending'),
            NULLIF(TRIM(j.DateOfIssue), N''),
-           j.VersionLabel
+           j.VersionLabel,
+           NULLIF(TRIM(j.PersonId), N'')
     FROM OPENJSON(@ApprovalsJson)
          WITH (ApproverUserId NVARCHAR(100) '$.approverUserId',
                [Name]         NVARCHAR(255) '$.name',
@@ -71,11 +73,13 @@ BEGIN
                SignatureText  NVARCHAR(255) '$.signatureText',
                ApprovalStatus NVARCHAR(20)  '$.approvalStatus',
                DateOfIssue    NVARCHAR(100) '$.dateOfIssue',
-               VersionLabel   NVARCHAR(20)  '$.versionLabel') AS j;
+               VersionLabel   NVARCHAR(20)  '$.versionLabel',
+               PersonId       NVARCHAR(100) '$.personId') AS j;
 
     IF EXISTS (SELECT 1 FROM @Raw
                WHERE (ApproverUserId IS NOT NULL
                       AND (TRY_CAST(ApproverUserId AS INT) IS NULL OR TRY_CAST(ApproverUserId AS INT) <= 0))
+                  OR (PersonId IS NOT NULL AND ISNULL(TRY_CAST(PersonId AS INT), 0) <= 0)
                   OR (DateOfIssue IS NOT NULL AND TRY_CAST(DateOfIssue AS DATE) IS NULL))
         THROW 50004, N'VALIDATION:The approvals could not be read', 1;
 
@@ -87,11 +91,12 @@ BEGIN
         SignatureText  NVARCHAR(255),
         ApprovalStatus NVARCHAR(20),
         DateOfIssue    DATE,
-        VersionLabel   NVARCHAR(20)
+        VersionLabel   NVARCHAR(20),
+        PersonId       INT
     );
 
     INSERT INTO @Rows (SortOrder, ApproverUserId, [Name], Title, SignatureText, ApprovalStatus,
-                       DateOfIssue, VersionLabel)
+                       DateOfIssue, VersionLabel, PersonId)
     SELECT r.SortOrder,
            TRY_CAST(r.ApproverUserId AS INT),
            r.[Name],
@@ -99,7 +104,8 @@ BEGIN
            r.SignatureText,
            r.ApprovalStatus,
            TRY_CAST(r.DateOfIssue AS DATE),
-           r.VersionLabel
+           r.VersionLabel,
+           TRY_CAST(r.PersonId AS INT)
     FROM @Raw AS r;
 
     IF EXISTS (SELECT 1 FROM @Rows WHERE NULLIF(TRIM([Name]), N'') IS NULL)
@@ -135,13 +141,60 @@ BEGIN
                 AND a.AccessLevel IS NOT NULL))
         THROW 50004, N'VALIDATION:That approver cannot reach this project', 1;
 
+    DECLARE @Old TABLE (PersonId INT, [Name] NVARCHAR(255));
+    INSERT INTO @Old (PersonId, [Name])
+    SELECT PersonId, [Name] FROM app.GovernanceReportApproval WHERE ReportId = @ReportId;
+
+    DECLARE @Sort INT, @RowName NVARCHAR(255), @Sent INT, @Person INT, @Own BIT;
+    DECLARE listed CURSOR LOCAL STATIC FOR SELECT SortOrder, [Name], PersonId FROM @Rows ORDER BY SortOrder;
+    OPEN listed;
+    FETCH NEXT FROM listed INTO @Sort, @RowName, @Sent;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @Person = @Sent;
+        IF @Person IS NULL
+            SELECT @Person = p.PersonId
+            FROM @Rows AS r
+            JOIN app.Person AS p ON p.UserId = r.ApproverUserId AND p.IsDeleted = 0
+            CROSS APPLY dbo.ufn_Person_NameKey(r.[Name]) AS k
+            WHERE r.SortOrder = @Sort AND p.NameKey = k.NameKey;
+        -- The approver's own person needs no pick, whoever can see them.
+        SET @Own = CASE WHEN @Person IS NOT NULL AND @Sent IS NULL THEN 1 ELSE 0 END;
+
+        DECLARE @StoredId INT, @StoredName NVARCHAR(255), @Held BIT;
+        SELECT @StoredId = NULL, @StoredName = NULL,
+               @Held = CASE WHEN EXISTS (SELECT 1 FROM @Old WHERE PersonId = @Sent) THEN 1 ELSE 0 END;
+        SELECT TOP (1) @StoredId = o.PersonId, @StoredName = o.[Name]
+        FROM @Old AS o
+        CROSS APPLY dbo.ufn_Person_NameKey(o.[Name]) AS was
+        CROSS APPLY dbo.ufn_Person_NameKey(@RowName) AS now
+        WHERE was.NameKey = now.NameKey OR o.PersonId = @Sent
+        ORDER BY CASE WHEN was.NameKey = now.NameKey THEN 0 ELSE 1 END,
+                 CASE WHEN o.PersonId = @Sent THEN 0 ELSE 1 END;
+
+        IF @Own = 0
+            EXEC internal.usp_Person_ResolveListed @PersonId = @Person OUTPUT, @Name = @RowName,
+                 @StoredPersonId = @StoredId, @StoredText = @StoredName, @IdHeld = @Held, @ActorUserId = @ActorUserId;
+
+        UPDATE @Rows SET PersonId = @Person WHERE SortOrder = @Sort;
+        FETCH NEXT FROM listed INTO @Sort, @RowName, @Sent;
+    END;
+    CLOSE listed;
+    DEALLOCATE listed;
+
+    -- An approver row is never linked to some other account's person.
+    UPDATE r SET PersonId = NULL
+    FROM @Rows AS r
+    JOIN app.Person AS p ON p.PersonId = r.PersonId
+    WHERE r.ApproverUserId IS NOT NULL AND p.UserId <> r.ApproverUserId;
+
     DELETE FROM app.GovernanceReportApproval WHERE ReportId = @ReportId;
 
     INSERT INTO app.GovernanceReportApproval
         (ReportId, ApproverUserId, [Name], Title, SignatureText, ApprovalStatus,
-         DateOfIssue, VersionLabel, SortOrder)
+         DateOfIssue, VersionLabel, SortOrder, PersonId)
     SELECT @ReportId, ApproverUserId, [Name], Title, SignatureText, ApprovalStatus,
-           DateOfIssue, VersionLabel, SortOrder
+           DateOfIssue, VersionLabel, SortOrder, PersonId
     FROM @Rows
     ORDER BY SortOrder;
 
@@ -163,7 +216,8 @@ BEGIN
            ApprovalStatus,
            DateOfIssue,
            VersionLabel,
-           SortOrder
+           SortOrder,
+           PersonId
     FROM app.GovernanceReportApproval
     WHERE ReportId = @ReportId
     ORDER BY SortOrder ASC, ApprovalId ASC;

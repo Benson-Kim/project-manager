@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  dateColumn,
-  listColumn,
-  richTextColumn,
-  textColumn,
-} from "@/components/ui/data-view/columns";
+import { dateColumn, listColumn, richTextColumn } from "@/components/ui/data-view/columns";
 import { DataView } from "@/components/ui/data-view/data-view";
 import { addUndo, richContent } from "@/components/ui/data-view/datasheet";
 import type { DataViewColumn } from "@/components/ui/data-view/types";
@@ -20,7 +15,8 @@ import type { ViewMode } from "@/lib/list-params";
 import { app as appMessages } from "@/lib/messages/common";
 import { risksIssues as risksIssuesMessages } from "@/lib/messages/projects";
 import { richTextToPlain } from "@/lib/rich-text/plain-text";
-import { personCellSaver } from "@/modules/people/schemas/person-ref";
+import { personColumn } from "@/modules/people/components/person-cell";
+import { personCellSaver, pickedPeople } from "@/modules/people/schemas/person-ref";
 import { createRiskIssueAction, updateRiskIssueAction, deleteRiskIssueAction } from "../actions";
 import {
   isClosed,
@@ -99,12 +95,10 @@ export const riskIssueColumns: DataViewColumn<Row>[] = [
     value: (r) => r.Probability,
     placeholder: P.probability,
   }),
-  textColumn({
+  personColumn(RISK_ISSUE_OWNER, {
     key: "Owner",
     header: risksIssuesMessages.owner,
     priority: 2,
-    field: RISK_ISSUE_OWNER.field,
-    value: RISK_ISSUE_OWNER.label,
     placeholder: P.owner,
     maxLength: 255,
   }),
@@ -226,7 +220,11 @@ export function RisksIssuesView({
                 (row) =>
                   deleteRiskIssueAction({ riskIssueId: row.RiskIssueId, rowVer: row.RowVer }),
               ),
-              add: (values) => createRiskIssueAction({ ...values, projectId: String(projectId) }),
+              add: (values) =>
+                createRiskIssueAction({
+                  ...pickedPeople(values, RISK_ISSUE_OWNER),
+                  projectId: String(projectId),
+                }),
             }
           : undefined,
       }}

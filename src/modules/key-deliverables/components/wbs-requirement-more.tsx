@@ -1,6 +1,7 @@
 "use client";
 
 import { actions as actionsMessages } from "@/lib/messages/common";
+import { stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
 import {
   keyDeliverables as keyDeliverablesMessages,
   requirements as requirementsMessages,
@@ -129,6 +130,10 @@ export function RequirementMore({
       return;
     }
     const ownerId = draft.owner === "" ? null : Number(draft.owner);
+    if (Number.isNaN(ownerId)) {
+      setError(stakeholdersMessages.pickNotSaved);
+      return;
+    }
     const planning: RequirementPlanning = {
       criteria: criteria.data,
       estimateDays: estimate.data,

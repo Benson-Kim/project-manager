@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPersonId } from "@/modules/people/schemas/person-ref";
 import type { ListSort } from "@/lib/list-params";
 import { actorAccessFields } from "@/lib/auth/actor-access";
 import { listValue, type LookupListKey } from "@/lib/lookup-lists";
@@ -56,7 +57,9 @@ export const riskIssueRowSchema = z.object({
   VisibilityScope: visibilityScopeSchema.optional().default("Shared"),
   IssueType: z.string().nullable(),
   RaisedBy: z.string().nullable(),
+  RaisedByPersonId: z.number().int().positive().nullable().optional(),
   ReportAuthor: z.string().nullable(),
+  ReportAuthorPersonId: z.number().int().positive().nullable().optional(),
   Severity: z.string().nullable(),
   ImpactAnalysis: z.string().nullable(),
   Recommendation: z.string().nullable(),
@@ -65,6 +68,7 @@ export const riskIssueRowSchema = z.object({
   DecisionSummary: z.string().nullable(),
   DecisionDate: z.date().nullable(),
   ApprovedBy: z.string().nullable(),
+  ApprovedByPersonId: z.number().int().positive().nullable().optional(),
   ClosureDate: z.date().nullable(),
   FormalReportRequired: z.boolean(),
   CreatedAtUtc: z.date(),
@@ -99,7 +103,9 @@ export const createRiskIssueInput = z.object({
   visibilityScope: visibilityScopeSchema.optional(),
   issueType: listValue.nullish(),
   raisedBy: z.string().trim().max(255).nullish(),
+  raisedByPersonId: z.number().int().positive().nullish(),
   reportAuthor: z.string().trim().max(255).nullish(),
+  reportAuthorPersonId: z.number().int().positive().nullish(),
   severity: listValue.nullish(),
   impactAnalysis: z.string().trim().nullish(),
   recommendation: z.string().trim().nullish(),
@@ -145,6 +151,7 @@ export const linkRiskIssueDecisionInput = z
     decisionSummary: z.preprocess(blankToNull, z.string().trim().nullable()),
     decisionDate: z.preprocess(blankToNull, z.coerce.date().nullable()),
     approvedBy: z.preprocess(blankToNull, z.string().trim().max(255).nullable()),
+    approvedByPersonId: optionalPersonId,
     rowVer: rowVerSchema,
   })
   .refine(

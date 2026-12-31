@@ -34,7 +34,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_RiskIssue_Create
     @ClosureDate           DATE           = NULL,
     @FormalReportRequired  BIT            = 0,
     @ActorUserId           INT,
-    @OwnerPersonId         INT            = NULL
+    @OwnerPersonId         INT            = NULL,
+    @RaisedByPersonId      INT            = NULL,
+    @ReportAuthorPersonId  INT            = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -98,10 +100,15 @@ BEGIN
                          AND ProjectId = @ProjectId AND IsDeleted = 0)
         THROW 50001, N'NOT_FOUND:Deliverable not found', 1;
 
-    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId, @Text = @Owner OUTPUT;
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @Owner OUTPUT,
+         @ActorUserId = @ActorUserId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @RaisedByPersonId OUTPUT, @Text = @RaisedBy OUTPUT,
+         @ActorUserId = @ActorUserId, @KeepText = 1;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ReportAuthorPersonId OUTPUT, @Text = @ReportAuthor OUTPUT,
+         @ActorUserId = @ActorUserId, @KeepText = 1;
 
-    INSERT INTO app.RiskIssue ([ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [OwnerPersonId], [DueDate], VisibilityScope, [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [ClosureDate], [FormalReportRequired], CreatedBy)
-    VALUES (@ProjectId, @Description, @Category, @DateIdentified, @Status, @Priority, @Impact, @Probability, @MitigationPlan, @Owner, @OwnerPersonId, @DueDate, @VisibilityScope, @IssueType, @RaisedBy, @ReportAuthor, @Severity, @ImpactAnalysis, @Recommendation, @AffectedDeliverableId, @ClosureDate, @FormalReportRequired, @ActorUserId);
+    INSERT INTO app.RiskIssue ([ProjectId], [Description], [Category], [DateIdentified], [Status], [Priority], [Impact], [Probability], [MitigationPlan], [Owner], [OwnerPersonId], [DueDate], VisibilityScope, [IssueType], [RaisedBy], [ReportAuthor], [Severity], [ImpactAnalysis], [Recommendation], [AffectedDeliverableId], [ClosureDate], [FormalReportRequired], CreatedBy, RaisedByPersonId, ReportAuthorPersonId)
+    VALUES (@ProjectId, @Description, @Category, @DateIdentified, @Status, @Priority, @Impact, @Probability, @MitigationPlan, @Owner, @OwnerPersonId, @DueDate, @VisibilityScope, @IssueType, @RaisedBy, @ReportAuthor, @Severity, @ImpactAnalysis, @Recommendation, @AffectedDeliverableId, @ClosureDate, @FormalReportRequired, @ActorUserId, @RaisedByPersonId, @ReportAuthorPersonId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();
 
@@ -135,7 +142,9 @@ BEGIN
            VisibilityScope,
            [IssueType],
            [RaisedBy],
+           RaisedByPersonId,
            [ReportAuthor],
+           ReportAuthorPersonId,
            [Severity],
            [ImpactAnalysis],
            [Recommendation],
@@ -144,6 +153,7 @@ BEGIN
            [DecisionSummary],
            [DecisionDate],
            [ApprovedBy],
+           ApprovedByPersonId,
            [ClosureDate],
            [FormalReportRequired],
            CreatedAtUtc,

@@ -32,6 +32,7 @@ import {
 } from "../schemas/quality-benefits";
 import type { ProductStatus } from "../schemas/product-description";
 import type { PickerOption } from "./picker-option";
+import { StakeholderField } from "./stakeholder-field";
 
 const L = governanceMessages.quality;
 const P = governanceMessages.products;
@@ -188,7 +189,9 @@ function QualityForm({
         />
       </Field>
       <Field label={L.reviewer} name="reviewerStakeholderId">
-        <OptionSelect
+        <StakeholderField
+          name="reviewerStakeholderId"
+          projectId={projectId}
           value={form.reviewerStakeholderId}
           options={stakeholders}
           emptyLabel={L.noReviewer}
@@ -243,12 +246,14 @@ const approvalFormOf = (record: QualityRecord): ApprovalFormState => ({
 });
 
 function ApprovalForm({
+  projectId,
   initial,
   stakeholders,
   pending,
   onCancel,
   onSubmit,
 }: {
+  projectId: number;
   initial: ApprovalFormState;
   stakeholders: PickerOption[];
   pending: boolean;
@@ -262,7 +267,9 @@ function ApprovalForm({
   return (
     <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
       <Field label={L.approver} name="approverStakeholderId">
-        <OptionSelect
+        <StakeholderField
+          name="approverStakeholderId"
+          projectId={projectId}
           value={form.approverStakeholderId}
           options={stakeholders}
           emptyLabel={L.noApprover}
@@ -586,6 +593,7 @@ export function QualityRegisterView({
 
             {approvingId === record.qualityRecordId ? (
               <ApprovalForm
+                projectId={projectId}
                 initial={approvalFormOf(record)}
                 stakeholders={stakeholders}
                 pending={pending}

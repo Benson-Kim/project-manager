@@ -112,6 +112,10 @@ and prints `N passed, M failed`.
   health leaves them out, the health's progress is the plan's own as each reader sees it, a restored report's number is refused or renamed `-R1`, and only an
   Admin saves the settings, never with a pattern that can outgrow a document number.
 
+- `person-link-procs.cjs` — linking saved names to people: one person's name links, a name two
+  people share is refused unless unchanged, a hidden namesake is never revealed, a self rename
+  claims nothing, and removing or merging a person leaves every record readable and editable.
+
 - `people-procs.cjs` — the people directory and the work it indexes (ADR-0083, ADR-0090): only an
   administrator or a project manager adds people and only an administrator sets or sees a rate,
   two people never share an email, an external member sees nobody's email but their own; two
@@ -122,7 +126,9 @@ and prints `N passed, M failed`.
   or a typed name but never both, reading back the person's name; a stakeholder holding
   open work refused removal without a replacement from the same project, then handing it over;
   merge and offboard moving open work to the person kept or named, Admin only, never oneself; and
-  a day away lowering capacity in the workload heatmap.
+  a day away lowering capacity in the workload heatmap; and a person's hours there adding up over
+  every project, the ones the reader cannot open counted and never named, an external member's own
+  total holding only what their work list shows.
 
 - `search-calendar-escalation-procs.cjs` — the search index, the project calendar and its feed links, escalations
   and attachments on more records (ADR-0091): a risk found by its text with the markup dropped, an
@@ -204,6 +210,9 @@ and prints `N passed, M failed`.
   without a level touches no title; a bad level, someone not on the team, an actor below Manager and a
   Manager's own permissions are refused; the person then reads and writes what was saved; and the audit
   has a row for the permissions and, only when a level changed, one for the team.
+- `project-section-markers-procs.cjs` — the project menu markers: deleted, denied and Internal rows
+  count for nothing for the reader they are hidden from; a change stamp moves only for somebody
+  else's save, not for reading, renumbering or the reader's own work; a non-member is refused.
 
 Run one locally against the test database: `DB_NAME=ProjectManager_t1028 node db/tests/financials-procs.cjs`.
 Every suite starts from `support/harness.cjs`: the connection, `exec`, `one`, `ok`, `expectCode`

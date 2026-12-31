@@ -9,7 +9,7 @@
 --   gives the money and report figures here; the overdue items and high risks it counts are listed
 --   by the same conditions. Change the two together (db/tests/governance-procs.cjs compares them).
 -- Cause: overdue-milestone, over-budget, report-red (Red); overdue-item, high-burn, high-risk,
---   budget-drift, report-amber (Amber). A Green project returns no rows. At most 50 records of a
+--   budget-drift, report-amber (Amber). A Green project returns no rows. At most 500 records of a
 --   cause come back; CauseCount is how many there are.
 -- RecordId: the deliverable, risk or report; for money, the financial when the project has one.
 -- RecordTitle: a risk's is its description as stored, rich text, for the app to show as plain text.
@@ -118,7 +118,7 @@ BEGIN
            WbsTotalBudget        = CASE WHEN r.Cause = 'budget-drift' THEN @Wbs END,
            CurrencyCode          = CASE WHEN r.Cause IN ('over-budget', 'high-burn', 'budget-drift') THEN @Currency END
     FROM ranked AS r
-    WHERE r.Place <= 50
+    WHERE r.Place <= 500
     ORDER BY CASE r.Rag WHEN 'Red' THEN 0 ELSE 1 END, r.Cause, r.Place;
 END;
 GO

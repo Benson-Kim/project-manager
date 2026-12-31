@@ -12,9 +12,11 @@ import {
   type CreatePersonInput,
   type ListPeopleInput,
   type MergePeopleInput,
+  personChoiceSchema,
   type OffboardInput,
   type OffboardPreviewRow,
   type Person,
+  type PersonChoice,
   type PersonWriteResult,
   type UpdatePersonInput,
 } from "../schemas/person";
@@ -32,6 +34,12 @@ export async function listPeople(input: ListPeopleInput, actorUserId: number): P
     IncludeInactive: includeInactive,
   });
   return rows.map((row) => personRowSchema.parse(row));
+}
+
+/** Everyone the actor may pick, uncapped, with what tells namesakes apart. */
+export async function listPersonChoices(actorUserId: number): Promise<PersonChoice[]> {
+  const rows = await execProc("usp_Person_ListChoices", { ActorUserId: actorUserId });
+  return rows.map((row) => personChoiceSchema.parse(row));
 }
 
 export async function getPerson(personId: number, actorUserId: number): Promise<Person> {

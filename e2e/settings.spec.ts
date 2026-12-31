@@ -69,3 +69,32 @@ test("progress and health: Settings shows the weights and the health rules by ar
     [],
   );
 });
+
+test("project menu markers: hidden when switched off, back when switched on", async ({ page }) => {
+  const M = messages.settings.projectMenu;
+  const choose = async (value: number) => {
+    await page.goto("/settings");
+    await closeAlarmToast(page);
+    const form = page.getByTestId("section-markers-setting");
+    await form.getByLabel(M.markers).selectOption(String(value));
+    const save = form.getByRole("button", { name: messages.actions.save });
+    if (await save.isDisabled()) return;
+    await save.click();
+    await expect(
+      page.getByTestId("toast-success").filter({ hasText: messages.feedback.saved }).first(),
+    ).toBeVisible({ timeout: 15_000 });
+  };
+  const slots = page.getByTestId("project-section-nav").locator("[data-marker]");
+  try {
+    await choose(0);
+    await page.goto("/projects/2");
+    await expect(page.getByTestId("project-form")).toBeVisible();
+    await expect(slots).toHaveCount(0);
+
+    await choose(1);
+    await page.goto("/projects/2");
+    await expect(slots.first()).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await choose(1);
+  }
+});

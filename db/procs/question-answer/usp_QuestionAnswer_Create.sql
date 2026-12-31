@@ -34,7 +34,8 @@ BEGIN
 
     BEGIN TRAN;
 
-    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId, @Text = @AssignedTo OUTPUT;
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId OUTPUT, @Text = @AssignedTo OUTPUT,
+         @ActorUserId = @ActorUserId;
 
     INSERT INTO app.QuestionAnswer (ProjectId, Question, Answer, Category, Priority, AssignedTo, AssignedToPersonId, CreatedBy)
     VALUES (@ProjectId, @Question, @Answer, @Category, @Priority, @AssignedTo, @AssignedToPersonId, @ActorUserId);

@@ -13,6 +13,8 @@ import { formatDate } from "@/lib/format";
 import { financialControl as financialControlMessages } from "@/lib/messages/financials";
 import { governance as governanceMessages } from "@/lib/messages/governance";
 
+import type { ProjectWork } from "@/modules/assignments/my-work";
+
 import type { PortfolioProjectRow } from "../schemas/portfolio";
 import {
   RAG_FILTERS,
@@ -20,6 +22,8 @@ import {
   formatAmount,
   formatAmountIn,
   formatPct,
+  isOpenProject,
+  listedProjects,
   matchesProject,
   parseRagFilter,
   portfolioKpis,
@@ -28,6 +32,7 @@ import {
   type RagFilter,
 } from "./portfolio-health";
 import { HealthCauses } from "./health-causes";
+import { ProjectPanel } from "./project-panel";
 
 const M = governanceMessages.portfolio;
 const R = governanceMessages.rag;
@@ -96,7 +101,7 @@ export function PortfolioKpiTiles({
       <Tile
         testId="kpi-high-risks"
         label={M.highRisks}
-        help={M.help.highRisks}
+        help={M.help.highRisksTile}
         value={kpis.highRisks === null ? "—" : String(kpis.highRisks)}
       />
       {kpis.mixedCurrencies ? (
@@ -215,6 +220,9 @@ export function PortfolioTable({
                   <ProjectLink projectId={row.ProjectId} className="font-medium text-accent">
                     {row.ProjectName}
                   </ProjectLink>
+                  {isOpenProject(row) ? null : (
+                    <span className="block text-xs text-ink-muted">{row.ProjectStatus}</span>
+                  )}
                 </th>
                 <td className="px-3 py-2">
                   <HealthCauses
@@ -287,24 +295,26 @@ function keepFilter(filter: RagFilter) {
 export function PortfolioHealthStrip({
   rows,
   today,
+  work = null,
 }: {
   /** null when the summary could not be loaded. */
   rows: readonly PortfolioProjectRow[] | null;
   /** The viewer's day, YYYY-MM-DD. */
   today: string;
+  /** The reader's open work by project; null when it could not be counted. */
+  work?: Readonly<Record<number, ProjectWork>> | null;
 }) {
   const headingId = useId();
   const filter = parseRagFilter(useSearchParams().get(FILTER_PARAM));
   const [query, setQuery] = useState("");
+  const open = useMemo(() => listedProjects(rows ?? [], false), [rows]);
   const visible = useMemo(
     () =>
-      rows
-        ? sortPortfolio(
-            filterByRag(rows, filter).filter((row) => matchesProject(row, query)),
-            "health",
-          )
-        : [],
-    [rows, filter, query],
+      sortPortfolio(
+        filterByRag(open, filter).filter((row) => matchesProject(row, query)),
+        "health",
+      ),
+    [open, filter, query],
   );
 
   if (rows !== null && rows.length === 0) return null;
@@ -333,6 +343,7 @@ export function PortfolioHealthStrip({
       ) : (
         <>
           <PortfolioKpiTiles rows={rows} today={today} />
+          <ProjectPanel rows={rows} work={work} />
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-heading font-semibold text-ink">{M.watchlist}</h3>
@@ -351,7 +362,7 @@ export function PortfolioHealthStrip({
             </div>
             {visible.length === 0 ? (
               <p className="text-sm text-ink-muted">
-                {query.trim() ? M.emptySearch : M.emptyFiltered}
+                {open.length === 0 ? M.noOpen : query.trim() ? M.emptySearchOpen : M.emptyFiltered}
               </p>
             ) : (
               <PortfolioTable rows={visible} caption={M.watchlist} testId="portfolio-watchlist" />

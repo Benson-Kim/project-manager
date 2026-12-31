@@ -60,6 +60,7 @@ BEGIN
            g.AuthorUserId,
            g.AuthorName,
            g.OwnerName,
+           g.OwnerPersonId,
            g.ClientName,
            g.DocumentLink,
            g.BodyJson,
@@ -96,7 +97,8 @@ BEGIN
            ApprovalStatus,
            DateOfIssue,
            VersionLabel,
-           SortOrder
+           SortOrder,
+           PersonId
     FROM app.GovernanceReportApproval
     WHERE ReportId = @ReportId
     ORDER BY SortOrder ASC, ApprovalId ASC;
@@ -108,7 +110,8 @@ BEGIN
            Title,
            DateOfIssue,
            VersionLabel,
-           SortOrder
+           SortOrder,
+           PersonId
     FROM app.GovernanceReportDistribution
     WHERE ReportId = @ReportId
     ORDER BY SortOrder ASC, DistributionId ASC;

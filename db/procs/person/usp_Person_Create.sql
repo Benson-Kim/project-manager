@@ -75,6 +75,7 @@ BEGIN
                 @DefaultWeeklyHours, @DefaultHourlyRate, @ActorUserId);
 
         SET @Id = SCOPE_IDENTITY();
+        EXEC internal.usp_Person_LinkNames @ActorUserId = @ActorUserId, @Name = @DisplayName;
 
         INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
         VALUES (@ActorUserId, N'Create', N'app.Person', CAST(@Id AS NVARCHAR(64)), @DisplayName,

@@ -60,6 +60,7 @@ export async function createStakeholder(
   const parsed = createStakeholderInput.parse(input);
   const rows = await execProc<StakeholderRow>("usp_Stakeholder_Create", {
     ...toProcParams(parsed),
+    ...(parsed.personId ? { PersonId: parsed.personId } : {}),
     ActorUserId: actorUserId,
   });
   return stakeholderRowSchema.parse(rows[0]);

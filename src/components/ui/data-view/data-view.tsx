@@ -184,6 +184,7 @@ export function DataView<Row>({
   const [selected, setSelected] = useState<Array<string | number>>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const pressedRow = useRef<number | null>(null);
   // The table's scroll box, mirrored by the sticky horizontal scrollbar.
   const scrollerRef = useRef<HTMLDivElement>(null);
   const fullPage = useFullscreen();
@@ -311,23 +312,34 @@ export function DataView<Row>({
   };
 
   useEffect(() => {
-    // Keep the active row visible while arrowing through the list.
+    // Keep the active row visible while arrowing through the list. A row pressed with the pointer
+    // is left where it is: scrolling under the press moves it onto something else.
+    const pressed = pressedRow.current;
+    pressedRow.current = null;
+    if (pressed === activeIndex) return;
     const active = containerRef.current?.querySelector<HTMLElement>('[data-active="true"]');
     active?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
   const [rowSaves] = useState(() => rowSaveQueue<Row>());
-  const saveCell = (row: Row, column: DataViewColumn<Row>, value: string) =>
-    rowSaves(getRowId(row), row, (latest) => writeCell(latest, column, value));
+  const saveCell = (
+    row: Row,
+    column: DataViewColumn<Row>,
+    value: string,
+    extra?: Record<string, string>,
+  ) => rowSaves(getRowId(row), row, (latest) => writeCell(latest, column, value, extra));
 
   const writeCell = async (
     row: Row,
     column: DataViewColumn<Row>,
     value: string,
+    extra?: Record<string, string>,
   ): Promise<Row | null> => {
     if (!sheet || !column.edit) return null;
     const edit = column.edit;
-    const result = await sheet.saveCell(row, edit.field, value);
+    const result = await (extra
+      ? sheet.saveCell(row, edit.field, value, extra)
+      : sheet.saveCell(row, edit.field, value));
     if (!result.ok) {
       toast({ variant: "error", title: failureMessage(result.error, column.header) });
       return null;
@@ -336,19 +348,26 @@ export function DataView<Row>({
     const show = (next: Row) => setSaved((current) => new Map(current).set(id, next));
     const written = { ...row, ...result.data };
     show(written);
-    const before = edit.value(row);
-    if (before !== value) {
+    const cellValues = (of: Row) => ({ [edit.field]: edit.value(of), ...edit.extra?.(of) });
+    const before = cellValues(row);
+    const after = { ...before, [edit.field]: value, ...extra };
+    if (Object.keys(after).some((key) => before[key] !== after[key])) {
       pageHistory.record(
         editStep({
           label: column.header,
           key: recordKey(moduleKey, id),
           row,
           saved: result.data,
-          before: { [edit.field]: before },
-          after: { [edit.field]: value },
+          before,
+          after,
           book: pageHistory.book,
-          current: (latest) => ({ [edit.field]: edit.value(latest) }),
-          write: (latest, values) => sheet.saveCell(latest, edit.field, String(values[edit.field])),
+          current: cellValues,
+          write: (latest, values) => {
+            const { [edit.field]: typed, ...beside } = values;
+            return edit.extra
+              ? sheet.saveCell(latest, edit.field, String(typed), beside as Record<string, string>)
+              : sheet.saveCell(latest, edit.field, String(typed));
+          },
           onSaved: show,
         }),
       );
@@ -614,6 +633,7 @@ export function DataView<Row>({
                     key={id}
                     id={anchorKey ? `cl-${anchorKey}` : undefined}
                     data-active={index === activeIndex || undefined}
+                    onPointerDown={() => (pressedRow.current = index)}
                     data-cl-anchor={anchorKey ? "record" : undefined}
                     data-cl-anchor-key={anchorKey ?? undefined}
                     data-cl-entity-id={numericId ?? undefined}
@@ -769,6 +789,7 @@ export function DataView<Row>({
                             data-cl-entity-id={numericId ?? undefined}
                             data-cl-anchor-label={anchorKey ? anchorLabel : undefined}
                             tabIndex={index === activeIndex ? 0 : -1}
+                            onPointerDown={() => (pressedRow.current = index)}
                             onFocus={() => setActiveIndex(index)}
                             onClick={
                               onOpen
@@ -818,7 +839,7 @@ export function DataView<Row>({
                                     editor={col.edit}
                                     label={datasheetMessages.cellLabel(col.header, rowLabel(row))}
                                     header={col.header}
-                                    onSave={(value) => saveCell(row, col, value)}
+                                    onSave={(value, extra) => saveCell(row, col, value, extra)}
                                     onEditList={
                                       col.edit.list && editList
                                         ? () => editList(col.edit!.list!, col.header)

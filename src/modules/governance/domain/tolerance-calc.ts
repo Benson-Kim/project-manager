@@ -53,7 +53,8 @@ export interface ToleranceSubject {
   manualStatus: RagStatus | null;
 }
 
-const AMBER_AT = 0.8;
+export const AMBER_AT = 0.8;
+export const AMBER_AT_PCT = Math.round(AMBER_AT * 100);
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -162,11 +163,16 @@ function timeClause(reading: DimensionReading): string | null {
         : `ending ${days(Math.abs(variance))} earlier than planned`;
 
   if (allowance === null) return `Time: ${drift}, with no time allowance set.`;
-  const against =
-    status === "Red"
-      ? `past the ${days(allowance)} allowed`
-      : `within the ${days(allowance)} allowed`;
+  const against = standing(status, allowance, days(allowance));
   return `Time: ${drift}, ${against}.`;
+}
+
+function standing(status: RagStatus | null, allowance: number, allowed: string): string {
+  if (status === "Red") return `past the ${allowed} allowed`;
+  if (status === "Amber" && allowance > 0) {
+    return `${AMBER_AT_PCT}% or more of the ${allowed} allowed`;
+  }
+  return `within the ${allowed} allowed`;
 }
 
 /** The cost clause. Without a forecast spend there is no reading, and that is what it says. */
@@ -178,10 +184,7 @@ function costClause(subject: ToleranceSubject, reading: DimensionReading): strin
       : reading.variance < 0
         ? `forecast ${Math.abs(reading.variance).toFixed(2)} below the stage budget`
         : "forecast exactly at the stage budget";
-    const against =
-      reading.status === "Red"
-        ? `past the ${reading.allowance.toFixed(2)} allowed`
-        : `within the ${reading.allowance.toFixed(2)} allowed`;
+    const against = standing(reading.status, reading.allowance, reading.allowance.toFixed(2));
     return `Cost: ${movement}, ${against}.`;
   }
 
@@ -194,12 +197,8 @@ function costClause(subject: ToleranceSubject, reading: DimensionReading): strin
   return "Cost: no forecast spend is recorded for this stage, so cost cannot be read.";
 }
 
-/**
- * One plain sentence or two saying where a level stands against what the board allowed it, for
- * the documents that have to print a tolerance status. Null when nothing has been set and nothing
- * has happened, so a report leaves the line out rather than printing an empty reading.
- */
-export function summariseTolerance(subject: ToleranceSubject): string | null {
+/** Where a level stands against what the board allowed it, one plain sentence for each part. */
+export function toleranceSentences(subject: ToleranceSubject): string[] {
   const reading = readTolerance(subject);
   const parts = [timeClause(reading.time), costClause(subject, reading.cost)].filter(
     (part): part is string => part !== null,
@@ -214,5 +213,15 @@ export function summariseTolerance(subject: ToleranceSubject): string | null {
     );
   }
 
+  return parts;
+}
+
+/**
+ * The sentences as one paragraph, for the documents that have to print a tolerance status. Null
+ * when nothing has been set and nothing has happened, so a report leaves the line out rather than
+ * printing an empty reading.
+ */
+export function summariseTolerance(subject: ToleranceSubject): string | null {
+  const parts = toleranceSentences(subject);
   return parts.length === 0 ? null : parts.join(" ");
 }

@@ -55,6 +55,7 @@ export async function listUngroupedNotes(
     NoteId: row.NoteId,
     Title: row.Title,
     OwnerName: row.OwnerName,
+    OwnerPersonId: row.OwnerPersonId,
     StatusKey: row.StatusKey,
     TargetDate: row.TargetDate ? row.TargetDate.toISOString().slice(0, 10) : null,
     TagsJson: row.TagsJson,

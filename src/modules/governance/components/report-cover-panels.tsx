@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/form/field";
 import { Input, Select } from "@/components/ui/form/inputs";
 import { SaveButton } from "@/components/ui/save-button";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { formatDate } from "@/lib/format";
 import { BinIcon, EditIcon } from "@/components/ui/action-icons";
 import { governance } from "@/lib/messages/governance";
@@ -22,6 +23,7 @@ const STATUS_TONES: Record<ApprovalStatus, "green" | "red" | "gray"> = {
 export interface ApprovalRow {
   clientKey: string;
   approverUserId: string;
+  personId: string;
   name: string;
   title: string;
   signatureText: string;
@@ -32,6 +34,7 @@ export interface ApprovalRow {
 export interface RecipientRow {
   clientKey: string;
   stakeholderId: string;
+  personId: string;
   name: string;
   title: string;
   dateOfIssue: string;
@@ -134,11 +137,16 @@ export function ReportCoverPanels({
                 <li key={row.clientKey} className="flex flex-col gap-3 bg-surface-sunken px-4 py-3">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label={R.approverName} name={`approval-name-${row.clientKey}`}>
-                      <Input
-                        autoFocus
-                        value={row.name}
-                        maxLength={255}
-                        onChange={(e) => editApproval(row.clientKey, { name: e.target.value })}
+                      <PersonPicker
+                        personIdName={`approval-person-${row.clientKey}`}
+                        textName={`approval-name-${row.clientKey}`}
+                        defaultPersonId={Number(row.personId) || null}
+                        defaultPersonName={row.name}
+                        defaultText={row.name}
+                        keepName
+                        onValue={(name, personId) =>
+                          editApproval(row.clientKey, { name, personId })
+                        }
                       />
                     </Field>
                     <Field label={R.approverTitle} name={`approval-title-${row.clientKey}`}>
@@ -240,11 +248,16 @@ export function ReportCoverPanels({
                 <li key={row.clientKey} className="flex flex-col gap-3 bg-surface-sunken px-4 py-3">
                   <div className="grid gap-3 sm:grid-cols-3">
                     <Field label={R.approverName} name={`recipient-name-${row.clientKey}`}>
-                      <Input
-                        autoFocus
-                        value={row.name}
-                        maxLength={255}
-                        onChange={(e) => editRecipient(row.clientKey, { name: e.target.value })}
+                      <PersonPicker
+                        personIdName={`recipient-person-${row.clientKey}`}
+                        textName={`recipient-name-${row.clientKey}`}
+                        defaultPersonId={Number(row.personId) || null}
+                        defaultPersonName={row.name}
+                        defaultText={row.name}
+                        keepName
+                        onValue={(name, personId) =>
+                          editRecipient(row.clientKey, { name, personId })
+                        }
                       />
                     </Field>
                     <Field label={R.approverTitle} name={`recipient-title-${row.clientKey}`}>

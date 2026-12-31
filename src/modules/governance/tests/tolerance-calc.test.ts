@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { governance } from "@/lib/messages/governance";
 import {
+  AMBER_AT,
+  AMBER_AT_PCT,
+  toleranceSentences,
   costAllowance,
   daysBetween,
   readDimension,
@@ -187,5 +191,40 @@ describe("readTolerance", () => {
     expect(reading.time.status).toBeNull();
     expect(reading.cost.status).toBeNull();
     expect(reading.overall).toBe("Amber");
+  });
+});
+
+describe("the words beside a tolerance reading", () => {
+  const time = (actual: string, timePlusDays = 5) =>
+    toleranceSentences(
+      subject({ plannedEnd: date("2026-03-01"), forecastEnd: date(actual), timePlusDays }),
+    );
+
+  it.each([
+    ["2026-03-04", 5, "within the 5 days allowed", "Overall Green."],
+    ["2026-03-05", 5, "80% or more of the 5 days allowed", "an exception report is due"],
+    ["2026-03-09", 10, "80% or more of the 10 days allowed", "an exception report is due"],
+    ["2026-03-11", 10, "80% or more of the 10 days allowed", "an exception report is due"],
+    ["2026-03-12", 10, "past the 10 days allowed", "an exception report is due"],
+  ])("ending %s against %i days", (actual, allowed, clause, overall) => {
+    const words = time(actual, allowed).join(" ");
+    expect(words).toContain(clause);
+    expect(words).toContain(overall);
+  });
+
+  it("claims no share of an allowance of zero days", () => {
+    expect(time("2026-03-01", 0).join(" ")).toContain("within the 0 days allowed");
+  });
+
+  it("states the same share of a tolerance as the rule that turns it amber", () => {
+    expect(readDimension(AMBER_AT * 100, 100, 100).status).toBe("Amber");
+    expect(readDimension(AMBER_AT * 100 - 1, 100, 100).status).toBe("Green");
+    expect(governance.stages.rag.exceptionHelp(AMBER_AT_PCT)).toContain(`${AMBER_AT * 100}%`);
+  });
+
+  it("asks for a report on the board's own amber, whatever the figures say", () => {
+    expect(toleranceSentences(subject({ manualStatus: "Amber" })).join(" ")).toContain(
+      "Overall Amber: an exception report is due.",
+    );
   });
 });

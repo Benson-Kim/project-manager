@@ -30,7 +30,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_GovernanceReport_Update
     @DocumentLink             NVARCHAR(500) = NULL,
     @OverallRag               VARCHAR(10)   = NULL,
     @VisibilityScope          VARCHAR(10)   = NULL,
-    @ActorUserId              INT
+    @ActorUserId              INT,
+    @OwnerPersonId            INT           = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -101,6 +102,12 @@ BEGIN
 
     BEGIN TRAN;
 
+    DECLARE @OldOwnerPersonId INT, @OldOwnerName NVARCHAR(255);
+    SELECT @OldOwnerPersonId = OwnerPersonId, @OldOwnerName = [OwnerName]
+    FROM app.GovernanceReport WHERE ReportId = @ReportId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @OwnerName OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldOwnerPersonId, @StoredText = @OldOwnerName, @KeepText = 1;
+
     DECLARE @Locked INT;
     SELECT @Locked = ProjectId FROM app.Project WITH (UPDLOCK, HOLDLOCK)
     WHERE ProjectId = @ProjectId AND IsDeleted = 0;
@@ -149,6 +156,7 @@ BEGIN
         NextRevisionDate         = @NextRevisionDate,
         VersionLabel             = ISNULL(NULLIF(TRIM(@VersionLabel), N''), VersionLabel),
         OwnerName                = @OwnerName,
+        OwnerPersonId            = @OwnerPersonId,
         ClientName               = @ClientName,
         DocumentLink             = @DocumentLink,
         OverallRag               = ISNULL(@OverallRag, OverallRag),
@@ -208,6 +216,7 @@ BEGIN
            g.AuthorUserId,
            g.AuthorName,
            g.OwnerName,
+           g.OwnerPersonId,
            g.ClientName,
            g.DocumentLink,
            g.FinalizedAtUtc,

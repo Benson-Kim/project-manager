@@ -117,9 +117,12 @@ BEGIN
 
     EXEC internal.usp_Project_AssertCreateRoom @ActorUserId = @ActorUserId;
 
-    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectManagerPersonId, @Text = @ProjectManager OUTPUT;
-    EXEC internal.usp_Person_AssertPick @PersonId = @BusinessAnalystPersonId, @Text = @BusinessAnalyst OUTPUT;
-    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectSponsorPersonId, @Text = @ProjectSponsor OUTPUT;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectManagerPersonId OUTPUT, @Text = @ProjectManager OUTPUT,
+         @ActorUserId = @ActorUserId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @BusinessAnalystPersonId OUTPUT, @Text = @BusinessAnalyst OUTPUT,
+         @ActorUserId = @ActorUserId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @ProjectSponsorPersonId OUTPUT, @Text = @ProjectSponsor OUTPUT,
+         @ActorUserId = @ActorUserId;
 
     INSERT INTO app.Project ([ProjectName], [ProjectManager], [BusinessAnalyst], [ProjectDocs], [ProjectSponsor], [ProjectManagerPersonId], [BusinessAnalystPersonId], [ProjectSponsorPersonId], [DateOfProject], [ProblemStatement], [CurrentState], [FutureState], [UserImpact], [Mandate], [ProjectStatusCom], [ExistBusMod], [A1], [DA], [DAS], [DO], [FinancingSource], [FinancingCost], [RecurrentCost], [PurchaseEquipment], [EquipmentNotes], [StartDate], [EndDate], [SimilarProject], [ProjectPriority], [EstimatedCompletionDate], [ProjectStatus], [ProjectPhase], [RiskLevel], [PoRequisitionStatus], [RequisitionStatus], [DoNothing], [AlternativeSolutions], [ExpectedBenefits], [SuccessMetrics], [EstimatedRoi], [ProjectScope], [KeyDependencies], ProjectCode, GovernanceMode, TailoringNotes, ProgressRollupMode, WorkingDaysMode, WorkweekMask, CreatedBy)
     VALUES (@ProjectName, @ProjectManager, @BusinessAnalyst, @ProjectDocs, @ProjectSponsor, @ProjectManagerPersonId, @BusinessAnalystPersonId, @ProjectSponsorPersonId, @DateOfProject, @ProblemStatement, @CurrentState, @FutureState, @UserImpact, @Mandate, @ProjectStatusCom, @ExistBusMod, @A1, @DA, @DAS, @DO, @FinancingSource, @FinancingCost, @RecurrentCost, @PurchaseEquipment, @EquipmentNotes, @StartDate, @EndDate, @SimilarProject, @ProjectPriority, @EstimatedCompletionDate, @ProjectStatus, @ProjectPhase, @RiskLevel, @PoRequisitionStatus, @RequisitionStatus, @DoNothing, @AlternativeSolutions, @ExpectedBenefits, @SuccessMetrics, @EstimatedRoi, @ProjectScope, @KeyDependencies, @ProjectCode, @GovernanceMode, @TailoringNotes, @ProgressRollupMode, @WorkingDaysMode, @WorkweekMask, @ActorUserId);

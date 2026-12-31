@@ -35,7 +35,9 @@ import {
   type FollowOnActionStatus,
   type ProjectBenefit,
 } from "../schemas/quality-benefits";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import type { PickerOption } from "./picker-option";
+import { StakeholderField } from "./stakeholder-field";
 
 const L = governanceMessages.benefits;
 const F = L.followOn;
@@ -121,6 +123,7 @@ const benefitFormOf = (benefit: ProjectBenefit): BenefitFormState => ({
 });
 
 function BenefitForm({
+  projectId,
   initial,
   objectives,
   stakeholders,
@@ -128,6 +131,7 @@ function BenefitForm({
   onCancel,
   onSubmit,
 }: {
+  projectId: number;
   initial: BenefitFormState;
   objectives: PickerOption[];
   stakeholders: PickerOption[];
@@ -179,7 +183,9 @@ function BenefitForm({
         />
       </Field>
       <Field label={L.owner} name="ownerStakeholderId">
-        <OptionSelect
+        <StakeholderField
+          name="ownerStakeholderId"
+          projectId={projectId}
           value={form.ownerStakeholderId}
           options={stakeholders}
           emptyLabel={L.noOwner}
@@ -249,6 +255,7 @@ interface ActionFormState {
   riskIssueId: string;
   description: string;
   assignedOwner: string;
+  ownerPersonId: string;
   targetDate: string;
   status: FollowOnActionStatus;
   handoverNotes: string;
@@ -260,6 +267,7 @@ const emptyActionForm: ActionFormState = {
   riskIssueId: "",
   description: "",
   assignedOwner: "",
+  ownerPersonId: "",
   targetDate: "",
   status: "Open",
   handoverNotes: "",
@@ -271,6 +279,7 @@ const actionFormOf = (action: FollowOnAction): ActionFormState => ({
   riskIssueId: idValue(action.riskIssueId),
   description: action.description ?? "",
   assignedOwner: action.assignedOwner ?? "",
+  ownerPersonId: idValue(action.ownerPersonId),
   targetDate: dateValue(action.targetDate),
   status: action.status,
   handoverNotes: action.handoverNotes ?? "",
@@ -305,10 +314,17 @@ function ActionForm({
         />
       </Field>
       <Field label={F.assignedOwner} name="assignedOwner">
-        <Input
-          value={form.assignedOwner}
+        <PersonPicker
+          personIdName="ownerPersonId"
+          textName="assignedOwner"
+          keepName
           maxLength={VALUE_MAX}
-          onChange={(e) => set("assignedOwner", e.target.value)}
+          defaultPersonId={Number(form.ownerPersonId) || null}
+          defaultPersonName={form.assignedOwner}
+          defaultText={form.assignedOwner}
+          onValue={(assignedOwner, ownerPersonId) =>
+            setForm((f) => ({ ...f, assignedOwner, ownerPersonId }))
+          }
         />
       </Field>
       <Field label={F.stage} name="stageId">
@@ -487,6 +503,7 @@ export function BenefitsView({
     riskIssueId: toId(form.riskIssueId),
     description: form.description,
     assignedOwner: form.assignedOwner,
+    ownerPersonId: toId(form.ownerPersonId),
     targetDate: toDate(form.targetDate),
     status: form.status,
     handoverNotes: form.handoverNotes,
@@ -641,6 +658,7 @@ export function BenefitsView({
           <section className="rounded-xl border border-line bg-surface p-pad shadow-sm">
             <h3 className="text-heading font-semibold tracking-tight text-ink">{L.newBenefit}</h3>
             <BenefitForm
+              projectId={projectId}
               initial={emptyBenefitForm}
               objectives={objectives}
               stakeholders={stakeholders}
@@ -686,6 +704,7 @@ export function BenefitsView({
 
             {editingBenefitId === benefit.benefitId ? (
               <BenefitForm
+                projectId={projectId}
                 initial={benefitFormOf(benefit)}
                 objectives={objectives}
                 stakeholders={stakeholders}

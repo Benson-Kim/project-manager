@@ -143,8 +143,15 @@ BEGIN
          FROM app.DailyActivity WHERE DailyActivityId = @DailyActivityId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
-    EXEC internal.usp_Person_AssertPick @PersonId = @RequesterPersonId, @Text = @Requester OUTPUT;
-    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId, @Text = @AssignedTo OUTPUT;
+    DECLARE @OldRequesterPersonId INT, @OldRequester NVARCHAR(255),
+            @OldAssignedToPersonId INT, @OldAssignedTo NVARCHAR(255);
+    SELECT @OldRequesterPersonId = RequesterPersonId, @OldRequester = [Requester],
+           @OldAssignedToPersonId = AssignedToPersonId, @OldAssignedTo = [AssignedTo]
+    FROM app.DailyActivity WHERE DailyActivityId = @DailyActivityId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @RequesterPersonId OUTPUT, @Text = @Requester OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldRequesterPersonId, @StoredText = @OldRequester;
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssignedToPersonId OUTPUT, @Text = @AssignedTo OUTPUT,
+         @ActorUserId = @ActorUserId, @StoredPersonId = @OldAssignedToPersonId, @StoredText = @OldAssignedTo;
 
     UPDATE app.DailyActivity SET
         [ProjectId] = @ProjectId,

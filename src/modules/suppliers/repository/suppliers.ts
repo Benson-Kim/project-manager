@@ -23,6 +23,7 @@ function toProcParams(input: CreateSupplierParsed) {
     ProjectId: input.projectId,
     SupplierName: input.supplierName,
     ContactPerson: input.contactPerson ?? null,
+    ContactPersonId: input.contactPersonId ?? null,
     EmailAddress: input.emailAddress ?? null,
     ContractStartDate: input.contractStartDate ?? null,
     ContractEndDate: input.contractEndDate ?? null,

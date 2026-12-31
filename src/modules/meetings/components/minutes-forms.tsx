@@ -522,6 +522,7 @@ export function ActionItemForm({
             )}
             defaultValue={action?.AssignedToStakeholderId ?? null}
             freeTextName="assigneeOther"
+            personIdName="assigneePersonId"
             defaultFreeText={
               action && action.AssignedToStakeholderId === null
                 ? (action.AssigneeName ?? "")

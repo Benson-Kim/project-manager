@@ -218,7 +218,7 @@ BEGIN
         SELECT t.ProjectId, acc.AccessLevel, CAST(0 AS BIT)
         FROM app.TodoItem t
         LEFT JOIN app.Project p ON p.ProjectId = t.ProjectId AND p.IsDeleted = 0
-        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) acc
         CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') cr
         WHERE @EntityId IS NOT NULL AND @SubEntityId IS NULL
           AND t.TodoItemId = @EntityId AND t.IsDeleted = 0
@@ -242,7 +242,7 @@ BEGIN
         SELECT t.ProjectId, acc.AccessLevel, CAST(0 AS BIT)
         FROM app.TodoItem t
         JOIN app.Project p ON p.ProjectId = t.ProjectId AND p.IsDeleted = 0
-        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) acc
         CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') cr
         WHERE @StoredProjectId IS NOT NULL AND @EntityId IS NOT NULL AND @SubEntityId IS NULL
           AND t.TodoItemId = @EntityId AND t.IsDeleted = 0 AND t.ProjectId IS NOT NULL

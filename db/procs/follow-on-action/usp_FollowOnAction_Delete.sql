@@ -64,6 +64,8 @@ BEGIN
     VALUES (@ActorUserId, N'Delete', N'app.FollowOnAction',
             CAST(@FollowOnActionId AS NVARCHAR(64)), @Before);
 
+    EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.FollowOnAction', @EntityId = @FollowOnActionId;
+
     COMMIT;
 END;
 GO

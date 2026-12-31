@@ -39,7 +39,7 @@ BEGIN
     FROM app.TodoAlert AS a
     INNER JOIN app.TodoItem AS t
         ON t.TodoItemId = a.TodoItemId AND t.IsDeleted = 0
-    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) acc
     CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-alerts') acr
     WHERE a.IsDeleted = 0
       AND a.IsDismissed = 0
@@ -48,6 +48,7 @@ BEGIN
       AND acc.AccessLevel IS NOT NULL
       AND acr.CanRead = 1
       AND (t.[Status] IS NULL OR t.[Status] NOT IN (N'Completed', N'Cancelled'))
+      AND NOT EXISTS (SELECT 1 FROM dbo.ufn_BoardCard_IsDone(t.BoardCardId))
       AND a.AlertDay IS NOT NULL
       AND (
             a.AlertDay < @NowDate

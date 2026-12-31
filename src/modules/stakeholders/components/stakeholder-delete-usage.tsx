@@ -6,11 +6,14 @@ import { Select } from "@/components/ui/form/inputs";
 import {
   assignments as assignmentsMessages,
   people as peopleMessages,
+  stakeholders as stakeholdersMessages,
 } from "@/lib/messages/projects";
 import { assignedEntity } from "@/modules/assignments/schemas/assignment";
 import { getStakeholderUsageAction } from "../actions";
 import type { StakeholderOption } from "../repository/stakeholder-options";
 import type { StakeholderUsage } from "../schemas/stakeholder";
+import { memberChoices, memberOf, withMade } from "../team-choices";
+import { useTeamCandidates } from "./use-team-candidates";
 
 const S = peopleMessages.stakeholderDelete;
 
@@ -45,6 +48,11 @@ export function StakeholderDeleteUsage({
   const [replacements, setReplacements] = useState<StakeholderOption[]>([]);
   const [reassignTo, setReassignTo] = useState("");
 
+  const team = useTeamCandidates(projectId);
+  const { load: loadTeam } = team;
+  useEffect(() => void loadTeam(), [loadTeam]);
+  const [failure, setFailure] = useState<string | null>(null);
+
   useEffect(() => {
     let live = true;
     onChange({ total: null, reassignTo: null });
@@ -69,6 +77,22 @@ export function StakeholderDeleteUsage({
   if (usage.length === 0) return null;
   const total = usage.reduce((sum, row) => sum + row.usageCount, 0);
 
+  const choose = async (value: string) => {
+    const person = memberOf(team.candidates, value);
+    setFailure(null);
+    setReassignTo(value);
+    if (!person) return onChange({ total, reassignTo: value === "" ? null : Number(value) });
+    onChange({ total, reassignTo: null });
+    const made = await team.ensure(person.personId);
+    if (typeof made !== "object" || made === null) {
+      setReassignTo("");
+      setFailure(made ?? stakeholdersMessages.teamMemberNotAdded(person.name));
+      return;
+    }
+    setReassignTo(String(made.stakeholderId));
+    onChange({ total, reassignTo: made.stakeholderId });
+  };
+
   return (
     <div className="flex flex-col gap-2" data-testid="stakeholder-usage">
       <p className="text-sm font-medium text-ink">{S.inUse(total)}</p>
@@ -82,22 +106,28 @@ export function StakeholderDeleteUsage({
           value={reassignTo}
           disabled={disabled}
           data-testid="stakeholder-reassign"
-          onChange={(event) => {
-            setReassignTo(event.target.value);
-            onChange({
-              total,
-              reassignTo: event.target.value === "" ? null : Number(event.target.value),
-            });
-          }}
+          onChange={(event) => void choose(event.target.value)}
         >
           <option value="">{S.pickFirst}</option>
-          {replacements.map((option) => (
-            <option key={option.stakeholderId} value={option.stakeholderId}>
-              {option.name}
+          {withMade(replacements, team.made)
+            .filter((option) => option.stakeholderId !== stakeholderId)
+            .map((option) => (
+              <option key={option.stakeholderId} value={option.stakeholderId}>
+                {option.name}
+              </option>
+            ))}
+          {memberChoices(team.candidates).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </Select>
       </Field>
+      {failure === null ? null : (
+        <p role="alert" className="m-0 text-sm text-danger">
+          {failure}
+        </p>
+      )}
     </div>
   );
 }

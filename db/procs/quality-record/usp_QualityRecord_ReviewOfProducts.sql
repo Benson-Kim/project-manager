@@ -1,7 +1,8 @@
 -- usp_QualityRecord_ReviewOfProducts — the Review of Products roll-up the end-stage and end-project
 --   reports show: one row per product of the project, with the quality checks planned against it,
 --   the checks completed, the approvals recorded and the off-specifications raised.
--- Viewer access: the roll-up only counts rows the register already shows.
+-- Viewer access: the roll-up only counts rows the register already shows, so a product Internal to
+--   someone who may not see it is left out.
 --   A completed check is one with a CompletedDate or a result past review; an approval is a check
 --   with an approver and an approval date; an off-specification is a check whose result is Off-Spec.
 -- Products with no quality check at all are returned with zeroes, so the report shows the gap.
@@ -19,6 +20,9 @@ BEGIN
     EXEC dbo.usp_Project_AssertAccess
          @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @MinLevel = N'Viewer', @Permission = N'governance:read';
 
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+
     SELECT k.KeyDeliverableId,
            k.[KeyRequirement] AS ProductName,
            COUNT(q.QualityRecordId) AS QualityRecordsPlanned,
@@ -34,7 +38,9 @@ BEGIN
            ON q.KeyDeliverableId = k.KeyDeliverableId
           AND q.IsDeleted = 0
           AND (@StageId IS NULL OR q.StageId = @StageId)
+    CROSS APPLY dbo.ufn_Visibility_CanSee(@ActorRole, @ActorUserId, k.ProjectId, k.VisibilityScope) AS vis
     WHERE k.ProjectId = @ProjectId
+      AND vis.CanSee = 1
       AND k.IsDeleted = 0
       AND (@StageId IS NULL OR k.StageId = @StageId)
     GROUP BY k.KeyDeliverableId, k.[KeyRequirement]

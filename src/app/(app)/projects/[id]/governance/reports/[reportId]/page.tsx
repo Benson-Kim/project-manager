@@ -19,7 +19,8 @@ export const metadata: Metadata = {
 
 /**
  * One governance report, open for editing. A report of another project is a 404 here, as it is
- * on the download routes, so the page never says which reports exist elsewhere.
+ * on the download routes, so the page never says which reports exist elsewhere. A final report of
+ * a type the project no longer issues still counts towards its health, so it opens to be read.
  */
 export default async function GovernanceReportPage({
   params,
@@ -38,13 +39,9 @@ export default async function GovernanceReportPage({
     getGovernanceSettings(session.userId),
     getProjectPermissions(projectId, session.userId),
   ]);
-  if (
-    bundle === null ||
-    bundle.report.projectId !== projectId ||
-    !reportTypesFor(project.GovernanceMode).includes(bundle.report.reportType)
-  ) {
-    notFound();
-  }
+  if (bundle === null || bundle.report.projectId !== projectId) notFound();
+  const issued = reportTypesFor(project.GovernanceMode).includes(bundle.report.reportType);
+  if (!issued && bundle.report.releaseState !== "Final") notFound();
 
   const preview = buildReportDocument(
     bundle.report,
@@ -65,7 +62,7 @@ export default async function GovernanceReportPage({
           distribution={bundle.distribution}
           preview={preview.blocks}
           previewPages={reportPages(preview)}
-          canEdit={allows("governance:update")}
+          canEdit={issued && allows("governance:update")}
         />
       </div>
     </>

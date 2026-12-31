@@ -4,6 +4,8 @@
 -- A live to-do whose card is live takes the board's project, NULL when the board is unlinked.
 -- Internal: called by dbo.usp_Board_SetProject and dbo.usp_BoardCard_Delete inside their
 --   transaction, after they lock the board and assert access, so it asserts nothing itself.
+-- Each to-do changed has its assignment rows brought in line, so a retired one's hours leave the
+--   workload and a moved one's hours follow it.
 -- Audits one row per to-do changed.
 USE ProjectManager;
 GO
@@ -80,6 +82,7 @@ BEGIN
     WHILE @SyncId IS NOT NULL
     BEGIN
         EXEC internal.usp_SearchDocument_Sync @EntityName = N'todo-item', @EntityId = @SyncId;
+        EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @SyncId;
         SET @SyncId = (SELECT MIN(TodoItemId) FROM @Changed WHERE TodoItemId > @SyncId);
     END;
 END;

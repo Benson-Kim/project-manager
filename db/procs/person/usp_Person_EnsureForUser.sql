@@ -44,9 +44,16 @@ BEGIN
        AND EXISTS (SELECT 1 FROM app.Person WITH (UPDLOCK, HOLDLOCK) WHERE Email = @Email AND IsDeleted = 0)
         SET @Email = NULL;
 
-    INSERT INTO app.Person (DisplayName, Email, UserId, IsActive, CreatedBy)
-    VALUES (@DisplayName, @Email, @UserId, @IsActive, @ActorUserId);
+    -- The name is the account's; only an administrator adding it vouches for stored records.
+    DECLARE @ActorRole NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @ActorRole OUTPUT;
+    DECLARE @Vouched BIT = CASE WHEN @ActorRole = N'Admin' THEN 1 ELSE 0 END;
+
+    INSERT INTO app.Person (DisplayName, Email, UserId, IsActive, CreatedBy, NameUnverified)
+    VALUES (@DisplayName, @Email, @UserId, @IsActive, @ActorUserId, 1 - @Vouched);
     SET @PersonId = SCOPE_IDENTITY();
+    IF @Vouched = 1
+        EXEC internal.usp_Person_LinkNames @ActorUserId = @ActorUserId, @Name = @DisplayName;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, EntityDisplayName, AfterJson)
     VALUES (@ActorUserId, N'Create', N'app.Person', CAST(@PersonId AS NVARCHAR(64)), @DisplayName,

@@ -297,7 +297,12 @@ export const rosterEntrySchema = z.object({
   GuestName: z.string().nullable(),
   GuestOrganization: z.string().nullable(),
 });
-export type RosterEntry = z.infer<typeof rosterEntrySchema>;
+export type RosterEntry = z.infer<typeof rosterEntrySchema> & {
+  /** A guest not yet saved: the person picked for the name. */
+  GuestPersonId?: number;
+  /** A guest not yet saved: brought over from an earlier meeting. */
+  CarriedOver?: boolean;
+};
 
 export const meetingRosterRowSchema = z.object({
   ProjectId: z.number().int().nullable(),

@@ -2360,6 +2360,7 @@ BEGIN
         EXEC internal.usp_KeyDeliverable_RollUp
              @ProjectId = @ProjectId, @ActorUserId = @ActorUserId, @FromKeyDeliverableId = @EntityId;
 
+    EXEC internal.usp_Person_LinkNames @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
     EXEC internal.usp_Assignment_SyncProject @ActorUserId = @ActorUserId, @ProjectId = @ProjectId;
 
     EXEC internal.usp_SearchDocument_SyncProject @ProjectId = @ProjectId;

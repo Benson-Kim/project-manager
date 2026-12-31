@@ -22,7 +22,13 @@ import {
   setToleranceAction,
   updateProjectStageAction,
 } from "../actions";
-import { readTolerance, type ToleranceReading } from "../domain/tolerance-calc";
+import {
+  AMBER_AT_PCT,
+  readTolerance,
+  toleranceSentences,
+  type ToleranceSubject,
+} from "../domain/tolerance-calc";
+import { HealthTrigger } from "./health-trigger";
 import {
   RAG_STATUSES,
   STAGE_KINDS,
@@ -36,6 +42,7 @@ import {
 } from "../schemas/stage-tolerance";
 
 const L = governanceMessages.stages;
+const causesMessages = governanceMessages.causes;
 
 export interface DecisionOption {
   id: number;
@@ -54,8 +61,7 @@ const toDate = (value: string) => (value.trim() === "" ? null : new Date(`${valu
 
 const toNumber = (value: string) => (value.trim() === "" ? null : Number(value));
 
-function RagBadge({ reading }: { reading: ToleranceReading }) {
-  const status = reading.overall;
+function RagBadge({ status }: { status: RagStatus | null }) {
   const className = status ? ragClass[status] : "bg-surface-raised text-ink-muted";
   return (
     <span
@@ -64,6 +70,30 @@ function RagBadge({ reading }: { reading: ToleranceReading }) {
     >
       {status ? L.rag[status] : L.rag.unset}
     </span>
+  );
+}
+
+/** A level's reading, pressed for the sentences that explain it. */
+function ToleranceRag({ level, subject }: { level: string; subject: ToleranceSubject }) {
+  const [open, setOpen] = useState(false);
+  const status = readTolerance(subject).overall;
+  if (!status) return <RagBadge status={null} />;
+  return (
+    <HealthTrigger
+      pill={<RagBadge status={status} />}
+      label={causesMessages.toleranceOpen(level, L.rag[status])}
+      title={causesMessages.toleranceTitle(level)}
+      open={open}
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
+      testId="tolerance-open"
+    >
+      <ul data-testid="tolerance-reasons" className="flex flex-col gap-2 text-sm text-ink">
+        {toleranceSentences(subject).map((sentence) => (
+          <li key={sentence}>{sentence}</li>
+        ))}
+      </ul>
+    </HealthTrigger>
   );
 }
 
@@ -343,7 +373,8 @@ function ToleranceForm({
  */
 function TolerancePanel({
   tolerance,
-  reading,
+  level,
+  subject,
   open,
   canEdit,
   canDelete,
@@ -354,7 +385,9 @@ function TolerancePanel({
   onRemove,
 }: {
   tolerance: Tolerance | null;
-  reading: ToleranceReading;
+  /** Whose reading this is, as its dialog names it. */
+  level: string;
+  subject: ToleranceSubject;
   open: boolean;
   canEdit: boolean;
   canDelete: boolean;
@@ -364,15 +397,16 @@ function TolerancePanel({
   onSave: (form: ToleranceFormState) => void;
   onRemove: (tolerance: Tolerance) => void;
 }) {
+  const reading = readTolerance(subject);
   return (
     <div className="mt-4 border-t border-line pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h4 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
           {L.tolerance.title}
         </h4>
-        <RagBadge reading={reading} />
+        <ToleranceRag level={level} subject={subject} />
         {reading.needsException ? (
-          <span className="text-xs text-ink-muted">{L.rag.exceptionHelp}</span>
+          <span className="text-xs text-ink-muted">{L.rag.exceptionHelp(AMBER_AT_PCT)}</span>
         ) : null}
         {canEdit && !open ? (
           <Button type="button" variant="ghost" onClick={onEdit}>
@@ -619,9 +653,9 @@ export function StagesTolerancesView({
     });
   }
 
-  function readingFor(key: number | "project", stage: ProjectStage | null): ToleranceReading {
+  function subjectFor(key: number | "project", stage: ProjectStage | null): ToleranceSubject {
     const tolerance = toleranceOf.get(key) ?? null;
-    return readTolerance({
+    return {
       plannedEnd: stage?.plannedEnd ?? tolerance?.plannedEnd ?? null,
       forecastEnd: stage?.actualEnd ?? tolerance?.actualEnd ?? null,
       baselineBudget: stage?.baselineBudget ?? tolerance?.baselineBudget ?? null,
@@ -635,7 +669,7 @@ export function StagesTolerancesView({
       costPlusAmount: tolerance?.costPlusAmount ?? null,
       costMinusAmount: tolerance?.costMinusAmount ?? null,
       manualStatus: tolerance?.manualStatus ?? null,
-    });
+    };
   }
 
   return (
@@ -663,7 +697,8 @@ export function StagesTolerancesView({
           </h3>
           <TolerancePanel
             tolerance={toleranceOf.get("project") ?? null}
-            reading={readingFor("project", null)}
+            level={causesMessages.projectLevel}
+            subject={subjectFor("project", null)}
             open={editingToleranceFor === "project"}
             canEdit={canEdit}
             canDelete={canDelete}
@@ -762,7 +797,8 @@ export function StagesTolerancesView({
 
             <TolerancePanel
               tolerance={toleranceOf.get(stage.stageId) ?? null}
-              reading={readingFor(stage.stageId, stage)}
+              level={stage.name}
+              subject={subjectFor(stage.stageId, stage)}
               open={editingToleranceFor === stage.stageId}
               canEdit={canEdit}
               canDelete={canDelete}

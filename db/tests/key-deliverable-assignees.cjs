@@ -18,9 +18,11 @@ async function project(name) {
   });
   return row.ProjectId;
 }
+// A name two people share is refused, so every name carries this run's own mark.
+const RUN = Date.now().toString(36);
 async function stakeholder(projectId, first, last) {
   const [[row]] = await exec("usp_Stakeholder_Create", {
-    ProjectId: projectId, FirstName: first, LastName: last, ActorUserId: PM,
+    ProjectId: projectId, FirstName: first, LastName: `${last} ${RUN}`, ActorUserId: PM,
   });
   return row.StakeholderId;
 }
@@ -66,7 +68,7 @@ run(async () => {
   // One, then many.
   const one = await deliverable(P, `one-${stamp}`, JSON.stringify([ana]));
   ok(idsOf(one).join() === String(ana), "a deliverable can be created with one assignee");
-  ok(namesOf(one) === "Ana Ouellet", "the names column reads the junction table");
+  ok(namesOf(one) === `Ana Ouellet ${RUN}`, "the names column reads the junction table");
   const many = await update(one, JSON.stringify([ana, bo]));
   ok(idsOf(many).join() === [ana, bo].sort((a, b) => a - b).join(), "an update can set many assignees");
 

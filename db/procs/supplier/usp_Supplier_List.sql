@@ -48,6 +48,7 @@ BEGIN
            [ProjectId],
            [SupplierName],
            [ContactPerson],
+           ContactPersonId,
            [EmailAddress],
            [ContractStartDate],
            [ContractEndDate],

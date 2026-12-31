@@ -100,12 +100,12 @@ BEGIN
                    CAST(t.ScheduledStart AS DATETIME2) AS ScheduledStart,
                    CAST(t.ScheduledEnd AS DATETIME2) AS ScheduledEnd,
                    LEFT(t.[Status], 50) AS [Status],
-                   t.CreatedBy
+                   t.CreatedBy, t.AssigneePersonId
             FROM app.TodoItem AS t
             WHERE t.ProjectId = @ProjectId AND t.IsDeleted = 0
               AND COALESCE(t.ScheduledStart, t.StartDate, t.DueDate) IS NOT NULL
         ) AS x
-        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ProjectId, x.CreatedBy) AS ta
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, @ProjectId, x.CreatedBy, x.AssigneePersonId) AS ta
         WHERE ta.AccessLevel IS NOT NULL
           AND x.StartDay <= @To
           AND (CASE WHEN x.EndDay < x.StartDay THEN x.StartDay ELSE x.EndDay END) >= @From;

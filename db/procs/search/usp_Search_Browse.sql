@@ -117,7 +117,7 @@ BEGIN
                COUNT(*) OVER ()                           AS Total
         FROM app.SearchDocument AS d
         LEFT JOIN app.Project AS p ON p.ProjectId = d.ProjectId
-        CROSS APPLY dbo.ufn_SearchDocument_CanSee(@ActorRole, @ActorUserId, d.EntityName, d.ProjectId, d.OwnerUserId, d.VisibilityScope) AS see
+        CROSS APPLY dbo.ufn_SearchDocument_CanSee(@ActorRole, @ActorUserId, d.EntityName, d.EntityId, d.ProjectId, d.OwnerUserId, d.VisibilityScope) AS see
         WHERE d.EntityName = @Kind
           AND (d.ProjectId IS NULL OR p.IsDeleted = 0)
           AND see.CanSee = 1

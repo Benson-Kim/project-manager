@@ -135,7 +135,7 @@ describe("summariseTolerance", () => {
       }),
     );
     expect(summary).toContain("ending 1 day later than planned");
-    expect(summary).toContain("within the 1 day allowed");
+    expect(summary).toContain("80% or more of the 1 day allowed");
   });
 
   it("calls for an exception report once the days allowed are past", () => {

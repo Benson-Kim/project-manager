@@ -291,10 +291,15 @@ jobs:
           DB_PORT: "1433"
           DB_USER: pm_web
           DB_PASSWORD: "Ci-App-Login!Passw0rd2"
+          # For the suites' own statements only; procedures always run as the app's login.
+          DB_SETUP_USER: sa
+          DB_SETUP_PASSWORD: "Ci-Ephemeral!Passw0rd1"
           DB_NAME: ProjectManager
           TRUST_SERVER_CERT: "true"
         run: |
           node db/tests/financials-procs.cjs
+          node db/tests/person-link-procs.cjs
+          node db/tests/person-link-backfill.cjs
           node db/tests/financial-documents-procs.cjs
           node db/tests/financial-documents-race.cjs
           node db/tests/requirements-procs.cjs
@@ -318,6 +323,7 @@ jobs:
           node db/tests/audit-procs.cjs
           node db/tests/todo-recurrence-procs.cjs
           node db/tests/todo-schedule-procs.cjs
+          node db/tests/todo-assignee-procs.cjs
           node db/tests/non-working-day-procs.cjs
           node db/tests/stakeholder-matrix-procs.cjs
           node db/tests/responsibility-matrix-procs.cjs
@@ -330,6 +336,7 @@ jobs:
           node db/tests/product-description-procs.cjs
           node db/tests/note-page-template-procs.cjs
           node db/tests/project-permission-procs.cjs
+          node db/tests/project-section-markers-procs.cjs
 
   e2e-tests:
     name: Playwright E2E Smoke Tests (Shard ${{ matrix.shard }}/2)

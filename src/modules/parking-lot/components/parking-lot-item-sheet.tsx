@@ -7,7 +7,10 @@ import {
   errors,
   feedback,
 } from "@/lib/messages/common";
-import { parkingLot } from "@/lib/messages/projects";
+import { parkingLot, stakeholders as stakeholdersMessages } from "@/lib/messages/projects";
+import { StakeholderSelect } from "@/modules/stakeholders/components/stakeholder-picker";
+import { PersonPicker } from "@/modules/people/components/person-picker";
+import type { StakeholderOption } from "@/modules/stakeholders/repository/stakeholder-options";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -22,7 +25,7 @@ import { Sheet } from "@/components/ui/dialog";
 import { ErrorSummary } from "@/components/ui/form/error-summary";
 import { Field } from "@/components/ui/form/field";
 import { FIELD_PAIR } from "@/components/ui/form/field-row";
-import { Input, Textarea } from "@/components/ui/form/inputs";
+import { Textarea } from "@/components/ui/form/inputs";
 import { ListSelect } from "@/components/ui/form/list-select";
 import { useUnsavedChangesGuard } from "@/components/ui/form/use-unsaved-changes-guard";
 import { useZodForm } from "@/components/ui/form/use-zod-form";
@@ -44,6 +47,13 @@ import {
 import { RichTextEditor } from "@/components/ui/rich-text/rich-text-editor";
 import { notifySaved } from "@/lib/cross-window";
 
+/** A stored participant who is not in the list keeps their id, without a name. */
+function withStored(options: StakeholderOption[], stored: number | null): StakeholderOption[] {
+  return stored === null || options.some((o) => o.stakeholderId === stored)
+    ? options
+    : [...options, { stakeholderId: stored, name: stakeholdersMessages.notOnProject }];
+}
+
 /**
  * Parking lot detail/edit sheet (ADR-0010 default pattern): URL-synced via ?id=
  * (numeric id or "new"); closing clears the param. Project scope travels as a
@@ -55,8 +65,10 @@ export function ParkingLotItemSheet({
   projectId,
   canEdit,
   canDelete,
+  participants,
 }: {
   item: ParkingLotItemRow | null;
+  participants: StakeholderOption[];
   isNew: boolean;
   projectId: number;
   canEdit: boolean;
@@ -316,11 +328,12 @@ export function ParkingLotItemSheet({
               name="stakeholderId"
               errors={form.errors.stakeholderId}
             >
-              <Input
+              <StakeholderSelect
                 name="stakeholderId"
-                type="number"
-                min="1"
-                defaultValue={item?.StakeholderId ?? ""}
+                projectId={canEdit ? projectId : undefined}
+                options={withStored(participants, item?.StakeholderId ?? null)}
+                defaultValue={item?.StakeholderId ?? null}
+                onSelect={() => setIsDirty(true)}
               />
             </Field>
 
@@ -334,7 +347,15 @@ export function ParkingLotItemSheet({
 
             <div className={FIELD_PAIR}>
               <Field label={parkingLot.owner} name="owner" errors={form.errors.owner}>
-                <Input name="owner" defaultValue={item?.Owner ?? ""} />
+                <PersonPicker
+                  personIdName="ownerPersonId"
+                  textName="owner"
+                  keepName
+                  defaultPersonId={item?.OwnerPersonId ?? null}
+                  defaultPersonName={item?.Owner}
+                  defaultText={item?.Owner}
+                  onSelect={() => setIsDirty(true)}
+                />
               </Field>
               <Field label={parkingLot.status} name="status" errors={form.errors.status}>
                 <ListSelect

@@ -76,6 +76,7 @@ import { registerDatabaseIpc } from "./database-ipc";
 import { registerLocalPathIpc, registerPickLocalPathIpc } from "./local-path";
 import { hasRemoteReparseTargetFs, isRemoteDriveWin32, lstatKindFs } from "./local-path-win";
 import { mainFrameFromApp } from "./sender-gate";
+import { endRun, nothingOpen } from "./run-marker";
 import { bundledPageUrl, registerBundledPageScheme, serveBundledPages } from "./bundled-page";
 import { contextMenuTemplate, type ContextMenuPageExtras } from "./context-menu";
 import { createExclusive } from "./exclusive";
@@ -427,6 +428,7 @@ function guardContents(contents: WebContents, origin: string): void {
     });
     child.on("closed", () => {
       appWindows.delete(child);
+      endRunWhenNothingOpen();
     });
   });
   contents.on("will-navigate", (e, target) => {
@@ -606,6 +608,7 @@ function createMainWindow(url: string): BrowserWindow {
     if (quitting) return;
     e.preventDefault();
     win.hide();
+    endRunWhenNothingOpen();
     if (!settings.get().trayHintShown) {
       showTrayHint();
       settings.set({ trayHintShown: true });
@@ -617,6 +620,10 @@ function createMainWindow(url: string): BrowserWindow {
   });
   win.loadURL(url).catch((err) => log.error("[window] load failed", err));
   return win;
+}
+
+function endRunWhenNothingOpen(): void {
+  if (nothingOpen(appWindows)) void endRun(session.defaultSession.cookies, server?.url);
 }
 
 /** On screen: not minimized, and not closed to the tray. */
@@ -1876,6 +1883,7 @@ async function bootstrap(): Promise<void> {
       );
     }
 
+    await endRun(session.defaultSession.cookies, url);
     mainWindow = createMainWindow(url);
     initTray(
       paths.icon,

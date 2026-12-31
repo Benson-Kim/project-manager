@@ -157,15 +157,15 @@ run(async () => {
   }
 
   // --- the standalone shared space ------------------------------------------------------------
-  const sb = await board({ Name: "Shared board", ActorUserId: CONTRIB });
+  const sb = await board({ Name: `Shared board ${Date.now()}`, ActorUserId: CONTRIB });
   ok(sb.ProjectId === null && sb.ActorAccess === "Manager", "the creator of a standalone board is its manager");
   const [[byOther]] = await exec("usp_Board_GetById", { BoardId: sb.BoardId, ActorUserId: VIEWER });
   ok(byOther.ActorAccess === "Contributor", "every user is a contributor on a standalone board");
   ok(!byOther.ActorGrants && !byOther.ActorRevokes, "a standalone board carries no overrides");
   const [[sharedUpd]] = await exec("usp_Board_Update", {
-    BoardId: sb.BoardId, RowVer: sb.RowVer, Name: "Shared, renamed", Description: null, ActorUserId: VIEWER,
+    BoardId: sb.BoardId, RowVer: sb.RowVer, Name: `Shared, renamed ${Date.now()}`, Description: null, ActorUserId: VIEWER,
   });
-  ok(sharedUpd.Name === "Shared, renamed", "another user works a standalone board");
+  ok(sharedUpd.Name.startsWith("Shared, renamed"), "another user works a standalone board");
   await expectCode(50003, "a non-creator deletes a standalone board", () =>
     exec("usp_Board_Delete", { BoardId: sb.BoardId, RowVer: sharedUpd.RowVer, ActorUserId: VIEWER }));
 
@@ -199,18 +199,19 @@ run(async () => {
     AssigneesJson: JSON.stringify([{ role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" }]),
     ActorUserId: PM,
   });
-  const qb = await board({ ProjectId: Q, Name: "Q board", ActorUserId: PM });
+  const qb = await board({ ProjectId: Q, Name: `Q board ${Date.now()}`, ActorUserId: PM });
   const [[qrow]] = await exec("usp_Project_GetById", { ProjectId: Q, ActorUserId: PM });
   await exec("usp_Project_Delete", { ProjectId: Q, RowVer: qrow.RowVer, ActorUserId: PM });
   await expectCode(50001, "a board of a deleted project reads as missing", () =>
     exec("usp_Board_GetById", { BoardId: qb.BoardId, ActorUserId: PM }));
-  const [afterDelete] = await exec("usp_Board_List", { ActorUserId: PM, PageSize: 100 });
+  const [afterDelete] = await exec("usp_Board_List", { ActorUserId: PM, Search: qb.Name });
   ok(!afterDelete.some((r) => r.BoardId === qb.BoardId), "a board of a deleted project leaves the list");
 
   // --- the cross-project list returns only what the actor may see -----------------------------
   const [viewerList] = await exec("usp_Board_List", { ActorUserId: VIEWER, PageSize: 100 });
   ok(viewerList.every((r) => r.ActorAccess), "every listed board carries a level");
-  ok(viewerList.some((r) => r.BoardId === sb.BoardId), "a standalone board is listed for everyone");
+  const [standalone] = await exec("usp_Board_List", { ActorUserId: VIEWER, Search: sharedUpd.Name });
+  ok(standalone.some((r) => r.BoardId === sb.BoardId), "a standalone board is listed for everyone");
   const [options] = await exec("usp_Board_ListOptions", { ActorUserId: VIEWER, WithoutProject: true });
   ok(options.every((r) => r.ProjectId === null), "the options picker honours the standalone filter");
 
@@ -863,4 +864,131 @@ run(async () => {
   await expectCode(50004, "201 requirements exceed the packaging cap", () => exec("usp_BoardCard_Package", { ...payload, RequirementIds: JSON.stringify(capIds) }));
   const [[atCap]] = await exec("usp_BoardCard_Package", { ...payload, RequirementIds: JSON.stringify(capIds.slice(0, 200)) });
   ok(atCap.AddedCards === 200, "200 requirements are accepted at the cap");
+
+  await cardToDoHours();
+  await cardDoneCounts();
 });
+
+/** Hours on a card's to-do follow it to the board's project and leave the workload with the card. */
+async function cardDoneCounts() {
+  const stamp = `card-done-${Date.now()}`;
+  const projectId = await project(stamp);
+  const b = await board({ Name: stamp, ProjectId: projectId, ActorUserId: PM });
+  const [, columns] = await exec("usp_Board_GetBoard", { BoardId: b.BoardId, ActorUserId: PM });
+  const open = columns.find((c) => c.Category !== "done");
+  const done = columns.find((c) => c.Category === "done");
+  const [directory] = await exec("usp_Person_List", { ActorUserId: ADMIN, Search: null, IncludeInactive: 0 });
+  const personId = directory.find((p) => p.UserId === PM).PersonId;
+  await exec("usp_ProjectAssignee_Set", {
+    ProjectId: projectId, ActorUserId: PM,
+    AssigneesJson: JSON.stringify([{ role: "Project manager", personName: "pm", userId: PM, accessLevel: "Manager" }]),
+  });
+  const [[card]] = await exec("usp_BoardCard_Create", {
+    BoardId: b.BoardId, BoardColumnId: open.BoardColumnId, BoardSprintId: null, Title: stamp,
+    Notes: null, AssigneeUserId: PM, DueDate: new Date("2020-03-04"), StoryPoints: null, Color: null,
+    ActorUserId: PM,
+  });
+  const [[built]] = await exec("usp_Todo_BuildFromBoardCard", { BoardCardId: card.BoardCardId, ActorUserId: PM });
+  const [[todo]] = await exec("usp_TodoItem_GetById", { TodoItemId: built.TodoItemId, ActorUserId: PM });
+
+  const mine = async (includeDone) =>
+    (await exec("usp_Assignment_ListForMe", { ActorUserId: PM, IncludeDone: includeDone }))[0]
+      .filter((r) => r.WorkTitle === stamp)
+      .map((r) => `${r.EntityName}:${r.Status === "Done" ? "done" : "open"}`)
+      .sort()
+      .join();
+  const hours = async () =>
+    (await exec("usp_Resource_WorkloadHeatmap", {
+      ActorUserId: PM, From: "2020-03-02", To: "2020-03-08", ProjectId: projectId,
+    }))[1]
+      .filter((r) => r.PersonId === personId)
+      .reduce((sum, r) => sum + Number(r.DemandHours ?? 0), 0);
+  const alerted = async () =>
+    (await exec("usp_Todo_GetDueAlerts", { ActorUserId: PM }))[0].some((r) => r.TodoItemId === built.TodoItemId);
+  const move = async (column) => {
+    const [[now]] = await exec("usp_BoardCard_GetById", { BoardCardId: card.BoardCardId, ActorUserId: PM });
+    await exec("usp_BoardCard_Move", {
+      BoardCardId: card.BoardCardId, RowVer: Number(now.RowVer), ToColumnId: column.BoardColumnId,
+      ToSprintId: null, SprintSet: 0, BeforeCardId: null, ActorUserId: PM,
+    });
+  };
+
+  ok((await mine(0)) === "app.TodoItem:open", "a to-do made from a card belongs to its assignee and counts once");
+  await exec("usp_TodoItem_Update", {
+    TodoItemId: todo.TodoItemId, ProjectId: projectId, TodoItem: stamp, DueDate: new Date("2020-03-04"),
+    AssigneePersonId: personId, EffortHours: 4, RowVer: todo.RowVer, ActorUserId: PM,
+  });
+  ok((await mine(0)) === "app.TodoItem:open", "a card and its to-do count once, as the to-do");
+  ok((await hours()) === 4, "its hours are counted");
+  ok(await alerted(), "its alert is due");
+
+  await move(done);
+  ok((await mine(0)) === "", "a done card leaves no open work");
+  ok((await mine(1)) === "app.TodoItem:done", "it is listed once among finished work");
+  ok((await hours()) === 0, "its hours are no longer counted");
+  ok(!(await alerted()), "its alert stops");
+
+  await move(open);
+  ok((await mine(0)) === "app.TodoItem:open", "reopening the card brings the work back");
+  ok((await hours()) === 4, "and its hours");
+  ok(await alerted(), "and its alert");
+
+  const [[now]] = await exec("usp_BoardCard_GetById", { BoardCardId: card.BoardCardId, ActorUserId: PM });
+  await exec("usp_BoardCard_Delete", { BoardCardId: card.BoardCardId, RowVer: Number(now.RowVer), ActorUserId: PM });
+  const [[left]] = await exec("usp_TodoItem_GetById", { TodoItemId: built.TodoItemId, ActorUserId: PM }).catch(() => [[null]]);
+  if (left) await exec("usp_TodoItem_Delete", { TodoItemId: left.TodoItemId, RowVer: left.RowVer, ActorUserId: PM });
+  const [[row]] = await exec("usp_Project_GetById", { ProjectId: projectId, ActorUserId: ADMIN });
+  await exec("usp_Project_Delete", { ProjectId: projectId, RowVer: row.RowVer, ActorUserId: ADMIN });
+}
+
+async function cardToDoHours() {
+  const stamp = `card-hours-${Date.now()}`;
+  const [first, second] = [await project(`${stamp}-a`), await project(`${stamp}-b`)];
+  const hoursBoard = await board({ Name: stamp, ProjectId: first, ActorUserId: PM });
+  const [, [column]] = await exec("usp_Board_GetBoard", { BoardId: hoursBoard.BoardId, ActorUserId: PM });
+  const [[card]] = await exec("usp_BoardCard_Create", {
+    BoardId: hoursBoard.BoardId, BoardColumnId: column.BoardColumnId, BoardSprintId: null, Title: stamp,
+    Notes: null, AssigneeUserId: null, DueDate: new Date("2041-03-06"), StoryPoints: null, Color: null,
+    ActorUserId: PM,
+  });
+  const [[built]] = await exec("usp_Todo_BuildFromBoardCard", { BoardCardId: card.BoardCardId, ActorUserId: PM });
+  const [directory] = await exec("usp_Person_List", { ActorUserId: ADMIN, Search: null, IncludeInactive: 0 });
+  const personId = directory.find((p) => p.UserId === PM).PersonId;
+  const [[todo]] = await exec("usp_TodoItem_GetById", { TodoItemId: built.TodoItemId, ActorUserId: PM });
+  await exec("usp_TodoItem_Update", {
+    TodoItemId: todo.TodoItemId, ProjectId: first, TodoItem: stamp, DueDate: new Date("2041-03-06"),
+    AssigneePersonId: personId, EffortHours: 7, RowVer: todo.RowVer, ActorUserId: PM,
+  });
+
+  const hoursByProject = async () => {
+    const [, splits] = await exec("usp_Resource_WorkloadHeatmap", {
+      ActorUserId: ADMIN, From: "2041-03-04", To: "2041-03-10", ProjectId: null,
+    });
+    return Object.fromEntries(
+      splits
+        .filter((r) => r.PersonId === personId && [first, second].includes(r.ProjectId))
+        .map((r) => [r.ProjectId, Number(r.DemandHours)]),
+    );
+  };
+  const expect = async (label, wanted) => {
+    const got = JSON.stringify(await hoursByProject());
+    ok(got === JSON.stringify(wanted), `${label}: expected ${JSON.stringify(wanted)}, got ${got}`);
+  };
+
+  await expect("a card's to-do hours count in its project", { [first]: 7 });
+  const [[current]] = await exec("usp_Board_GetById", { BoardId: hoursBoard.BoardId, ActorUserId: PM });
+  await exec("usp_Board_SetProject", {
+    BoardId: hoursBoard.BoardId, RowVer: Number(current.RowVer), ProjectId: second, ActorUserId: PM,
+  });
+  await expect("moving the board moves them", { [second]: 7 });
+  const [[moved]] = await exec("usp_BoardCard_GetById", { BoardCardId: card.BoardCardId, ActorUserId: PM });
+  await exec("usp_BoardCard_Delete", {
+    BoardCardId: card.BoardCardId, RowVer: Number(moved.RowVer), ActorUserId: PM,
+  });
+  await expect("deleting the card takes them out", {});
+
+  for (const projectId of [first, second]) {
+    const [[row]] = await exec("usp_Project_GetById", { ProjectId: projectId, ActorUserId: ADMIN });
+    await exec("usp_Project_Delete", { ProjectId: projectId, RowVer: row.RowVer, ActorUserId: ADMIN });
+  }
+}

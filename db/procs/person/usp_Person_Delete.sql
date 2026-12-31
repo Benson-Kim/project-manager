@@ -26,6 +26,8 @@ BEGIN
 
     BEGIN TRAN;
 
+    EXEC internal.usp_Person_Unlink @PersonId = @PersonId, @ActorUserId = @ActorUserId;
+
     DECLARE @Before NVARCHAR(MAX) = (SELECT PersonId, DisplayName, Email, IsActive
                                      FROM app.Person WHERE PersonId = @PersonId
                                      FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES);
@@ -37,8 +39,6 @@ BEGIN
 
     IF @@ROWCOUNT = 0
         THROW 50002, N'CONCURRENCY:This person changed in another window. Open them again', 1;
-
-    UPDATE app.TodoItem SET AssigneePersonId = NULL WHERE AssigneePersonId = @PersonId;
 
     UPDATE app.NonWorkingDay
     SET IsDeleted = 1, DeletedAtUtc = SYSUTCDATETIME(), DeletedBy = @ActorUserId

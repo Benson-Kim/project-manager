@@ -190,7 +190,9 @@ BEGIN
                         AND live.[Role] = i.[Role] AND live.[PersonName] = i.[PersonName]);
 
     -- Insert genuinely new assignees.
+    DECLARE @Added TABLE (ProjectAssigneeId INT NOT NULL);
     INSERT INTO app.ProjectAssignee ([ProjectId], [Role], [PersonName], [UserId], [AccessLevel], [IsExternal], CreatedBy)
+    OUTPUT inserted.ProjectAssigneeId INTO @Added
     SELECT @ProjectId, i.[Role], i.[PersonName], i.[UserId], i.[AccessLevel], i.[IsExternal], @ActorUserId
     FROM @Incoming i
     WHERE NOT EXISTS (SELECT 1 FROM app.ProjectAssignee pa
@@ -223,6 +225,26 @@ BEGIN
     WHERE pa.ProjectId = @ProjectId AND pa.IsDeleted = 0
       AND COALESCE(p.PersonId, i.[PersonId]) IS NOT NULL
       AND ISNULL(pa.PersonId, 0) <> COALESCE(p.PersonId, i.[PersonId]);
+
+    -- A member added by a typed name that is one person's is that person.
+    DECLARE @MemberId INT, @MemberName NVARCHAR(MAX), @MemberPerson INT;
+    DECLARE typed CURSOR LOCAL FAST_FORWARD FOR
+        SELECT pa.ProjectAssigneeId, pa.PersonName
+        FROM app.ProjectAssignee AS pa
+        JOIN @Added AS a ON a.ProjectAssigneeId = pa.ProjectAssigneeId
+        WHERE pa.PersonId IS NULL AND pa.UserId IS NULL;
+    OPEN typed;
+    FETCH NEXT FROM typed INTO @MemberId, @MemberName;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @MemberPerson = NULL;
+        EXEC internal.usp_Person_AssertPick @PersonId = @MemberPerson OUTPUT, @Text = @MemberName OUTPUT,
+             @ActorUserId = @ActorUserId, @KeepAmbiguous = 1, @KeepText = 1;
+        UPDATE app.ProjectAssignee SET PersonId = @MemberPerson WHERE ProjectAssigneeId = @MemberId;
+        FETCH NEXT FROM typed INTO @MemberId, @MemberName;
+    END;
+    CLOSE typed;
+    DEALLOCATE typed;
 
     INSERT INTO audit.AuditLog (ActorUserId, Action, EntityName, EntityId, ProjectId, EntityDisplayName, BeforeJson, AfterJson, IpAddress)
     VALUES (@ActorUserId, N'Set', N'app.ProjectAssignee', CAST(@ProjectId AS NVARCHAR(64)),

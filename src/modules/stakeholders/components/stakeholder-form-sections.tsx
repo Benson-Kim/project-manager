@@ -6,16 +6,19 @@ import { ListSelect } from "@/components/ui/form/list-select";
 import { SectionHeading } from "@/components/ui/form/section-heading";
 import { stakeholders } from "@/lib/messages/projects";
 import { STANCES } from "../matrix";
+import type { TeamCandidateDetails } from "../repository/stakeholder-options";
 import type { StakeholderRow } from "../schemas/stakeholder";
 
 export function StakeholderFormSections({
   stakeholder,
   canEdit,
   errors,
+  prefill,
 }: {
   stakeholder: StakeholderRow | null;
   canEdit: boolean;
   errors: Record<string, string[]>;
+  prefill?: TeamCandidateDetails | null;
 }) {
   return (
     <fieldset disabled={!canEdit} className="flex flex-col gap-5">
@@ -25,10 +28,16 @@ export function StakeholderFormSections({
         </SectionHeading>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label={stakeholders.firstName} name="firstName" errors={errors.firstName}>
-            <Input name="firstName" defaultValue={stakeholder?.FirstName ?? ""} />
+            <Input
+              name="firstName"
+              defaultValue={stakeholder?.FirstName ?? prefill?.firstName ?? ""}
+            />
           </Field>
           <Field label={stakeholders.lastName} name="lastName" errors={errors.lastName}>
-            <Input name="lastName" defaultValue={stakeholder?.LastName ?? ""} />
+            <Input
+              name="lastName"
+              defaultValue={stakeholder?.LastName ?? prefill?.lastName ?? ""}
+            />
           </Field>
         </div>
         <Field
@@ -38,7 +47,9 @@ export function StakeholderFormSections({
         >
           <Input
             name="departmentOrganization"
-            defaultValue={stakeholder?.DepartmentOrganization ?? ""}
+            defaultValue={
+              stakeholder?.DepartmentOrganization ?? prefill?.departmentOrganization ?? ""
+            }
           />
         </Field>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -46,7 +57,10 @@ export function StakeholderFormSections({
             <Input name="projectRole" defaultValue={stakeholder?.ProjectRole ?? ""} />
           </Field>
           <Field label={stakeholders.orgTitle} name="orgTitle" errors={errors.orgTitle}>
-            <Input name="orgTitle" defaultValue={stakeholder?.OrgTitle ?? ""} />
+            <Input
+              name="orgTitle"
+              defaultValue={stakeholder?.OrgTitle ?? prefill?.orgTitle ?? ""}
+            />
           </Field>
         </div>
         <Field
@@ -81,7 +95,7 @@ export function StakeholderFormSections({
               name="emailAddress"
               inputMode="email"
               spellCheck={false}
-              defaultValue={stakeholder?.EmailAddress ?? ""}
+              defaultValue={stakeholder?.EmailAddress ?? prefill?.emailAddress ?? ""}
             />
           </Field>
         </div>

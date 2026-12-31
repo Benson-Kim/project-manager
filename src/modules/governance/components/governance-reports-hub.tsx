@@ -30,6 +30,7 @@ import {
 import { governance as governanceMessages } from "@/lib/messages/governance";
 import { visibility as visibilityMessages } from "@/lib/messages/projects";
 import type { VisibilityScope } from "@/lib/visibility";
+import { PersonPicker } from "@/modules/people/components/person-picker";
 import { deleteGovernanceReportAction, startGovernanceReportAction } from "../actions";
 import { expandDocumentNumber } from "../domain/doc-number";
 import { reportMatches } from "../domain/report-search";
@@ -59,6 +60,7 @@ interface StartFormState {
   workPackages: MultiSelectOption[];
   riskIssueId: string;
   ownerName: string;
+  ownerPersonId: string;
   clientName: string;
   visibilityScope: VisibilityScope;
 }
@@ -81,6 +83,7 @@ const emptyStartForm = (
   workPackages: [],
   riskIssueId: "",
   ownerName: "",
+  ownerPersonId: "",
   clientName: "",
   visibilityScope: "Shared",
 });
@@ -196,6 +199,7 @@ export function GovernanceReportsHub({
         workPackageIds: form.workPackages.map((option) => option.id),
         riskIssueId: toId(form.riskIssueId),
         ownerName: emptyToNull(form.ownerName),
+        ownerPersonId: form.ownerPersonId,
         clientName: emptyToNull(form.clientName),
         visibilityScope: form.visibilityScope,
       });
@@ -336,10 +340,15 @@ export function GovernanceReportsHub({
               </>
             )}
             <Field label={R.owner} name="ownerName">
-              <Input
-                value={form.ownerName}
-                maxLength={255}
-                onChange={(e) => set("ownerName", e.target.value)}
+              <PersonPicker
+                personIdName="ownerPersonId"
+                textName="ownerName"
+                defaultText={form.ownerName}
+                keepName
+                onValue={(name, personId) => {
+                  set("ownerName", name);
+                  set("ownerPersonId", personId);
+                }}
               />
             </Field>
             <Field label={R.client} name="clientName">

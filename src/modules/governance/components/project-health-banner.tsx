@@ -7,11 +7,15 @@ import { ProgressBar } from "@/components/ui/progress-bar";
 import { formatDate } from "@/lib/format";
 import { messages } from "@/lib/messages";
 
-import type { ProjectHealthSummary } from "../schemas/portfolio";
+import { HIGH_BURN_PCT, OVER_BURN_PCT, type ProjectHealthSummary } from "../schemas/portfolio";
 import { HealthCauses } from "./health-causes";
 import { formatAmountIn, projectRag } from "./portfolio-health";
 import { RagPill } from "./rag-pill";
-import { governanceReportsHref, newGovernanceReportHref } from "./report-links";
+import {
+  governanceReportHref,
+  governanceReportsHref,
+  newGovernanceReportHref,
+} from "./report-links";
 
 const B = messages.governance.banner;
 const T = messages.governance.reports.types;
@@ -59,16 +63,23 @@ function Amount({
   );
 }
 
-/** Where the spending stands, said only when there is a budget and spending to compare. */
+/** Everything true about the spending, worst first; "within budget" only when nothing else is. */
 function BudgetStanding({ summary }: { summary: ProjectHealthSummary }) {
-  if (summary.HasBudgetDrift) return <p className="font-medium text-danger">{B.budgetDrift}</p>;
-  if (!summary.AuthorisedBudget)
-    return summary.MixedCurrency ? null : <p className="text-ink-muted">{B.noBudget}</p>;
-  if (!known(summary.BurnPct)) return null;
-  return summary.BurnPct > 100 ? (
-    <p className="font-medium text-danger">{B.overBudget}</p>
-  ) : (
-    <p className="text-ink-muted">{B.onBudget}</p>
+  const burn = summary.AuthorisedBudget && known(summary.BurnPct) ? summary.BurnPct : null;
+  const over = burn !== null && burn > OVER_BURN_PCT;
+  const high = burn !== null && !over && burn > HIGH_BURN_PCT;
+  const drift = Boolean(summary.HasBudgetDrift);
+  return (
+    <>
+      {over ? <p className="font-medium text-danger">{B.overBudget}</p> : null}
+      {high ? <p className="font-medium text-warning">{B.highBurn(HIGH_BURN_PCT)}</p> : null}
+      {drift ? <p className="font-medium text-warning">{B.budgetDrift}</p> : null}
+      {over || high || drift ? null : burn !== null ? (
+        <p className="text-ink-muted">{B.onBudget}</p>
+      ) : !summary.AuthorisedBudget && !summary.MixedCurrency ? (
+        <p className="text-ink-muted">{B.noBudget}</p>
+      ) : null}
+    </>
   );
 }
 
@@ -202,13 +213,25 @@ export function ProjectHealthBanner({
 
         {showLatest ? (
           <Block title={B.latestStatus} help={B.help.latestStatus} testId="health-latest-status">
-            {summary.LatestReportType ? (
-              <>
+            {summary.LatestReportType && summary.LatestReportId ? (
+              <Link
+                href={governanceReportHref(projectId, summary.LatestReportId)}
+                aria-label={messages.governance.causes.openReport(
+                  summary.LatestReportRag
+                    ? messages.governance.rag[summary.LatestReportRag]
+                    : messages.governance.rag.none,
+                )}
+                data-testid="health-latest-report"
+                className="flex min-h-control flex-col items-start gap-1 rounded-md hover:bg-hover"
+              >
                 <RagPill rag={summary.LatestReportRag} testId="health-latest-rag" />
-                <p className="wrap-anywhere text-ink-muted">
-                  {B.latestReport(T[summary.LatestReportType], summary.LatestReportNumber ?? "")}
-                </p>
-              </>
+                <span className="wrap-anywhere text-accent">
+                  {messages.governance.causes.reportName(
+                    T[summary.LatestReportType],
+                    summary.LatestReportNumber,
+                  )}
+                </span>
+              </Link>
             ) : (
               <p className="text-ink-muted">{B.noReportYet}</p>
             )}

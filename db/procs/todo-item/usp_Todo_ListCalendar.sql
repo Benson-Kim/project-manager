@@ -47,7 +47,7 @@ BEGIN
     INSERT INTO @Shown (TodoItemId, AccessLevel)
     SELECT t.TodoItemId, acc.AccessLevel
     FROM app.TodoItem t
-    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) acc
+    CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) acc
     CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') cr
     LEFT JOIN app.TodoRecurrence r ON r.TodoItemId = t.TodoItemId
     WHERE t.IsDeleted = 0

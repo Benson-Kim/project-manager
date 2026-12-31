@@ -29,7 +29,7 @@ BEGIN
         SELECT CAST(COALESCE(t.ScheduledStart, t.DueDate, t.StartDate) AS DATE) AS OverdueDay,
                t.ScheduledStart AS OverdueStart, t.ScheduledEnd AS OverdueEnd
         FROM app.TodoItem AS t
-        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy) AS acc
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@ActorRole, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc
         CROSS APPLY dbo.ufn_Permission_CanRead(@ActorRole, @ActorUserId, t.ProjectId, N'todo-items') AS cr
         WHERE l.OccursAt IS NULL
           AND t.TodoItemId = l.TodoItemId

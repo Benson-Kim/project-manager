@@ -163,7 +163,7 @@ BEGIN
                              AssigneeUserId, DedupeKey, Title, Module, VisibilityScope)
     SELECT r.EscalationRuleId, r.ProjectId, r.RuleKind, N'project-stage', s.StageId, NULL, NULL,
            b.Reading + N':' + CONVERT(NVARCHAR(30), tol.SetAtUtc, 126),
-           LEFT(N'Stage outside tolerance: '
+           LEFT(N'Stage near or over tolerance: '
                 + COALESCE(NULLIF(LTRIM(RTRIM(s.[Name])), N''), N'#' + CAST(s.StageNumber AS NVARCHAR(12))), 300),
            N'governance', 'Shared'
     FROM @Rules AS r

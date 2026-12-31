@@ -19,14 +19,15 @@ CREATE OR ALTER PROCEDURE dbo.usp_ParkingLotItem_Update
     @FollowUpActions  NVARCHAR(MAX)  = NULL,
     @Owner            NVARCHAR(255)  = NULL,
     @RowVer           BIGINT,
-    @ActorUserId      INT
+    @ActorUserId      INT,
+    @OwnerPersonId    INT            = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @RowProjectId INT, @CurrentStatus NVARCHAR(50);
-    SELECT @RowProjectId = ProjectId, @CurrentStatus = [Status]
+    DECLARE @RowProjectId INT, @CurrentStatus NVARCHAR(50), @CurrentStakeholderId INT;
+    SELECT @RowProjectId = ProjectId, @CurrentStatus = [Status], @CurrentStakeholderId = StakeholderId
     FROM app.ParkingLotItem WHERE ParkingLotItemId = @ParkingLotItemId AND IsDeleted = 0;
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:ParkingLotItem not found', 1;
@@ -47,6 +48,12 @@ BEGIN
          @CurrentLabel = @CurrentStatus;
     SET @IsStrikethrough = CASE WHEN @Status = N'Resolved' THEN 1 ELSE 0 END;
 
+    -- A stored participant is kept as it is, so an old row stays editable.
+    IF @StakeholderId <> ISNULL(@CurrentStakeholderId, -1)
+       AND NOT EXISTS (SELECT 1 FROM app.Stakeholder
+                       WHERE StakeholderId = @StakeholderId AND ProjectId = @RowProjectId AND IsDeleted = 0)
+        THROW 50004, N'VALIDATION:That participant was not found in this project', 1;
+
     BEGIN TRAN;
 
     DECLARE @Before NVARCHAR(MAX) =
@@ -55,7 +62,14 @@ BEGIN
          FROM app.ParkingLotItem WHERE ParkingLotItemId = @ParkingLotItemId
          FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 
+    DECLARE @OldOwnerPersonId INT, @OldOwner NVARCHAR(255);
+    SELECT @OldOwnerPersonId = OwnerPersonId, @OldOwner = [Owner]
+    FROM app.ParkingLotItem WHERE ParkingLotItemId = @ParkingLotItemId;
+    EXEC internal.usp_Person_AssertPick @PersonId = @OwnerPersonId OUTPUT, @Text = @Owner OUTPUT, @ActorUserId = @ActorUserId,
+         @StoredPersonId = @OldOwnerPersonId, @StoredText = @OldOwner, @KeepText = 1;
+
     UPDATE app.ParkingLotItem SET
+        OwnerPersonId     = @OwnerPersonId,
         [ProjectId]       = @ProjectId,
         [ParkingLotItem]  = @ParkingLotItem,
         [StakeholderId]   = @StakeholderId,
@@ -96,7 +110,8 @@ BEGIN
            [Owner],
            CreatedAtUtc,
            UpdatedAtUtc,
-           CAST(RowVer AS BIGINT) AS RowVer
+           CAST(RowVer AS BIGINT) AS RowVer,
+           OwnerPersonId
     FROM app.ParkingLotItem
     WHERE ParkingLotItemId = @ParkingLotItemId;
 END;

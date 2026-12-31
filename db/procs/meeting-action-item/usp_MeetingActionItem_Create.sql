@@ -32,7 +32,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_MeetingActionItem_Create
     @DueDate                 DATETIME2     = NULL,
     @Status                  VARCHAR(12)   = 'in-progress',
     @OnHoldReason            NVARCHAR(500) = NULL,
-    @ActorUserId             INT
+    @ActorUserId             INT,
+    @AssigneePersonId        INT           = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -135,10 +136,15 @@ BEGIN
                            AND MeetingId = @MeetingId AND AgendaItemId IS NULL
                            AND DiscussionPointId IS NULL))), 0) + 1;
 
-    INSERT INTO app.MeetingActionItem ([MeetingId], [AgendaItemId], [DiscussionPointId], [Action],
+    IF @AssignedToStakeholderId IS NOT NULL
+        SET @AssigneePersonId = NULL;
+    EXEC internal.usp_Person_AssertPick @PersonId = @AssigneePersonId OUTPUT, @Text = @AssigneeOther OUTPUT, @ActorUserId = @ActorUserId,
+         @KeepText = 1;
+
+    INSERT INTO app.MeetingActionItem (AssigneePersonId, [MeetingId], [AgendaItemId], [DiscussionPointId], [Action],
                                        [AssignedToStakeholderId], [AssigneeOther], [DueDate], [Status],
                                        [OnHoldReason], SortOrder, CreatedBy)
-    VALUES (@MeetingId, @AgendaItemId, @DiscussionPointId, @Action,
+    VALUES (@AssigneePersonId, @MeetingId, @AgendaItemId, @DiscussionPointId, @Action,
             @AssignedToStakeholderId, @AssigneeOther, @DueDate, @Status, @OnHoldReason, @Position, @ActorUserId);
 
     DECLARE @Id INT = SCOPE_IDENTITY();

@@ -4,7 +4,7 @@
 -- caller sanitizes the notes HTML before calling.
 -- A row on the calendar (live TodoItemId) also moves its to-do's dates and its alert's day (no day
 -- once both dates are cleared), and
--- sends the alert to the new assignee's user, or else to the to-do's creator.
+-- sends the alert to the account of the new assignee's person, or else to the to-do's creator.
 USE ProjectManager;
 GO
 CREATE OR ALTER PROCEDURE dbo.usp_ChecklistItem_SetDetails
@@ -114,22 +114,38 @@ BEGIN
         END;
 
         DECLARE @Recipient INT = (
-            SELECT TOP (1) u.UserId
-            FROM app.Stakeholder s
-            JOIN auth.[User] u ON u.Email = s.EmailAddress
-            JOIN auth.Role r ON r.RoleId = u.RoleId
-            CROSS APPLY dbo.ufn_AccessLevel_Resolve(r.[Name], u.UserId, @ProjectId, 1) a
-            WHERE s.StakeholderId = @AssigneeStakeholderId AND s.EmailAddress IS NOT NULL
-              AND u.IsActive = 1 AND u.IsDeleted = 0 AND a.AccessLevel IS NOT NULL
-            ORDER BY u.UserId);
+            SELECT account.UserId
+            FROM dbo.ufn_TodoItem_SourcePerson(N'app.ChecklistItem', @ChecklistItemId) AS holder
+            CROSS APPLY dbo.ufn_TodoItem_PersonAccount(holder.PersonId, @ProjectId) AS account);
         DECLARE @AlertDay DATETIME2 = CAST(COALESCE(@DueDate, @StartDate) AS DATETIME2);
 
-        UPDATE app.TodoAlert
+        -- Reminders people set for themselves on another's to-do are theirs and stay as they are.
+        DECLARE @Follows TABLE (TodoAlertId INT PRIMARY KEY, RecipientUserId INT NULL);
+        INSERT INTO @Follows (TodoAlertId, RecipientUserId)
+        SELECT TodoAlertId, RecipientUserId FROM app.TodoAlert
+        WHERE TodoItemId = @TodoId AND IsDeleted = 0
+          AND (RecipientUserId IS NULL OR RecipientUserId <> CreatedBy OR RecipientUserId = @TodoCreator);
+
+        -- One of them goes to whoever the item is now assigned to.
+        DECLARE @Managed INT = (SELECT TOP (1) TodoAlertId FROM @Follows
+                                ORDER BY IIF(RecipientUserId IS NULL, 1, 0), TodoAlertId);
+        DECLARE @Target INT = COALESCE(@Recipient, @TodoCreator);
+        IF EXISTS (SELECT 1 FROM app.TodoAlert
+                   WHERE TodoItemId = @TodoId AND IsDeleted = 0 AND TodoAlertId <> @Managed
+                     AND ISNULL(RecipientUserId, @TodoCreator) = @Target)
+            UPDATE app.TodoAlert
+            SET IsDeleted = 1, DeletedAtUtc = SYSUTCDATETIME(), DeletedBy = @ActorUserId
+            WHERE TodoAlertId = @Managed;
+        ELSE
+            UPDATE app.TodoAlert SET RecipientUserId = @Target WHERE TodoAlertId = @Managed;
+
+        UPDATE a
         SET AlertDay = @AlertDay,
-            IsDismissed = CASE WHEN @AlertDay IS NOT NULL AND (AlertDay IS NULL OR @AlertDay <> AlertDay)
-                               THEN 0 ELSE IsDismissed END,
-            RecipientUserId = COALESCE(@Recipient, @TodoCreator)
-        WHERE TodoItemId = @TodoId AND IsDeleted = 0;
+            IsDismissed = CASE WHEN @AlertDay IS NOT NULL AND (a.AlertDay IS NULL OR @AlertDay <> a.AlertDay)
+                               THEN 0 ELSE a.IsDismissed END
+        FROM app.TodoAlert AS a
+        JOIN @Follows AS f ON f.TodoAlertId = a.TodoAlertId
+        WHERE a.IsDeleted = 0;
 
         INSERT INTO audit.AuditLog (ActorUserId, ProjectId, Action, EntityName, EntityId, EntityDisplayName, BeforeJson, AfterJson)
         VALUES (@ActorUserId, @ProjectId, N'SyncFromChecklist', N'app.TodoItem', CAST(@TodoId AS NVARCHAR(64)),
@@ -141,6 +157,8 @@ BEGIN
     END;
 
     EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.ChecklistItem', @EntityId = @ChecklistItemId;
+    IF @TodoId IS NOT NULL
+        EXEC internal.usp_Assignment_SyncRecord @ActorUserId = @ActorUserId, @EntityName = N'app.TodoItem', @EntityId = @TodoId;
 
     COMMIT;
 

@@ -20,6 +20,19 @@ BEGIN
     IF @@ROWCOUNT = 0
         THROW 50001, N'NOT_FOUND:TodoAlert not found', 1;
 
+    DECLARE @Role NVARCHAR(50);
+    EXEC dbo.usp_User_GetActorRole @UserId = @ActorUserId, @Role = @Role OUTPUT;
+    IF EXISTS
+       (SELECT 1 FROM app.TodoAlert AS a
+        JOIN app.TodoItem AS t ON t.TodoItemId = a.TodoItemId
+        CROSS APPLY dbo.ufn_TodoItem_AccessLevel(@Role, @ActorUserId, t.ProjectId, t.CreatedBy, t.AssigneePersonId) AS acc
+        WHERE a.TodoAlertId = @TodoAlertId
+          -- Someone assigned sees only their own; others their own and the shared one.
+          AND NOT (ISNULL(a.RecipientUserId, a.CreatedBy) = @ActorUserId
+                   OR (acc.IsAssigneeOnly = 0
+                       AND (a.RecipientUserId IS NULL OR a.RecipientUserId = t.CreatedBy))))
+        THROW 50001, N'NOT_FOUND:TodoAlert not found', 1;
+
     EXEC dbo.usp_TodoItem_AssertAccess
         @TodoItemId = @TodoItemId, @ActorUserId = @ActorUserId, @MinLevel = @MinLevel,
         @Permission = @Permission;

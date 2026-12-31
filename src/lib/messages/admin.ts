@@ -9,6 +9,12 @@ export const settings = {
     dueSoon: "Due soon",
     withinDays: (days: number) => (days === 1 ? "Within 1 day" : `Within ${days} days`),
   },
+  projectMenu: {
+    title: "Project menu",
+    markers: "Markers in the project menu",
+    choice: (value: number) => (value === 1 ? "Show" : "Hide"),
+    help: "Ring: empty. Dot: not seen today, or changed by someone else. Tick: seen today.",
+  },
   signIn: {
     title: "Sign-in",
     idleTimeout: "Sign me out when idle",

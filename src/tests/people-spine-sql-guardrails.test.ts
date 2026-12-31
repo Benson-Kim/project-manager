@@ -301,6 +301,10 @@ describe("people spine SQL guardrails", () => {
     const heat = flat(code(proc("resource/usp_Resource_WorkloadHeatmap")));
     expect(heat).toContain("CASE WHEN acc.AccessLevel IS NOT NULL THEN a.ProjectId END");
     expect(heat).toContain("LEFT JOIN app.Project AS pr ON pr.ProjectId = x.ProjectId");
+    expect(heat).toContain("THEN COUNT(DISTINCT x.HiddenProjectId) ELSE 1 END AS ProjectCount");
+    expect(heat).not.toMatch(/SELECT[^;]*x\.HiddenProjectId AS/);
+    expect(heat).toContain("IF @IsExternalActor = 1 DELETE x FROM #Demand AS x");
+    expect(heat).toContain("WHERE acc.AccessLevel IS NULL OR cr.CanRead = 0 OR vis.CanSee = 0");
     expect(heat).toContain("u.DayKind <> N'holiday'");
     expect(heat).toContain("u.PersonId IS NULL AND u.UserId IS NOT NULL");
     for (const band of ["under", "ok", "full", "over", "conflict"])
@@ -364,17 +368,20 @@ describe("people spine SQL guardrails", () => {
     PICKS.flatMap(([base, pairs]) =>
       ["Create", "Update"].map((verb) => [`${base}_${verb}`, pairs] as const),
     ),
-  )("%s takes a person or a typed name, never both, and stores the link", (path, pairs) => {
-    const text = flat(code(proc(path)));
-    const params = text.slice(0, text.indexOf(" AS BEGIN"));
-    for (const [id, typed] of pairs) {
-      expect(params, path).toContain(`@${id} INT = NULL`);
-      expect(text, path).toContain(
-        `EXEC internal.usp_Person_AssertPick @PersonId = @${id}, @Text = @${typed} OUTPUT;`,
-      );
-      expect(text, path).toMatch(new RegExp(`\\[?${id}\\]? ?= @${id}|@${id},`));
-    }
-  });
+  )(
+    "%s matches the person or typed name against the directory and stores the link",
+    (path, pairs) => {
+      const text = flat(code(proc(path)));
+      const params = text.slice(0, text.indexOf(" AS BEGIN"));
+      for (const [id, typed] of pairs) {
+        expect(params, path).toContain(`@${id} INT = NULL`);
+        expect(text, path).toContain(
+          `EXEC internal.usp_Person_AssertPick @PersonId = @${id} OUTPUT, @Text = @${typed} OUTPUT, @ActorUserId = @ActorUserId`,
+        );
+        expect(text, path).toMatch(new RegExp(`\\[?${id}\\]? ?= @${id}|@${id},`));
+      }
+    },
+  );
 
   it.each(
     PICKS.flatMap(([base, pairs]) =>
@@ -400,11 +407,9 @@ describe("people spine SQL guardrails", () => {
         "IF @AssigneePersonId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.Person WHERE PersonId = @AssigneePersonId AND IsDeleted = 0) THROW 50004",
       );
       expect(text).toContain(
-        "IF @AssigneePersonId IS NOT NULL AND @Assignee IS NOT NULL AND @Assignee <> (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId) SET @AssigneePersonId = NULL;",
+        "EXEC internal.usp_Person_AssertPick @PersonId = @AssigneePersonId OUTPUT, @Text = @Assignee OUTPUT, @ActorUserId = @ActorUserId",
       );
-      expect(text).toContain(
-        "IF @AssigneePersonId IS NOT NULL SET @Assignee = (SELECT DisplayName FROM app.Person WHERE PersonId = @AssigneePersonId);",
-      );
+      expect(text).toMatch(/@KeepText = 1;/);
       expect(text).toMatch(/\[AssigneePersonId\] = @AssigneePersonId|@AssigneePersonId,/);
     },
   );
