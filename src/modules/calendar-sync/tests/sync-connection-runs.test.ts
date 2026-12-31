@@ -5,7 +5,8 @@ import type { IcsEvent } from "../ics";
 import { type SyncDeps, syncConnection } from "../sync-connection";
 import { CalendarError, type CalendarPort, errorFor } from "../two-way/calendar-port";
 import type { CalendarSyncConfig } from "../two-way/sync-config";
-import { type EventLink, type LinkChange, outbound, pushedHash } from "../two-way/sync-plan";
+import { type EventLink, outbound, pushedHash } from "../two-way/sync-plan";
+import type { LinkChange } from "../two-way/sync-run";
 import { createTokenCipher } from "../two-way/token-crypto";
 
 /** Several runs of the real engine against a connection row that behaves as the procedures do. */

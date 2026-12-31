@@ -1534,9 +1534,10 @@ const restoreAction = singleEntry(runRestore, () =>
 /** A small window saying what is being worked on; returns what closes it. */
 function showWorking(text: string): () => void {
   const win = createSplash();
-  const show = `document.getElementById('status').textContent = ${JSON.stringify(text)}`;
   win.webContents.once("did-finish-load", () => {
-    void win.webContents.executeJavaScript(show).catch(() => undefined);
+    void win.webContents
+      .executeJavaScript(`document.getElementById('status').textContent = ${JSON.stringify(text)}`)
+      .catch(() => undefined);
   });
   return () => {
     if (!win.isDestroyed()) win.close();
